@@ -223,7 +223,7 @@
   },
   "overrides": {
     "deepmerge": "$@fdo/jest-deepmerge",
-    "glob": "^14.0.3",
+    "glob": "^14.0.6",
     "rimraf": "^6.0.0",
     "sourcemap-codec": "npm:@jridgewell/sourcemap-codec@^1.5.0",
     "@npmcli/move-file": "npm:@npmcli/fs@^3.1.0",
@@ -244,7 +244,7 @@
       "react": "$react",
       "react-dom": "$react-dom"
     },
-    "dompurify": "^3.4.17",
+    "dompurify": "^3.5.1",
     "body-parser": "^2.4.0",
     "fast-uri": "^3.1.9",
     "serialize-javascript": "^7.1.4",
@@ -253,7 +253,8 @@
     "lazy-val": "$lazy-val",
     "lodash.isequal": "$lodash.isequal",
     "minimatch": "$@fdo/minimatch-compat",
-    "@electron/asar": "$@electron/asar"
+    "@electron/asar": "$@electron/asar",
+    "tar": "^8.0.2"
   },
   "build": {
     "appId": "me.alexvwan.fdo",

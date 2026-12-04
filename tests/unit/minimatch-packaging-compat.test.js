@@ -24,7 +24,11 @@ test('local dependencies retain their real package identities for security scann
 
 test('legacy callable matching, named helpers and defaults share the patched engine', () => {
     const matcher = nativeRequire('minimatch');
-    expect(nativeRequire('minimatch-patched/package.json').version).toBe('11.0.3');
+    const adapterManifest = nativeRequire('./packages/minimatch-compat/package.json');
+    const adapterRequire = createRequire(nativeRequire.resolve('@fdo/minimatch-compat/package.json'));
+    const engine = adapterRequire('minimatch-patched/package.json');
+    expect(engine.name).toBe('minimatch');
+    expect(adapterManifest.dependencies['minimatch-patched']).toBe(`npm:minimatch@${engine.version}`);
     expect(matcher('nested/file.js', '**/*.js')).toBe(true);
     expect(matcher('nested/file.js', '**/*.map')).toBe(false);
     expect(matcher.minimatch('nested/file.js', '**/*.{js,ts}')).toBe(true);

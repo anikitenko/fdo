@@ -50,7 +50,7 @@ async function publishWithElectronBuilder({repository, version, files, publishAr
     const uploaded = await publish(tasks, version, null, {provider: 'github', owner, repo, releaseType: 'draft'}, {publish: 'always'});
     if (!uploaded) throw new Error('electron-builder publish failed.');
 }
-async function publish({repository, version, commit, directory, api, isAncestor, history, uploadFile, publishArtifacts, translationKey}) {
+async function publish({repository, version, commit, directory, api, isAncestor, history, uploadFile, publishArtifacts, translateReleaseNotes}) {
     if (!/^[\w.-]+\/[\w.-]+$/.test(repository)) throw new Error('Invalid repository.');
     const prerelease = !!parseVersion(version).prerelease, tag = `v${version}`, base = `/repos/${repository}`;
     const manifest = readJson(path.join(directory, 'release-manifest.json'));
@@ -82,7 +82,7 @@ async function publish({repository, version, commit, directory, api, isAncestor,
     const previous = previousRelease(releases, version, isAncestor);
     const generated = await api('POST', `${base}/releases/generate-notes`, {tag_name: tag, target_commitish: commit, ...(previous ? {previous_tag_name: previous} : {}), configuration_file_path: '.github/release.yml'});
     const generatedNotes = generated.body || '';
-    const translations = prerelease ? '' : await translateHighlights(generatedNotes, {key: translationKey});
+    const translations = prerelease ? '' : await translateHighlights(generatedNotes, {enabled: translateReleaseNotes});
     const body = [
         notes({generated: generatedNotes, history: history(previous), repository, tag, previous, manifest}),
         translations,
@@ -116,7 +116,7 @@ module.exports = {githubApi, previousRelease, notes, publish, publishWithElectro
 if (require.main === module) {
     const env = process.env;
     if (!env.GH_TOKEN) {console.error('GH_TOKEN is required.');process.exitCode = 1;}
-    else publish({repository: env.GITHUB_REPOSITORY, version: env.RELEASE_VERSION, commit: env.RELEASE_COMMIT, directory: 'release-assets', api: githubApi(env.GH_TOKEN), translationKey: env.DEEPL_AUTH_KEY?.trim(),
+    else publish({repository: env.GITHUB_REPOSITORY, version: env.RELEASE_VERSION, commit: env.RELEASE_COMMIT, directory: 'release-assets', api: githubApi(env.GH_TOKEN), translateReleaseNotes: env.RELEASE_TRANSLATE_NOTES === 'true',
         isAncestor: tag => {try {git(['merge-base', '--is-ancestor', `refs/tags/${tag}`, 'HEAD']);return true;} catch {return false;}},
         history: previous => git(['log', '--no-merges', '-200', '--format=%H%x00%s', previous ? `${previous}..HEAD` : 'HEAD']).split('\n').filter(Boolean).map(line => {const [sha, subject] = line.split('\0');return {sha, subject};}),
     }).then(release => {console.log(`Published ${release.html_url}`);if (env.GITHUB_STEP_SUMMARY) fs.appendFileSync(env.GITHUB_STEP_SUMMARY, `Published [FDO ${env.RELEASE_VERSION}](${release.html_url})\n`);}).catch(error => {console.error(error.message);process.exitCode = 1;});

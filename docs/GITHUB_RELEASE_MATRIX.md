@@ -44,4 +44,8 @@ git push origin v1.0.0
 
 ## Portfolio release highlights
 
-Set the optional `DEEPL_AUTH_KEY` repository secret under **Settings → Secrets and variables → Actions**. On a stable release, the publisher sends up to three generated English highlights to DeepL and includes Ukrainian and Spanish translations in the GitHub release body as an HTML comment for the portfolio. Translation failure leaves the original notes available and allows publication to continue.
+To enable Ukrainian and Spanish release highlights, configure a GitHub Actions OIDC role in AWS. Scope its trust policy to the GitHub OIDC provider, the `sts.amazonaws.com` audience, and this repository's release tag subjects. Grant only `translate:TranslateText` on `*` in the role policy. Amazon Translate's synchronous text operation does not support resource-level permissions.
+
+Set `AWS_TRANSLATE_ROLE_ARN` under **Settings → Secrets and variables → Actions → Variables**. Set `AWS_TRANSLATE_REGION` if using a region other than the default `us-east-1`. The workflow assumes the role with short-lived credentials.
+
+On stable releases the publisher translates up to three English highlights and includes them as metadata in the GitHub release body. If the role is unconfigured, cannot be assumed, or translation fails, the original notes remain available and publication continues.

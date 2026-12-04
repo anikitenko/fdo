@@ -1,7 +1,7 @@
 # Legacy minimatch consumers
 
-The patched matcher is minimatch 11.0.3. `dir-compare` and `filelist` still use the
-callable CommonJS API from minimatch 3/5.
+The package manifest pins the patched upstream matcher. `dir-compare` and
+`filelist` still use the callable CommonJS API from minimatch 3/5.
 A global major-version override alone breaks archive creation or file filtering.
 
 This private adapter forwards the callable API, supported helpers and default options
