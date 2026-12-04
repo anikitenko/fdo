@@ -41,3 +41,7 @@ git push origin v1.0.0
 - `CSC_IDENTITY_AUTO_DISCOVERY=false` is set so unsigned CI builds do not block on local macOS signing discovery.
 - Stable macOS releases require the configured Developer ID signing and Apple notarization secrets. Linux packages are unsigned.
 - Windows installers are published unsigned while Windows signing remains unconfigured.
+
+## Portfolio release highlights
+
+Set the optional `DEEPL_AUTH_KEY` repository secret under **Settings → Secrets and variables → Actions**. On a stable release, the publisher sends up to three generated English highlights to DeepL and includes Ukrainian and Spanish translations in the GitHub release body as an HTML comment for the portfolio. Translation failure leaves the original notes available and allows publication to continue.
