@@ -1,6 +1,6 @@
 const { test, expect } = require("@playwright/test");
 
-test("1.0.6 product tour works with keyboard, full-size images and clipboard", async ({
+test("1.0.7 product tour works with keyboard, full-size images and clipboard", async ({
   page,
   context,
 }) => {
@@ -12,11 +12,20 @@ test("1.0.6 product tour works with keyboard, full-size images and clipboard", a
   });
   await page.goto("/");
   await expect(
-    page.getByRole("link", { name: /AVAILABLE NOW FDO 1.0.6/ }),
+    page.getByRole("link", { name: /AVAILABLE NOW FDO 1.0.7/ }),
   ).toBeVisible();
   await expect(page.getByText(/preparing for its first release/)).toHaveCount(
     0,
   );
+  await page.locator(".release-intro").click();
+  await expect(page).toHaveURL(/#release-1-0-7$/);
+  await expect(page.locator("#release-1-0-7")).toContainText("21 packaged checks passed per target");
+  await page.locator(".release-checklist summary").click();
+  await expect(page.locator(".release-checklist dt")).toHaveCount(6);
+  await expect(page.getByRole("link", {name: "Completed review ledger ↗"})).toHaveAttribute(
+    "href", "https://github.com/anikitenko/fdo/blob/v1.0.7/third_party/review.json",
+  );
+  await expect(page.locator(".platform-evidence a")).toHaveCount(4);
   const choices = page.locator("[data-tour]");
   await expect(choices).toHaveCount(5);
   for (const button of await choices.all()) {
@@ -140,7 +149,7 @@ test("product requirements, template sources, history guide and SEO metadata are
     await page.locator('script[type="application/ld+json"]').textContent(),
   )["@graph"];
   const app = graph.find((item) => item["@type"] === "SoftwareApplication");
-  expect(app.softwareVersion).toBe("1.0.6");
+  expect(app.softwareVersion).toBe("1.0.7");
   expect(app.operatingSystem).toEqual(["macOS", "Windows", "Linux"]);
   expect(app.aggregateRating).toBeUndefined();
   await expect(page.locator("#questions")).toContainText(
@@ -271,7 +280,7 @@ test("AI coding is visible on the homepage and the Codex guide is crawlable and 
 }) => {
   await page.goto("/");
   const feature = page.locator("#ai-coding");
-  await expect(feature).toContainText("FDO does not bundle it");
+  await expect(feature).toContainText("Connect your own Codex CLI installation");
   await expect(feature.locator(".ai-extension-grid article")).toHaveCount(3);
   await expect(
     page.getByRole("link", { name: "Explore AI coding & Codex extensions ↗" }),
@@ -281,7 +290,7 @@ test("AI coding is visible on the homepage and the Codex guide is crawlable and 
     .click();
   await expect(page).toHaveURL(/ai-coding.html$/);
   await expect(page).toHaveTitle(
-    /FDO AI coding.*Built-in Codex, Skills, MCP & Hooks/,
+    /FDO AI coding.*Local Codex CLI, Skills, MCP & Hooks/,
   );
   await expect(page.locator("h1")).toHaveCount(1);
   await expect(page.locator("link[rel=canonical]")).toHaveAttribute(
@@ -289,7 +298,7 @@ test("AI coding is visible on the homepage and the Codex guide is crawlable and 
     "https://fdo.alexvwan.me/ai-coding.html",
   );
   await expect(page.locator(".ai-scope-note")).toContainText(
-    "You do not need to install a separate Codex CLI",
+    "FDO 1.0.7 connects to a separately installed Codex CLI",
   );
   await expect(page.locator(".ai-scope-note")).toContainText(
     "currently supported for Codex coding assistants",

@@ -64,11 +64,11 @@
             "url": "https://fdo.alexvwan.me/",
             "applicationCategory": "DeveloperApplication",
             "operatingSystem": ["macOS", "Windows", "Linux"],
-            "softwareVersion": "1.0.6",
+            "softwareVersion": "1.0.7",
             "description": "Run DevOps plugins, service dashboards and remote workflows in one open-source workspace. Built-in SSH, GitOps and Docker export for macOS, Windows and Linux.",
             "isAccessibleForFree": true,
             "license": "https://opensource.org/license/mit/",
-            "downloadUrl": "https://github.com/anikitenko/fdo/releases/tag/v1.0.6",
+            "downloadUrl": "https://github.com/anikitenko/fdo/releases/tag/v1.0.7",
             "sameAs": ["https://github.com/anikitenko/fdo"],
             "image": "https://fdo.alexvwan.me/assets/social-card.png",
             "screenshot": [
@@ -87,7 +87,9 @@
               "GitOps with bundled Git",
               "Standalone web and Docker export",
               "Workspace snapshots and CLI automation",
-              "Built-in Codex CLI with Skills, MCP tools and Hooks for Codex coding assistants"
+              "Scoped plugin permissions and OS-protected credentials",
+              "Published license notices, SBOMs and packaged test evidence",
+              "Connect a local Codex CLI with Skills, MCP tools and Hooks"
             ]
           }
         ]
@@ -121,8 +123,8 @@
           </p>
           <a
             class="release-badge"
-            href="https://github.com/anikitenko/fdo/releases/tag/v1.0.6"
-            ><span>AVAILABLE NOW</span> FDO 1.0.6
+            href="https://github.com/anikitenko/fdo/releases/tag/v1.0.7"
+            ><span>AVAILABLE NOW</span> FDO 1.0.7
             <span aria-hidden="true">↗</span></a
           >
           <h1>
@@ -141,6 +143,7 @@
               >Take a product tour <span aria-hidden="true">↗</span></a
             >
           </div>
+          <a class="release-intro" href="#release-1-0-7">New in 1.0.7 · Permissions, protected credentials &amp; release evidence <span aria-hidden="true">↓</span></a>
           <p class="platform-note">
             macOS <span>·</span> Windows <span>·</span> Linux
           </p>
@@ -171,6 +174,59 @@
           </figure>
         </div>
       </section>
+      <section class="release-overview container" id="release-1-0-7" aria-labelledby="release-heading">
+        <div class="section-heading">
+          <p class="eyebrow">FDO 1.0.7 / SECURITY &amp; DISTRIBUTION</p>
+          <h2 id="release-heading">Know what you install.<br />Control what you grant.</h2>
+          <p>Clearer plugin boundaries, OS-protected credentials and a release
+            you can inspect. All six licensing and publication checks are
+            completed, with evidence attached to the release.</p>
+        </div>
+        <div class="release-highlights">
+          <article>
+            <h3>Access you control</h3>
+            <p>Plugin process and filesystem access follows granted permissions.
+              Host environment filtering limits inherited secrets. Packaged
+              regression checks cover these boundaries on every supported target.</p>
+          </article>
+          <article>
+            <h3>Credentials protected by your OS</h3>
+            <p>AI credentials and plugin secrets use the system credential store.
+              Plugins access their own secrets through scoped host APIs. Linux
+              requires a supported Secret Service or KWallet backend.</p>
+          </article>
+          <article>
+            <h3>Your local Codex, connected</h3>
+            <p>Connect a separately installed Codex CLI, test its path and
+              preview skills with <strong>Import from local Codex</strong>.
+              Choose the skills, MCP tools and Hooks for each assistant.</p>
+            <a href="ai-coding.html#setup">Set up Codex in FDO ↗</a>
+          </article>
+        </div>
+        <div class="release-evidence">
+          <p><strong>21 packaged checks passed per target.</strong> Windows x64,
+            Linux x64, macOS Apple Silicon and Intel.
+            macOS builds are Developer ID signed and Apple notarized.</p>
+          <a href="https://github.com/anikitenko/fdo/actions/runs/45664084452">View release checks ↗</a>
+        </div>
+        <details class="release-checklist">
+          <summary>View the six completed licensing and publication checks</summary>
+          <dl>
+            <div><dt>Cursor redistribution</dt><dd>Cursor SDK and runtime removed from the distributed application.</dd></div>
+            <div><dt>Native AI components</dt><dd>Codex uses a local installation. Retained native TypeScript packages include their supplier license and notice.</dd></div>
+            <div><dt>Bundled Git</dt><dd>License notices and corresponding-source archives supplied. Git Credential Manager and its listed private dependencies removed.</dd></div>
+            <div><dt>Asset provenance</dt><dd>Shipped artwork, styles and generated builds checked against the registered asset hashes.</dd></div>
+            <div><dt>Package notices</dt><dd>FDO SDK and lazy-val notice gaps resolved. Third-party notices open offline from the app menu.</dd></div>
+            <div><dt>Publication rights</dt><dd>The maintainer confirmed rights to publish original code, documentation and assets, including any required employer or client approvals.</dd></div>
+          </dl>
+          <div class="release-links">
+            <a href="https://github.com/anikitenko/fdo/blob/v1.0.7/third_party/review.json">Completed review ledger ↗</a>
+            <a href="https://github.com/anikitenko/fdo/blob/v1.0.7/docs/PUBLICATION_RIGHTS_STATEMENT.md">Signed publication declaration ↗</a>
+          </div>
+          <p class="release-scope">The ledger records the maintainer’s confirmation for this release.
+            The detached signature covers the earlier revision named in the declaration.</p>
+        </details>
+      </section>
       <div class="principles container" aria-label="Project foundations">
         <span>DESIGNED TO BE YOURS</span>
         <p>Plugin driven</p>
@@ -187,7 +243,7 @@
         aria-labelledby="tour-heading"
       >
         <div class="section-heading">
-          <p class="eyebrow">INSIDE FDO 1.0.6</p>
+          <p class="eyebrow">EXPLORE THE WORKSPACE</p>
           <h2 id="tour-heading">
             From the first idea<br />to a tool you can ship.
           </h2>
@@ -610,8 +666,8 @@
           </h2>
           <p>
             Build and refine plugins with SDK-aware AI assistance.
-            Connect your own <strong>Codex CLI</strong> installation; FDO does
-            not bundle it. Skills, MCP tools and Hooks are currently
+            Connect your own <strong>Codex CLI</strong> installation. FDO
+            uses it for coding requests. Skills, MCP tools and Hooks are currently
             supported for Codex coding assistants.
           </p>
         </div>
@@ -620,8 +676,8 @@
             <span class="use-case-label">SKILLS</span>
             <h3>Your reusable instructions.</h3>
             <p>
-              Import SKILL.md workflows and assign them to saved Codex
-              assistants. Load the right conventions for the task at hand.
+              Preview and select skills with Import from local Codex, or import
+              a SKILL.md file. Enable and assign each skill to saved assistants.
             </p>
             <a href="ai-coding.html#skills">Explore Skills ↗</a>
           </article>
@@ -775,34 +831,35 @@ fdo dev ./my-tool</code></pre>
               <h2>Your next tool<br />starts here.</h2>
             </div>
             <p>
-              Get FDO 1.0.6 for your platform on GitHub Releases. Release notes
-              include version details, checksums, and signing status.
+              Get FDO 1.0.7 for your platform on GitHub Releases. Release notes
+              include checksums, per-platform test reports, software inventories
+              (SBOMs), third-party notices and Git corresponding source.
             </p>
           </div>
           <div class="download-grid">
             <a
               class="download-card"
-              href="https://github.com/anikitenko/fdo/releases/tag/v1.0.6"
+              href="https://github.com/anikitenko/fdo/releases/tag/v1.0.7"
               ><span class="os-icon" aria-hidden="true">⌘</span>
               <h3>macOS</h3>
-              <p>Apple Silicon & Intel</p>
+              <p>Apple Silicon &amp; Intel · Signed &amp; notarized</p>
               <span class="download-format"
                 >DMG / ZIP <span aria-hidden="true">↗</span></span
               ></a
             >
             <a
               class="download-card"
-              href="https://github.com/anikitenko/fdo/releases/tag/v1.0.6"
+              href="https://github.com/anikitenko/fdo/releases/tag/v1.0.7"
               ><span class="os-icon windows-icon" aria-hidden="true">⊞</span>
               <h3>Windows</h3>
-              <p>x64</p>
+              <p>x64 · Unsigned</p>
               <span class="download-format"
                 >Installer / Portable <span aria-hidden="true">↗</span></span
               ></a
             >
             <a
               class="download-card"
-              href="https://github.com/anikitenko/fdo/releases/tag/v1.0.6"
+              href="https://github.com/anikitenko/fdo/releases/tag/v1.0.7"
               ><span class="os-icon" aria-hidden="true">&gt;_</span>
               <h3>Linux</h3>
               <p>x64</p>
@@ -812,15 +869,16 @@ fdo dev ./my-tool</code></pre>
             >
           </div>
           <p class="release-note">
-            FDO <strong>1.0.6 is available</strong>. Read the
-            <a href="https://github.com/anikitenko/fdo/releases/tag/v1.0.6"
-              >1.0.6 release notes</a
-            >
-            for platform assets, checksums and signing details. You can also
-            <a href="https://github.com/anikitenko/fdo#quick-start"
-              >build from source</a
-            >. Prerelease builds may be unsigned; check their release notes.
+            Inspect the <a href="https://github.com/anikitenko/fdo/releases/download/v1.0.7/SHA256SUMS">SHA-256 checksums</a>
+            and <a href="https://github.com/anikitenko/fdo/releases/download/v1.0.7/release-manifest.json">release manifest</a>
+            before installing. The per-platform evidence below includes packaged test results and licensing clearance.
           </p>
+          <div class="release-links platform-evidence" aria-label="Published platform evidence">
+            <a href="https://github.com/anikitenko/fdo/releases/download/v1.0.7/fdo-1.0.7-mac-arm64-provenance.json">macOS Apple Silicon evidence ↗</a>
+            <a href="https://github.com/anikitenko/fdo/releases/download/v1.0.7/fdo-1.0.7-mac-x64-provenance.json">macOS Intel evidence ↗</a>
+            <a href="https://github.com/anikitenko/fdo/releases/download/v1.0.7/fdo-1.0.7-win-x64-provenance.json">Windows evidence ↗</a>
+            <a href="https://github.com/anikitenko/fdo/releases/download/v1.0.7/fdo-1.0.7-linux-x64-provenance.json">Linux evidence ↗</a>
+          </div>
         </div>
       </section>
       <section
@@ -901,7 +959,7 @@ fdo dev ./my-tool</code></pre>
             <p>
               Follow the <a href="workshops.html">beginner video workshops</a>
               to build your first plugin and connect a real API. Install FDO
-              1.0.6, create a plugin from one of the
+              1.0.7, create a plugin from one of the
               <a href="templates.html">ten built-in templates</a>, and run its
               tests. Use the editor and Live UI to customize it, then sign and
               deploy it. The <a href="cli.html">FDO CLI guide</a> covers

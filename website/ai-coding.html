@@ -4,20 +4,20 @@
     <meta charset="utf-8" />
     <meta name="viewport" content="width=device-width,initial-scale=1" />
     <meta name="theme-color" content="#111713" />
-    <title>FDO AI coding — Built-in Codex, Skills, MCP &amp; Hooks</title>
+    <title>FDO AI coding — Local Codex CLI, Skills, MCP &amp; Hooks</title>
     <meta
       name="description"
-      content="Build and refine FDO plugins with SDK-aware AI. The Codex CLI is built in, with Skills, MCP tools and Hooks configurable per coding assistant."
+      content="Build and refine FDO plugins with SDK-aware AI. Connect your local Codex CLI, import selected skills and configure MCP tools and Hooks per coding assistant."
     />
     <link rel="canonical" href="https://fdo.alexvwan.me/ai-coding.html" />
     <meta property="og:type" content="website" />
     <meta
       property="og:title"
-      content="FDO AI coding — Built-in Codex, Skills, MCP &amp; Hooks"
+      content="FDO AI coding — Local Codex CLI, Skills, MCP &amp; Hooks"
     />
     <meta
       property="og:description"
-      content="Build and refine FDO plugins with SDK-aware AI. The Codex CLI is built in, with Skills, MCP tools and Hooks configurable per coding assistant."
+      content="Build and refine FDO plugins with SDK-aware AI. Connect your local Codex CLI, import selected skills and configure MCP tools and Hooks per coding assistant."
     />
     <meta property="og:url" content="https://fdo.alexvwan.me/ai-coding.html" />
     <meta
@@ -33,11 +33,11 @@
     <meta name="twitter:card" content="summary_large_image" />
     <meta
       name="twitter:title"
-      content="FDO AI coding — Built-in Codex, Skills, MCP &amp; Hooks"
+      content="FDO AI coding — Local Codex CLI, Skills, MCP &amp; Hooks"
     />
     <meta
       name="twitter:description"
-      content="Build and refine FDO plugins with SDK-aware AI. The Codex CLI is built in, with Skills, MCP tools and Hooks configurable per coding assistant."
+      content="Build and refine FDO plugins with SDK-aware AI. Connect your local Codex CLI, import selected skills and configure MCP tools and Hooks per coding assistant."
     />
     <meta
       name="twitter:image"
@@ -51,8 +51,8 @@
         "@type": "WebPage",
         "@id": "https://fdo.alexvwan.me/ai-coding.html#page",
         "url": "https://fdo.alexvwan.me/ai-coding.html",
-        "name": "FDO AI coding \u2014 Built-in Codex, Skills, MCP & Hooks",
-        "description": "Build and refine FDO plugins with SDK-aware AI. The Codex CLI is built in, with Skills, MCP tools and Hooks configurable per coding assistant.",
+        "name": "FDO AI coding \u2014 Local Codex CLI, Skills, MCP & Hooks",
+        "description": "Build and refine FDO plugins with SDK-aware AI. Connect your local Codex CLI, import selected skills and configure MCP tools and Hooks per coding assistant.",
         "isPartOf": {
           "@id": "https://fdo.alexvwan.me/#website"
         },
@@ -95,12 +95,12 @@
         lifecycle Hooks—all configured inside FDO.
       </p>
       <div class="ai-scope-note">
-        <strong>Codex CLI is built in.</strong>
+        <strong>Connect your local Codex CLI.</strong>
         <p>
-          Packaged FDO includes the Codex CLI runtime. You do not need to
-          install a separate Codex CLI to use the integrated coding assistant.
-          Configure and sign in to your Codex assistant in FDO; your provider’s
-          account access and usage terms still apply.
+          FDO 1.0.7 connects to a separately installed Codex CLI. Open AI
+          Assistants to follow the installation guide, enter or browse for
+          the executable, test the connection and sign in. Your provider’s
+          account access and usage terms apply.
         </p>
         <span
           >Skills, MCP and Hooks are currently supported for Codex coding
@@ -159,6 +159,9 @@
           front matter. Assign it to one or more saved Codex coding assistants
           and enable it. Use skills for team conventions, review checklists or
           repeatable authoring guidance.
+          <strong>Import from local Codex</strong> lets you preview and select
+          instructions from your local Codex and user skills folders. Imported
+          skills start disabled and unassigned until you choose where to use them.
         </p>
         <p>
           The assistant initially sees the skill’s name and description. Full
@@ -266,7 +269,10 @@ Keep credentials outside plugin source.</code></pre>
         <ol>
           <li>
             Open <strong>Settings → AI Assistants</strong>, add a Codex coding
-            assistant and complete its sign-in/configuration. Install Codex CLI separately and use Test Codex CLI or Browse to connect it.
+            assistant. Use the <strong>Installation guide</strong> to install
+            Codex CLI, or enter its existing path. Choose <strong>Test Codex CLI</strong>
+            to check detection, or <strong>Browse for Codex CLI…</strong> to locate
+            it. Complete sign-in and choose a model.
           </li>
           <li>
             Open <strong>Settings → AI Extensions → Codex</strong>. Choose
@@ -290,10 +296,16 @@ Keep credentials outside plugin source.</code></pre>
           </li>
         </ol>
         <p>
-          FDO uses extensions explicitly configured and assigned inside FDO; do
-          not assume your global Codex setup is imported. The built-in Codex
-          runtime, extension permissions, external tool installation and
-          provider sign-in are distinct pieces of setup.
+          FDO uses the skills, MCP tools and Hooks you explicitly configure
+          and assign inside FDO. Skill import copies the selected SKILL.md
+          instructions into FDO.
+          Configure MCP connections, credentials and Hook commands in AI Extensions.
+        </p>
+        <p>
+          Existing Codex assistants keep their model and extension assignments.
+          If the CLI is unavailable, connect it from the setup prompt. Your
+          draft stays in the editor while you complete setup.
+          <a href="index.html#release-1-0-7">See what changed in FDO 1.0.7 ↗</a>
         </p>
         <p>
           <a class="button button-primary" href="index.html#download"

@@ -1868,3 +1868,75 @@ h2 {
     font-size: 12px;
   }
 }
+
+/* Release information uses the same reading order with or without JavaScript. */
+.release-intro {
+  display: block;
+  max-width: 440px;
+  margin-top: 22px;
+  color: var(--accent);
+  font-size: 14px;
+}
+.release-intro:hover,
+.release-overview a:hover,
+.platform-evidence a:hover { text-decoration: underline; }
+.release-overview {
+  padding-block: 48px;
+  border-top: 2px solid var(--accent);
+  border-bottom: 1px solid var(--line);
+}
+.release-highlights {
+  display: grid;
+  grid-template-columns: repeat(3, minmax(0, 1fr));
+  gap: 32px;
+  margin-top: 36px;
+}
+.release-highlights article {
+  padding-top: 20px;
+  border-top: 1px solid var(--line);
+}
+.release-highlights h3 { font-size: 19px; font-weight: 500; margin-bottom: 12px; }
+.release-highlights p,
+.release-checklist dd,
+.release-scope { color: var(--muted); font-size: 14px; line-height: 1.8; }
+.release-highlights a { display: inline-block; margin-top: 12px; color: var(--accent); font-size: 14px; }
+.release-evidence {
+  display: flex;
+  align-items: center;
+  gap: 32px;
+  justify-content: space-between;
+  margin-top: 32px;
+  padding: 22px 26px;
+  background: #1b261b;
+  border-left: 2px solid var(--accent);
+  font-size: 14px;
+}
+.release-evidence p { max-width: 740px; color: var(--muted); }
+.release-evidence strong { color: var(--text); font-weight: 500; }
+.release-evidence a { flex-shrink: 0; color: var(--accent); }
+.release-checklist { margin-top: 26px; }
+.release-checklist summary {
+  cursor: pointer;
+  padding-block: 8px;
+  font-size: 15px;
+}
+.release-checklist summary:focus-visible { outline: 2px solid var(--accent); outline-offset: 5px; }
+.release-checklist dl {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: 24px 48px;
+  margin-block: 24px;
+}
+.release-checklist dt { color: var(--accent); font-size: 15px; margin-bottom: 6px; }
+.release-checklist dd { margin: 0; }
+.release-links { display: flex; flex-wrap: wrap; gap: 12px 28px; font-size: 14px; }
+.release-checklist .release-links { color: var(--accent); }
+.release-scope { margin-top: 16px; max-width: 740px; }
+.platform-evidence { margin-top: 20px; }
+@media (max-width: 800px) {
+  #release-1-0-7 { scroll-margin-top: 50px; }
+  .release-highlights { grid-template-columns: minmax(0, 1fr); gap: 24px; }
+  .release-evidence { align-items: flex-start; flex-direction: column; gap: 12px; padding: 20px; }
+  .release-checklist dl { grid-template-columns: minmax(0, 1fr); gap: 20px; }
+  .release-overview { padding-block: 36px; }
+}
