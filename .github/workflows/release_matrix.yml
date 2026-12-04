@@ -229,5 +229,6 @@ jobs:
         run: node scripts/release/publish.cjs
         env:
           GH_TOKEN: ${{ github.token }}
+          DEEPL_AUTH_KEY: ${{ secrets.DEEPL_AUTH_KEY }}
           RELEASE_VERSION: ${{ needs.validate.outputs.version }}
           RELEASE_COMMIT: ${{ needs.validate.outputs.commit }}
