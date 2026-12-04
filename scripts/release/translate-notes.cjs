@@ -1,5 +1,9 @@
 'use strict';
 
+const {execFile} = require('node:child_process');
+const {promisify} = require('node:util');
+const run = promisify(execFile);
+
 function releaseHighlights(body) {
     const section = body.split(/^## /m).find(part => /^What['’]s Changed\s*$/m.test(part.split('\n', 1)[0]));
     return (section ?? '').split('\n')
@@ -9,30 +13,30 @@ function releaseHighlights(body) {
         .map(line => line.slice(0, 500));
 }
 
-async function translateHighlights(body, {key, fetcher = fetch, warn = console.warn} = {}) {
-    if (!key) return '';
+async function translateText(text, language, runCommand = run) {
+    const input = {Text: text, SourceLanguageCode: 'en', TargetLanguageCode: language};
+    const {stdout} = await runCommand('aws', [
+        'translate', 'translate-text', '--cli-input-json', JSON.stringify(input),
+        '--output', 'json', '--no-cli-pager',
+    ], {timeout: 15000, maxBuffer: 65536});
+    const result = JSON.parse(stdout);
+    if (result.TargetLanguageCode !== language || typeof result.TranslatedText !== 'string') return '';
+    return result.TranslatedText.trim();
+}
+
+async function translateHighlights(body, {enabled, runCommand, warn = console.warn} = {}) {
+    if (!enabled) return '';
     const source = releaseHighlights(body);
     if (!source.length) return '';
 
-    const host = key.endsWith(':fx') ? 'api-free.deepl.com' : 'api.deepl.com';
     const translations = {};
     await Promise.all(['uk', 'es'].map(async language => {
         try {
-            const response = await fetcher(`https://${host}/v2/translate`, {
-                method: 'POST',
-                redirect: 'error',
-                headers: {Authorization: `DeepL-Auth-Key ${key}`, 'Content-Type': 'application/json'},
-                body: JSON.stringify({text: source, source_lang: 'EN', target_lang: language.toUpperCase()}),
-                signal: AbortSignal.timeout(15000),
-            });
-            if (!response.ok) throw new Error();
-            const result = (await response.json()).translations?.map(item => item.text?.trim());
-            if (result?.length !== source.length || !result.every(line => typeof line === 'string' && line.length > 0 && line.length <= 2000)) {
-                throw new Error();
-            }
+            const result = await Promise.all(source.map(text => translateText(text, language, runCommand)));
+            if (!result.every(line => line.length > 0 && line.length <= 2000)) throw new Error();
             translations[language] = result;
         } catch {
-            warn(`Could not translate release highlights to ${language}. The original notes are still available.`);
+            warn(`Amazon Translate did not return all release highlights for ${language}. The original notes are still available.`);
         }
     }));
     if (!Object.keys(translations).length) return '';

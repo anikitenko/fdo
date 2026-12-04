@@ -225,10 +225,21 @@ jobs:
         uses: actions/attest-build-provenance@4d101475d8b20a2381f78447822ac1eab6504dd8 # v4
         with:
           subject-path: release-assets/*
+      - name: Assume the Amazon Translate role
+        id: translate-aws
+        if: vars.AWS_TRANSLATE_ROLE_ARN != ''
+        continue-on-error: true
+        timeout-minutes: 2
+        uses: aws-actions/configure-aws-credentials@45666896f5d8e0f10ae255413f3a4cdd03bdc8f5 # v6.3.1
+        with:
+          aws-region: ${{ vars.AWS_TRANSLATE_REGION || 'us-east-1' }}
+          role-to-assume: ${{ vars.AWS_TRANSLATE_ROLE_ARN }}
+          role-session-name: fdo-release-translate-${{ github.run_id }}
+          retry-max-attempts: 2
       - name: Publish the verified release with electron-builder
         run: node scripts/release/publish.cjs
         env:
           GH_TOKEN: ${{ github.token }}
-          DEEPL_AUTH_KEY: ${{ secrets.DEEPL_AUTH_KEY }}
+          RELEASE_TRANSLATE_NOTES: ${{ steps.translate-aws.outcome == 'success' }}
           RELEASE_VERSION: ${{ needs.validate.outputs.version }}
           RELEASE_COMMIT: ${{ needs.validate.outputs.commit }}
