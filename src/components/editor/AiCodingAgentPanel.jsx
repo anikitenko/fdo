@@ -16,7 +16,8 @@ import {assertValidationRecoveryCurrent, retainValidationRecovery} from './utils
 import {assertWorkspaceReviewCurrent, retainWorkspaceReview, reviewRepairDisposition, deferredReviewRepairMessage} from './utils/aiWorkspaceReviewRecovery';
 import AiUsagePopover from "../ai-chat/AiUsagePopover";
 import {repairGeneratedUnusedImports} from '../../utils/plugins/validation/generatedUnusedImports';
-import FdoAiMark from "../ai/FdoAiMark";
+import FdoPet, {FdoPetActivity} from "../common/FdoPet";
+import AiCodingActivity from "./AiCodingActivity";
 import AiTimeEstimate from '../ai/AiTimeEstimate';
 import {createCodingEstimator} from '../../utils/ai/assistant/aiCodingEstimate';
 import React, {useEffect, useMemo, useReducer, useRef, useState} from "react";
@@ -144,7 +145,12 @@ export function getRequestProgressStage(phase = "", hasResponse = false, attempt
         case "tests": stage = "Running plugin tests"; break;
         case "explanation": stage = "Explaining code"; break;
         case "answer": stage = "Preparing an answer"; break;
+        case "reasoning": stage = "Thinking"; break;
+        case "file-read": stage = "Reading workspace files"; break;
+        case "skill-read":
+        case "skill-load": stage = "Loading skill instructions"; break;
         case "routing-safety": stage = "Checking request safety"; break;
+        case "file-context":
         case "retrieval":
         case "reference": stage = "Gathering workspace context"; break;
         case "plugin-runtime": stage = "Checking plugin runtime"; break;
@@ -168,7 +174,7 @@ export function getRequestProgressStage(phase = "", hasResponse = false, attempt
     return attempt > 1 ? `${stage} · attempt ${attempt}` : stage;
 }
 
-function AiCodingRequestProgress({elapsedMs, entries, hasResponse, attempt, streamStatus, workspaceStage, estimate, estimateDetails, estimateProgress, confidence}) {
+function AiCodingRequestProgress({elapsedMs, entries, hasResponse, attempt, streamStatus, workspaceStage, estimate, estimateDetails, estimateProgress, confidence, timeline}) {
     const latest = entries[entries.length - 1];
     const stage = getRequestProgressStage(latest?.metadata?.phase, hasResponse, attempt, workspaceStage);
     const activity = streamStatus || latest?.message || buildAiCodingWaitingStatus({elapsedMs});
@@ -183,7 +189,7 @@ function AiCodingRequestProgress({elapsedMs, entries, hasResponse, attempt, stre
         >
             <div className={styles["request-progress-header"]}>
                 <div className={styles["request-progress-heading"]}>
-                    <FdoAiMark size={24} active phase={hasResponse ? 'responding' : 'waiting'} />
+                    <FdoPetActivity/>
                     <div>
                         <strong>{stage}</strong>
                         <span>Live work status</span>
@@ -197,16 +203,7 @@ function AiCodingRequestProgress({elapsedMs, entries, hasResponse, attempt, stre
             <p className={styles["request-progress-activity"]}>{activity}</p>
             <AiTimeEstimate text={estimate} details={estimateDetails} progress={estimateProgress}/>
             <AiCodingConfidence confidence={confidence}/>
-            {entries.length > 1 && (
-                <details className={styles["request-progress-details"]}>
-                    <summary>Recent activity ({entries.length - 1})</summary>
-                    <div className={styles["request-status-list"]}>
-                        {entries.slice(0, -1).map((entry) => (
-                            <p key={entry.id} className={styles["request-status-item"]}>{entry.message}</p>
-                        ))}
-                    </div>
-                </details>
-            )}
+            {timeline}
         </section>
     );
 }
@@ -867,6 +864,8 @@ export default function AiCodingAgentPanel({ codeEditor, response, setResponse, 
     const [guideRecovery, setGuideRecovery] = useState(null);
     const [responseApplied, setResponseApplied] = useState(false);
     const [requestStatusEntries, setRequestStatusEntries] = useState([]);
+    const [activityEntries, setActivityEntries] = useState([]);
+    const activityDetailsRef = useRef(null);
     const [requestElapsedMs, setRequestElapsedMs] = useState(0);
     const [stageElapsedMs, setStageElapsedMs] = useState(0);
     const [requestAttempt, setRequestAttempt] = useState(0);
@@ -1022,6 +1021,12 @@ export default function AiCodingAgentPanel({ codeEditor, response, setResponse, 
         const normalizedMessage = String(message || "").trim();
         if (!normalizedMessage) return;
         setRequestStatusEntries((existing) => upsertAiCodingRequestStatus(existing, normalizedMessage, metadata));
+        setActivityEntries(existing => {
+            const last = existing.at(-1);
+            if (last?.message === normalizedMessage && last.metadata.phase === metadata.phase
+                && last.metadata.paths?.join("\n") === metadata.paths?.join("\n")) return existing;
+            return [...existing, {id: existing.length, message: normalizedMessage, metadata}];
+        });
         recordCodingLifecycle("request-status", {message: normalizedMessage, phase: metadata?.phase || ""});
     };
 
@@ -1174,8 +1179,17 @@ export default function AiCodingAgentPanel({ codeEditor, response, setResponse, 
             estimateDetails,
             estimateProgress,
             confidence,
+            entries: activityEntries,
+            detached: eventDocument !== document,
         });
-    }, [onActivityChange, skillReview, isLoading, requestStatusEntries, hasResponse, streamStatus, error, requestElapsedMs, stageElapsedMs, progressStage, operationSummary, finishEstimate, estimateDetails, estimateProgress, confidence]);
+    }, [onActivityChange, skillReview, isLoading, requestStatusEntries, hasResponse, streamStatus, error, requestElapsedMs, stageElapsedMs, progressStage, operationSummary, finishEstimate, estimateDetails, estimateProgress, confidence, activityEntries, eventDocument]);
+
+    const hasActivity = activityEntries.length > 0;
+    useEffect(() => {
+        if (isLoading && eventDocument !== document && activityDetailsRef.current) {
+            activityDetailsRef.current.open = true;
+        }
+    }, [isLoading, eventDocument, hasActivity]);
 
     // Store handlers in refs to ensure proper cleanup and prevent duplicates
     const handlersRef = useRef({
@@ -3538,10 +3552,12 @@ Rules:
         appliedSnapshotRef.current = null;
         const userMessage = {role: "user", content: requestPrompt, snapshot: virtualFS.fs.version()?.version ?? ""};
         saveConversation([...priorConversation, userMessage]);
+        setRequestStatusEntries([]);
+        setActivityEntries([]);
+        pushRequestStatus("Preparing the coding request.", {phase: "launch"});
         setIsLoading(true);
         setError(null);
         setResponse("");
-        setRequestStatusEntries([]);
         setResponseApplied(false);
         responseRef.current = "";
         setOperationSummary(null);
@@ -3825,6 +3841,18 @@ Rules:
                     ? "focused"
                     : (fastLocalEdit ? "targeted" : "full"),
             });
+            const contextPaths = new Set(referencedWorkspaceFiles.map(file => file.path));
+            // Edit requests send the reference context, not the broader preview.
+            if (effectiveAction !== "edit") requestContexts.projectFilePaths.forEach(path => contextPaths.add(path));
+            const suppliedSourcePath = selectedCode
+                ? (['generate', 'edit', 'fix', 'explain'].includes(requestAction) ? fileTarget.path : currentFilePath)
+                : derivedFailingFilePath;
+            if (suppliedSourcePath && effectiveSelectedCode) contextPaths.add(suppliedSourcePath);
+            const paths = [...contextPaths];
+            const guides = paths.filter(path => /(?:^|\/)SKILL\.md$/i.test(path));
+            const sourcePaths = paths.filter(path => !guides.includes(path));
+            if (sourcePaths.length) pushRequestStatus("Prepared source context for the request.", {phase: "file-context", paths: sourcePaths});
+            if (guides.length) pushRequestStatus("Prepared workspace guide context.", {phase: "skill-read", paths: guides});
             const conversationContext = `Current plugin snapshot: ${userMessage.snapshot}.\n` + buildHistoryContext(priorConversation, content =>
                 validateAiCodingPluginScopeResponse({text: content, workspaceFiles: refreshedProjectFiles}).ok);
             const styleReviewContext = reviewRequest ? `\n${workspaceReviewContext(getAllProjectFiles())}` : '';
@@ -4737,6 +4765,7 @@ Rules:
         setRepairNotice(null);
         setResponse("");
         setRequestStatusEntries([]);
+        if (!preserveRecovery) setActivityEntries([]);
         responseRef.current = "";
         setError(null);
         setOperationSummary(null);
@@ -4897,21 +4926,29 @@ Rules:
         );
     }
 
+    const showFloatingProgress = isLoading && eventDocument !== document;
+    const activityTimeline = hasActivity && <details ref={activityDetailsRef} className={styles["request-progress-details"]}>
+        <summary>{isLoading ? "Live activity" : "Last request activity"} ({activityEntries.length})</summary>
+        <AiCodingActivity entries={activityEntries}/>
+    </details>;
     const requestProgress = <AiCodingRequestProgress
         elapsedMs={requestElapsedMs} entries={requestStatusEntries} hasResponse={!!response}
         attempt={requestAttempt} streamStatus={streamStatus} workspaceStage={workspaceStage}
         estimate={finishEstimate} estimateDetails={estimateDetails} estimateProgress={estimateProgress}
-        confidence={confidence}/>;
+        confidence={confidence} timeline={showFloatingProgress ? activityTimeline : undefined}/>;
     return (
         <div
             className={styles["ai-coding-agent-panel"]}
             ref={panelContentRef}
+            data-pet-scope
             onKeyDown={handlePanelKeyDownWithHotkeys}
             onKeyUp={handleHotkeyKeyUp}
             tabIndex={0}
         >
-            {isLoading && eventDocument !== document && <div className={styles['floating-progress']}>{requestProgress}</div>}
+            {showFloatingProgress && <div className={styles['floating-progress']}>{requestProgress}</div>}
             <div className={styles["panel-header"]}>
+                <FdoPet label="FDO pet · Focus request field" eventDocument={eventDocument}
+                        onClick={() => promptInputRef.current?.focus()}/>
                 <AiUsagePopover surface="coding" />
                 <Button
                     size="small"
@@ -4931,6 +4968,7 @@ Rules:
             </div>
 
             <div className={styles["panel-content"]}>
+            {!showFloatingProgress && activityTimeline}
             <section aria-label="Conversation history" data-testid="ai-conversation-history" className={styles["conversation-history"]}>
 
                 <details className={styles['request-help']} open={eventDocument === document}>

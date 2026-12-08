@@ -45,8 +45,49 @@ export function explainPublishingError(message) {
     return hint ? `${message}\n  How to fix:\n${hint[1].map((line, i) => `    ${i + 1}. ${line}`).join('\n')}` : message;
 }
 
+// Keep this list aligned with the registry's top-level package policy.
+const OMITTED_PACKAGE_FIELDS = ['scripts', 'bin', 'exports', 'optionalDependencies',
+    'bundledDependencies', 'bundleDependencies', 'overrides', 'resolutions'];
+
+const PROTECTED_PACKAGE_FIELDS = new Set(['name', 'version', 'author', 'description', 'source', 'main',
+    'module', 'fdo', 'dependencies', 'peerDependencies']);
+
+export function preparePublishingFiles(files) {
+    const unchanged = {files, notes: []};
+    const manifest = files['package.json'];
+    if (manifest === undefined) return unchanged;
+    const bytes = Buffer.isBuffer(manifest) ? manifest : Buffer.from(manifest);
+    if (bytes.length > MAX_FILE_BYTES || !isUtf8(bytes) || bytes.includes(0)) return unchanged;
+    let pkg;
+    try {pkg = JSON.parse(bytes.toString('utf8'));}
+    catch {return unchanged;}
+    if (!pkg || typeof pkg !== 'object' || Array.isArray(pkg)) return unchanged;
+
+    const publishing = pkg.fdo?.publishing;
+    const configured = publishing != null && Object.hasOwn(publishing, 'omitPackageFields');
+    const custom = configured ? publishing.omitPackageFields : [];
+    if (!Array.isArray(custom) || custom.some(field => typeof field !== 'string' || !field.trim()))
+        throw new Error('package.json fdo.publishing.omitPackageFields must be an array of non-empty top-level field names.');
+    const protectedField = custom.find(field => PROTECTED_PACKAGE_FIELDS.has(field));
+    if (protectedField)
+        throw new Error(`package.json fdo.publishing.omitPackageFields cannot omit "${protectedField}" because it describes the plugin or its runtime requirements.`);
+
+    const removed = [...new Set([...OMITTED_PACKAGE_FIELDS, ...custom])].filter(field => Object.hasOwn(pkg, field));
+    if (!removed.length && !configured) return unchanged;
+    for (const field of removed) delete pkg[field];
+    if (configured) {
+        delete publishing.omitPackageFields;
+        if (!Object.keys(publishing).length) delete pkg.fdo.publishing;
+    }
+    const names = removed.map(field => OMITTED_PACKAGE_FIELDS.includes(field) ? field : JSON.stringify(field));
+    return {
+        files: {...files, 'package.json': Buffer.from(JSON.stringify(pkg, null, 2) + '\n')},
+        notes: names.length ? [`Omitted package.json fields from the registry publishing copy: ${names.join(', ')}.`] : [],
+    };
+}
+
 // This consumes inert source data only. Registry validation never imports or runs a plugin.
-export function checkPublishingFiles(files) {
+export function checkPublishingFiles(files, preparationNotes = []) {
     const errors = [], names = new Set(), text = new Map();
     const entries = Object.entries(files);
     let total = 0;
@@ -76,11 +117,11 @@ export function checkPublishingFiles(files) {
     }
     return {valid: !errors.length, errors, fileCount: entries.length, sourceBytes: total,
         ...(proposal ? {proposal} : {}), policy: provenance,
-        notes: ['Local source preflight only. The registry rechecks signatures, certificate status, account ownership, reserved IDs, release versions and server-side scans on upload.']};
+        notes: [...preparationNotes, 'Local source preflight only. The registry rechecks signatures, certificate status, account ownership, reserved IDs, release versions and server-side scans on upload.']};
 }
 
-export function requirePublishingFiles(files) {
-    const report = checkPublishingFiles(files);
+export function requirePublishingFiles(files, preparationNotes) {
+    const report = checkPublishingFiles(files, preparationNotes);
     if (!report.valid) throw Object.assign(new Error('Registry publishing check failed:\n' + report.errors.map(error => `- ${error}`).join('\n')), {code: 'PUBLISHING_CHECK_FAILED', report});
     return report;
 }

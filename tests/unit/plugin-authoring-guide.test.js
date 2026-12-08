@@ -80,10 +80,13 @@ process.stdout.write(result.renderView());`;
     test("contains provider-neutral safety, UI, and test guidance", () => {
         const guide = buildPluginAuthoringGuide();
         expect(guide).toContain(`v${PLUGIN_AUTHORING_GUIDE_VERSION}`);
+        expect(guide).toContain('root .fdoignore to exclude');
+        expect(guide).toContain('fdo.publishing.omitPackageFields');
+        expect(guide).toContain('preserve fdo.compatibility');
         expect(guide).toContain("Do not claim all models produce identical results");
         expect(guide).toContain("node:test and node:assert/strict");
         expect(guide).toContain("Do not require cloud credentials");
-        expect(guide).toContain("await window.FDOCharts.create(element");
+        expect(guide).toContain("inline defineRenderOnLoad or defineRenderOnLoadActions callback: await window.FDOCharts.create(element");
         expect(guide).toContain("controller.update(fullConfig)");
         expect(guide).toContain("distinctive visual identity");
         expect(guide).toContain("installed SDK evidence");

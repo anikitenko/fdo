@@ -30,6 +30,7 @@ test('fetches and reads a real Git branch and tag without checking out code; rem
         await mkdir(path.join(root, 'plugin'));
         await writeFile(path.join(root, 'plugin/package.json'), '{"main":"index.cjs"}');
         await writeFile(path.join(root, 'plugin/index.cjs'), 'module.exports = {};');
+        await writeFile(path.join(root, 'plugin/.fdoignore'), 'dist/\r\n');
         await writeFile(path.join(root, 'plugin/icon.png'), Buffer.from([0, 255, 0, 127]));
         await git(['add', '.']);
         await git(['-c', 'user.name=Test', '-c', 'user.email=test@example.test', '-c', 'commit.gpgSign=false', 'commit', '-m', 'collection']);
@@ -47,9 +48,10 @@ test('fetches and reads a real Git branch and tag without checking out code; rem
             expect(result.commit).toMatch(/^[a-f0-9]{40}$/);
         }
         const snapshot = await readPluginRepository({...input, targetRevision: 'v1.0.0', path: '/plugin'}, run);
-        expect(snapshot.files.map(file => file.path)).toEqual(['icon.png', 'index.cjs', 'package.json']);
-        expect(snapshot.files[0].content).toEqual(Buffer.from([0, 255, 0, 127]));
-        expect(snapshot.files[1].content.toString()).toBe('module.exports = {};');
+        expect(snapshot.files.map(file => file.path)).toEqual(['.fdoignore', 'icon.png', 'index.cjs', 'package.json']);
+        expect(snapshot.files[0].content).toEqual(Buffer.from('dist/\r\n'));
+        expect(snapshot.files[1].content).toEqual(Buffer.from([0, 255, 0, 127]));
+        expect(snapshot.files[2].content.toString()).toBe('module.exports = {};');
         const pinnedCommit = snapshot.commit;
         await symlink('../plugins.yaml', path.join(root, 'plugin/unsafe-link'));
         await git(['add', '.']);

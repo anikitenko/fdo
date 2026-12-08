@@ -1,6 +1,9 @@
 import {resolveCodexCliInvocation} from '../../src/utils/ai/codex/codexCli';
+
+const mockIsolationCleanup = jest.fn(async () => {});
 /** @jest-environment node */
 import {EventEmitter} from 'node:events';
+import {setImmediate} from 'node:timers/promises';
 import fs from 'node:fs/promises';
 import os from 'node:os';
 import path from 'node:path';
@@ -16,10 +19,44 @@ jest.mock('electron', () => ({app: {getPath: jest.fn(), getAppPath: () => '/fdo'
 jest.mock('../../src/utils/persistence/store', () => ({settings: {get: jest.fn(), set: jest.fn()}}));
 jest.mock('../../src/utils/ai/codex/codexCli', () => ({resolveCodexCliInvocation: jest.fn(async () => ({command: '/fdo/codex', args: [], native: true, source: 'bundled', version: '0.162.1', execCapabilities: {supportsSandbox: true, supportsSkipGitRepoCheck: true, supportsModel: true}}))}));
 jest.mock('../../src/utils/ai/generation/geminiCli', () => ({resolveGeminiCliInvocation: jest.fn(async () => ({command: '/electron', args: ['/external/gemini.js'], bundled: false}))}));
-jest.mock('../../src/utils/plugins/security/pluginAssistantIsolation', () => ({CODEX_PROPOSAL_FEATURES: ['shell_tool', 'unified_exec', 'view_image', 'code_mode_host'], createPluginAssistantIsolation: async (invocation, _provider, _hostPaths, options) => ({command: invocation.command, args: [], options: {cwd: '/private/empty', shell: false}, skillNames: options?.codexSkills?.map(skill => skill.name), setActiveSkills: async () => {}, cleanup: async () => {}})}));
+jest.mock('../../src/utils/plugins/security/pluginAssistantIsolation', () => ({CODEX_PROPOSAL_FEATURES: ['shell_tool', 'unified_exec', 'view_image', 'code_mode_host'], createPluginAssistantIsolation: async (invocation, _provider, _hostPaths, options) => ({command: invocation.command, args: [], options: {cwd: '/private/empty', shell: false}, skillNames: options?.codexSkills?.map(skill => skill.name), setActiveSkills: async () => {}, cleanup: () => mockIsolationCleanup()})}));
 jest.mock('../../src/utils/sdk/installedSdkValidation', () => ({createInstalledSdkValidator: () => {const validate = () => []; validate.capabilities = {sdkVersion: 'test', fingerprint: 'test'}; validate.plan = () => []; return validate;}}));
 jest.mock('../../src/utils/ai/generation/codingWorkspaceGeneration', () => ({useStagedWorkspaceGeneration: (_provider, workspace) => !!workspace, generateStagedWorkspace: jest.fn()}));
 jest.mock('node:child_process', () => ({spawn: jest.fn()}));
+
+test('Codex waits for process exit before removing its private home after a pipe failure', async () => {
+    mockIsolationCleanup.mockClear();
+    const assistant = {id: 'cli-cleanup', provider: 'codex-cli', model: 'test-model'};
+    settings.get.mockImplementation((key, fallback) => key === 'ai.coding' ? [assistant] : fallback);
+    registerAiCodingAgentHandlers();
+    const handler = ipcMain.handle.mock.calls.find(([channel]) => channel === AiCodingAgentChannels.SMART_MODE)[1];
+    const event = {sender: Object.assign(new EventEmitter(), {isDestroyed: () => false}),
+        senderFrame: {send: jest.fn(), isDestroyed: () => false, detached: false}};
+    const child = Object.assign(new EventEmitter(), {
+        pid: 1234, exitCode: null, signalCode: null, killed: false,
+        stdout: new EventEmitter(), stderr: new EventEmitter(), stdin: new EventEmitter(),
+    });
+    let signalReceived;
+    const signal = new Promise(resolve => {signalReceived = resolve;});
+    child.kill = jest.fn(() => {child.killed = true; signalReceived(); return true;});
+    child.stdin.end = () => queueMicrotask(() => child.stdin.emit('error', new Error('Fixture pipe failed')));
+    spawn.mockReturnValueOnce(child);
+
+    const result = handler(event, {requestId: 'cleanup-after-pipe-failure', assistantId: assistant.id, prompt: 'Explain this plugin.'});
+    await signal;
+    try {
+        await setImmediate();
+        expect(child.listenerCount('exit')).toBe(1);
+        expect(mockIsolationCleanup).not.toHaveBeenCalled();
+    } finally {
+        child.signalCode = 'SIGTERM';
+        child.emit('exit', null, child.signalCode);
+        child.emit('close', null, child.signalCode);
+        await result;
+    }
+    expect(await result).toMatchObject({success: false, error: expect.stringContaining('Fixture pipe failed')});
+    expect(mockIsolationCleanup).toHaveBeenCalledTimes(1);
+});
 
 test.each(['codex-cli', 'gemini-cli'].flatMap(provider => [undefined, 'smaller-scope'].map(recoveryMode => [provider, recoveryMode])))('%s stages generation with recovery %s and emits only one final completion', async (provider, recoveryMode) => {
     const directory = await fs.mkdtemp(path.join(os.tmpdir(), 'fdo-cli-stages-'));

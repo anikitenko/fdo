@@ -11,7 +11,7 @@ const AI_OPERATIONS = ['assistants.list', 'request'];
 const normalizeScope = (value) => value.trim().toLowerCase().replace(/[^a-z0-9._-]+/g, '-').replace(/^-+|-+$/g, '');
 const bundle = (values) => Array.from(new Set(values)).sort((left, right) => left.localeCompare(right));
 /** Resolves the SDK helper a call targets, but only when it is imported from the FDO SDK. */
-function sdkHelperName(node, checker) {
+export function sdkHelperName(node, checker) {
     const callee = node.expression;
     const identifier = ts.isPropertyAccessExpression(callee) ? callee.expression : callee;
     if (!ts.isIdentifier(identifier))

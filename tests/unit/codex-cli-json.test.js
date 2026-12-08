@@ -1,4 +1,4 @@
-import {extractCodexJsonProgress, extractCodexJsonToolActivity, extractCodexJsonReasoningActivity, extractCodexJsonEventText, extractCodexFailure, isCodexJsonTurnStarted} from "../../src/utils/ai/codex/codexCliJson.js";
+import {extractCodexJsonProgress, extractCodexJsonToolActivity, extractCodexJsonReasoningActivity, extractCodexJsonEventText, extractCodexJsonFileRead, extractCodexFailure, isCodexJsonTurnStarted} from "../../src/utils/ai/codex/codexCliJson.js";
 
 describe("codex CLI JSON progress extraction", () => {
     test("uses friendly wording for turn start", () => {
@@ -62,4 +62,17 @@ test('recognizes native turn start without treating generic messages as generati
     expect(isCodexJsonTurnStarted('{"type":"turn.started"}')).toBe(true);
     expect(isCodexJsonTurnStarted('{"type":"thread.started"}')).toBe(false);
     expect(isCodexJsonTurnStarted('heartbeat')).toBe(false);
+});
+
+test("reports literal source and skill paths without command output or unrelated arguments", () => {
+    const event = (command, type = "item.started", exit_code) => JSON.stringify({
+        type, item: {type: "command_execution", command, exit_code, aggregated_output: "private content"},
+    });
+    expect(extractCodexJsonFileRead(event("/bin/zsh -lc 'sed -n 1,30p skills/review/SKILL.md'")))
+        .toEqual({paths: ["skills/review/SKILL.md"], started: true, failed: false});
+    expect(extractCodexJsonFileRead(event("cat 'src/my file.ts' src/other.ts", "item.completed", 1)))
+        .toEqual({paths: ["src/my file.ts", "src/other.ts"], started: false, failed: true});
+    expect(extractCodexJsonFileRead(event("cat /private/path.ts"))).toBeNull();
+    expect(extractCodexJsonFileRead(event("cat src/file.ts && echo secret"))).toBeNull();
+    expect(extractCodexJsonFileRead(event("rg needle src/index.ts"))).toBeNull();
 });

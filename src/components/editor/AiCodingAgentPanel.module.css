@@ -541,25 +541,6 @@
     color: #f6f7f9;
 }
 
-.request-progress-details .request-status-list {
-    padding-left: 10px;
-    border-left: 1px solid #2f343c;
-}
-
-.request-status-list {
-    margin-top: 6px;
-    display: flex;
-    flex-direction: column;
-    gap: 6px;
-}
-
-.request-status-item {
-    margin: 0;
-    font-size: 12px;
-    line-height: 1.45;
-    white-space: pre-line;
-}
-
 .response-container {
     margin-top: 12px;
     min-height: 0;

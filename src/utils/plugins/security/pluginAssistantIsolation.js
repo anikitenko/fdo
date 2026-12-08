@@ -8,6 +8,16 @@ import {codexSkillCatalog} from '../../ai/codex/codexSkillDisclosure';
 import os from 'node:os';
 
 const quote = value => JSON.stringify(value);
+async function writeAll(handle, content) {
+    let written = 0;
+    while (written < content.length) {
+        const result = await handle.write(content, written, content.length - written, written);
+        if (!result.bytesWritten) throw new Error('Unable to persist CLI authentication refresh.');
+        written += result.bytesWritten;
+    }
+}
+// Codex's background plugin clone can still be settling as the runtime exits.
+const privateHomeRemovalOptions = {recursive: true, force: true, maxRetries: 5, retryDelay: 100};
 export const CODEX_PROPOSAL_FEATURES = ['shell_tool', 'unified_exec', 'apps', 'multi_agent', 'browser_use', 'browser_use_external', 'computer_use', 'code_mode', 'code_mode_host', 'js_repl', 'view_image', 'remote_plugin', 'skill_search', 'skill_mcp_dependency_install', 'image_generation', 'artifact', 'workspace_dependencies', 'goals'];
 
 // Trusted CLI runtimes get only supplied context, a temporary workspace, and their own authentication.
@@ -19,7 +29,7 @@ export async function createPluginAssistantIsolation(invocation, provider, hostP
     const root = await fs.realpath(await fs.mkdtemp(path.join(os.tmpdir(), 'fdo-plugin-assistant-')));
     let mcpRuntime, hookRuntime;
     let hookListener = onHookActivity;
-    try {
+    const prepare = async () => {
         const home = path.join(root, 'home');
         const workspace = path.join(root, 'workspace');
         const config = path.join(home, provider === 'codex-cli' ? '.codex' : '.gemini');
@@ -141,11 +151,13 @@ export async function createPluginAssistantIsolation(invocation, provider, hostP
                         try {
                             handle = await fs.open(file.origin, 'r+');
                             if (digest(await handle.readFile()) !== file.digest) continue;
-                            let written = 0; while (written < refreshed.length) {const result = await handle.write(refreshed, written, refreshed.length - written, written); if (!result.bytesWritten) throw new Error('Unable to persist CLI authentication refresh.'); written += result.bytesWritten;} await handle.truncate(refreshed.length); await handle.sync();
+                            await writeAll(handle, refreshed); await handle.truncate(refreshed.length); await handle.sync();
                         } catch (error) {if (error.code !== 'ENOENT') throw error;}
                         finally {await handle?.close();}
                     }
-                } finally {await hookRuntime?.close(); await mcpRuntime?.close(); await fs.rm(root, {recursive: true, force: true});}
+                } finally {await hookRuntime?.close(); await mcpRuntime?.close(); await fs.rm(root, privateHomeRemovalOptions);}
             }};
-    } catch (error) {await hookRuntime?.close(); await mcpRuntime?.close(); await fs.rm(root, {recursive: true, force: true}); throw error;}
+    };
+    try {return await prepare();}
+    catch (error) {await hookRuntime?.close(); await mcpRuntime?.close(); await fs.rm(root, privateHomeRemovalOptions); throw error;}
 }

@@ -48,6 +48,34 @@ test('Editor window should open correctly', async () => {
   await expectNoToastContaining(editorWindow, /Failed to initialize editor workspace/i);
 });
 
+test('Editor suggests host compatibility flags in the plugin package', async () => {
+  const editorWindow = await openEditorWithMockedIPC(electronApp);
+  await editorWindow.waitForFunction(() => window.__editorTestApi?.getState().activeTabId === '/index.ts');
+  await editorWindow.getByText('package.json', {exact: true}).first().click();
+  await editorWindow.waitForFunction(() => window.__editorTestApi?.getEditorLocation().uri === 'file:///package.json');
+  await editorWindow.evaluate(() => {
+    const api = window.__editorTestApi;
+    const pkg = JSON.parse(api.getFileContent('/package.json'));
+    pkg.fdo = {...pkg.fdo, compatibility: {fdo: '*', features: ['']}};
+    const source = JSON.stringify(pkg, null, 2);
+    api.createFile('/package.json', source, 'json');
+    const lines = source.split('\n');
+    const line = lines.findIndex(text => text.trim() === '""');
+    api.setEditorPosition(line + 1, lines[line].indexOf('"') + 2);
+  });
+  const suggestion = editorWindow.locator('.suggest-widget .label-name').getByText('"pluginDoctorReport"', {exact: true});
+  await expect(async () => {
+    await editorWindow.evaluate(() => window.__editorTestApi.triggerSuggestions());
+    await expect(suggestion).toBeVisible({timeout: 1500});
+  }).toPass({timeout: 15000});
+  await editorWindow.keyboard.press('Escape');
+  await editorWindow.keyboard.type('pluginD');
+  await expect(suggestion).toBeVisible();
+  await editorWindow.keyboard.press('Enter');
+  const source = await editorWindow.evaluate(() => window.__editorTestApi.getFileContent('/package.json'));
+  expect(JSON.parse(source).fdo.compatibility.features).toEqual(['pluginDoctorReport']);
+});
+
 test('Editor falls back to a clean workspace when plugin data directory cannot be loaded', async () => {
   const editorWindow = await openEditorWithMockedIPC(electronApp, {
     pluginDisplayName: 'E2E Missing Workspace',

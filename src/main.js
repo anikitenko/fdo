@@ -1,3 +1,4 @@
+import {writeAtomicJson} from './utils/persistence/atomicJsonFile';
 import {createRegistryInstallStore} from './utils/plugins/importing/registryInstallStore';
 import {createDeepLinkQueue} from './utils/system/deepLinks';
 import {installRegistryRelease} from './utils/plugins/importing/registryInstall';
@@ -359,12 +360,12 @@ const publishRegistryInstall = progress => {
 ipcMain.handle(RegistryInstallChannels.STATUS, () => registryInstallStatus);
 const deepLinks = createDeepLinkQueue({
     onQueued: (release, count) => {
-        if (count === 1) publishRegistryInstall({...release, name: null, phase: 'queued', error: null, errorCode: null, action: null, installedVersion: null, needsCapabilityReview: false, active: false});
+        if (count === 1) publishRegistryInstall({stackId: null, memberId: null, ...release, name: null, phase: 'queued', error: null, errorCode: null, action: null, installedVersion: null, needsCapabilityReview: false, active: false});
     },
     report: error => NotificationCenter.addNotification({source: 'plugins', type: 'danger',
         title: 'Plugin installation could not be completed', message: error.message}),
     handle: async release => {
-        publishRegistryInstall({...release, name: null, phase: 'preparing', error: null, errorCode: null, action: null, installedVersion: null, needsCapabilityReview: false, active: false});
+        publishRegistryInstall({stackId: null, memberId: null, ...release, name: null, phase: 'preparing', error: null, errorCode: null, action: null, installedVersion: null, needsCapabilityReview: false, active: false});
         try {
             let window = PluginManager.mainWindow;
             if (!window || window.isDestroyed()) window = await ensureMainWindow();
@@ -380,6 +381,32 @@ const deepLinks = createDeepLinkQueue({
                     user.set('config', {...config, plugins});
                     if (new UserORM(USER_CONFIG_FILE).getActivatedPlugins().includes(id) !== active) throw new Error('Could not persist the plugin activation state.');
                 },
+                setStackActivation: (ids, active) => {
+                    const data = JSON.parse(fs.readFileSync(USER_CONFIG_FILE, 'utf8'));
+                    const plugins = data.config.plugins.filter(id => !ids.includes(id));
+                    if (active) plugins.push(...ids);
+                    writeAtomicJson(USER_CONFIG_FILE, {...data, config: {...data.config, plugins}});
+                },
+                confirmStack: async ({target, reviews, blocked}) => {
+                    const verbs = {install: 'Install', update: 'Update', downgrade: 'Downgrade', repair: 'Repair',
+                        'already-installed': 'Already installed', blocked: 'Blocked'};
+                    const rows = reviews.map(({id, version, metadata, action, error, installedVersion, wasActive, newCapabilities}) => {
+                        const identity = metadata?.name && metadata.name !== id ? `${metadata.name} (${id})` : id;
+                        const versions = installedVersion && installedVersion !== version ? `${installedVersion} → ${version}` : version;
+                        const stops = wasActive && action !== 'already-installed' ? ' · will be deactivated' : '';
+                        const grants = action !== 'already-installed' && newCapabilities?.length
+                            ? `\n  Capabilities to review: ${newCapabilities.join(', ')}` : '';
+                        return `${verbs[action]} · ${identity} · ${versions}${stops}${grants}${error ? `\n  ${error}` : ''}`;
+                    });
+                    const answer = await dialog.showMessageBox(window, {
+                        type: blocked ? 'warning' : 'question', title: 'Review stack installation',
+                        message: `${target.id} v${target.version} · ${target.stackId}`,
+                        detail: rows.join('\n\n') + (blocked ? '\n\nResolve the blocked releases to install this stack.' :
+                            '\n\nPlugin data and still-declared approvals are preserved. Review capabilities and activate changed plugins in Manage Plugins.'),
+                        buttons: blocked ? ['Close'] : ['Cancel', 'Install stack'], defaultId: 0, cancelId: 0, noLink: true,
+                    });
+                    return !blocked && answer.response === 1;
+                },
                 normalizeMetadata: normalizeAndValidatePluginMetadata, build: buildUsingEsbuild,
                 onProgress: publishRegistryInstall,
                 confirm: async ({id, version, origin, metadata, capabilities, action, installedVersion, needsCapabilityReview}) => {
@@ -392,13 +419,15 @@ const deepLinks = createDeepLinkQueue({
                 },
             });
             publishRegistryInstall({phase: result.cancelled ? 'cancelled' : result.action === 'already-installed' ? 'already-installed' : 'complete', action: result.action, active: result.active, needsCapabilityReview: result.needsCapabilityReview});
-            if (!result.success || result.action === 'already-installed') return;
-            PluginManager.sendToMainWindow(PluginChannels.on_off.DEPLOY_FROM_EDITOR, result.id);
+            if (!result.success) return;
+            for (const id of result.ids || (result.action === 'already-installed' ? [] : [result.id]))
+                PluginManager.sendToMainWindow(PluginChannels.on_off.DEPLOY_FROM_EDITOR, id);
+            if (result.action === 'already-installed') return;
             await NotificationCenter.addNotification({source: 'plugins', type: 'success',
-                title: `${registryInstallStatus.name || 'Plugin'} ${{install: 'installed', update: 'updated', downgrade: 'downgraded', repair: 'repaired'}[result.action] || 'installed'}`, message: result.needsCapabilityReview ? 'New capabilities require review in Manage Plugins. The plugin remains inactive.' : result.active ? 'The new release is installed and running. Plugin data and approved capabilities were preserved.' : 'Installed inactive. Review capabilities in Manage Plugins before activation.',
+                title: release.stackId ? 'Stack releases installed' : `${registryInstallStatus.name || 'Plugin'} ${{install: 'installed', update: 'updated', downgrade: 'downgraded', repair: 'repaired'}[result.action] || 'installed'}`, message: release.stackId ? 'Review capabilities and activate changed plugins in Manage Plugins.' : result.needsCapabilityReview ? 'New capabilities require review in Manage Plugins. The plugin remains inactive.' : result.active ? 'The new release is installed and running. Plugin data and approved capabilities were preserved.' : 'Installed inactive. Review capabilities in Manage Plugins before activation.',
                 actions: [{kind: 'manage-plugin', pluginId: result.id}]}).catch(error => debugLog(`[MAIN] Registry installation notification failed: ${error.message}`));
         } catch (error) {
-            publishRegistryInstall({phase: error.code === 'REGISTRY_RELEASE_INACTIVE' ? 'blocked' : 'error', error: error.message, errorCode: error.code});
+            publishRegistryInstall({phase: ['REGISTRY_RELEASE_INACTIVE', 'REGISTRY_STACK_BLOCKED'].includes(error.code) ? 'blocked' : 'error', error: error.message, errorCode: error.code});
             throw error;
         }
     },
@@ -937,7 +966,7 @@ app.whenReady().then(async () => {
         sync: async ({source, secret, pluginName, pruneOnly}) => {
             const {updatedPlugins, createdPlugins, ...result} = await syncCollection({source, secret, pluginName, pruneOnly, pluginsDir: PLUGINS_DIR, registryFile: PLUGINS_REGISTRY_FILE,
                 fetchPlugin: readPluginRepository, build: buildUsingEsbuild, normalizeMetadata: normalizeAndValidatePluginMetadata,
-                sign: (home, label) => Certs.signPlugin(home, label), verifySignature: home => Certs.verifyPlugin(home), runtime: PluginManager,
+                sign: (home, label, options) => Certs.signPlugin(home, label, undefined, options), verifySignature: home => Certs.verifyPlugin(home), runtime: PluginManager,
                 activatedIds: () => new UserORM(USER_CONFIG_FILE).getActivatedPlugins(),
                 removeActivated: ids => {
                     for (const id of ids) removeHostServices(id);

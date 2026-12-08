@@ -47,6 +47,15 @@ const DANGEROUS = new Set([
     'SharedWorker',
     'dangerouslySetInnerHTML',
 ]);
+export const PUBLISHING_FRONTEND_CALLS = [
+    { path: ['document', 'querySelector'] },
+    { path: ['document', 'querySelectorAll'] },
+    { path: ['document', 'getElementById'] },
+    { path: ['document', 'createElement'] },
+    { path: ['document', 'createTextNode'] },
+    { path: ['window', 'createBackendReq'], firstStringArgument: 'UI_MESSAGE' },
+    { path: ['window', 'FDOCharts', 'create'] },
+];
 export function scanTypeScript(archive) {
     const findings = [];
     const capabilities = archive.manifest?.capabilities;
@@ -154,25 +163,24 @@ export function scanTypeScript(archive) {
                 ts.isObjectBindingPattern(node.parent.parent) &&
                 ts.isParameter(node.parent.parent.parent))
                 return true;
-            const access = node.parent;
-            if (!ts.isPropertyAccessExpression(access) ||
-                access.expression !== node ||
-                !ts.isCallExpression(access.parent) ||
-                access.parent.expression !== access)
-                return false;
-            if (node.text === 'document')
-                return [
-                    'querySelector',
-                    'querySelectorAll',
-                    'getElementById',
-                    'createElement',
-                    'createTextNode',
-                ].includes(access.name.text);
-            return (node.text === 'window' &&
-                access.name.text === 'createBackendReq' &&
-                !!access.parent.arguments[0] &&
-                ts.isStringLiteral(access.parent.arguments[0]) &&
-                access.parent.arguments[0].text === 'UI_MESSAGE');
+            return PUBLISHING_FRONTEND_CALLS.some(({ path: [root, ...members], firstStringArgument }) => {
+                if (node.text !== root)
+                    return false;
+                let expression = node;
+                for (const member of members) {
+                    const access = expression.parent;
+                    if (!ts.isPropertyAccessExpression(access) || access.expression !== expression ||
+                        access.name.text !== member)
+                        return false;
+                    expression = access;
+                }
+                const call = expression.parent;
+                if (!ts.isCallExpression(call) || call.expression !== expression)
+                    return false;
+                const argument = call.arguments[0];
+                return firstStringArgument === undefined ||
+                    (!!argument && ts.isStringLiteral(argument) && argument.text === firstStringArgument);
+            });
         };
         for (const diagnostic of diagnostics)
             add('TYPESCRIPT_SYNTAX', name, ts.flattenDiagnosticMessageText(diagnostic.messageText, ' '));

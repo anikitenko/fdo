@@ -22,7 +22,7 @@ async function assertCandidateCompatibility(candidate) {
     assertPluginCompatibility(inspectPluginCompatibility(packageText, bundle));
 }
 
-const BUILD_PIPELINE_VERSION = 3;
+const BUILD_PIPELINE_VERSION = 4;
 
 export const managedPluginId = (sourceId, name) => `gitops_${sourceId}_${name}`;
 
@@ -163,7 +163,7 @@ export async function syncCollection({source, secret, pluginsDir, registryFile, 
             description: pkg.description || declaration.name, icon: pkg.fdo?.icon || 'application',
         });
         assertPluginCompatibility(inspectPluginCompatibility(JSON.stringify(pkg), await readFile(path.join(home, entry), 'utf8')));
-        const signed = await sign(home, 'root');
+        const signed = await sign(home, 'root', {gitops: true});
         if (!signed.success) throw new Error(`Default certificate signing failed: ${signed.error}`);
         const verified = await verifySignature(home);
         if (!verified.success) throw new Error(`Signed plugin verification failed: ${verified.error}`);

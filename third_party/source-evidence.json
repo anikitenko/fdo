@@ -154,5 +154,12 @@
         "description": "Replaced the obsolete variant by an authorized direct lossless conversion of the updated PNG. Decoded RGBA pixels verified identical."
       }
     ]
+  },
+  {
+    "file": "src/assets/fdo-pet-poses.png",
+    "origin": "Custom FDO pet created by the maintainer in ChatGPT and retrieved from the owned Pets collection.",
+    "sourceSha256": "1100d6bffc5be0adf2f1a5e19c876e1978b57d10354fc5df266ae7e6ab591da9",
+    "sha256": "4ede17b3706653c01a783ea0ed0b6f09f05d6761f2b090449e1a370e30f1a748",
+    "method": "Cropped the neutral idle frame and the sixteen directional poses (rows 9 and 10) from the source PNG without scaling. Padded the neutral row to match the direction rows."
   }
 ]

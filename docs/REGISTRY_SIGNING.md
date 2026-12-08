@@ -60,7 +60,31 @@ and reserved placeholder IDs. Signing also enforces the final ZIP size. Registry
 account ownership, release availability, authenticated status, signature validation
 and server-side scans remain authoritative; a local pass does not promise upload
 acceptance. Fix one reported metadata/package error and re-run to reveal the next.
-Keep a publishing copy when development scripts or dependencies are needed locally.
+Use `.fdoignore` to exclude extra files from the source ZIP. The CLI and Export As
+omit `scripts`, `bin`, `exports`, `optionalDependencies`, `bundledDependencies`,
+`bundleDependencies`, `overrides` and `resolutions` from the archived
+`package.json`. Preflight reports the fields it omits. The working
+`package.json` stays intact, and dependency declarations and source imports
+still have to pass registry checks.
+
+To omit additional top-level fields from the registry ZIP, add this setting
+inside the existing `fdo` object in your working `package.json`. Keep your
+existing `fdo.compatibility` settings.
+
+```json
+{
+  "fdo": {
+    "publishing": {
+      "omitPackageFields": ["internalConfig", "workspaceTools"]
+    }
+  }
+}
+```
+
+Entries are exact field names. Missing fields are ignored. The list is consumed
+during export and omitted from the ZIP. Plugin identity, entry points, runtime
+dependency declarations and the `fdo` object are protected from custom omissions.
+
 
 `declareCapabilities()` is derived statically; plugin and SDK code never run. Accepted
 values are string literals, `const`/readonly constants, spreads of those, and SDK

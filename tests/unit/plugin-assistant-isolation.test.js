@@ -34,6 +34,26 @@ test('Codex rejects a separate executable before copying credentials or creating
     try {await expect(createPluginAssistantIsolation({command: '/external/codex', args: [], bundled: false}, 'codex-cli')).rejects.toThrow('compatible native Codex'); expect(create).not.toHaveBeenCalled();}
     finally {create.mockRestore();}
 });
+
+test('private home cleanup enables retries for a settling Codex plugin clone', async () => {
+    const isolated = await createPluginAssistantIsolation({command: '/bundled/codex', args: [], native: true}, 'codex-cli', [], {platform: 'linux'});
+    const root = path.dirname(isolated.options.cwd);
+    const clone = path.join(isolated.options.env.CODEX_HOME, '.tmp', 'plugins-clone-fixture', 'plugins');
+    await fs.mkdir(clone, {recursive: true});
+    await fs.writeFile(path.join(clone, 'fixture.txt'), 'plugin clone content');
+    const remove = jest.spyOn(fs, 'rm');
+    try {
+        await isolated.cleanup();
+        expect(remove).toHaveBeenCalledWith(root, expect.objectContaining({
+            recursive: true, force: true, maxRetries: expect.any(Number), retryDelay: expect.any(Number),
+        }));
+        expect(remove.mock.calls[0][1].maxRetries).toBeGreaterThan(0);
+        await expect(fs.access(root)).rejects.toMatchObject({code: 'ENOENT'});
+    } finally {
+        remove.mockRestore();
+        await fs.rm(root, {recursive: true, force: true});
+    }
+});
 test.each(['linux', 'win32'])('assigned skill instructions are copied only into the private Codex home on %s', async platform => {
     const source = '---\nname: team-review\ndescription: Team review\n---\nUse clear names.\n';
     const isolated = await createPluginAssistantIsolation({command: '/bundled/codex', args: [], native: true}, 'codex-cli', [],

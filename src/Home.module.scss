@@ -78,6 +78,13 @@
     overflow: hidden;
 }
 
+.workspace-pet {
+    --fdo-pet-size: 104px;
+    position: absolute;
+    bottom: 24px;
+    inset-inline-start: 24px;
+}
+
 :global(.bp6-popover) :global(.bp6-popover-content) {
     max-width: 320px;
     line-height: 1.45;

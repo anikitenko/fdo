@@ -32,15 +32,40 @@ test('rejects computed capability declarations', () => {
     expect(checkPublishingFiles(files).errors.join('\n')).toContain('Cannot resolve FDO capabilities');
 });
 test('coding context provides concrete diagnostics while excluding private files', () => {
-    const files = {...publishingFixture({scripts: {test: 'node tests.js'}}), 'developer.key': 'PRIVATE_KEY_MARKER', '.env': 'SECRET_MARKER'};
+    const baseline = publishingFixture();
+    const pkg = JSON.parse(baseline['package.json']);
+    pkg.scripts = {test: 'node tests.js'};
+    pkg.internalConfig = {label: 'development'};
+    pkg.fdo.publishing = {omitPackageFields: ['internalConfig']};
+    const files = {...baseline, 'package.json': JSON.stringify(pkg), '.fdoignore': 'local.png\n!.env\n',
+        'local.png': 'ignored fixture', 'developer.key': 'PRIVATE_KEY_MARKER', '.env': 'SECRET_MARKER'};
     const context = buildPublishingAgentContext(Object.entries(files).map(([path, content]) => ({path: '/' + path, content})));
-    expect(context).toContain('scripts');
+    expect(context).toContain('Source policy passed.');
+    expect(context).toContain('scripts, "internalConfig"');
     expect(context).toContain('advisory for generic requests');
     expect(context).not.toContain('PRIVATE_KEY_MARKER');
     expect(context).not.toContain('SECRET_MARKER');
+    expect(context).toContain('window.FDOCharts.create(...)');
     expect(context).toContain('No build, signature');
 });
 
+
+test.each([
+    ['document.querySelector', '"#chart"'],
+    ['document.querySelectorAll', '"canvas"'],
+    ['document.getElementById', '"chart"'],
+    ['document.createElement', '"canvas"'],
+    ['document.createTextNode', '"Loading"'],
+    ['window.createBackendReq', '"UI_MESSAGE", {}'],
+    ['window.FDOCharts.create', 'element, config'],
+])('advertises and accepts %s in supported frontend callbacks', (method, args) => {
+    const guidance = buildPublishingAgentContext();
+    expect(guidance).toContain(method === 'window.createBackendReq' ? method + '("UI_MESSAGE", ...)' : method + '(...)');
+    const files = publishingFixture();
+    files['index.ts'] += `\nimport {defineRenderOnLoad} from '@anikitenko/fdo-sdk';
+defineRenderOnLoad(() => ${method}(${args}));`;
+    expect(checkPublishingFiles(files).errors).toEqual([]);
+});
 
 test('local preflight surfaces the registry TypeScript security findings before export', () => {
     const files = publishingFixture();
@@ -56,6 +81,10 @@ test.each([
     `defineRenderOnLoadActions({setup: () => { const node = document.querySelector('#status'); if (node) node.textContent = 'Ready'; window.createBackendReq('UI_MESSAGE', {}); }});`,
     `defineRenderOnLoadActions({handlers: {refresh: () => document.querySelector('#status')}});`,
     `defineRenderOnLoad(() => { document.getElementById('status'); window.createBackendReq('UI_MESSAGE', {}); });`,
+    `defineRenderOnLoadActions({setup: async () => {
+        const chart = await window.FDOCharts.create(document.getElementById('chart'), {type: 'line'});
+        return () => chart.dispose();
+    }});`,
 ])('local publishing accepts SDK-serialized UI callbacks: %s', source => {
     const files = publishingFixture();
     files['index.ts'] += `\nimport {defineRenderOnLoadActions, defineRenderOnLoad} from '@anikitenko/fdo-sdk';\n${source}`;
@@ -67,6 +96,7 @@ test.each([
     `defineRenderOnLoadActions({setup: () => document.cookie});`,
     `defineRenderOnLoadActions({setup: () => window.fetch('https://attacker')});`,
     `defineRenderOnLoadActions({setup: (() => document.querySelector('body'))()});`,
+    `window.FDOCharts.create(element, config);`,
 ])('local publishing keeps unsafe contexts blocked: %s', source => {
     const files = publishingFixture();
     files['index.ts'] += `\nimport {defineRenderOnLoadActions} from '@anikitenko/fdo-sdk';\n${source}`;

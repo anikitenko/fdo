@@ -1,6 +1,6 @@
 import {operationError} from '../../utils/desktop/notificationContent';
 import AiUsagePopover, {MessageUsage} from "./AiUsagePopover";
-import FdoAiMark from '../ai/FdoAiMark';
+import FdoPet, {FdoPetActivity} from '../common/FdoPet';
 import * as styles from "../css/AiChatDialog.module.css";
 import {
     Button,
@@ -17,7 +17,7 @@ import {
     Spinner, NonIdealState, Slider, MenuDivider, MenuItem, Menu
 } from "@blueprintjs/core";
 import {AppToaster} from "../AppToaster";
-import React, {useEffect, useMemo, useRef, useState} from "react";
+import React, {useEffect, useId, useMemo, useRef, useState} from "react";
 import MarkdownRenderer from "./MarkdownRenderer";
 import AttachFromUrlDialog from "./components/AttachFromUrlDialog";
 import {shortenUrl} from "./utils/shortenUrl";
@@ -679,6 +679,7 @@ function writeStoredChatDrafts(drafts = []) {
 
 
 export const AiChatDialog = ({showAiChatDialog, setShowAiChatDialog}) => {
+    const dialogTitleId = useId();
     const [session, setSession] = useState(null);
     const [sessionList, setSessionList] = useState([]);
     const [input, setInput] = useState("");
@@ -1552,6 +1553,7 @@ export const AiChatDialog = ({showAiChatDialog, setShowAiChatDialog}) => {
 
     return (
         <Dialog
+            aria-labelledby={dialogTitleId}
             autoFocus={true}
             canEscapeKeyClose={true}
             canOutsideClickClose={true}
@@ -1561,8 +1563,9 @@ export const AiChatDialog = ({showAiChatDialog, setShowAiChatDialog}) => {
             onOpened={onDialogOpened}
             title={<span className={styles.dialogHeader}>
                 <span className={styles.dialogTitle}>
-                    <FdoAiMark size={24}/>
-                    <span>{t("chatTitle")}</span>
+                    <FdoPet label={t("petFocusMessage")} scopeSelector=".bp6-dialog"
+                            disabled={sending || !hasAssistants} onClick={() => composerRef.current?.focus()}/>
+                    <span id={dialogTitleId}>{t("chatTitle")}</span>
                 </span>
                 <span className={styles.dialogActions}>
                     <AiUsagePopover surface="chat" sessionId={session?.id}/>
@@ -1696,7 +1699,7 @@ export const AiChatDialog = ({showAiChatDialog, setShowAiChatDialog}) => {
                                         )}
                                         {showActivityHeader && (
                                             <div className={styles.thinkingHeader}>
-                                                <FdoAiMark size={20} active phase={m.content ? 'responding' : 'waiting'}/>
+                                                <FdoPetActivity/>
                                                 <span>{headerLabel}</span>
                                             </div>
                                         )}

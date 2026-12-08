@@ -143,3 +143,112 @@ test('a fresh installation clears stale activation entries and remains inactive'
     options.isActivated=()=>true;options.setActivated=jest.fn();options.runtime={getLoadedPlugin:()=>null,loadPlugin:jest.fn()};
     expect(await install()).toMatchObject({active:false,action:'install'});expect(options.setActivated).toHaveBeenCalledWith(target.id,false);expect(options.runtime.loadPlugin).not.toHaveBeenCalled();
 });
+
+describe('stack installation', () => {
+    const provider = {pluginId: 'report-cache', version: '1.0.0'};
+    const consumer = {pluginId: 'report-builder', version: '1.2.0'};
+    const link = {stackId: 'reporting', id: consumer.pluginId, version: consumer.version};
+    let plan, signed;
+    beforeEach(() => {signed = new Map();});
+
+    async function stackFixture(pins = provider) {
+        const releases = new Map(), archives = new Map();
+        for (const member of [pins, consumer]) {
+            const key = `${member.pluginId}@${member.version}`;
+            const existing = signed.get(key);
+            if (existing) {
+                releases.set(member.pluginId, existing.release);
+                archives.set(member.pluginId, existing.bytes);
+                continue;
+            }
+            const isProvider = member === pins;
+            const source = publishingFixture({name: member.pluginId, version: member.version});
+            source['index.ts'] = isProvider ? `export class Provider {
+                declareCapabilities() { return ['plugins.shared.provide']; }
+                init() { this.shared.register({name: 'cache', version: 1, description: 'Cache'}, {read: () => null}); }
+            }` : `export class Consumer {
+                declareCapabilities() { return ['plugins.shared.use', 'plugins.shared.call.report-cache.cache.v1']; }
+            }`;
+            const files = signRegistryFiles(source, identity.chainPem, identity.key, [identity.root]);
+            const bytes = await exportArchive(files);
+            const signingMetadata = JSON.parse(files['fdo.meta.json']);
+            releases.set(member.pluginId, {...member, packageSha256: crypto.createHash('sha256').update(bytes).digest('hex'),
+                signingMetadata, signature: files['fdo.signature'].toString('base64'), signerFingerprint: signingMetadata.signerFingerprint,
+                certificatePem: identity.leaf});
+            archives.set(member.pluginId, bytes);
+            signed.set(key, {release: releases.get(member.pluginId), bytes});
+        }
+        plan = {schemaVersion: 1, stackId: link.stackId, target: consumer,
+            releases: [{...pins, dependencies: []}, {...consumer, dependencies: [pins]}]};
+        options.registryService.stackInstallPlan = jest.fn(async () => plan);
+        options.registryService.releaseStatus.mockImplementation(async id => releases.get(id));
+        options.download.mockImplementation(async item => archives.get(item.pluginId));
+        options.confirmStack = jest.fn(async () => true);
+    }
+
+    test('reviews providers first and commits every plugin in one write, including a mixed no-op plan', async () => {
+        await stackFixture();
+        const commitBatch = jest.spyOn(store, 'commitBatch');
+        expect(await installRegistryRelease(link, options)).toMatchObject({success: true, ids: [provider.pluginId, consumer.pluginId], active: false});
+        expect(options.confirmStack).toHaveBeenCalledTimes(1);
+        expect(options.confirmStack.mock.calls[0][0].reviews.map(({id, action}) => [id, action]))
+            .toEqual([[provider.pluginId, 'install'], [consumer.pluginId, 'install']]);
+        expect(commitBatch).toHaveBeenCalledTimes(1);
+        expect(store.all().map(item => item.registry.version)).toEqual([provider.version, consumer.version]);
+        expect(store.all().every(item => item.capabilities.length === 0)).toBe(true);
+
+        await stackFixture({...provider, version: '2.0.0'});
+        expect(await installRegistryRelease(link, options)).toMatchObject({success: true, ids: [provider.pluginId]});
+        expect(options.confirmStack.mock.calls[0][0].reviews.map(item => item.action)).toEqual(['update', 'already-installed']);
+    }, 15000);
+
+    test('blocks missing signed provider references and rejects non-provider-first plans', async () => {
+        await stackFixture();
+        plan.releases = [{...consumer, dependencies: []}];
+        await expect(installRegistryRelease(link, options)).rejects.toMatchObject({code: 'REGISTRY_STACK_BLOCKED'});
+        expect(options.confirmStack).toHaveBeenCalledWith(expect.objectContaining({blocked: true, reviews: [
+            expect.objectContaining({id: consumer.pluginId, action: 'blocked', error: expect.stringContaining('no pinned provider')}),
+        ]}));
+        plan.releases = [{...consumer, dependencies: [provider]}, {...provider, dependencies: []}];
+        await expect(installRegistryRelease(link, options)).rejects.toThrow('invalid stack installation plan');
+        expect(options.build).not.toHaveBeenCalled();
+        await noStaging();
+    });
+
+    test('cancellation and a second build failure leave every previously installed release intact', async () => {
+        await stackFixture();
+        await installRegistryRelease(link, options);
+        const previous = store.all();
+        await stackFixture({...provider, version: '2.0.0'});
+        await fs.writeFile(path.join(previous[1].home, 'index.ts'), 'modified');
+        options.confirmStack.mockResolvedValueOnce(false);
+        expect(await installRegistryRelease(link, options)).toEqual({cancelled: true});
+        options.build.mockResolvedValueOnce({outputFiles: [{path: 'out.js', text: 'module.exports = {};'}]})
+            .mockRejectedValueOnce(new Error('second build failed'));
+        await expect(installRegistryRelease(link, options)).rejects.toThrow('second build failed');
+        expect(store.all()).toEqual(previous);
+        expect((await fs.readdir(directory)).sort()).toEqual(['plugins.json', ...previous.map(item => path.basename(item.home))].sort());
+    }, 15000);
+
+    test('restores activation and running state if the record commit fails', async () => {
+        await stackFixture();
+        await installRegistryRelease(link, options);
+        const previous = store.all();
+        await stackFixture({...provider, version: '2.0.0'});
+        const active = new Set([provider.pluginId]);
+        const running = new Set(active);
+        options.isActivated = id => active.has(id);
+        options.setStackActivation = (ids, enabled) => ids.forEach(id => enabled ? active.add(id) : active.delete(id));
+        options.runtime = {
+            getLoadedPlugin: id => running.has(id),
+            unLoadPlugin: async id => running.delete(id),
+            loadPlugin: jest.fn(async id => {running.add(id); return {success: true};}),
+        };
+        jest.spyOn(store, 'commitBatch').mockImplementationOnce(() => {throw new Error('commit failed');});
+        await expect(installRegistryRelease(link, options)).rejects.toThrow('commit failed');
+        expect(store.all()).toEqual(previous);
+        expect(active).toEqual(new Set([provider.pluginId]));
+        expect(running).toEqual(active);
+        expect(options.runtime.loadPlugin).toHaveBeenCalledWith(provider.pluginId);
+    }, 15000);
+});

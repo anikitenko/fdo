@@ -1,3 +1,4 @@
+import {assertStackProviderDeclarations, validateStackInstallPlan} from './registryStackPlan';
 import {withCliLock} from '../../system/cliLock';
 import semver from 'semver';
 import {registryNetworkError} from '../../system/registryNetworkError';
@@ -43,13 +44,13 @@ export async function downloadRegistryArchive(release, fetchArchive = fetch, ori
 // All source inspection is inert. No plugin code, dependency installers or
 // package lifecycle scripts run during download, review or installation.
 export async function installRegistryRelease(release, options) {
-    return withCliLock(options.store.file, () => installRegistryReleaseUnlocked(release, options));
+    return withCliLock(options.store.file, () => release.stackId
+        ? installRegistryStackUnlocked(release, options) : installRegistryReleaseUnlocked(release, options));
 }
 
-async function installRegistryReleaseUnlocked({id, version, registryId}, {pluginsDir, store, confirm, normalizeMetadata, build, onProgress = () => {},
-    runtime, isActivated = () => false, setActivated = async () => {},
+async function prepareRelease({id, version, registryId}, {pluginsDir, store, normalizeMetadata, onProgress = () => {},
     registryService = officialRegistry, download = downloadRegistryArchive, inspect = inspectReleaseArchive,
-    verify = verifyRegistryPluginDirectory}) {
+    verify = verifyRegistryPluginDirectory}, batch = false) {
     const connection = registryId ? organizationRegistries.get(registryId) : null;
     if (registryId && !connection.connection) throw new Error('Choose a connected private registry.');
     if (connection) registryService = connection.registry;
@@ -60,7 +61,7 @@ async function installRegistryReleaseUnlocked({id, version, registryId}, {plugin
     const owned = store.all().filter(sameSource);
     if (owned.length > 1) throw new Error('Multiple installations claim this registry plugin. Resolve them in Manage Plugins first.');
     const localId = owned[0]?.id || localIdFor(id);
-    let previous = store.get(localId);
+    const previous = store.get(localId);
     let previousVersion = previous?.registry?.version;
     if (previous?.gitops) throw Object.assign(new Error('This plugin is managed by GitOps. Registry installation cannot replace it.'), {code: 'REGISTRY_SOURCE_CONFLICT'});
     onProgress({phase: 'checking', registryOrigin: origin, registryName: connection?.connection.name || 'FDO Plugin Registry'});
@@ -90,6 +91,7 @@ async function installRegistryReleaseUnlocked({id, version, registryId}, {plugin
     }
     if (previous && !semver.valid(previousVersion)) throw new Error('The installed registry version is invalid. Review it in Manage Plugins.');
     let action = !previous ? 'install' : semver.gt(version, previousVersion) ? 'update' : semver.lt(version, previousVersion) ? 'downgrade' : 'repair';
+    let intact = false;
     if (previous && previousVersion === version) {
         // An intact same-version install is a successful no-op. Modified files
         // take the explicit repair path; they are never silently replaced.
@@ -97,16 +99,18 @@ async function installRegistryReleaseUnlocked({id, version, registryId}, {plugin
             const checked = await verify(previous.home, JSON.parse(await fs.readFile(path.join(previous.home, 'fdo.meta.json'), 'utf8')),
                 await fs.readFile(path.join(previous.home, 'fdo.signature')), registryService);
             if (checked.success && checked.identity?.pluginId === id && checked.identity.version === version) {
-                if (!sameSource(previous)) {
+                intact = true;
+                if (!batch && !sameSource(previous)) {
                     store.commit(localId, previous, {...previous, registry: {origin, pluginId: id, version,
                         packageSha256: release.packageSha256, signerFingerprint: release.signerFingerprint,
                         installedAt: new Date().toISOString(), updatedAt: new Date().toISOString()}});
                 }
                 onProgress({name: previous.metadata?.name || name, action: 'already-installed', installedVersion: version});
-                return {success: true, id: localId, action: 'already-installed', version};
+                if (!batch) return {result: {success: true, id: localId, action: 'already-installed', version}};
             }
         } catch (error) {if (error.code && !['ENOENT', 'EISDIR'].includes(error.code)) throw error;}
     }
+    if (intact) action = 'already-installed';
     onProgress({phase: 'downloading', name, action, installedVersion: previousVersion || null});
     const bytes = await (connection && download === downloadRegistryArchive ? download(release, fetch, origin) : download(release));
     onProgress({phase: 'verifying'});
@@ -120,41 +124,80 @@ async function installRegistryReleaseUnlocked({id, version, registryId}, {plugin
     await fs.mkdir(pluginsDir, {recursive: true, mode: 0o700});
     const temporary = await fs.mkdtemp(path.join(pluginsDir, '.registry-'));
     const destination = path.join(pluginsDir, crypto.randomUUID());
-    let committed = false;
+    const cleanup = async (committed = false) => {
+        await fs.rm(temporary, {recursive: true, force: true}).catch(() => {});
+        if (!committed) await fs.rm(destination, {recursive: true, force: true}).catch(() => {});
+    };
     try {
         for (const [name, contents] of files) {
             const target = path.join(temporary, name);
             await fs.mkdir(path.dirname(target), {recursive: true, mode: 0o700});
             await fs.writeFile(target, contents, {mode: 0o600, flag: 'wx'});
         }
-        await verify(temporary, archive.embeddedSigning.metadata, Buffer.from(archive.embeddedSigning.signature, 'base64'), registryService);
+        const verificationRegistry = batch ? {
+            releaseStatus: async (pluginId, releaseVersion) => {
+                const current = await registryService.releaseStatus(pluginId, releaseVersion);
+                if (current.packageSha256 !== release.packageSha256)
+                    throw new Error('The published archive changed during installation.');
+                return current;
+            },
+        } : registryService;
+        const verifyStaged = () => verify(temporary, archive.embeddedSigning.metadata,
+            Buffer.from(archive.embeddedSigning.signature, 'base64'), verificationRegistry);
+        await verifyStaged();
         const pkg = JSON.parse(files.get('package.json'));
         assertPluginCompatibility(inspectSourcePluginCompatibility(JSON.stringify(pkg)));
         const metadata = normalizeMetadata(archive.proposal.metadata);
         const granted = (previous?.capabilities || []).filter(capability => archive.proposal.capabilities.includes(capability));
         const newCapabilities = archive.proposal.capabilities.filter(capability => !(previous?.capabilities || []).includes(capability));
         const needsCapabilityReview = !!previous && newCapabilities.length > 0;
-        onProgress({phase: 'approval', action, installedVersion: previousVersion || null, needsCapabilityReview});
-        if (!await confirm({id, version, origin, metadata, capabilities: archive.proposal.capabilities, action,
-            installedVersion: previousVersion || null, needsCapabilityReview, newCapabilities})) return {cancelled: true};
-        onProgress({phase: 'building'});
-        const virtual = Object.fromEntries([...archive.files].map(([name, contents]) => ['/' + name, contents]));
-        const output = await build(virtual);
-        const artifact = output.outputFiles?.find(file => !file.path.endsWith('.map'));
-        if (!artifact?.text) throw new Error('The registry source did not produce a runtime bundle.');
-        await fs.mkdir(path.join(temporary, 'dist'), {mode: 0o700});
-        await fs.writeFile(path.join(temporary, 'dist/index.cjs'), artifact.text, {mode: 0o600, flag: 'wx'});
-        onProgress({phase: 'rechecking'});
-        // Recheck online after the review dialog; a release can be revoked while open.
-        await verify(temporary, archive.embeddedSigning.metadata, Buffer.from(archive.embeddedSigning.signature, 'base64'), registryService);
-        onProgress({phase: 'installing'});
-        if (JSON.stringify(store.get(localId)) !== JSON.stringify(previous)) throw new Error('This plugin changed while the installation was open. Try again.');
-        await fs.rename(temporary, destination);
         const now = new Date().toISOString();
         const candidate = {...previous, id: localId, metadata, home: destination, entry: 'dist/index.cjs',
             capabilities: granted, customProcessScopes: previous?.customProcessScopes || [], customFilesystemScopes: previous?.customFilesystemScopes || [],
             registry: {origin, pluginId: id, version, packageSha256: release.packageSha256, signerFingerprint: release.signerFingerprint,
                 installedAt: previous?.registry?.installedAt || now, updatedAt: now, needsCapabilityReview, declaredCapabilities: archive.proposal.capabilities}};
+        const review = {id, version, origin, metadata, capabilities: archive.proposal.capabilities, action,
+            installedVersion: previousVersion || null, needsCapabilityReview, newCapabilities};
+        return {localId, previous, candidate, review, archive, temporary, destination, registryService, verifyStaged, cleanup,
+            replacement: intact ? (sameSource(previous) ? previous : {...previous, registry: candidate.registry}) : candidate};
+    } catch (error) {
+        await cleanup();
+        throw error;
+    }
+}
+
+async function buildRelease({archive, temporary}, build) {
+    const virtual = Object.fromEntries([...archive.files].map(([name, contents]) => ['/' + name, contents]));
+    const output = await build(virtual);
+    const artifact = output.outputFiles?.find(file => !file.path.endsWith('.map'));
+    if (!artifact?.text) throw new Error('The registry source did not produce a runtime bundle.');
+    await fs.mkdir(path.join(temporary, 'dist'), {mode: 0o700});
+    await fs.writeFile(path.join(temporary, 'dist/index.cjs'), artifact.text, {mode: 0o600, flag: 'wx'});
+}
+
+async function removePreviousRelease(previous, destination, pluginsDir, store) {
+    if (previous?.home && path.dirname(previous.home) === path.resolve(pluginsDir) && previous.home !== destination && !store.all().some(plugin => plugin.home === previous.home))
+        await fs.rm(previous.home, {recursive: true, force: true});
+}
+
+async function installRegistryReleaseUnlocked(release, options) {
+    const {pluginsDir, store, confirm, build, onProgress = () => {}, runtime,
+        isActivated = () => false, setActivated = async () => {}} = options;
+    const prepared = await prepareRelease(release, options);
+    if (prepared.result) return prepared.result;
+    const {localId, previous, candidate, review, temporary, destination, registryService, verifyStaged, cleanup} = prepared;
+    const {action, installedVersion, needsCapabilityReview, version} = review;
+    let committed = false;
+    try {
+        onProgress({phase: 'approval', action, installedVersion, needsCapabilityReview});
+        if (!await confirm(review)) return {cancelled: true};
+        onProgress({phase: 'building'});
+        await buildRelease(prepared, build);
+        onProgress({phase: 'rechecking'});
+        await verifyStaged();
+        onProgress({phase: 'installing'});
+        if (JSON.stringify(store.get(localId)) !== JSON.stringify(previous)) throw new Error('This plugin changed while the installation was open. Try again.');
+        await fs.rename(temporary, destination);
         const wasRunning = !!runtime?.getLoadedPlugin(localId), wasActivated = !!previous && isActivated(localId);
         const restart = async () => {
             const result = await runtime.loadPlugin(localId);
@@ -193,12 +236,137 @@ async function installRegistryReleaseUnlocked({id, version, registryId}, {plugin
             if (replaced && previous) throw Object.assign(new Error(`The new release could not start. The previous installation was restored. ${error.message}`, {cause: error}), {code: 'REGISTRY_UPDATE_ROLLED_BACK'});
             throw error;
         }
-        if (previous?.home && path.dirname(previous.home) === path.resolve(pluginsDir) && previous.home !== destination && !store.all().some(plugin => plugin.home === previous.home))
-            await fs.rm(previous.home, {recursive: true, force: true}).catch(() => {});
+        await removePreviousRelease(previous, destination, pluginsDir, store).catch(() => {});
         return {success: true, id: localId, action, version, needsCapabilityReview,
             active: !!previous && !needsCapabilityReview && (wasRunning || wasActivated)};
     } finally {
-        await fs.rm(temporary, {recursive: true, force: true});
-        if (!committed) await fs.rm(destination, {recursive: true, force: true});
+        await cleanup(committed);
+    }
+}
+
+async function installRegistryStackUnlocked(target, options) {
+    const {registryService = officialRegistry, pluginsDir, store, confirmStack, build, runtime,
+        onProgress = () => {}, isActivated = () => false, setStackActivation} = options;
+    onProgress({phase: 'checking', name: target.id, registryOrigin: new URL(configuration.certificateUrl).origin,
+        registryName: 'FDO Plugin Registry'});
+    const plan = await registryService.stackInstallPlan(target.stackId, target.id, target.version);
+    const members = validateStackInstallPlan(plan, target);
+    const prepared = [], reviews = [], providers = new Map(), localIds = new Set();
+    let committed = false;
+    try {
+        for (const member of members) {
+            const {pluginId: id, version} = member;
+            try {
+                const item = await prepareRelease({id, version}, {...options, onProgress: ({phase}) => {
+                    if (phase) onProgress({phase, memberId: id});
+                }}, true);
+                prepared.push(item);
+                if (localIds.has(item.localId)) {
+                    reviews.push({id, version, action: 'blocked', error: 'Two pinned releases resolve to the same local plugin.'});
+                    continue;
+                }
+                localIds.add(item.localId);
+                assertStackProviderDeclarations(member, item.archive.proposal, providers);
+                providers.set(id, item.archive.proposal);
+                item.wasActivated = isActivated(item.localId);
+                item.wasRunning = !!runtime?.getLoadedPlugin(item.localId);
+                reviews.push({...item.review, wasActive: item.wasActivated || item.wasRunning});
+            } catch (error) {
+                reviews.push({id, version, action: 'blocked', error: error.message});
+            }
+        }
+        const blocked = reviews.some(review => review.action === 'blocked');
+        const selected = reviews.find(review => review.id === target.id);
+        onProgress({phase: 'approval', name: selected.metadata?.name || target.id, memberId: null});
+        const approved = await confirmStack({target, reviews, blocked});
+        if (blocked) throw Object.assign(new Error('One or more pinned releases could not be installed.'), {code: 'REGISTRY_STACK_BLOCKED'});
+        if (!approved) return {cancelled: true};
+
+        const changes = prepared.filter(item => item.review.action !== 'already-installed');
+        onProgress({phase: 'building'});
+        for (const item of changes) {
+            await buildRelease(item, build);
+        }
+        onProgress({phase: 'rechecking'});
+        const currentPlan = validateStackInstallPlan(await registryService.stackInstallPlan(target.stackId, target.id, target.version), target);
+        const pins = entries => JSON.stringify(entries.map(({pluginId, version, dependencies}) =>
+            [pluginId, version, dependencies.map(dependency => [dependency.pluginId, dependency.version])]));
+        if (pins(currentPlan) !== pins(members)) throw new Error('The stack pins changed during review. Open the installation link again.');
+        for (const item of prepared) {
+            await item.verifyStaged();
+            if (item.review.action === 'already-installed') {
+                const home = item.previous.home;
+                await verifyRegistryStackInstalled(item, home, options.verify || verifyRegistryPluginDirectory);
+            }
+        }
+
+        onProgress({phase: 'installing'});
+        for (const item of changes) await fs.rename(item.temporary, item.destination);
+        await commitStack(prepared, changes, {store, runtime, isActivated, setStackActivation, registryService});
+        committed = true;
+        await Promise.all(changes.map(item => removePreviousRelease(item.previous, item.destination, pluginsDir, store).catch(() => {})));
+        return {success: true, id: prepared.at(-1).localId, ids: prepared.filter(item => item.replacement !== item.previous).map(item => item.localId),
+            action: changes.length ? 'install' : 'already-installed', active: false};
+    } finally {
+        await Promise.all(prepared.map(item => item.cleanup(committed)));
+    }
+}
+
+async function verifyRegistryStackInstalled(item, home, verify) {
+    const checked = await verify(home, JSON.parse(await fs.readFile(path.join(home, 'fdo.meta.json'), 'utf8')),
+        await fs.readFile(path.join(home, 'fdo.signature')), item.registryService);
+    if (!checked.success || checked.identity?.pluginId !== item.review.id || checked.identity.version !== item.review.version)
+        throw new Error(`${item.review.id} changed during installation review.`);
+}
+
+async function commitStack(prepared, changes, {store, runtime, isActivated, setStackActivation, registryService}) {
+    const checkRecords = () => {
+        for (const item of prepared) {
+            if (JSON.stringify(store.get(item.localId)) !== JSON.stringify(item.previous) ||
+                isActivated(item.localId) !== item.wasActivated)
+                throw new Error('A plugin changed while installation was open. Review the current installation and try again.');
+        }
+    };
+    checkRecords();
+    for (const item of changes) {
+        if (runtime?.loadingPlugins?.[item.localId] || !!runtime?.getLoadedPlugin(item.localId) !== item.wasRunning)
+            throw new Error('A plugin changed its running state during review. Open the installation link again.');
+    }
+    const ids = changes.map(item => item.localId);
+    const releaseRuntime = runtime?.holdRegistryInstall?.(ids);
+    const stopped = [], activated = changes.filter(item => item.wasActivated).map(item => item.localId);
+    let activationAttempted = false;
+    try {
+        for (const item of [...changes].reverse()) {
+            if (item.wasRunning) {
+                stopped.unshift(item.localId);
+                await runtime.unLoadPlugin(item.localId, {force: true, reason: 'registry_install'});
+                await runtime.drainingPlugins?.[item.localId];
+            }
+        }
+        checkRecords();
+        registryService.assertActive?.();
+        if (activated.length) {
+            setStackActivation(activated, false);
+            activationAttempted = true;
+        }
+        store.commitBatch(prepared.map(item => ({id: item.localId, expected: item.previous, replacement: item.replacement})));
+    } catch (error) {
+        const failures = [];
+        if (activationAttempted) {
+            try {setStackActivation(activated, true);}
+            catch (restoreError) {failures.push(restoreError.message);}
+        }
+        releaseRuntime?.();
+        for (const id of stopped) {
+            try {
+                const result = await runtime.loadPlugin(id);
+                if (!result?.success) failures.push(result?.error || `Could not restart ${id}.`);
+            } catch (restoreError) {failures.push(restoreError.message);}
+        }
+        if (failures.length) throw new Error(`${error.message} Recovery: ${failures.join(' ')}`, {cause: error});
+        throw error;
+    } finally {
+        releaseRuntime?.();
     }
 }

@@ -161,7 +161,10 @@ export async function runFdoCli(args, dependencies) {
         .requiredOption('-o, --output <file>', 'New ZIP file to create; existing files are never overwritten')
         .action(async (input, options) => {
             const result = await dependencies.signArchive(resolvePath(input), options.certificate, resolvePath(options.output));
-            report('sign archive', result, () => output.log(`Signed publishing archive: ${result.path} (${result.bytes} bytes). Upload it to your registry profile for final validation and publishing.`));
+            report('sign archive', result, () => {
+                output.log(`Signed publishing archive: ${result.path} (${result.bytes} bytes). Upload it to your registry profile for final validation and publishing.`);
+                for (const note of result.report?.notes || []) output.log(note);
+            });
         });
     signing.command('plugin <path>').description('Sign a plugin workspace')
         .option('-l, --label <label>', 'Root label or registry/organization selector from fdo sign list', 'root').action(async (input, options) => {

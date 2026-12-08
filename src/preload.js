@@ -361,6 +361,7 @@ contextBridge.exposeInMainWorld('electron', {
         export: (id) => ipcRenderer.invoke(PluginChannels.EXPORT, id),
         previewExport: (id, options) => ipcRenderer.invoke(PluginChannels.EXPORT_PREVIEW, id, options),
         exportAs: (id, options) => ipcRenderer.invoke(PluginChannels.EXPORT_AS, id, options),
+        onExportProgress: callback => subscribeSystemEvent(PluginChannels.EXPORT_PROGRESS, callback),
         setCapabilities: (id, capabilities) => ipcRenderer.invoke(PluginChannels.SET_CAPABILITIES, id, capabilities),
         getPrivilegedAudit: (id, options) => ipcRenderer.invoke(PluginChannels.GET_PRIVILEGED_AUDIT, id, options),
         getLogTail: (id, options) => ipcRenderer.invoke(PluginChannels.GET_LOG_TAIL, id, options),

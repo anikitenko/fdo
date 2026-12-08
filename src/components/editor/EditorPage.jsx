@@ -23,6 +23,7 @@ import SidebarSection from "../common/SidebarSection.jsx";
 import codeEditorActions from "./utils/codeEditorActions";
 import EditorStyle from "./monaco/EditorStyle";
 import {installSharedLogicMonaco} from './utils/sharedLogicMonaco';
+import {installPluginPackageSchema} from './utils/pluginPackageSchema';
 import {installWorkspaceDiagnostics} from './utils/workspaceDiagnostics';
 import BuildOutputTerminalComponent from "./BuildOutputTerminalComponent";
 import generatePluginName from "./utils/generatePluginName";
@@ -286,11 +287,13 @@ export const EditorPage = () => {
 
     useEffect(() => {
         document.title = "Plugin Editor";
+        const packageSchema = installPluginPackageSchema(monaco.json?.jsonDefaults);
         const sharedLogic = installSharedLogicMonaco(monaco, () => window.electron?.plugin?.listSharedLogic?.());
         const workspaceDiagnostics = installWorkspaceDiagnostics(monaco, virtualFS);
         return () => {
             workspaceDiagnostics.dispose();
             sharedLogic.dispose();
+            packageSchema?.dispose();
             activeCodeEditor = null;
         };
     }, []);
@@ -1365,6 +1368,7 @@ export const EditorPage = () => {
                                                             maxLineCount: 5,
                                                         },
                                                         fontSize: 13,
+                                                        quickSuggestions: editorModelPath === '/package.json' ? {strings: 'on'} : undefined,
                                                         mouseWheelZoom: true,
                                                         smoothScrolling: true,
                                                         dragAndDrop: false,

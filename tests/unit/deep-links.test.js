@@ -47,3 +47,17 @@ test('failures do not prevent the next queued installation', async () => {
     queue.start(); await new Promise(setImmediate);
     expect(handle).toHaveBeenCalledTimes(2); expect(report).toHaveBeenCalledTimes(2);
 });
+
+test('recognizes official stack links and keeps reviews for different stacks distinct', async () => {
+    const stackLink = stack => `fdo-fiddle://registry/stacks/${stack}/plugins/example/1.2.3`;
+    expect(parseDeepLink(stackLink('reporting'))).toEqual({stackId: 'reporting', id: 'example', version: '1.2.3'});
+    expect(() => parseDeepLink(stackLink('%2f'))).toThrow();
+    expect(() => parseDeepLink(stackLink('reporting%0a'))).toThrow();
+    expect(() => parseDeepLink(stackLink('reporting').replace('1.2.3', '1.2.3+'))).toThrow();
+    const handle = jest.fn().mockResolvedValue({});
+    const queue = createDeepLinkQueue({handle, report: jest.fn()});
+    for (const value of [link, stackLink('reporting'), stackLink('reporting'), stackLink('analytics')]) queue.enqueue(value);
+    queue.start();
+    await new Promise(setImmediate);
+    expect(handle).toHaveBeenCalledTimes(3);
+});

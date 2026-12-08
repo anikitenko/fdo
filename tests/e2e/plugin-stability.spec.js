@@ -32,7 +32,7 @@ class E2EStabilityPlugin extends FDO_SDK {
   get metadata() {
     return Object.freeze({
       name: "${displayName}",
-      version: "1.0.0",
+      version: "${options.version || '1.0.0'}",
       author: "E2E",
       description: "${description}",
       icon: "clean",
@@ -83,7 +83,7 @@ async function installSignedE2EPlugin(window, options = {}) {
     }
   });
 
-  const deployResult = await window.evaluate(async ({ pluginCode, pluginName, displayName, description }) => {
+  const deployResult = await window.evaluate(async ({ pluginCode, pluginName, displayName, description, version }) => {
     return await window.electron.plugin.deployToMainFromEditor({
       name: pluginName,
       sandbox: `e2e_${pluginName}`,
@@ -91,7 +91,7 @@ async function installSignedE2EPlugin(window, options = {}) {
       content: pluginCode,
       metadata: {
         name: displayName,
-        version: '1.0.0',
+        version,
         author: 'E2E',
         description,
         icon: 'clean',
@@ -103,6 +103,7 @@ async function installSignedE2EPlugin(window, options = {}) {
     pluginName,
     displayName,
     description,
+    version: options.version || '1.0.0',
   });
 
   if (!deployResult?.success) {
@@ -425,6 +426,37 @@ test.describe('plugin ui stability', () => {
     await expectPluginUiHidden(window);
   });
 
+  test('command search reveals the exact installed plugin when display names match', async () => {
+    const window = await electronApp.firstWindow();
+    await dismissBlueprintOverlays(window);
+    await purgeStabilityPlugins(window);
+    await installSignedE2EPlugin(window);
+    await installSignedE2EPlugin(window, {
+      pluginName: SECOND_PLUGIN_NAME,
+      displayName: PLUGIN_DISPLAY,
+      version: '2.0.0',
+    });
+    await waitForPluginRegistered(window, PLUGIN_NAME);
+    await waitForPluginRegistered(window, SECOND_PLUGIN_NAME);
+
+    const secondCard = window.locator(`[data-installed-plugin-id="${SECOND_PLUGIN_NAME}"]`);
+    const firstCard = window.locator(`[data-installed-plugin-id="${PLUGIN_NAME}"]`);
+    for (const selectWithKeyboard of [false, true]) {
+      await window.keyboard.press(process.platform === 'darwin' ? 'Meta+k' : 'Control+k');
+      const search = window.getByPlaceholder('Search commands...');
+      await search.fill(selectWithKeyboard ? '2.0.0' : PLUGIN_DISPLAY);
+      const result = window.getByRole('menuitem').filter({hasText: PLUGIN_DISPLAY}).filter({hasText: '2.0.0'});
+      await expect(result).toBeVisible();
+      if (selectWithKeyboard) await search.press('Enter');
+      else await result.click();
+
+      await expect(secondCard).toHaveCSS('animation-duration', '1.5s');
+      await expect(firstCard).toHaveCSS('animation-name', 'none');
+      await window.keyboard.press('Escape');
+      await expect(secondCard).toBeHidden();
+    }
+  });
+
   test('clicking inside plugin iframe keeps plugin UI responsive while host popover is open', async () => {
     test.setTimeout(120000);
     const window = await electronApp.firstWindow();
@@ -449,7 +481,7 @@ test.describe('plugin ui stability', () => {
 
     // Re-open plugins popover and verify it closes after clicking inside iframe UI.
     await openPluginsPopover(window);
-    const pluginCard = window.locator(`[data-plugin="${PLUGIN_DISPLAY}"]`);
+    const pluginCard = window.locator(`[data-installed-plugin-id="${PLUGIN_NAME}"]`);
     await expect(pluginCard).toBeVisible({ timeout: 15000 });
     await clickInsidePluginIframe(window);
     // Cross-document clicks should not break plugin rendering even while host popovers are open.

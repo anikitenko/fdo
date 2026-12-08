@@ -13,6 +13,8 @@ import AiCodingAgentPanel from "./AiCodingAgentPanel.jsx";
 import AiAssistantWindow from './AiAssistantWindow';
 import {formatElapsedDuration} from '../../utils/presentation/formatElapsedDuration';
 import FdoAiMark from '../ai/FdoAiMark';
+import {FdoPetActivity} from '../common/FdoPet';
+import AiCodingActivity from './AiCodingActivity';
 
 function formatHistoryTimestamp(ts) {
     if (!ts) return "";
@@ -58,6 +60,11 @@ const ActivityStatusPopover = ({activity, label, testId, stageTiming = false, on
         <p role="status" aria-live="polite" aria-atomic="true">{activity.error || activity.latestStatus || (activity.isLoading ? "Processing your request…" : "No work is running.")}</p>
         <AiCodingConfidence confidence={activity.confidence}/>
         {activity.isLoading && <AiTimeEstimate text={activity.estimate} details={activity.estimateDetails} progress={activity.estimateProgress}/>}
+        {activity.entries?.length > 0 && <>
+            <Divider/>
+            <strong>{activity.isLoading ? "Live activity" : "Last request activity"}</strong>
+            <AiCodingActivity entries={activity.entries}/>
+        </>}
     </div>
 );
 
@@ -67,6 +74,11 @@ const ActivityTabTitle = ({activity, label, id, openRequest = 0, onLayoutChange}
     // Blueprint measures the indicator on parent updates, but closing this
     // popover changes the tab width through local state alone.
     useLayoutEffect(() => {onLayoutChange?.();}, [statusVisible, onLayoutChange]);
+    useEffect(() => {
+        if (id === "ai-agent" && activity.isLoading && !activity.detached && !activity.guideReviewPending) {
+            setIsOpen(true);
+        }
+    }, [id, activity.isLoading, activity.detached]);
     useEffect(() => {
         if (activity.guideReviewPending) setIsOpen(false);
     }, [activity.guideReviewPending]);
@@ -79,8 +91,9 @@ const ActivityTabTitle = ({activity, label, id, openRequest = 0, onLayoutChange}
         stageElapsedMs: activity.stageElapsedMs ?? lastRunningActivity.current.stageElapsedMs};
     return (
     <span className={styles["ai-agent-tab-title"]}>
-        {id === 'ai-agent' && <FdoAiMark size={20} active={activity.isLoading}
-            data-testid={activity.isLoading ? `${id}-working-dots` : undefined} />}
+        {id === 'ai-agent' && (activity.isLoading
+            ? <FdoPetActivity size={24} testId={`${id}-working-dots`}/>
+            : <FdoAiMark size={20}/>)}
         <span>{label}</span>
         {statusVisible && (
             <span
@@ -108,6 +121,8 @@ const ActivityTabTitle = ({activity, label, id, openRequest = 0, onLayoutChange}
                     interactionKind="click"
                     placement="bottom"
                     popupKind="dialog"
+                    autoFocus={id === "ai-agent" ? false : undefined}
+                    enforceFocus={id === "ai-agent" ? false : undefined}
                     canEscapeKeyClose={true}
                     shouldReturnFocusOnClose={!activity.guideReviewPending}
                     transitionDuration={activity.guideReviewPending ? 0 : 300}

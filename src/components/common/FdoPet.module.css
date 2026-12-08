@@ -1,0 +1,57 @@
+@property --pet-x {
+    syntax: "<percentage>";
+    inherits: true;
+    initial-value: 0%;
+}
+
+@property --pet-y {
+    syntax: "<percentage>";
+    inherits: true;
+    initial-value: 0%;
+}
+
+.button {
+    display: inline-grid;
+    place-items: center;
+    flex: none;
+    width: var(--fdo-pet-size, 32px);
+    height: var(--fdo-pet-size, 32px);
+    padding: 0;
+    border: 0;
+    border-radius: 6px;
+    background: transparent;
+    color: inherit;
+    cursor: pointer;
+}
+
+.button:hover:not(:disabled) {
+    background-color: rgba(128, 150, 168, 0.2);
+}
+
+.button:focus-visible {
+    outline: 2px solid currentColor;
+    outline-offset: 2px;
+}
+
+.button:disabled {
+    cursor: default;
+}
+
+.sprite {
+    width: 92%;
+    aspect-ratio: 192 / 208;
+    background: url("../../assets/fdo-pet-poses.png") no-repeat;
+    background-size: 800% 300%;
+    background-position: var(--pet-x, 0%) var(--pet-y, 0%);
+    pointer-events: none;
+}
+
+.activity {
+    flex: none;
+}
+
+@media (prefers-reduced-motion: reduce) {
+    .sprite {
+        background-position: 0 0;
+    }
+}

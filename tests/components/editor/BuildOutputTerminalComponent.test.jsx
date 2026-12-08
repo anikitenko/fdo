@@ -20,6 +20,11 @@ jest.mock("../../../src/components/editor/AiCodingAgentPanel.jsx", () => functio
             elapsedMs: 42000,
             stageElapsedMs: 12000,
             confidence: {label: "Not yet assessed", detail: "Verification has not started.", checks: []},
+            entries: [
+                {id: 0, message: "Codex started reasoning.", metadata: {phase: "reasoning"}},
+                {id: 1, message: "Prepared source context for the request.", metadata: {phase: "file-context", paths: ["/src/render.tsx"]}},
+                {id: 2, message: "Loading assigned Codex skill instructions.", metadata: {phase: "skill-load", paths: ["review/SKILL.md"]}},
+            ],
         });
     }, []);
     return <div>AI Coding Agent Panel</div>;
@@ -98,18 +103,20 @@ describe("BuildOutputTerminalComponent", () => {
 
         expect(screen.getByRole("tab", {name: /Build/i})).toBeTruthy();
         expect(screen.getByRole("tab", {name: "Test", exact: true})).toBeTruthy();
-        expect(screen.getByTestId("ai-agent-working-dots")).toHaveAttribute("data-active", "true");
-        expect(screen.getByRole("tab", {name: /AI Coding Agent/}).querySelectorAll(".fdo-ai-mark")).toHaveLength(1);
+        expect(screen.getByTestId("ai-agent-working-dots")).toBeVisible();
+        expect(screen.getByRole("tab", {name: /AI Coding Agent/}).querySelectorAll(".fdo-ai-mark")).toHaveLength(0);
         expect(screen.getByTestId("ai-agent-status-trigger").querySelector(".fdo-ai-mark")).toBeNull();
         expect(screen.getByTestId("ai-agent-status-trigger")).toHaveTextContent("42s");
         expect(screen.queryByTestId("ai-agent-tab-activity")).toBeNull();
-        expect(screen.queryByText(/Generating the implementation response./i)).toBeNull();
         expect(screen.getByText(/Build failed: syntax error/i)).toBeTruthy();
         expect(screen.getByText(/\d{2}:\d{2}:\d{2}/)).toBeTruthy();
-        fireEvent.click(screen.getByTestId("ai-agent-status-trigger"));
         expect(screen.getByRole("button", {name: "Show AI Coding Agent status"}).tagName).toBe("BUTTON");
         expect(screen.getByRole("button", {name: "Show AI Coding Agent status"})).toHaveAttribute("aria-expanded", "true");
         expect(screen.getByTestId("ai-agent-status-popover")).toHaveTextContent("Generating plugin code");
+        const timeline = screen.getByRole("list", {name: "Coding activity"});
+        expect(timeline.children[0]).toHaveTextContent("Thinking Codex started reasoning.");
+        expect(timeline.children[1]).toHaveTextContent("/src/render.tsx");
+        expect(timeline.children[2]).toHaveTextContent("review/SKILL.md");
         expect(screen.getByTestId("ai-agent-status-popover")).toHaveTextContent("Verification confidence: Not yet assessed");
         expect(screen.getByTestId("ai-agent-status-popover")).toHaveTextContent("Stage: 12 seconds elapsed");
         expect(screen.getByTestId("ai-agent-status-popover")).not.toHaveTextContent("Overall:");
@@ -168,6 +175,7 @@ describe("BuildOutputTerminalComponent", () => {
         const setSelectedTabId = jest.fn();
         render(<BuildOutputTerminalComponent selectedTabId="output" setSelectedTabId={setSelectedTabId} codeEditor={null}/>);
         const button = screen.getByRole("button", {name: "Show AI Coding Agent status"});
+        fireEvent.click(button);
         button.focus();
         fireEvent.keyDown(button, {key, keyCode: charCode});
         expect(fireEvent.keyPress(button, {key, charCode})).toBe(true);
@@ -183,7 +191,6 @@ describe("BuildOutputTerminalComponent", () => {
 
 test("keeps the status popover mounted through phase changes and completion until dismissed", async () => {
     render(<BuildOutputTerminalComponent selectedTabId="ai-agent" setSelectedTabId={jest.fn()} codeEditor={null}/>);
-    fireEvent.click(screen.getByTestId("ai-agent-status-trigger"));
     const dialog = screen.getByRole("dialog", {name: "AI Coding Agent status"});
     for (const [stage, elapsedMs, isLoading] of [
         ["Generating file 2", 51000, true], ["Retrying the provider", 58000, true],
@@ -201,6 +208,9 @@ test("keeps the status popover mounted through phase changes and completion unti
     await waitFor(() => expect(screen.queryByRole("dialog", {name: "AI Coding Agent status"})).toBeNull());
     act(() => mockReportAiActivity({isLoading: true, elapsedMs: 0, stage: "Starting a new request"}));
     expect(screen.getByTestId("ai-agent-status-trigger")).toHaveTextContent("0s");
+    expect(screen.getByTestId("ai-agent-status-trigger")).toHaveAttribute("aria-expanded", "true");
+    fireEvent.click(screen.getByRole("button", {name: "Close AI Coding Agent status"}));
+    act(() => mockReportAiActivity({isLoading: true, elapsedMs: 1000, stage: "Still working"}));
     expect(screen.getByTestId("ai-agent-status-trigger")).toHaveAttribute("aria-expanded", "false");
 });
 
@@ -215,7 +225,6 @@ test('closing completed progress resizes the active tab highlight without switch
     const {container} = render(<BuildOutputTerminalComponent selectedTabId="ai-agent" setSelectedTabId={select}/>);
     const tab = container.querySelector('[role="tab"][data-tab-id="ai-agent"]');
     Object.defineProperty(tab, 'clientWidth', {get: () => tab.querySelector('button') ? 240 : 160});
-    fireEvent.click(screen.getByTestId('ai-agent-status-trigger'));
     act(() => mockReportAiActivity({isLoading: false, stage: 'Finished', elapsedMs: 42000}));
     const indicator = container.querySelector('.bp6-tab-indicator-wrapper');
     expect(indicator.style.width).toBe('240px');

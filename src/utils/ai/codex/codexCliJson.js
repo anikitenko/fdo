@@ -1,3 +1,5 @@
+import shellQuote from "shell-quote";
+
 function stripAnsi(text = "") {
     return String(text || "").replace(/\x1B\[[0-9;]*[A-Za-z]/g, "");
 }
@@ -86,6 +88,36 @@ export function extractCodexJsonToolActivity(line = '') {
             || typeof item.id !== 'string' || !item.id || item.id.length > 256) return null;
         return {id: item.id, started: event.type === 'item.started'};
     } catch {return null;}
+}
+
+export function extractCodexJsonFileRead(line = "") {
+    try {
+        const event = JSON.parse(stripAnsi(line).trim());
+        const item = event.item;
+        if (!["item.started", "item.completed"].includes(event.type)
+            || String(item?.type || "").replace(/_/g, "").toLowerCase() !== "commandexecution"
+            || typeof item.command !== "string" || item.command.length > 8192 || /[$`\n\r]/.test(item.command)) return null;
+
+        let [reader, ...args] = shellQuote.parse(item.command);
+        if (typeof reader === "string" && /(?:^|\/)(?:sh|bash|zsh)$/.test(reader)
+            && args.length === 2 && ["-c", "-lc"].includes(args[0]) && typeof args[1] === "string") {
+            [reader, ...args] = shellQuote.parse(args[1]);
+        }
+        if (!args.length || args.some(arg => typeof arg !== "string")) return null;
+        if (reader === "sed" && args[0] === "-n" && /^\d+(?:,\d+)?p$/.test(args[1])) args = args.slice(2);
+        else if (["head", "tail"].includes(reader) && args[0] === "-n" && /^\d+$/.test(args[1])) args = args.slice(2);
+        else if (reader === "nl" && args[0] === "-ba") args = args.slice(1);
+        else if (!["cat", "head", "tail", "nl"].includes(reader)) return null;
+
+        if (args[0] === "--") args = args.slice(1);
+        if (!args.length || !args.every(arg => /^[\w.][\w./ -]{0,239}\.[\w-]+$/.test(arg)
+            && !arg.split("/").includes(".."))) return null;
+        const paths = [...new Set(args)];
+        return {paths, started: event.type === "item.started",
+            failed: item.status === "failed" || (typeof item.exit_code === "number" && item.exit_code !== 0)};
+    } catch {
+        return null;
+    }
 }
 
 export function extractCodexJsonProgress(line = "") {

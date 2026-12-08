@@ -242,7 +242,8 @@ const PluginsCard = ({
                                               selectPlugin(plugin, {open: true})
                                           }
                                       }}
-                                      style={{background: "#2e2e2e", borderRadius: "10px", padding: "4px"}} data-plugin={plugin.name}>
+                                      style={{background: "#2e2e2e", borderRadius: "10px", padding: "4px"}}
+                                      data-installed-plugin-id={plugin.id}>
                                     <div style={{display: 'grid', gridTemplateColumns: 'auto 1fr', gap: '12px', padding: "6px"}}>
                                         <div>
                                             <Button variant={"outlined"} style={{borderRadius: "10px"}}>

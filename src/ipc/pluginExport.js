@@ -17,6 +17,14 @@ import {getAllFilesWithIgnorance} from '../utils/filesystem/getAllFilesWithIgnor
 import {createMigrationWorkPackage} from '../utils/plugins/exporting/webExportRecovery';
 import {normalizeExportPort} from '../utils/plugins/exporting/exportOptions';
 
+function exportProgress(sender, id, requestId) {
+    return phase => {
+        if (typeof requestId !== 'string' || !/^[a-z0-9-]{1,64}$/.test(requestId) || sender.isDestroyed()) return;
+        try {sender.send(PluginChannels.EXPORT_PROGRESS, {id, requestId, phase});}
+        catch { /* A closed renderer should not interrupt export cleanup. */ }
+    };
+}
+
 // Only host-owned plugin paths and snapshots are accepted. No renderer-supplied
 // paths, bundle code or capability overrides enter the export build.
 export function registerPluginExportHandlers({getPlugin}) {
@@ -29,10 +37,12 @@ export function registerPluginExportHandlers({getPlugin}) {
         return {...plugin,name:plugin.metadata?.name || plugin.name || plugin.id};
     };
     ipcMain.handle(PluginChannels.EXPORT_PREVIEW,async(event,id,options={})=>{
+        const progress = exportProgress(event.sender, id, options?.requestId);
         const owner=event.sender.id;
         clearTimeout(cleanupTimers.get(owner));cleanupTimers.delete(owner);
         previews.delete(owner);
         try {
+            progress('reading-source');
             const port=normalizeExportPort(options?.port);
             const plugin=readPlugin(id),snapshot=await inspectPluginFolder(plugin.home),nodeModules=getHostPluginNodeModulesPath();
             ensureExecutableEsbuildBinary(nodeModules);
@@ -43,8 +53,8 @@ export function registerPluginExportHandlers({getPlugin}) {
                 fs.readFile(path.join(assets,'view.js')),
                 fs.readFile(path.join(assets,'runtime-sources.json'),'utf8').then(JSON.parse),
             ]);
-            const prepared=await prepareWebApplicationExport({snapshot,plugin,sdkSource,viewLibrary,runtimeSources,esbuild:loadHostEsbuild(nodeModules),port,
-                resolveSharedProvider:async providerId=>{const provider=readPlugin(providerId);return {plugin:provider,snapshot:await inspectPluginFolder(provider.home)};}});
+            const prepared=await prepareWebApplicationExport({snapshot,plugin,sdkSource,viewLibrary,runtimeSources,esbuild:loadHostEsbuild(nodeModules),port,onProgress:progress,
+                resolveSharedProvider:async providerId=>{progress('checking-providers');const provider=readPlugin(providerId);return {plugin:provider,snapshot:await inspectPluginFolder(provider.home)};}});
             if(event.sender.isDestroyed())return {success:false,error:'The export window closed.'};
             const token=randomUUID(),expires=Date.now()+10*60*1000;
             previews.set(owner,{id,token,expires,prepared});
@@ -55,8 +65,10 @@ export function registerPluginExportHandlers({getPlugin}) {
         }catch(error){return {success:false,error:error.message};}
     });
     ipcMain.handle(PluginChannels.EXPORT_AS,async(event,id,options={})=>{
+        const progress = exportProgress(event.sender, id, options?.requestId);
         try {
             if(!['archive','web','report','migration'].includes(options.format))return {success:false,error:'Choose a supported export format.'};
+            progress(options.format === 'archive' ? 'checking-archive' : 'rechecking-review');
             const plugin=readPlugin(id);
             let filename,files,report,signingIdentity,localSigner,archiveBuffer;
             if(options.format==='archive') {
@@ -74,15 +86,17 @@ export function registerPluginExportHandlers({getPlugin}) {
                     return {success: false, error: 'Choose the signing certificate for this export.'};
                 filename=(String(plugin.name || 'plugin').replace(/[^\w.-]+/g,'-') || 'plugin')+'.zip';
                 if (signingIdentity) {
-                    const prepared = await createRegistryArchive(plugin.home, options.signerId);
+                    const prepared = await createRegistryArchive(plugin.home, options.signerId, {onProgress: progress});
                     archiveBuffer = prepared.archive;
                     signingIdentity = {...signingIdentity, id: prepared.signerId};
                 } else {
+                    progress('reading-source');
                     const ignore = await getIgnoreInstance(plugin.home, [], {includeDist: true});
                     const paths = await getAllFilesWithIgnorance(plugin.home, relative => !ignore.ignores(relative));
                     files = Object.fromEntries(await Promise.all(paths.map(async file => [path.relative(plugin.home, file).split(path.sep).join('/'), await fs.readFile(file)])));
                 }
                 if (localSigner) {
+                    progress('signing-archive');
                     // Sign an isolated copy with the same signer as the editor, leaving
                     // the installed plugin and its existing signature untouched.
                     const staging = await fs.mkdtemp(path.join(app.getPath('temp'), 'fdo-export-sign-'));
@@ -118,11 +132,15 @@ export function registerPluginExportHandlers({getPlugin}) {
                 } else filename='web-conversion-report.json';
             }
             const isJson=options.format==='report';
-            const window=BrowserWindow.fromWebContents(event.sender);
-            const selection=await dialog.showSaveDialog(window || undefined,{title:isJson?'Save conversion report':'Export As',defaultPath:path.join(app.getPath('downloads'),filename),filters:[{name:isJson?'Conversion report':'ZIP archive',extensions:[isJson?'json':'zip']}]});
-            if(selection.canceled || !selection.filePath)return {success:true,canceled:true};
+            if (!archiveBuffer) progress(isJson ? 'preparing-report' : 'packing-archive');
             const content=isJson?JSON.stringify(report,null,2)+'\n':archiveBuffer || await exportArchive(files);
             if(signingIdentity && content.length>10*1024*1024)return {success:false,error:'Registry source ZIP exceeds 10 MiB.'};
+            if(event.sender.isDestroyed())return {success:true,canceled:true};
+            const window=BrowserWindow.fromWebContents(event.sender);
+            progress('waiting-for-save');
+            const selection=await dialog.showSaveDialog(window || undefined,{title:isJson?'Save conversion report':'Export As',defaultPath:path.join(app.getPath('downloads'),filename),filters:[{name:isJson?'Conversion report':'ZIP archive',extensions:[isJson?'json':'zip']}]});
+            if(selection.canceled || !selection.filePath)return {success:true,canceled:true};
+            progress('saving-file');
             const temporary=selection.filePath+'.'+randomUUID()+'.tmp';
             try{await fs.writeFile(temporary,content,{flag:'wx',mode:0o600});await fs.rename(temporary,selection.filePath);}
             finally{await fs.rm(temporary,{force:true});}

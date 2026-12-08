@@ -7,6 +7,27 @@ import DeploymentGuideDialog from './DeploymentGuideDialog';
 import {RootCertificateSelectionComponent, selectRootCert} from '../editor/utils/RootCertificateSelectionComponent';
 import {signingCertificateValue} from '../../utils/system/certificateDisplay';
 
+const exportPhases = {
+    'starting-review': 'Starting Docker export review…',
+    'starting-export': 'Starting export…',
+    'choosing-certificate': 'Waiting for signing certificate selection…',
+    'reading-source': 'Reading plugin source…',
+    'checking-archive': 'Checking archive options…',
+    'checking-registry': 'Running registry publishing checks…',
+    'verifying-certificate': 'Verifying developer certificate and registry trust…',
+    'signing-archive': 'Signing source archive…',
+    'checking-web': 'Checking Docker compatibility, capabilities, and dependencies…',
+    'building-web': 'Building the standalone application and Docker files…',
+    'checking-providers': 'Checking shared providers…',
+    'rechecking-review': 'Rechecking the reviewed source and permissions…',
+    'preparing-report': 'Preparing the conversion report…',
+    'packing-archive': 'Packaging files into a ZIP…',
+    'waiting-for-save': 'Choose where to save the export, or cancel in the save window.',
+    'saving-file': 'Saving the export…',
+    'cancelled': 'Export canceled.',
+};
+let nextExportRequest = 0;
+
 export default function PluginExportDialog({plugin,onClose,onReviewCapabilities}) {
     const [format,setFormat]=useState('archive'),[review,setReview]=useState(null),[reviewing,setReviewing]=useState(false),[saving,setSaving]=useState(false),[error,setError]=useState(''),[saved,setSaved]=useState('');
     const [signers,setSigners]=useState([]),[signerId,setSignerId]=useState(''),[loadingSigners,setLoadingSigners]=useState(true);
@@ -19,6 +40,31 @@ export default function PluginExportDialog({plugin,onClose,onReviewCapabilities}
             .catch(failure => setError(failure.message)).finally(() => setLoadingSigners(false));
     }, []);
 
+    const activeRequest = useRef(null);
+    const [phase, setPhase] = useState(null);
+    useEffect(() => {
+        const unsubscribe = window.electron.plugin.onExportProgress?.(event => {
+            if (event.id === plugin.id && event.requestId === activeRequest.current && Object.hasOwn(exportPhases, event.phase)) {
+                setPhase(event.phase);
+            }
+        });
+        return () => {
+            activeRequest.current = null;
+            unsubscribe?.();
+        };
+    }, [plugin.id]);
+    const startProgress = initialPhase => {
+        const requestId = `export-${++nextExportRequest}`;
+        activeRequest.current = requestId;
+        setPhase(initialPhase);
+        return requestId;
+    };
+    const finishProgress = requestId => {
+        if (activeRequest.current !== requestId) return;
+        activeRequest.current = null;
+        setPhase(current => current === 'cancelled' ? current : null);
+    };
+
     const generation=useRef(0);
     const [notice,setNotice]=useState(''),[opening,setOpening]=useState(false);
     const [port,setPort]=useState('8080');
@@ -28,27 +74,35 @@ export default function PluginExportDialog({plugin,onClose,onReviewCapabilities}
     const inspect=async()=>{
         if(portError){setError(portError);return;}
         const current=++generation.current;setReviewing(true);setError('');setReview(null);setSaved('');setNotice('');
-        try{const result=await window.electron.plugin.previewExport(plugin.id,{port:normalizeExportPort(port)});if(current!==generation.current)return;
+        const requestId = startProgress('starting-review');
+        try{const result=await window.electron.plugin.previewExport(plugin.id,{port:normalizeExportPort(port),requestId});if(current!==generation.current)return;
             if(!result?.success){setError(result?.error || 'The plugin could not be reviewed.');return;}setReview(result);
         }catch(failure){if(current===generation.current)setError(failure.message);}
-        finally{if(current===generation.current)setReviewing(false);}
+        finally{finishProgress(requestId);if(current===generation.current)setReviewing(false);}
     };
-    const choose=value=>{setFormat(value);setSaved('');setError('');setNotice('');if(value==='web' && !review && !reviewing)void inspect();};
+    const choose=value=>{setPhase(null);setFormat(value);setSaved('');setError('');setNotice('');if(value==='web' && !review && !reviewing)void inspect();};
     const save=async kind=>{
         setSaving(true);setError('');setSaved('');setNotice('');
+        const choosingCertificate = kind === 'archive' && signers.length > 0;
+        const requestId = startProgress(choosingCertificate ? 'choosing-certificate' : 'starting-export');
         try {
             let selected = signerId;
-            if (kind === 'archive' && signers.length) {
+            if (choosingCertificate) {
                 const remembered = signers.some(cert => signingCertificateValue(cert) === rememberedCertificate) ? rememberedCertificate : null;
                 selected = await selectRootCert(setShowCertificateDialog, remembered, rememberCertificate, setRememberedCertificate, setOnCertificateSelected);
-                if (!selected) return;
+                if (!selected) {
+                    setPhase('cancelled');
+                    return;
+                }
                 setSignerId(selected);
+                setPhase('starting-export');
             }
-            const result=await window.electron.plugin.exportAs(plugin.id,{format:kind,token:review?.token,...(kind==='archive' && selected?{signerId:selected}:{})});
+            const result=await window.electron.plugin.exportAs(plugin.id,{format:kind,token:review?.token,requestId,...(kind==='archive' && selected?{signerId:selected}:{})});
             if(!result?.success){setError(result?.error || 'The export could not be saved.');return;}
-            if(!result.canceled)setSaved(result.path);
+            if(result.canceled)setPhase('cancelled');
+            else setSaved(result.path);
         }catch(failure){setError(failure.message);}
-        finally{setSaving(false);}
+        finally{finishProgress(requestId);setSaving(false);}
     };
     const report=review?.report,blocked=!!report?.blockers.length;
     const recovery=report?.recovery || (report?attachWebExportRecovery({...report}).recovery:null);
@@ -72,7 +126,7 @@ export default function PluginExportDialog({plugin,onClose,onReviewCapabilities}
         style={{width:800,maxWidth:'calc(100vw - 32px)'}}>
         <DialogBody>
             <FormGroup label="Export format" labelFor="plugin-export-format">
-                <HTMLSelect id="plugin-export-format" fill value={format} disabled={saving} onChange={event=>choose(event.target.value)} options={[
+                <HTMLSelect id="plugin-export-format" fill value={format} disabled={saving || reviewing} onChange={event=>choose(event.target.value)} options={[
                     {value:'archive',label:'FDO plugin archive (.zip)'},
                     {value:'web',label:'Standalone web application / Docker (.zip)'},
                 ]}/>
@@ -80,6 +134,14 @@ export default function PluginExportDialog({plugin,onClose,onReviewCapabilities}
             {format==='archive'?<>
                 <p>Export the plugin as a ZIP, keeping its signing metadata and signature inside.</p>
                 {!!signers.length && <p className="bp6-text-muted">Choose a signing certificate when you export the archive.</p>}
+                <Callout title="Preparing a registry ZIP">
+                    <p>Choose a registry developer certificate to export a signed source ZIP for publishing.</p>
+                    <ul>
+                        <li><strong>Exclude files.</strong> Add patterns to <code>.fdoignore</code> in the plugin root, one per line. For example, <code>docs/mock-data.csv</code> excludes that file. Keep files your plugin imports.</li>
+                        <li><strong>Omit fields.</strong> In <code>package.json</code>, add exact top-level field names to <code>fdo.publishing.omitPackageFields</code>. For example, <code>["internalConfig", "workspaceTools"]</code> removes those fields from the ZIP copy. Keep your existing <code>fdo.compatibility</code> settings.</li>
+                    </ul>
+                    <p>FDO automatically omits fields such as <code>scripts</code>, <code>bin</code> and <code>exports</code> from the registry ZIP. Export leaves your source files intact.</p>
+                </Callout>
             </>:<>
                 <Callout intent="primary" title="Frontend + backend, independent of FDO">
                     Converted source with Docker packaging and templates for AWS ECS, Azure Container Apps and Google Cloud Run. Runs without Electron or an installed FDO SDK.
@@ -97,7 +159,6 @@ export default function PluginExportDialog({plugin,onClose,onReviewCapabilities}
                         <Button icon="document-open" disabled={saving} onClick={()=>setGuideProvider('gcp')}>GCP deployment guide</Button>
                     </div>
                 </Callout>
-                {reviewing && <div role="status" style={{display:'flex',gap:12,alignItems:'center',padding:16}}><Spinner size={20}/>Checking conversion and building the application…</div>}
                 {report && <>
                     {!!report.sharedLogic?.providers?.length && <Callout icon="exchange" title="Included shared providers" style={{marginBottom:12}}>
                         <p>These providers run inside the container with their own permissions and storage. Their desktop processes do not need to be running.</p>
@@ -161,11 +222,16 @@ export default function PluginExportDialog({plugin,onClose,onReviewCapabilities}
                     <Button icon="document" disabled={saving || !review || reviewing} onClick={()=>save('report')}>Save conversion report</Button></div>
             </>}
             {error && <Callout intent="danger" role="alert" style={{marginTop:16, whiteSpace:'pre-wrap', overflowWrap:'anywhere'}}>{error}</Callout>}
-            {saved && <Callout intent="success" role="status" style={{marginTop:16}}>Saved to <span style={{overflowWrap:'anywhere'}}>{saved}</span></Callout>}
             {notice && <Callout intent="primary" role="status" style={{marginTop:16}}>{notice}</Callout>}
         </DialogBody>
         <DialogFooter actions={<><Button disabled={saving} onClick={onClose}>Close</Button><Button intent="primary" icon="export" loading={saving}
             disabled={saving || format==='archive' && (loadingSigners) || format==='web' && (reviewing || !report || blocked || !!portError)} onClick={()=>save(format)}>{format==='web'?'Export web application':'Export plugin archive'}</Button>
-            {format==='web' && blocked && <Button intent="primary" icon="archive" disabled={saving || reviewing} loading={saving} onClick={()=>save('migration')}>Export migration work package</Button>}</>}/>
+            {format==='web' && blocked && <Button intent="primary" icon="archive" disabled={saving || reviewing} loading={saving} onClick={()=>save('migration')}>Export migration work package</Button>}</>}>
+            {(phase || saved) && <div role="status" aria-live="polite" aria-atomic="true"
+                style={{display:'flex',alignItems:'center',gap:8,overflowWrap:'anywhere'}}>
+                {(saving || reviewing) && phase !== 'waiting-for-save' && <Spinner size={16} aria-hidden="true"/>}
+                <span>{saved ? <>Saved to {saved}</> : exportPhases[phase]}</span>
+            </div>}
+        </DialogFooter>
     </Dialog><DeploymentGuideDialog provider={guideProvider} onProviderChange={setGuideProvider} onClose={()=>setGuideProvider(null)} port={port}/></>;
 }

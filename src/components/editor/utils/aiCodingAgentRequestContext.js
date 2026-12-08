@@ -1,3 +1,5 @@
+const PROJECT_FILE_LIMITS = {targeted: 2, focused: 4, full: 8};
+
 function normalizeText(value = "") {
     return String(value || "").trim().toLowerCase();
 }
@@ -66,7 +68,7 @@ function buildTargetedProjectContext(projectFiles = [], currentFileContext = "")
         context += `Current file content:\n${currentFileContext}\n\n`;
     }
 
-    const nearbyFiles = projectFiles.slice(0, 2);
+    const nearbyFiles = projectFiles.slice(0, PROJECT_FILE_LIMITS.targeted);
     if (nearbyFiles.length > 0) {
         context += `Targeted plugin files (${nearbyFiles.length} of ${projectFiles.length} files):\n`;
         nearbyFiles.forEach((file) => {
@@ -87,7 +89,7 @@ function buildProjectContextFromFiles(projectFiles = [], currentFileContext = ""
         context += `Current file content:\n${currentFileContext}\n\n`;
     }
 
-    const limitedProjectFiles = projectFiles.slice(0, 8);
+    const limitedProjectFiles = projectFiles.slice(0, PROJECT_FILE_LIMITS.full);
     if (limitedProjectFiles.length > 0) {
         context += `Project files (${limitedProjectFiles.length} of ${projectFiles.length} files):\n`;
         limitedProjectFiles.forEach((file) => {
@@ -108,7 +110,7 @@ function buildFocusedProjectContext(projectFiles = [], currentFileContext = "") 
         context += `Current file content:\n${currentFileContext}\n\n`;
     }
 
-    const nearbyFiles = projectFiles.slice(0, 4);
+    const nearbyFiles = projectFiles.slice(0, PROJECT_FILE_LIMITS.focused);
     if (nearbyFiles.length > 0) {
         context += `Nearby workspace files (${nearbyFiles.length} of ${projectFiles.length} files):\n`;
         nearbyFiles.forEach((file) => {
@@ -156,5 +158,10 @@ export function buildAiCodingAgentRequestContexts({
     return {
         referenceContext,
         projectContext,
+        projectFilePaths: includeProjectContext ? [
+            ...(currentFileContext && currentFilePath ? [currentFilePath] : []),
+            ...prioritizedProjectFiles.slice(0, PROJECT_FILE_LIMITS[projectContextMode] ?? PROJECT_FILE_LIMITS.full)
+                .map(file => file.path),
+        ].filter(Boolean) : [],
     };
 }

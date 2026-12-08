@@ -4,6 +4,7 @@ import { UnsafeArchive, canonicalJson } from './archive-common';
 import { archiveEntryProblem } from './archive-path';
 import { validRange } from 'semver';
 import { isReservedPluginId } from './plugin-id';
+import { extractFdoSharedFunctions } from './fdo-shared-functions';
 import { extractFdoCapabilities } from './fdo-capabilities';
 import { extractFdoMetadata, metadataFields } from './fdo-metadata';
 function packageId(name) {
@@ -158,7 +159,10 @@ export function validateFdoSourcePackage(files, subject) {
         (manifest.id !== id ||
             canonicalJson(manifest.capabilities) !== canonicalJson(capabilities)))
         fail('Signed registry ID or capabilities do not match the values extracted from the FDO ZIP.');
+    const sharedFunctions = capabilities.includes('plugins.shared.provide')
+        ? extractFdoSharedFunctions(files, source) : [];
     return {
+        ...(sharedFunctions.length ? { sharedFunctions } : {}),
         packageName: pkg.name,
         pluginId: id,
         metadata,

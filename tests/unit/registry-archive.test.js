@@ -3,7 +3,7 @@ import fs from 'node:fs/promises';
 import path from 'node:path';
 import os from 'node:os';
 import crypto from 'node:crypto';
-import {createRegistryArchive, writeRegistryArchive} from '../../src/utils/plugins/publishing/registryArchive';
+import {checkPublishingDirectory, createRegistryArchive, writeRegistryArchive} from '../../src/utils/plugins/publishing/registryArchive';
 import {certificateStorage} from '../../src/utils/persistence/certificateStorage';
 import {officialRegistry} from '../../src/utils/system/officialRegistry';
 import {registryIdentityLifecycle} from '../../src/utils/system/registryIdentity';
@@ -28,7 +28,9 @@ test('CLI and UI shared package signer produces a valid signature and omits priv
     await fs.writeFile(path.join(directory, 'developer.key'), identity.key);
     await fs.mkdir(path.join(directory, 'dist'));
     await fs.writeFile(path.join(directory, 'dist', 'index.js'), 'generated');
-    const result = await createRegistryArchive(directory, 'registry:developer');
+    const phases = [];
+    const result = await createRegistryArchive(directory, 'registry:developer', {onProgress: phase => phases.push(phase)});
+    expect(phases).toEqual(['reading-source', 'checking-registry', 'verifying-certificate', 'signing-archive', 'packing-archive']);
     const zip = await require('unzipper').Open.buffer(result.archive);
     const files = Object.fromEntries(await Promise.all(zip.files.map(async entry => [entry.path, await entry.buffer()])));
     expect(files).not.toHaveProperty('developer.key');
@@ -39,9 +41,56 @@ test('CLI and UI shared package signer produces a valid signature and omits priv
     expect(result.report.valid).toBe(true);
     expect(await fs.readFile(path.join(directory,'package.json'),'utf8')).toBe(publishingFixture()['package.json']);
 });
+test('preflight and signing omit disallowed manifest fields and honor .fdoignore in the publishing copy', async () => {
+    const manifest = path.join(directory, 'package.json');
+    const localFields = {
+        scripts: {build: 'tsc'}, bin: 'bin/local.js', exports: './dist/index.cjs',
+        optionalDependencies: {optional: '1.0.0'}, bundledDependencies: [], bundleDependencies: [],
+        overrides: {local: '1.0.0'}, resolutions: {local: '1.0.0'},
+    };
+    const base = JSON.parse(publishingFixture()['package.json']);
+    const customFields = {internalConfig: {example: true}, 'tools.workspace': 'local'};
+    const publishing = {omitPackageFields: ['internalConfig', 'tools.workspace', 'internalConfig', 'scripts', 'absent']};
+    const original = JSON.stringify({...base, ...localFields, ...customFields, fdo: {...base.fdo, publishing}});
+    await fs.writeFile(manifest, original);
+    await fs.writeFile(path.join(directory, 'local.png'), Buffer.from([0, 1]));
+    expect((await checkPublishingDirectory(directory)).errors.join(' ')).toContain('local.png');
+    await fs.writeFile(path.join(directory, '.fdoignore'), 'local.png\n');
+
+    const preflight = await checkPublishingDirectory(directory);
+    expect(preflight.valid).toBe(true);
+    expect(preflight.notes[0]).toContain([...Object.keys(localFields), '"internalConfig"', '"tools.workspace"'].join(', '));
+    expect(preflight.notes[0]).not.toContain('absent');
+    const {archive, report} = await createRegistryArchive(directory, 'developer');
+    expect(report).toEqual(preflight);
+
+    const zip = await require('unzipper').Open.buffer(archive);
+    const files = Object.fromEntries(await Promise.all(zip.files.map(async entry => [entry.path, await entry.buffer()])));
+    expect(files).not.toHaveProperty('local.png');
+    expect(JSON.parse(files['package.json'])).toEqual(JSON.parse(publishingFixture()['package.json']));
+    const metadata = JSON.parse(files['fdo.meta.json']);
+    expect(metadata.files['package.json']).toBe(crypto.createHash('sha256').update(files['package.json']).digest('hex'));
+    expect(crypto.verify('sha256', Buffer.from(stableStringify(metadata)), identity.leaf, files['fdo.signature'])).toBe(true);
+    expect(await fs.readFile(manifest, 'utf8')).toBe(original);
+});
+
+test.each([null, 'scripts', [''], [1], ['dependencies'], ['fdo']].map(value => [value]))(
+    'rejects invalid or protected custom manifest omissions before signing (%j)', async omitPackageFields => {
+        const manifest = JSON.parse(publishingFixture()['package.json']);
+        manifest.fdo.publishing = {omitPackageFields};
+        await fs.writeFile(path.join(directory, 'package.json'), JSON.stringify(manifest));
+        expect(await checkPublishingDirectory(directory)).toMatchObject({
+            valid: false, errors: [expect.stringContaining('fdo.publishing.omitPackageFields')],
+        });
+        await expect(createRegistryArchive(directory, 'developer')).rejects.toThrow('fdo.publishing.omitPackageFields');
+        expect(certificateStorage.privateKey).not.toHaveBeenCalled();
+        expect(registryIdentityLifecycle.ensureIdentity).not.toHaveBeenCalled();
+    },
+);
+
 test('policy failures stop before private-key or online identity access', async () => {
-    await fs.writeFile(path.join(directory, 'package.json'), publishingFixture({scripts:{build:'tsc'}})['package.json']);
-    await expect(createRegistryArchive(directory, 'developer')).rejects.toThrow('scripts');
+    await fs.writeFile(path.join(directory, 'package.json'), publishingFixture({scripts:{build:'tsc'}, dependencies:{axios:'^1.0.0'}})['package.json']);
+    await expect(createRegistryArchive(directory, 'developer')).rejects.toThrow('host-provided');
     expect(certificateStorage.privateKey).not.toHaveBeenCalled();
     expect(registryIdentityLifecycle.ensureIdentity).not.toHaveBeenCalled();
 });

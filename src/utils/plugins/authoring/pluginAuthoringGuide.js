@@ -54,7 +54,7 @@ export const PLUGIN_RUNTIME_CATALOG = Object.freeze([
         availability: "window.goober in iframe UI runtime",
         use: "Use for scoped UI styling when the current render convention can access it. Do not use it in backend/bootstrap code.",
     },
-    {name: 'FDOCharts', availability: 'window.FDOCharts in iframe UI runtime', use: 'Frontend only: await window.FDOCharts.create(element, {type:"area",xKey:"day",data:[{day:"Mon",cost:12}],series:[{key:"cost"}]}). Types: line/area/bar/pie. No React imports. controller.update(fullConfig); return cleanup calling controller.dispose(). Use a connected empty element with width; show errors and a data summary.'},
+    {name: 'FDOCharts', availability: 'window.FDOCharts in iframe UI runtime', use: 'Call directly inside an inline defineRenderOnLoad or defineRenderOnLoadActions callback: await window.FDOCharts.create(element, {type:"area",xKey:"day",data:[{day:"Mon",cost:12}],series:[{key:"cost"}]}). Types: line/area/bar/pie. No React imports. controller.update(fullConfig); return cleanup calling controller.dispose(). Mount in a connected, sized element; show errors and a data summary.'},
     {name: 'FDOTerminal', availability: 'window.FDOTerminal in iframe UI runtime', use: 'Host-owned xterm.js interactive SSH renderer. Use bytes and consumption callbacks, explicit focus and disposal. No SSH or X11 credentials are exposed.'},
     {
         name: "Ace",

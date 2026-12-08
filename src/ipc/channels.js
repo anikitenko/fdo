@@ -230,6 +230,7 @@ export const PluginChannels = withPrefix('plugin', {
     SET_CAPABILITIES: 'set-capabilities',
     EXPORT_PREVIEW: 'export-preview',
     EXPORT_AS: 'export-as',
+    EXPORT_PROGRESS: 'export-progress',
     GET_PRIVILEGED_AUDIT: 'get-privileged-audit',
     GET_LOG_TAIL: 'get-log-tail',
     GET_LOG_TRACE: 'get-log-trace',

@@ -177,3 +177,45 @@ test('root archive export uses the editor signer on an isolated copy without cha
     const staging=Certs.signWithCertificate.mock.calls.at(-1)[0];
     await expect(fs.stat(staging)).rejects.toMatchObject({code:'ENOENT'});
 });
+
+test.each(['archive','web'])('reports %s preparation and waits for the native save decision before writing', async format => {
+    event.sender.send = jest.fn();
+    const phases = () => event.sender.send.mock.calls.map(([channel, message]) => {
+        expect(channel).toBe(PluginChannels.EXPORT_PROGRESS);
+        expect(message.id).toBe(plugin.id);
+        return [message.requestId, message.phase];
+    });
+    let token;
+    if (format === 'web') {
+        prepareWebApplicationExport.mockImplementationOnce(async ({onProgress}) => {
+            onProgress('checking-web');
+            onProgress('building-web');
+            return {filename:'app.zip',files:{'README.md':'application'},report:{blockers:[],sourceFingerprint:'fingerprint'}};
+        });
+        const preview = await handlers[PluginChannels.EXPORT_PREVIEW](event, plugin.id, {requestId:'review-1'});
+        token = preview.token;
+        expect(phases()).toEqual([
+            ['review-1','reading-source'], ['review-1','checking-web'], ['review-1','building-web'],
+        ]);
+        event.sender.send.mockClear();
+    }
+    const output = path.join(root, 'output.zip');
+    dialog.showSaveDialog.mockImplementationOnce(async () => {
+        expect(phases()).toEqual([
+            ['export-1',format === 'archive' ? 'checking-archive' : 'rechecking-review'],
+            ...(format === 'archive' ? [['export-1','reading-source']] : []),
+            ['export-1','packing-archive'], ['export-1','waiting-for-save'],
+        ]);
+        await expect(fs.access(output)).rejects.toMatchObject({code:'ENOENT'});
+        return format === 'archive' ? {canceled:true} : {canceled:false,filePath:output};
+    });
+    const result = await handlers[PluginChannels.EXPORT_AS](event, plugin.id, {format, token, requestId:'export-1'});
+    if (format === 'archive') {
+        expect(result).toEqual({success:true,canceled:true});
+        expect(phases().at(-1)).toEqual(['export-1','waiting-for-save']);
+    } else {
+        expect(result).toEqual({success:true,path:output});
+        expect(phases().at(-1)).toEqual(['export-1','saving-file']);
+        expect((await fs.readFile(output)).subarray(0,2).toString()).toBe('PK');
+    }
+});

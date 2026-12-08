@@ -89,8 +89,11 @@ test('floating assistant preserves its draft, shares the IDE session, and redock
         await expect.poll(() => app.evaluate(() => globalThis.__assistantWindowRequests)).toBe(1);
         await expect(working.getByTestId('ai-coding-request-progress')).toBeVisible();
         await expect(working.getByTestId('ai-coding-request-progress')).toBeInViewport();
+        await expect(working.getByTestId('ai-coding-request-progress').getByRole('list', {name: 'Coding activity'})).toBeVisible();
+        await expect(editor.getByRole('dialog', {name: 'AI Coding Agent status'})).toHaveCount(0);
         await working.getByRole('button', {name: 'Return to editor'}).click();
         await expect(editor.getByRole('button', {name: 'Stop', exact: true})).toBeVisible();
+        await expect(editor.getByRole('dialog', {name: 'AI Coding Agent status'}).getByRole('list', {name: 'Coding activity'})).toBeVisible();
         await app.evaluate(() => {
             const text = 'Fixture response survived moving the assistant.';
             const events = [{type: 'response.output_text.delta', delta: text}, {type: 'response.completed', response: {

@@ -69,6 +69,7 @@ const STRINGS = {
         sendShiftEnter: "Shift+Enter: New line",
         sendOptionsShortcut: "Cmd/Ctrl+Enter: Chat options",
         chatTitle: "Chat with AI Assistant",
+        petFocusMessage: "FDO pet · Focus message field",
         noAssistantsYet: "No AI Assistants yet",
         noAssistantsDescription: "Add your first AI Assistant to integrate intelligent collaboration into your workflow.",
         thinking: "Thinking…",
@@ -200,6 +201,7 @@ const STRINGS = {
         sendShiftEnter: "Shift+Enter: новий рядок",
         sendOptionsShortcut: "Cmd/Ctrl+Enter: налаштування чату",
         chatTitle: "Чат з AI-асистентом",
+        petFocusMessage: "Робот FDO · Перейти до поля повідомлення",
         noAssistantsYet: "AI-асистенти ще не додані",
         noAssistantsDescription: "Додайте свого першого AI-асистента, щоб інтегрувати розумну співпрацю у свій робочий процес.",
         thinking: "Міркує…",
@@ -266,7 +268,7 @@ const STRINGS = {
 };
 
 function interpolate(template, vars = {}) {
-    return String(template || "").replace(/\{\{(\w+)\}\}/g, (_, key) => (
+    return String(template || "").replace(/\{\{(\w+)}}/g, (_, key) => (
         Object.prototype.hasOwnProperty.call(vars, key) ? String(vars[key]) : ""
     ));
 }

@@ -54,7 +54,7 @@ import {settings} from "../utils/persistence/store.js";
 import {spawn} from "node:child_process";
 import { resolveCodexCliInvocation } from "../utils/ai/codex/codexCli.js";
 import {resolveGeminiCliInvocation} from "../utils/ai/generation/geminiCli.js";
-import { extractCodexJsonEventText, extractCodexJsonProgress, extractCodexJsonToolActivity, extractCodexJsonReasoningActivity, isCodexJsonTurnStarted, isLikelyCodexJsonEventStream } from "../utils/ai/codex/codexCliJson.js";
+import { extractCodexJsonEventText, extractCodexJsonProgress, extractCodexJsonToolActivity, extractCodexJsonReasoningActivity, extractCodexJsonFileRead, isCodexJsonTurnStarted, isLikelyCodexJsonEventStream } from "../utils/ai/codex/codexCliJson.js";
 import { shouldRetryCodexWithoutJsonEarly } from "../utils/ai/codex/codexCliRetryPolicy.js";
 import {
     clearCodexJsonModeCooldown,
@@ -371,12 +371,29 @@ function classifyCodexCliError(stderr = "") {
     return normalized.trim();
 }
 
+async function stopCliChild(child) {
+    if (!child?.pid || child.exitCode !== null || child.signalCode !== null) return;
+    await new Promise((resolve, reject) => {
+        // Sending a signal does not mean the process has stopped writing.
+        let timer;
+        const onExit = () => {
+            clearTimeout(timer);
+            resolve();
+        };
+        child.once('exit', onExit);
+        timer = setTimeout(() => {
+            timer = setTimeout(() => {
+                child.removeListener('exit', onExit);
+                reject(new Error('The coding assistant process did not exit after shutdown.'));
+            }, 5000);
+            child.kill('SIGKILL');
+        }, 5000);
+        if (!child.killed) child.kill();
+    });
+}
+
 async function closeCliSession(session) {
-    const child = session.child;
-    if (child?.exitCode === null && child.signalCode === null) {
-        child.kill();
-        await new Promise(resolve => {const timer = setTimeout(() => {child.kill('SIGKILL'); resolve();}, 5000); child.once('close', () => {clearTimeout(timer); resolve();});});
-    }
+    await stopCliChild(session.child);
     await session.isolation.cleanup();
 }
 
@@ -395,7 +412,8 @@ async function runCodexCliStream(event, requestId, assistantInfo, prompt, option
         }
         if (!skills.length) return await runCodexCliTransport(event, requestId, assistantInfo, prompt, {...options, cliSession: session});
         const explicitNames = session.explicitSkillNames || explicitCodexSkillNames(prompt, skills);
-        const reportLoad = names => sendBackendStatus(event, requestId, `Loading Codex skill instructions: ${names.join(', ')}.`, {phase: 'skill-load', skills: names});
+        const reportLoad = names => sendBackendStatus(event, requestId, "Loading assigned Codex skill instructions.",
+            {phase: "skill-load", skills: names, paths: names.map(name => `${name}/SKILL.md`)});
         sendBackendStatus(event, requestId, `${skills.length} assigned Codex skills available by name and description.`, {phase: 'skill-catalog'});
         if (explicitNames.length) reportLoad(explicitNames);
         const result = await withCodexSkillDisclosure({prompt, skills, explicitNames,
@@ -467,13 +485,14 @@ async function runCodexCliTransport(event, requestId, assistantInfo, prompt, {de
         reserveLiveAiTestRequest();
         const isolation = cliSession?.isolation || await createPluginAssistantIsolation(invocation, "codex-cli", [app.getAppPath(), app.getPath("userData"), process.resourcesPath, process.execPath],
             {codexSkills: selectedCodexSkills(settings.get('ai.codexSkills', []), assistantInfo.id), codexMcpServers: mcpServers, codexHooks: hooks});
+        let child;
         try {
         return await new Promise((resolve, reject) => {
             const execArgs = buildExecArgs(jsonMode);
             const heartbeatIntervalMs = 10000;
             const startedAt = Date.now();
             let firstContentAt = null;
-            const child = spawn(isolation.command, [...isolation.args, ...execArgs], isolation.options);
+            child = spawn(isolation.command, [...isolation.args, ...execArgs], isolation.options);
             if (cliSession) cliSession.child = child;
             child.stdout.setEncoding?.('utf8'); child.stderr.setEncoding?.('utf8');
             const responseDeadline = cliCodingResponseDeadline(assistantInfo, child, reject);
@@ -594,7 +613,8 @@ async function runCodexCliTransport(event, requestId, assistantInfo, prompt, {de
                     const reasoningActivity = extractCodexJsonReasoningActivity(line);
                     if (reasoningActivity) {
                         generationActive = true; responseDeadline.reasoning(reasoningActivity);
-                        if (reasoningActivity.started) sendBackendStatus(event, requestId, 'Codex is reasoning; waiting for the answer within the bounded reasoning allowance.', {phase: 'reasoning'});
+                        if (reasoningActivity.started) sendBackendStatus(event, requestId, "Codex started reasoning.", {phase: "reasoning"});
+                        if (reasoningActivity.completed) sendBackendStatus(event, requestId, "Codex finished a reasoning step.", {phase: "reasoning"});
                     }
                     const toolActivity = extractCodexJsonToolActivity(line);
                     if (toolActivity) {
@@ -602,7 +622,19 @@ async function runCodexCliTransport(event, requestId, assistantInfo, prompt, {de
                         if (toolActivity.started) responseDeadline.toolStarted(toolActivity.id);
                         else responseDeadline.toolCompleted(toolActivity.id);
                     }
-                    const progress = extractCodexJsonProgress(line);
+                    const fileRead = extractCodexJsonFileRead(line);
+                    if (fileRead) {
+                        const skills = fileRead.paths.filter(path => /(?:^|\/)SKILL\.md$/i.test(path));
+                        const files = fileRead.paths.filter(path => !skills.includes(path));
+                        const message = fileRead.started ? "Opening" : fileRead.failed ? "Could not read" : "Finished reading";
+                        if (files.length) sendBackendStatus(event, requestId, `${message} workspace files.`, {phase: "file-read", paths: files});
+                        if (skills.length) sendBackendStatus(event, requestId, `${message} skill instructions.`, {phase: "skill-read", paths: skills});
+                    }
+                    const progress = fileRead ? "" : extractCodexJsonProgress(line);
+                    if (fileRead) {
+                        responseDeadline.activity();
+                        progressEventCount += 1;
+                    }
                     if (progress) {
                         responseDeadline.activity();
                         progressEventCount += 1;
@@ -708,7 +740,10 @@ async function runCodexCliTransport(event, requestId, assistantInfo, prompt, {de
                 });
             });
         });
-        } finally { if (!cliSession) await isolation.cleanup(); }
+        } finally {
+            if (cliSession) await stopCliChild(child);
+            else await closeCliSession({child, isolation});
+        }
     };
 
     // Validation failures intentionally share this boundary with operation failures.
@@ -797,12 +832,13 @@ async function runCodexCliTransport(event, requestId, assistantInfo, prompt, {de
 async function runGeminiCliStream(event, requestId, assistantInfo, prompt, {deferCompletion = false, maximumResponseCharacters, cliSession} = {}) {
     const invocation = cliSession?.invocation || await resolveGeminiCliInvocation({configuredPath: assistantInfo?.executablePath});
     const isolation = cliSession?.isolation || await createPluginAssistantIsolation(invocation, 'gemini-cli');
+    let child;
     try {
         return await new Promise((resolve, reject) => {
             reserveLiveAiTestRequest();
             const args = [...isolation.args, ...(invocation.args || []), '--prompt', 'Follow the task supplied on stdin exactly.', '--output-format', 'text',
                 ...(assistantInfo.model ? ['--model', String(assistantInfo.model)] : [])];
-            const child = spawn(isolation.command, args, isolation.options);
+            child = spawn(isolation.command, args, isolation.options);
             if (cliSession) cliSession.child = child;
             child.stdout.setEncoding?.('utf8'); child.stderr.setEncoding?.('utf8');
             const responseDeadline = cliCodingResponseDeadline(assistantInfo, child, reject);
@@ -835,7 +871,10 @@ async function runGeminiCliStream(event, requestId, assistantInfo, prompt, {defe
             });
             child.stdin.end(prompt);
         });
-    } finally {if (!cliSession) await isolation.cleanup();}
+    } finally {
+        if (cliSession) await stopCliChild(child);
+        else await closeCliSession({child, isolation});
+    }
 }
 
 async function runCodingPrompt(event, requestId, assistantInfo, prompt, { image = null, workspace = false, workspaceFiles, repairPaths, userRequirements, generationCheckpoint, investigationStep = false, maxOutputTokens } = {}) {
@@ -861,7 +900,7 @@ async function runCodingPrompt(event, requestId, assistantInfo, prompt, { image 
             }
         };
         const initialEvidence = workspace ? getEvidence({prompt, files: workspaceFiles || []}) : '';
-        if (workspace) prompt += '\n\n' + buildPublishingAgentContext(workspaceFiles);
+        prompt += '\n\n' + buildPublishingAgentContext(workspace ? workspaceFiles : undefined);
         prompt += '\n\n' + pluginAuthoringInstructions(Object.fromEntries((workspaceFiles || []).map(file => [file.path, file.content])));
         prompt += '\n\n' + sharedLogicAuthoringInstructions(getSharedLogicAuthoringCatalog());
         prompt += '\n\n' + registrationDecoratorInstructions(installedRegistrationDecorators());
@@ -1094,9 +1133,12 @@ async function runCodingPrompt(event, requestId, assistantInfo, prompt, { image 
         return {success: false, requestId, cancelled: true, error: "AI request stopped by user."};
     } finally {
         stopObservingSender();
-        if (cliSession) await closeCliSession(cliSession);
-        recordE2ECodingLifecycle("request-finished", requestId);
-        unregisterActiveCodingRequest(requestId);
+        try {
+            if (cliSession) await closeCliSession(cliSession);
+        } finally {
+            recordE2ECodingLifecycle("request-finished", requestId);
+            unregisterActiveCodingRequest(requestId);
+        }
     }
 }
 

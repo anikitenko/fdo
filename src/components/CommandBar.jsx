@@ -122,23 +122,15 @@ function orderActions(actions = []) {
     });
 }
 
-function itemListRenderer({
-                              items,
-                              query,
-                              renderItem,
-                          }) {
+function matchesAction(query, action) {
     const normalizedQuery = query.toLowerCase();
+    const keywords = Array.isArray(action.keywords) ? action.keywords : [action.keywords, action.subtitle, action.section].filter(Boolean);
 
-    const filteredItems = items.filter(action => {
-        if (!action) return false;
-        const keywords = Array.isArray(action.keywords) ? action.keywords : [action.keywords, action.subtitle, action.section].filter(Boolean);
+    return action.name.toLowerCase().includes(normalizedQuery) ||
+        keywords.some(keyword => String(keyword).toLowerCase().includes(normalizedQuery));
+}
 
-        return (
-            action.name.toLowerCase().includes(normalizedQuery) ||
-            keywords.some(keyword => String(keyword).toLowerCase().includes(normalizedQuery))
-        );
-    });
-
+function itemListRenderer({filteredItems, renderItem}) {
     if (filteredItems.length === 0) {
         return (
             <div style={{ padding: "20px" }}>
@@ -230,6 +222,8 @@ export const CommandBar = ({show, actions, setShow}) => {
             isOpen={show}
             items={orderedActions}
             itemRenderer={renderAction}
+            itemPredicate={matchesAction}
+            itemsEqual="id"
             itemDisabled={item => !!item.disabled}
             itemListRenderer={itemListRenderer}
             onItemSelect={(item) => {

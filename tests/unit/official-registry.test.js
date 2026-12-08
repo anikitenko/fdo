@@ -46,3 +46,17 @@ test('loads the release display name from the official catalog independently of 
     expect(fetchCertificate).toHaveBeenCalledWith('https://registry.example.test/api/v1/plugins/owned-plugin?version=1.0.0&limit=1',expect.objectContaining({redirect:'error'}));
     expect(storage.put).not.toHaveBeenCalled();
 });
+
+test('loads an exact stack plan from the configured official registry and blocks unavailable pins', async () => {
+    const registry = createOfficialRegistry({config, storage, fetchCertificate});
+    const plan = {schemaVersion: 1};
+    fetchCertificate.mockResolvedValueOnce(Response.json(plan)).mockResolvedValueOnce(new Response(null, {status: 409}));
+    expect(await registry.stackInstallPlan('reporting', 'report-builder', '1.2.0+build.1')).toEqual(plan);
+    expect(fetchCertificate).toHaveBeenCalledWith(
+        'https://registry.example.test/api/v1/stacks/reporting/install/report-builder/1.2.0%2Bbuild.1',
+        expect.objectContaining({redirect: 'error', cache: 'no-store'}),
+    );
+    await expect(registry.stackInstallPlan('reporting', 'report-builder', '1.2.0')).rejects.toMatchObject({code: 'REGISTRY_STACK_BLOCKED'});
+    await expect(registry.stackInstallPlan('https://other.test', 'report-builder', '1.2.0')).rejects.toThrow('Invalid official registry stack release');
+    expect(fetchCertificate).toHaveBeenCalledTimes(2);
+});

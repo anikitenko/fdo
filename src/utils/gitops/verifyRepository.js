@@ -131,7 +131,7 @@ export async function readPluginRepository(input, run = execute) {
             const [, mode, type, hash, bytes, relative] = match;
             repositoryPath(relative, {field: 'Plugin file path'});
             if (['node_modules', '.git', '.fdo-gitops'].some(part => relative.split('/').includes(part))) continue;
-            if (['fdo.signature', 'fdo.meta.json', '.fdoignore'].includes(relative)) continue;
+            if (['fdo.signature', 'fdo.meta.json'].includes(relative)) continue;
             if (!['100644', '100755'].includes(mode) || type !== 'blob') throw new Error('Plugin directories cannot contain symlinks or Git submodules.');
             total += Number(bytes);
             if (Number(bytes) > 10 * 1024 * 1024 || total > 50 * 1024 * 1024) throw new Error('Plugin exceeds the 10 MiB file or 50 MiB directory limit.');

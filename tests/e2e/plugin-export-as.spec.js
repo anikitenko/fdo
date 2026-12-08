@@ -19,7 +19,9 @@ test('Manage Plugins reviews and saves a standalone web archive through Export A
             fs.writeFileSync(registry,JSON.stringify(data));
         }
         await app.evaluate(({dialog},output)=>{
-            dialog.showSaveDialog=async()=>({canceled:false,filePath:output});
+            dialog.showSaveDialog=()=>new Promise(resolve=>{
+                globalThis.completeExportSave=()=>resolve({canceled:false,filePath:output});
+            });
         },output);
         const window=await app.firstWindow();await window.reload();await window.waitForLoadState('domcontentloaded');await dismissBlueprintOverlays(window);
         await window.getByRole('button',{name:/Plugins Activated:/i}).click();
@@ -60,6 +62,9 @@ test('Manage Plugins reviews and saves a standalone web archive through Export A
         await expect(dialog.getByText('secrets.get',{exact:true})).toBeVisible();
         await window.screenshot({path:test.info().outputPath('export-as-web-application.png'),animations:'disabled'});
         await dialog.getByRole('button',{name:'Export web application',exact:true}).click();
+        await expect(dialog.getByRole('status')).toContainText('cancel in the save window');
+        expect(fs.existsSync(output)).toBe(false);
+        await app.evaluate(()=>globalThis.completeExportSave());
         await expect(dialog.getByRole('status')).toContainText(output);
         expect(fs.readFileSync(output).subarray(0,2).toString()).toBe('PK');
         const exported=(await require('unzipper').Open.buffer(fs.readFileSync(output))).files;

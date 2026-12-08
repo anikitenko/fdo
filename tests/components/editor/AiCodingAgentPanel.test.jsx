@@ -25,6 +25,16 @@ const skillMentionFixture = () => ({skills: [
     {name: 'team-disabled', description: 'Disabled', enabled: false, assistantIds: ['assistant-1']},
 ]});
 
+test('the FDO pet moves focus to the coding request without submitting the draft', async () => {
+    render(<TestHarness/>);
+    const input = await screen.findByLabelText(/Describe what you want to do/i);
+    fireEvent.change(input, {target: {value: 'Explain my plugin.'}});
+    fireEvent.click(screen.getByRole('button', {name: 'FDO pet · Focus request field'}));
+    expect(input).toHaveFocus();
+    expect(input).toHaveValue('Explain my plugin.');
+    expect(window.electron.aiCodingAgent.smartMode).not.toHaveBeenCalled();
+});
+
 test('Codex skill picker requires deliberate selection and preserves literal variables and descriptions', async () => {
     window.electron.settings.ai.getExtensions = jest.fn().mockResolvedValue(skillMentionFixture());
     render(<TestHarness/>);
@@ -211,6 +221,22 @@ test.each([false, true])('workspace progress follows the current file after a pr
             expect(progress.querySelector('strong')).toHaveTextContent(label);
             expect(progress).not.toHaveTextContent('Correcting generated code · attempt 2');
         }
+    }
+    if (popover) {
+        await act(async () => {
+            streamHandlers.delta({requestId, type: 'status', message: 'Opening workspace files.',
+                metadata: {phase: 'file-read', paths: ['src/render.tsx']}});
+            streamHandlers.delta({requestId, type: 'status', message: 'Opening workspace files.',
+                metadata: {phase: 'file-read', paths: ['src/helpers.ts']}});
+            streamHandlers.delta({requestId, type: 'status', message: 'Opening skill instructions.',
+                metadata: {phase: 'skill-read', paths: ['review/SKILL.md']}});
+        });
+        const entries = activity.mock.lastCall[0].entries;
+        expect(entries.length).toBeGreaterThan(6);
+        expect(entries.map(entry => entry.message)).toContain('Generating file 1 of 12: /types.ts');
+        expect(entries.slice(-3).map(entry => entry.metadata.paths)).toEqual([
+            ['src/render.tsx'], ['src/helpers.ts'], ['review/SKILL.md'],
+        ]);
     }
     await act(async () => {
         streamHandlers.error({requestId, error: 'Test finished'});

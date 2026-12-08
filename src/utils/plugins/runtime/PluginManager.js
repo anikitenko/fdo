@@ -658,8 +658,14 @@ const PluginManager = {
         return null;
     },
 
+    registryInstallHolds: new Set(),
+    holdRegistryInstall(ids) {
+        for (const id of ids) this.registryInstallHolds.add(id);
+        return () => {for (const id of ids) this.registryInstallHolds.delete(id);};
+    },
     async loadPlugin(id) {
         if(this.drainingPlugins[id])await this.drainingPlugins[id];
+        if (this.registryInstallHolds.has(id)) return {success: false, error: 'Wait for the stack installation to finish before starting this plugin.'};
         this.tracePluginEvent(id, "load.requested");
         if (this.pendingUnloadTimers[id]) {
             clearTimeout(this.pendingUnloadTimers[id]);

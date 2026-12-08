@@ -7,7 +7,7 @@ const root = path.resolve(__dirname, '..');
 const registry = path.resolve(process.argv.find(arg => arg.startsWith('--registry='))?.slice(11) || path.join(root, '../fdo-plugins-aws-infra'));
 const target = path.join(root, 'src/utils/plugins/publishing/registryPolicy');
 const scanner = 'src/contexts/release-processing/infrastructure/scanners/';
-const files = ['archive-common', 'archive-path', 'fdo-metadata', 'fdo-capabilities', 'fdo-source-package', 'source-archive', 'release-archive', 'typescript-security'].map(name => [name, scanner + name + '.ts']);
+const files = ['archive-common', 'archive-path', 'fdo-metadata', 'fdo-capabilities', 'fdo-shared-functions', 'fdo-source-package', 'source-archive', 'release-archive', 'typescript-security'].map(name => [name, scanner + name + '.ts']);
 files.push(['plugin-id', 'src/contexts/catalog/domain/plugin-id.ts']);
 files.push(['embedded-plugin-signature', 'src/contexts/identity/infrastructure/embedded-plugin-signature.ts']);
 const provenance = {};

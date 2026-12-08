@@ -10,6 +10,7 @@ import {
     keyFingerprint,
 } from './registryTrust';
 import crypto from 'node:crypto';
+import {isExactRegistryVersion, isRegistryPluginId, isRegistryStackId} from './deepLinks';
 
 export function createOfficialRegistry({
     config = configuration,
@@ -192,6 +193,19 @@ export function createOfficialRegistry({
             const release = detail.releases?.find(item => item.version === version);
             const name = release?.manifest?.name || detail.plugin.name;
             return typeof name === 'string' && name.trim() && name.length <= 240 ? name.trim() : null;
+        },
+        async stackInstallPlan(stackId, pluginId, version) {
+            if (registryId || !configured() || !isRegistryStackId(stackId) || !isRegistryPluginId(pluginId) || !isExactRegistryVersion(version))
+                throw new Error('Invalid official registry stack release.');
+            const url = new URL(`/api/v1/stacks/${encodeURIComponent(stackId)}/install/${encodeURIComponent(pluginId)}/${encodeURIComponent(version)}`, base());
+            try {return JSON.parse(await download(url.href));}
+            catch (error) {
+                if (error.status === 404 || error.status === 409) {
+                    throw Object.assign(new Error(error.status === 404 ? 'This published stack release was not found.' :
+                        'The registry could not resolve an installable set of pinned stack releases.'), {code: 'REGISTRY_STACK_BLOCKED'});
+                }
+                throw error;
+            }
         },
         async releaseStatus(pluginId, version) {
             await ensureAnchor();

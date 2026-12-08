@@ -585,6 +585,7 @@
         "src/assets/create-plugin-templates/horizontal.png",
         "src/assets/create-plugin-templates/vertical.png",
         "src/assets/css/style.css",
+        "src/assets/fdo-pet-poses.png",
         "src/assets/icons/FDO.iconset/icon_128x128.png",
         "src/assets/icons/FDO.iconset/icon_128x128@2x.png",
         "src/assets/icons/FDO.iconset/icon_16x16.png",
@@ -666,7 +667,7 @@
       "licenseFiles": [],
       "source": "https://github.com/anikitenko/fdo",
       "note": "Logos, app icons, the generated file-tree icon set (scripts/generate-file-icons.cjs), layout previews, screenshots, workshop media and first-party asset code. Ownership, consent and any AI-assisted/third-party origins require the maintainer statement; root MIT is not evidence of those rights. Maintainer confirmed src/assets/logo* and src/assets/preview* are ChatGPT-generated on 2026-11-19; provenance and file hashes are recorded in source-evidence.json. Updated logo.png and its lossless WebP conversion contain no registered-trademark symbol.",
-      "treeSha256": "e70d975b1f9f00a86c2dc8ca14f87d229eaacfaaa4f35e5376753cd222de5871"
+      "treeSha256": "c579b45edaec415cd2d43641fc1ceaad0e798dc3f2a3e9acf1981f6a8b4123b0"
     }
   ],
   "licenseSha256": {

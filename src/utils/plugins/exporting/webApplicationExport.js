@@ -40,9 +40,10 @@ export async function prepareWebApplicationExport(options) {
     return prepareSharedWebExport(options, prepareSingleWebApplicationExport);
 }
 
-async function prepareSingleWebApplicationExport({snapshot,plugin,esbuild,sdkSource,viewLibrary,runtimeSources,port=8080}) {
+async function prepareSingleWebApplicationExport({snapshot,plugin,esbuild,sdkSource,viewLibrary,runtimeSources,port=8080,onProgress=()=>{}}) {
     port=normalizeExportPort(port);
     for(const key of ['toolRuntime','toolSemver','serviceCore','workerLiveSource','gitSshHelper','applicationRuntime','sharedWebRuntime','sharedLogicBroker','sharedLogicContracts','sharedLogicTypeContract','installApplicationNetworkPolicy','backendWorker','webServer','webFrontend','iframeRuntime','createWebServices','deploymentSetup','thirdPartyNotices','azureDeploymentDocumentation','awsDeploymentDocumentation','gcpDeploymentDocumentation'])if(typeof runtimeSources?.[key]!=='string' || !runtimeSources[key])throw new Error('The standalone runtime assets are incomplete. Rebuild or update FDO before exporting ('+key+').');
+    onProgress('checking-web');
     const selectedEntry=snapshot.sourceEntry || snapshot.runtimeEntry;
     let declaration,metafile;
     if(selectedEntry)try {
@@ -65,6 +66,7 @@ async function prepareSingleWebApplicationExport({snapshot,plugin,esbuild,sdkSou
     if(compatibility?.status==='incompatible')report.blockers.push(...compatibility.issues);
     report.compatibility=compatibility || {status:'unverified'};
     if(report.blockers.length)return blocked();
+    onProgress('building-web');
     let contractRuntime;
     try{contractRuntime=compileWebContractRuntime(sdkSource);}
     catch(error){report.blockers.push(error.message);return blocked();}

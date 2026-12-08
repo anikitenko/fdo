@@ -100,3 +100,28 @@ test('live registry honors certificate status and keeps networking intact',async
         expect(gitResult.success).toBe(true);
     }finally {await closeElectronApp(app);}
 });
+
+test('a pinned stack link resolves through the official plan endpoint and reports a blocked plan', async () => {
+    const app = await launchElectronApp(electron, {isolatedUserDataDir: true});
+    try {
+        await app.evaluate(({app}) => {
+            globalThis.stackPlanRequests = [];
+            const originalFetch = globalThis.fetch;
+            globalThis.fetch = (url, options) => {
+                if (!String(url).includes('/api/v1/stacks/')) return originalFetch(url, options);
+                globalThis.stackPlanRequests.push(String(url));
+                return Promise.resolve(new Response(null, {status: 409}));
+            };
+            app.emit('open-url', {preventDefault() {}}, 'fdo-fiddle://registry/stacks/reporting/plugins/report-builder/1.2.0');
+        });
+        const page = await app.firstWindow();
+        const progress = page.getByRole('dialog', {name: 'Install stack release', exact: true});
+        await expect(progress.getByText('Release unavailable')).toBeVisible();
+        await expect(progress.getByText('The registry could not resolve an installable set of pinned stack releases.')).toBeVisible();
+        expect(await app.evaluate(() => globalThis.stackPlanRequests)).toEqual([
+            'https://plugins.fdo.alexvwan.me/api/v1/stacks/reporting/install/report-builder/1.2.0',
+        ]);
+    } finally {
+        await closeElectronApp(app);
+    }
+});

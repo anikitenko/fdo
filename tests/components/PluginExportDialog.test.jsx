@@ -1,5 +1,5 @@
 import React from 'react';
-import {render,screen,fireEvent,waitFor,within} from '@testing-library/react';
+import {act,render,screen,fireEvent,waitFor,within} from '@testing-library/react';
 import PluginExportDialog from '../../src/components/plugin/PluginExportDialog';
 const plugin={id:'plugin-a',name:'Availability'};
 const report={contractVersion:'1.0.0',requirements:[],adapters:[],warnings:['Configure cloud access.'],blockers:[]};
@@ -9,7 +9,7 @@ test('archive export preserves the plugin format and reports its saved location'
     await waitFor(()=>expect(screen.getByRole('button',{name:'Export plugin archive'})).toBeEnabled());
     fireEvent.click(screen.getByRole('button',{name:'Export plugin archive'}));
     await waitFor(()=>expect(screen.getByRole('status')).toHaveTextContent('/tmp/plugin.zip'));
-    expect(window.electron.plugin.exportAs).toHaveBeenCalledWith('plugin-a',{format:'archive',token:undefined});
+    expect(window.electron.plugin.exportAs).toHaveBeenCalledWith('plugin-a',{requestId:expect.any(String),format:'archive',token:undefined});
     expect(window.electron.plugin.previewExport).not.toHaveBeenCalled();
 });
 test('web export waits for host analysis and uses the reviewed snapshot token',async()=>{
@@ -18,19 +18,19 @@ test('web export waits for host analysis and uses the reviewed snapshot token',a
     expect(screen.getByRole('button',{name:'Export web application'})).toBeDisabled();
     await screen.findByText('Application conversion prepared');
     fireEvent.click(screen.getByRole('button',{name:'Export web application'}));
-    await waitFor(()=>expect(window.electron.plugin.exportAs).toHaveBeenCalledWith('plugin-a',{format:'web',token:'review-token'}));
+    await waitFor(()=>expect(window.electron.plugin.exportAs).toHaveBeenCalledWith('plugin-a',{requestId:expect.any(String),format:'web',token:'review-token'}));
 });
 
 test('changing the port invalidates the review and exports only after the selected port is reviewed',async()=>{
     render(<PluginExportDialog plugin={plugin} onClose={jest.fn()}/>);
     fireEvent.change(screen.getByLabelText('Export format'),{target:{value:'web'}});
     await screen.findByText('Application conversion prepared');
-    expect(window.electron.plugin.previewExport).toHaveBeenCalledWith('plugin-a',{port:8080});
+    expect(window.electron.plugin.previewExport).toHaveBeenCalledWith('plugin-a',{requestId:expect.any(String),port:8080});
     fireEvent.change(screen.getByLabelText('Container port'),{target:{value:'9090'}});
     expect(screen.getByRole('button',{name:'Export web application'})).toBeDisabled();
     fireEvent.click(screen.getByRole('button',{name:'Review installed version'}));
     await screen.findByText('Application conversion prepared');
-    expect(window.electron.plugin.previewExport).toHaveBeenLastCalledWith('plugin-a',{port:9090});
+    expect(window.electron.plugin.previewExport).toHaveBeenLastCalledWith('plugin-a',{requestId:expect.any(String),port:9090});
     expect(screen.getByRole('button',{name:'Export web application'})).toBeEnabled();
     fireEvent.change(screen.getByLabelText('Container port'),{target:{value:'80'}});
     expect(screen.getByRole('button',{name:'Review installed version'})).toBeDisabled();
@@ -68,7 +68,7 @@ test('conversion blockers keep web export disabled while the report can still be
     await screen.findByText('Replace the desktop tray with web controls.');
     expect(screen.getByRole('button',{name:'Export web application'})).toBeDisabled();
     fireEvent.click(screen.getByRole('button',{name:'Save conversion report'}));
-    await waitFor(()=>expect(window.electron.plugin.exportAs).toHaveBeenCalledWith('plugin-a',{format:'report',token:'blocked-review'}));
+    await waitFor(()=>expect(window.electron.plugin.exportAs).toHaveBeenCalledWith('plugin-a',{requestId:expect.any(String),format:'report',token:'blocked-review'}));
 });
 
 test('Docker review identifies the shared providers that will be packaged',async()=>{
@@ -89,7 +89,7 @@ test('failed saves and canceled native dialogs retain the chosen format for retr
     await waitFor(()=>expect(screen.getByRole('button',{name:'Export plugin archive'})).toBeEnabled());
     fireEvent.click(screen.getByRole('button',{name:'Export plugin archive'}));
     await waitFor(()=>expect(screen.queryByRole('alert')).not.toBeInTheDocument());
-    expect(screen.queryByText('Saved to')).not.toBeInTheDocument();
+    expect(screen.getByRole('status')).toHaveTextContent('Export canceled.');
 });
 
 test('missing exporter support has an owned recovery plan and a work-package path rather than a review loop',async()=>{
@@ -104,7 +104,7 @@ test('missing exporter support has an owned recovery plan and a work-package pat
     expect(screen.getByRole('region',{name:'Migration tasks'})).toHaveTextContent('/backend.ts:207');
     expect(screen.getByText(/Reviewing unchanged source will not resolve/)).toBeVisible();
     fireEvent.click(screen.getByRole('button',{name:'Export migration work package'}));
-    await waitFor(()=>expect(window.electron.plugin.exportAs).toHaveBeenCalledWith('plugin-a',{format:'migration',token:'migration-token'}));
+    await waitFor(()=>expect(window.electron.plugin.exportAs).toHaveBeenCalledWith('plugin-a',{requestId:expect.any(String),format:'migration',token:'migration-token'}));
 });
 
 test('copying a migration brief does not run an agent or modify grants, and permission review is explicit',async()=>{
@@ -148,7 +148,9 @@ test('the ordinary plugin export asks for the imported developer certificate wit
     await waitFor(()=>expect(screen.getByRole('button',{name:'Export plugin archive'})).toBeEnabled());
     expect(screen.getAllByRole('option').map(option=>option.textContent)).toEqual(['FDO plugin archive (.zip)','Standalone web application / Docker (.zip)']);
     expect(screen.queryByRole('textbox')).not.toBeInTheDocument();
-    expect(screen.queryByText(/manifest/i)).not.toBeInTheDocument();
+    expect(screen.getByText('Preparing a registry ZIP')).toBeVisible();
+    expect(screen.getByText('.fdoignore')).toBeVisible();
+    expect(screen.getByText('fdo.publishing.omitPackageFields')).toBeVisible();
     await waitFor(()=>expect(screen.getByRole('button',{name:'Export plugin archive'})).toBeEnabled());
     fireEvent.click(screen.getByRole('button',{name:'Export plugin archive'}));
     expect(await screen.findByRole('dialog',{name:'Select Signing Certificate'})).toBeInTheDocument();
@@ -156,7 +158,7 @@ test('the ordinary plugin export asks for the imported developer certificate wit
     expect(screen.queryByText('CN=Developer,O=Example')).not.toBeInTheDocument();
     expect(window.electron.plugin.exportAs).not.toHaveBeenCalled();
     fireEvent.click(screen.getByRole('button',{name:'Use'}));
-    await waitFor(()=>expect(window.electron.plugin.exportAs).toHaveBeenCalledWith('plugin-a',{format:'archive',token:undefined,signerId:'registry:developer'}));
+    await waitFor(()=>expect(window.electron.plugin.exportAs).toHaveBeenCalledWith('plugin-a',{requestId:expect.any(String),format:'archive',token:undefined,signerId:'registry:developer'}));
 });
 
 test('export reuses the certificate chooser for root and developer identities and can cancel', async () => {
@@ -176,5 +178,48 @@ test('export reuses the certificate chooser for root and developer identities an
     fireEvent.click(screen.getByRole('button',{name:'Export plugin archive'}));
     chooser = await screen.findByRole('dialog',{name:'Select Signing Certificate'});
     fireEvent.click(within(chooser).getAllByRole('button',{name:'Use'})[0]);
-    await waitFor(()=>expect(window.electron.plugin.exportAs).toHaveBeenCalledWith('plugin-a', {format:'archive',token:undefined,signerId:'Team root'}));
+    await waitFor(()=>expect(window.electron.plugin.exportAs).toHaveBeenCalledWith('plugin-a', {requestId:expect.any(String),format:'archive',token:undefined,signerId:'Team root'}));
+});
+
+test.each([
+    ['archive', 'Export plugin archive', 'checking-registry', 'Running registry publishing checks', true],
+    ['web', 'Export web application', 'rechecking-review', 'Rechecking the reviewed source', false],
+])('shows live %s export progress through the save decision', async (format, button, checkingPhase, checkingLabel, canceled) => {
+    let receive, finishReview, finishSave;
+    const unsubscribe = jest.fn();
+    window.electron.plugin.onExportProgress = jest.fn(callback => {receive = callback; return unsubscribe;});
+    window.electron.plugin.previewExport.mockImplementation(() => new Promise(resolve => {finishReview = resolve;}));
+    window.electron.plugin.exportAs.mockImplementation(() => new Promise(resolve => {finishSave = resolve;}));
+    const {unmount} = render(<PluginExportDialog plugin={plugin} onClose={jest.fn()}/>);
+    if (format === 'web') {
+        fireEvent.change(screen.getByLabelText('Export format'), {target: {value: 'web'}});
+        expect(screen.getByRole('status')).toHaveTextContent('Starting Docker export review');
+        const {requestId} = window.electron.plugin.previewExport.mock.calls[0][1];
+        act(() => receive({id: plugin.id, requestId, phase: 'building-web'}));
+        expect(screen.getByRole('status')).toHaveTextContent('Building the standalone application');
+        await act(async () => {finishReview({success: true, token: 'review-token', report});});
+    }
+    await waitFor(() => expect(screen.getByRole('button', {name: button})).toBeEnabled());
+    fireEvent.click(screen.getByRole('button', {name: button}));
+    const {requestId} = window.electron.plugin.exportAs.mock.calls[0][1];
+    expect(screen.getByRole('status')).toHaveTextContent('Starting export');
+    act(() => receive({id: plugin.id, requestId: 'stale', phase: 'waiting-for-save'}));
+    expect(screen.getByRole('status')).toHaveTextContent('Starting export');
+    act(() => receive({id: plugin.id, requestId, phase: checkingPhase}));
+    expect(screen.getByRole('status')).toHaveTextContent(checkingLabel);
+    act(() => receive({id: plugin.id, requestId, phase: 'packing-archive'}));
+    expect(screen.getByRole('status')).toHaveTextContent('Packaging files');
+    act(() => receive({id: plugin.id, requestId, phase: 'waiting-for-save'}));
+    expect(screen.getByRole('status')).toHaveTextContent('cancel in the save window');
+    if (canceled) {
+        await act(async () => {finishSave({success: true, canceled: true});});
+        expect(screen.getByRole('status')).toHaveTextContent('Export canceled.');
+    } else {
+        act(() => receive({id: plugin.id, requestId, phase: 'saving-file'}));
+        expect(screen.getByRole('status')).toHaveTextContent('Saving the export');
+        await act(async () => {finishSave({success: true, path: '/tmp/application.zip'});});
+        expect(screen.getByRole('status')).toHaveTextContent('Saved to /tmp/application.zip');
+    }
+    unmount();
+    expect(unsubscribe).toHaveBeenCalledTimes(1);
 });

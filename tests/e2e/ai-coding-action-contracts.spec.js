@@ -19,7 +19,20 @@ test('explicit modes preserve their target, reply contract and Changes preferenc
                             : '```ts\nexport const value = 2;\n```\nAlternative:\n```ts\nexport const value = 3;\n```';
                     // Deliberately return without stream-done: the completed IPC
                     // result must render even when that event was lost.
-                    return {success: true, requestId: payload.requestId, content};
+                    const reply = {success: true, requestId: payload.requestId, content};
+                    if (action !== 'explain') return reply;
+                    const report = (message, metadata) => event.sender.send('ai-coding-agent:on_off:stream-delta',
+                        {requestId: payload.requestId, type: 'status', message, metadata});
+                    for (const [message, metadata] of [
+                        ['Codex started reasoning.', {phase: 'reasoning'}],
+                        ['Finished reading workspace files.', {phase: 'file-read', paths: ['index.ts']}],
+                        ['Loading assigned Codex skill instructions.', {phase: 'skill-load', paths: ['review/SKILL.md']}],
+                    ]) {
+                        report(message, metadata);
+                    }
+                    for (let index = 1; index <= 20; index++) report(`Processing step ${index}.`, {phase: 'generation'});
+                    globalThis.reportCodingActivityStep = step => report(`Processing step ${step}.`, {phase: 'generation'});
+                    return new Promise(resolve => {globalThis.finishCodingActivityReply = () => resolve(reply);});
                 });
             }
         });
@@ -37,7 +50,32 @@ test('explicit modes preserve their target, reply contract and Changes preferenc
         await expect(page.locator('#ai-change-mode')).toBeDisabled();
         await input.fill('Explain how to create /README.md. Focus on the supplied export.');
         await submit.click();
+        await expect(page.getByTestId('ai-agent-working-dots')).toBeVisible();
+        const status = page.getByRole('dialog', {name: 'AI Coding Agent status'});
+        const liveActivity = status.getByRole('list', {name: 'Coding activity'});
+        await expect(liveActivity).toContainText('Thinking Codex started reasoning.');
+        await expect(liveActivity).toContainText('Reading Finished reading workspace files.');
+        await expect(liveActivity.getByText('index.ts', {exact: true})).toBeVisible();
+        await expect(liveActivity).toContainText('Skill Loading assigned Codex skill instructions.');
+        await expect(liveActivity.getByText('review/SKILL.md', {exact: true})).toBeVisible();
+        const distanceFromLatest = () => liveActivity.evaluate(list => list.scrollHeight - list.clientHeight - list.scrollTop);
+        await expect(liveActivity).toContainText('Processing step 20.');
+        await expect.poll(distanceFromLatest).toBeLessThanOrEqual(1);
+        await liveActivity.evaluate(list => {list.scrollTop = 0;});
+        const jump = status.getByRole('button', {name: 'Jump to latest'});
+        await expect(jump).toBeVisible();
+        await app.evaluate(() => globalThis.reportCodingActivityStep(21));
+        await expect(liveActivity).toContainText('Processing step 21.');
+        await expect.poll(() => liveActivity.evaluate(list => list.scrollTop)).toBe(0);
+        await jump.click();
+        await app.evaluate(() => globalThis.reportCodingActivityStep(22));
+        await expect(liveActivity).toContainText('Processing step 22.');
+        await expect.poll(distanceFromLatest).toBeLessThanOrEqual(1);
+        await status.getByRole('button', {name: 'Close AI Coding Agent status'}).click();
+        await app.evaluate(() => globalThis.finishCodingActivityReply());
         await expect(page.getByText('Explanation Ready', {exact: true})).toBeVisible();
+        await expect(page.getByTestId('ai-agent-working-dots')).toHaveCount(0);
+        await expect(page.getByText(/^Last request activity/)).toBeVisible();
         await expect(page.getByTestId('ai-coding-response')).toContainText('exports a constant');
         await expect(page.getByRole('button', {name: 'Apply proposed changes'})).toHaveCount(0);
         await action.selectOption('edit');
@@ -45,11 +83,13 @@ test('explicit modes preserve their target, reply contract and Changes preferenc
         await expect(page.getByTestId('ai-action-contract')).toContainText('Open file /index.ts');
         await input.fill('Keep the exported value equal to one.');
         await submit.click();
-        await expect(page.getByText('No Changes Proposed', {exact: true})).toBeVisible();
+        await expect(page.locator('#code-editor').getByText('No Changes Proposed', {exact: true})).toBeVisible();
+        await status.getByRole('button', {name: 'Close AI Coding Agent status'}).click();
         await action.selectOption('generate');
         await input.fill('Generate an exported value.');
         await submit.click();
-        await expect(page.getByText('Clarify the Proposal', {exact: true})).toBeVisible();
+        await expect(page.locator('#code-editor').getByText('Clarify the Proposal', {exact: true})).toBeVisible();
+        await status.getByRole('button', {name: 'Close AI Coding Agent status'}).click();
         await expect(page.getByRole('button', {name: 'Apply proposed changes'})).toHaveCount(0);
         expect(await page.evaluate(() => window.__editorTestApi.getFileContent('/index.ts'))).toBe('export const value = 1;');
         const calls = await app.evaluate(() => globalThis.__actionCalls);

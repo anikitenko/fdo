@@ -31,6 +31,7 @@ import {requestPluginUiRender, reportPluginUiLifecycle} from './utils/plugins/ru
 import {PLUGIN_UI_PREFERENCES_KEY, readPluginUiPreferences, normalizePluginUiPreferences, orderPluginUiItems} from './utils/plugins/runtime/pluginUiPreferences';
 import {PluginShortcutsDialog} from './components/PluginShortcutsDialog';
 import {CommandBar} from "./components/CommandBar.jsx";
+import FdoPet from "./components/common/FdoPet.jsx";
 import {NotificationsPanel} from "./components/NotificationsPanel.jsx";
 import {pluginTrace} from "./utils/plugins/runtime/pluginTrace";
 import {classifyPluginError} from "./utils/plugins/runtime/pluginErrorClassification";
@@ -1080,42 +1081,32 @@ export const Home = () => {
 
     useEffect(() => {
         setSearchActions((prev) => {
-            // Remove actions for plugins that are no longer installed
-            const filteredActions = prev.filter(action =>
-                !action.id.startsWith("navigate-") || state.plugins.some(plugin => action.id === `navigate-${plugin.id}`)
-            );
+            const filteredActions = prev.filter(action => !action.id.startsWith("navigate-"));
+            const newActions = state.plugins.map(plugin => ({
+                id: `navigate-${plugin.id}`,
+                name: plugin.name,
+                subtitle: `${plugin.author} | ${plugin.version}`,
+                keywords: plugin.description,
+                perform: () => {
+                    buttonMenuRef.current?.click();
+                    setTimeout(() => {
+                        const targetElement = document.querySelector(`[data-installed-plugin-id="${CSS.escape(plugin.id)}"]`);
+                        if (targetElement) {
+                            targetElement.scrollIntoView({behavior: "smooth", block: "start"});
 
-            // Extract existing action IDs for quick lookup
-            const existingActionIds = new Set(filteredActions.map(action => action.id));
+                            // Add wiggle effect
+                            targetElement.classList.add(styles["wiggle"]);
 
-            // Add new actions for plugins that are not yet registered
-            const newActions = state.plugins
-                .filter(plugin => !existingActionIds.has(`navigate-${plugin.id}`))
-                .map(plugin => ({
-                    id: `navigate-${plugin.id}`,
-                    name: plugin.name,
-                    subtitle: `${plugin.author} | ${plugin.version}`,
-                    keywords: plugin.description,
-                    perform: () => {
-                        buttonMenuRef.current.click();
-                        setTimeout(() => {
-                            const targetElement = document.querySelector(`[data-plugin="${plugin.name}"]`);
-                            if (targetElement) {
-                                targetElement.scrollIntoView({behavior: "smooth", block: "start"});
-
-                                // Add wiggle effect
-                                targetElement.classList.add(styles["wiggle"]);
-
-                                // Remove wiggle effect after 1.5s
-                                setTimeout(() => {
-                                    targetElement.classList.remove(styles["wiggle"]);
-                                }, 1500);
-                            }
-                        }, 300);
-                    },
-                    icon: <Icon icon={sanitizeBlueprintIcon(plugin.icon)} size={24}/>,
-                    section: "Installed plugins",
-                }));
+                            // Remove wiggle effect after 1.5s
+                            setTimeout(() => {
+                                targetElement.classList.remove(styles["wiggle"]);
+                            }, 1500);
+                        }
+                    }, 300);
+                },
+                icon: <Icon icon={sanitizeBlueprintIcon(plugin.icon)} size={24}/>,
+                section: "Installed plugins",
+            }));
 
             return [...filteredActions, ...newActions];
         });
@@ -2898,7 +2889,11 @@ export const Home = () => {
                     marginRight: "0",
                     marginTop: "0"
                 }}>
-                    <div className={styles["plugin-workspace"]} data-testid="fdo-plugin-workspace">
+                    <div className={styles["plugin-workspace"]} data-testid="fdo-plugin-workspace" data-pet-scope>
+                        {state.activePlugins.length === 0 && (
+                            <FdoPet className={styles["workspace-pet"]} label="FDO pet · Open AI chat"
+                                    onClick={() => setShowAiChatDialog(true)}/>
+                        )}
                         {state.activePlugins.map((activePlugin) => {
                             const pluginId = activePlugin.id;
                             const isSelected = pluginId === plugin;
