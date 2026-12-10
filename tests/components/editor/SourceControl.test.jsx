@@ -89,3 +89,95 @@ test('diff models and editor are disposed on close', () => {
     panel.rerender(<WorkspaceDiff diff={null} />);
     for (const item of [first, second, editor]) expect(item.dispose).toHaveBeenCalledTimes(1);
 });
+
+test('save all retains failed buffers and continues saving through the source API', async () => {
+    localStorage.setItem('ui.git.panel.open', 'true');
+    virtualFS.files = {
+        '/unchanged.ts': { content: 'same' },
+        '/blocked.ts': { content: 'local' },
+        '/new.ts': { content: 'new' },
+    };
+    virtualFS.getFileContent = (path) => virtualFS.files[path]?.content;
+    const files = [{ name: 'unchanged.ts', content: 'same' }];
+    const request = jest.fn(async ({ action, name, content, expected }) => {
+        if (action === 'connect' || action === 'snapshot')
+            return { ok: true, value: { name: 'plugin', files } };
+        if (action === 'status') return { ok: true, value: { repository: false, files: [] } };
+        if (action === 'save') {
+            expect(expected).toBeNull();
+            if (name === 'blocked.ts') return { ok: false, error: 'Disk changed' };
+            files.push({ name, content });
+        }
+        return { ok: true };
+    });
+    window.electron.workspaceGit = { request, onChanged: () => () => {} };
+    render(<SourceControl />);
+    fireEvent.click(screen.getByText('Connect source folder…'));
+    await screen.findByText('Folder has no Git repository');
+    fireEvent.click(screen.getByRole('button', { name: 'Unsaved files' }));
+    expect(screen.queryByRole('button', { name: 'Save unchanged.ts' })).toBeNull();
+    fireEvent.click(screen.getByRole('button', { name: 'Save all' }));
+    await screen.findByText(/Saved 1 of 2.*blocked.ts.*Disk changed/);
+    expect(screen.getByRole('button', { name: 'Save blocked.ts' })).toBeEnabled();
+    expect(screen.queryByRole('button', { name: 'Save new.ts' })).toBeNull();
+    expect(request.mock.calls.map(([r]) => r.action)).not.toContain('stage');
+});
+
+test('shows a pending or failed history request without labeling the repository empty', async () => {
+    localStorage.setItem('ui.git.panel.open', 'true');
+    let finishHistory;
+    const pending = new Promise((resolve) => {
+        finishHistory = resolve;
+    });
+    const values = {
+        connect: { name: 'repo', files: [] },
+        status: { repository: true, branch: 'topic', files: [] },
+        branches: ['topic'],
+    };
+    window.electron.workspaceGit = {
+        onChanged: () => () => {},
+        request: async ({ action }) => (action === 'history' ? pending : { ok: true, value: values[action] }),
+    };
+    render(<SourceControl />);
+    fireEvent.click(screen.getByText('Connect source folder…'));
+    fireEvent.click(await screen.findByText('Commit history'));
+    expect(screen.getByText('Loading history…')).toBeVisible();
+    finishHistory({ ok: false, error: 'History unavailable' });
+    expect(await screen.findByText(/Could not load history.*History unavailable/)).toBeVisible();
+    expect(screen.queryByText('No commits yet')).toBeNull();
+    expect(screen.getByRole('button', { name: 'Branch actions' })).toBeEnabled();
+});
+
+test('cancelling Save all stops queued writes and keeps the skipped buffers', async () => {
+    localStorage.setItem('ui.git.panel.open', 'true');
+    virtualFS.files = { '/first.ts': { content: 'one' }, '/second.ts': { content: 'two' } };
+    virtualFS.getFileContent = (path) => virtualFS.files[path]?.content;
+    let finishSave;
+    const pendingSave = new Promise((resolve) => {
+        finishSave = resolve;
+    });
+    const writes = [];
+    window.electron.workspaceGit = {
+        onChanged: () => () => {},
+        request: async ({ action, name }) => {
+            if (action === 'connect' || action === 'snapshot')
+                return { ok: true, value: { name: 'repo', files: [] } };
+            if (action === 'status') return { ok: true, value: { repository: false, files: [] } };
+            if (action === 'save') {
+                writes.push(name);
+                return pendingSave;
+            }
+            if (action === 'cancel') finishSave({ ok: true, cancelled: true });
+            return { ok: true };
+        },
+    };
+    render(<SourceControl />);
+    fireEvent.click(screen.getByText('Connect source folder…'));
+    await screen.findByText('Folder has no Git repository');
+    fireEvent.click(screen.getByRole('button', { name: 'Save all' }));
+    fireEvent.click(await screen.findByRole('button', { name: 'Cancel' }));
+    await screen.findByText(/Saved 0 of 2.*1 skipped after cancellation/);
+    expect(writes).toEqual(['first.ts']);
+    fireEvent.click(screen.getByRole('button', { name: 'Unsaved files' }));
+    expect(screen.getByRole('button', { name: 'Save second.ts' })).toBeEnabled();
+});

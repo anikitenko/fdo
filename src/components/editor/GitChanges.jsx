@@ -1,6 +1,7 @@
 import React, { useState } from 'react';
-import { Icon, Menu, MenuItem, Popover } from '@blueprintjs/core';
+import { Icon, Menu, MenuItem, PopoverNext } from '@blueprintjs/core';
 import * as styles from './SourceControl.module.css';
+import { getIconForFile } from './utils/fileIcons';
 
 const meanings = {
     M: 'Modified',
@@ -13,13 +14,13 @@ const meanings = {
     '?': 'Untracked',
 };
 
-export default function GitChanges({ staged, files, busy, onDiff, onAction, onOpen }) {
+export default function GitChanges({ staged, conflicts, files, busy, onDiff, onAction, onOpen }) {
     const [expanded, setExpanded] = useState(!staged);
     const [selected, setSelected] = useState(new Set());
     const [context, setContext] = useState(null);
     const op = staged ? 'unstage' : 'stage';
     const label = staged ? 'Unstage' : 'Stage';
-    const title = staged ? 'Staged changes' : 'Changes';
+    const title = conflicts ? 'Merge conflicts' : staged ? 'Staged changes' : 'Changes';
     const eligible = files.filter((f) => !f.conflict);
     const chosen = eligible.filter((f) => selected.has(f.name));
     const batch = chosen.length ? chosen : eligible;
@@ -41,6 +42,9 @@ export default function GitChanges({ staged, files, busy, onDiff, onAction, onOp
                 >
                     <Icon icon={expanded ? 'chevron-down' : 'chevron-right'} size={13} />
                     {title}
+                    <span aria-hidden="true" className={styles.count}>
+                        {files.length}
+                    </span>
                 </button>
                 {batch.length > 0 && (
                     <button
@@ -53,7 +57,6 @@ export default function GitChanges({ staged, files, busy, onDiff, onAction, onOp
                         <Icon icon={staged ? 'minus' : 'plus'} size={12} />
                     </button>
                 )}
-                <span className={styles.count}>{files.length}</span>
             </div>
             {expanded &&
                 files.map((file) => {
@@ -80,12 +83,23 @@ export default function GitChanges({ staged, files, busy, onDiff, onAction, onOp
                                 className={styles.fileIcon}
                                 aria-label={'Select ' + name}
                                 aria-pressed={selected.has(name)}
-                                disabled={busy || conflict}
+                                disabled={conflict}
                                 onClick={() => toggle(name)}
                             >
-                                <Icon icon={selected.has(name) ? 'tick' : 'code'} size={13} />
+                                {selected.has(name) ? (
+                                    <Icon icon="tick" size={14} />
+                                ) : (
+                                    <img
+                                        src={'static://assets/icons/files/' + getIconForFile(name)}
+                                        width="16"
+                                        height="16"
+                                        alt=""
+                                    />
+                                )}
                             </button>
-                            <Popover
+                            <PopoverNext
+                                shouldReturnFocusOnClose
+                                arrow={false}
                                 isOpen={context === name}
                                 onClose={() => setContext(null)}
                                 placement="bottom-start"
@@ -117,20 +131,20 @@ export default function GitChanges({ staged, files, busy, onDiff, onAction, onOp
                                     disabled={busy}
                                     className={styles.filePath}
                                     title={name}
-                                    aria-label={'Diff ' + name}
+                                    aria-label={(conflict ? 'Actions for ' : 'Diff ') + name}
                                     onClick={() => (conflict ? setContext(name) : onDiff(file, staged))}
                                 >
                                     <span>{name.slice(split + 1)}</span>
                                     {split >= 0 && <small>{name.slice(0, split)}</small>}
                                 </button>
-                            </Popover>
+                            </PopoverNext>
                             <span
                                 className={styles.mark}
                                 data-status={mark}
                                 title={meanings[mark]}
                                 aria-label={meanings[mark]}
                             >
-                                {mark}
+                                {mark === '?' ? 'U' : conflict ? '!' : mark}
                             </span>
                             <button
                                 className={styles.iconButton}

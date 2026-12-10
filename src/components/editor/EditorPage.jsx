@@ -254,6 +254,11 @@ export const EditorPage = () => {
     const pluginTemplate = pluginData.template
     const pluginDirectory = pluginData.dir
     const [editorModelPath, setEditorModelPath] = useState(virtualFS.getTreeObjectItemSelected()?.id)
+    const [sourceDocked, setSourceDocked] = useState(false);
+    const [sidebarColumns, setSidebarColumns] = useState('290px 2px 1fr');
+    const [dockedColumns, setDockedColumns] = useState('44% 2px 1fr');
+    const [sidebarRows, setSidebarRows] = useState('47% 2px 1fr');
+    const [dockedRows, setDockedRows] = useState('75% 2px 1fr');
     const [codeEditor, setCodeEditor] = useState(null)
     const [jumpTo, setJumpTo] = useState(null)
     const [buildOutputSelectedTabId, setBuildOutputSelectedTabId] = useState("problems")
@@ -1267,8 +1272,10 @@ export const EditorPage = () => {
             {workspaceReady && (
             <div className={styles["editorWorkspaceShell"]}>
             <Split
-                columnMinSize={50}
-                onDrag={() => {
+                columnMinSizes={{0: 200, 2: 280}}
+                gridTemplateColumns={sourceDocked ? dockedColumns : sidebarColumns}
+                onDrag={(_direction, _track, columns) => {
+                    (sourceDocked ? setDockedColumns : setSidebarColumns)(columns);
                     codeEditor?.layout();
                 }}
                 render={({
@@ -1278,6 +1285,10 @@ export const EditorPage = () => {
                     <div className={`bp6-dark ${styles["grid-container"]}`} {...getGridProps()}>
                         <Split
                             rowMinSize={50}
+                            gridTemplateRows={sourceDocked ? dockedRows : sidebarRows}
+                            onDrag={(_direction, _track, rows) => {
+                                (sourceDocked ? setDockedRows : setSidebarRows)(rows);
+                            }}
                             direction="column"
                             render={({
                                          getGridProps: getInnerGridProps,
@@ -1286,7 +1297,7 @@ export const EditorPage = () => {
                                 <div {...getInnerGridProps()} className={styles["inner-files-deploy-grid"]}>
                                     <div className={styles["file-browser-tree"]}>
                                         <div className={styles["project-tree-scroll"]}>
-                                            <SourceControl editor={codeEditor} activePath={editorModelPath}/>
+                                            <SourceControl wide={sourceDocked} setWide={setSourceDocked} editor={codeEditor} activePath={editorModelPath}/>
                                             <SidebarSection id="project-explorer" title="Project Explorer" defaultCollapsed={false}>
                                                 <FileBrowserComponent/>
                                             </SidebarSection>

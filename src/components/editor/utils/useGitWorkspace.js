@@ -34,13 +34,15 @@ export async function call(action, fields = {}) {
 export function useGitWorkspace(editor, activePath) {
     const [folder, setFolder] = useState(''),
         [status, setStatus] = useState(null);
-    const [busy, setBusy] = useState(false),
+    const [activity, setActivity] = useState(''),
         [error, setError] = useState('');
-    const [history, setHistory] = useState([]),
+    const [history, setHistory] = useState(null),
+        [historyError, setHistoryError] = useState(''),
         [branches, setBranches] = useState([]);
     const [view, setView] = useState({ disk: new Map(), conflicts: new Set() });
     const baseline = useRef(view),
         locked = useRef(false),
+        cancelRequested = useRef(false),
         pending = useRef(new Set());
     const refresh = useRef(null),
         mounted = useRef(true);
@@ -65,19 +67,33 @@ export function useGitWorkspace(editor, activePath) {
             sync({ files: Array.from(disk, ([name, content]) => ({ name, content })) });
         }
         if (scan) sync(await call('snapshot'));
-        const state = await call('status');
+        let state;
+        try {
+            state = await call('status');
+        } catch (error) {
+            setStatus(null);
+            setLines([]);
+            throw error;
+        }
         setStatus(state);
         setBranches(state.repository ? await call('branches') : []);
-        setHistory(state.repository ? await call('history') : []);
+        setHistoryError('');
+        try {
+            setHistory(state.repository ? await call('history') : []);
+        } catch (error) {
+            setHistory(null);
+            setHistoryError(error.message);
+        }
         const name = [state.prefix, active].filter(Boolean).join('/');
         const changed = active && state.files.some((f) => f.name === name);
         const ranges = changed ? await call('lines', { name }) : [];
         setLines(ranges.map((range) => ({ ...range, path: activePath })));
     }
-    async function run(fn) {
+    async function run(fn, label = 'Refreshing repository') {
         if (locked.current) return;
         locked.current = true;
-        setBusy(true);
+        cancelRequested.current = false;
+        setActivity(label);
         setError('');
         try {
             await fn();
@@ -85,7 +101,7 @@ export function useGitWorkspace(editor, activePath) {
             setError(e.message);
         } finally {
             locked.current = false;
-            setBusy(false);
+            setActivity('');
             if (mounted.current && pending.current.size) queueMicrotask(() => refresh.current());
         }
     }
@@ -166,19 +182,30 @@ export function useGitWorkspace(editor, activePath) {
         const content = models.read(name) ?? null;
         const previous = baseline.current.disk;
         const result = await call('save', { name, content, expected: previous.get(name) ?? null });
-        if (result === null) return;
+        if (result === null) return false;
         if (content === null) previous.delete(name);
         else previous.set(name, content);
+        return true;
     }
     return {
         dirty,
         folder,
         status,
         history,
+        historyError,
         branches,
-        busy,
+        busy: Boolean(activity),
+        activity,
         error,
         run,
+        async cancel() {
+            cancelRequested.current = true;
+            try {
+                await call('cancel');
+            } catch (error) {
+                setError(error.message);
+            }
+        },
         load,
         view,
         active,
@@ -188,12 +215,14 @@ export function useGitWorkspace(editor, activePath) {
                 if (!data) return;
                 sync(data);
                 setFolder(data.name);
-            }),
+            }, 'Connecting folder'),
         disconnect: () =>
             run(async () => {
                 await call('disconnect');
                 pending.current.clear();
                 update({ disk: new Map(), conflicts: new Set() });
+                setHistory(null);
+                setHistoryError('');
                 setFolder('');
                 setStatus(null);
                 setLines([]);
@@ -202,15 +231,29 @@ export function useGitWorkspace(editor, activePath) {
             run(async () => {
                 await saveFile(name);
                 await load(true);
-            }),
+            }, 'Saving file'),
         saveAll: () =>
             run(async () => {
-                try {
-                    for (const name of dirty) if (!baseline.current.conflicts.has(name)) await saveFile(name);
-                } finally {
-                    await load(true);
+                let saved = 0;
+                const failures = [];
+                let attempted = 0;
+                for (const name of dirty) {
+                    if (cancelRequested.current) break;
+                    attempted++;
+                    try {
+                        if (await saveFile(name)) saved++;
+                        else failures.push(name + ' (cancelled)');
+                    } catch (error) {
+                        failures.push(name + ' — ' + error.message);
+                    }
                 }
-            }),
+                await load(true);
+                if (attempted < dirty.length)
+                    failures.push(dirty.length - attempted + ' skipped after cancellation.');
+                if (failures.length) {
+                    throw new Error('Saved ' + saved + ' of ' + dirty.length + '. ' + failures.join('; '));
+                }
+            }, 'Saving files'),
         resolve(name, useDisk) {
             if (useDisk) {
                 if (view.disk.has(name)) models.write(name, view.disk.get(name));
