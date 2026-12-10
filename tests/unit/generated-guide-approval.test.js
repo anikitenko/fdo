@@ -4,6 +4,7 @@ import {reviewGeneratedGuide, registerAiCodingAgentHandlers} from '../../src/ipc
 import {AiCodingAgentChannels} from '../../src/ipc/channels';
 
 jest.mock('electron', () => ({ipcMain: {handle: jest.fn()}, app: {isPackaged: false}}));
+jest.mock('electron-log/main', () => ({warn: jest.fn()}));
 
 jest.mock('../../src/utils/sdk/installedSdkValidation', () => ({createInstalledSdkValidator: () => {
     const validator = jest.fn(() => []);
