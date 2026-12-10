@@ -28,11 +28,13 @@ export async function runFdoCli(args, dependencies) {
     const {version, compile, sign, deploy, listCertificates, output = console, stdin = process.stdin, stdout = process.stdout} = dependencies;
     const program = new Command().name('fdo').description('FlexDevOps (FDO) Application CLI').version(version).option('--json', 'Output a JSON result for scripting').option('--profile <name>', 'Use a named profile (place before the command)').exitOverride().showHelpAfterError();
     program.configureOutput({writeOut: text => stdout.write(text), writeErr: text => (dependencies.stderr || process.stderr).write(text)});
-    program.hook('preAction', () => {
+    let activeCommand;
+    program.hook('preAction', (_, action) => {
+        activeCommand = action.name();
         if (program.opts().profile) throw new Error('--profile must precede the command, for example: fdo --profile development plugins list.');
     });
     let openGui = false, commandName, data, exitCode = 0;
-    const isJson = () => !!program.opts().json;
+    const isJson = () => !!program.opts().json || (dependencies.workspaceOnly && args.includes('--json'));
     const report = (command, result, print) => {commandName = command; data = result; if (!isJson()) print();};
     program.command('completion <shell>').description('Print a shell completion script').action(shell => {
         if (isJson()) throw new Error('--json is unavailable for completion scripts.');
@@ -49,6 +51,28 @@ export async function runFdoCli(args, dependencies) {
                 output.log(`Created ${result.name} (${result.template}) in ${result.directory}\n${result.files.length} files created.`);
                 output.log('Next: run fdo validate <path>, then fdo dev <path> with this workspace directory.');
             });
+        });
+    program.command('package <path>').description('Pack a policy-checked development source ZIP')
+        .requiredOption('-o, --output <file>', 'Create a new .zip file').action(async (input, options) => {
+            const {packageWorkspace} = await import('./cliArtifacts');
+            const result = await packageWorkspace(resolvePath(input), resolvePath(options.output));
+            report('package', result, () => output.log(`${result.sha256}  ${result.path}`));
+        });
+    if (dependencies.exportApplication) {
+        program.command('export <path>').description('Export a standalone Docker application')
+            .requiredOption('-o, --output <file>', 'New ZIP file')
+            .option('--port <port>', 'Application port', '8080').action(async (input, options) => {
+                const result = await dependencies.exportApplication(resolvePath(input), resolvePath(options.output), options.port);
+                report('export', result, () => output.log(`Exported application: ${result.path}`));
+            });
+    }
+    program.command('verify <file>').description('Verify artifact integrity against an expected SHA-256 digest')
+        .option('--certificate <pem>', 'Verify against this public developer chain')
+        .option('--root <pem>', 'Independently trusted registry root for the developer chain')
+        .requiredOption('--sha256 <digest>', 'Expected SHA-256 hex digest').action(async (input, options) => {
+            const {verifyArtifact} = await import('./cliArtifacts');
+            const result = await verifyArtifact(resolvePath(input), options.sha256, options);
+            report('verify', result, () => output.log(`Verified SHA-256: ${result.path}`));
         });
     program.command('compile <path>').description('Compile a plugin workspace').action(async input => {
         const result = await compile(resolvePath(input));
@@ -238,12 +262,19 @@ export async function runFdoCli(args, dependencies) {
                 commandName = 'sdk migrate'; data = report; if (!isJson()) printMigration(report, output);
             } catch (error) {error.exitCode = getSdkMigrationExitCode(error); throw error;}
         });
+    if (dependencies.workspaceOnly) {
+        const supported = ['init', 'compile', 'test', 'validate', 'package', 'verify', 'export'];
+        program.commands = program.commands.filter(command => supported.includes(command.name()));
+    }
     try {
         await program.parseAsync(args.length ? args : ['--help'], {from: 'user'});
         if (isJson() && commandName) stdout.write(JSON.stringify({ok: exitCode === 0, command: commandName, data}) + '\n');
         return {exitCode, openGui};
     } catch (error) {
-        if (isJson() && error.exitCode !== 0) stdout.write(JSON.stringify({ok: false, error: {message: error.message, code: error.code || 'CLI_ERROR'}}) + '\n');
+        const code = error.code || (dependencies.workspaceOnly && activeCommand ? activeCommand.toUpperCase() + '_FAILED' : 'CLI_ERROR');
+        if (isJson() && error.exitCode !== 0) stdout.write(JSON.stringify({ok: false, error: {message: error.message, code,
+            ...(error.report?.errors ? {findings: error.report.errors} : {})}}) + '\n');
+        if (dependencies.workspaceOnly && code.startsWith('commander.') && error.exitCode !== 0) return {exitCode: 2, openGui: false};
         if (!error.code?.startsWith('commander.')) output.error(`Error: ${error.message || String(error)}`);
         const mapped = getSdkMigrationExitCode(error);
         const wrappedExit = error.cause?.exitCode ?? error.nestedError?.exitCode;

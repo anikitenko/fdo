@@ -15,7 +15,7 @@ function isPackagedLaunchArgument(argument) {
 
 }
 
-export const CLI_COMMANDS = ['help', '--help', '-h', '--version', '-V', 'open', 'test', 'profiles', 'init', 'compile', 'dev', 'validate', 'deploy', 'sign', 'sdk', 'doctor', 'plugins', 'completion'];
+export const CLI_COMMANDS = ['help', '--help', '-h', '--version', '-V', 'open', 'test', 'profiles', 'init', 'compile', 'package', 'verify', 'dev', 'validate', 'deploy', 'sign', 'sdk', 'doctor', 'plugins', 'completion'];
 export const CLI_ONLY_COMMANDS = CLI_COMMANDS.filter(command => command !== 'open');
 export const GUI_COMMANDS = ['open'];
 

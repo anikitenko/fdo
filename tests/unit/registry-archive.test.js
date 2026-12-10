@@ -129,3 +129,16 @@ test('runtime references to an excluded test fail locally before signing rather 
     expect(certificateStorage.privateKey).not.toHaveBeenCalled();
     expect(registryIdentityLifecycle.ensureIdentity).not.toHaveBeenCalled();
 });
+
+test('CLI verifies the archive against an independently supplied test root and developer chain', async () => {
+    const {verifyArtifact} = await import('../../src/utils/system/cliArtifacts');
+    const {archive} = await createRegistryArchive(directory, 'registry:developer');
+    const file = path.join(directory, 'signed.zip');
+    const certificate = path.join(directory, 'chain.pem'), root = path.join(directory, 'root.pem');
+    await Promise.all([fs.writeFile(file, archive), fs.writeFile(certificate, identity.chainPem), fs.writeFile(root, identity.root)]);
+    const sha256 = crypto.createHash('sha256').update(archive).digest('hex');
+    await expect(verifyArtifact(file, sha256, {certificate, root})).resolves.toMatchObject({check: 'offline-registry-signature'});
+    const other = await registryLifecycleFixture();
+    await fs.writeFile(root, other.root);
+    await expect(verifyArtifact(file, sha256, {certificate, root})).rejects.toThrow();
+});

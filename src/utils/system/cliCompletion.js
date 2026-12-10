@@ -1,6 +1,6 @@
 import {PLUGIN_TEMPLATES} from '../plugins/authoring/pluginTemplateCatalog';
 const templates = PLUGIN_TEMPLATES.map(item => item.value).join(' ');
-const commands = 'open test profiles init compile validate deploy dev sign sdk doctor plugins completion';
+const commands = 'open test profiles init compile package verify validate deploy dev sign sdk doctor plugins completion';
 
 const bash = `# FDO Bash completion (compatible with Bash 3.2+)
 _fdo() {

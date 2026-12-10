@@ -3,7 +3,7 @@ import fs from "node:fs";
 import {compileCssStyleModule} from './cssStyleModule';
 import {normalizeVirtualWorkspaceContent} from '../../plugins/virtualWorkspacePaths';
 
-export function EsbuildVirtualFsPlugin(latestContent) {
+export function EsbuildVirtualFsPlugin(latestContent, {hostModules = true} = {}) {
     latestContent = normalizeVirtualWorkspaceContent(latestContent);
     const hasFile = filePath => Object.hasOwn(latestContent, filePath);
     const normalizeVirtualPath = (targetPath = "", {preserveRelative = false} = {}) => {
@@ -88,6 +88,7 @@ export function EsbuildVirtualFsPlugin(latestContent) {
 
                     return {path: `${moduleBase}/${entryFile}`, namespace: "virtual"};
                 } else {
+                    if (!hostModules) return {errors: [{text: `Unsupported workspace dependency: ${args.path}`}]};
                     const mainNodeModules = process.env.NODE_MODULES || process.env.NODE_PATH;
                     moduleBase = path.join(mainNodeModules, args.path);
                     packageJsonPath = `${moduleBase}/package.json`;

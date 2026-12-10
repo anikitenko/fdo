@@ -1,0 +1,51 @@
+name: Plugin workspace CLI
+on:
+  workflow_dispatch:
+  pull_request:
+    paths:
+      - 'src/utils/system/**'
+      - 'src/utils/plugins/**'
+      - 'scripts/*workspace-cli*.cjs'
+      - 'tests/cli/**'
+      - '.github/workflows/plugin-workspace-cli.yml'
+permissions:
+  contents: read
+jobs:
+  plugin:
+    strategy:
+      matrix:
+        os: [ubuntu-latest, windows-latest, macos-latest]
+    runs-on: ${{ matrix.os }}
+    timeout-minutes: 20
+    defaults:
+      run:
+        shell: bash
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '24'
+      - run: npm ci --ignore-scripts --no-audit
+      - run: node scripts/build-workspace-cli.cjs
+      - run: node scripts/build-web-export-assets.cjs
+      - run: node --test tests/cli/workspace-cli.test.cjs
+      - name: Build a representative plugin
+        run: |
+          set -euo pipefail
+          fdo() { node dist/cli/fdo.cjs --json "$@"; }
+          work="$RUNNER_TEMP/release-console"
+          mkdir artifacts-workspace
+          fdo init "$work"
+          fdo validate "$work" > artifacts-workspace/validation.json
+          node -e "console.log(require('./artifacts-workspace/validation.json').data.capabilities)"
+          fdo compile "$work"
+          fdo test "$work" > artifacts-workspace/tests.json
+          fdo package "$work" -o artifacts-workspace/source.zip > artifacts-workspace/package.json
+          digest=$(node -p "JSON.parse(require('fs').readFileSync('artifacts-workspace/package.json')).data.sha256")
+          fdo verify artifacts-workspace/source.zip --sha256 "$digest"
+      - uses: actions/upload-artifact@v4
+        with:
+          name: plugin-${{ matrix.os }}
+          path: artifacts-workspace/

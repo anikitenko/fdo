@@ -338,8 +338,9 @@ Commands run without terminal input, except migration `--write`, which requires
 interactive confirmation. Help, version and successful operations return `0`;
 invalid commands, compilation, signing and deployment failures return nonzero.
 SDK migration returns `2` for invalid targets/arguments and `3` if its SDK helper
-is unavailable. Dry-run migration is the default. CLI commands use Electron;
-headless Linux runners still need its system libraries and a display such as Xvfb.
+is unavailable. Dry-run migration is the default. The installed desktop CLI uses Electron;
+Linux runners using that host need its system libraries and a display such as Xvfb.
+For display-free plugin builds, tests, packaging and Docker export, use the [Node workspace CLI](docs/WORKSPACE_CLI.md).
 
 `doctor` checks the wrapper, PATH, profile access, registry/activation configuration,
 OS credential store availability and default signing certificate. It prints fixes
