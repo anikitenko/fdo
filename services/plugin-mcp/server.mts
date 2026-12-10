@@ -53,7 +53,7 @@ async function main(args: string[]) {
         sha256: z.string().regex(/^[a-f0-9]{64}$/)
     }, {sha256: z.string(), verification: z.literal('checksum')}, async ({sha256}, signal) => result(await verify(sha256, signal)));
     operation('scaffold_plugin', 'Generate the official blank starter as files for review', {
-        name: z.string().regex(/^[a-z][a-z0-9-]{0,47}$/)
+        name: z.string().max(48).regex(/^[a-z][a-z0-9]*(?:-[a-z0-9]+)*$/)
     }, {template: z.literal('blank'), files: z.record(z.string(), z.string())}, async ({name}, signal) => result(await scaffold(name, signal)));
     operation('validate_plugin', 'Validate the four standard starter inputs using the FDO CLI', {},
         {valid: z.literal(true), inputs: z.array(z.string()), scope: z.literal('starter-inputs')},

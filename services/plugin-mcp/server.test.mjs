@@ -27,7 +27,17 @@ test('workspace adapters and enforcement over stdio', async t => {
     const dir = await realpath(await mkdtemp(join(tmpdir(),'mcp-test-')));
     t.after(() => rm(dir,{recursive:true,force:true}));
     const c = await connect(t,'--workspace',dir);
-    const pending = call(c,'scaffold_plugin',{name:'example'});
+    const {tools} = await c.listTools();
+    const scaffold = tools.find(tool => tool.name === 'fdo_scaffold_plugin');
+    const {pattern, maxLength} = scaffold.inputSchema.properties.name;
+    assert.equal(maxLength, 48);
+    for (const name of ['my-plugin-', 'my--plugin']) {
+        assert.equal(new RegExp(pattern).test(name), false);
+        const response = await call(c, 'scaffold_plugin', {name});
+        assert.ok(response.isError);
+        assert.match(response.content[0].text, /input validation/i);
+    }
+    const pending = call(c,'scaffold_plugin',{name:'my-plugin-2'});
     assert.equal((await call(c,'inspect_plugin')).structuredContent.code,'WORKSPACE_BUSY');
     const {files} = (await pending).structuredContent;
     assert.ok(files['index.ts']);
