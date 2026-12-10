@@ -8,6 +8,7 @@ export function viewFiles(title, escapeSource) {
 import {Render} from './render';
 class StatusView extends FDO_SDK {
     get metadata() { return {name: ${JSON.stringify(title)}, version: '1.0.0', author: 'Your team', description: 'Read-only status view', icon: 'document'}; }
+    init(): void {}
     render(): string { return Render(this.metadata.name); }
 }
 new StatusView();
