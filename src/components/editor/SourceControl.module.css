@@ -167,6 +167,7 @@
 .panel .commit:hover:enabled, .panel .connect:hover:enabled {
     background: var(--bp-intent-primary-hover);
 }
+.branchMenu .secondary:disabled { background: var(--bp-intent-default-disabled); color: var(--bp-typography-color-default-disabled); }
 .panel .commit:disabled { background: var(--hover); color: var(--muted); }
 .panel .generate {
     display: grid;

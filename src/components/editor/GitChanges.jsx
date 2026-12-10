@@ -1,5 +1,5 @@
 import React, { useState } from 'react';
-import { Icon, Menu, MenuItem, Popover } from '@blueprintjs/core';
+import { Icon, Menu, MenuItem, PopoverNext } from '@blueprintjs/core';
 import * as styles from './SourceControl.module.css';
 import { getIconForFile } from './utils/fileIcons';
 
@@ -83,7 +83,7 @@ export default function GitChanges({ staged, conflicts, files, busy, onDiff, onA
                                 className={styles.fileIcon}
                                 aria-label={'Select ' + name}
                                 aria-pressed={selected.has(name)}
-                                disabled={busy || conflict}
+                                disabled={conflict}
                                 onClick={() => toggle(name)}
                             >
                                 {selected.has(name) ? (
@@ -97,9 +97,9 @@ export default function GitChanges({ staged, conflicts, files, busy, onDiff, onA
                                     />
                                 )}
                             </button>
-                            <Popover
+                            <PopoverNext
                                 shouldReturnFocusOnClose
-                                minimal
+                                arrow={false}
                                 isOpen={context === name}
                                 onClose={() => setContext(null)}
                                 placement="bottom-start"
@@ -131,16 +131,16 @@ export default function GitChanges({ staged, conflicts, files, busy, onDiff, onA
                                     disabled={busy}
                                     className={styles.filePath}
                                     title={name}
-                                    aria-label={'Diff ' + name}
+                                    aria-label={(conflict ? 'Actions for ' : 'Diff ') + name}
                                     onClick={() => (conflict ? setContext(name) : onDiff(file, staged))}
                                 >
                                     <span>{name.slice(split + 1)}</span>
                                     {split >= 0 && <small>{name.slice(0, split)}</small>}
                                 </button>
-                            </Popover>
+                            </PopoverNext>
                             <span
                                 className={styles.mark}
-                                data-status={mark === '?' ? 'U' : conflict ? '!' : mark}
+                                data-status={mark}
                                 title={meanings[mark]}
                                 aria-label={meanings[mark]}
                             >

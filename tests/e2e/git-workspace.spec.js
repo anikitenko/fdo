@@ -52,7 +52,13 @@ test('editor-only source attachment shares disk changes and preserves a dirty Mo
         const stagedRows = win.getByRole('region', { name: 'Staged changes', exact: true });
         await expect(stagedRows).toContainText('1');
         await stagedRows.getByRole('button', { name: 'Staged changes', exact: true }).click();
-        await stagedRows.getByRole('button', { name: 'Diff shared.ts', exact: true }).click();
+        const stagedFile = stagedRows.getByRole('button', { name: 'Diff shared.ts', exact: true });
+        await stagedFile.focus();
+        await win.keyboard.press('Shift+F10');
+        await expect(win.getByText('Open in editor', { exact: true })).toBeVisible();
+        await win.keyboard.press('Escape');
+        await expect(stagedFile).toBeFocused();
+        await stagedFile.click();
         await expect(win.locator('.monaco-diff-editor')).toBeVisible();
         await win.keyboard.press('Escape');
         await fs.writeFile(target, 'export const version = 2;');
@@ -117,9 +123,58 @@ test('editor-only source attachment shares disk changes and preserves a dirty Mo
             animations: 'disabled',
             path: test.info().outputPath('source-control-expanded.png'),
         });
+        // The editor shell is dark. Exercise the same panel markup and shipped styles
+        // in an isolated light Blueprint surface without modifying the live editor.
+        await panel.evaluate((el) => {
+            const frame = document.createElement('iframe');
+            frame.title = 'Light theme panel fixture';
+            frame.style.cssText = 'position:fixed;inset:0;width:520px;height:480px;z-index:10000;border:0';
+            document.body.append(frame);
+            const doc = frame.contentDocument;
+            document
+                .querySelectorAll('style,link[rel="stylesheet"]')
+                .forEach((style) => doc.head.append(style.cloneNode(true)));
+            doc.body.style.cssText = 'background:white;color:#1c2127;margin:0';
+            const copy = el.cloneNode(true);
+            copy.querySelector('textarea').value = el.querySelector('textarea').value;
+            doc.body.append(copy);
+        });
+        const light = win
+            .frameLocator('iframe[title="Light theme panel fixture"]')
+            .getByRole('region', { name: 'Source Control', exact: true });
+        await expect(light.getByRole('button', { name: 'Commit staged (1)' })).toBeVisible();
+        expect(await light.evaluate((el) => el.scrollWidth <= el.clientWidth)).toBe(true);
+        await light.screenshot({
+            animations: 'disabled',
+            path: test.info().outputPath('source-control-light-fixture.png'),
+        });
+        await win.locator('iframe[title="Light theme panel fixture"]').evaluate((frame) => frame.remove());
         await panel.getByRole('button', { name: 'Return to sidebar' }).click();
         await panel.getByRole('button', { name: 'Branch actions' }).click();
         await expect(win.getByLabel('Switch branch')).toBeVisible();
+        const editorWindow = await app.browserWindow(win);
+        const zoom = await editorWindow.evaluate((w) => w.webContents.getZoomFactor());
+        await editorWindow.evaluate((w, value) => w.webContents.setZoomFactor(value), zoom * 1.25);
+        const branchControl = panel.getByRole('button', { name: 'Branch actions' });
+        const picker = win.getByLabel('Switch branch');
+        await expect
+            .poll(async () => {
+                const target = await branchControl.boundingBox();
+                const field = await picker.boundingBox();
+                if (!target || !field) return false;
+                return (
+                    Math.abs(field.x - target.x) < 40 &&
+                    field.y >= target.y &&
+                    field.y - target.y < 110 &&
+                    field.x + field.width <= (await win.evaluate(() => innerWidth))
+                );
+            })
+            .toBe(true);
+        await win.screenshot({
+            animations: 'disabled',
+            path: test.info().outputPath('branch-menu-125-percent.png'),
+        });
+        await editorWindow.evaluate((w, value) => w.webContents.setZoomFactor(value), zoom);
         await win.screenshot({ animations: 'disabled', path: test.info().outputPath('branch-menu.png') });
         await win.keyboard.press('Escape');
         await expect(panel.getByRole('button', { name: 'Branch actions' })).toBeFocused();
