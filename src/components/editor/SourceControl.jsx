@@ -1,6 +1,7 @@
 import React, { useState } from 'react';
 import { Callout, Icon, Menu, MenuDivider, MenuItem, Popover } from '@blueprintjs/core';
 import * as styles from './SourceControl.module.css';
+import { getIconForFile } from './utils/fileIcons';
 import virtualFS from './utils/VirtualFS';
 import { useGitWorkspace, call, models, openFile } from './utils/useGitWorkspace';
 import WorkspaceDiff from './WorkspaceDiff';
@@ -120,14 +121,6 @@ export default function SourceControl({ editor, activePath, wide = false, setWid
                     <MenuDivider />
                 </>
             )}
-            <MenuItem
-                text={wide ? 'Return to sidebar' : 'Expand panel'}
-                icon={wide ? 'minimize' : 'maximize'}
-                onClick={() => {
-                    setExpanded(true);
-                    setWide(!wide);
-                }}
-            />
         </Menu>
     );
     const panel = (
@@ -142,9 +135,17 @@ export default function SourceControl({ editor, activePath, wide = false, setWid
                     <Icon icon="git-branch" size={16} />
                     Source Control
                 </button>
-                <span className={styles.repo} title={status?.rootName || folder}>
-                    {status?.rootName || folder}
-                </span>
+                <button
+                    className={styles.iconButton}
+                    title={wide ? 'Return to sidebar' : 'Expand panel'}
+                    aria-label={wide ? 'Return to sidebar' : 'Expand panel'}
+                    onClick={() => {
+                        setExpanded(true);
+                        setWide(!wide);
+                    }}
+                >
+                    <Icon icon={wide ? 'minimize' : 'maximize'} size={13} />
+                </button>
                 {folder && (
                     <button
                         className={styles.iconButton}
@@ -198,185 +199,230 @@ export default function SourceControl({ editor, activePath, wide = false, setWid
                 )}
                 {repo && (
                     <>
-                        <div className={styles.branchRow}>
-                            <Popover
-                                shouldReturnFocusOnClose
-                                minimal
-                                placement="bottom-start"
-                                className={styles.branchTarget}
-                                content={
-                                    <div className={styles.branchMenu}>
-                                        <label>
-                                            Switch branch
-                                            <select
-                                                aria-label="Switch branch"
-                                                value={status.branch || ''}
-                                                disabled={busy}
-                                                onChange={(e) => action('switch', { branch: e.target.value })}
-                                            >
-                                                {!status.branch && <option value="">Detached HEAD</option>}
-                                                {status.branch && !ws.branches.includes(status.branch) && (
-                                                    <option>{status.branch}</option>
-                                                )}
-                                                {ws.branches.map((b) => (
-                                                    <option key={b}>{b}</option>
-                                                ))}
-                                            </select>
-                                        </label>
-                                        <form
-                                            onSubmit={(e) => {
-                                                e.preventDefault();
-                                                action('branch', { branch });
-                                            }}
-                                        >
+                        <div className={styles.identity}>
+                            <div className={styles.repo} title={status.rootName || folder}>
+                                <Icon icon="folder-close" size={17} />
+                                <strong>{status.rootName || folder}</strong>
+                            </div>
+                            <div className={styles.branchRow}>
+                                <Popover
+                                    shouldReturnFocusOnClose
+                                    minimal
+                                    placement="bottom-start"
+                                    className={styles.branchTarget}
+                                    content={
+                                        <div className={styles.branchMenu}>
                                             <label>
-                                                New branch
-                                                <input
-                                                    value={branch}
-                                                    onChange={(e) => setBranch(e.target.value)}
-                                                />
+                                                Switch branch
+                                                <select
+                                                    aria-label="Switch branch"
+                                                    value={status.branch || ''}
+                                                    disabled={busy}
+                                                    onChange={(e) =>
+                                                        action('switch', { branch: e.target.value })
+                                                    }
+                                                >
+                                                    {!status.branch && (
+                                                        <option value="">Detached HEAD</option>
+                                                    )}
+                                                    {status.branch &&
+                                                        !ws.branches.includes(status.branch) && (
+                                                            <option>{status.branch}</option>
+                                                        )}
+                                                    {ws.branches.map((b) => (
+                                                        <option key={b}>{b}</option>
+                                                    ))}
+                                                </select>
                                             </label>
-                                            <button
-                                                className={styles.secondary}
-                                                disabled={busy || !branch.trim()}
+                                            <form
+                                                onSubmit={(e) => {
+                                                    e.preventDefault();
+                                                    action('branch', { branch });
+                                                }}
                                             >
-                                                Create branch
-                                            </button>
-                                        </form>
-                                    </div>
-                                }
-                            >
-                                <button
-                                    className={styles.branch}
-                                    title={status.branch || status.oid}
-                                    aria-label="Branch actions"
+                                                <label>
+                                                    New branch
+                                                    <input
+                                                        value={branch}
+                                                        onChange={(e) => setBranch(e.target.value)}
+                                                    />
+                                                </label>
+                                                <button
+                                                    className={styles.secondary}
+                                                    disabled={busy || !branch.trim()}
+                                                >
+                                                    Create branch
+                                                </button>
+                                            </form>
+                                        </div>
+                                    }
                                 >
-                                    <Icon icon="git-branch" size={14} />
-                                    <span>{status.branch || 'Detached ' + status.oid?.slice(0, 8)}</span>
-                                </button>
-                            </Popover>
-                            <span
-                                className={styles.tracking}
-                                title={status.upstream || 'No upstream'}
-                                aria-label={
-                                    status.upstream
-                                        ? status.behind + ' behind, ' + status.ahead + ' ahead'
-                                        : 'No upstream'
-                                }
-                            >
-                                {status.upstream
-                                    ? '↓ ' + status.behind + ' ↑ ' + status.ahead
-                                    : 'No upstream'}
-                            </span>
-                        </div>
-                        <label className={styles.composer}>
-                            <span>Commit message</span>
-                            <textarea
-                                rows={2}
-                                placeholder="Summarize staged changes"
-                                value={message}
-                                onChange={(e) => setMessage(e.target.value)}
-                            />
-                        </label>
-                        <div className={styles.commitRow}>
-                            <button
-                                className={styles.commit}
-                                disabled={busy || !!conflicts.length || !staged.length || !message.trim()}
-                                title={
-                                    conflicts.length
-                                        ? 'Resolve merge conflicts first'
-                                        : 'Stage files and enter a commit message'
-                                }
-                                onClick={() => action('commit', { message })}
-                            >
-                                Commit staged ({staged.length})
-                            </button>
-                            <button
-                                className={styles.generate}
-                                disabled={busy || !staged.length}
-                                onClick={askAssistant}
-                                title="Suggest with assistant"
-                                aria-label="Generate"
-                            >
-                                <span aria-hidden="true">✧</span>
-                            </button>
+                                    <button
+                                        className={styles.branch}
+                                        title={status.branch || status.oid}
+                                        aria-label="Branch actions"
+                                    >
+                                        <Icon icon="git-branch" size={14} />
+                                        <span>{status.branch || 'Detached ' + status.oid?.slice(0, 8)}</span>
+                                        <Icon icon="chevron-down" size={12} />
+                                    </button>
+                                </Popover>
+                                <span
+                                    className={styles.tracking}
+                                    title={status.upstream || 'No upstream'}
+                                    aria-label={
+                                        status.upstream
+                                            ? status.behind + ' behind, ' + status.ahead + ' ahead'
+                                            : 'No upstream'
+                                    }
+                                >
+                                    {status.upstream
+                                        ? '↓ ' + status.behind + ' ↑ ' + status.ahead
+                                        : 'No upstream'}
+                                </span>
+                            </div>
                         </div>
                     </>
                 )}
-                {folder && (ws.dirty.length > 0 || deleted.length > 0) && (
-                    <section className={styles.drafts} aria-label="Unsaved files">
-                        <div className={styles.groupHeader}>
-                            <button
-                                className={styles.sectionToggle}
-                                aria-expanded={draftsOpen}
-                                onClick={() => setDraftsOpen(!draftsOpen)}
-                            >
-                                <Icon icon={draftsOpen ? 'chevron-down' : 'chevron-right'} size={13} />
-                                Unsaved files
-                            </button>
-                            <span className={styles.count}>{ws.dirty.length + deleted.length}</span>
-                            {ws.dirty.length > 0 && button('Save all', ws.saveAll)}
-                        </div>
-                        {draftsOpen && <small>Editor changes awaiting a save to the source folder.</small>}
-                        {draftsOpen &&
-                            [...ws.dirty, ...deleted].map((name) => {
-                                const removed = !virtualFS.files['/' + name];
-                                const split = name.lastIndexOf('/');
-                                const label = (removed ? 'Apply deletion of ' : 'Save ') + name;
-                                return (
-                                    <div key={name} className={styles.fileRow}>
-                                        <Icon icon={removed ? 'trash' : 'document'} size={13} />
-                                        <button
-                                            className={styles.filePath}
-                                            disabled={removed}
-                                            title={name}
-                                            aria-label={'Open ' + name}
-                                            onClick={() => openFile(name)}
-                                        >
-                                            <span>{name.slice(split + 1)}</span>
-                                            {split >= 0 && <small>{name.slice(0, split)}</small>}
-                                        </button>
-                                        <button
-                                            className={styles.iconButton}
-                                            title={label}
-                                            aria-label={label}
-                                            disabled={busy || view.conflicts.has(name)}
-                                            onClick={() => ws.save(name)}
-                                        >
-                                            <Icon icon={removed ? 'trash' : 'floppy-disk'} size={13} />
-                                        </button>
-                                    </div>
-                                );
-                            })}
-                    </section>
-                )}
-                {repo && (
-                    <>
-                        <GitChanges
-                            staged
-                            files={staged}
-                            busy={busy}
-                            onAction={action}
-                            onDiff={showDiff}
-                            onOpen={fileOpener}
-                        />
-                        <GitChanges
-                            files={working}
-                            busy={busy}
-                            onAction={action}
-                            onDiff={showDiff}
-                            onOpen={fileOpener}
-                        />
-                        {conflicts.length > 0 && (
-                            <GitChanges
-                                conflicts
-                                files={conflicts}
-                                busy={busy}
-                                onAction={action}
-                                onDiff={showDiff}
-                                onOpen={fileOpener}
+                <div className={styles.reviewLayout}>
+                    {repo && (
+                        <div className={styles.composer}>
+                            <textarea
+                                aria-label="Commit message"
+                                rows={2}
+                                placeholder="Write a commit message…"
+                                value={message}
+                                onChange={(e) => setMessage(e.target.value)}
                             />
+
+                            <div className={styles.commitRow}>
+                                <button
+                                    className={styles.generate}
+                                    disabled={busy || !staged.length}
+                                    onClick={askAssistant}
+                                    title="Suggest with assistant"
+                                    aria-label="Generate"
+                                >
+                                    <span aria-hidden="true">✧</span>
+                                </button>
+                                <button
+                                    className={styles.commit}
+                                    disabled={busy || !!conflicts.length || !staged.length || !message.trim()}
+                                    title={
+                                        conflicts.length
+                                            ? 'Resolve merge conflicts first'
+                                            : 'Stage files and enter a commit message'
+                                    }
+                                    onClick={() => action('commit', { message })}
+                                >
+                                    Commit staged ({staged.length})
+                                </button>
+                            </div>
+                        </div>
+                    )}
+                    <div className={styles.fileGroups}>
+                        {folder && (ws.dirty.length > 0 || deleted.length > 0) && (
+                            <section className={styles.drafts} aria-label="Unsaved files">
+                                <div className={styles.groupHeader}>
+                                    <button
+                                        className={styles.sectionToggle}
+                                        aria-expanded={draftsOpen}
+                                        onClick={() => setDraftsOpen(!draftsOpen)}
+                                    >
+                                        <Icon
+                                            icon={draftsOpen ? 'chevron-down' : 'chevron-right'}
+                                            size={13}
+                                        />
+                                        Unsaved files
+                                        <span aria-hidden="true" className={styles.count}>
+                                            {ws.dirty.length + deleted.length}
+                                        </span>
+                                    </button>
+                                    {ws.dirty.length > 0 && button('Save all', ws.saveAll)}
+                                </div>
+                                {draftsOpen && (
+                                    <small>Editor changes awaiting a save to the source folder.</small>
+                                )}
+                                {draftsOpen &&
+                                    [...ws.dirty, ...deleted].map((name) => {
+                                        const removed = !virtualFS.files['/' + name];
+                                        const split = name.lastIndexOf('/');
+                                        const label = (removed ? 'Apply deletion of ' : 'Save ') + name;
+                                        return (
+                                            <div key={name} className={styles.fileRow}>
+                                                {removed ? (
+                                                    <Icon icon="trash" size={14} />
+                                                ) : (
+                                                    <img
+                                                        src={
+                                                            'static://assets/icons/files/' +
+                                                            getIconForFile(name)
+                                                        }
+                                                        width="16"
+                                                        height="16"
+                                                        alt=""
+                                                    />
+                                                )}
+                                                <button
+                                                    className={styles.filePath}
+                                                    disabled={removed}
+                                                    title={name}
+                                                    aria-label={'Open ' + name}
+                                                    onClick={() => openFile(name)}
+                                                >
+                                                    <span>{name.slice(split + 1)}</span>
+                                                    {split >= 0 && <small>{name.slice(0, split)}</small>}
+                                                </button>
+                                                <button
+                                                    className={styles.iconButton}
+                                                    title={label}
+                                                    aria-label={label}
+                                                    disabled={busy || view.conflicts.has(name)}
+                                                    onClick={() => ws.save(name)}
+                                                >
+                                                    <Icon
+                                                        icon={removed ? 'trash' : 'floppy-disk'}
+                                                        size={13}
+                                                    />
+                                                </button>
+                                            </div>
+                                        );
+                                    })}
+                            </section>
                         )}
+                        {repo && (
+                            <>
+                                <GitChanges
+                                    staged
+                                    files={staged}
+                                    busy={busy}
+                                    onAction={action}
+                                    onDiff={showDiff}
+                                    onOpen={fileOpener}
+                                />
+                                <GitChanges
+                                    files={working}
+                                    busy={busy}
+                                    onAction={action}
+                                    onDiff={showDiff}
+                                    onOpen={fileOpener}
+                                />
+                                {conflicts.length > 0 && (
+                                    <GitChanges
+                                        conflicts
+                                        files={conflicts}
+                                        busy={busy}
+                                        onAction={action}
+                                        onDiff={showDiff}
+                                        onOpen={fileOpener}
+                                    />
+                                )}
+                            </>
+                        )}
+                    </div>
+                </div>
+                {repo && (
+                    <footer className={styles.footer}>
                         <details className={styles.history}>
                             <summary>
                                 <Icon icon="history" size={14} />
@@ -401,7 +447,7 @@ export default function SourceControl({ editor, activePath, wide = false, setWid
                                 Pull requests
                             </button>
                         )}
-                    </>
+                    </footer>
                 )}
                 {[...view.conflicts].map((name) => (
                     <Callout intent="warning" key={name}>

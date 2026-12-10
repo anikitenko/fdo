@@ -75,6 +75,8 @@ test('editor-only source attachment shares disk changes and preserves a dirty Mo
         await expect(panel.getByRole('button', { name: 'Commit staged (1)' })).toBeEnabled();
         const grid = panel.locator('xpath=ancestor::*[contains(@class,"grid-container")][1]');
         const gutter = grid.locator(':scope > :nth-child(2)');
+        const draft = panel.getByRole('textbox', { name: 'Commit message' });
+
         for (const width of [240, 280, 320, 400]) {
             const bounds = await gutter.boundingBox();
             const sidebar = await panel.boundingBox();
@@ -85,6 +87,8 @@ test('editor-only source attachment shares disk changes and preserves a dirty Mo
             await expect
                 .poll(async () => Math.abs((await panel.boundingBox()).width - width))
                 .toBeLessThan(4);
+            const draftBounds = await draft.boundingBox();
+            expect((await stagedRows.boundingBox()).y).toBeGreaterThan(draftBounds.y + draftBounds.height);
             if (width === 240)
                 await win.screenshot({
                     animations: 'disabled',
@@ -98,20 +102,22 @@ test('editor-only source attachment shares disk changes and preserves a dirty Mo
         });
         await win.getByRole('button', { name: 'Repository actions' }).click();
         await win.screenshot({ animations: 'disabled', path: test.info().outputPath('repository-menu.png') });
-        await win.getByText('Expand panel', { exact: true }).click();
+        await win.keyboard.press('Escape');
+        await panel.getByRole('button', { name: 'Expand panel' }).click();
         const expanded = panel;
         await expect(panel).toHaveAttribute('data-source-docked', 'true');
         await expect(panel.getByRole('textbox', { name: 'Commit message' })).toHaveValue(
             'Update shared plugin source',
         );
         await expect(expanded).toBeVisible();
+        const stagedBounds = await stagedRows.boundingBox();
+        expect((await draft.boundingBox()).x).toBeGreaterThanOrEqual(stagedBounds.x + stagedBounds.width);
         await expect(stagedRows.getByRole('button', { name: 'Diff shared.ts' })).toBeVisible();
         await win.screenshot({
             animations: 'disabled',
             path: test.info().outputPath('source-control-expanded.png'),
         });
-        await win.getByRole('button', { name: 'Repository actions' }).click();
-        await win.getByText('Return to sidebar', { exact: true }).click();
+        await panel.getByRole('button', { name: 'Return to sidebar' }).click();
         await panel.getByRole('button', { name: 'Branch actions' }).click();
         await expect(win.getByLabel('Switch branch')).toBeVisible();
         await win.screenshot({ animations: 'disabled', path: test.info().outputPath('branch-menu.png') });

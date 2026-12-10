@@ -1,6 +1,7 @@
 import React, { useState } from 'react';
 import { Icon, Menu, MenuItem, Popover } from '@blueprintjs/core';
 import * as styles from './SourceControl.module.css';
+import { getIconForFile } from './utils/fileIcons';
 
 const meanings = {
     M: 'Modified',
@@ -41,6 +42,9 @@ export default function GitChanges({ staged, conflicts, files, busy, onDiff, onA
                 >
                     <Icon icon={expanded ? 'chevron-down' : 'chevron-right'} size={13} />
                     {title}
+                    <span aria-hidden="true" className={styles.count}>
+                        {files.length}
+                    </span>
                 </button>
                 {batch.length > 0 && (
                     <button
@@ -53,7 +57,6 @@ export default function GitChanges({ staged, conflicts, files, busy, onDiff, onA
                         <Icon icon={staged ? 'minus' : 'plus'} size={12} />
                     </button>
                 )}
-                <span className={styles.count}>{files.length}</span>
             </div>
             {expanded &&
                 files.map((file) => {
@@ -83,7 +86,16 @@ export default function GitChanges({ staged, conflicts, files, busy, onDiff, onA
                                 disabled={busy || conflict}
                                 onClick={() => toggle(name)}
                             >
-                                <Icon icon={selected.has(name) ? 'tick' : 'code'} size={13} />
+                                {selected.has(name) ? (
+                                    <Icon icon="tick" size={14} />
+                                ) : (
+                                    <img
+                                        src={'static://assets/icons/files/' + getIconForFile(name)}
+                                        width="16"
+                                        height="16"
+                                        alt=""
+                                    />
+                                )}
                             </button>
                             <Popover
                                 shouldReturnFocusOnClose

@@ -1,14 +1,14 @@
 .panel {
     --stroke: var(--bp-surface-border-color-default);
-    --ink: inherit;
-    --muted: color-mix(in srgb, currentColor 78%, transparent);
+    --ink: currentColor;
+    --muted: color-mix(in srgb, currentColor 80%, transparent);
     --hover: var(--bp-surface-background-color-default-hover);
     container-type: inline-size;
     box-sizing: border-box;
     margin: 0;
     padding: 0 10px;
     color: var(--ink);
-    background: transparent;
+    background: color-mix(in srgb, var(--bp-surface-color-code) 26%, transparent);
     font:
         13px/1.4 -apple-system,
         BlinkMacSystemFont,
@@ -57,7 +57,7 @@
     min-width: 0;
 }
 .header {
-    min-height: 32px;
+    min-height: 34px;
     gap: 2px;
 }
 .panel .heading,
@@ -73,6 +73,8 @@
     padding: 4px 0;
 }
 .panel .heading {
+    margin-right: auto;
+    font-size: 12px;
     font-weight: 600;
     white-space: nowrap;
     letter-spacing: -0.015em;
@@ -85,29 +87,34 @@
     white-space: nowrap;
     text-overflow: ellipsis;
 }
+.identity {
+    padding: 12px 0 10px;
+}
 .repo {
-    margin-left: auto;
+    display: flex;
+    align-items: center;
+    gap: 7px;
     min-width: 0;
-    padding: 0 3px;
-    color: var(--muted);
-    font-size: 12px;
-    text-align: right;
 }
-.body {
-    border-top: 1px solid var(--stroke);
-    padding-bottom: 8px;
+.repo strong {
+    overflow: hidden;
+    text-overflow: ellipsis;
+    white-space: nowrap;
+    font-size: 16px;
+    font-weight: 600;
+    letter-spacing: -.025em;
 }
-.branchRow {
-    justify-content: space-between;
-    gap: 6px;
-    margin: 9px 0;
-}
+.repo :global(.bp6-icon) { color: var(--muted); }
+.body { border-top: 1px solid var(--stroke); }
+.branchRow { gap: 8px; margin-top: 3px; }
+.tracking { font-size: 11px; }
 .branchTarget {
     min-width: 0;
 }
 .panel .branch {
     max-width: 100%;
-    padding: 2px 0;
+    padding: 3px 0;
+    font: 11px/1.5 var(--bp-typography-family-mono);
 }
 .tracking,
 .count {
@@ -115,80 +122,67 @@
     white-space: nowrap;
     font-variant-numeric: tabular-nums;
 }
-.composer {
+.reviewLayout {
     display: grid;
-    gap: 2px;
-    max-width: 52ch;
-    padding: 4px 7px;
-    border: 1px solid var(--stroke);
-    border-radius: 7px;
-    cursor: text;
+    align-items: start;
+    gap: 8px;
 }
-.composer:focus-within {
-    border-color: var(--bp-emphasis-focus-color);
-}
-.composer span {
-    color: var(--muted);
-    font-size: 12px;
-}
-.composer textarea {
-    width: 100%;
+.fileGroups { min-width: 0; }
+.composer {
     min-width: 0;
-    min-height: 1.45em;
-    padding: 0;
-    border: 0;
-    outline: 0 !important;
-    resize: vertical;
-    max-height: 110px;
-    background: transparent;
-    font: inherit;
-    color: var(--ink);
-}
-.commitRow {
-    gap: 7px;
-    margin: 7px 0 5px;
-}
-.panel .commit,
-.panel .generate,
-.panel .secondary,
-.branchMenu .secondary {
+    overflow: hidden;
+    border: 1px solid var(--bp-surface-border-color-strong);
     border-radius: 6px;
-    min-height: 28px;
-    padding: 3px 8px;
+    background: color-mix(in srgb, var(--bp-surface-color-code) 55%, transparent);
 }
-.panel .commit {
+.composer:focus-within { border-color: var(--bp-emphasis-focus-color); }
+.composer textarea {
+    display: block;
+    box-sizing: border-box;
+    width: 100%;
+    min-height: 44px;
+    max-height: 160px;
+    padding: 9px 10px 0;
+    resize: none;
+    field-sizing: content;
+    border: 0;
+    outline: 0;
+    background: transparent;
+    color: inherit;
+    font: inherit;
+}
+.panel .composer textarea:focus-visible { outline: none; }
+.composer textarea::placeholder { color: var(--muted); }
+.commitRow {
+    justify-content: space-between;
+    padding: 4px 6px 6px;
+}
+.panel .commit, .panel .connect, .branchMenu .secondary {
+    border-radius: 4px;
+    padding: 4px 9px;
     background: var(--bp-intent-primary-rest);
     color: var(--bp-intent-primary-foreground);
     font-weight: 600;
 }
-.panel .commit:hover:enabled {
+.panel .commit:hover:enabled, .panel .connect:hover:enabled {
     background: var(--bp-intent-primary-hover);
 }
-.panel .commit:disabled {
-    background: var(--bp-intent-primary-disabled);
-    color: inherit;
-    opacity: 0.8;
-}
-.panel .generate,
-.panel .secondary,
-.branchMenu .secondary {
-    border: 1px solid var(--stroke, #666);
-}
+.panel .commit:disabled { background: var(--hover); color: var(--muted); }
 .panel .generate {
-    white-space: nowrap;
+    display: grid;
+    place-items: center;
+    width: 26px;
+    height: 26px;
+    border-radius: 4px;
+    font-size: 19px;
 }
-.generate span {
-    font-size: 16px;
-    vertical-align: -1px;
+.panel .secondary {
+    padding: 3px 6px;
+    border-radius: 4px;
+    background: var(--hover);
+    color: inherit;
 }
-.group {
-    padding: 4px 0 7px;
-}
-.group + .group,
-.history,
-.drafts {
-    border-top: 1px solid var(--stroke);
-}
+.group { padding: 1px 0 3px; }
 .groupHeader {
     min-height: 30px;
     gap: 4px;
@@ -198,8 +192,12 @@
     font-weight: 600;
 }
 .count {
-    min-width: 1em;
-    text-align: right;
+    min-width: 1.5em;
+    padding: 0 4px;
+    border-radius: 4px;
+    background: var(--hover);
+    font: 10px/16px var(--bp-typography-family-mono);
+    text-align: center;
 }
 .batch {
     opacity: 0;
@@ -239,7 +237,7 @@
 }
 .filePath small {
     flex: 0 3 auto;
-    font-size: inherit;
+    font-size: 11px;
     color: var(--muted);
 }
 .mark {
@@ -267,36 +265,28 @@
 :global(.bp6-dark) .mark:is([data-status='A'], [data-status='?']) {
     color: #42c67b;
 }
-.history {
-    padding-top: 7px;
-}
-.history summary,
-.panel .reviews {
-    cursor: pointer;
-    font-weight: 600;
-    min-height: 29px;
-    list-style: none;
-}
-.history summary::-webkit-details-marker {
-    display: none;
-}
-.history div {
-    padding: 4px 0;
-    overflow-wrap: anywhere;
-}
-.history code,
-.history small,
-.drafts summary {
+.footer {
+    display: flex;
+    align-items: baseline;
+    flex-wrap: wrap;
+    gap: 0 14px;
+    padding: 5px 0;
+    border-top: 1px solid var(--stroke);
+    margin-top: 6px;
     color: var(--muted);
 }
-.drafts {
-    margin-top: 5px;
+.history { min-width: 0; }
+.history[open] { width: 100%; }
+.history summary, .panel .reviews {
     font-size: 12px;
-}
-.drafts summary {
-    padding: 7px 0;
+    min-height: 28px;
     cursor: pointer;
+    list-style: none;
 }
+.history summary::-webkit-details-marker { display: none; }
+.history div { padding: 4px 0; }
+.history code, .history small, .drafts small { color: var(--muted); }
+.drafts { padding-bottom: 3px; }
 .setup,
 .branchMenu,
 .branchMenu form,
@@ -325,10 +315,11 @@
     padding: 4px;
 }
 .empty {
-    padding: 8px 0;
+    max-width: 34ch;
+    padding: 16px 0;
 }
 .empty p {
-    margin: 4px 0;
+    margin: 5px 0 12px;
     color: var(--muted);
 }
 .drafts .filePath {
@@ -338,6 +329,21 @@
     white-space: nowrap;
     overflow: hidden;
     text-overflow: ellipsis;
+}
+@container (min-width: 438px) {
+    .reviewLayout:has(.composer) {
+        grid-template-columns: minmax(0, 1fr) minmax(175px, 40%);
+        column-gap: 16px;
+    }
+    .reviewLayout .composer {
+        grid-column: 2;
+        grid-row: 1;
+        margin-top: 4px;
+    }
+    .reviewLayout .fileGroups { grid-column: 1; grid-row: 1; }
+    .composer textarea { min-height: 76px; }
+    .identity { display: flex; align-items: center; flex-wrap: wrap; gap: 4px 16px; }
+    .branchRow { min-width: 0; max-width: 100%; }
 }
 @container (max-width: 280px) {
     .filePath small {
