@@ -36,7 +36,7 @@ test('notification bell, filters, incidents, read state, undo, actions and prefe
         await row.getByRole('button', {name: 'Show details'}).click();
         await expect(row.locator('pre')).toContainText('abc123456789');
         await row.getByRole('button', {name: 'View GitOps repository'}).click();
-        await expect(page.getByRole('alert')).toContainText('no longer exists');
+        await expect(page.getByRole('alert').filter({hasText: 'no longer exists'})).toContainText('no longer exists');
         await row.getByRole('button', {name: /^Mark read:/}).click();
         await expect(row.getByRole('button', {name: /^Mark unread:/})).toBeVisible();
         await page.getByRole('button', {name: 'Unread', exact: true}).click();
