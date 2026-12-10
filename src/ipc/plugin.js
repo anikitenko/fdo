@@ -1,7 +1,8 @@
+import {buildWorkspace} from '../utils/plugins/runtime/buildWorkspace';
 import {inspectPluginFolder, installPluginFolder} from '../utils/plugins/importing/pluginFolderImport';
 import {registerPluginExportHandlers} from './pluginExport';
-import {pluginCompatibilityBanner, assertPluginCompatibility} from '../utils/sdk/pluginCompatibility';
-import {pluginCompatibilityHost, installedPluginCompatibility, inspectPluginCompatibility} from '../utils/sdk/pluginCompatibilityHost';
+import {assertPluginCompatibility} from '../utils/sdk/pluginCompatibility';
+import {installedPluginCompatibility, inspectPluginCompatibility} from '../utils/sdk/pluginCompatibilityHost';
 import {validateNewPluginName} from '../utils/plugins/authoring/pluginNameValidation';
 import {pluginDisplayName} from '../utils/desktop/notificationContent';
 import {requestPluginUiMessage} from '../utils/plugins/runtime/pluginUiRequest';
@@ -25,7 +26,6 @@ import UserORM from "../utils/persistence/UserORM";
 import PluginManager from "../utils/plugins/runtime/PluginManager";
 import {PluginChannels} from "./channels";
 import ensureAndWrite from "../utils/filesystem/ensureAndWrite";
-import {EsbuildVirtualFsPlugin} from "../utils/esbuild/plugins/virtual-fs";
 import {Certs} from "../utils/system/certs";
 import {syncPluginDir} from "../utils/plugins/runtime/syncPluginDir";
 import {NotificationCenter} from "../utils/desktop/NotificationCenter";
@@ -38,10 +38,8 @@ import {v4 as uuidv4} from 'uuid';
 
 import {ZipArchive} from "archiver"
 import {extractMetadata} from "../utils/plugins/runtime/extractMetadata";
-import {pluginBuildSource} from '../utils/plugins/runtime/pluginBuildArtifact';
 import {normalizeAndValidatePluginMetadata} from "../utils/plugins/runtime/pluginMetadataContract";
 import {runPluginWorkspaceTests} from "../utils/plugins/runtime/pluginTestRunner";
-import {validatePluginWorkspaceSdkContract} from "../utils/sdk/pluginWorkspaceSdkContract";
 import {buildPluginInitPayload, resolveHostGrantedCapabilities} from "../utils/plugins/security/pluginRuntimeSecurity";
 import {buildPluginRuntimeAuthoringContext} from '../utils/plugins/authoring/pluginRuntimeAuthoringContext';
 import {HANDSHAKE_API_INCOMPATIBLE} from "../utils/sdk/pluginHandshakeCompatibility";
@@ -615,47 +613,11 @@ export async function buildUsingEsbuild(virtualData) {
     } catch (error) {
         throw new Error(`Unable to load the plugin SDK runtime for contract validation: ${error?.message || String(error)}`);
     }
-    const sdkContractErrors = validatePluginWorkspaceSdkContract(virtualData, {
-        createActionSource: runtimeSdk.createRenderOnLoadActionsSource,
-        runtimeExports: [
-            ...Object.getOwnPropertyNames(Object(runtimeSdk)),
-            // esbuild's CommonJS interop exposes the module itself as a default
-            // import when the SDK is authored as CommonJS.
-            "default",
-        ],
-    });
-    if (sdkContractErrors.length > 0) {
-        throw new Error(`Plugin SDK contract validation failed:\n${sdkContractErrors.join("\n")}`);
-    }
-    
-    const pluginEntrypoint = pluginBuildSource(virtualData) || 'index.ts';
-    
     // Use Module._load to load esbuild from the unpacked directory
     // This bypasses the normal require() resolution and works with absolute paths
     const esbuildMainPath = path.join(nodePath, "esbuild", "lib", "main.js");
     const esbuild = Module._load(esbuildMainPath, module, false)
-    return await esbuild.build({
-        entryPoints: [`/${pluginEntrypoint}`],
-        bundle: true,
-        format: "cjs",
-        platform: "node",
-        write: false,
-        external: ["@anikitenko/fdo-sdk"],
-        banner: {js: pluginCompatibilityBanner(JSON.parse(virtualData['/package.json']).fdo?.compatibility, pluginCompatibilityHost())},
-        plugins: [
-            EsbuildVirtualFsPlugin(virtualData)
-        ],
-        tsconfigRaw: {
-            compilerOptions: {
-                target: "ES2022",
-                module: "CommonJS",
-                experimentalDecorators: true,
-                emitDecoratorMetadata: true,
-                useDefineForClassFields: false,
-                strict: true
-            }
-        }
-    });
+    return buildWorkspace(virtualData, runtimeSdk, esbuild);
 }
 
 async function getPluginLogTail(pluginId, options = {}) {

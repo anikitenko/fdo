@@ -1,0 +1,27 @@
+# Install in the plugin repository after configuring environment protection.
+name: Sign plugin release
+on: workflow_dispatch
+permissions:
+  contents: read
+jobs:
+  sign:
+    if: github.ref == 'refs/heads/main'
+    environment: plugin-release
+    runs-on: [self-hosted, fdo-release]
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - name: Sign reviewed source using the runner owner's registry identity
+        shell: bash
+        env:
+          CERTIFICATE: ${{ vars.FDO_CERTIFICATE_SELECTOR }}
+        run: |
+          set -euo pipefail
+          test -n "$CERTIFICATE"
+          fdo sign archive "$GITHUB_WORKSPACE" --certificate "$CERTIFICATE" --output "$RUNNER_TEMP/release-$GITHUB_RUN_ID-$GITHUB_RUN_ATTEMPT.zip"
+      - uses: actions/upload-artifact@v4
+        with:
+          name: signed-registry-submission
+          path: ${{ runner.temp }}/release-${{ github.run_id }}-${{ github.run_attempt }}.zip

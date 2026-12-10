@@ -12,6 +12,7 @@ export async function getIgnoreInstance(pluginDir, dataContent, {includeDist = f
     } else {
         try {
             const ignoreFilePath = path.join(pluginDir, ".fdoignore");
+            if (!(await fs.lstat(ignoreFilePath)).isFile()) throw new Error('Ignore file must be regular.');
             const content = await fs.readFile(ignoreFilePath, "utf-8");
             lines = content.split(/\r?\n/).filter(Boolean);
         } catch (err) {

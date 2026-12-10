@@ -56,6 +56,7 @@ async function preparePluginDirectory(directory, {build, extractMetadata}) {
     requirePluginDirectory(directory);
     const manifestPath = path.join(directory, 'package.json');
     if (!fs.existsSync(manifestPath)) throw new Error(`Missing package.json in ${directory}`);
+    if (!fs.lstatSync(manifestPath).isFile()) throw new Error('package.json must be a regular file.');
     const manifest = JSON.parse(fs.readFileSync(manifestPath, 'utf8'));
     if (typeof manifest.name !== 'string' || !generatePluginName(manifest.name)) throw new Error('package.json must contain a non-empty plugin name.');
     const files = await readCliWorkspaceFiles(directory);
