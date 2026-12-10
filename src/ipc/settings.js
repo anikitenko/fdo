@@ -13,7 +13,7 @@ import {listCodexModels} from "../utils/ai/codex/codexModels";
 import {discoverAssistantInputCapabilities} from './assistantInputCapabilities';
 import {assistantInputCapabilities} from '../utils/ai/assistant/aiAssistantInputCapabilities';
 import {refreshCodexRuntime} from "../utils/ai/codex/refreshCodexRuntime";
-import {ipcMain, utilityProcess, BrowserWindow, dialog, shell} from "electron";
+import {app, ipcMain, utilityProcess, BrowserWindow, dialog, shell} from "electron";
 import {registerAiExtensionsHandlers} from './aiExtensions';
 import {SettingsChannels} from "./channels";
 import {settings} from "../utils/persistence/store";
@@ -395,7 +395,11 @@ export function registerSettingsHandlers() {
         broadcastAIAssistantsUpdate();
         return {migrated};
     });
-    registerAiExtensionsHandlers({ipcMain, dialog, BrowserWindow, settings, openExternal: url => shell.openExternal(url)});
+    registerAiExtensionsHandlers({
+        ipcMain, dialog, BrowserWindow, settings,
+        bundledSkillRoot: path.join(app.isPackaged ? process.resourcesPath : app.getAppPath(), 'plugin-development', 'skills'),
+        openExternal: url => shell.openExternal(url),
+    });
     registerRegistryCertificateHandlers();
     ipcMain.handle(SettingsChannels.certificates.GET_SIGNING, () => certificateStorage.list().filter(entry =>
         entry.hasPrivateKey && (entry.scope === 'root' || ['registry', 'org'].includes(entry.scope) && entry.kind === 'developer' && (entry.scope !== 'org' || entry.registryId))));

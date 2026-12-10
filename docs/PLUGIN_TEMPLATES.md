@@ -20,6 +20,9 @@ do not apply the selected template. If the installed-plugin check fails, use
 | Blank                  | Metadata, a status button and a styled page.                                                                                                                        |
 | SSH connections        | Host-managed SSH profiles and a policy-approved remote uptime inspection; built-in cross-platform SSH client. Configure a credential, profile and trusted host key. |
 | Git with SSH profiles  | Inspect remote references for two repositories using separate SSH profiles. Requires an installed, approved Git executable on the computer running FDO.             |
+| Read-only view | Styled, accessible empty state without backend actions or requested grants. |
+| Public API status | Retrieves GitHub service status from a fixed HTTPS endpoint on request. |
+| Host AI request | Sends a fixed fictional release-note prompt on click through the configured assistant. |
 | Local utility          | Local JSON inspection with type, count, top-level keys and malformed-input feedback.                                                                                |
 | Service monitor        | Environment selection, an asynchronous demo adapter, loading feedback and service results.                                                                          |
 | Dashboard              | Demo overview/activity cards with refresh, quickbar action and sidebar navigation.                                                                                  |

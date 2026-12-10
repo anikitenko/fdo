@@ -11,7 +11,8 @@ import {discoverMcpTools, validateMcpServer, publicMcpServer} from '../utils/ai/
 import {SettingsChannels} from './channels';
 import {codexAssistantChoices, parseCodexSkill, validateCodexSkillAssignments, MAX_CODEX_SKILLS} from '../utils/ai/codex/codexSkills';
 
-export function registerAiExtensionsHandlers({ipcMain, dialog, BrowserWindow, settings, openExternal}) {
+export function registerAiExtensionsHandlers({ipcMain, dialog, BrowserWindow, settings, openExternal, bundledSkillRoot}) {
+    const discoverSkills = () => localCodexSkills(bundledSkillRoot);
     const channels = SettingsChannels.ai_assistants;
     const signIns = new Map();
     configureMcpCredentialsStore({get: id => settings.get('ai.codexMcpAuth', {})[id] || {}, save: (id, record, revision) => {
@@ -136,10 +137,10 @@ export function registerAiExtensionsHandlers({ipcMain, dialog, BrowserWindow, se
         return saveServers(storedServers().filter(s => s.id !== id));
     });
     ipcMain.handle(channels.GET_EXTENSIONS, () => inventory());
-    ipcMain.handle(channels.LOCAL_CODEX_SKILLS, () => localCodexSkills());
+    ipcMain.handle(channels.LOCAL_CODEX_SKILLS, discoverSkills);
     ipcMain.handle(channels.IMPORT_LOCAL_CODEX_SKILLS, async (_event, keys) => {
         if (!Array.isArray(keys) || !keys.length || keys.length > MAX_CODEX_SKILLS) throw new Error('Select up to 50 skills.');
-        const available = await localCodexSkills();
+        const available = await discoverSkills();
         const {skills} = inventory();
         const names = new Set(skills.map(skill => skill.name));
         const additions = keys.map(key => {

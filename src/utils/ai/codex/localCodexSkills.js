@@ -4,9 +4,10 @@ import os from 'node:os';
 import {createHash} from 'node:crypto';
 import {parseCodexSkill} from './codexSkills';
 
-export async function localCodexSkills() {
+export async function localCodexSkills(bundledRoot) {
     const roots = new Set([path.join(process.env.CODEX_HOME || path.join(os.homedir(), '.codex'), 'skills'),
         path.join(os.homedir(), '.agents', 'skills')]);
+    if (bundledRoot) roots.add(bundledRoot);
     const skills = [];
     for (const root of roots) {
         let entries;

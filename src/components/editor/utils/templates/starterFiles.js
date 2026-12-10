@@ -1,3 +1,5 @@
+import {viewFiles} from './viewTemplate';
+import {integrationFiles} from './integrationTemplate';
 import {connectionTemplateFiles} from './connectionTemplates';
 import {SPLIT_GRID_LAYOUT, SPLIT_GRID_STYLES} from './splitGridLayout';
 import {STARTER_STYLES} from './starterStyles';
@@ -9,6 +11,8 @@ const escapeSource = `export function escapeText(value: unknown): string {
 }
 `;
 export function starterFiles(name, template) {
+    if (template === 'view') return viewFiles(name, escapeSource);
+    if (['api', 'ai'].includes(template)) return integrationFiles(name, template, escapeSource);
     if (['ssh', 'gitSsh'].includes(template)) return connectionTemplateFiles(name, template);
     if (template === 'dialogs') return {...dialogTemplateFiles(name), '/text.ts': escapeSource};
     const utility = template === 'utility', service = template === 'service';
