@@ -13,13 +13,13 @@ const meanings = {
     '?': 'Untracked',
 };
 
-export default function GitChanges({ staged, files, busy, onDiff, onAction, onOpen }) {
+export default function GitChanges({ staged, conflicts, files, busy, onDiff, onAction, onOpen }) {
     const [expanded, setExpanded] = useState(!staged);
     const [selected, setSelected] = useState(new Set());
     const [context, setContext] = useState(null);
     const op = staged ? 'unstage' : 'stage';
     const label = staged ? 'Unstage' : 'Stage';
-    const title = staged ? 'Staged changes' : 'Changes';
+    const title = conflicts ? 'Merge conflicts' : staged ? 'Staged changes' : 'Changes';
     const eligible = files.filter((f) => !f.conflict);
     const chosen = eligible.filter((f) => selected.has(f.name));
     const batch = chosen.length ? chosen : eligible;
@@ -86,6 +86,8 @@ export default function GitChanges({ staged, files, busy, onDiff, onAction, onOp
                                 <Icon icon={selected.has(name) ? 'tick' : 'code'} size={13} />
                             </button>
                             <Popover
+                                shouldReturnFocusOnClose
+                                minimal
                                 isOpen={context === name}
                                 onClose={() => setContext(null)}
                                 placement="bottom-start"
@@ -126,11 +128,11 @@ export default function GitChanges({ staged, files, busy, onDiff, onAction, onOp
                             </Popover>
                             <span
                                 className={styles.mark}
-                                data-status={mark}
+                                data-status={mark === '?' ? 'U' : conflict ? '!' : mark}
                                 title={meanings[mark]}
                                 aria-label={meanings[mark]}
                             >
-                                {mark}
+                                {mark === '?' ? 'U' : conflict ? '!' : mark}
                             </span>
                             <button
                                 className={styles.iconButton}

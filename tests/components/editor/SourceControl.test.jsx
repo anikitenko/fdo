@@ -89,3 +89,36 @@ test('diff models and editor are disposed on close', () => {
     panel.rerender(<WorkspaceDiff diff={null} />);
     for (const item of [first, second, editor]) expect(item.dispose).toHaveBeenCalledTimes(1);
 });
+
+test('save all retains failed buffers and continues saving through the source API', async () => {
+    localStorage.setItem('ui.git.panel.open', 'true');
+    virtualFS.files = {
+        '/unchanged.ts': { content: 'same' },
+        '/blocked.ts': { content: 'local' },
+        '/new.ts': { content: 'new' },
+    };
+    virtualFS.getFileContent = (path) => virtualFS.files[path]?.content;
+    const files = [{ name: 'unchanged.ts', content: 'same' }];
+    const request = jest.fn(async ({ action, name, content, expected }) => {
+        if (action === 'connect' || action === 'snapshot')
+            return { ok: true, value: { name: 'plugin', files } };
+        if (action === 'status') return { ok: true, value: { repository: false, files: [] } };
+        if (action === 'save') {
+            expect(expected).toBeNull();
+            if (name === 'blocked.ts') return { ok: false, error: 'Disk changed' };
+            files.push({ name, content });
+        }
+        return { ok: true };
+    });
+    window.electron.workspaceGit = { request, onChanged: () => () => {} };
+    render(<SourceControl />);
+    fireEvent.click(screen.getByText('Connect source folder…'));
+    await screen.findByText('Folder has no Git repository');
+    fireEvent.click(screen.getByRole('button', { name: 'Unsaved files' }));
+    expect(screen.queryByRole('button', { name: 'Save unchanged.ts' })).toBeNull();
+    fireEvent.click(screen.getByRole('button', { name: 'Save all' }));
+    await screen.findByText(/Saved 1 of 2.*blocked.ts.*Disk changed/);
+    expect(screen.getByRole('button', { name: 'Save blocked.ts' })).toBeEnabled();
+    expect(screen.queryByRole('button', { name: 'Save new.ts' })).toBeNull();
+    expect(request.mock.calls.map(([r]) => r.action)).not.toContain('stage');
+});

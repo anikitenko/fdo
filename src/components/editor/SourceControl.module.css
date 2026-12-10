@@ -1,29 +1,19 @@
 .panel {
-    --surface: #fff;
-    --stroke: #d6d8dc;
-    --ink: #202326;
-    --muted: #60656b;
-    --hover: rgba(110, 120, 130, 0.09);
+    --stroke: var(--bp-surface-border-color-default);
+    --ink: inherit;
+    --muted: color-mix(in srgb, currentColor 78%, transparent);
+    --hover: var(--bp-surface-background-color-default-hover);
     container-type: inline-size;
     box-sizing: border-box;
-    margin: 6px;
-    padding: 0 12px;
+    margin: 0;
+    padding: 0 10px;
     color: var(--ink);
-    background: var(--surface);
-    border: 1px solid var(--stroke);
-    border-radius: 12px;
+    background: transparent;
     font:
         13px/1.4 -apple-system,
         BlinkMacSystemFont,
         'Segoe UI',
         sans-serif;
-}
-:global(.bp6-dark) .panel {
-    --surface: #1d1d1d;
-    --stroke: #404040;
-    --ink: #ededed;
-    --muted: #c2c2c2;
-    --hover: rgba(255, 255, 255, 0.07);
 }
 .panel button {
     font: inherit;
@@ -37,15 +27,15 @@
     opacity: 0.5;
 }
 .panel :is(button, summary, textarea):focus-visible {
-    outline: 2px solid #5b9cfd;
+    outline: 2px solid var(--bp-emphasis-focus-color);
     outline-offset: -2px;
     border-radius: 4px;
 }
 .panel .iconButton,
 .fileIcon,
 .batch {
-    width: 22px;
-    height: 24px;
+    width: 26px;
+    height: 26px;
     flex: none;
     display: inline-grid;
     place-items: center;
@@ -67,7 +57,7 @@
     min-width: 0;
 }
 .header {
-    min-height: 42px;
+    min-height: 32px;
     gap: 2px;
 }
 .panel .heading,
@@ -128,13 +118,14 @@
 .composer {
     display: grid;
     gap: 2px;
-    padding: 7px 9px;
+    max-width: 52ch;
+    padding: 4px 7px;
     border: 1px solid var(--stroke);
     border-radius: 7px;
     cursor: text;
 }
 .composer:focus-within {
-    border-color: #5b9cfd;
+    border-color: var(--bp-emphasis-focus-color);
 }
 .composer span {
     color: var(--muted);
@@ -162,21 +153,20 @@
 .panel .secondary,
 .branchMenu .secondary {
     border-radius: 6px;
-    min-height: 31px;
+    min-height: 28px;
     padding: 3px 8px;
 }
 .panel .commit {
-    flex: 1;
-    background: #2863ea;
-    color: white;
+    background: var(--bp-intent-primary-rest);
+    color: var(--bp-intent-primary-foreground);
     font-weight: 600;
 }
 .panel .commit:hover:enabled {
-    background: #3470f3;
+    background: var(--bp-intent-primary-hover);
 }
 .panel .commit:disabled {
-    background: #2856b8;
-    color: #eff4ff;
+    background: var(--bp-intent-primary-disabled);
+    color: inherit;
     opacity: 0.8;
 }
 .panel .generate,
@@ -290,8 +280,7 @@
 .history summary::-webkit-details-marker {
     display: none;
 }
-.history div,
-.drafts div {
+.history div {
     padding: 4px 0;
     overflow-wrap: anywhere;
 }
@@ -335,48 +324,24 @@
     font: inherit;
     padding: 4px;
 }
-.expandedDialog:global(.bp6-dialog) {
-    background: transparent;
-    padding: 0;
-    border: 0;
-    box-shadow: none;
-    width: min(760px, 92vw);
-    max-height: 84vh;
-    overflow: auto;
+.empty {
+    padding: 8px 0;
 }
-.expandedDialog .panel {
-    margin: 0;
-    padding: 0 16px;
+.empty p {
+    margin: 4px 0;
+    color: var(--muted);
 }
-@container (min-width: 420px) {
-    .header {
-        min-height: 55px;
-    }
-    .panel .heading,
-    .sectionToggle,
-    .history summary,
-    .panel .reviews {
-        font-size: 15px;
-    }
-    .repo,
-    .composer span {
-        font-size: 14px;
-    }
-    .branchRow {
-        margin: 13px 0;
-    }
-    .body {
-        font-size: 14px;
-        padding-bottom: 15px;
-    }
-    .fileRow {
-        min-height: 33px;
-    }
-    .group {
-        padding: 7px 0 12px;
-    }
-    .commitRow button {
-        min-height: 37px;
+.drafts .filePath {
+    flex: 1;
+}
+.history div {
+    white-space: nowrap;
+    overflow: hidden;
+    text-overflow: ellipsis;
+}
+@container (max-width: 280px) {
+    .filePath small {
+        max-width: 30%;
     }
 }
 .added {
