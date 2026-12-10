@@ -78,7 +78,7 @@ async function transpilePluginTests(workspaceDir, compiledDir, testFiles, latest
         write: true,
         sourcemap: "inline",
         target: "es2022",
-        external: ["@anikitenko/fdo-sdk"],
+        external: ["@anikitenko/fdo-sdk", ...(host.restricted ? ["react", "react-dom"] : [])],
         plugins: [...(host.restricted ? [{name: 'workspace-inputs', setup(build) {
             build.onLoad({filter: /.*/}, args => {
                 const relative = path.relative(workspaceDir, args.path).split(path.sep).join('/');
