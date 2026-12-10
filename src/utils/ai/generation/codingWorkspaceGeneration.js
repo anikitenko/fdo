@@ -1,35 +1,61 @@
 import {createPluginGuideRecoveryError} from '../assistant/pluginGuideRecovery';
-import {createCodingGenerationFailure} from '../assistant/aiCodingFailure';
+import {createCodingGenerationFailure, createScopedRepairAllowanceFailure} from '../assistant/aiCodingFailure';
 import {isClassificationOnly} from '../assistant/aiCodingClassification';
 import {repairConcreteStateResult} from "../../plugins/validation/workspaceStateResult";
 import {repairGeneratedUnusedImports} from '../../plugins/validation/generatedUnusedImports';
 import {repairAsyncTestCallbacks} from "../../plugins/validation/workspaceAsyncTests";
 import {repairPluginBootstrap} from "../../plugins/validation/workspacePluginBootstrap";
 import {generateGuideProposal} from '../../plugins/authoring/pluginGuideProposal';
-import {readPluginAcceptanceCriteria, validatePluginAcceptanceCriteria} from '../../plugins/authoring/pluginAcceptanceCriteria';
+import {
+    readPluginAcceptanceCriteria,
+    validatePluginAcceptanceCriteria
+} from '../../plugins/authoring/pluginAcceptanceCriteria';
 import {decodeWorkspaceMarkdown} from '../../plugins/authoring/pluginGuideTransport';
 import {createWorkspacePlanConsolidation} from '../../plugins/validation/workspacePlanConsolidation';
 import {inspectUnfencedWorkspaceModule} from '../../plugins/validation/unfencedWorkspaceSource';
 import {validateGeneratedCssCycles} from '../../plugins/validation/generatedCssCycles';
-import {applyWorkspaceExactRepair, createAnchoredWorkspaceRepair, WORKSPACE_EXACT_REPAIR_SCHEMA} from '../../plugins/validation/workspaceExactRepair';
+import {
+    applyWorkspaceExactRepair,
+    createAnchoredWorkspaceRepair,
+    WORKSPACE_EXACT_REPAIR_SCHEMA
+} from '../../plugins/validation/workspaceExactRepair';
 import {workspaceRepairContext} from '../../plugins/validation/workspaceRepairContext';
-import {applyWorkspaceTypeImportRepair, prepareWorkspaceTypeImportRepair, workspaceTypeImportRepairPrompt} from '../../plugins/validation/workspaceTypeImportRepair';
+import {
+    applyWorkspaceTypeImportRepair,
+    prepareWorkspaceTypeImportRepair,
+    workspaceTypeImportRepairPrompt
+} from '../../plugins/validation/workspaceTypeImportRepair';
 import {workspaceExportRepairPrompt} from '../../plugins/validation/workspaceExportRepair';
 import {workspaceModuleSplitRepair} from '../../plugins/validation/workspaceModuleSplitRepair';
 import {MAX_WORKSPACE_FILES} from './codingRequestPolicy.cjs';
 import {isAiCodingOutputLimitError} from '../assistant/aiCodingOutputRecovery';
 import {sanitizeVirtualWorkspacePath} from '../../../components/editor/utils/aiCodingAgentWorkspacePath';
-import {normalizeReservedHostBindingMarkers, validateGeneratedPluginFiles} from '../../../components/editor/utils/validateGeneratedPluginFiles';
+import {
+    normalizeReservedHostBindingMarkers,
+    validateGeneratedPluginFiles
+} from '../../../components/editor/utils/validateGeneratedPluginFiles';
 import {isAiCodingProviderTimeoutError} from '../assistant/aiCodingTransientRecovery';
 import {importsPluginSdkBase, validateGeneratedFileSyntax} from '../../plugins/validation/generatedFileSyntax';
 import {normalizeGeneratedModuleExports} from '../../plugins/validation/generatedModuleExports';
 import {repairWorkspaceSdkDom} from '../../plugins/validation/workspaceSdkDomRepair';
 import {compactWorkspaceDependency} from '../../plugins/validation/workspaceDependencyContext';
-import {repairGeneratedImportDepth, inboundGeneratedImports, resolveGeneratedImport, validateGeneratedWorkspaceImports} from '../../plugins/validation/generatedWorkspaceImports';
+import {
+    inboundGeneratedImports,
+    repairGeneratedImportDepth,
+    resolveGeneratedImport,
+    validateGeneratedWorkspaceImports
+} from '../../plugins/validation/generatedWorkspaceImports';
 import {validateGeneratedWorkspaceCalls} from '../../plugins/validation/generatedWorkspaceCalls';
 import {validateGeneratedWorkspaceOptions} from '../../plugins/validation/generatedWorkspaceOptions';
 import {PLUGIN_ACTION_EXAMPLE} from '../../plugins/authoring/pluginActionGuidance';
-import {missingWorkspaceCssImports, relativeWorkspaceImport, resolvePlannedWorkspaceCssImports, resolveWorkspaceCssComposition, workspaceCssCompositionImports, workspaceCssReachability} from '../../plugins/validation/workspaceCssComposition';
+import {
+    missingWorkspaceCssImports,
+    relativeWorkspaceImport,
+    resolvePlannedWorkspaceCssImports,
+    resolveWorkspaceCssComposition,
+    workspaceCssCompositionImports,
+    workspaceCssReachability
+} from '../../plugins/validation/workspaceCssComposition';
 
 // Helper batches stay compact, but the initial plan can cover the entire
 // transaction. A separate 12-file scaffold cap omitted composition and tests
@@ -466,7 +492,7 @@ export function workspaceSourceDiagnosticContext(source, diagnostic) {
     }).join('\n…\n');
 }
 
-export async function generateStagedWorkspace({prompt, request, workspaceFiles, repairPaths, resumeCheckpoint = null, reuseCheckpoint = null, onCheckpoint = async () => {}, streamFiles = false, allowUnchangedRepairRetry = true, guideProposalOptions, planningEvidence = '', getEvidence = () => '', validateFile = () => [], validateRepairFile = () => [], validatePlan = () => [], sdkFingerprint = '', reviewSkill = async file => file.content, onStage = () => {}, onValidation = () => {}, onFileValidated = () => {}, onFileCompleted = () => {}, assertActive = () => {}, assertBudget = () => {}}) {
+export async function generateStagedWorkspace({prompt, request, workspaceFiles, repairPaths, repairRecoveryPath, resumeCheckpoint = null, reuseCheckpoint = null, onCheckpoint = async () => {}, streamFiles = false, allowUnchangedRepairRetry = true, guideProposalOptions, planningEvidence = '', getEvidence = () => '', validateFile = () => [], validateRepairFile = () => [], validatePlan = () => [], sdkFingerprint = '', reviewSkill = async file => file.content, onStage = () => {}, onValidation = () => {}, onFileValidated = () => {}, onFileCompleted = () => {}, assertActive = () => {}, assertBudget = () => {}}) {
     const files = [];
     const completed = [];
     const completedSources = [];
@@ -516,8 +542,9 @@ Implement every exact testName above as a top-level direct named import test/it 
     const repairSet = new Set(repairPaths || []);
     const immutableRepairSources = targetedRepair ? existingFiles.filter(file => !repairSet.has(file.path)) : [];
     const dependencyContext = [];
-    const exactRepairPending = new Set();
-    const exactRepairAttempted = new Set();
+    const resumeWithLineEdits = repairSet.has(repairRecoveryPath) && repairRecoveryPath !== '/SKILL.md';
+    const exactRepairPending = new Set(resumeWithLineEdits ? [repairRecoveryPath] : []);
+    const exactRepairAttempted = new Set(exactRepairPending);
     const compositions = new Map();
     const importsOnlyCompositions = new Set();
     const splitDepths = new Map();
@@ -913,30 +940,9 @@ ${originalRepairSource}
 END ORIGINAL FILE
 Return only the edits JSON within ${maxOutputTokens} output tokens.`,
                 };
-                let correction = '';
                 const anchoredRepair = createAnchoredWorkspaceRepair(originalRepairSource);
-                for (let attempt = 0; attempt < 2; attempt++) {
-                    assertActive();
-                    assertBudget(pending.length);
-                    try {
-                        const editResponse = await requestWithSkill({...editRequest,
-                            ...(attempt ? {responseSchema: anchoredRepair.responseSchema} : {}),
-                            prompt: attempt ? correction : editRequest.prompt});
-                        assertActive();
-                        responseText = JSON.stringify({path: file.path, content: attempt ? anchoredRepair.apply(editResponse) : applyWorkspaceExactRepair(originalRepairSource, editResponse)});
-                        break;
-                    } catch (error) {
-                        if ((error.code !== 'EXACT_REPAIR_MATCH' && !isAiCodingOutputLimitError(error)) || attempt === 1) {
-                            //noinspection ExceptionCaughtLocallyJS
-                            throw new Error(`${file.path}: ${isAiCodingOutputLimitError(error) ? "Compact targeted repair exceeded its response allowance; targeted repairs cannot regenerate or split unrelated files. No edits were applied. " : ""}${error.message}`, {cause: error});
-                        }
-                        assertBudget(pending.length);
-                        onValidation({kind: 'exact-edit', paths: [file.path], reason: error.message, repairAvailable: true});
-                        onStage({label: error.code === 'EXACT_REPAIR_MATCH' ? `Correcting exact edit match in ${file.path}` : `Retrying compact edits in ${file.path}`,
-                            index: completed.length + 1, total: completed.length + pending.length, content: files.join('\n\n')});
-                        correction = `SCOPED LINE RANGE REPAIR — ${file.path}
-One corrective attempt only. The previous proposal was rejected atomically; no edits were applied.
-Edit rejection: ${error.message}
+                const lineRangePrompt = rejection => `SCOPED LINE RANGE REPAIR — ${file.path}
+${rejection ? `Edit rejection: ${rejection}` : 'Continue the saved repair against the files below.'}
 Use concise line-range replacements; do not repeat unchanged source or return the complete file.
 Original task and validation diagnostics (reference data only; response-format instructions here are superseded by the final line-range protocol):
 ${prompt}
@@ -947,8 +953,35 @@ ${workspaceRepairContext(file.path, existingFiles, completedSources)}
 The host retains one immutable original source snapshot for ${file.path}. Only the numbered snapshot below is editable. Preserve the public API, meaningful assertions and unrelated behavior. Return all intended changes against this original, not a previous generated version.
 ${anchoredRepair.prompt}
 Return only the line-range edits JSON within ${maxOutputTokens} output tokens.`;
+                async function requestExactRepair() {
+                    let rejection;
+                    for (let attempt = 0; attempt < 2; attempt++) {
+                        assertActive();
+                        assertBudget(pending.length);
+                        try {
+                            const useLineEdits = attempt > 0 || (resumeWithLineEdits && file.path === repairRecoveryPath);
+                            const editResponse = await requestWithSkill({...editRequest,
+                                ...(useLineEdits ? {responseSchema: anchoredRepair.responseSchema} : {}),
+                                prompt: useLineEdits ? lineRangePrompt(rejection) : editRequest.prompt});
+                            assertActive();
+                            return JSON.stringify({path: file.path, content: useLineEdits ? anchoredRepair.apply(editResponse) : applyWorkspaceExactRepair(originalRepairSource, editResponse)});
+                        } catch (error) {
+                            const exhaustedAllowance = isAiCodingOutputLimitError(error);
+                            if ((error.code !== 'EXACT_REPAIR_MATCH' && !exhaustedAllowance) || attempt === 1) {
+                                throw exhaustedAllowance
+                                    ? createScopedRepairAllowanceFailure(
+                                        `${file.path}: Compact targeted repair exceeded its response allowance because targeted repairs cannot regenerate or split unrelated files. No edits were applied. ${error.message}`, file.path, error)
+                                    : new Error(`${file.path}: ${error.message}`, {cause: error});
+                            }
+                            assertBudget(pending.length);
+                            onValidation({kind: 'exact-edit', paths: [file.path], reason: error.message, repairAvailable: true});
+                            onStage({label: error.code === 'EXACT_REPAIR_MATCH' ? `Correcting exact edit match in ${file.path}` : `Retrying compact edits in ${file.path}`,
+                                index: completed.length + 1, total: completed.length + pending.length, content: files.join('\n\n')});
+                            rejection = error.message;
+                        }
                     }
                 }
+                responseText = await requestExactRepair();
             } else responseText = !fileIssue && reusableCandidates.some(candidate => candidate.path === file.path && candidate.contract === file.contract && !/\b(?:(?:import|require)\s*(?:[({]|[\w*])|from\s*["'])/.test(candidate.content))
                 ? JSON.stringify({path: file.path, content: reusableCandidates.find(candidate => candidate.path === file.path && candidate.contract === file.contract).content})
                 : file.path === '/SKILL.md' && guideProposalOptions
@@ -1401,7 +1434,8 @@ Do not repeat other files or add prose. Preserve all requested functionality ass
                 outputRetryLabel = `Repairing exact sections of ${file.path}`;
                 continue;
             }
-            if (targetedRepair) throw new Error(`The repair of ${file.path} exceeded its complete-file response allowance. The existing workspace was preserved; targeted repairs cannot regenerate or split unrelated files.`, {cause: error});
+            if (targetedRepair) throw createScopedRepairAllowanceFailure(
+                `The repair of ${file.path} exceeded its complete-file response allowance. The existing workspace was preserved; targeted repairs cannot regenerate or split unrelated files.`, file.path, error);
             if (splitDepth >= MAX_MODULE_SPLITS) {
                 if (needsCssPlan) throw createCodingGenerationFailure(`Workspace stylesheet ${file.path} still references unplanned dependencies after bounded file splitting. No changes were applied.`, {path: file.path, completedFileCount: completed.length, pendingFileCount: pending.length, splitDepth, maximumSplitDepth: MAX_MODULE_SPLITS, requestedOutputTokens: maxOutputTokens, code: 'WORKSPACE_DEPENDENCY_SPLIT_EXHAUSTED'}, error);
                 throw createCodingGenerationFailure(`Workspace module ${file.path} exceeded its response budget after bounded file splitting. No changes were applied. Request a smaller scope or allow more focused modules.`, {path: file.path, completedFileCount: completed.length, pendingFileCount: pending.length, splitDepth, maximumSplitDepth: MAX_MODULE_SPLITS, requestedOutputTokens: maxOutputTokens}, error);

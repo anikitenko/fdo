@@ -1,7 +1,11 @@
 // Host-mediated investigations work with virtual files, never a model's local
 // filesystem. The shared budget covers every observation and analysis turn.
+import {diagnosticText} from '../../../utils/desktop/notificationContent';
 import {isSandboxedFormSubmissionError} from '../../../utils/plugins/authoring/pluginActionGuidance';
 import {PLUGIN_RUNTIME_GUIDANCE} from '../../../utils/plugins/authoring/pluginRuntimeAuthoringContext';
+const toolLabels = {readFiles: 'file read', sourceChecks: 'source checks', typecheck: 'type check',
+    build: 'plugin build', tests: 'plugin tests', runtime: 'runtime check', logs: 'log lookup', sdk: 'SDK lookup', search: 'workspace search'};
+
 function validateProviderResult(result) {
     if(result?.cancelled)throw Object.assign(new Error('Investigation stopped.'),{name:'AbortError'});
     if(!result?.success)throw new Error(result?.error||'Investigation provider failed.');
@@ -84,12 +88,56 @@ function parseTurn(content,files) {
     return {...turn,actions:actions.map(action=>validateAction(action,paths))};
 }
 
+function recordReadCoverage(coverage, {action, result}) {
+    if (action.tool !== 'readFiles') return;
+    let payload;
+    try {payload = JSON.parse(result);} catch {return;} // A clipped observation does not establish coverage.
+    if (!Array.isArray(payload?.files)) return;
+    for (const file of payload.files) {
+        if (!action.paths.includes(file?.path) || typeof file.content !== 'string' || !file.content) continue;
+        const lines = coverage.get(file.path) || new Set();
+        for (const line of file.content.split('\n')) {
+            const number = Number(/^([0-9]+): /.exec(line)?.[1]);
+            if (number >= action.startLine && number <= action.endLine) lines.add(number);
+        }
+        coverage.set(file.path, lines);
+    }
+}
+
+function completedActivity(action, result) {
+    if (result?.success === false || result?.error) return null;
+    if (action.tool === 'readFiles') {
+        const paths = [...new Set((Array.isArray(result?.files) ? result.files : [])
+            .filter(file => typeof file?.content === 'string' && action.paths.includes(file.path))
+            .map(file => file.path))];
+        if (!paths.length) return null;
+        return {
+            phase: 'file-read',
+            message: `Read ${paths.length} workspace file${paths.length === 1 ? '' : 's'}.`,
+            metadata: {paths},
+        };
+    }
+    if (action.tool === 'search') {
+        const matchCount = Array.isArray(result?.matches) ? result.matches.length : undefined;
+        return {
+            phase: 'search',
+            message: `Searched for “${action.query}”${matchCount === undefined ? '' : ` — ${matchCount} match${matchCount === 1 ? '' : 'es'}`}.`,
+            metadata: {query: action.query, ...(matchCount === undefined ? {} : {matchCount})},
+        };
+    }
+    return null;
+}
+
 export async function runCodingInvestigation({prompt,files,context='',ask,perform,onProgress=()=>{},assertCurrent=()=>{},signal,
     budget=investigationBudget(files,prompt),now=Date.now,cancel=()=>{},initialActions=[{tool:'sourceChecks'}],resume=null}) {
     const paths=new Set(files.map(file=>file.path));
     const observations=(resume?.observations||[]).slice(-64).map(item=>({...item,action:validateAction(item.action,paths)}));
     const carriedObservations=observations.length,started=now(),cache=new Map();
+    const lineCounts = new Map(files.map(file => [file.path, String(file.content || '').split('\n').length]));
+    const readCoverage = new Map();
+    for (const observation of observations) recordReadCoverage(readCoverage, observation);
     for(const observation of observations)if(!['runtime','logs'].includes(observation.action.tool))cache.set(JSON.stringify(observation.action),{value:observation.result,at:started});
+    let repeatedBatches = 0;
     let spent=0,lastReport=resume?{status:'partial',summary:resume.summary,findings:resume.findings,limitations:resume.limitations}:null;
     let feedback=resume?'Continue the saved review using its findings and observations. The budget is fresh for this user-requested continuation; do not repeat cached checks.':'',lastAnalysis=resume?.summary||'';
     const remaining=()=>({tokens:Math.max(0,budget.tokenLimit-spent),milliseconds:Math.max(0,budget.durationMs-(now()-started)),estimated:true});
@@ -101,15 +149,43 @@ export async function runCodingInvestigation({prompt,files,context='',ask,perfor
     const stopped=new Promise((_,reject)=>{abort=()=>reject(Object.assign(new Error('Investigation stopped.'),{name:'AbortError'}));signal?.addEventListener('abort',abort,{once:true});});
     const bounded=promise=>Promise.race([promise,deadline,stopped]);
     const observe=async action=>{
-        assertActive();const key=JSON.stringify(action);
+        assertActive();
+        if (action.tool === 'readFiles') {
+            const unreadPaths = action.paths.filter(path => {
+                const covered = readCoverage.get(path);
+                const end = Math.min(action.endLine, lineCounts.get(path));
+                for (let line = action.startLine; line <= end; line++) {
+                    if (!covered?.has(line)) return true;
+                }
+                return false;
+            });
+            if (!unreadPaths.length) return;
+            action = {...action, paths: unreadPaths};
+        }
+        const key=JSON.stringify(action);
         const cached=cache.get(key),volatile=action.tool==='runtime'||action.tool==='logs';
         if(cached&&(!volatile||now()-cached.at<5000)){feedback=`Cached observation (already executed; do not repeat): ${clip(JSON.stringify({action,result:cached.value}),18000)}`;return {action,cached:true,result:cached.value};}
         const allowance=remaining();if(allowance.tokens<5000||!allowance.milliseconds)throw Object.assign(new Error('Investigation observation budget reached.'),{code:'INVESTIGATION_BUDGET'});
-        onProgress({phase:'investigation-action',message:`Running ${action.tool}.`,budget:allowance});
+        const actionStart = now();
+        const operation = {id: `host-${started}-${observations.length}`, label: toolLabels[action.tool],
+            command: action.paths?.join(', ') || action.query || '', state: 'running'};
+        onProgress({operation, phase:'investigation-action',message:`Running ${action.tool}.`,metadata:{
+            tool:action.tool,
+            ...(action.tool === 'readFiles' ? {paths:action.paths} : {}),
+            ...(action.tool === 'search' ? {query:action.query} : {}),
+        },budget:allowance});
         let result;try{result=await bounded(Promise.resolve().then(()=>{assertActive();return perform(action);}));}catch(error){if(error.name==='AbortError'||error.code==='INVESTIGATION_BUDGET')throw error;result={success:false,error:error.message||'Host check unavailable.'};}
         assertActive();const value=clipObservation(result,allowance.tokens-4128);spent+=tokens(value)+128;cache.set(key,{value,at:now()});
         const observation={id:`evidence-${observations.length+1}`,action,result:value};observations.push(observation);
-        onProgress({phase:'investigation-result',message:`${action.tool} finished; analyzing its evidence.`,budget:remaining()});return observation;
+        recordReadCoverage(readCoverage, observation);
+        const activity = completedActivity(action, result);
+        const failed = result?.success === false || Boolean(result?.error);
+        onProgress({operation: {...operation, state: failed ? 'failed' : 'completed', durationMs: now() - actionStart,
+                output: diagnosticText(result?.error || activity?.message || '').slice(0, 2400)}, phase:activity?.phase || 'investigation-result',
+            message:activity?.message || `${action.tool} ${failed ? 'failed' : 'finished'}; analyzing its evidence.`,
+            ...(activity?.metadata ? {metadata: activity.metadata} : failed ? {
+                metadata: {success: false, error: result?.error || 'Host action unavailable.', tool: action.tool},
+            } : {}), budget:remaining()});return observation;
     };
     try {
         for(const action of initialActions)await observe(validateAction(action,new Set(files.map(file=>file.path))));
@@ -137,7 +213,14 @@ export async function runCodingInvestigation({prompt,files,context='',ask,perfor
             if(turn.status!=='continue')return {...lastReport,observations,budget:usage()};
             const before=observations.length;
             for(const action of turn.actions)await observe(action);
-            if(observations.length===before)feedback+='\nThose observations were already collected for this unchanged snapshot. Analyze the existing results, choose a different useful action, or finish with explicit limitations. Repeated actions will not run again.';
+            if (observations.length > before) {
+                repeatedBatches = 0;
+                continue;
+            }
+            if (++repeatedBatches >= 2) return {...lastReport,
+                limitations: [...lastReport.limitations, 'The investigation stopped after repeated requests for already collected or unavailable evidence.'],
+                observations, budget: usage()};
+            feedback += '\nThese actions supplied no new evidence. File ranges already observed and lines beyond the end of a file are skipped. Choose a check that adds evidence or finish with explicit limitations.';
         }
         return {...(lastReport||{summary:'The investigation could not establish a conclusion within its budget.',findings:[],limitations:[]}),status:'partial',
             limitations:[...(lastReport?.limitations||[]),'Investigation token or time budget reached. Remaining hypotheses and checks are unverified.'],observations,budget:usage()};
@@ -175,6 +258,7 @@ export function initialInvestigationActions(files,prompt='') {
         +(file.path==='/package.json'?10:0)+(/styl|css|ui|render/.test(text)&&/view|render|style|\.css/i.test(file.path)?15:0);
     const paths=source.sort((a,b)=>score(b)-score(a)||a.path.localeCompare(b.path)).slice(0,3).map(file=>file.path);
     return [{tool:'sourceChecks'},...(paths.length?[{tool:'readFiles',paths}]:[]),
+        ...(/\b(?:run|perform) (?:a |the )?type[ -]?check\b|\btype[ -]?check (?:the|this|my)\b/i.test(prompt)?[{tool:'typecheck'}]:[]),
         ...(/workspace quality review|\b(?:run|check) (?:the )?tests?\b/i.test(prompt)?[{tool:'tests'}]:[]),
         ...(/\b(?:logs?|trace)\b/i.test(prompt)?[{tool:'logs'}]:[]),
         ...(/\b(?:runtime|startup|not (?:starting|loading)|blank (?:ui|screen))\b/i.test(prompt)?[{tool:'runtime'}]:[])];

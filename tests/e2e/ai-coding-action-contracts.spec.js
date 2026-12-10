@@ -3,9 +3,12 @@ const {launchElectronApp, closeElectronApp, openEditorWithMockedIPC} = require('
 
 test('explicit modes preserve their target, reply contract and Changes preference in the editor', async ({}, testInfo) => {
     test.setTimeout(90000);
+    const longPath = `/workspace/${'nested-folder/'.repeat(12)}${'long-filename-'.repeat(4)}module.ts`;
+    const longQuery = `needle-${'search-term-'.repeat(18)}`;
+    const longStatus = `Processing ${'very-long-status-segment-'.repeat(18)}without dropping information.`;
     const app = await launchElectronApp(electron, {isolatedUserDataDir: true});
     try {
-        await app.evaluate(({ipcMain}) => {
+        await app.evaluate(({ipcMain}, {longPath, longQuery, longStatus}) => {
             globalThis.__actionCalls = [];
             ipcMain.removeHandler('settings:ai_assistants:get');
             ipcMain.handle('settings:ai_assistants:get', () => [{id: 'contracts', name: 'Action fixture', provider: 'openai', model: 'fixture', purpose: 'coding', default: true, apiKey: 'fixture'}]);
@@ -25,17 +28,45 @@ test('explicit modes preserve their target, reply contract and Changes preferenc
                         {requestId: payload.requestId, type: 'status', message, metadata});
                     for (const [message, metadata] of [
                         ['Codex started reasoning.', {phase: 'reasoning'}],
-                        ['Finished reading workspace files.', {phase: 'file-read', paths: ['index.ts']}],
+                        ['Running readFiles.', {phase: 'investigation-action', tool: 'readFiles', paths: ['/src/components/editor/AiCodingAgentPanel.jsx', '/src/components/editor/utils/aiCodingAgentSingleFileApply.js']}],
+                        ['Reading source files.', {phase: 'file-read'}],
+                        ['Read AiCodingAgentPanel.jsx', {phase: 'file-read', paths: ['/src/components/editor/AiCodingAgentPanel.jsx', '/src/components/editor/utils/aiCodingAgentSingleFileApply.js']}],
+                        ['Running search.', {phase: 'investigation-action', tool: 'search', query: 'SEARCH|search|REPLACE'}],
+                        ['Searching for SEARCH blocks.', {phase: 'search'}],
+                        ['Searched Found "SEARCH|search|REPLACE"', {phase: 'codex-search'}],
+                        ['Read AiCodingAgentPanel.test.jsx', {phase: 'file-read', paths: ['/src/components/editor/utils/aiCodingAgentSingleFileApply.js', '/tests/components/editor/AiCodingAgentPanel.test.jsx']}],
                         ['Loading assigned Codex skill instructions.', {phase: 'skill-load', paths: ['review/SKILL.md']}],
+                        ['First answer received.', {phase: 'first-content', elapsedMs: 42000}],
                     ]) {
                         report(message, metadata);
                     }
-                    for (let index = 1; index <= 20; index++) report(`Processing step ${index}.`, {phase: 'generation'});
                     globalThis.reportCodingActivityStep = step => report(`Processing step ${step}.`, {phase: 'generation'});
+                    globalThis.reportCodingStage = (label, estimate) => event.sender.send('ai-coding-agent:on_off:stream-delta',
+                        {requestId: payload.requestId, type: 'stage', label, estimate, content: ''});
+                    globalThis.reportCodingActivityThrough = last => {
+                        for (let index = 1; index <= last; index++) globalThis.reportCodingActivityStep(index);
+                    };
+                    globalThis.reportActiveStatusGroups = () => {
+                        for (const [phase, message] of [
+                            ['waiting-for-first-content', 'Waiting for a response from Ollama'],
+                            ['reasoning', 'The model is producing reasoning; no answer text has arrived yet'],
+                        ]) {
+                            for (const elapsedSeconds of [10, 20, 30]) {
+                                report(`${message} (${elapsedSeconds} seconds elapsed).`, {
+                                    phase, elapsedMs: elapsedSeconds * 1000,
+                                });
+                            }
+                        }
+                    };
+                    globalThis.reportLongCodingActivity = () => {
+                        report(`Read ${longPath}`, {phase: 'file-read', paths: [longPath]});
+                        report(`Searched for “${longQuery}”.`, {phase: 'codex-search', query: longQuery});
+                        report(longStatus, {phase: 'generation'});
+                    };
                     return new Promise(resolve => {globalThis.finishCodingActivityReply = () => resolve(reply);});
                 });
             }
-        });
+        }, {longPath, longQuery, longStatus});
         const page = await openEditorWithMockedIPC(app, {__useRealAssistants: true});
         await page.waitForFunction(() => window.__editorTestApi?.getState().workspaceTreeIds.includes('/index.ts'));
         await page.waitForFunction(() => window.__editorTestApi.getState().nodeModulesLoading === false);
@@ -54,12 +85,28 @@ test('explicit modes preserve their target, reply contract and Changes preferenc
         const status = page.getByRole('dialog', {name: 'AI Coding Agent status'});
         const liveActivity = status.getByRole('list', {name: 'Coding activity'});
         await expect(liveActivity).toContainText('Thinking Codex started reasoning.');
-        await expect(liveActivity).toContainText('Reading Finished reading workspace files.');
-        await expect(liveActivity.getByText('index.ts', {exact: true})).toBeVisible();
+        const readSearchGroup = liveActivity.getByTestId('ai-activity-group').filter({hasText: 'Read 3 files, ran 1 search'});
+        await expect(readSearchGroup.locator('summary')).toHaveText('Read 3 files, ran 1 search');
+        const [timelineWidth, summaryWidth] = await Promise.all([
+            liveActivity.evaluate(list => list.clientWidth),
+            readSearchGroup.locator('summary').evaluate(summary => summary.getBoundingClientRect().width),
+        ]);
+        expect(summaryWidth).toBeGreaterThan(timelineWidth * 0.9);
+        await expect(readSearchGroup).not.toHaveAttribute('open');
+        await readSearchGroup.locator('summary').evaluate(summary => summary.click());
+        await expect(readSearchGroup).toContainText('/src/components/editor/AiCodingAgentPanel.jsx');
+        await expect(readSearchGroup.locator('code')).toHaveCount(4);
+        await expect(readSearchGroup).toContainText('Searched for “SEARCH|search|REPLACE”.');
         await expect(liveActivity).toContainText('Skill Loading assigned Codex skill instructions.');
         await expect(liveActivity.getByText('review/SKILL.md', {exact: true})).toBeVisible();
+        await expect(liveActivity.getByText('First answer received.', {exact: true})).toBeVisible();
+        await expect(liveActivity.locator('time[aria-label="First response after 42 seconds"]'))
+            .toHaveText('42 seconds to first answer');
+        await app.evaluate(() => globalThis.reportCodingActivityThrough(20));
         const distanceFromLatest = () => liveActivity.evaluate(list => list.scrollHeight - list.clientHeight - list.scrollTop);
         await expect(liveActivity).toContainText('Processing step 20.');
+        await expect(readSearchGroup).toHaveAttribute('open', '');
+        await expect(readSearchGroup.locator('code')).toHaveCount(4);
         await expect.poll(distanceFromLatest).toBeLessThanOrEqual(1);
         await liveActivity.evaluate(list => {list.scrollTop = 0;});
         const jump = status.getByRole('button', {name: 'Jump to latest'});
@@ -71,6 +118,205 @@ test('explicit modes preserve their target, reply contract and Changes preferenc
         await app.evaluate(() => globalThis.reportCodingActivityStep(22));
         await expect(liveActivity).toContainText('Processing step 22.');
         await expect.poll(distanceFromLatest).toBeLessThanOrEqual(1);
+        await app.evaluate(() => globalThis.reportLongCodingActivity());
+        const longActivityGroup = liveActivity.getByTestId('ai-activity-group').filter({hasText: 'Read 1 file, ran 1 search'});
+        await expect(longActivityGroup.locator('summary')).toHaveText('Read 1 file, ran 1 search');
+        await longActivityGroup.locator('summary').click();
+        await expect(longActivityGroup).toContainText(longPath);
+        await expect(longActivityGroup).toContainText(longQuery);
+        await expect(status.locator('p[aria-atomic="true"]')).toContainText(longStatus);
+        const textOverflow = () => status.evaluate(popover => {
+            const elements = [popover, ...popover.querySelectorAll('*')];
+            const horizontalOverflow = elements.filter(element => getComputedStyle(element).clip === 'auto' && element.clientWidth > 0
+                && element.scrollWidth > element.clientWidth + 1).map(element => ({
+                tag: element.tagName,
+                className: typeof element.className === 'string' ? element.className : '',
+                scrollWidth: element.scrollWidth,
+                clientWidth: element.clientWidth,
+            }));
+            const bounds = popover.getBoundingClientRect();
+            const walker = document.createTreeWalker(popover, NodeFilter.SHOW_TEXT);
+            const outOfBoundsText = [];
+            while (walker.nextNode()) {
+                const range = document.createRange();
+                range.selectNodeContents(walker.currentNode);
+                for (const rect of range.getClientRects()) {
+                    if (rect.width && (rect.left < bounds.left - 1 || rect.right > bounds.right + 1)) {
+                        outOfBoundsText.push(walker.currentNode.textContent.trim());
+                    }
+                }
+            }
+            return {horizontalOverflow, outOfBoundsText};
+        });
+        expect(await textOverflow()).toEqual({horizontalOverflow: [], outOfBoundsText: []});
+        await app.evaluate(() => {
+            for (const step of [30, 31, 32, 33]) globalThis.reportCodingActivityStep(step);
+            globalThis.reportActiveStatusGroups();
+        });
+        const waitingStatusGroup = liveActivity.getByTestId('ai-activity-group')
+            .filter({hasText: 'Waiting for response 3 updates · 30s elapsed'});
+        const reasoningStatusGroup = liveActivity.getByTestId('ai-activity-group')
+            .filter({hasText: 'Model reasoning 3 updates · 30s elapsed'});
+        await expect(waitingStatusGroup.locator('summary'))
+            .toContainText('Waiting for response 3 updates · 30s elapsed');
+        await expect(reasoningStatusGroup.locator('summary'))
+            .toContainText('Model reasoning 3 updates · 30s elapsed');
+        const activeRow = liveActivity.locator('[data-active="true"]');
+        await expect(activeRow).toHaveCount(1);
+        await expect(activeRow).toContainText('Model reasoning 3 updates · 30s elapsed');
+        await expect(activeRow.locator('[aria-label="Working"]')).toHaveCount(0);
+        const alignment = await liveActivity.evaluate(list => {
+            const rows = [...list.children];
+            const heading = row => row.querySelector('summary') || row.firstElementChild;
+            const columns = row => {
+                const [rail, chevron, icon, content] = heading(row).children;
+                return [rail, chevron, icon, content].map(element => element.getBoundingClientRect().left);
+            };
+            return [columns(rows[0]), columns(rows.find(row => row.querySelector('summary')))];
+        });
+        alignment[0].forEach((left, index) => expect(Math.abs(left - alignment[1][index])).toBeLessThan(1));
+        const contentLeft = await reasoningStatusGroup.locator('summary > div').evaluate(element => element.getBoundingClientRect().left);
+        await reasoningStatusGroup.locator('summary').click();
+        const expandedAlignment = await reasoningStatusGroup.evaluate(element => ({
+            content: element.querySelector('summary > div').getBoundingClientRect().left,
+            details: element.querySelector('ol').getBoundingClientRect().left,
+        }));
+        expect(Math.abs(expandedAlignment.content - contentLeft)).toBeLessThan(1);
+        expect(Math.abs(expandedAlignment.details - contentLeft)).toBeLessThan(1);
+        await reasoningStatusGroup.locator('summary').click();
+        const animatedStyle = await activeRow.evaluate(element => {
+            const heading = element.querySelector('summary') || element.firstElementChild;
+            const rail = getComputedStyle(heading.children[0], '::after');
+            const icon = getComputedStyle(heading.children[2]);
+            const label = getComputedStyle(heading.querySelector('strong'));
+            const meta = getComputedStyle(heading.querySelector('time'));
+            const style = getComputedStyle(element);
+            return {name: rail.animationName, icon: icon.animationName, label: label.animationName,
+                meta: meta.animationName, railHeight: heading.children[0].getBoundingClientRect().height,
+                contentHeight: heading.children[3].getBoundingClientRect().height,
+                shadow: style.boxShadow, background: style.backgroundColor};
+        });
+        expect(animatedStyle.name).not.toBe('none');
+        expect(animatedStyle.icon).toBe('none');
+        expect(animatedStyle.label).not.toBe('none');
+        expect(animatedStyle.meta).toBe('none');
+        expect(Math.abs(animatedStyle.railHeight - animatedStyle.contentHeight)).toBeLessThan(1);
+        expect(animatedStyle.shadow).toBe('none');
+        expect(animatedStyle.background).toBe('rgba(0, 0, 0, 0)');
+        await longActivityGroup.locator('summary').click();
+        await liveActivity.evaluate(list => { list.scrollTop = list.scrollHeight; });
+        await activeRow.scrollIntoViewIfNeeded();
+        await liveActivity.screenshot({path: testInfo.outputPath('activity-dark.png'), animations: 'disabled'});
+        const theme = await liveActivity.evaluate(list => {
+            const darkAncestors = [];
+            for (let node = list.parentElement; node; node = node.parentElement) {
+                if (node.classList.contains('bp6-dark')) darkAncestors.push(node);
+            }
+            const darkText = getComputedStyle(list).getPropertyValue('--activity-text').trim();
+            const darkHighlight = getComputedStyle(list).getPropertyValue('--activity-text-highlight').trim();
+            list.__themeTest = {darkAncestors, css: list.getAttribute('style')};
+            darkAncestors.forEach(node => node.classList.remove('bp6-dark'));
+            list.style.color = '#1c2733';
+            list.style.backgroundColor = '#fff';
+            list.style.width = '260px';
+            return {darkText, darkHighlight, lightText: getComputedStyle(list).getPropertyValue('--activity-text').trim(),
+                lightHighlight: getComputedStyle(list).getPropertyValue('--activity-text-highlight').trim()};
+        });
+        expect(theme.darkText).not.toBe(theme.lightText);
+        const contrast = (foreground, background) => {
+            const luminance = hex => {
+                const channels = hex.match(/[0-9a-f]{2}/gi).map(value => parseInt(value, 16) / 255)
+                    .map(value => value <= .04045 ? value / 12.92 : ((value + .055) / 1.055) ** 2.4);
+                return channels[0] * .2126 + channels[1] * .7152 + channels[2] * .0722;
+            };
+            const values = [luminance(foreground), luminance(background)].sort((a, b) => b - a);
+            return (values[0] + .05) / (values[1] + .05);
+        };
+        for (const color of [theme.darkText, theme.darkHighlight]) expect(contrast(color, '#2f343c')).toBeGreaterThanOrEqual(4.5);
+        for (const color of [theme.lightText, theme.lightHighlight]) expect(contrast(color, '#ffffff')).toBeGreaterThanOrEqual(4.5);
+        await activeRow.scrollIntoViewIfNeeded();
+        await liveActivity.screenshot({path: testInfo.outputPath('activity-light-narrow.png'), animations: 'disabled'});
+        await liveActivity.evaluate(list => {
+            list.__themeTest.darkAncestors.forEach(node => node.classList.add('bp6-dark'));
+            if (list.__themeTest.css === null) list.removeAttribute('style');
+            else list.setAttribute('style', list.__themeTest.css);
+            delete list.__themeTest;
+        });
+        await page.emulateMedia({reducedMotion: 'reduce'});
+        const reducedMotionStyle = await activeRow.evaluate(element => {
+            const heading = element.querySelector('summary') || element.firstElementChild;
+            const rail = getComputedStyle(heading.children[0], '::before');
+            const highlight = getComputedStyle(heading.children[0], '::after');
+            const label = getComputedStyle(heading.querySelector('strong'));
+            return {name: highlight.animationName, label: label.animationName, width: rail.width};
+        });
+        expect(reducedMotionStyle.name).toBe('none');
+        expect(reducedMotionStyle.label).toBe('none');
+        expect(reducedMotionStyle.width).toBe('2px');
+        await page.emulateMedia({reducedMotion: 'no-preference'});
+        await app.evaluate(() => globalThis.reportCodingActivityStep(23));
+        await expect(liveActivity.locator('[data-active="true"]')).toHaveCount(1);
+        await expect(liveActivity.locator('[data-active="true"]')).toContainText('Processing step 23.');
+        await expect(reasoningStatusGroup.locator('..')).not.toHaveAttribute('data-active', 'true');
+        expect(await textOverflow()).toEqual({horizontalOverflow: [], outOfBoundsText: []});
+        const viewportViolations = () => status.evaluate(element => {
+            const bounds = element.getBoundingClientRect();
+            const close = element.querySelector('button[aria-label="Close AI Coding Agent status"]').getBoundingClientRect();
+            return {
+                left: bounds.left < 0,
+                top: bounds.top < 0,
+                right: bounds.right > window.innerWidth + 1,
+                bottom: bounds.bottom > window.innerHeight + 1,
+                closeTop: close.top < 0,
+                closeBottom: close.bottom > window.innerHeight + 1,
+            };
+        });
+        const withinViewport = {left: false, top: false, right: false, bottom: false, closeTop: false, closeBottom: false};
+        await page.setViewportSize({width: 1100, height: 280});
+        await page.waitForFunction(() => window.innerHeight <= 280);
+        // Floating UI repositions asynchronously after the viewport resize.
+        await expect.poll(viewportViolations).toEqual(withinViewport);
+        await page.setViewportSize({width: 1100, height: 860});
+        await page.waitForFunction(() => window.innerHeight >= 800);
+        await expect.poll(viewportViolations).toEqual(withinViewport);
+        await page.setViewportSize({width: 540, height: 860});
+        await page.waitForFunction(() => window.innerWidth <= 540);
+        await expect.poll(viewportViolations).toEqual(withinViewport);
+        expect(await textOverflow()).toEqual({horizontalOverflow: [], outOfBoundsText: []});
+        await page.setViewportSize({width: 1100, height: 860});
+        await page.waitForFunction(() => window.innerWidth >= 1000);
+        await app.evaluate(() => globalThis.reportCodingStage('Generating file 2 of 3: /src/index.ts',
+            {path: '/src/index.ts', index: 2, total: 3}));
+        await expect(status).toContainText('Generating file 2 of 3');
+        await expect(status).toContainText('1 of 3 files complete');
+        await expect(status.getByRole('progressbar', {name: 'File generation progress'})).toHaveAttribute('value', '1');
+        await expect(status.locator('p[aria-atomic="true"]')).toHaveCount(0);
+        await expect(status).not.toContainText('Verification confidence');
+        await status.screenshot({path: testInfo.outputPath('progress-dark.png'), animations: 'disabled'});
+        await status.evaluate(popover => {
+            const darkAncestors = [];
+            for (let node = popover.parentElement; node; node = node.parentElement) {
+                if (node.classList.contains('bp6-dark')) darkAncestors.push(node);
+            }
+            popover.__progressThemeTest = {darkAncestors, css: popover.getAttribute('style')};
+            darkAncestors.forEach(node => node.classList.remove('bp6-dark'));
+            popover.style.color = '#1c2733';
+            popover.style.backgroundColor = '#fff';
+            popover.style.width = '260px';
+        });
+        expect(await textOverflow()).toEqual({horizontalOverflow: [], outOfBoundsText: []});
+        await status.screenshot({path: testInfo.outputPath('progress-light-narrow.png'), animations: 'disabled'});
+        await status.evaluate(popover => {
+            popover.__progressThemeTest.darkAncestors.forEach(node => node.classList.add('bp6-dark'));
+            if (popover.__progressThemeTest.css === null) popover.removeAttribute('style');
+            else popover.setAttribute('style', popover.__progressThemeTest.css);
+            delete popover.__progressThemeTest;
+        });
+        await app.evaluate(() => globalThis.reportCodingStage('Generating workspace files', null));
+        await expect(status.getByRole('progressbar', {name: 'File generation progress'})).not.toHaveAttribute('aria-valuenow');
+        await page.emulateMedia({reducedMotion: 'reduce'});
+        expect(await status.getByRole('progressbar').evaluate(el => getComputedStyle(el, '::after').animationName)).toBe('none');
+        await page.emulateMedia({reducedMotion: 'no-preference'});
         await status.getByRole('button', {name: 'Close AI Coding Agent status'}).click();
         await app.evaluate(() => globalThis.finishCodingActivityReply());
         await expect(page.getByText('Explanation Ready', {exact: true})).toBeVisible();

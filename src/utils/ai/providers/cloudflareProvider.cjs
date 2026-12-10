@@ -1,3 +1,5 @@
+const {readProviderJson} = require('./providerResponseDiagnostics.cjs');
+
 // Fixed Cloudflare origin: credentials must never follow a configurable host or redirect.
 function cloudflareAccountId(value) {
     const id = String(value || '').trim();
@@ -39,10 +41,11 @@ async function cloudflareJson(config, resource, {fetchImpl = fetch, signal, time
     signal?.addEventListener('abort', abort, {once: true});
     const timer = setTimeout(abort, timeoutMs);
     try {
-        const response = await fetchImpl(`${baseUrl}/${resource}`, {
+        const url = `${baseUrl}/${resource}`;
+        const response = await fetchImpl(url, {
             headers: {Authorization: `Bearer ${apiKey}`}, signal: controller.signal, redirect: 'error',
         });
-        const payload = await response.json();
+        const payload = await readProviderJson(response, {service: 'cloudflare', url, apiKey});
         if (!response.ok || payload.success === false || payload.error) throw cloudflareError(payload, response.status, apiKey);
         return payload;
     } finally {

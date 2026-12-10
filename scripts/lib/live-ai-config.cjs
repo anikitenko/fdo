@@ -29,13 +29,13 @@ function readLiveAiConfig(env = process.env) {
     const provider = env.FDO_TEST_AI_PROVIDER || "openai";
     const model = String(env.FDO_TEST_AI_MODEL || "").trim();
     const defaultThinkingMode = liveThinkingMode(provider, env.FDO_TEST_AI_THINKING_MODE);
-    const apiKey = provider === "ollama" ? "" : String(env.FDO_TEST_AI_API_KEY || "").trim();
+    const apiKey = String((provider === "ollama" ? env.FDO_TEST_OLLAMA_TOKEN : env.FDO_TEST_AI_API_KEY) || "").trim();
     const limit = liveAiRequestLimit(env);
     const budget = liveAiBudgetPolicy(env);
     if (!["openai", "anthropic", "gemini", "ollama", "cloudflare", "opencode", "openrouter"].includes(provider) || !model || (provider !== "ollama" && !apiKey)) {
         throw new Error("Set FDO_TEST_AI_MODEL and FDO_TEST_AI_PROVIDER=openai|anthropic|gemini|ollama|cloudflare|opencode|openrouter. Hosted providers also require FDO_TEST_AI_API_KEY. No personal credential fallback.");
     }
-    const local = ollamaLlmOptions({provider, baseUrl: env.FDO_TEST_AI_BASE_URL, contextLength: env.FDO_TEST_AI_CONTEXT_LENGTH});
+    const local = ollamaLlmOptions({provider, apiKey, baseUrl: env.FDO_TEST_AI_BASE_URL, contextLength: env.FDO_TEST_AI_CONTEXT_LENGTH});
     return {provider, model, apiKey, limit, timeoutPolicy: liveAiTimeoutPolicy(env), requestBudgetMode: budget.mode, maximumRequestLimit: budget.maximumLimit,
         requestProgressAllowance: budget.progressAllowance, defaultThinkingMode, firstResponseTimeoutMs: codingFirstResponseTimeoutMs({provider, firstResponseTimeoutMs: env.FDO_TEST_AI_FIRST_RESPONSE_TIMEOUT_MS}), ...(provider === "cloudflare" ? {accountId: cloudflareAccountId(env.FDO_TEST_AI_ACCOUNT_ID)} : {}), ...(provider === "ollama" ? {
         baseUrl: local.baseUrl, contextLength: local.options.num_ctx,
@@ -50,7 +50,7 @@ async function preflightLiveAi(config, grep = "", options = {}) {
         if (config.provider === "opencode") return await inspectOpenCodeModel(config, {...options, requireVision});
         if (config.provider === "openrouter") return await inspectOpenRouterModel(config, {...options, requireVision});
         if (config.provider !== "ollama") return;
-        await inspectOllamaModel(config.baseUrl, config.model, {...options, requireVision});
+        await inspectOllamaModel(config.baseUrl, config.model, {...options, apiKey: config.apiKey, requireVision});
     } catch (error) {
         if (error?.code === 'AI_MODEL_UNAVAILABLE') {
             throw Object.assign(new Error(`${error.message}\nThe live-test CLI reads FDO_TEST_AI_MODEL from your environment, independently of FDO Settings. Update that variable and rerun the same command.`, {cause: error}),

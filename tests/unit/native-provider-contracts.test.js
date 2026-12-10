@@ -1,5 +1,5 @@
 /** @jest-environment node */
-import AiProviderClient from '../../src/utils/ai/providers/aiProviderClient';
+import AiProviderClient, {UNDECLARED_TOOL_CALL} from '../../src/utils/ai/providers/aiProviderClient';
 import {openaiEvents, anthropicEvents, responseFor, consume} from '../helpers/aiProviderWire';
 import {fetchOpenAICapabilities} from '../../src/ipc/ai/model_capabilities/fetchers/openai_fetcher';
 
@@ -122,12 +122,42 @@ test('Cloudflare handles byte-fragmented native SSE and malformed frames fail cl
 test('breaking off a stream prevents completion and aborts the native request', async () => {
     const client = new AiProviderClient({...options('openai'), fetchImpl: async () => responseFor(openaiEvents())});
     const response = await client.chat('Build', {stream: true});
-    for await (const _chunk of response.stream) break;
+    const iterator = response.stream[Symbol.asyncIterator]();
+    await iterator.next();
+    await iterator.return();
     expect(client.controller.signal.aborted).toBe(true);
     await expect(response.complete()).rejects.toThrow('not completed');
 });
 
 test('undeclared tool proposals cannot reach the application execution path', async () => {
-    const client = new AiProviderClient({...options('anthropic'), fetchImpl: async () => Response.json({stop_reason: 'tool_use', content: [{type: 'tool_use', id: 'bad', name: 'unapproved', input: {}}]})});
-    await expect(client.chat('Build')).rejects.toThrow('undeclared tool');
+    const client = new AiProviderClient({...options('anthropic'), tools: [tool], fetchImpl: async () => Response.json({
+        stop_reason: 'tool_use', content: [
+            {type: 'tool_use', id: 'ok', name: 'lookup', input: {}},
+            {type: 'tool_use', id: 'bad', name: 'unapproved', input: {query: 'private argument'}},
+            {type: 'tool_use', id: 'invalid', name: 'invalid\nprivate value', input: {}},
+            {type: 'tool_use', id: 'secret', name: 'test-secret', input: {}},
+        ],
+    })});
+    const result = client.chat('private prompt', {extended: true});
+    await expect(result).rejects.toMatchObject({
+        code: UNDECLARED_TOOL_CALL,
+        retryable: false,
+        message: 'Provider returned an undeclared tool call. anthropic (test-model) requested "unapproved", [missing or invalid name], "[REDACTED]". Declared tools for this request: "lookup". The request was rejected.',
+    });
+});
+
+test('Ollama coding streams trace unsolicited tool calls when no tools were declared', async () => {
+    const fetchImpl = jest.fn(async () => new Response(JSON.stringify({
+        done: true, done_reason: 'stop', message: {content: '', tool_calls: [
+            {function: {name: 'read_file', arguments: {path: 'private path'}}},
+        ]},
+    }) + '\n', {headers: {'content-type': 'application/x-ndjson'}}));
+    const client = new AiProviderClient({...options('ollama'), model: 'qwen3:8b', fetchImpl});
+    const response = await client.chat('Review the supplied workspace', {stream: true});
+    await expect(consume(response)).rejects.toMatchObject({
+        code: UNDECLARED_TOOL_CALL,
+        message: 'Provider returned an undeclared tool call. ollama (qwen3:8b) requested "read_file". Declared tools for this request: none. The request was rejected.',
+    });
+    await expect(response.complete()).rejects.toThrow('not completed');
+    expect(JSON.parse(fetchImpl.mock.calls[0][1].body).tools).toEqual([]);
 });

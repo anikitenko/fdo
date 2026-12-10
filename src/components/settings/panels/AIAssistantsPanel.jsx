@@ -1,11 +1,12 @@
 import CodexSetup from './CodexSetup';
-import {operationError} from '../../../utils/desktop/notificationContent';
+import {diagnosticText, operationError} from '../../../utils/desktop/notificationContent';
 import React, { useState, useEffect } from "react";
 import {
     Button,
     Card,
     ControlGroup,
     Callout,
+    Checkbox,
     Dialog,
     FormGroup,
     InputGroup,
@@ -25,7 +26,7 @@ const PROVIDERS = [
     { label: "Anthropic", value: "anthropic" },
     { label: "OpenCode Zen (free & curated models)", value: "opencode" },
     { label: "OpenRouter (free & curated models)", value: "openrouter" },
-    { label: "Ollama (local)", value: "ollama" },
+    { label: "Ollama (local or remote)", value: "ollama" },
     { label: "Codex CLI (separate installation)", value: "codex-cli" },
     { label: "Gemini CLI (separate installation)", value: "gemini-cli" },
 ]
@@ -60,6 +61,8 @@ export default function AIAssistantsPanel() {
     const [modelsError, setModelsError] = useState("");
     const [modelInputCapabilities, setModelInputCapabilities] = useState(null);
     const [loadingInputCapabilities, setLoadingInputCapabilities] = useState(false);
+    const [ollamaUrlEdit, setOllamaUrlEdit] = useState(null);
+    const [savingOllamaMode, setSavingOllamaMode] = useState(null);
     const [codexAuthDialog, setCodexAuthDialog] = useState(EMPTY_CODEX_AUTH_DIALOG);
 
     const [form, setForm] = useState({
@@ -70,6 +73,7 @@ export default function AIAssistantsPanel() {
         apiKey: "",
         baseUrl: "http://127.0.0.1:11434",
         contextLength: 32768,
+        ollamaOpenAICompatible: true,
         accountId: "",
         executablePath: "",
         defaultThinkingMode: "auto",
@@ -86,7 +90,7 @@ export default function AIAssistantsPanel() {
         setLoadingInputCapabilities(false);
         if (!isDialogOpen || !form.model || form.purpose !== 'coding') return;
         const config = {provider: form.provider, model: form.model, apiKey: form.apiKey,
-            baseUrl: form.baseUrl, accountId: form.accountId};
+            baseUrl: form.baseUrl, accountId: form.accountId, ollamaOpenAICompatible: form.ollamaOpenAICompatible};
         const fallback = assistantInputCapabilities(config);
         if (fallback.source === 'integration') { setModelInputCapabilities(fallback); return; }
         if (typeof window.electron.settings.ai.getInputCapabilities !== 'function') return;
@@ -99,7 +103,7 @@ export default function AIAssistantsPanel() {
             }).finally(() => { if (!cancelled) setLoadingInputCapabilities(false); });
         }, 250);
         return () => { cancelled = true; clearTimeout(timer); };
-    }, [isDialogOpen, form.provider, form.model, form.purpose, form.apiKey, form.baseUrl, form.accountId]);
+    }, [isDialogOpen, form.provider, form.model, form.purpose, form.apiKey, form.baseUrl, form.accountId, form.ollamaOpenAICompatible]);
 
     useEffect(() => {
         if (!isDialogOpen) {
@@ -161,8 +165,10 @@ export default function AIAssistantsPanel() {
             try {
                 setIsLoadingModels(true);
                 setModelsError("");
-                const models = await window.electron.settings.ai.getAvailableModels(form.provider, apiKey, form.baseUrl,
-                    ...(form.provider === "cloudflare" ? [form.accountId.trim()] : []));
+                const models = form.provider === "ollama"
+                    ? await window.electron.settings.ai.getAvailableModels(form.provider, apiKey, form.baseUrl, undefined, undefined, form.ollamaOpenAICompatible)
+                    : await window.electron.settings.ai.getAvailableModels(form.provider, apiKey, form.baseUrl,
+                        ...(form.provider === "cloudflare" ? [form.accountId.trim()] : []));
                 if (cancelled) return;
 
                 setProviderModels(models);
@@ -176,7 +182,7 @@ export default function AIAssistantsPanel() {
             } catch (err) {
                 if (cancelled) return;
                 setProviderModels([]);
-                setModelsError(err.message || `Failed to load ${form.provider} models.`);
+                setModelsError(diagnosticText(err.message) || `Failed to load ${form.provider} models.`);
                 setForm((prev) => ({ ...prev, model: "" }));
             } finally {
                 if (!cancelled) {
@@ -188,7 +194,7 @@ export default function AIAssistantsPanel() {
         return () => {
             cancelled = true;
         };
-    }, [form.apiKey, form.provider, form.baseUrl, form.accountId, form.executablePath, isDialogOpen, modelReload]);
+    }, [form.apiKey, form.provider, form.baseUrl, form.accountId, form.executablePath, form.ollamaOpenAICompatible, isDialogOpen, modelReload]);
 
     useEffect(() => {
         (async () => {
@@ -249,21 +255,21 @@ export default function AIAssistantsPanel() {
         }
         try {
             setIsLoading(true);
-            const {baseUrl, contextLength, accountId, firstResponseTimeoutMs, executablePath, ...assistantForm} = form;
+            const {baseUrl, contextLength, ollamaOpenAICompatible, accountId, firstResponseTimeoutMs, executablePath, ...assistantForm} = form;
             const nextForm = {
                 ...assistantForm,
                 ...(["codex-cli", "gemini-cli"].includes(form.provider) ? {executablePath} : {}),
-                ...(form.provider === "ollama" ? {baseUrl, contextLength} : {}),
+                ...(form.provider === "ollama" ? {baseUrl, contextLength, ollamaOpenAICompatible} : {}),
                 ...(form.provider === "cloudflare" ? {accountId: accountId.trim()} : {}),
                 ...(form.purpose === "coding" && firstResponseTimeoutMs !== "" ? {firstResponseTimeoutMs} : {}),
                 default: true,
-                apiKey: ["codex-cli", "gemini-cli", "ollama"].includes(form.provider) ? "" : form.apiKey,
+                apiKey: ["codex-cli", "gemini-cli"].includes(form.provider) ? "" : form.apiKey,
                 model: form.provider === "codex-cli"
                     ? (form.model || "gpt-5")
                     : form.provider === "gemini-cli"
                         ? (form.model || "gemini-2.5-pro")
                         : form.model,
-                purpose: ["codex-cli", "gemini-cli", "ollama", "cloudflare", "opencode", "openrouter"].includes(form.provider) ? "coding" : form.purpose,
+                purpose: ["codex-cli", "gemini-cli", "cloudflare", "opencode", "openrouter"].includes(form.provider) ? "coding" : form.purpose,
                 defaultThinkingMode: form.defaultThinkingMode || "auto",
             };
             await window.electron.settings.ai.addAssistant(nextForm);
@@ -271,7 +277,7 @@ export default function AIAssistantsPanel() {
             const addedAssistant = updated.find((item) =>
                 item.name === form.name &&
                 item.provider === form.provider &&
-                item.purpose === (["codex-cli", "gemini-cli", "ollama", "openrouter"].includes(form.provider) ? "coding" : form.purpose)
+                item.purpose === (["codex-cli", "gemini-cli", "openrouter"].includes(form.provider) ? "coding" : form.purpose)
             );
 
             if (["codex-cli", "gemini-cli"].includes(form.provider) && addedAssistant) {
@@ -306,6 +312,7 @@ export default function AIAssistantsPanel() {
                 apiKey: "",
                 baseUrl: "http://127.0.0.1:11434",
                 contextLength: 32768,
+                ollamaOpenAICompatible: true,
                 accountId: "",
                 executablePath: "",
                 defaultThinkingMode: "auto",
@@ -325,6 +332,32 @@ export default function AIAssistantsPanel() {
             setAssistants(list);
         } catch (err) {
             AppToaster.show({ message: operationError("Could not change the default AI assistant", err, "Review the assistant configuration and try again."), intent: "danger" });
+        }
+    };
+
+    const saveOllamaUrl = async () => {
+        const {id, value} = ollamaUrlEdit;
+        setOllamaUrlEdit({...ollamaUrlEdit, saving: true});
+        try {
+            await window.electron.settings.ai.updateOllamaUrl(id, value.trim());
+            setOllamaUrlEdit(null);
+            await refreshAssistants();
+            AppToaster.show({message: "Ollama server URL updated.", intent: "success"});
+        } catch (error) {
+            setOllamaUrlEdit(current => current && {...current, saving: false});
+            AppToaster.show({message: diagnosticText(error.message) || "Could not update the Ollama server URL.", intent: "danger"});
+        }
+    };
+
+    const saveOllamaMode = async (id, enabled) => {
+        setSavingOllamaMode(id);
+        try {
+            await window.electron.settings.ai.updateOllamaMode(id, enabled);
+            await refreshAssistants();
+        } catch (error) {
+            AppToaster.show({message: diagnosticText(error.message) || "Could not change the Ollama API mode.", intent: "danger"});
+        } finally {
+            setSavingOllamaMode(null);
         }
     };
 
@@ -531,6 +564,28 @@ export default function AIAssistantsPanel() {
                             <p>
                                 <b>Model:</b> {a.model}
                             </p>
+                            {a.provider === "ollama" && (ollamaUrlEdit?.id === a.id ? (
+                                <div style={{display: "flex", gap: 8, alignItems: "center", marginBottom: 8}} onClick={e => e.stopPropagation()}>
+                                    <b>Server URL:</b>
+                                    <InputGroup aria-label="Ollama server URL" style={{minWidth: 280}} value={ollamaUrlEdit.value} autoFocus
+                                        onChange={e => setOllamaUrlEdit({...ollamaUrlEdit, value: e.target.value})}
+                                        onKeyDown={e => { if (e.key === "Enter") void saveOllamaUrl(); if (e.key === "Escape") setOllamaUrlEdit(null); }} />
+                                    <Button size="small" intent="primary" text="Save" loading={ollamaUrlEdit.saving} onClick={() => void saveOllamaUrl()} />
+                                    <Button size="small" text="Cancel" disabled={ollamaUrlEdit.saving} onClick={() => setOllamaUrlEdit(null)} />
+                                </div>
+                            ) : (
+                                <p>
+                                    <b>Server URL:</b> {a.baseUrl}{" "}
+                                    <Button size="small" variant="minimal" icon="edit" text="Change"
+                                        onClick={e => { e.stopPropagation(); setOllamaUrlEdit({id: a.id, value: a.baseUrl || "", saving: false}); }} />
+                                </p>
+                            ))}
+                            {a.provider === "ollama" && <div onClick={e => e.stopPropagation()}>
+                                <Checkbox label="Use OpenAI-compatible API"
+                                    checked={a.ollamaOpenAICompatible ?? /\/v1\/?$/.test(a.baseUrl || "")}
+                                    disabled={savingOllamaMode === a.id}
+                                    onChange={e => void saveOllamaMode(a.id, e.target.checked)}/>
+                            </div>}
                             {a.purpose === 'coding' && <p><b>Screenshots:</b> {imageSupportLabel(assistantInputCapabilities(a))}</p>}
                             <p>
                                 <b>Default Thinking:</b>{" "}
@@ -631,7 +686,7 @@ export default function AIAssistantsPanel() {
                                 setForm({
                                     ...form,
                                     provider,
-                                    purpose: ["codex-cli", "gemini-cli", "ollama", "cloudflare", "opencode", "openrouter"].includes(provider) ? "coding" : form.purpose,
+                                    purpose: ["codex-cli", "gemini-cli", "cloudflare", "opencode", "openrouter"].includes(provider) ? "coding" : form.purpose,
                                     model: "",
                                     firstResponseTimeoutMs: "",
                                 });
@@ -695,7 +750,7 @@ export default function AIAssistantsPanel() {
                             id="ai-purpose"
                             options={PURPOSES}
                             value={form.purpose}
-                            disabled={["codex-cli", "gemini-cli", "ollama", "cloudflare", "opencode", "openrouter"].includes(form.provider)}
+                            disabled={["codex-cli", "gemini-cli", "cloudflare", "opencode", "openrouter"].includes(form.provider)}
                             onChange={(e) => setForm({ ...form, purpose: e.target.value })}
                         />
                     </FormGroup>
@@ -734,7 +789,7 @@ export default function AIAssistantsPanel() {
                                 </ControlGroup>
                                 <div style={{marginTop: '8px', display: 'flex', gap: '8px', alignItems: 'center'}}>
                                     <Button text="Test Codex CLI" loading={isLoadingModels} onClick={() => setModelReload(value => value + 1)}/>
-                                    <Button minimal text="Installation guide" onClick={() => window.electron.system.openExternal('https://developers.openai.com/codex/cli/')}/>
+                                    <Button variant="minimal" text="Installation guide" onClick={() => window.electron.system.openExternal('https://developers.openai.com/codex/cli/')}/>
                                 </div>
                                 <div style={{marginTop: '6px', fontSize: '12px'}} role="status">
                                     {isLoadingModels ? 'Looking for Codex CLI…'
@@ -759,16 +814,24 @@ export default function AIAssistantsPanel() {
                         </>
                     ) : form.provider === "ollama" ? (
                         <>
+                            <Checkbox label="Use OpenAI-compatible API" checked={form.ollamaOpenAICompatible}
+                                onChange={e => setForm({...form, ollamaOpenAICompatible: e.target.checked})}/>
                             <FormGroup label="Ollama server URL" labelFor="ai-ollama-url">
                                 <InputGroup id="ai-ollama-url" value={form.baseUrl}
                                     onChange={e => setForm({...form, baseUrl: e.target.value})} />
                             </FormGroup>
-                            <FormGroup label="Context length (tokens)" labelFor="ai-ollama-context"
-                                helperText="Larger contexts need more memory. Screenshot requests require a model with vision support.">
+                            {!form.ollamaOpenAICompatible && <FormGroup label="Context length (tokens)" labelFor="ai-ollama-context"
+                                helperText="Starting window. If a request needs more, FDO raises it up to the model's own limit, then shortens the prompt if it still does not fit. Larger contexts need more memory. Screenshot requests require a model with vision support.">
                                 <InputGroup id="ai-ollama-context" type="number" min="4096" max="262144" value={form.contextLength}
                                     onChange={e => setForm({...form, contextLength: e.target.value})} />
+                            </FormGroup>}
+                            {form.ollamaOpenAICompatible && <p>Context length and thinking are configured on the server for OpenAI-compatible requests.</p>}
+                            <FormGroup label="Access token (optional)" labelFor="ai-ollama-token"
+                                helperText="Sent as “Authorization: Bearer <token>” for servers or proxies that require it. Leave empty for a local server. Tokens are sent only over HTTPS or to localhost.">
+                                <InputGroup id="ai-ollama-token" type="password" autoComplete="off" value={form.apiKey}
+                                    onChange={e => setForm({...form, apiKey: e.target.value})} />
                             </FormGroup>
-                            <p>Uses downloaded models on your Ollama server. No API key is needed.</p>
+                            <p>Uses models available on your local or remote Ollama server, for chat and coding.</p>
                         </>
                     ) : (
                         <FormGroup

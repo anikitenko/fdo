@@ -126,7 +126,7 @@ async function runWebToolsWorkbenchContractScenario(deps, testInfo) {
     WEB_TOOLS_WORKBENCH_REFERENCE_IMAGE,
     scenarioCatalogModule, templateModule, openAiCodingAssistant, waitForAssistantRequestToSettle,
     expectSuccessfulResponse, evaluateWebToolsWorkbenchScenario, LIVE_API_KEY, ensureRootCertificate,
-    waitForPluginRegistered, activatePlugin, waitForPluginReady, selectPluginOpen,
+    openPluginFromHome,
     waitForPluginUiRendered, waitForWebToolsWorkbenchVisualState, capturePluginIframeScreenshot,
     persistLiveArtifact, removePlugin,
   } = deps;
@@ -248,12 +248,7 @@ async function runWebToolsWorkbenchContractScenario(deps, testInfo) {
       rootCert: "root",
     }), {content: compiledContent, name: pluginName});
     expect(deployed.success, deployed.error || "Generated Web Tools Workbench deployment failed").toBe(true);
-    await waitForPluginRegistered(editorWindow, pluginName);
-    expect((await activatePlugin(editorWindow, pluginName)).success).toBe(true);
-    await waitForPluginReady(editorWindow, pluginName);
-    await editorWindow.evaluate(() => { window.location.hash = "#/"; });
-    await editorWindow.waitForFunction(() => window.location.hash === "#/");
-    await selectPluginOpen(editorWindow, pluginName);
+    await openPluginFromHome(editorWindow, pluginName);
     await waitForPluginUiRendered(editorWindow, pluginName, 30000);
 
     const initialState = await waitForWebToolsWorkbenchVisualState(editorWindow, pluginName, 30000);
@@ -308,7 +303,7 @@ async function runWebToolsWorkbenchContractScenario(deps, testInfo) {
     const categoryScenarios = [
       ["text", "Hello local tools", "HELLO LOCAL TOOLS", "text-content"],
       ["data", '{"project":"Workbench","items":[1,2]}', '"project": "Workbench"', "development-data"],
-      ["seo", '<html><head><title>Workbench</title><meta name="description" content="Local tools"></head><body><h1>Tools</h1><a href="/docs">Docs</a><img alt="Dashboard"></body></html>', "Title: Workbench", "web-seo"],
+      ["seo", '<html lang="en"><head><title>Workbench</title><meta name="description" content="Local tools"></head><body><h1>Tools</h1><a href="/docs">Docs</a><img alt="Dashboard"></body></html>', "Title: Workbench", "web-seo"],
       ["images", "data:image/svg+xml,<svg width=\"120\" height=\"80\" xmlns=\"http://www.w3.org/2000/svg\"></svg>", "Type: image/svg+xml", "images-media"],
       ["social", '{"title":"Workbench","description":"Local tools","url":"https://example.test/tools"}', "Workbench", "social-platforms"],
     ];

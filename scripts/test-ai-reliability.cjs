@@ -18,13 +18,13 @@ async function main() {
         options[arg.slice(2)] = arg === "--repeat" ? Number(args[++index]) : args[++index];
     }
     const entries = options.matrix ? JSON.parse(fs.readFileSync(options.matrix, "utf8")) : [{
-        provider: process.env.FDO_TEST_AI_PROVIDER || "openai", modelEnv: "FDO_TEST_AI_MODEL", apiKeyEnv: "FDO_TEST_AI_API_KEY",
+        provider: process.env.FDO_TEST_AI_PROVIDER || "openai", modelEnv: "FDO_TEST_AI_MODEL",
     }];
     const plan = createReliabilityPlan(entries, {repeat: options.repeat});
     console.log(JSON.stringify({grep: options.grep, runs: plan, maximumProviderRequests: plan.reduce((sum, run) => sum + run.maximumRequestLimit, 0)}, null, 2));
     if (options.dryRun) return 0;
     for (const run of plan) {
-        if (run.provider !== "ollama" && !process.env[run.apiKeyEnv]?.trim()) throw new Error(`Missing test credential environment variable ${run.apiKeyEnv}. No personal credential fallback.`);
+        if (run.apiKeyEnv && !process.env[run.apiKeyEnv]?.trim()) throw new Error(`Missing test credential environment variable ${run.apiKeyEnv}. No personal credential fallback.`);
     }
     for (const run of plan) await preflightLiveAi({...run, apiKey: run.apiKeyEnv ? process.env[run.apiKeyEnv] : ""}, options.grep);
     const root = path.resolve("artifacts/live-ai/reliability", `${new Date().toISOString().replace(/[:.]/g, "-")}-${process.pid}`);
@@ -45,6 +45,7 @@ async function main() {
                 FDO_TEST_AI_PROVIDER: run.provider, FDO_TEST_AI_MODEL: run.model,
                 FDO_E2E_WEB_TOOLS_WORKBENCH_SEED: run.seed,
                 FDO_TEST_AI_API_KEY: run.provider === "ollama" ? "" : process.env[run.apiKeyEnv],
+                FDO_TEST_OLLAMA_TOKEN: run.provider === "ollama" && run.apiKeyEnv ? process.env[run.apiKeyEnv] : "",
                 FDO_TEST_AI_ACCOUNT_ID: run.accountId,
                 FDO_TEST_AI_FIRST_RESPONSE_TIMEOUT_MS: String(run.firstResponseTimeoutMs),
                 FDO_TEST_AI_THINKING_MODE: run.defaultThinkingMode,

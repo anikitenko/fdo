@@ -35,6 +35,7 @@
 .tabs-layout {
     height: min(82vh, calc(100vh - 180px), 980px);
     min-height: 0;
+    position: relative;
     display: flex;
     flex-direction: column;
     overflow: hidden;
@@ -43,6 +44,30 @@
 .tabs-layout :global(.bp6-tabs) {
     flex: 1;
     min-height: 0;
+}
+
+.tabs-layout :global(.bp6-tab-list) {
+    flex: 0 0 196px;
+    width: 196px;
+    margin-top: 40px;
+    max-height: calc(100% - 40px);
+}
+
+.plugin-filter {
+    position: absolute;
+    top: 0;
+    left: 0;
+    width: 196px;
+    padding: 6px 8px;
+    box-sizing: border-box;
+}
+
+.filter-empty {
+    position: absolute;
+    top: 48px;
+    left: 8px;
+    width: 180px;
+    font-size: 12px;
 }
 
 .tabs-layout :global(.bp6-tab-panel) {
@@ -84,8 +109,129 @@
 
 .plugin-identity { flex: 1 1 240px; min-width: 0; overflow-wrap: anywhere; }
 .plugin-badges { display: flex; flex-wrap: wrap; align-items: center; gap: 8px; margin-top: 8px; }
-.plugin-started { margin-left: auto; padding-top: 4px; }
-
 .alert-clean {
     background: #3c3c3c;
 }
+
+.operations-card {
+    margin: 16px 0;
+    padding: 16px;
+    min-width: 0;
+}
+
+.operations-header,
+.danger-action {
+    display: flex;
+    align-items: flex-start;
+    justify-content: space-between;
+    gap: 12px 20px;
+    flex-wrap: wrap;
+}
+
+.operations-header h3,
+.danger-action h4 {
+    margin: 0 0 4px;
+    line-height: 1.35;
+}
+
+.operations-header p,
+.danger-action p {
+    margin: 0;
+    line-height: 1.45;
+}
+
+.metrics-controls {
+    display: flex;
+    align-items: flex-end;
+    flex-wrap: wrap;
+    gap: 10px 12px;
+    margin: 14px 0;
+}
+
+.metrics-controls :global(.bp6-form-group) { margin-bottom: 0; }
+
+.metrics-overview {
+    display: grid;
+    grid-template-columns: repeat(auto-fit, minmax(132px, 1fr));
+    gap: 8px;
+    margin: 14px 0 8px;
+}
+
+.metrics-overview > div {
+    padding: 10px 12px;
+    border: 1px solid color-mix(in srgb, currentColor 18%, transparent);
+    border-radius: 6px;
+}
+
+.metrics-overview dt,
+.metrics-metadata { font-size: 12px; }
+
+.metrics-info {
+    display: inline-grid;
+    place-items: center;
+    width: 20px;
+    height: 20px;
+    padding: 0;
+    border: 0;
+    border-radius: 4px;
+    background: transparent;
+    color: inherit;
+    vertical-align: middle;
+    cursor: help;
+}
+
+.metrics-info:hover { background: color-mix(in srgb, currentColor 12%, transparent); }
+
+.metrics-overview dd {
+    margin: 4px 0 0;
+    font-size: 20px;
+    font-weight: 600;
+    font-variant-numeric: tabular-nums;
+}
+
+.metrics-chart {
+    min-width: 0;
+    margin: 8px 0;
+    font-size: 12px;
+}
+
+.metrics-chart :global(.recharts-cartesian-axis-tick-value) {
+    fill: currentColor;
+}
+
+.metrics-table {
+    width: 100%;
+    border-collapse: collapse;
+    font-variant-numeric: tabular-nums;
+}
+
+.metrics-table caption {
+    text-align: left;
+    font-weight: 600;
+    padding: 8px 0;
+}
+
+.metrics-table th,
+.metrics-table td {
+    padding: 7px 0 7px 12px;
+    border-top: 1px solid color-mix(in srgb, currentColor 15%, transparent);
+    text-align: right;
+}
+
+.metrics-table th:first-child {
+    padding-left: 0;
+    text-align: left;
+}
+
+.danger-zone {
+    border: 1px solid color-mix(in srgb, #c4314b 65%, transparent);
+}
+
+.danger-action {
+    align-items: center;
+    margin-top: 12px;
+    padding-top: 12px;
+    border-top: 1px solid color-mix(in srgb, #c4314b 35%, transparent);
+}
+
+.danger-action > div { flex: 1 1 240px; }

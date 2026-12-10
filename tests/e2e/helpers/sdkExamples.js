@@ -377,11 +377,36 @@ async function activatePlugin(window, pluginName) {
 }
 
 async function waitForPluginReady(window, pluginName) {
-  await waitForAsyncCondition(window, async (id) => {
-    const runtimeStatus = await window.electron.plugin.getRuntimeStatus([id]).catch(() => null);
-    const status = runtimeStatus?.statuses?.[0];
-    return !!(status?.loaded && status?.ready && status?.inited);
-  }, pluginName, { timeout: 20000 });
+  const timeout = 20000;
+  const {expect} = require('@playwright/test');
+  let lastStatus = null;
+  let lastError = "";
+  try {
+    await expect.poll(async () => {
+      const observed = await window.evaluate(async (id) => {
+        try {
+          const result = await window.electron.plugin.getRuntimeStatus([id]);
+          return {status: result?.statuses?.[0] || null, error: result?.success === false ? result.error || "" : ""};
+        } catch (error) {
+          return {status: null, error: String(error?.message || error)};
+        }
+      }, pluginName);
+      lastStatus = observed.status;
+      lastError = observed.error;
+      return !!(lastStatus?.loaded && lastStatus?.ready && lastStatus?.inited);
+    }, {timeout, intervals: [100, 250, 500], message: `Waiting for ${pluginName} runtime readiness`}).toBe(true);
+  } catch (error) {
+    const observed = lastStatus ? {
+      loaded: !!lastStatus.loaded,
+      ready: !!lastStatus.ready,
+      inited: !!lastStatus.inited,
+      loading: !!lastStatus.loading,
+      stage: lastStatus.stage || lastStatus.phase || lastStatus.initializationState || lastStatus.state || null,
+      error: lastStatus.error || lastStatus.lastError || lastStatus.failureReason || lastError || null,
+      diagnosticsSummary: lastStatus.diagnosticsSummary || null,
+    } : {error: lastError || "No runtime status was returned"};
+    throw new Error(`Plugin ${pluginName} did not become ready within ${timeout}ms. Last runtime status: ${JSON.stringify(observed)}`, {cause: error});
+  }
 }
 
 async function waitForPluginSettled(window, pluginName) {
@@ -402,6 +427,20 @@ async function selectPluginOpen(window, pluginName) {
   } catch (error) {
     throw new Error(`Failed to select SDK example plugin ${pluginName}: Home did not make the plugin selectable within 15000ms.`, {cause: error});
   }
+}
+
+async function openPluginFromHome(window, pluginName) {
+  await window.evaluate(() => {
+    if (window.location.hash !== "#/") window.location.hash = "#/";
+  });
+  await window.waitForFunction(() => window.location.hash === "#/" && !!window.__homeTestApi, null, {timeout: 15000});
+  await waitForPluginRegistered(window, pluginName);
+  const activation = await activatePlugin(window, pluginName);
+  if (!activation?.success) {
+    throw new Error(`Failed to activate plugin ${pluginName} from Home: ${activation?.error || "unknown error"}`);
+  }
+  await waitForPluginReady(window, pluginName);
+  await selectPluginOpen(window, pluginName);
 }
 
 async function expectPluginUiVisible(window, pluginName) {
@@ -550,6 +589,7 @@ module.exports = {
   waitForPluginSettled,
   activatePlugin,
   selectPluginOpen,
+  openPluginFromHome,
   expectPluginUiVisible,
   waitForPluginUiRendered,
   getPluginUiState,

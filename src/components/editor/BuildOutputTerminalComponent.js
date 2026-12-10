@@ -1,4 +1,4 @@
-import AiCodingConfidence from '../ai/AiCodingConfidence';
+import AiCodingProgress from '../ai/AiCodingProgress';
 import {Callout, Classes, Divider, Intent, PopoverNext as Popover, ProgressBar, Tab, Tabs} from "@blueprintjs/core";
 import React from "react";
 import AiTimeEstimate from '../ai/AiTimeEstimate';
@@ -45,6 +45,20 @@ const ActivityDots = ({testId}) => (
     </span>
 );
 
+const STATUS_POPOVER_MIDDLEWARE = {
+    shift: {crossAxis: true, padding: 12, rootBoundary: "viewport"},
+    size: {
+        padding: 12,
+        rootBoundary: "viewport",
+        apply: ({availableHeight, availableWidth, elements}) => {
+            elements.floating.style.setProperty("--ai-agent-popover-available-height", `${Math.max(0, Math.floor(availableHeight))}px`);
+            const viewportWidth = elements.floating.ownerDocument.documentElement.clientWidth;
+            const width = Number.isFinite(availableWidth) ? availableWidth : viewportWidth;
+            elements.floating.style.setProperty("--ai-agent-popover-available-width", `${Math.max(0, Math.floor(width))}px`);
+        },
+    },
+};
+
 const ActivityStatusPopover = ({activity, label, testId, stageTiming = false, onClose}) => (
     <div className={styles["ai-agent-status-popover"]} data-testid={testId} role="dialog" aria-label={`${label} status`}>
         <button type="button" className={styles["ai-agent-status-popover-close"]}
@@ -53,18 +67,30 @@ const ActivityStatusPopover = ({activity, label, testId, stageTiming = false, on
                 <path d="M3 3l6 6M9 3l-6 6" fill="none" stroke="currentColor" strokeWidth="1.5" strokeLinecap="round"/>
             </svg>
         </button>
-        <div className={styles["ai-agent-status-popover-heading"]}>
+        {!stageTiming && <div className={styles["ai-agent-status-popover-heading"]}>
             <strong>{activity.error ? `${label} Error` : (activity.isLoading ? activity.stage || "Working on your request" : activity.stage || "Finished")}</strong>
-            {(stageTiming || !activity.error) && <time>{stageTiming ? "Stage: " : ""}{formatElapsedDuration(stageTiming ? activity.stageElapsedMs : activity.elapsedMs)} elapsed</time>}
+            {!activity.error && <time>{formatElapsedDuration(activity.elapsedMs)} elapsed</time>}
+        </div>}
+        <div className={styles["ai-agent-status-content"]}>
+            {stageTiming
+                ? <div className={styles["ai-agent-status-current"]}>
+                    <AiCodingProgress stage={activity.error ? `${label} Error` : activity.stage || (activity.isLoading ? "Working on your request" : "Finished")}
+                        status={activity.error || activity.latestStatus} elapsedMs={activity.stageElapsedMs}
+                        generation={activity.isLoading ? activity.generation : null} verification={activity.verification}
+                        showUnverified={!activity.isLoading && activity.showUnverified}/>
+                </div>
+                : <>
+                    <p role="status" aria-live="polite" aria-atomic="true">{activity.error || activity.latestStatus || (activity.isLoading ? "Processing your request…" : "No work is running.")}</p>
+                    {activity.isLoading && <AiTimeEstimate text={activity.estimate} details={activity.estimateDetails} progress={activity.estimateProgress}/>}
+                </>}
+            {activity.entries?.length > 0 && <>
+                <Divider/>
+                <strong>{activity.isLoading ? "Live activity" : "Last request activity"}</strong>
+                <AiCodingActivity entries={activity.entries} running={activity.isLoading}
+                    highlightActive={!activity.guideReviewPending && !activity.error}
+                    awaitingUser={activity.guideReviewPending} requestStopped={activity.requestStopped}/>
+            </>}
         </div>
-        <p role="status" aria-live="polite" aria-atomic="true">{activity.error || activity.latestStatus || (activity.isLoading ? "Processing your request…" : "No work is running.")}</p>
-        <AiCodingConfidence confidence={activity.confidence}/>
-        {activity.isLoading && <AiTimeEstimate text={activity.estimate} details={activity.estimateDetails} progress={activity.estimateProgress}/>}
-        {activity.entries?.length > 0 && <>
-            <Divider/>
-            <strong>{activity.isLoading ? "Live activity" : "Last request activity"}</strong>
-            <AiCodingActivity entries={activity.entries}/>
-        </>}
     </div>
 );
 
@@ -119,13 +145,14 @@ const ActivityTabTitle = ({activity, label, id, openRequest = 0, onLayoutChange}
                     isOpen={isOpen && !activity.guideReviewPending}
                     onInteraction={nextOpen => setIsOpen(nextOpen && !activity.guideReviewPending)}
                     interactionKind="click"
-                    placement="bottom"
                     popupKind="dialog"
                     autoFocus={id === "ai-agent" ? false : undefined}
                     enforceFocus={id === "ai-agent" ? false : undefined}
                     canEscapeKeyClose={true}
                     shouldReturnFocusOnClose={!activity.guideReviewPending}
                     transitionDuration={activity.guideReviewPending ? 0 : 300}
+                    middleware={STATUS_POPOVER_MIDDLEWARE}
+                    positioningStrategy="fixed"
                     // Native buttons already synthesize clicks for Enter/Space.
                     targetProps={{onKeyDown: undefined}}
                     popoverClassName={styles["ai-agent-status-popover-surface"]}
@@ -185,7 +212,7 @@ const BuildOutputTerminalComponent = ({selectedTabId, setSelectedTabId, codeEdit
         });
         return () => {unsubscribe();};
     }, [setSelectedTabId]);
-    const [aiActivity, setAiActivity] = useState({
+    const [aiActivity, setAiActivityState] = useState({
         isLoading: false,
         hasResponse: false,
         error: "",
@@ -193,6 +220,11 @@ const BuildOutputTerminalComponent = ({selectedTabId, setSelectedTabId, codeEdit
         stage: "",
         elapsedMs: 0,
     });
+    // Ignore identical reports so a panel effect can never re-render the Tabs in a loop.
+    const setAiActivity = useCallback(next => setAiActivityState(previous => (
+        previous === next || (previous && next && Object.keys({...previous, ...next}).every(key => Object.is(previous[key], next[key])))
+            ? previous : next
+    )), []);
     const totalMarkers = markers.reduce((acc, marker) => {
         return acc + marker.markers.length
     }, 0)

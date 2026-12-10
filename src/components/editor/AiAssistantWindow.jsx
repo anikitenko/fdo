@@ -1,4 +1,4 @@
-import React, {useEffect, useLayoutEffect, useRef, useState} from 'react';
+import React, {useCallback, useEffect, useLayoutEffect, useRef, useState} from 'react';
 import {createPortal} from 'react-dom';
 import {Button, Callout, PortalProvider} from '@blueprintjs/core';
 import * as styles from './AiAssistantWindow.module.css';
@@ -27,20 +27,43 @@ export default function AiAssistantWindow({visible, focusRequest = 0, onReturnTo
     const showIde = async () => {
         try {
             const result = await window.electron.system.focusEditorWindow();
-            if (!result?.success) throw new Error(result?.error || 'Unable to focus the IDE window.');
+            if (!result?.success) setError(result?.error || 'Unable to focus the IDE window.');
         } catch (failure) {setError(failure.message || 'Unable to focus the IDE window.');}
     };
     const returnToTab = () => {redock(); onReturnToTab?.(); void showIde();};
+    const showAssistant = useCallback(async () => {
+        const child = popup.current;
+        if (!child || child.closed) return;
+        try {
+            const focus = window.electron?.system?.focusAssistantWindow;
+            if (typeof focus === 'function') {
+                const result = await focus();
+                if (!result?.success) {
+                    if (mounted.current && popup.current === child) setError(result?.error || 'Unable to focus the detached assistant window.');
+                    return;
+                }
+            } else {
+                child.focus();
+            }
+            if (mounted.current && popup.current === child) setError('');
+        } catch (failure) {
+            if (mounted.current && popup.current === child) setError(failure.message || 'Unable to focus the detached assistant window.');
+        }
+    }, []);
     useLayoutEffect(() => {dock.current?.appendChild(host);}, [host]);
     useEffect(() => {mounted.current = true; return () => {mounted.current = false; redock();};}, []);
-    useEffect(() => {if (focusRequest && popup.current && !popup.current.closed) popup.current.focus();}, [focusRequest]);
+    useEffect(() => {if (focusRequest) void showAssistant();}, [focusRequest, showAssistant]);
 
     const open = () => {
-        if (popup.current && !popup.current.closed) {popup.current.focus(); return;}
+        if (popup.current && !popup.current.closed) {void showAssistant(); return;}
+        if (popup.current) redock();
         let child;
         try {
             child = window.open('about:blank', 'fdo-ai-assistant', 'popup=yes,width=680,height=900');
-            if (!child) throw new Error('The assistant window could not open. You can continue using the editor tab.');
+            if (!child) {
+                setError('The assistant window could not open. You can continue using the editor tab.');
+                return;
+            }
             const target = child.document;
             target.title = 'AI Coding Assistant · FDO';
             const base = target.createElement('base'); base.href = document.baseURI; target.head.appendChild(base);
@@ -78,21 +101,21 @@ export default function AiAssistantWindow({visible, focusRequest = 0, onReturnTo
     };
     return <>
         <div className={styles.controls} style={{display: visible || detached ? 'flex' : 'none'}}>
-            <Button small minimal icon={detached ? 'application' : 'maximize'}
+            <Button size="small" variant="minimal" icon={detached ? 'application' : 'maximize'}
                 text={detached ? 'Show assistant window' : 'Open assistant window'} onClick={open}/>
-            {detached && <Button small minimal icon="minimize" text="Return to tab" onClick={returnToTab}/>}
         </div>
         {error && visible && <Callout intent="warning">{error}</Callout>}
-        {detached && visible && <div className={styles.placeholder}>
-            <p>The assistant is open in its own window. Your conversation and requests stay connected to this editor.</p>
-        </div>}
+        {detached && visible && <button type="button" className={styles.placeholder} onClick={returnToTab}>
+            <strong>Return the assistant to the editor</strong>
+            <span>Your conversation and any running request will come with it.</span>
+        </button>}
         <div ref={dock} style={{display: visible && !detached ? 'flex' : 'none'}} className={styles.dock} aria-hidden={!visible || detached}/>
         {createPortal(<PortalProvider portalContainer={eventDocument.body}>
             <div className={styles.content}>
                 {detached && <header className={styles.windowToolbar}>
                     <strong>AI Coding Assistant</strong>
-                    <Button small minimal icon="code" text="Show IDE" onClick={showIde}/>
-                    <Button small minimal icon="minimize" text="Return to editor" onClick={returnToTab}/>
+                    <Button size="small" variant="minimal" icon="code" text="Show IDE" onClick={showIde}/>
+                    <Button size="small" variant="minimal" icon="minimize" text="Return to editor" onClick={returnToTab}/>
                 </header>}
                 {detached && error && <Callout intent="warning">{error}</Callout>}
                 {children({eventDocument})}

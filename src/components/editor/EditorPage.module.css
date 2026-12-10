@@ -727,18 +727,27 @@
     outline-offset: 2px;
 }
 
+:root {
+    --ai-agent-popover-available-width: 100vw;
+    --ai-agent-popover-available-height: 100dvh;
+}
+
 .ai-agent-status-popover-surface:global(.bp6-popover) {
-    max-width: min(340px, calc(100vw - 32px));
+    max-width: min(560px, calc(100vw - 32px), var(--ai-agent-popover-available-width));
 }
 
 .ai-agent-status-popover {
     position: relative;
+    display: flex;
+    flex-direction: column;
     box-sizing: border-box;
-    color: #f6f7f9;
-    min-width: 250px;
+    color: inherit;
+    width: min(560px, calc(100vw - 32px), var(--ai-agent-popover-available-width));
+    min-width: min(250px, calc(100vw - 32px), var(--ai-agent-popover-available-width));
+    max-width: 100%;
     padding: 10px 12px;
-    max-height: min(320px, 60vh);
-    overflow-y: auto;
+    max-height: min(420px, calc(100dvh - 24px), var(--ai-agent-popover-available-height));
+    overflow: hidden;
     overflow-wrap: anywhere;
 }
 
@@ -755,13 +764,15 @@
     border: 0;
     border-radius: 3px;
     background: transparent;
-    color: #abb3bf;
+    color: inherit;
+    opacity: .75;
     cursor: pointer;
 }
 
 .ai-agent-status-popover-close:hover {
     background: rgba(255, 255, 255, 0.1);
     color: inherit;
+    opacity: 1;
 }
 
 .ai-agent-status-popover-close:focus-visible {
@@ -770,6 +781,7 @@
 }
 
 .ai-agent-status-popover-heading {
+    flex: 0 0 auto;
     padding-right: 22px;
     align-items: baseline;
     display: flex;
@@ -785,17 +797,36 @@
 
 .ai-agent-status-popover-heading time {
     flex-shrink: 0;
-    color: #abb3bf;
+    color: inherit;
+    opacity: .75;
     font-size: 11px;
     font-variant-numeric: tabular-nums;
     white-space: nowrap;
 }
 
+.ai-agent-status-content {
+    display: flex;
+    flex: 1 1 auto;
+    flex-direction: column;
+    min-width: 0;
+    min-height: 0;
+    overflow-y: auto;
+    overscroll-behavior-y: contain;
+}
+
+.ai-agent-status-current {
+    padding-right: 22px;
+}
+
 .ai-agent-status-popover p {
-    color: #abb3bf;
+    min-width: 0;
+    max-width: 100%;
+    color: inherit;
+    opacity: .8;
     font-size: 12px;
     line-height: 1.4;
     margin: 6px 0 0;
+    overflow-wrap: anywhere;
     white-space: pre-wrap;
 }
 

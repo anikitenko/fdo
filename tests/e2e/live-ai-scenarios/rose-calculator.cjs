@@ -5,7 +5,7 @@ async function runRoseCalculatorLiveScenario(deps, testInfo) {
     test, expect, editorWindow, LIVE_SCENARIO_TIMEOUT_MS, LIVE_ROSE_CALCULATOR_SEED,
     scenarioCatalogModule, templateModule, openAiCodingAssistant, waitForAssistantRequestToSettle,
     expectSuccessfulResponse, evaluateRoseCalculatorScenario, LIVE_API_KEY, ensureRootCertificate,
-    waitForPluginRegistered, activatePlugin, waitForPluginReady, selectPluginOpen,
+    openPluginFromHome,
     waitForPluginUiRendered, waitForRoseCalculatorVisualState, capturePluginIframeScreenshot,
     persistLiveArtifact, removePlugin,
   } = deps;
@@ -98,12 +98,7 @@ async function runRoseCalculatorLiveScenario(deps, testInfo) {
         rootCert: "root",
       }), {content: compiledContent, name: pluginName});
       expect(deployed.success, deployed.error || "Generated Rose Calculator deployment failed").toBe(true);
-      await waitForPluginRegistered(editorWindow, pluginName);
-      expect((await activatePlugin(editorWindow, pluginName)).success).toBe(true);
-      await waitForPluginReady(editorWindow, pluginName);
-      await editorWindow.evaluate(() => { window.location.hash = "#/"; });
-      await editorWindow.waitForFunction(() => window.location.hash === "#/");
-      await selectPluginOpen(editorWindow, pluginName);
+      await openPluginFromHome(editorWindow, pluginName);
       await waitForPluginUiRendered(editorWindow, pluginName, 30000);
 
       const uiState = await waitForRoseCalculatorVisualState(editorWindow, pluginName, 30000);

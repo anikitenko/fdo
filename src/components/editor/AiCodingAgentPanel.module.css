@@ -1,5 +1,16 @@
 /* Palette values match @blueprintjs/colors; Blueprint does not publish bp6 CSS variables. */
+.panel-viewport {
+    position: relative;
+    flex: 1 1 auto;
+    min-width: 0;
+    min-height: 0;
+    height: 100%;
+    container-type: size;
+}
+
 .ai-coding-agent-panel {
+    position: relative;
+    z-index: 0;
     display: flex;
     flex-direction: column;
     height: 100%;
@@ -426,13 +437,17 @@
 }
 
 .request-progress {
-    margin-top: 12px;
-    padding: 12px;
-    border: 1px solid color-mix(in srgb, #2d72d2 42%, #2f343c);
-    border-radius: 6px;
-    background: linear-gradient(135deg, color-mix(in srgb, #2d72d2 12%, #404854), #404854);
-    box-shadow: inset 3px 0 0 #2d72d2;
+    margin-top: 8px;
     flex-shrink: 0;
+}
+
+.request-progress-details {
+    margin-top: 8px;
+}
+
+.request-progress-details summary {
+    width: fit-content;
+    cursor: pointer;
 }
 
 .repair-notice {
@@ -448,97 +463,6 @@
 
 .repair-notice summary {
     cursor: pointer;
-}
-
-.request-progress-header,
-.request-progress-heading {
-    display: flex;
-    align-items: center;
-}
-
-.request-progress-header {
-    justify-content: space-between;
-    gap: 12px;
-    flex-wrap: wrap;
-}
-
-.request-progress-heading {
-    min-width: 0;
-    gap: 8px;
-}
-
-.request-progress-heading > div {
-    display: flex;
-    min-width: 0;
-    flex-direction: column;
-    gap: 1px;
-}
-
-.request-progress-heading strong {
-    font-size: 13px;
-}
-
-.request-progress-heading span,
-.request-progress-activity,
-.request-progress-details {
-    color: #8f99a8;
-    font-size: 12px;
-}
-
-.request-elapsed-time {
-    flex-shrink: 0;
-    font-variant-numeric: tabular-nums;
-}
-
-.request-progress-bar {
-    margin: 10px 0 8px;
-    height: 3px;
-    overflow: hidden;
-    border-radius: 3px;
-    background: color-mix(in srgb, #2d72d2 18%, transparent);
-}
-
-.request-progress-bar::after {
-    content: "";
-    display: block;
-    width: 40%;
-    height: 100%;
-    border-radius: inherit;
-    background: linear-gradient(90deg, transparent, #2d72d2, transparent);
-    animation: request-progress-flow 2.4s ease-in-out infinite;
-}
-
-@keyframes request-progress-flow {
-    from { transform: translateX(-100%); }
-    to { transform: translateX(350%); }
-}
-
-@media (prefers-reduced-motion: reduce) {
-    .request-progress-bar::after {
-        animation: none;
-        width: 100%;
-    }
-}
-
-@media (forced-colors: active) {
-    .request-progress-bar { background: Canvas; }
-    .request-progress-bar::after { background: Highlight; }
-}
-
-.request-progress-activity {
-    margin: 0;
-    line-height: 1.45;
-    white-space: pre-line;
-}
-
-.request-progress-details {
-    margin-top: 8px;
-}
-
-.request-progress-details summary {
-    width: fit-content;
-    cursor: pointer;
-    color: #f6f7f9;
 }
 
 .response-container {
@@ -643,11 +567,97 @@
 .request-help > summary { cursor: pointer; padding: 6px 0; color: #abb3bf; font-size: 12px; font-weight: 600; }
 .request-help > summary:focus-visible { outline: 2px solid #8abbff; outline-offset: 2px; }
 .floating-progress {
-    position: sticky;
-    top: 0;
-    z-index: 10;
-    flex-shrink: 0;
-    background: #252a31;
+    --monitor-surface: #fff;
+    --monitor-border: #c5cbd3;
+    --monitor-shadow: 0 4px 14px rgba(16, 22, 26, .18);
+    position: absolute;
+    z-index: 1;
+    inset-block-start: 8px;
+    inset-inline-end: 8px;
+    box-sizing: border-box;
+    display: flex;
+    flex-direction: column;
+    width: min(400px, calc(100% - 16px));
+    max-height: min(65%, calc(100% - 16px));
+    min-width: 0;
+    overflow: hidden;
+    color: #1c2733;
+    background: var(--monitor-surface);
+    border: 1px solid var(--monitor-border);
+    border-radius: 8px;
+    box-shadow: var(--monitor-shadow);
+}
+:global(.bp6-dark) .floating-progress {
+    --monitor-surface: #303842;
+    --monitor-border: #5c6673;
+    --monitor-shadow: 0 4px 14px rgba(0, 0, 0, .3);
+    color: #f6f7f9;
+}
+.floating-progress-header {
+    display: flex;
+    align-items: center;
+    gap: 6px;
+    min-width: 0;
+    padding: 6px 8px 4px 12px;
+    flex: 0 0 auto;
+    font-size: 12px;
+}
+.floating-progress-header strong { flex: 1; min-width: 0; }
+.floating-progress-header :global(.bp6-button):focus:not(:focus-visible) {
+    outline: none;
+    box-shadow: none;
+}
+.floating-progress-header time {
+    opacity: .75;
+    font-size: 11px;
+    font-variant-numeric: tabular-nums;
+    white-space: nowrap;
+}
+.floating-progress-indicator {
+    width: 7px;
+    height: 7px;
+    flex: 0 0 7px;
+    border-radius: 50%;
+    background: #738694;
+}
+.floating-progress-indicator[data-active="true"] { background: #4c90c6; }
+.floating-progress-summary {
+    flex: 0 1 auto;
+    min-height: 0;
+    max-height: 35cqh;
+    padding: 4px 12px 10px;
+    overflow: auto;
+    overscroll-behavior: contain;
+    overflow-wrap: anywhere;
+}
+.floating-progress-activity {
+    display: flex;
+    flex: 1 1 auto;
+    flex-direction: column;
+    min-height: 0;
+    padding: 8px 12px 10px;
+    border-top: 1px solid var(--monitor-border);
+    overflow: hidden;
+    animation: monitor-activity-reveal 150ms ease-out;
+}
+.floating-progress-activity[hidden] { display: none; }
+.floating-progress-activity-title {
+    flex: 0 0 auto;
+    font-size: 11px;
+    font-weight: 600;
+    opacity: .8;
+}
+.floating-progress-activity > :not(ol) { flex-shrink: 0; }
+.floating-progress-activity > section {
+    overflow: auto;
+    max-height: 12cqh;
+}
+@keyframes monitor-activity-reveal {
+    from { opacity: 0; }
+    to { opacity: 1; }
+}
+@media (prefers-reduced-motion: reduce) {
+    .floating-progress-activity { animation: none; }
 }
 .floating-actions {
     position: sticky;

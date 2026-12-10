@@ -3,6 +3,9 @@ import {certificateDisplayName, signingCertificateValue} from '../utils/system/c
 import {pluginDisplayName, operationError} from '../utils/desktop/notificationContent';
 import PluginLocation from './plugin/PluginLocation';
 import PluginExportDialog from './plugin/PluginExportDialog';
+import PluginNameFilter from './plugin/PluginNameFilter';
+import PluginRuntimeMetrics from './plugin/PluginRuntimeMetrics';
+import PluginDangerZone from './plugin/PluginDangerZone';
 import {
     Alert,
     Button,
@@ -13,7 +16,6 @@ import {
     Dialog,
     Divider,
     FormGroup,
-    HTMLSelect,
     Icon,
     InputGroup, NonIdealState,
     Switch,
@@ -24,13 +26,9 @@ import {
 } from "@blueprintjs/core";
 import PropTypes from "prop-types";
 import * as styles from './css/ManagePluginsDialog.module.css'
-import {CartesianGrid, Legend, Line, LineChart, ResponsiveContainer, Tooltip, XAxis, YAxis} from "recharts";
 import React, {useCallback, useEffect, useMemo, useRef, useState} from "react";
-import {addHours, addMinutes, format, formatDistanceToNow, parse, startOfDay} from 'date-fns';
-import {debounce} from "lodash";
 import classNames from "classnames";
 import {AppToaster} from "./AppToaster.jsx";
-import {metricDensityReductionInterval} from "../utils/system/metricDensityReductionInterval";
 import {CertificateValidComponent} from "./editor/utils/CertificateValidComponent";
 import {RootCertificateSelectionComponent, selectRootCert} from "./editor/utils/RootCertificateSelectionComponent";
 import {CodeEditorSelectionComponent, selectCodeEditor} from "./editor/utils/CodeEditorSelectionComponent";
@@ -515,6 +513,7 @@ export const ManagePluginsDialog = ({
                                         refreshPluginsState,
                                         focusRequest,
                                         initialPluginRequest,
+                                        onInitialPluginRequestConsumed,
                                         onFocusRequestConsumed,
                                         pendingPluginScopeSuggestions,
                                         onPendingPluginScopeSuggestionResolved,
@@ -538,10 +537,42 @@ export const ManagePluginsDialog = ({
     }, [show]);
 
     const [selectedTabId, setSelectedTabId] = useState(null);
+    const [pluginFilter, setPluginFilter] = useState("");
+    const [dialogReady, setDialogReady] = useState(false);
+    const explicitPluginRequest = useRef(false);
     useEffect(() => {
-        if (initialPluginRequest?.pluginId) setSelectedTabId(initialPluginRequest.pluginId);
-    }, [initialPluginRequest?.requestId]);
+        if (!show) {
+            explicitPluginRequest.current = false;
+            setDialogReady(false);
+            setPluginFilter("");
+            return;
+        }
+        if (!initialPluginRequest?.pluginId) return;
+        explicitPluginRequest.current = true;
+        setPluginFilter("");
+        setSelectedTabId(initialPluginRequest.pluginId);
+        if (!initialPluginRequest.action) onInitialPluginRequestConsumed?.(initialPluginRequest.requestId);
+    }, [show, initialPluginRequest, onInitialPluginRequestConsumed]);
     const [sortedPlugins, setSortedPlugins] = useState([]);
+    const filterPlugins = useCallback((filter) => {
+        const query = filter.trim().toLocaleLowerCase();
+        return sortedPlugins.filter(plugin => String(plugin.name || "").toLocaleLowerCase().includes(query));
+    }, [sortedPlugins]);
+    const filteredPlugins = useMemo(() => filterPlugins(pluginFilter), [filterPlugins, pluginFilter]);
+    const handlePluginFilterChange = (value) => {
+        explicitPluginRequest.current = true;
+        setPluginFilter(value);
+        const matches = filterPlugins(value);
+        if (matches.length && !matches.some(plugin => plugin.id === selectedTabId)) {
+            setSelectedTabId(matches[0].id);
+        }
+    };
+    useEffect(() => {
+        if (!show || !pluginFilter.trim() || initialPluginRequest?.pluginId || focusRequest?.pluginId) return;
+        if (filteredPlugins.length && !filteredPlugins.some(plugin => plugin.id === selectedTabId)) {
+            setSelectedTabId(filteredPlugins[0].id);
+        }
+    }, [show, pluginFilter, filteredPlugins, selectedTabId, initialPluginRequest?.pluginId, focusRequest?.pluginId]);
     const [scopePolicies, setScopePolicies] = useState([]);
     const [runtimeStatusByPluginId, setRuntimeStatusByPluginId] = useState(new Map());
     const pendingScopePluginId = useMemo(
@@ -623,6 +654,7 @@ export const ManagePluginsDialog = ({
                         subtitle: "Manage plugin",
                         icon: <Icon icon={"cog"} size={16}/>,
                         perform: () => {
+                            setPluginFilter("");
                             setShow(true);
                             setTimeout(() => {
                                 setSelectedTabId(plugin.id);
@@ -650,16 +682,18 @@ export const ManagePluginsDialog = ({
 
     useEffect(() => {
         if (!show || !focusRequest?.pluginId) return;
+        setPluginFilter("");
         setSelectedTabId(focusRequest.pluginId);
     }, [show, focusRequest?.pluginId, focusRequest?.requestId]);
 
     useEffect(() => {
-        if (!show || focusRequest?.pluginId || !pendingScopePluginId) {
+        if (!show || focusRequest?.pluginId || explicitPluginRequest.current || !pendingScopePluginId) {
             return;
         }
         if (selectedTabId && pendingPluginScopeSuggestions?.[selectedTabId]) {
             return;
         }
+        setPluginFilter("");
         setSelectedTabId(pendingScopePluginId);
     }, [show, focusRequest?.pluginId, pendingPluginScopeSuggestions, pendingScopePluginId, selectedTabId]);
 
@@ -682,11 +716,16 @@ export const ManagePluginsDialog = ({
         if (focusRequest?.requestId) {
             onFocusRequestConsumed?.(focusRequest.requestId);
         }
+        if (initialPluginRequest?.requestId) {
+            onInitialPluginRequestConsumed?.(initialPluginRequest.requestId);
+        }
 
         setShow(false);
     }, [
         focusRequest?.pluginId,
         focusRequest?.requestId,
+        initialPluginRequest?.requestId,
+        onInitialPluginRequestConsumed,
         onFocusRequestConsumed,
         onPendingPluginScopeSuggestionResolved,
         pendingPluginScopeSuggestions,
@@ -702,6 +741,7 @@ export const ManagePluginsDialog = ({
             isOpen={show}
             isCloseButtonShown={true}
             onClose={handleDialogClose}
+            onOpened={() => setDialogReady(true)}
             className={styles["manage-plugins"]}
             title={<><Icon icon={"cube"} intent={"primary"} size={20}/><span className={"bp6-heading"}
                                                                              style={{fontSize: "1.2rem"}}>Manage Plugins</span></>}
@@ -712,6 +752,9 @@ export const ManagePluginsDialog = ({
         >
             {sortedPlugins?.length > 0 ? (
                 <div className={styles["tabs-layout"]}>
+                    <div className={styles["plugin-filter"]}>
+                        <PluginNameFilter value={pluginFilter} onChange={handlePluginFilterChange}/>
+                    </div>
                     <Tabs
                         vertical={true}
                         animate={true}
@@ -720,7 +763,7 @@ export const ManagePluginsDialog = ({
                         id={"manage-plugins-tabs"}
                         renderActiveTabPanelOnly={true}
                     >
-                        {sortedPlugins?.map((plugin, idx) => (
+                        {filteredPlugins.map((plugin, idx) => (
                                 <Tab id={plugin.id} key={plugin.id}
                                      title={
                                          <div style={{verticalAlign: "center", width: "180px"}}
@@ -744,8 +787,7 @@ export const ManagePluginsDialog = ({
                                          <SelectPluginPanel sharedLogicServices={sharedLogicServices} plugin={plugin} activePlugins={activePlugins}
                                                             selectPlugin={selectPlugin}
                                                             deselectPlugin={deselectPlugin} removePlugin={removePlugin}
-                                                            setSelectedTabId={setSelectedTabId}
-                                                            selectedTabId={selectedTabId} setSortedPlugins={setSortedPlugins}
+                                                            selectedTabId={selectedTabId}
                                                             scopePolicies={scopePolicies}
                                                             runtimeStatus={runtimeStatusByPluginId.get(plugin.id) || null}
                                                             refreshPluginsState={refreshPluginsState}
@@ -756,6 +798,9 @@ export const ManagePluginsDialog = ({
                                                                     : []
                                                             }
                                                             focusRequest={focusRequest?.pluginId === plugin.id ? focusRequest : null}
+                                                            actionRequest={initialPluginRequest?.pluginId === plugin.id ? initialPluginRequest : null}
+                                                            consumeActionRequest={onInitialPluginRequestConsumed}
+                                                            dialogReady={dialogReady}
                                                             persistentScopeSuggestion={pendingPluginScopeSuggestions?.[plugin.id] || null}
                                                             resolvePersistentScopeSuggestion={() => onPendingPluginScopeSuggestionResolved?.(plugin.id)}
                                                             consumeFocusRequest={onFocusRequestConsumed}
@@ -766,6 +811,9 @@ export const ManagePluginsDialog = ({
                             )
                         )}
                     </Tabs>
+                    {filteredPlugins.length === 0 && (
+                        <div className={classNames(styles["filter-empty"], "bp6-text-muted")} role="status">No plugins match the filter.</div>
+                    )}
                 </div>
             ) : (
                 <div className={styles["empty-state-wrap"]}>
@@ -804,6 +852,12 @@ ManagePluginsDialog.propTypes = {
             commandPath: PropTypes.string,
         }),
     }),
+    initialPluginRequest: PropTypes.shape({
+        requestId: PropTypes.oneOfType([PropTypes.string, PropTypes.number]),
+        pluginId: PropTypes.string,
+        action: PropTypes.oneOf(["export", "metrics"]),
+    }),
+    onInitialPluginRequestConsumed: PropTypes.func,
     onFocusRequestConsumed: PropTypes.func,
     pendingPluginScopeSuggestions: PropTypes.object,
     onPendingPluginScopeSuggestionResolved: PropTypes.func,
@@ -816,9 +870,7 @@ const SelectPluginPanel = ({
                                deselectPlugin,
                                selectPlugin,
                                removePlugin,
-                               setSelectedTabId,
                                selectedTabId,
-                               setSortedPlugins,
                                scopePolicies,
                            runtimeStatus,
                            refreshPluginsState,
@@ -826,6 +878,9 @@ const SelectPluginPanel = ({
                            refreshRuntimeStatuses,
                            highlightedCapabilityIds,
                            focusRequest,
+                           actionRequest,
+                           consumeActionRequest,
+                           dialogReady,
                            persistentScopeSuggestion,
                            resolvePersistentScopeSuggestion,
                            consumeFocusRequest,
@@ -870,22 +925,8 @@ const SelectPluginPanel = ({
         HOST_WRITE_CAPABILITY,
         "system.process.exec",
     ];
-    const [metrics, setMetrics] = useState([]);
-    const [availableMetrics, setAvailableMetrics] = useState([]);
-    const [selectedLines, setSelectedLines] = useState({});
-    const [localTimeRange, setLocalTimeRange] = useState([
-        format(addMinutes(new Date(), -5), "HH:mm"),
-        format(new Date(), "HH:mm")
-    ]);
-    const [timeRange, setTimeRange] = useState([addMinutes(new Date(), -5), new Date()]);
-    const [selectedPreset, setSelectedPreset] = useState("Last 5 mins");
-    const [isStatic, setIsStatic] = useState(false);
-    const [creationTime, setCreationTime] = useState(null);
-    const [refreshCountdown, setRefreshCountdown] = useState(5);
-    const [refreshCountdownLoading, setRefreshCountdownLoading] = useState(false);
     const [isOpenClean, setIsOpenClean] = useState(false)
     const [isLoadingClean, setIsLoadingClean] = useState(false)
-    const [isOpenRemove, setIsOpenRemove] = useState(false)
     const [capabilitiesDraft, setCapabilitiesDraft] = useState([]);
     const [isSavingCapabilities, setIsSavingCapabilities] = useState(false);
     const [stagedCapabilityWorkflow, setStagedCapabilityWorkflow] = useState(null);
@@ -958,6 +999,22 @@ const SelectPluginPanel = ({
     const capabilityPanelBeforeFilterRef = useRef(false);
 
     const [showExportDialog, setShowExportDialog] = useState(false)
+    const metricsRef = useRef(null);
+
+    useEffect(() => {
+        if (!dialogOpen || !dialogReady || selectedTabId !== plugin.id || !actionRequest?.requestId) return;
+        if (actionRequest.action === "export") {
+            setShowExportDialog(true);
+            consumeActionRequest?.(actionRequest.requestId);
+        } else if (actionRequest.action === "metrics") {
+            const frame = requestAnimationFrame(() => {
+                metricsRef.current?.scrollIntoView({block: "start"});
+                metricsRef.current?.focus({preventScroll: true});
+                consumeActionRequest?.(actionRequest.requestId);
+            });
+            return () => cancelAnimationFrame(frame);
+        }
+    }, [dialogOpen, dialogReady, selectedTabId, plugin.id, actionRequest, consumeActionRequest]);
 
     useEffect(() => {setMissingCapabilitiesOnly(false);}, [plugin?.id]);
 
@@ -2357,249 +2414,17 @@ const SelectPluginPanel = ({
         });
     };
 
-    const METRIC_COLORS = {
-        "CPU Percent": "#FF5733", // Red-Orange
-        "CPU Cumulative": "#C70039", // Deep Red
-        "Idle WakeUPs": "#900C3F", // Dark Red
-        "Memory Working Set": "#3498db", // Blue
-        "Memory Peak": "#2ecc71", // Green
-        "Memory Private": "#f1c40f", // Yellow
-        "Other": "#8e44ad", // Purple (for unknown metrics)
-    };
-
-    const updateTimeRange = (preset) => {
-        let newStart;
-        let newEnd = new Date();
-
-        switch (preset) {
-            case "Last 5 mins":
-                newStart = addMinutes(new Date(), -5);
-                break;
-            case "Last 15 mins":
-                newStart = addMinutes(new Date(), -15);
-                break;
-            case "Last 30 mins":
-                newStart = addMinutes(new Date(), -30);
-                break;
-            case "Last hour":
-                newStart = addHours(new Date(), -1);
-                break;
-            case "Last 2 hours":
-                newStart = addHours(new Date(), -2);
-                break;
-            case "Start of Day":
-                newStart = startOfDay(new Date());
-                break;
-            default:
-                return;
+    const handlePluginRemoved = removed => {
+        try {
+            localStorage.removeItem("sandbox_" + removed.id);
+        } catch {
+            AppToaster.show({
+                message: `${pluginDisplayName(removed)} was uninstalled, but its editor snapshots could not be cleared.`,
+                intent: "warning",
+            });
         }
-
-        setTimeRange([newStart, newEnd]);
-        setLocalTimeRange([format(newStart, "HH:mm"), format(newEnd, "HH:mm")]); // Update local display
+        removePlugin(removed.id);
     };
-
-    const handlePresetChange = (e) => {
-        setSelectedPreset(e.target.value);
-        setIsStatic(false); // Allow live updates
-        updateTimeRange(e.target.value);
-    };
-
-    // Debounced function for setting time after user stops typing
-    const debouncedSetTimeRange = useCallback(
-        debounce((index, value) => {
-            setIsStatic(true);
-            const parsedTime = parse(value, "HH:mm", new Date());
-            const [start, end] = timeRange;
-
-            if (index === 0) {
-                setTimeRange([parsedTime, end]);
-            } else {
-                setTimeRange([start, parsedTime]);
-            }
-            setMetrics([])
-            fetchMetrics();
-        }, 500), // 500ms debounce
-        [timeRange]
-    );
-
-    const handleManualChange = (index, value) => {
-        setLocalTimeRange((prev) => {
-            const newTimes = [...prev];
-            newTimes[index] = value;
-            return newTimes;
-        });
-
-        debouncedSetTimeRange(index, value);
-    };
-
-    const fetchMetrics = () => {
-        setRefreshCountdownLoading(true)
-        const fromTime = timeRangeRef.current[0].getTime();
-        const toTime = timeRangeRef.current[1].getTime();
-        window.electron.system.getPluginMetric(plugin.id, fromTime, toTime).then((data) => {
-            if (data.length === 0) return;
-            if (!creationTime && data[0]?.metric?.creationTime) {
-                setCreationTime(data[0].metric.creationTime);
-            }
-
-            // Convert bytes to MB and create a normalized dataset
-            const processedData = data.map(({date, metric}) => {
-                let convertedMetrics = {date};
-
-                if (metric.cpu) {
-                    convertedMetrics["CPU Percent"] = metric.cpu.percentCPUUsage || 0;
-                    convertedMetrics["CPU Cumulative"] = metric.cpu.cumulativeCPUUsage || 0;
-                    convertedMetrics["Idle WakeUPs"] = Math.min(metric.cpu.idleWakeupsPerSecond, 10000) || 0;
-                }
-
-                if (metric.memory) {
-                    convertedMetrics["Memory Working Set"] = (metric.memory.workingSetSize || 0) / (1024 * 1024); // Convert to MB
-                    convertedMetrics["Memory Peak"] = (metric.memory.peakWorkingSetSize || 0) / (1024 * 1024); // Convert to MB
-                    convertedMetrics["Memory Private"] = (metric.memory.privateBytes || 0) / (1024 * 1024); // Convert to MB
-                }
-
-                return convertedMetrics;
-            });
-
-            setMetrics((prevMetrics) => {
-                const existingEntries = new Map(prevMetrics.map((m) => [m.date, JSON.stringify(m)])); // Hash existing metrics
-
-                const uniqueData = processedData.filter((entry) => {
-                    const entryHash = JSON.stringify(entry);
-                    return !existingEntries.has(entry.date) || existingEntries.get(entry.date) !== entryHash;
-                });
-
-                if (uniqueData.length === 0) {
-                    return prevMetrics;
-                }
-
-                const durationMs = timeRangeRef.current[1].getTime() - timeRangeRef.current[0].getTime();
-                const interval = metricDensityReductionInterval(durationMs)
-
-                // ✅ Merge old & new data, filter outdated data, reduce density, and sort
-                const newStartTime = timeRangeRef.current[0].getTime();
-                return [...prevMetrics, ...uniqueData]
-                    .filter((m) => new Date(m.date).getTime() >= newStartTime) // Remove outdated data
-                    .sort((a, b) => new Date(a.date).getTime() - new Date(b.date).getTime())
-                    .filter((_, index) => index % Math.floor(interval / 1000) === 0);
-            });
-
-            const metricKeys = Object.keys(processedData[0]).filter((key) => key !== "date");
-
-            // Preserve existing selected metrics, add new ones if found
-            setAvailableMetrics((prevMetrics) => {
-                const newMetrics = metricKeys.filter((key) => !prevMetrics.includes(key));
-                return [...prevMetrics, ...newMetrics];
-            });
-
-            setSelectedLines((prevSelected) => {
-                let updatedSelection = {...prevSelected};
-                metricKeys.forEach((key) => {
-                    if (!(key in prevSelected)) {
-                        updatedSelection[key] = true; // Default new metrics to "selected"
-                    }
-                });
-                return updatedSelection;
-            });
-        })
-        setRefreshCountdown(5);
-        setRefreshCountdownLoading(false)
-    };
-
-    const handleRemovePlugin = () => {
-        setIsLoadingClean(true)
-        deselectPlugin(plugin)
-        localStorage.removeItem("sandbox_" + plugin.id)
-        removePlugin(plugin.id)
-        window.electron.plugin.remove(plugin.id).then((result) => {
-            if (!result.success) {
-                (AppToaster).show({
-                    message: operationError(`Could not remove ${pluginDisplayName(plugin)}`, result.error),
-                    intent: "danger"
-                });
-                setIsOpenRemove(false)
-                setSortedPlugins(prevSorted => {
-                    const newSorted = prevSorted.filter(p => p.id !== plugin.id);
-
-                    // If the currently selected tab is removed, switch to the first available one
-                    if (selectedTabId === plugin.id) {
-                        setSelectedTabId(newSorted.length > 0 ? newSorted[0].id : null);
-                    }
-
-                    return newSorted;
-                });
-            }
-        })
-        setIsLoadingClean(false)
-    }
-
-    useEffect(() => {
-        if (!isStatic) {
-            const interval = setInterval(() => {
-                updateTimeRange(selectedPreset);
-            }, 1000); // Update every second
-
-            return () => clearInterval(interval);
-        }
-    }, [isStatic, selectedPreset]);
-
-    const timeRangeRef = useRef(timeRange);
-    useEffect(() => {
-        timeRangeRef.current = timeRange;
-    }, [timeRange]);
-
-    useEffect(() => {
-        if (!plugin) return;
-        fetchMetrics();
-        const interval = setInterval(fetchMetrics, 5000);
-
-        return () => {
-            setMetrics([])
-            clearInterval(interval)
-        };
-    }, [plugin]);
-
-    useEffect(() => {
-        const countdownTimer = setInterval(() => {
-            setRefreshCountdown((prev) => (prev > 1 ? prev - 1 : 5));
-        }, 1000);
-
-        return () => clearInterval(countdownTimer);
-    }, []);
-
-    // Toggle line visibility dynamically
-    const handleToggle = (metric) => {
-        setSelectedLines((prev) => ({...prev, [metric]: !prev[metric]}));
-    };
-
-    const memoizedMetrics = useMemo(() => metrics, [metrics]);
-    const chartTickFormatter = useMemo(() => (
-        (tick) => new Date(tick).toLocaleTimeString("en-GB", {hour: "2-digit", minute: "2-digit"})
-    ), []);
-    const chartTooltipLabelFormatter = useMemo(() => (
-        (label) => new Date(label).toLocaleString("en-GB", {
-            hour: "2-digit",
-            minute: "2-digit",
-            second: "2-digit"
-        })
-    ), []);
-    const renderedMetricLines = useMemo(() => (
-        Object.entries(selectedLines).map(([metricKey, isVisible]) =>
-            isVisible && (
-                <Line
-                    key={metricKey}
-                    yAxisId={metricKey.includes("CPU") || metricKey.includes("Idle") ? "right" : "left"}
-                    type="monotone"
-                    dataKey={metricKey}
-                    stroke={METRIC_COLORS[metricKey] || METRIC_COLORS["Other"]}
-                    strokeWidth={2}
-                    name={metricKey}
-                    isAnimationActive={false}
-                    animationDuration={0}
-                />
-            )
-        )
-    ), [selectedLines]);
 
     return (
         <Card className={styles["card-panel"]}>
@@ -2623,10 +2448,6 @@ const SelectPluginPanel = ({
                     {plugin.gitops && <GitOpsBadge plugin={plugin} verification={pluginVerification}/>}
                     </div>
                 </div>
-                {(creationTime && activePlugins?.some((p) => p.id === plugin.id)) && (
-                    <span className={classNames("bp6-text-small", "bp6-text-muted", styles["plugin-started"])}>
-                        Started {formatDistanceToNow(creationTime, {addSuffix: true})}</span>
-                )}
             </div>
             <span className={classNames("bp6-text-small", "bp6-text-muted")}>{plugin.description}</span>
             <PluginCompatibilityNotice report={plugin.compatibility}/>
@@ -4118,82 +3939,10 @@ const SelectPluginPanel = ({
                 )}
             </Card>
             <Divider/>
-            <Card style={{marginBottom: "15px", marginTop: "15px", border: "1px solid darkblue"}}>
-                <p style={{textAlign: "right"}} className={classNames("bp6-text-small", "bp6-text-muted")}>
-                    Next refresh in {refreshCountdownLoading ? "..." : refreshCountdown} sec.
-                </p>
-                {/* Time Range Picker */}
-                <FormGroup label="Time Range:">
-                    <ControlGroup fill={true} vertical={false}>
-                        <div style={{minWidth: "150px"}}>
-                            <HTMLSelect value={selectedPreset} fill={true} onChange={handlePresetChange} options={[
-                                "Last 5 mins", "Last 15 mins", "Last 30 mins", "Last hour", "Last 2 hours", "Start of Day"
-                            ]}/>
-                        </div>
-                        <InputGroup fill={true} value={localTimeRange[0]}
-                                    onChange={(e) => handleManualChange(0, e.target.value)}
-                                    placeholder="Start date..."/>
-                        <InputGroup fill={true} value={localTimeRange[1]}
-                                    onChange={(e) => handleManualChange(1, e.target.value)} placeholder="End date..."/>
-                    </ControlGroup>
-                </FormGroup>
-
-                {/* Metric Selection */}
-                <FormGroup label="Metrics:">
-                    <div style={{
-                        maxHeight: "150px",
-                        overflowY: "auto",
-                        border: "1px solid #d4d5d7",
-                        padding: "5px",
-                        borderRadius: "4px"
-                    }}>
-                        {availableMetrics.map((metricKey) => (
-                            <Checkbox
-                                key={metricKey}
-                                checked={selectedLines[metricKey]}
-                                label={metricKey}
-                                onChange={() => handleToggle(metricKey)}
-                            />
-                        ))}
-                    </div>
-                </FormGroup>
-                <ResponsiveContainer width="100%" height={300}>
-                    <LineChart data={memoizedMetrics} margin={{top: 20, right: 30, left: 20, bottom: 10}}>
-                        <CartesianGrid strokeDasharray="3 3"/>
-
-                        {/* X-Axis (Default ID = 0) */}
-                        <XAxis
-                            dataKey="date"
-                            tickFormatter={chartTickFormatter}
-                            domain={["auto", "auto"]}
-                            xAxisId="0"
-                        />
-
-                        {/* Left Y-Axis (Memory MB) */}
-                        <YAxis yAxisId="left" domain={[0.01, "auto"]} unit=" MB"/>
-
-                        {/* Right Y-Axis (CPU %, Idle Wakeups) */}
-                        <YAxis yAxisId="right" orientation="right" domain={[0, "auto"]}/>
-
-                        {/* Tooltip */}
-                        <Tooltip labelFormatter={chartTooltipLabelFormatter}/>
-
-                        {/* Legend */}
-                        <Legend position="top" layout="horizontal"
-                                wrapperStyle={{paddingBottom: "15px"}}/>
-
-                        {/* Render Lines with Static Colors */}
-                        {renderedMetricLines}
-                    </LineChart>
-                </ResponsiveContainer>
-
-            </Card>
-            <Card style={{marginBottom: "15px", marginTop: "15px", border: "1px solid red"}}>
-                <div><Button text={"Remove plugin"} intent={"danger"} loading={isLoadingClean}
-                             disabled={!!plugin.gitops}
-                             onClick={() => setIsOpenRemove(true)}/></div>
-                {plugin.gitops && <p style={{marginTop: 10, marginBottom: 0}}>This plugin is managed by GitOps. Remove it from the collection manifest to remove it on the next synchronization. To delete it locally, first remove the repository subscription in Settings → GitOps; that keeps its installed plugins and makes them locally managed.</p>}
-            </Card>
+            <div ref={metricsRef} tabIndex={-1} aria-label="Runtime metrics">
+                <PluginRuntimeMetrics key={plugin.id} pluginId={plugin.id} active={activePlugins.some(item => item.id === plugin.id)}/>
+            </div>
+            <PluginDangerZone key={`danger-${plugin.id}`} plugin={plugin} onRemoved={handlePluginRemoved}/>
             <Alert
                 cancelButtonText="Cancel"
                 canEscapeKeyCancel={true}
@@ -4214,23 +3963,6 @@ const SelectPluginPanel = ({
             >
                 <p style={{color: "white"}}>
                     All snapshots will be deleted. Make sure to save plugin first. Proceed?
-                </p>
-            </Alert>
-            <Alert
-                cancelButtonText="Cancel"
-                canEscapeKeyCancel={true}
-                canOutsideClickCancel={true}
-                confirmButtonText="Remove"
-                icon={"trash"}
-                intent={"danger"}
-                isOpen={isOpenRemove}
-                loading={isLoadingClean}
-                onCancel={() => setIsOpenRemove(false)}
-                onConfirm={handleRemovePlugin}
-                className={styles["alert-clean"]}
-            >
-                <p style={{color: "white"}}>
-                    Plugin will be removed. Proceed?
                 </p>
             </Alert>
             <RootCertificateSelectionComponent
@@ -4259,9 +3991,7 @@ SelectPluginPanel.propTypes = {
     selectPlugin: PropTypes.func,
     deselectPlugin: PropTypes.func,
     removePlugin: PropTypes.func,
-    setSelectedTabId: PropTypes.func,
     selectedTabId: PropTypes.string,
-    setSortedPlugins: PropTypes.func,
     scopePolicies: PropTypes.array,
     refreshPluginsState: PropTypes.func,
     reloadScopePolicies: PropTypes.func,
@@ -4286,4 +4016,10 @@ SelectPluginPanel.propTypes = {
             commandPath: PropTypes.string,
         }),
     }),
+    actionRequest: PropTypes.shape({
+        requestId: PropTypes.oneOfType([PropTypes.string, PropTypes.number]),
+        action: PropTypes.oneOf(["export", "metrics"]),
+    }),
+    consumeActionRequest: PropTypes.func,
+    dialogReady: PropTypes.bool,
 }

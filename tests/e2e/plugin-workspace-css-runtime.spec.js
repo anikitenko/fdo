@@ -2,14 +2,12 @@ const {test, expect, _electron: electron} = require("@playwright/test");
 const fs = require("node:fs");
 const path = require("node:path");
 const {
-  activatePlugin,
   removePlugin,
-  selectPluginOpen,
-  waitForPluginReady,
-  waitForPluginRegistered,
+  openPluginFromHome,
   waitForPluginUiRendered,
 } = require("./helpers/sdkExamples.js");
 const {launchElectronApp, closeElectronApp, dismissBlueprintOverlays} = require("./helpers/electronApp.js");
+const {readJsonInspectorVisualState} = require("./helpers/jsonInspectorVisualState.cjs");
 
 const workspace = JSON.parse(fs.readFileSync(
   path.resolve(__dirname, "../fixtures/ai/json-inspector-workspace.json"),
@@ -67,6 +65,13 @@ test.describe("plugin workspace CSS runtime", () => {
     });
     await dismissBlueprintOverlays(window);
     await ensureRootCertificate(window);
+    await window.waitForFunction(() => !!window.__homeTestApi);
+
+    await window.evaluate((name) => {
+      const data = encodeURIComponent(JSON.stringify({name, template: "basic", dir: `/tmp/${name}`}));
+      window.location.hash = `#/editor?data=${data}`;
+    }, pluginName);
+    await window.waitForFunction(() => window.location.hash.startsWith("#/editor") && !window.__homeTestApi);
 
     const compiled = await window.evaluate((latestContent) => window.electron.plugin.build({latestContent}), workspace);
     expect(compiled.success, compiled.error || "The JSON Inspector fixture did not compile").toBe(true);
@@ -99,10 +104,7 @@ test.describe("plugin workspace CSS runtime", () => {
     }), {name: pluginName, content});
     expect(deployed.success, deployed.error || "The JSON Inspector fixture did not deploy").toBe(true);
 
-    await waitForPluginRegistered(window, pluginName);
-    expect((await activatePlugin(window, pluginName)).success).toBe(true);
-    await waitForPluginReady(window, pluginName);
-    await selectPluginOpen(window, pluginName);
+    await openPluginFromHome(window, pluginName);
     await waitForPluginUiRendered(window, pluginName, 30000);
     const frame = window.frameLocator(`iframe[data-plugin-id="${pluginName}"]`);
     await expect(frame.locator('body')).toContainText('JSON Inspector', {timeout: 10000});
@@ -150,5 +152,67 @@ test.describe("plugin workspace CSS runtime", () => {
     const screenshotPath = testInfo.outputPath("json-inspector-workspace.png");
     await window.locator(`iframe[data-plugin-id="${pluginName}"]`).screenshot({path: screenshotPath});
     await testInfo.attach("json-inspector-workspace.png", {path: screenshotPath, contentType: "image/png"});
+
+    // The fixture uses Pure CSS for its input; give it a generated class so
+    // the live scenario's four-class check can exercise panel detection.
+    await input.evaluate((node) => {
+      const actionClass = [...node.ownerDocument.querySelector('[data-role="inspect-json"]').classList]
+        .find(name => /^go\d+$/.test(name));
+      node.classList.add(actionClass);
+    });
+    const expectStyledPanel = async () => {
+      const {generatedClasses, visual} = await readJsonInspectorVisualState(window, pluginName);
+      expect(generatedClasses.panel).toHaveLength(1);
+      expect(visual.coreStyleClassesEmitted).toBe(true);
+      expect(visual.panelHasSurface).toBe(true);
+      expect(visual.panelHasRoundedCorners).toBe(true);
+      expect(visual.panelHasPadding).toBe(true);
+      expect(visual.panelWidth).toBeGreaterThan(0);
+    };
+    await expectStyledPanel();
+    await frame.locator('main').evaluate(main => {
+      const section = main.ownerDocument.createElement('section');
+      section.className = main.className;
+      const wrapper = main.ownerDocument.createElement('div');
+      wrapper.className = 'go11';
+      wrapper.append(...main.childNodes);
+      section.append(wrapper);
+      main.replaceWith(section);
+    });
+    await expectStyledPanel();
+    const panelClass = await frame.locator('section').evaluate(section => {
+      const doc = section.ownerDocument;
+      const main = section.ownerDocument.createElement('main');
+      const style = doc.createElement('style');
+      style.textContent = '.go987654321{background:#101820;border-radius:0;padding:0;--panel-radius:12px;--panel-padding:24px}';
+      doc.head.append(style);
+      main.className = 'go987654321';
+      section.replaceWith(main);
+      main.append(section);
+      section.style.borderRadius = 'var(--panel-radius)';
+      section.style.padding = 'var(--panel-padding)';
+      return [...section.classList].find(name => /^go\d+$/.test(name) && name !== 'go11');
+    });
+    await expectStyledPanel();
+    const nested = await readJsonInspectorVisualState(window, pluginName);
+    expect(nested.generatedClasses.panel).toContain(panelClass);
+    expect(nested.generatedClasses.panel).not.toContain('go987654321');
+    await frame.locator('section').evaluate(section => {
+      section.style.borderRadius = '0';
+      section.style.padding = '0';
+    });
+    await frame.locator('main').evaluate(main => {
+      main.style.borderRadius = '20px';
+      main.style.padding = '24px';
+    });
+    const unrounded = await readJsonInspectorVisualState(window, pluginName);
+    expect(unrounded.visual.panelHasRoundedCorners).toBe(false);
+    expect(unrounded.visual.panelHasPadding).toBe(false);
+    await frame.locator('main').evaluate(main => main.removeAttribute('class'));
+    await frame.locator('section').evaluate(section => section.removeAttribute('class'));
+    const unstyled = await readJsonInspectorVisualState(window, pluginName);
+    expect(unstyled.generatedClasses.panel).toEqual([]);
+    expect(unstyled.visual.coreStyleClassesEmitted).toBe(false);
+    expect(unstyled.visual.panelHasSurface).toBe(false);
   });
 });

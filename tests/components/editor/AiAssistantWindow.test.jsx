@@ -13,6 +13,7 @@ function Panel({eventDocument}) {
 }
 beforeEach(() => {
     window.electron.system.focusEditorWindow = jest.fn().mockResolvedValue({success: true});
+    window.electron.system.focusAssistantWindow = jest.fn().mockResolvedValue({success: true});
     const doc = document.implementation.createHTMLDocument('Assistant');
     Object.defineProperty(doc, 'defaultView', {value: window});
     const handlers = {};
@@ -23,6 +24,13 @@ beforeEach(() => {
         nativeClose: () => {handlers.beforeunload?.(); popup.closed = true;}};
     jest.spyOn(window, 'open').mockReturnValue(popup);
     jest.spyOn(window, 'focus').mockImplementation(() => {});
+});
+test('Show assistant window uses the native focus bridge without opening a new popup', async () => {
+    render(layout(true));
+    fireEvent.click(screen.getByRole('button', {name: 'Open assistant window'}));
+    fireEvent.click(screen.getByRole('button', {name: 'Show assistant window'}));
+    await waitFor(() => expect(window.electron.system.focusAssistantWindow).toHaveBeenCalledTimes(1));
+    expect(window.open).toHaveBeenCalledTimes(1);
 });
 test('Show IDE uses the native focus bridge and reports failure in the companion', async () => {
     render(layout(true));
@@ -61,6 +69,17 @@ test('closing the native window redocks without losing the request draft', () =>
     act(() => popup.nativeClose());
     expect(screen.getByLabelText('Draft')).toHaveValue('Keep my draft');
     expect(screen.getByRole('button', {name: 'Open assistant window'})).toBeTruthy();
+});
+test('clicking the editor notice redocks the same assistant', () => {
+    const onReturnToTab = jest.fn();
+    render(<AiAssistantWindow visible onReturnToTab={onReturnToTab}>{props => <Panel {...props}/>}</AiAssistantWindow>);
+    const input = screen.getByLabelText('Draft');
+    fireEvent.click(screen.getByRole('button', {name: 'Open assistant window'}));
+    expect(screen.queryByRole('button', {name: 'Return to tab'})).toBeNull();
+    fireEvent.click(screen.getByRole('button', {name: /Return the assistant to the editor/}));
+    expect(screen.getByLabelText('Draft')).toBe(input);
+    expect(popup.close).toHaveBeenCalledTimes(1);
+    expect(onReturnToTab).toHaveBeenCalledTimes(1);
 });
 test('a blocked popup leaves the assistant usable in its original tab', () => {
     window.open.mockReturnValue(null);

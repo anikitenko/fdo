@@ -1,7 +1,7 @@
 /** @jest-environment node */
 import {EventEmitter} from 'node:events';
 import {screen, shell} from 'electron';
-import {focusAssistantOwner, installAssistantWindowPolicy} from '../../src/utils/desktop/assistantWindowPolicy';
+import {focusAssistantOwner, focusAssistantCompanion, installAssistantWindowPolicy} from '../../src/utils/desktop/assistantWindowPolicy';
 import path from 'node:path';
 jest.mock('electron', () => ({screen: {getDisplayMatching: jest.fn(() => ({workArea: {x: -1440, y: 0, width: 1440, height: 900}}))}, shell: {openExternal: jest.fn().mockResolvedValue()}}));
 function setup() {
@@ -31,6 +31,21 @@ test('Show IDE restores and focuses the native owner window', () => {
     expect(owner.focus).toHaveBeenCalledTimes(1);
     expect(focusAssistantOwner(null).success).toBe(false);
     expect(focusAssistantOwner({...owner, isDestroyed: () => true}).success).toBe(false);
+});
+test('Show assistant restores only the companion registered to that editor', () => {
+    const {parent} = setup();
+    const {parent: unrelated} = setup();
+    const child = Object.assign(new EventEmitter(), {webContents: new EventEmitter(), isDestroyed: () => false,
+        isMinimized: () => true, restore: jest.fn(), show: jest.fn(), focus: jest.fn()});
+    parent.webContents.emit('did-create-window', child, {frameName: 'fdo-ai-assistant'});
+    expect(focusAssistantCompanion(unrelated).success).toBe(false);
+    expect(child.focus).not.toHaveBeenCalled();
+    expect(focusAssistantCompanion(parent)).toEqual({success: true});
+    expect(child.restore).toHaveBeenCalledTimes(1);
+    expect(child.show).toHaveBeenCalledTimes(1);
+    expect(child.focus).toHaveBeenCalledTimes(1);
+    child.emit('closed');
+    expect(focusAssistantCompanion(parent).success).toBe(false);
 });
 test('blocks companion navigation and removes parent listeners when a companion closes', () => {
     const {parent} = setup();

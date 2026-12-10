@@ -1,3 +1,5 @@
+export const AI_PROVIDER_EMPTY_RESPONSE = 'AI_PROVIDER_EMPTY_RESPONSE';
+
 export function isAiCodingOutputLimitError(value) {
     if (value?.code === 'CODING_RESPONSE_TOO_LARGE') return true;
     return /^(?:Assistant stream response\.incomplete:\s*)?(?:max_output_tokens|max_tokens)\s*$/i.test(String(value?.message || value || "").trim());

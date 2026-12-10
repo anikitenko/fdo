@@ -11,7 +11,8 @@ export async function discoverAssistantInputCapabilities(assistant) {
     let metadata = {};
     if (assistant.provider === 'openrouter') metadata = await inspectOpenRouterModel(assistant);
     else if (assistant.provider === 'opencode') metadata = await inspectOpenCodeModel(assistant);
-    else if (assistant.provider === 'ollama') metadata = await inspectOllamaModel(assistant.baseUrl, assistant.model);
+    else if (assistant.provider === 'ollama') metadata = await inspectOllamaModel(assistant.baseUrl, assistant.model,
+        {apiKey: assistant.apiKey, ollamaOpenAICompatible: assistant.ollamaOpenAICompatible});
     else if (assistant.provider === 'cloudflare') metadata = await inspectCloudflareModel(assistant, {includeInputCapabilities: true});
     else if (assistant.provider === 'gemini') metadata = await inspectGeminiModel(assistant);
     else if (assistant.provider === 'openai') metadata = (await listOpenAIModels(assistant.apiKey)).find(model => model.id === assistant.model) || {};

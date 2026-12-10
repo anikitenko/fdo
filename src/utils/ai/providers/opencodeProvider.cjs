@@ -1,3 +1,5 @@
+const {assertProviderNotHtml, readProviderJson} = require('./providerResponseDiagnostics.cjs');
+
 // OpenCode Zen is an OpenAI-compatible gateway for curated coding models,
 // including the free MiMo, DeepSeek, Qwen and MiniMax variants. Endpoint and
 // catalog metadata: https://opencode.ai/docs/zen
@@ -34,6 +36,7 @@ function openCodeModelModalities(model = {}) {
 
 async function fetchOpenCodeModelCatalog(apiKey, {fetchImpl = globalThis.fetch, signal} = {}) {
     const key = requireOpenCodeApiKey(apiKey);
+    const context = {service: 'opencode', url: OPENCODE_ZEN_BASE_URL, route: '/zen/v1/models', apiKey: key};
     let response;
     try {
         response = await fetchImpl(`${OPENCODE_ZEN_BASE_URL}/models`, {
@@ -45,13 +48,14 @@ async function fetchOpenCodeModelCatalog(apiKey, {fetchImpl = globalThis.fetch, 
         if (error?.name === "AbortError") throw error;
         throw new Error(`Could not reach OpenCode Zen at ${OPENCODE_ZEN_BASE_URL}: ${String(error?.message || error)}`);
     }
+    assertProviderNotHtml(response, context);
     if (!response.ok) {
         if (response.status === 401 || response.status === 403) {
             throw new Error("OpenCode Zen rejected the API key. Create a key at https://opencode.ai/auth and try again.");
         }
         throw new Error(`OpenCode Zen model discovery failed (HTTP ${response.status}).`);
     }
-    const payload = await response.json();
+    const payload = await readProviderJson(response, context);
     const raw = Array.isArray(payload?.data) ? payload.data : Array.isArray(payload?.models) ? payload.models : null;
     if (!raw) throw new Error("OpenCode Zen returned an unexpected model catalog shape.");
     return raw

@@ -1,5 +1,6 @@
 import {detectAiCodingPragmaticIntent} from "./aiCodingAgentPragmaticIntent.js";
 import {hasHostAppFileReference} from "./aiCodingAgentScopeBoundary.js";
+import {extractWorkspaceFileReferences, resolveWorkspaceFileReferences} from "./aiCodingAgentWorkspaceRefs.js";
 
 function normalizeText(value = "") {
     return String(value || "").trim().toLowerCase();
@@ -107,9 +108,14 @@ export function shouldExecuteWorkspacePlan({ prompt = "", previousResponse = "",
     }
 
     const followUpExecutionFromPlan = isConfirmationOnly && previousLooksExecutablePlan;
-
-    return (wantsImplementation || pragmaticIntent.executionIntent || followUpExecutionFromPlan)
+    return isExplicitMultiFileEdit(prompt, workspaceFiles) || (wantsImplementation || pragmaticIntent.executionIntent || followUpExecutionFromPlan)
         && (hasTaskSource || hasWorkspaceTarget || followUpExecutionFromPlan);
+}
+
+export function isExplicitMultiFileEdit(prompt, workspaceFiles) {
+    if (!/^(?:please\s+)?(?:rename|update|edit|modify|change)\b/i.test(String(prompt).trim())) return false;
+    const references = extractWorkspaceFileReferences(prompt, workspaceFiles);
+    return resolveWorkspaceFileReferences(workspaceFiles, references).length > 1;
 }
 
 export function buildWorkspaceExecutionPlanPrompt({ prompt = "", previousResponse = "" } = {}) {

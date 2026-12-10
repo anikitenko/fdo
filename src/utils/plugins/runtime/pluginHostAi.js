@@ -354,6 +354,7 @@ export async function handleHostAiRequest(payload = {}, options = {}) {
             service: fullRecord.provider,
             accountId: fullRecord.accountId,
             baseUrl: fullRecord.baseUrl,
+            ollamaOpenAICompatible: fullRecord.ollamaOpenAICompatible,
             options: fullRecord.contextLength ? {num_ctx: fullRecord.contextLength} : undefined,
             apiKey: fullRecord.apiKey,
             model: fullRecord.model,

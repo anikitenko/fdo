@@ -1,9 +1,10 @@
 import React from "react";
-import {act, fireEvent, render, screen, waitFor} from "@testing-library/react";
+import {act, fireEvent, render, screen, waitFor, within} from "@testing-library/react";
 import {HotkeysProvider} from "@blueprintjs/core";
 import AiCodingAgentPanel, {
     buildSmartModeGuidance,
     buildSelectionGuidance,
+    getRequestProgressStage,
     isAiCodingOutputLimitError,
     isInformationalOnlyPrompt,
     shouldAutoApplySingleFileResponse,
@@ -15,6 +16,7 @@ import runPluginTests from "../../../src/components/editor/utils/runTests.js";
 import * as monaco from 'monaco-editor';
 import {getPendingFiles, stagePendingFiles} from "../../../src/components/editor/utils/aiPendingFiles";
 import AiPendingFiles from "../../../src/components/editor/AiPendingFiles";
+import BuildOutputTerminalComponent from "../../../src/components/editor/BuildOutputTerminalComponent";
 import {DEPLOYMENT_REVIEW_PROMPT} from '../../../src/utils/plugins/deployment/workspaceDeployment';
 
 const mockAppToasterShow = jest.fn();
@@ -24,6 +26,10 @@ const skillMentionFixture = () => ({skills: [
     {name: 'team-style', description: 'Another model', enabled: true, assistantIds: ['other']},
     {name: 'team-disabled', description: 'Disabled', enabled: false, assistantIds: ['assistant-1']},
 ]});
+
+test("keeps Codex generation-wait updates in the generating progress stage", () => {
+    expect(getRequestProgressStage("generation-wait")).toBe("Generating plugin code");
+});
 
 test('the FDO pet moves focus to the coding request without submitting the draft', async () => {
     render(<TestHarness/>);
@@ -112,9 +118,11 @@ jest.mock("../../../src/components/editor/utils/VirtualFS", () => ({
         },
         tabs: {
             get: jest.fn(() => []),
+            listMarkers: jest.fn(() => []),
         },
         build: {
             getHistory: jest.fn(() => []),
+            status: jest.fn(() => null),
         },
     },
 }));
@@ -206,21 +214,50 @@ test.each([false, true])('workspace progress follows the current file after a pr
         streamHandlers.delta({requestId, type: 'reset'});
         streamHandlers.delta({requestId, type: 'status', message: 'Retrying the provider.', metadata: {phase: 'provider-retry'}});
     });
-    if (popover) expect(activity.mock.lastCall[0].estimate).toContain('Estimating remaining time');
-    else expect(screen.getByTestId('ai-coding-request-progress')).toHaveTextContent('Estimating remaining time');
+    if (popover) expect(activity.mock.lastCall[0].generation).toBeNull();
+    else expect(screen.getByTestId('ai-coding-request-progress')).not.toHaveTextContent('Estimating remaining time');
     for (const label of ['Generating file 2 of 12: /render.tsx', 'Repairing file: /render.tsx', 'Splitting oversized module: /render.tsx']) {
         await act(async () => {
-            streamHandlers.delta({requestId, type: 'stage', label, content: 'Pending types file'});
+            streamHandlers.delta({requestId, type: 'stage', label, content: 'Pending types file',
+                ...(label.startsWith('Splitting') ? {} : {estimate: {path: '/render.tsx', index: 2, total: 12}})});
+        });
+        if (popover) expect(activity.mock.lastCall[0].latestStatus).not.toContain('Waiting for');
+        else expect(screen.getByTestId('ai-coding-request-progress')).not.toHaveTextContent('Waiting for the current file response');
+        await act(async () => {
             streamHandlers.delta({requestId, type: 'status', message: 'Waiting for the complete response from Cloudflare.', metadata: {phase: 'waiting-for-first-content'}});
         });
         if (popover) {
             expect(activity.mock.lastCall[0].stage).toBe(label);
-            expect(activity.mock.lastCall[0].latestStatus).toBe('Waiting for the complete response from Cloudflare.');
+            expect(activity.mock.lastCall[0].latestStatus).toBe(label.startsWith('Splitting') ? '' : 'Waiting for the current file response.');
+            if (!label.startsWith('Splitting')) expect(activity.mock.lastCall[0].generation).toMatchObject({path: '/render.tsx', index: 2, total: 12});
         } else {
             const progress = screen.getByTestId('ai-coding-request-progress');
-            expect(progress.querySelector('strong')).toHaveTextContent(label);
+            expect(progress.querySelector('strong')).toHaveTextContent(label.replace(': /render.tsx', ''));
+            if (!label.startsWith('Splitting')) expect(progress).toHaveTextContent('1 of 12 files complete');
             expect(progress).not.toHaveTextContent('Correcting generated code · attempt 2');
         }
+        if (label.startsWith('Generating')) {
+            await act(async () => streamHandlers.delta({requestId, type: 'status',
+                message: 'The model is producing reasoning; no answer text has arrived yet.',
+                metadata: {phase: 'reasoning'}}));
+            if (popover) expect(activity.mock.lastCall[0].latestStatus).toBe('Reasoning about the current file.');
+            else expect(screen.getByTestId('ai-coding-request-progress')).toHaveTextContent('Reasoning about the current file.');
+        }
+    }
+    await act(async () => {
+        streamHandlers.delta({requestId, type: 'stage', label: 'Checking generated files', content: ''});
+        streamHandlers.delta({requestId, type: 'status', message: 'The model is producing reasoning; no answer text has arrived yet.',
+            metadata: {phase: 'reasoning'}});
+    });
+    if (popover) {
+        expect(activity.mock.lastCall[0].stage).toBe('Checking generated files');
+        expect(activity.mock.lastCall[0].latestStatus).toBe('');
+        expect(activity.mock.lastCall[0].generation).toBeNull();
+    } else {
+        const progress = screen.getByTestId('ai-coding-request-progress');
+        expect(progress).toHaveTextContent('Checking generated files');
+        expect(progress).not.toHaveTextContent('no answer text has arrived yet');
+        expect(within(progress).queryByRole('progressbar')).toBeNull();
     }
     if (popover) {
         await act(async () => {
@@ -242,6 +279,31 @@ test.each([false, true])('workspace progress follows the current file after a pr
         streamHandlers.error({requestId, error: 'Test finished'});
         finish({success: false, requestId, error: 'Test finished'});
     });
+});
+
+test('updates concurrent inline tools by ID and keeps expanded details open', async () => {
+    let requestId, finish;
+    window.electron.aiCodingAgent.smartMode.mockImplementationOnce(request => {
+        requestId = request.requestId;
+        return new Promise(resolve => { finish = resolve; });
+    });
+    render(<TestHarness/>);
+    fireEvent.change(await screen.findByLabelText(/Describe what you want to do/i), {target: {value: 'Explain this plugin'}});
+    fireEvent.click(screen.getByRole('button', {name: /Submit/i}));
+    await waitFor(() => expect(requestId).toBeTruthy());
+    const emit = (id, state, output = '') => streamHandlers.delta({requestId, type: 'status', message: 'Tool execution ' + state,
+        metadata: {phase: 'tool-execution', operation: {id, state, label: 'npm test', command: 'npm test', output}}});
+    await act(async () => {emit('a', 'running'); emit('b', 'running');});
+    const rows = [...document.querySelectorAll('details')].filter(row => row.firstElementChild?.textContent.includes('Running npm test'));
+    expect(rows).toHaveLength(2);
+    expect(rows[0].firstElementChild).toBeVisible();
+    fireEvent.click(rows[1].firstElementChild);
+    await act(async () => emit('b', 'failed', 'One test failed'));
+    expect(rows[0].firstElementChild).toHaveTextContent('Running npm test');
+    expect(rows[1].firstElementChild).toHaveTextContent('Failed npm test');
+    expect(rows[1]).toHaveAttribute('open');
+    expect(screen.getByText('One test failed')).toBeVisible();
+    await act(async () => finish({success:false, requestId, error:'Test finished'}));
 });
 
 test("shows measured streaming progress, preserves whitespace, and resets counts on retry", async () => {
@@ -283,7 +345,7 @@ test("shows measured streaming progress, preserves whitespace, and resets counts
         streamHandlers.delta({requestId, type: "status", message: "Waiting for the complete response from Cloudflare. This request returns its answer all at once. (10s elapsed)", metadata: {phase: "waiting-for-first-content"}});
     });
     expect(onActivityChange.mock.lastCall[0].stage).toBe("Generating file 2 of 3: /index.ts");
-    expect(onActivityChange.mock.lastCall[0].latestStatus).toContain("Waiting for the complete response from Cloudflare.");
+    expect(onActivityChange.mock.lastCall[0].latestStatus).toBe("Waiting for the current file response.");
     await act(async () => {
         streamHandlers.delta({requestId, type: "status", message: "First answer", metadata: {phase: "first-content"}});
         streamHandlers.delta({requestId, content: "Next"});
@@ -2822,7 +2884,8 @@ describe("AiCodingAgentPanel auto-apply patch flow", () => {
             });
         });
 
-        render(<TestHarness codeEditor={codeEditor} />);
+        const activity = jest.fn();
+        render(<TestHarness codeEditor={codeEditor} onActivityChange={activity}/>);
 
         await waitFor(() => {
             expect(window.electron.settings.ai.getAssistants).toHaveBeenCalled();
@@ -2840,6 +2903,8 @@ describe("AiCodingAgentPanel auto-apply patch flow", () => {
             expect(pendingRequestId).toBeTruthy();
         });
 
+        act(() => streamHandlers.delta?.({requestId: pendingRequestId, type: "status",
+            message: "Generating the implementation response.", metadata: {phase: "generation"}}));
         fireEvent.click(screen.getByRole("button", { name: /Stop/i }));
 
         await waitFor(() => {
@@ -2852,6 +2917,7 @@ describe("AiCodingAgentPanel auto-apply patch flow", () => {
 
         await waitFor(() => {
             expect(screen.getByText(/AI Request Stopped/i)).toBeTruthy();
+            expect(activity.mock.lastCall[0].requestStopped).toBe(true);
         });
         expect(virtualFS.createFile).not.toHaveBeenCalled();
         expect(virtualFS.setFileContent).not.toHaveBeenCalled();
@@ -3348,6 +3414,64 @@ describe('explicit coding action contracts', () => {
         expect(virtualFS.setFileContent).not.toHaveBeenCalled();
     });
 
+    test('an unsolicited direct patch cannot rewrite an existing active SKILL.md', async () => {
+        const existingGuide = '# Approved plugin guide\n';
+        const {editor, model} = editorFor(existingGuide);
+        virtualFS.getFileName.mockReturnValue('/SKILL.md');
+        virtualFS.getLatestContent.mockReturnValue({'/SKILL.md': existingGuide});
+        const patch = [
+            '```patch',
+            'File: /SKILL.md',
+            '<<<<<<< SEARCH',
+            '# Approved plugin guide',
+            '=======',
+            '# Unrequested guide rewrite',
+            '>>>>>>> REPLACE',
+            '```',
+        ].join('\n');
+        window.electron.aiCodingAgent.editCode.mockImplementation(replyWith(patch));
+        render(<TestHarness codeEditor={editor}/>);
+        fireEvent.change(await screen.findByLabelText('Action'), {target: {value: 'edit'}});
+        fireEvent.change(screen.getByRole('textbox'), {target: {value: 'Add support for a new plugin feature.'}});
+        fireEvent.click(screen.getByRole('button', {name: 'Submit'}));
+
+        expect(await screen.findByText(/Refused to change the existing \/SKILL\.md/)).toBeVisible();
+        expect(model.pushEditOperations).not.toHaveBeenCalled();
+        expect(virtualFS.setFileContent).not.toHaveBeenCalled();
+    });
+
+    test('an incorrect explicitly quoted value is rejected before write and corrected in one bounded retry', async () => {
+        const {editor, model} = editorFor();
+        const originalPrompt = 'Change value in /index.ts to "A focused monitoring plugin."';
+        const solution = value => `\`\`\`typescript\n// SOLUTION READY TO APPLY\nexport const value = "${value}";\n\`\`\``;
+        let finishRetry;
+        let calls = 0;
+        window.electron.aiCodingAgent.editCode.mockImplementation(({requestId}) => {
+            calls += 1;
+            if (calls === 2) {
+                return new Promise(resolve => {
+                    finishRetry = () => resolve(replyWith(solution('A focused monitoring plugin.'))({requestId}));
+                });
+            }
+            return replyWith(solution('A focused monitoring plugin'))({requestId});
+        });
+        render(<TestHarness codeEditor={editor}/>);
+        fireEvent.change(await screen.findByLabelText('Changes'), {target: {value: 'apply'}});
+        fireEvent.change(screen.getByLabelText('Action'), {target: {value: 'edit'}});
+        fireEvent.change(screen.getByRole('textbox'), {target: {value: originalPrompt}});
+        fireEvent.click(screen.getByRole('button', {name: 'Submit'}));
+
+        await waitFor(() => expect(finishRetry).toBeDefined());
+        expect(model.pushEditOperations).not.toHaveBeenCalled();
+        expect(window.electron.aiCodingAgent.editCode).toHaveBeenCalledTimes(2);
+        expect(window.electron.aiCodingAgent.editCode.mock.calls[1][0].instruction).toContain('Explicit requested value not satisfied');
+        expect(window.electron.aiCodingAgent.editCode.mock.calls[1][0].instruction).toContain('including punctuation');
+        await act(async () => finishRetry());
+        await waitFor(() => expect(model.getValue()).toBe('export const value = "A focused monitoring plugin.";'));
+        expect(model.pushEditOperations).toHaveBeenCalledTimes(1);
+        expect(window.electron.aiCodingAgent.editCode).toHaveBeenCalledTimes(2);
+    });
+
     test('a completed IPC answer replaces partial streamed text when stream-done is missing', async () => {
         window.electron.aiCodingAgent.explainCode.mockImplementation(async ({requestId}) => {
             streamHandlers.delta?.({requestId, content: 'Partial draft'});
@@ -3673,6 +3797,44 @@ describe("AiCodingAgentPanel plugin scope enforcement", () => {
         const applied = Object.fromEntries(virtualFS.createFile.mock.calls.map(([path, model]) => [path, model.getValue()]));
         expect(applied).toEqual(files);
         expect(screen.queryByText(/Plugin Scope Enforced/i)).toBeNull();
+    });
+
+    test("preserves an existing SKILL.md when a workspace plan includes an unrelated guide rewrite", async () => {
+        const {createPluginTemplateFiles} = require("../../../src/components/editor/utils/virtualTemplates");
+        const existingFiles = createPluginTemplateFiles({name: 'workbench', displayName: 'Workbench'});
+        virtualFS.getLatestContent.mockReturnValue(existingFiles);
+        const updatedIndex = existingFiles['/index.ts'].replace(
+            'description: "A sample FDO plugin"',
+            'description: "A focused monitoring plugin."',
+        );
+        const response = [
+            `### File: /index.ts\n\`\`\`typescript\n${updatedIndex}\n\`\`\``,
+            '### File: /SKILL.md\n```markdown\n# Unrequested replacement\nNo approved acceptance criteria.\n```',
+        ].join('\n\n');
+        let finishBuild;
+        window.electron.plugin.build.mockImplementation(() => new Promise(resolve => {
+            finishBuild = () => resolve({success: true});
+        }));
+        window.electron.aiCodingAgent.planCode.mockImplementationOnce(async ({requestId}) => {
+            streamHandlers.done?.({requestId, fullContent: response});
+            return {success: true, requestId, content: response};
+        });
+        render(<TestHarness/>);
+        await screen.findByLabelText(/Describe what you want to do/i);
+        fireEvent.change(screen.getByLabelText('Changes'), {target: {value: 'apply'}});
+        fireEvent.change(screen.getByLabelText(/Describe what you want to do/i), {target: {value:
+            'Update metadata.description in /index.ts to "A focused monitoring plugin." Return the complete file.'}});
+        fireEvent.change(screen.getByLabelText('Action'), {target: {value: 'plan'}});
+        fireEvent.click(screen.getByRole('button', {name: /Submit/i}));
+
+        await waitFor(() => expect(finishBuild).toBeDefined());
+        expect(getPendingFiles().files.map(file => file.path)).toEqual(['/index.ts']);
+        await act(async () => finishBuild());
+        await waitFor(() => expect(virtualFS.createFile).toHaveBeenCalledTimes(1));
+        expect(virtualFS.createFile.mock.calls.map(([path]) => path)).toEqual(['/index.ts']);
+        expect(virtualFS.createFile.mock.calls[0][1].getValue()).toContain('description: "A focused monitoring plugin."');
+        expect(window.electron.aiCodingAgent.planCode).toHaveBeenCalledTimes(1);
+        expect(window.electron.plugin.build).toHaveBeenCalledTimes(1);
     });
 
     test("blocks prompt requests that target FDO host files", async () => {
@@ -4343,6 +4505,20 @@ test.each([false, true])('validation can repair a retained caller while respecti
         await waitFor(() => expect(screen.getByTestId('ai-coding-error')).toHaveTextContent('outside your explicit repair scope'));
         expect(window.electron.aiCodingAgent.planCode).toHaveBeenCalledTimes(1);
         expect(virtualFS.createFile).not.toHaveBeenCalled();
+        const recovery = screen.getByTestId('validation-recovery');
+        expect(recovery).toHaveTextContent('Authorize these diagnostic files');
+        expect(recovery).toHaveTextContent('/render.test.ts');
+        const continueRepair = within(recovery).getByRole('button', {name: 'Authorize 1 additional file(s) and continue'});
+        fireEvent.click(continueRepair);
+        await waitFor(() => expect(window.electron.aiCodingAgent.planCode).toHaveBeenCalledTimes(2));
+        const retry = window.electron.aiCodingAgent.planCode.mock.calls[1][0];
+        expect(retry.repairPaths).toEqual(['/render.test.ts']);
+        expect(retry.workspaceFiles).toContainEqual(expect.objectContaining({path: '/render.tsx', content: generated}));
+        expect(retry.workspaceFiles).toContainEqual(expect.objectContaining({path: '/render.test.ts', content: retainedTest}));
+        await waitFor(() => expect(virtualFS.createFile).toHaveBeenCalledTimes(2));
+        expect(window.electron.plugin.build.mock.calls[0][0].latestContent).toMatchObject({
+            '/render.tsx': generated, '/render.test.ts': repairedTest, '/retained.ts': 'export const untouched = true;',
+        });
     } else {
         await waitFor(() => expect(virtualFS.createFile).toHaveBeenCalledTimes(2));
         expect(window.electron.aiCodingAgent.planCode).toHaveBeenCalledTimes(2);
@@ -4436,6 +4612,7 @@ test('failed candidate validation can be repaired repeatedly using the latest ca
 });
 
 test('stopping a manual validation repair retains recovery and ignores a late provider response', async () => {
+    const activity = jest.fn();
     virtualFS.getLatestContent.mockReturnValue({'/retained.ts': 'export const untouched = true;'});
     const content = '### File: /logic.ts\n```typescript\nexport const value = 1;\n```\n### File: /logic.test.ts\n```typescript\nimport {value} from "./logic"; export const actual = value;\n```';
     window.electron.aiCodingAgent.planCode.mockImplementation(async ({requestId}) => {
@@ -4443,12 +4620,13 @@ test('stopping a manual validation repair retains recovery and ignores a late pr
         return {success: true, requestId, content};
     });
     window.electron.plugin.runTests.mockResolvedValue({success: false, output: '\ntest at logic.test.js:1:1\nAssertionError: wrong value'});
-    render(<TestHarness/>);
+    render(<TestHarness onActivityChange={activity}/>);
     fireEvent.change(await screen.findByLabelText(/Describe what you want to do/i), {target: {value: 'Create /logic.ts and its tests.'}});
     fireEvent.change(screen.getByLabelText('Action'), {target: {value: 'plan'}});
     fireEvent.click(screen.getByRole('button', {name: /Submit/i}));
     const repair = await screen.findByRole('button', {name: 'Repair failed validation'});
     await waitFor(() => expect(repair).toBeEnabled());
+    expect(activity.mock.lastCall[0].verification.checks.find(check => check.id === 'tests').status).toBe('failed');
     let finish, retryId;
     window.electron.aiCodingAgent.planCode.mockImplementationOnce(({requestId}) => {
         retryId = requestId;
@@ -4456,6 +4634,9 @@ test('stopping a manual validation repair retains recovery and ignores a late pr
     });
     fireEvent.click(repair);
     await waitFor(() => expect(retryId).toBeTruthy());
+    await act(async () => streamHandlers.delta({requestId: retryId, type: 'stage',
+        label: 'Generating file 1 of 1: /logic.ts', estimate: {path: '/logic.ts', index: 1, total: 1}}));
+    expect(activity.mock.lastCall[0].verification).toBeUndefined();
     fireEvent.click(screen.getByRole('button', {name: 'Stop', exact: true}));
     await act(async () => {finish({success: true, requestId: retryId, content});});
     await waitFor(() => expect(repair).toBeEnabled());
@@ -4920,7 +5101,7 @@ test('rechecks saved API image capabilities and enables attachments when fresh m
     expect(screen.getByText('Screenshots: Images supported')).toBeVisible();
 });
 
-test('stale SDK guide offers an explicit migration and reruns review with guide-first repair scope', async () => {
+test('stale SDK guide offers a migration that reuses the current review and repairs the guide first', async () => {
     virtualFS.getLatestContent.mockReturnValue({
         '/SKILL.md':'# Old guide',
         '/index.ts':'import {render} from "./view"; export const renderPlugin = render;',
@@ -4933,9 +5114,12 @@ test('stale SDK guide offers an explicit migration and reruns review with guide-
         Promise.resolve().then(()=>streamHandlers.done?.({requestId,fullContent:content}));
         return {success:true,requestId,content};
     });
+    let finishMigration;
     window.electron.aiCodingAgent.planCode.mockResolvedValueOnce({success:false,error:'Plugin guide SDK fingerprint is missing or stale.',
         guideRecovery:{schemaVersion:'1.0.0',code:'PLUGIN_GUIDE_SDK_REVIEW_REQUIRED',path:'/SKILL.md',workspaceChanged:false}})
-        .mockResolvedValueOnce({success:false,error:'Migration test stopped before approval'});
+        .mockImplementationOnce(() => new Promise(resolve => {
+            finishMigration = () => resolve({success: false, error: 'Migration test stopped before approval'});
+        }));
     render(<TestHarness/>);
     const review = await screen.findByRole('button',{name:'Review & repair'});
     await waitFor(()=>expect(review).toBeEnabled());
@@ -4946,10 +5130,12 @@ test('stale SDK guide offers an explicit migration and reruns review with guide-
     expect(window.electron.aiCodingAgent.planCode.mock.calls[0][0].repairPaths).not.toContain('/SKILL.md');
     fireEvent.click(recover);
     await waitFor(()=>expect(window.electron.aiCodingAgent.planCode).toHaveBeenCalledTimes(2));
-    expect(window.electron.aiCodingAgent.smartMode).toHaveBeenCalledTimes(2);
+    expect(window.electron.aiCodingAgent.smartMode).toHaveBeenCalledTimes(1);
     const repair = window.electron.aiCodingAgent.planCode.mock.lastCall[0];
     expect(repair.repairPaths).toEqual(['/SKILL.md','/index.ts','/view.ts']);
     expect(repair.prompt).toContain('Pause for human guide approval');
+    expect(screen.getByTestId('ai-coding-response').querySelector('strong')).toHaveTextContent(/^Workspace review/);
+    await act(async () => finishMigration());
     await screen.findAllByText('Migration test stopped before approval');
     expect(virtualFS.setFileContent).not.toHaveBeenCalled();
 });
@@ -4962,7 +5148,7 @@ test('Review workspace reports raw HTML even when the assistant and tests report
     });
     runPluginTests.mockResolvedValue({success:true,skipped:false});
     window.electron.aiCodingAgent.smartMode.mockImplementation(async ({requestId})=>{
-        const content = JSON.stringify({status:'completed',summary:'Tests passed',findings:[],limitations:[]});
+        const content = JSON.stringify({status:'completed',summary:'Review finished',findings:[],limitations:['Tests have not yet returned results.', 'Visual behavior still needs verification.']});
         Promise.resolve().then(()=>streamHandlers.done?.({requestId,fullContent:content}));
         return {success:true,requestId,content};
     });
@@ -4972,6 +5158,9 @@ test('Review workspace reports raw HTML even when the assistant and tests report
     fireEvent.click(button);
     await waitFor(()=>expect(screen.getByTestId('ai-coding-response')).toHaveTextContent('Handwritten HTML markup needs migration'));
     const report = screen.getByTestId('ai-coding-response');
+    expect(report).toHaveTextContent('Tests: the host ran plugin tests successfully.');
+    expect(report).not.toHaveTextContent('Tests have not yet returned results.');
+    expect(report).toHaveTextContent('Visual behavior still needs verification.');
     expect(report).toHaveTextContent('/view.ts'); expect(report).toHaveTextContent('/parts/footer.ts');
     expect(report).not.toHaveTextContent('/view.test.ts');
     expect(window.electron.aiCodingAgent.smartMode.mock.lastCall[0].context).toContain('SDK HELPER MIGRATION CONTRACT');
@@ -5052,7 +5241,7 @@ test('investigation continues after an announcement, analyzes host diagnostics a
     expect(screen.getByText(/Investigation actions:/)).toHaveTextContent('typecheck');
 });
 
-test.each(['repair','continue','stale','late-stale','failed'])('an exhausted review keeps a usable recovery action: %s',async mode=>{
+test.each(['repair','continue','stale','late-stale','failed','allowance'])('an exhausted review keeps a usable recovery action: %s',async mode=>{
     let sources={'/view.ts':`export const render = () => '<p id="summary">Ready</p>';`};
     virtualFS.getLatestContent.mockImplementation(()=>sources);
     virtualFS.createFile.mockImplementation((path,model)=>{sources={...sources,[path]:model.getValue()};});
@@ -5067,7 +5256,14 @@ test.each(['repair','continue','stale','late-stale','failed'])('an exhausted rev
         finish=()=>resolve({success:true,requestId,content:'### File: /view.ts\n```typescript\n'+candidate+'\n```'});
     }));
     if(mode==='failed')window.electron.aiCodingAgent.planCode.mockResolvedValueOnce({success:false,error:'Fixture provider could not finish.'});
-    render(<TestHarness/>);
+    if (mode === 'allowance') window.electron.aiCodingAgent.planCode.mockResolvedValueOnce({
+        success: false, error: 'The repair of /view.ts exceeded its complete-file response allowance.',
+        failure: {schemaVersion: '1.0.0', code: 'SCOPED_REPAIR_ALLOWANCE_EXCEEDED', path: '/view.ts', workspaceChanged: false},
+    });
+    virtualFS.notifications = {subscribe: jest.fn(() => jest.fn())};
+    render(<HotkeysProvider>
+        <BuildOutputTerminalComponent selectedTabId="ai-agent" setSelectedTabId={jest.fn()}/>
+    </HotkeysProvider>);
     const review=await screen.findByRole('button',{name:'Review & repair'});
     await waitFor(()=>expect(review).toBeEnabled());fireEvent.click(review);
     const recover=await screen.findByRole('button',{name:'Repair confirmed findings'});
@@ -5083,8 +5279,30 @@ test.each(['repair','continue','stale','late-stale','failed'])('an exhausted rev
         await waitFor(()=>expect(screen.queryByRole('button',{name:'Repair confirmed findings'})).toBeNull());
         expect(screen.getByRole('button',{name:'Continue review'})).toBeVisible();
     }else if(mode==='continue'){
+        let finishAnalysis;
+        window.electron.aiCodingAgent.smartMode.mockImplementationOnce(({requestId}) => new Promise(resolve => {
+            finishAnalysis = () => resolve({success: true, requestId,
+                content: JSON.stringify({status: 'partial', summary: 'Review continued.', findings: [], limitations: ['Runtime not inspected.']}),
+                usage: {input_tokens: 200000, output_tokens: 100}});
+        }));
         fireEvent.click(screen.getByRole('button',{name:'Continue review'}));
         await waitFor(()=>expect(window.electron.aiCodingAgent.smartMode).toHaveBeenCalledTimes(2));
+        const {requestId} = window.electron.aiCodingAgent.smartMode.mock.lastCall[0];
+        const progress = screen.getByRole('dialog', {name: 'AI Coding Agent status'});
+        await act(async () => streamHandlers.delta({requestId, content: 'a'.repeat(100000)}));
+        const now = jest.spyOn(Date, 'now');
+        let wallTime = now();
+        wallTime += 6000;
+        // A render that samples wall time directly would report a different
+        // rate on each parent update, even with no additional stream data.
+        now.mockImplementation(() => wallTime += 10);
+        try {
+            await act(async () => streamHandlers.delta({requestId, type: 'status', message: 'First answer', metadata: {phase: 'first-content'}}));
+            expect(progress).toHaveTextContent('100,000 answer characters received. Receiving answer text.');
+        } finally {
+            now.mockRestore();
+            await act(async () => finishAnalysis());
+        }
         await waitFor(()=>expect(screen.getByRole('button',{name:'Continue review'})).toBeEnabled());
         expect(window.electron.aiCodingAgent.smartMode.mock.lastCall[0].context).toContain('Continue the saved review');
         expect(runPluginTests).toHaveBeenCalledTimes(1);
@@ -5097,6 +5315,20 @@ test.each(['repair','continue','stale','late-stale','failed'])('an exhausted rev
         await screen.findAllByText(/workspace changed since this review/);
         expect(sources['/view.ts']).toBe('export const newer=true;');
         expect(virtualFS.createFile).not.toHaveBeenCalled();
+    }else if(mode==='allowance'){
+        fireEvent.click(recover);
+        await waitFor(() => expect(screen.getByTestId('ai-coding-error')).toHaveTextContent('Recovery point saved in Snapshots as snapshot-1.'));
+        expect(virtualFS.fs.create).toHaveBeenCalledTimes(1);
+        expect(virtualFS.createFile).not.toHaveBeenCalled();
+        const retry = screen.getByRole('button', {name: 'Continue targeted repair'});
+        await waitFor(() => expect(retry).toBeEnabled());
+        fireEvent.click(retry);
+        await waitFor(() => expect(sources['/view.ts']).toBe(candidate));
+        expect(window.electron.aiCodingAgent.smartMode).toHaveBeenCalledTimes(1);
+        expect(window.electron.aiCodingAgent.planCode).toHaveBeenCalledTimes(2);
+        expect(window.electron.aiCodingAgent.planCode.mock.lastCall[0]).toMatchObject({
+            repairPaths: ['/view.ts'], repairRecoveryPath: '/view.ts',
+        });
     }else if(mode==='failed'){
         fireEvent.click(recover);
         await screen.findAllByText('Fixture provider could not finish.');
@@ -5107,7 +5339,7 @@ test.each(['repair','continue','stale','late-stale','failed'])('an exhausted rev
     }else{
         sources={...sources,'/view.ts':'export const newer=true;'};
         fireEvent.click(recover);
-        expect(await screen.findByText(/workspace changed since this review/)).toBeVisible();
+        await waitFor(() => expect(screen.getByTestId('ai-coding-error')).toHaveTextContent(/workspace changed since this review/));
         expect(window.electron.aiCodingAgent.smartMode).toHaveBeenCalledTimes(1);
         expect(window.electron.aiCodingAgent.planCode).not.toHaveBeenCalled();
     }

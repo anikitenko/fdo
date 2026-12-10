@@ -196,10 +196,52 @@ test.each([true, false])('repeated guide output failure is bounded and does not 
         .mockRejectedValue(Object.assign(new Error('max_output_tokens'), {reasoningOnly}));
     await expect(generateStagedWorkspace({prompt, request, sdkFingerprint: 'a'.repeat(64),
         guideProposalOptions: {validateSection: () => []}})).rejects.toMatchObject({
-        code: 'GUIDE_PROPOSAL_OUTPUT_LIMIT', message: expect.stringContaining(reasoningOnly ? 'budget on reasoning' : 'one section retry'),
+        code: 'GUIDE_PROPOSAL_OUTPUT_LIMIT', message: expect.stringContaining(reasoningOnly ? 'budget on reasoning' : 'section purpose exceeded'),
     });
-    expect(request).toHaveBeenCalledTimes(3);
-    expect(request.mock.calls[2][0].maxOutputTokens).toBe(reasoningOnly ? 8192 : 4096);
+    expect(request).toHaveBeenCalledTimes(reasoningOnly ? 3 : 4);
+    expect(request.mock.lastCall[0].maxOutputTokens).toBe(8192);
+});
+
+test('a truncated proposal recovers in independent sections and retries only the one that overflows', async () => {
+    const original = proposal();
+    const overflow = new Error('max_output_tokens');
+    const request = jest.fn().mockRejectedValueOnce(overflow)
+        .mockResolvedValueOnce(JSON.stringify({purpose: original.purpose}))
+        .mockResolvedValueOnce(JSON.stringify({modules: original.modules}))
+        .mockRejectedValueOnce(overflow)
+        .mockResolvedValueOnce(JSON.stringify({conventions: original.conventions}))
+        .mockResolvedValueOnce(JSON.stringify({patterns: original.patterns}))
+        .mockResolvedValueOnce(JSON.stringify({acceptance: original.acceptance}));
+    const content = await generateGuideProposal(options(request));
+    expect(readPluginAcceptanceCriteria(content)).toEqual(original.acceptance);
+    expect(content).toContain(original.purpose);
+    expect(request.mock.calls.slice(1).map(([call]) => call.responseSchema.required)).toEqual([
+        ['purpose'], ['modules'], ['conventions'], ['conventions'], ['patterns'], ['acceptance'],
+    ]);
+    expect(request.mock.calls[4][0]).toMatchObject({maxOutputTokens: 8192, minimumRequests: files.length + 2});
+});
+
+test.each(['max_output_tokens', 'AI_PROVIDER_EMPTY_RESPONSE'])('an unfinished section opens the editable draft with the other sections preserved (%s)', async code => {
+    const original = proposal();
+    const failure = Object.assign(new Error(code), {code});
+    const request = jest.fn().mockRejectedValueOnce(failure)
+        .mockResolvedValueOnce(JSON.stringify({purpose: original.purpose}))
+        .mockRejectedValueOnce(failure).mockRejectedValueOnce(failure)
+        .mockResolvedValueOnce(JSON.stringify({conventions: original.conventions}))
+        .mockResolvedValueOnce(JSON.stringify({patterns: original.patterns}))
+        .mockResolvedValueOnce(JSON.stringify({acceptance: original.acceptance}));
+    const recover = jest.fn(async ({draft, errors}) => {
+        expect(draft.purpose).toBe(original.purpose);
+        expect(draft.acceptance).toEqual(original.acceptance);
+        expect(Object.keys(errors)).toEqual(['modules']);
+        expect(errors.modules).toContain(code === 'AI_PROVIDER_EMPTY_RESPONSE'
+            ? 'returned no answer for the modules guide section' : 'exceeded its response allowance');
+        return {action: 'edit', draft: {...draft, modules: original.modules}};
+    });
+    const content = await generateGuideProposal({...options(request), recover});
+    expect(content).toContain('- /index.ts: Entry point');
+    expect(recover).toHaveBeenCalledTimes(1);
+    expect(request.mock.calls[3][0].maxOutputTokens).toBe(code === 'AI_PROVIDER_EMPTY_RESPONSE' ? 4096 : 8192);
 });
 
 test('proposal schema offers exact host-owned quotes instead of asking the model to reconstruct them', async () => {

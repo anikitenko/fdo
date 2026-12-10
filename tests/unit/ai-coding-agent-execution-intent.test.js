@@ -4,6 +4,12 @@ import {
 } from "../../src/components/editor/utils/aiCodingAgentExecutionIntent.js";
 
 describe("ai coding agent execution intent", () => {
+    test("routes a direct edit of two existing files to workspace execution", () => {
+        const workspaceFiles = [{path: '/index.ts'}, {path: '/render.tsx'}];
+        expect(shouldExecuteWorkspacePlan({prompt: 'Rename the plugin in /index.ts and /render.tsx.', workspaceFiles})).toBe(true);
+        expect(shouldExecuteWorkspacePlan({prompt: 'Update metadata.name in /index.ts.', workspaceFiles})).toBe(false);
+        expect(shouldExecuteWorkspacePlan({prompt: 'Compare /index.ts and /render.tsx.', workspaceFiles})).toBe(false);
+    });
     test("treats TODO-driven implementation as workspace execution", () => {
         expect(shouldExecuteWorkspacePlan({
             prompt: "proceed with implementation from TODO",

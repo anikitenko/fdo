@@ -142,7 +142,7 @@ FOLDER STRUCTURE AND TYPESCRIPT QUALITY
 - New scaffolds need /SKILL.md: purpose, modules, SDK conventions and tests. Preserve existing guides.
 - Follow workspace conventions. Use import type, explicit contracts and input narrowing; never hide errors with any, double casts or suppressions.
 - Node tests lack process.parentPort: test pure modules, or install a bridge before dynamically importing the entry.
-- Test public behavior, invalid inputs and state transitions with node:test and node:assert/strict. Handle async failures and lifecycle cleanup. Do not require cloud credentials or unauthorized integrations.
+- Bundle-safe tests import plugin functions, never read source files. Cover behavior, invalid input and transitions with node:test and node:assert/strict. Avoid external dependencies.
 `;
 }
 

@@ -9,7 +9,7 @@ import {getFilesTree} from "../utils/filesystem/getFilesTree";
 import path from "node:path";
 import PluginORM from "../utils/persistence/PluginORM";
 import {editorWindow, isWindowValid, cleanupWindowResources} from "../utils/desktop/editorWindow";
-import {focusAssistantOwner} from '../utils/desktop/assistantWindowPolicy';
+import {focusAssistantOwner, focusAssistantCompanion} from '../utils/desktop/assistantWindowPolicy';
 
 import {exec} from "child_process";
 import {promisify} from "util";
@@ -591,6 +591,8 @@ export function registerSystemHandlers() {
     });
     ipcMain.handle(SystemChannels.FOCUS_EDITOR_WINDOW, event =>
         focusAssistantOwner(BrowserWindow.fromWebContents(event.sender)));
+    ipcMain.handle(SystemChannels.FOCUS_ASSISTANT_WINDOW, event =>
+        focusAssistantCompanion(BrowserWindow.fromWebContents(event.sender)));
 
     ipcMain.on(SystemChannels.EDITOR_CLOSE_APPROVED, (event) => {
         console.info('[Editor Close] Close approved by user');

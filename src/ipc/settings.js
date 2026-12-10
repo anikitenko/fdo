@@ -17,7 +17,7 @@ import {ipcMain, utilityProcess, BrowserWindow, dialog, shell} from "electron";
 import {registerAiExtensionsHandlers} from './aiExtensions';
 import {SettingsChannels} from "./channels";
 import {settings} from "../utils/persistence/store";
-import {assistantRecords, assistantMetadata} from '../utils/persistence/aiCredentialSettings.cjs';
+import {assistantRecords, assistantMetadata, assistantCredentials} from '../utils/persistence/aiCredentialSettings.cjs';
 import {Certs} from "../utils/system/certs";
 import {certificateStorage} from "../utils/persistence/certificateStorage";
 import LLM from "../utils/ai/providers/aiProviderClient"
@@ -456,6 +456,48 @@ export function registerSettingsHandlers() {
         broadcastAIAssistantsUpdate();
     });
 
+    ipcMain.handle(SettingsChannels.ai_assistants.UPDATE_OLLAMA_URL, async (_event, id, baseUrl) => {
+        for (const purpose of ['chat', 'coding']) {
+            const records = assistantRecords(settings, purpose);
+            const record = records.find(a => a.id === id && a.provider === 'ollama');
+            if (!record) continue;
+            const credentials = assistantCredentials(settings, purpose, record);
+            const options = ollamaLlmOptions({...credentials, baseUrl,
+                ollamaOpenAICompatible: ollamaLlmOptions(credentials).ollamaOpenAICompatible});
+            // The saved model must exist on the new server before the URL is replaced.
+            const metadata = await inspectOllamaModel(options.baseUrl, record.model, {apiKey: options.apiKey,
+                ollamaOpenAICompatible: options.ollamaOpenAICompatible});
+            const inputCapabilities = purpose === 'coding' ? {...assistantInputCapabilities({...record, inputCapabilities: undefined}, metadata),
+                checkedAt: new Date().toISOString()} : undefined;
+            settings.set(`ai.${purpose}`, records.map(a => a.id !== id ? a : {...a, baseUrl: options.baseUrl,
+                ollamaOpenAICompatible: options.ollamaOpenAICompatible, ...(inputCapabilities ? {inputCapabilities} : {}),
+                updatedAt: new Date().toISOString()}));
+            broadcastAIAssistantsUpdate();
+            return options.baseUrl;
+        }
+        throw new Error('Ollama assistant no longer exists.');
+    });
+
+    ipcMain.handle(SettingsChannels.ai_assistants.UPDATE_OLLAMA_MODE, async (_event, id, enabled) => {
+        if (typeof enabled !== 'boolean') throw new Error('Ollama OpenAI compatibility must be enabled or disabled.');
+        for (const purpose of ['chat', 'coding']) {
+            const records = assistantRecords(settings, purpose);
+            const record = records.find(a => a.id === id && a.provider === 'ollama');
+            if (!record) continue;
+            const credentials = assistantCredentials(settings, purpose, record);
+            const options = ollamaLlmOptions({...credentials, ollamaOpenAICompatible: enabled});
+            const metadata = await inspectOllamaModel(options.baseUrl, record.model, {apiKey: options.apiKey,
+                ollamaOpenAICompatible: enabled});
+            const inputCapabilities = purpose === 'coding' ? {...assistantInputCapabilities({...record, inputCapabilities: undefined}, metadata),
+                checkedAt: new Date().toISOString()} : undefined;
+            settings.set(`ai.${purpose}`, records.map(a => a.id !== id ? a : {...a, ollamaOpenAICompatible: enabled,
+                ...(inputCapabilities ? {inputCapabilities} : {}), updatedAt: new Date().toISOString()}));
+            broadcastAIAssistantsUpdate();
+            return enabled;
+        }
+        throw new Error('Ollama assistant no longer exists.');
+    });
+
     ipcMain.handle(SettingsChannels.ai_assistants.GET, async () => {
         const chat = assistantMetadata(settings, 'chat');
         const coding = assistantMetadata(settings, 'coding');
@@ -479,11 +521,11 @@ export function registerSettingsHandlers() {
         return normalized;
     });
 
-    ipcMain.handle(SettingsChannels.ai_assistants.GET_AVAILABLE_MODELS, async (_, provider, apiKey, baseUrl, accountId, executablePath) => {
+    ipcMain.handle(SettingsChannels.ai_assistants.GET_AVAILABLE_MODELS, async (_, provider, apiKey, baseUrl, accountId, executablePath, ollamaOpenAICompatible) => {
         if (provider === "opencode") return listOpenCodeModels(apiKey);
         if (provider === "openrouter") return listOpenRouterModels(apiKey);
         if (provider === "cloudflare") return listCloudflareModels({accountId, apiKey});
-        if (provider === "ollama") return listOllamaModels(baseUrl);
+        if (provider === "ollama") return listOllamaModels(baseUrl, {apiKey, ollamaOpenAICompatible});
         if (provider === "gemini") return listGeminiModels(apiKey);
         if (provider === "anthropic") return listAnthropicModels(apiKey);
 
@@ -503,7 +545,7 @@ export function registerSettingsHandlers() {
         const trimmedApiKey = String(apiKey).trim();
 
         if (provider === "openai") {
-            models = await fetchOpenAICapabilities(trimmedApiKey);
+            models = await fetchOpenAICapabilities(trimmedApiKey, {throwOnError: true});
         } else {
             return [];
         }
@@ -525,6 +567,7 @@ export function registerSettingsHandlers() {
         if (data.provider !== "ollama") {
             delete data.baseUrl;
             delete data.contextLength;
+            delete data.ollamaOpenAICompatible;
         }
         if (data.provider !== "cloudflare") delete data.accountId;
         if (data.purpose === "coding") {
@@ -542,12 +585,13 @@ export function registerSettingsHandlers() {
             data.apiKey = String(data.apiKey || "").trim();
             await inspectCloudflareModel(data);
         } else if (data.provider === "ollama") {
-            if (data.purpose !== "coding") throw new Error("Ollama is currently supported for Coding Assistant purpose.");
             const options = ollamaLlmOptions(data);
-            await inspectOllamaModel(options.baseUrl, data.model);
+            await inspectOllamaModel(options.baseUrl, data.model, {apiKey: options.apiKey,
+                ollamaOpenAICompatible: options.ollamaOpenAICompatible});
             data.baseUrl = options.baseUrl;
             data.contextLength = options.options.num_ctx;
-            data.apiKey = "";
+            data.ollamaOpenAICompatible = options.ollamaOpenAICompatible;
+            data.apiKey = options.apiKey;
         } else if (data.provider === "codex-cli") {
             if (data.purpose !== "coding") {
                 throw new Error("Codex CLI is supported only for Coding Assistant purpose.");
@@ -680,6 +724,7 @@ export function registerSettingsHandlers() {
             if (data.provider !== "ollama") {
                 delete list[i].baseUrl;
                 delete list[i].contextLength;
+                delete list[i].ollamaOpenAICompatible;
             }
         } else {
             list.push({

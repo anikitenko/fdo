@@ -40,9 +40,17 @@ test('floating assistant preserves its draft, shares the IDE session, and redock
             return !companion?.getParentWindow() && BrowserWindow.getFocusedWindow()?.id === ownerId;
         }, ownerId)).toBe(true);
         expect(await app.evaluate(() => globalThis.__assistantPreloadErrors)).toEqual([]);
-        // Show IDE now truly puts the independent assistant behind the editor.
-        // Bring it forward again before inspecting its visible controls.
+        const companionId = await app.evaluate(({BrowserWindow}) => {
+            const companion = BrowserWindow.getAllWindows().find(window => window.webContents.getURL() === 'about:blank');
+            companion.minimize();
+            return companion.id;
+        });
+        await expect.poll(() => app.evaluate(({BrowserWindow}, id) => BrowserWindow.fromId(id)?.isMinimized(), companionId)).toBe(true);
         await editor.getByRole('button', {name: 'Show assistant window'}).click();
+        await expect.poll(() => app.evaluate(({BrowserWindow}, id) => {
+            const companion = BrowserWindow.fromId(id);
+            return companion?.isVisible() && !companion.isMinimized() && BrowserWindow.getFocusedWindow()?.id === id;
+        }, companionId)).toBe(true);
         await expect(assistant.locator('#prompt-input')).toHaveValue('Keep this current request draft.');
         await expect(assistant.getByRole('button', {name: 'Submit', exact: true})).toBeInViewport();
         expect(await assistant.getByText('Smart Mode guidance', {exact: true}).evaluate(summary => summary.parentElement.open)).toBe(false);
@@ -57,7 +65,7 @@ test('floating assistant preserves its draft, shares the IDE session, and redock
         // a second assistant instance or a duplicate prompt field.
         expect(await editor.locator('#prompt-input').count()).toBe(0);
         await expect(editor.getByRole('button', {name: 'Show assistant window'})).toBeVisible();
-        await assistant.getByRole('button', {name: 'Return to editor'}).click();
+        await editor.getByRole('button', {name: /Return the assistant to the editor/}).click();
         await expect(prompt).toHaveValue('Edited in the floating window.');
         const secondWindow = app.waitForEvent('window');
         await editor.getByRole('button', {name: 'Open assistant window'}).click();
@@ -90,6 +98,37 @@ test('floating assistant preserves its draft, shares the IDE session, and redock
         await expect(working.getByTestId('ai-coding-request-progress')).toBeVisible();
         await expect(working.getByTestId('ai-coding-request-progress')).toBeInViewport();
         await expect(working.getByTestId('ai-coding-request-progress').getByRole('list', {name: 'Coding activity'})).toBeVisible();
+        const monitor = working.getByTestId('ai-coding-request-progress');
+        const beforeScroll = await monitor.boundingBox();
+        const surface = await monitor.evaluate(element => {
+            const scroll = element.previousElementSibling;
+            scroll.scrollTop = scroll.scrollHeight;
+            return {background: getComputedStyle(element).backgroundColor, scrollTop: scroll.scrollTop};
+        });
+        expect(surface.background).toBe('rgb(48, 56, 66)');
+        expect(surface.scrollTop).toBeGreaterThan(0);
+        const afterScroll = await monitor.boundingBox();
+        expect(afterScroll.y).toBeCloseTo(beforeScroll.y, 0);
+        await working.screenshot({path: testInfo.outputPath('execution-monitor-scrolled.png')});
+        await working.evaluate(() => document.body.classList.remove('bp6-dark'));
+        expect(await monitor.evaluate(element => getComputedStyle(element).backgroundColor)).toBe('rgb(255, 255, 255)');
+        await working.screenshot({path: testInfo.outputPath('execution-monitor-light.png')});
+        await working.evaluate(() => document.body.classList.add('bp6-dark'));
+        await monitor.getByRole('button', {name: 'Collapse execution progress'}).click();
+        await expect(monitor.getByRole('list', {name: 'Coding activity'})).toBeHidden();
+        await monitor.getByRole('button', {name: 'Expand execution progress'}).click();
+        await expect(monitor.getByRole('list', {name: 'Coding activity'})).toBeVisible();
+        await expect.poll(() => monitor.getByRole('list', {name: 'Coding activity'}).evaluate(list =>
+            getComputedStyle(list.parentElement).opacity)).toBe('1');
+        await app.evaluate(({BrowserWindow}) => {
+            BrowserWindow.getAllWindows().find(window => window.webContents.getURL() === 'about:blank').setContentSize(360, 500);
+        });
+        await expect.poll(async () => monitor.evaluate(element => {
+            const panel = element.parentElement.getBoundingClientRect();
+            const bounds = element.getBoundingClientRect();
+            return bounds.right <= panel.right && bounds.bottom <= panel.bottom && bounds.width <= panel.width && bounds.height <= panel.height;
+        })).toBe(true);
+        await working.screenshot({path: testInfo.outputPath('execution-monitor-narrow.png')});
         await expect(editor.getByRole('dialog', {name: 'AI Coding Agent status'})).toHaveCount(0);
         await working.getByRole('button', {name: 'Return to editor'}).click();
         await expect(editor.getByRole('button', {name: 'Stop', exact: true})).toBeVisible();

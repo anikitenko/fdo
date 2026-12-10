@@ -3,6 +3,7 @@ import * as style from "../Home.module.scss"
 import PropTypes from "prop-types";
 import {lazy, Suspense, useEffect, useState} from "react";
 import {sanitizeBlueprintIcon} from "../utils/presentation/blueprintIcons";
+import PluginNameFilter from "./plugin/PluginNameFilter";
 
 // Lazy load dialogs (only needed when opened)
 const CreatePluginDialog = lazy(() => import("./CreatePluginDialog.jsx").then(m => ({default: m.CreatePluginDialog})));
@@ -13,6 +14,7 @@ export const NavigationPluginsButton = ({
                                             all, buttonMenuRef, selectPlugin, deselectPlugin, deselectAllPlugins, removePlugin, setSearchActions, refreshPluginsState,
                                             capabilityFocusRequest,
                                             pluginFocusRequest,
+                                            onPluginFocusRequestConsumed,
                                             onCapabilityFocusRequestConsumed,
                                             pendingPluginScopeSuggestions,
                                             onPendingPluginScopeSuggestionResolved,
@@ -20,6 +22,10 @@ export const NavigationPluginsButton = ({
     const [showCreateDialog, setShowCreateDialog] = useState(false);
     const [showManageDialog, setShowManageDialog] = useState(false);
     const [showPluginsPopover, setShowPluginsPopover] = useState(false);
+    const [pluginFilter, setPluginFilter] = useState("");
+    useEffect(() => {
+        if (!showPluginsPopover) setPluginFilter("");
+    }, [showPluginsPopover]);
     useEffect(() => {
         if (!pluginFocusRequest?.pluginId) return;
         setShowPluginsPopover(false); setShowManageDialog(true);
@@ -119,6 +125,8 @@ export const NavigationPluginsButton = ({
                                       setShowCreateDialog={setShowCreateDialog}
                                       setShowManageDialog={setShowManageDialog}
                                       closePopover={() => setShowPluginsPopover(false)}
+                                      filter={pluginFilter}
+                                      setFilter={setPluginFilter}
                 />}
                 popoverClassName={style["plugins-popover"]}
                 interactionKind={"click"}
@@ -140,6 +148,7 @@ export const NavigationPluginsButton = ({
                                      refreshPluginsState={refreshPluginsState}
                                      focusRequest={capabilityFocusRequest}
                                      initialPluginRequest={pluginFocusRequest}
+                                     onInitialPluginRequestConsumed={onPluginFocusRequestConsumed}
                                      onFocusRequestConsumed={onCapabilityFocusRequestConsumed}
                                      pendingPluginScopeSuggestions={pendingPluginScopeSuggestions}
                                      onPendingPluginScopeSuggestionResolved={onPendingPluginScopeSuggestionResolved}
@@ -171,6 +180,12 @@ NavigationPluginsButton.propTypes = {
         }),
     }),
     onCapabilityFocusRequestConsumed: PropTypes.func,
+    pluginFocusRequest: PropTypes.shape({
+        requestId: PropTypes.oneOfType([PropTypes.string, PropTypes.number]),
+        pluginId: PropTypes.string,
+        action: PropTypes.oneOf(["export", "metrics"]),
+    }),
+    onPluginFocusRequestConsumed: PropTypes.func,
     pendingPluginScopeSuggestions: PropTypes.object,
     onPendingPluginScopeSuggestionResolved: PropTypes.func,
 }
@@ -184,8 +199,12 @@ const PluginsCard = ({
                          setShowCreateDialog,
                          setShowManageDialog,
                          closePopover,
+                         filter,
+                         setFilter,
                      }) => {
     const panelWidth = "500px";
+    const query = filter.trim().toLocaleLowerCase();
+    const filteredPlugins = all.filter(plugin => String(plugin.name || "").toLocaleLowerCase().includes(query));
 
     return (
         <div style={{width: panelWidth, maxWidth: "calc(100vw - 96px)"}}>
@@ -212,6 +231,9 @@ const PluginsCard = ({
                         )}
                     </div>
                 </div>
+                <div style={{padding: "0 16px 10px"}}>
+                    <PluginNameFilter value={filter} onChange={setFilter}/>
+                </div>
                 <Divider/>
                 <div style={{
                     padding: "14px 14px 12px", marginTop: "4px", maxHeight: "300px",
@@ -230,7 +252,10 @@ const PluginsCard = ({
                                 <span className={"bp6-text-muted"}>No plugins installed</span>
                             </div>
                         )}
-                        {all.map((plugin) => {
+                        {all.length > 0 && filteredPlugins.length === 0 && (
+                            <div role="status" className={"bp6-text-muted"}>No plugins match the filter.</div>
+                        )}
+                        {filteredPlugins.map((plugin) => {
                             return (
                                 <Card key={plugin.id} interactive={true} elevation={Elevation.ONE}
                                       selected={active.some((p) => p.id === plugin.id)}
@@ -306,4 +331,6 @@ PluginsCard.propTypes = {
     deselectAllPlugins: PropTypes.func,
     setShowManageDialog: PropTypes.func,
     closePopover: PropTypes.func,
+    filter: PropTypes.string.isRequired,
+    setFilter: PropTypes.func.isRequired,
 }
