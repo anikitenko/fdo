@@ -708,7 +708,7 @@ export function buildSmartModeGuidance({
     };
 }
 
-export default function AiCodingAgentPanel({ codeEditor, response, setResponse, onActivityChange, onShowTests, eventDocument = document, selectionFocusRequest = 0, deploymentReviewRequest = null }) {
+export default function AiCodingAgentPanel({ codeEditor, response, setResponse, onActivityChange, onShowTests, eventDocument = document, selectionFocusRequest = 0, deploymentReviewRequest = null, gitDraft = null }) {
     const scheduleUiFrame = callback => (eventDocument.defaultView || window).requestAnimationFrame(callback);
     const historyKey = historyStorageKey(virtualFS.sandboxName);
     const [conversation, setConversation] = useState(() => readHistory(localStorage, historyKey));
@@ -1523,6 +1523,13 @@ export default function AiCodingAgentPanel({ codeEditor, response, setResponse, 
         setPrompt(current=>current.includes(DEPLOYMENT_REVIEW_PROMPT)?current:DEPLOYMENT_REVIEW_PROMPT+(current.trim()?'\n\nAdditional engineer context:\n'+current:''));
         setTimeout(()=>promptInputRef.current?.focus(),0);
     };
+    const seenGitDraft = useRef(null);
+    useEffect(() => {
+        if (!gitDraft || seenGitDraft.current === gitDraft || isLoading || gitDraft.workspaceId !== virtualFS.sandboxName) return;
+        seenGitDraft.current = gitDraft;
+        setAction('explain');
+        setPrompt(previous => [previous, gitDraft.prompt].filter(Boolean).join('\n\n'));
+    }, [gitDraft, isLoading]);
     const deploymentRequestSeen=useRef(null);
     useEffect(()=>{
         if(!deploymentReviewRequest || deploymentRequestSeen.current===deploymentReviewRequest.id || deploymentReviewRequest.workspaceId!==virtualFS.sandboxName || isLoading)return;
