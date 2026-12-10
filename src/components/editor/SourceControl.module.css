@@ -42,9 +42,7 @@
     padding: 0;
     border-radius: 4px;
 }
-.panel button:hover:enabled,
-.history summary:hover,
-.drafts summary:hover {
+.panel button:hover:enabled {
     background: var(--hover);
 }
 .header,
@@ -63,8 +61,6 @@
 .panel .heading,
 .panel .branch,
 .panel .sectionToggle,
-.history summary,
-.panel .reviews,
 .panel .connect {
     display: flex;
     align-items: center;
@@ -87,6 +83,18 @@
     white-space: nowrap;
     text-overflow: ellipsis;
 }
+.srOnly {
+    position: absolute;
+    width: 1px;
+    height: 1px;
+    overflow: hidden;
+    clip-path: inset(50%);
+    white-space: nowrap;
+}
+@media (prefers-reduced-motion: no-preference) {
+    .refreshing { animation: repo-refresh 1s linear infinite; }
+}
+@keyframes repo-refresh { to { transform: rotate(360deg); } }
 .identity {
     padding: 12px 0 10px;
 }
@@ -112,6 +120,7 @@
     min-width: 0;
 }
 .panel .branch {
+    min-height: 26px;
     max-width: 100%;
     padding: 3px 0;
     font: 11px/1.5 var(--bp-typography-family-mono);
@@ -217,7 +226,7 @@
     background: var(--hover);
 }
 .panel .fileIcon {
-    width: 18px;
+    width: 26px;
     color: var(--muted);
 }
 .pathTarget {
@@ -250,43 +259,60 @@
 .mark[data-status='M'],
 .mark[data-status='R'],
 .mark[data-status='T'] {
-    color: #cc650a;
+    color: var(--bp-palette-orange-1);
 }
 .mark[data-status='A'],
 .mark[data-status='?'] {
-    color: #138a48;
+    color: var(--bp-palette-green-1);
 }
 .mark[data-status='D'],
 .mark[data-status='U'] {
-    color: #cc4747;
+    color: var(--bp-palette-red-1);
 }
-:global(.bp6-dark) .mark[data-status='M'] {
-    color: #ff932b;
+:global(.bp6-dark) .mark:is([data-status='M'], [data-status='R'], [data-status='T']) {
+    color: var(--bp-palette-orange-5);
 }
 :global(.bp6-dark) .mark:is([data-status='A'], [data-status='?']) {
-    color: #42c67b;
+    color: var(--bp-palette-green-5);
 }
-.footer {
+:global(.bp6-dark) .mark:is([data-status='D'], [data-status='U']) {
+    color: var(--bp-palette-red-5);
+}
+.navigation {
     display: flex;
-    align-items: baseline;
-    flex-wrap: wrap;
-    gap: 0 14px;
-    padding: 5px 0;
-    border-top: 1px solid var(--stroke);
-    margin-top: 6px;
+    align-items: center;
+    justify-content: space-between;
+    gap: 4px;
+    margin-bottom: 8px;
+    border-bottom: 1px solid var(--stroke);
+}
+.tabs { display: flex; gap: 12px; }
+.panel .tabs button {
+    min-height: 30px;
+    padding: 3px 2px;
+    border-bottom: 2px solid transparent;
+    font-size: 12px;
     color: var(--muted);
 }
-.history { min-width: 0; }
-.history[open] { width: 100%; }
-.history summary, .panel .reviews {
-    font-size: 12px;
-    min-height: 28px;
-    cursor: pointer;
-    list-style: none;
+.panel .tabs button[aria-selected="true"] {
+    border-bottom-color: var(--bp-emphasis-focus-color);
+    color: inherit;
+    font-weight: 600;
 }
-.history summary::-webkit-details-marker { display: none; }
-.history div { padding: 4px 0; }
-.history code, .history small, .drafts small { color: var(--muted); }
+.reviewLayout[hidden], .history[hidden] { display: none; }
+.history { padding: 4px 0 8px; }
+.history:focus-visible { outline: 2px solid var(--bp-emphasis-focus-color); outline-offset: -2px; }
+.commitList { margin: 0; padding: 0; list-style: none; }
+.commitList li {
+    display: grid;
+    grid-template-columns: 16px minmax(0, 1fr) auto;
+    gap: 8px;
+    align-items: center;
+    min-height: 30px;
+}
+.commitList li > span[title] { overflow: hidden; white-space: nowrap; text-overflow: ellipsis; }
+.commitList code, .commitList :global(.bp6-icon), .history small, .drafts small { color: var(--muted); }
+.commitList code { font: 11px/1.4 var(--bp-typography-family-mono); }
 .drafts { padding-bottom: 3px; }
 .setup,
 .branchMenu,
@@ -325,11 +351,6 @@
 }
 .drafts .filePath {
     flex: 1;
-}
-.history div {
-    white-space: nowrap;
-    overflow: hidden;
-    text-overflow: ellipsis;
 }
 @container (min-width: 438px) {
     .reviewLayout:has(.composer) {

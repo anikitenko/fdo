@@ -1,4 +1,4 @@
-import React, { useState } from 'react';
+import React, { useId, useState } from 'react';
 import { Callout, Icon, Menu, MenuDivider, MenuItem, PopoverNext } from '@blueprintjs/core';
 import * as styles from './SourceControl.module.css';
 import { getIconForFile } from './utils/fileIcons';
@@ -14,12 +14,16 @@ export default function SourceControl({ editor, activePath, wide = false, setWid
     const [message, setMessage] = useState(''),
         [branch, setBranch] = useState(''),
         [url, setUrl] = useState('');
+    const viewId = useId();
+    const [activeView, setActiveView] = useState('changes');
     const [draftsOpen, setDraftsOpen] = useState(false);
     const [diff, setDiff] = useState(null);
     const repo = status?.repository;
     const conflicts = status?.files.filter((f) => f.conflict) || [];
     const staged = status?.files.filter((f) => !f.conflict && f.index !== '.') || [];
     const working = status?.files.filter((f) => !f.conflict && f.worktree !== '.') || [];
+    const refreshing = ws.activity === 'Refreshing repository';
+    const commitDisabled = busy || conflicts.length > 0 || !staged.length || !message.trim();
     function action(op, fields = {}) {
         ws.run(
             async () => {
@@ -121,7 +125,6 @@ export default function SourceControl({ editor, activePath, wide = false, setWid
                         onClick={() => ws.save()}
                     />
                     <MenuItem text="Disconnect folder" disabled={busy} onClick={ws.disconnect} />
-                    <MenuDivider />
                 </>
             )}
         </Menu>
@@ -148,18 +151,24 @@ export default function SourceControl({ editor, activePath, wide = false, setWid
                     <button
                         className={styles.iconButton}
                         aria-label="Refresh repository"
-                        title="Refresh"
+                        title={refreshing ? ws.activity : 'Refresh'}
                         disabled={busy}
                         onClick={() => ws.run(() => ws.load(true))}
                     >
-                        <Icon icon="refresh" size={13} />
+                        <Icon
+                            icon="refresh"
+                            size={13}
+                            className={refreshing ? styles.refreshing : undefined}
+                        />
                     </button>
                 )}
-                <PopoverNext shouldReturnFocusOnClose arrow={false} placement="bottom-end" content={menu}>
-                    <button className={styles.iconButton} aria-label="Repository actions">
-                        <Icon icon="more" size={15} />
-                    </button>
-                </PopoverNext>
+                {folder && (
+                    <PopoverNext shouldReturnFocusOnClose arrow={false} placement="bottom-end" content={menu}>
+                        <button className={styles.iconButton} aria-label="Repository actions">
+                            <Icon icon="more" size={15} />
+                        </button>
+                    </PopoverNext>
+                )}
             </header>
             <div className={styles.body} hidden={!expanded && !wide}>
                 {ws.error && (
@@ -167,7 +176,12 @@ export default function SourceControl({ editor, activePath, wide = false, setWid
                         {ws.error}
                     </Callout>
                 )}
-                {busy && (
+                {refreshing && (
+                    <span role="status" className={styles.srOnly}>
+                        Refreshing repository
+                    </span>
+                )}
+                {busy && !refreshing && (
                     <div className={styles.notice} role="status">
                         {ws.activity}… <button onClick={ws.cancel}>Cancel</button>
                     </div>
@@ -282,11 +296,72 @@ export default function SourceControl({ editor, activePath, wide = false, setWid
                         </div>
                     </>
                 )}
-                <div className={styles.reviewLayout}>
+                {repo && (
+                    <div className={styles.navigation}>
+                        <div role="tablist" aria-label="Repository view" className={styles.tabs}>
+                            {['changes', 'history'].map((tab) => (
+                                <button
+                                    key={tab}
+                                    role="tab"
+                                    id={viewId + '-' + tab + '-tab'}
+                                    aria-controls={viewId + '-' + tab}
+                                    aria-selected={activeView === tab}
+                                    tabIndex={activeView === tab ? 0 : -1}
+                                    onClick={() => setActiveView(tab)}
+                                    onKeyDown={(event) => {
+                                        const other = tab === 'changes' ? 'history' : 'changes';
+                                        const next = {
+                                            ArrowLeft: other,
+                                            ArrowRight: other,
+                                            Home: 'changes',
+                                            End: 'history',
+                                        }[event.key];
+                                        if (!next) return;
+                                        event.preventDefault();
+                                        setActiveView(next);
+                                        document.getElementById(viewId + '-' + next + '-tab')?.focus();
+                                    }}
+                                >
+                                    {tab === 'changes' ? 'Changes' : 'Commit history'}
+                                </button>
+                            ))}
+                        </div>
+                        {status.pullRequests && (
+                            <button
+                                className={styles.iconButton}
+                                title="Pull requests"
+                                aria-label="Pull requests"
+                                onClick={() => ws.run(() => call('pullRequests'), 'Opening pull requests')}
+                            >
+                                <Icon icon="git-pull" size={14} />
+                            </button>
+                        )}
+                    </div>
+                )}
+                <div
+                    role={repo ? 'tabpanel' : undefined}
+                    id={viewId + '-changes'}
+                    aria-labelledby={repo ? viewId + '-changes-tab' : undefined}
+                    hidden={repo && activeView !== 'changes'}
+                    className={styles.reviewLayout}
+                >
                     {repo && (
                         <div className={styles.composer}>
                             <textarea
                                 aria-label="Commit message"
+                                aria-keyshortcuts="Control+Enter Meta+Enter"
+                                onKeyDown={(event) => {
+                                    if (
+                                        event.key !== 'Enter' ||
+                                        !(event.metaKey || event.ctrlKey) ||
+                                        event.nativeEvent.isComposing ||
+                                        event.repeat
+                                    )
+                                        return;
+                                    event.preventDefault();
+                                    event.stopPropagation();
+                                    if (!commitDisabled) action('commit', { message });
+                                }}
                                 rows={2}
                                 placeholder="Write a commit message…"
                                 value={message}
@@ -305,11 +380,13 @@ export default function SourceControl({ editor, activePath, wide = false, setWid
                                 </button>
                                 <button
                                     className={styles.commit}
-                                    disabled={busy || !!conflicts.length || !staged.length || !message.trim()}
+                                    disabled={commitDisabled}
                                     title={
                                         conflicts.length
                                             ? 'Resolve merge conflicts first'
-                                            : 'Stage files and enter a commit message'
+                                            : commitDisabled
+                                              ? 'Stage files and enter a commit message'
+                                              : 'Commit staged changes (Ctrl or ⌘ + Enter)'
                                     }
                                     onClick={() => action('commit', { message })}
                                 >
@@ -420,36 +497,37 @@ export default function SourceControl({ editor, activePath, wide = false, setWid
                     </div>
                 </div>
                 {repo && (
-                    <footer className={styles.footer}>
-                        <details className={styles.history}>
-                            <summary>
-                                <Icon icon="history" size={14} />
-                                Commit history
-                            </summary>
-                            {ws.historyError ? (
-                                <small role="alert">Could not load history. {ws.historyError}</small>
-                            ) : ws.history === null ? (
-                                <small role="status">Loading history…</small>
-                            ) : ws.history.length ? (
-                                ws.history.map((h) => (
-                                    <div key={h} title={h}>
-                                        <code>{h.split(' ')[0]}</code> {h.slice(h.indexOf(' ') + 1)}
-                                    </div>
-                                ))
-                            ) : (
-                                <small>No commits yet</small>
-                            )}
-                        </details>
-                        {status.pullRequests && (
-                            <button
-                                className={styles.reviews}
-                                onClick={() => ws.run(() => call('pullRequests'))}
-                            >
-                                <Icon icon="git-pull" size={14} />
-                                Pull requests
-                            </button>
+                    <section
+                        role="tabpanel"
+                        id={viewId + '-history'}
+                        aria-labelledby={viewId + '-history-tab'}
+                        hidden={activeView !== 'history'}
+                        tabIndex={0}
+                        className={styles.history}
+                    >
+                        {ws.historyError ? (
+                            <small role="alert">Could not load history. {ws.historyError}</small>
+                        ) : ws.history === null ? (
+                            <small role="status">Loading history…</small>
+                        ) : ws.history.length ? (
+                            <ol className={styles.commitList}>
+                                {ws.history.map((entry) => {
+                                    const separator = entry.indexOf(' ');
+                                    return (
+                                        <li key={entry}>
+                                            <Icon icon="git-commit" size={14} />
+                                            <span title={entry.slice(separator + 1)}>
+                                                {entry.slice(separator + 1)}
+                                            </span>
+                                            <code>{entry.slice(0, separator)}</code>
+                                        </li>
+                                    );
+                                })}
+                            </ol>
+                        ) : (
+                            <small>No commits yet</small>
                         )}
-                    </footer>
+                    </section>
                 )}
                 {[...view.conflicts].map((name) => (
                     <Callout intent="warning" key={name}>

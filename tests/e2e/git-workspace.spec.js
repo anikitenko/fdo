@@ -35,6 +35,7 @@ test('editor-only source attachment shares disk changes and preserves a dirty Mo
             .getByRole('region', { name: 'Source Control', exact: true })
             .getByRole('button', { name: 'Source Control', exact: true })
             .click();
+        await expect(panel.getByRole('button', { name: 'Repository actions' })).toHaveCount(0);
         await panel.screenshot({ animations: 'disabled', path: test.info().outputPath('disconnected.png') });
         await win.getByRole('button', { name: 'Connect source folder…' }).click();
         await expect(panel.getByRole('status')).toContainText('Connecting folder');
@@ -66,6 +67,8 @@ test('editor-only source attachment shares disk changes and preserves a dirty Mo
             .poll(() => win.evaluate(() => window.__editorTestApi.getFileContent('/shared.ts')))
             .toBe('export const version = 2;');
         const { execFileSync } = require('node:child_process');
+        execFileSync('git', ['config', 'user.name', 'FDO test'], { cwd: source });
+        execFileSync('git', ['config', 'user.email', 'fixture@example.invalid'], { cwd: source });
         execFileSync('git', ['branch', '-M', 'feature/cost-forecasting'], { cwd: source });
         execFileSync('git', ['remote', 'add', 'origin', 'https://github.com/example/finops-plugin.git'], {
             cwd: source,
@@ -178,6 +181,29 @@ test('editor-only source attachment shares disk changes and preserves a dirty Mo
         await win.screenshot({ animations: 'disabled', path: test.info().outputPath('branch-menu.png') });
         await win.keyboard.press('Escape');
         await expect(panel.getByRole('button', { name: 'Branch actions' })).toBeFocused();
+        const changesTab = panel.getByRole('tab', { name: 'Changes', exact: true });
+        const historyTab = panel.getByRole('tab', { name: 'Commit history' });
+        await changesTab.press('End');
+        await expect(historyTab).toBeFocused();
+        await expect(panel.getByText('No commits yet')).toBeVisible();
+        await historyTab.press('ArrowLeft');
+        await expect(draft).toHaveValue('Update shared plugin source');
+        await expect(stagedFile).toBeVisible();
+        const selectFile = stagedRows.getByRole('button', { name: 'Select shared.ts' });
+        const targetSize = await selectFile.boundingBox();
+        expect(Math.min(targetSize.width, targetSize.height)).toBeGreaterThanOrEqual(24);
+        await expect(panel.getByRole('button', { name: 'Commit staged (1)' })).toBeEnabled();
+        await draft.press('Control+Enter');
+        await expect(draft).toHaveValue('');
+        const committed = execFileSync('git', ['show', 'HEAD:shared.ts'], { cwd: source, encoding: 'utf8' });
+        expect(committed).toBe('export const version = 1;');
+        expect(await fs.readFile(target, 'utf8')).toBe('export const version = 2;');
+        await historyTab.click();
+        await expect(
+            panel.getByRole('listitem').filter({ hasText: 'Update shared plugin source' }),
+        ).toBeVisible();
+        await win.screenshot({ animations: 'disabled', path: test.info().outputPath('commit-history.png') });
+        await changesTab.click();
         await win.evaluate(() =>
             window.__editorTestApi.createFile('/src/features/billing/components/MonthlyReport.tsx', 'draft'),
         );
