@@ -53,8 +53,8 @@ test('editor-only source attachment shares disk changes and preserves a dirty Mo
         await expect(stagedRows).toContainText('1');
         await stagedRows.getByRole('button', { name: 'Staged changes', exact: true }).click();
         const stagedFile = stagedRows.getByRole('button', { name: 'Diff shared.ts', exact: true });
-        await stagedFile.focus();
-        await win.keyboard.press('Shift+F10');
+        await expect(stagedFile).toBeEnabled();
+        await stagedFile.press('Shift+F10');
         await expect(win.getByText('Open in editor', { exact: true })).toBeVisible();
         await win.keyboard.press('Escape');
         await expect(stagedFile).toBeFocused();
