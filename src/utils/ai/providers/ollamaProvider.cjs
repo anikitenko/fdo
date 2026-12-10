@@ -1,5 +1,5 @@
 const {assertProviderNotHtml, readProviderJson, findProviderResponseError} = require('./providerResponseDiagnostics.cjs');
-const {createHash} = require('node:crypto');
+const {pbkdf2Sync} = require('node:crypto');
 
 const DEFAULT_OLLAMA_URL = "http://127.0.0.1:11434";
 const CODING_METADATA_TTL_MS = 120000;
@@ -99,8 +99,10 @@ async function inspectOllamaModel(baseUrl, model, {requireVision = false, reuseC
     options.signal?.throwIfAborted();
     const openAI = ollamaOpenAIMode(baseUrl, ollamaOpenAICompatible);
     const host = ollamaApiBaseUrl(baseUrl, openAI);
-    const key = reuseCodingMetadata && JSON.stringify([host, openAI, model,
-        createHash('sha256').update(ollamaAccessToken(options.apiKey)).digest('hex')]);
+    const token = ollamaAccessToken(options.apiKey);
+    const tokenSalt = `${host}|${openAI ? "openai" : "native"}|${model}`;
+    const tokenKey = pbkdf2Sync(token, tokenSalt, 210000, 32, 'sha256').toString('hex');
+    const key = reuseCodingMetadata && JSON.stringify([host, openAI, model, tokenKey]);
     const cached = key && codingMetadata.get(key);
     const fresh = cached && Date.now() - cached.checkedAt < CODING_METADATA_TTL_MS;
     let data = fresh ? cached.data : null;
