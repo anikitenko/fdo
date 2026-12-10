@@ -222,6 +222,7 @@ export function registerGitOpsHandlers({ipcMain, settings, safeStorage, getMainW
         if (busy) throw new Error('Wait for the current repository operation to finish.');
         const repository = repositories().find(item => item.id === id);
         if (!repository || !pausedNames(id).includes(pluginName)) throw new Error('Choose a paused plugin.');
+        requireDeclaredPlugin(repository.manifest.spec.plugins, pluginName);
         busy = true;
         begin('resumePlugin', repository);
         try {

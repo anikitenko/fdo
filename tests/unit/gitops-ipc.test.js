@@ -306,3 +306,18 @@ test('repository checks skip a paused plugin and resume refreshes the declaratio
     expect(verify).toHaveBeenCalledTimes(1);
     expect(sync).toHaveBeenCalledWith(expect.objectContaining({pluginName: 'example', resume: true}));
 });
+
+test('rejects resume when a paused plugin was removed from the refreshed manifest', async () => {
+    await invoke('SAVE', input);
+    const id = store[0].id;
+    const target = {id, pluginName: 'example'};
+    expect(await invoke('PAUSE_PLUGIN', target)).toMatchObject({success: true});
+    store[0] = {...store[0], manifest: {...store[0].manifest, spec: {plugins: []}}};
+    verify.mockResolvedValue({...verified, manifest: {...verified.manifest, spec: {plugins: []}}});
+    sync.mockClear();
+    expect(await invoke('RESUME_PLUGIN', target)).toMatchObject({
+        success: false,
+        error: expect.stringContaining('no longer in the collection'),
+    });
+    expect(sync).not.toHaveBeenCalled();
+});

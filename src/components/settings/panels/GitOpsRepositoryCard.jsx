@@ -77,19 +77,21 @@ export default function GitOpsRepositoryCard({repository, expanded, onToggle, bu
                             const status = repository.pluginStatuses?.find(item => item.name === plugin.name);
                             const paused = pausedNames.includes(plugin.name);
                             const installed = repository.installedPlugins?.find(item => item.name === plugin.name);
+                            const missingDeclaration = paused && !declared.some(item => item.name === plugin.name);
                             return <section className={styles.plugin} key={plugin.name} aria-label={`Plugin ${plugin.name}`}>
                                 <div className={styles.pluginHeader}><strong>{plugin.name}</strong>
                                     <Tag variant="minimal" intent={status?.state === 'error' ? 'danger' : status?.state === 'awaiting_approval' ? 'warning' : status?.state === 'synced' ? 'success' : 'none'}>
                                         {paused ? 'Paused' : status?.state === 'awaiting_approval'?'Awaiting approval':status?.state==='declined'?'Version declined':status?.state === 'error' ? 'Check failed' : status?.state === 'checking' ? 'Checking…' : installed ? 'Installed' : 'Not installed'}
                                     </Tag>
-                                    {installed && <Button size="small" disabled={busy} onClick={() => paused ? setConfirmResume(plugin.name) : onAction('pausePlugin', repository.id, plugin.name)}>
+                                    {installed && <Button size="small" disabled={busy || missingDeclaration} onClick={() => paused ? setConfirmResume(plugin.name) : onAction('pausePlugin', repository.id, plugin.name)}>
                                         {paused ? 'Resume sync' : 'Pause sync'}
                                     </Button>}
                                     {!paused && <Button size="small" icon="refresh" disabled={busy || status?.state === 'checking'} loading={status?.state === 'checking'} onClick={() => onAction('syncPlugin', repository.id, plugin.name)}>
                                         Check for updates
                                     </Button>}
                                 </div>
-                                {paused && !plugin.repository && <Callout>This plugin is no longer declared in the collection. Its local files are available.</Callout>}
+                                {paused && missingDeclaration && <Callout intent="warning" title="Restore the plugin declaration">This plugin is no longer declared in the collection. Restore it in the collection manifest before Resume sync is available. The paused local files remain available, and the export below uses the installed copy, not unsaved editor changes.</Callout>}
+                                {paused && <Callout intent="primary" title="Export uses the installed source">The export reads files from the installed plugin directory. It does not include unsaved editor workspace changes. Save and close or deploy editor changes before exporting if they should be included.</Callout>}
                                 {paused && confirmResume === plugin.name && <Callout intent="warning" title="Replace local plugin files?">
                                     Resuming sync replaces all local edits with the repository version at {plugin.targetRevision || 'the configured revision'}.
                                     <Button disabled={busy} onClick={() => setExportPlugin(installed)}>Export local copy</Button>

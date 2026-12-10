@@ -189,6 +189,35 @@ describe("plugin IPC deploy from editor", () => {
         expect(await handler({},'plugin-a','new-signer')).toMatchObject({success:false});
         expect(manager.sendToMainWindow).not.toHaveBeenCalled();
     });
+    test.each(['DEPLOY_FROM_EDITOR','SAVE_FROM_EDITOR'])('%s rejects an editor opened against a replaced installation', async channelKey => {
+        jest.resetModules();
+        const {ipcMain} = require('electron');
+        const {registerPluginHandlers} = require('../../src/ipc/plugin');
+        const {PluginChannels} = require('../../src/ipc/channels');
+        mockGetPlugin.mockReturnValueOnce({
+            id: 'plugin-a',
+            home: '/tmp/plugins/plugin-a-installation-b',
+            gitops: {paused: true},
+        });
+        ipcMain.handle.mockClear();
+        registerPluginHandlers();
+        const handler = ipcMain.handle.mock.calls.find(([channel]) => channel === PluginChannels[channelKey])[1];
+        const data = {
+            name: 'plugin-a',
+            sandbox: 'sandbox-1',
+            dir: '/tmp/plugins/plugin-a-installation-a',
+            installationHome: '/tmp/plugins/plugin-a-installation-a',
+            entrypoint: 'dist/index.cjs',
+            metadata: {name: 'Plugin A'},
+            rootCert: 'root-cert',
+            content: [],
+        };
+        const result = await handler({sender: {}}, data);
+        expect(result.success).toBe(false);
+        expect(result.error).toContain('installation changed');
+        expect(require('../../src/utils/filesystem/ensureAndWrite').default).not.toHaveBeenCalled();
+        expect(require('../../src/utils/plugins/runtime/syncPluginDir').syncPluginDir).not.toHaveBeenCalled();
+    });
 
 });
 test.each(['DEPLOY_FROM_EDITOR','SAVE_FROM_EDITOR','SIGN'])('registry-managed plugins reject local %s mutations',async channelKey=>{

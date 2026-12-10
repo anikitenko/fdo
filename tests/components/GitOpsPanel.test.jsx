@@ -181,6 +181,8 @@ test('offers an export and requires confirmation before restoring a paused plugi
     fireEvent.click(await screen.findByRole('button', {name: 'Plugins (1)'}));
     fireEvent.click(await screen.findByRole('button', {name: 'Resume sync'}));
     expect(screen.getByRole('button', {name: 'Export local copy'})).toBeEnabled();
+    expect(screen.getByText('Export uses the installed source')).toBeInTheDocument();
+    expect(screen.getByText(/does not include unsaved editor workspace changes/)).toBeInTheDocument();
     expect(api.resumePlugin).not.toHaveBeenCalled();
     fireEvent.click(screen.getByRole('button', {name: 'Cancel'}));
     expect(screen.queryByRole('button', {name: 'Discard local edits and resume sync'})).toBeNull();
@@ -188,4 +190,25 @@ test('offers an export and requires confirmation before restoring a paused plugi
     fireEvent.click(screen.getByRole('button', {name: 'Discard local edits and resume sync'}));
     await waitFor(() => expect(api.resumePlugin).toHaveBeenCalledWith('one', 'example'));
     expect(await screen.findByRole('button', {name: 'Pause sync'})).toBeEnabled();
+});
+
+test('disables resume for a paused plugin removed from the manifest', async () => {
+    const api = window.electron.settings.gitops;
+    api.resumePlugin = jest.fn();
+    const installedPlugins = [{id: 'example-id', name: 'example', commit: repository.commit}];
+    api.list.mockResolvedValue({
+        success: true,
+        repositories: [{
+            ...repository,
+            manifest: {...repository.manifest, spec: {plugins: []}},
+            installedPlugins,
+            pausedPlugins: ['example'],
+        }],
+    });
+    render(<GitOpsPanel />);
+    fireEvent.click(await screen.findByRole('button', {name: 'Plugins (1)'}));
+    expect(screen.getByText('Restore the plugin declaration')).toBeInTheDocument();
+    expect(screen.getByText(/Restore it in the collection manifest before Resume sync is available/)).toBeInTheDocument();
+    expect(screen.getByRole('button', {name: 'Resume sync'})).toBeDisabled();
+    expect(api.resumePlugin).not.toHaveBeenCalled();
 });

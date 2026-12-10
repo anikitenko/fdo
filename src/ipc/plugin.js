@@ -861,6 +861,14 @@ function registerEditorBuild(name, metadata, home, entrypoint, capabilities) {
     registry.addPlugin(name, metadata, home, entrypoint, true, capabilities);
 }
 
+function assertEditorInstallationIdentity(plugin, installationHome) {
+    if (!installationHome) return;
+    if (!plugin) throw new Error('The plugin installation changed. Reopen the plugin before saving or deploying.');
+    if (path.resolve(plugin.home) !== path.resolve(installationHome)) {
+        throw new Error('The plugin installation changed. Reopen the plugin before saving or deploying.');
+    }
+}
+
 export function registerPluginHandlers() {
     const recordUiLifecycle = createPluginUiLifecycleRecorder({
         root: () => process.env.FDO_E2E_USER_DATA_DIR || app.getPath('userData'),
@@ -2358,6 +2366,7 @@ export function registerPluginHandlers() {
             const pluginORM = new PluginORM(PLUGINS_REGISTRY_FILE);
             const userORM = new UserORM(USER_CONFIG_FILE);
             const plugin = pluginORM.getPlugin(data.name);
+            assertEditorInstallationIdentity(plugin, data.installationHome);
             let pathToDir = path.join(PLUGINS_DIR, `${data.name}_${data.sandbox}`)
             if (plugin?.registry) return {success: false, error: 'This plugin is managed by the registry. Install a registry release, or export a source copy for local development.'};
             if (plugin?.gitops && !plugin.gitops.paused) return {success: false, error: 'This plugin is managed by GitOps. Pause sync before deploying local edits.'};
@@ -2421,6 +2430,7 @@ export function registerPluginHandlers() {
         try {
             const pluginORM = new PluginORM(PLUGINS_REGISTRY_FILE);
             const plugin = pluginORM.getPlugin(data.name);
+            assertEditorInstallationIdentity(plugin, data.installationHome);
             let pathToDir;
             if (plugin?.registry) return {success: false, error: 'This plugin is managed by the registry. Install a registry release, or export a source copy for local development.'};
             if (plugin?.gitops && !plugin.gitops.paused) return {success: false, error: 'This plugin is managed by GitOps. Pause sync before saving local edits.'};
