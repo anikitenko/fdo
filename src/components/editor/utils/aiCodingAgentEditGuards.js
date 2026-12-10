@@ -1,3 +1,6 @@
+import {parse} from '@babel/parser';
+import {traverseFast} from '@babel/types';
+
 const GUIDE_PATH = '/skill.md';
 
 export function isPluginGuidePath(path = '') {
@@ -72,77 +75,69 @@ function parseExplicitQuotedAssignments(prompt = '') {
     return assignments;
 }
 
-function findObjectEnd(source, openIndex) {
-    let depth = 0;
-    let quote = '';
-    let escaped = false;
-    let lineComment = false;
-    let blockComment = false;
-    for (let index = openIndex; index < source.length; index += 1) {
-        const char = source[index];
-        const next = source[index + 1];
-        if (lineComment) {
-            if (char === '\n') lineComment = false;
-            continue;
-        }
-        if (blockComment) {
-            if (char === '*' && next === '/') { blockComment = false; index += 1; }
-            continue;
-        }
-        if (quote) {
-            if (escaped) escaped = false;
-            else if (char === '\\') escaped = true;
-            else if (char === quote) quote = '';
-            continue;
-        }
-        if (char === '/' && next === '/') { lineComment = true; index += 1; continue; }
-        if (char === '/' && next === '*') { blockComment = true; index += 1; continue; }
-        if (char === '"' || char === "'" || char === '`') { quote = char; continue; }
-        if (char === '{') depth += 1;
-        if (char === '}' && --depth === 0) return index + 1;
-    }
-    return -1;
+function propertyName(node, computed) {
+    if (node?.type === 'StringLiteral') return node.value;
+    if (!computed && node?.type === 'Identifier') return node.name;
 }
 
-function quotedPropertyMatches(objectSource, property, expectedValue) {
-    const escapedProperty = property.replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
-    const matcher = new RegExp(`(?:^|[,{]\\s*)(?:${escapedProperty}|["']${escapedProperty}["'])\\s*:\\s*(["'])((?:\\\\.|(?!\\1)[\\s\\S])*)\\1(?=\\s*[,}])`, 'g');
-    let match;
-    while ((match = matcher.exec(objectSource)) !== null) {
-        if (decodeQuotedValue(match[2]) === expectedValue) return true;
-    }
-    return false;
+function bindingPath(node) {
+    if (node?.type === 'Identifier') return node.name;
+    if (node?.type === 'ThisExpression') return '';
+    if (node?.type !== 'MemberExpression') return undefined;
+    const base = bindingPath(node.object);
+    const key = propertyName(node.property, node.computed);
+    if (base !== undefined && key !== undefined) return base ? `${base}.${key}` : key;
 }
 
-function findMetadataObjects(source) {
-    const patterns = [
-        /\b(?:const|let|var)\s+metadata\s*(?::[^=]+)?=\s*\{/g,
-        /\b(?:private\s+|public\s+|protected\s+)?(?:readonly\s+)?_metadata\s*(?::[^=]+)?=\s*\{/g,
-        /\bget\s+metadata\s*\([^)]*\)\s*(?::[^{}]+)?\{\s*return\s*\{/g,
-    ];
-    const objects = [];
-    patterns.forEach(pattern => {
-        let match;
-        while ((match = pattern.exec(source)) !== null) {
-            const openIndex = source.indexOf('{', match.index + match[0].length - 1);
-            const end = findObjectEnd(source, openIndex);
-            if (end > openIndex) objects.push(source.slice(openIndex, end));
+function contradictsScriptAssignment(ast, {property, value}) {
+    const values = [];
+    function collect(path, expression) {
+        if (!path || !expression) return;
+        if (path === property) {
+            values.push(expression.type === 'StringLiteral' ? expression.value : undefined);
+        } else if (property.startsWith(path + '.') && expression.type === 'ObjectExpression') {
+            for (const field of expression.properties) {
+                const key = propertyName(field.key, field.computed);
+                if (key !== undefined) collect(path + '.' + key, field.value);
+            }
+        }
+    }
+    traverseFast(ast, node => {
+        if (node.type === 'VariableDeclarator') collect(bindingPath(node.id), node.init);
+        if (node.type === 'AssignmentExpression' && node.operator === '=') collect(bindingPath(node.left), node.right);
+        if (node.type === 'ClassProperty') {
+            const key = propertyName(node.key, node.computed);
+            collect(key === '_metadata' && property.startsWith('metadata.') ? 'metadata' : key, node.value);
+        }
+        if (node.type === 'ClassMethod' && node.kind === 'get') {
+            const key = propertyName(node.key, node.computed);
+            for (const statement of node.body.body) {
+                if (statement.type === 'ReturnStatement') collect(key, statement.argument);
+            }
         }
     });
-    return objects;
+    return values.length > 0 && values.every(literal => literal !== undefined && literal !== value);
 }
 
-function hasExpectedQuotedAssignment(source, assignment) {
-    const propertyParts = assignment.property.split('.');
-    const leafProperty = propertyParts[propertyParts.length - 1];
-    const directProperty = assignment.property.replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
-    const directAssignment = new RegExp(`\\b${directProperty}\\s*=\\s*(["'])((?:\\\\.|(?!\\1)[\\s\\S])*)\\1(?=\\s*[;,)}])`, 'g');
-    let match;
-    while ((match = directAssignment.exec(source)) !== null) {
-        if (decodeQuotedValue(match[2]) === assignment.value) return true;
+function assignmentContradicted(file, assignment) {
+    if (/\.json$/i.test(file.path)) {
+        let value;
+        try { value = JSON.parse(file.content); } catch { return false; }
+        for (const key of assignment.property.split('.')) {
+            if (!value || typeof value !== 'object' || !Object.hasOwn(value, key)) return true;
+            value = value[key];
+        }
+        return value !== assignment.value;
     }
-    if (propertyParts.length !== 2 || propertyParts[0] !== 'metadata') return false;
-    return findMetadataObjects(source).some(objectSource => quotedPropertyMatches(objectSource, leafProperty, assignment.value));
+    if (!/\.[cm]?[jt]sx?$/i.test(file.path)) return false;
+    let ast;
+    try {
+        ast = parse(file.content, {sourceType: 'unambiguous', allowUndeclaredExports: true,
+            plugins: ['typescript', 'jsx', 'decorators-legacy']});
+    } catch {
+        return false;
+    }
+    return contradictsScriptAssignment(ast, assignment);
 }
 
 export function getExplicitQuotedAssignmentViolations(prompt = '', files = [], defaultPath = '') {
@@ -153,7 +148,7 @@ export function getExplicitQuotedAssignmentViolations(prompt = '', files = [], d
         const filePath = assignment.filePath || defaultPath || (files.length === 1 ? files[0].path : '');
         if (!filePath) return [];
         const candidate = filesByPath.get(filePath);
-        if (candidate && hasExpectedQuotedAssignment(String(candidate.content || ''), assignment)) return [];
+        if (candidate && !assignmentContradicted(candidate, assignment)) return [];
         return [`${filePath}: Explicit requested value not satisfied: ${assignment.property} must equal ${JSON.stringify(assignment.value)} in the applied source.`];
     });
 }

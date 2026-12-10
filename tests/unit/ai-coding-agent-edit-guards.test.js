@@ -30,12 +30,29 @@ describe("AI coding agent edit guards", () => {
 
     test("requires the exact explicitly quoted value in the candidate source", () => {
         const prompt = 'Update metadata.description in /index.ts to "A focused monitoring plugin.".';
-        const incorrect = [{path: "/index.ts", content: 'private readonly _metadata = {description: "A focused monitoring plugin"};'}];
-        const correct = [{path: "/index.ts", content: 'private readonly _metadata = {description: "A focused monitoring plugin."};'}];
+        const incorrect = [{path: "/index.ts", content: 'class Plugin { private readonly _metadata = {description: "A focused monitoring plugin"}; }'}];
+        const correct = [{path: "/index.ts", content: 'class Plugin { private readonly _metadata = {description: "A focused monitoring plugin."}; }'}];
         expect(getExplicitQuotedAssignmentViolations(prompt, incorrect)).toEqual([
             '/index.ts: Explicit requested value not satisfied: metadata.description must equal "A focused monitoring plugin." in the applied source.',
         ]);
         expect(getExplicitQuotedAssignmentViolations(prompt, correct)).toEqual([]);
+    });
+
+    test.each([
+        ['/package.json', 'name', '{"name":"renamed-plugin"}'],
+        ['/package.json', 'plugin.name', '{"plugin":{"name":"renamed-plugin"}}'],
+        ['/index.js', 'name', 'const name = "renamed-plugin"'],
+        ['/index.ts', 'plugin.name', 'const plugin = {name: "renamed-plugin"}'],
+    ])("validates %s using the target syntax (%s)", (path, property, content) => {
+        const check = source => getExplicitQuotedAssignmentViolations(
+            `Change ${property} in ${path} to "renamed-plugin"`, [{path, content: source}]);
+        expect(check(content)).toEqual([]);
+        expect(check(content.replace("renamed-plugin", "old"))).toHaveLength(1);
+    });
+
+    test("leaves unsupported source formats to their own validation", () => {
+        expect(getExplicitQuotedAssignmentViolations('Change name in /plugin.yaml to "new"',
+            [{path: "/plugin.yaml", content: "name: new"}])).toEqual([]);
     });
 
     test("does not enforce unscoped quoted prose as a source assignment", () => {

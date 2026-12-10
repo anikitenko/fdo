@@ -4863,13 +4863,20 @@ Rules:
         if (blockedGuidePaths.length) {
             return refuseCandidate(`Refused to change the existing ${blockedGuidePaths.join(', ')} because this request did not ask to change the plugin guide. No files were changed.`, "unrequested-plugin-guide");
         }
+        let candidateText = codeToInsert;
+        if (!targetFileContent && applyDecision.mode === "replace-selection") {
+            const fullRange = model.getFullModelRange();
+            const prefix = model.getValueInRange({...fullRange, endLineNumber: selection.startLineNumber, endColumn: selection.startColumn});
+            const suffix = model.getValueInRange({...fullRange, startLineNumber: selection.endLineNumber, startColumn: selection.endColumn});
+            candidateText = prefix + codeToInsert + suffix;
+        }
         const literalViolations = getExplicitQuotedAssignmentViolations(requestPrompt,
-            [{path: candidatePath, content: codeToInsert}], candidatePath);
+            [{path: candidatePath, content: candidateText}], candidatePath);
         if (literalViolations.length) return refuseCandidate(`${literalViolations.join(' ')} No files were changed.`);
         const appliedSummary = buildAppliedChangeSummary({
             filePath: targetFilePath || currentModelPath,
             beforeText: currentFileText,
-            afterText: codeToInsert,
+            afterText: candidateText,
             mode: targetFileContent ? "replace-target-file" : applyDecision.mode,
         });
         if (targetFileContent && targetFilePath) {

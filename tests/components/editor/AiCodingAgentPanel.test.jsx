@@ -3440,6 +3440,28 @@ describe('explicit coding action contracts', () => {
         expect(virtualFS.setFileContent).not.toHaveBeenCalled();
     });
 
+    test('checks the composed assignment while applying only the selected literal', async () => {
+        const source = 'const other = "Old"; const title = "Old";';
+        const {editor, model, setValue} = editorFor(source);
+        const startColumn = source.lastIndexOf('"Old"') + 1;
+        const selection = {startLineNumber: 1, startColumn, endLineNumber: 1, endColumn: startColumn + 5};
+        editor.getSelection = () => selection;
+        model.getValueInRange = range => source.slice(range.startColumn - 1, range.endColumn - 1);
+        model.pushEditOperations.mockImplementation((_, [edit]) => {
+            setValue(source.slice(0, edit.range.startColumn - 1) + edit.text + source.slice(edit.range.endColumn - 1));
+        });
+        virtualFS.getFileName.mockReturnValue('/index.ts');
+        window.electron.aiCodingAgent.editCode.mockImplementation(replyWith('```typescript\n"Hello"\n```'));
+        render(<TestHarness codeEditor={editor}/>);
+        fireEvent.change(await screen.findByLabelText('Changes'), {target: {value: 'apply'}});
+        fireEvent.change(screen.getByLabelText('Action'), {target: {value: 'edit'}});
+        fireEvent.change(screen.getByRole('textbox'), {target: {value: 'Set title to "Hello"'}});
+        fireEvent.click(screen.getByRole('button', {name: 'Submit'}));
+
+        await waitFor(() => expect(model.getValue()).toBe('const other = "Old"; const title = "Hello";'));
+        expect(window.electron.aiCodingAgent.editCode).toHaveBeenCalledTimes(1);
+    });
+
     test('an incorrect explicitly quoted value is rejected before write and corrected in one bounded retry', async () => {
         const {editor, model} = editorFor();
         const originalPrompt = 'Change value in /index.ts to "A focused monitoring plugin."';
