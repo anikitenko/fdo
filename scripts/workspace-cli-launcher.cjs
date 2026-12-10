@@ -42,7 +42,9 @@ function run() {
     if (!/^\d+$/.test(timeout) || Number(timeout) < 1 || Number(timeout) > 2147483647 || !['quiet','error','info'].includes(logLevel)) {
         return fail('INVALID_CONFIGURATION', 'Set FDO_TIMEOUT_MS to 1–2147483647 and FDO_LOG_LEVEL to quiet, error or info.', 2);
     }
-    const temp = fs.mkdtempSync(path.join(os.tmpdir(), 'fdo-operation-'));
+    let temp;
+    try {temp = fs.mkdtempSync(path.join(os.tmpdir(), 'fdo-operation-'));}
+    catch (error) {return fail(error.code || 'HOST_UNAVAILABLE', `Unable to create operation temporary directory: ${error.message}`, 1);}
     const env = Object.fromEntries(['PATH','SystemRoot','WINDIR','LANG','LC_ALL','TMPDIR','TEMP','TMP'].filter(key => process.env[key]).map(key => [key, process.env[key]]));
     Object.assign(env, {FDO_OPERATION_TEMP: temp, FDO_SDK_LOG_ROOT: temp});
     const windows = process.platform === 'win32';
