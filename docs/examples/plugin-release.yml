@@ -3,6 +3,9 @@ name: Sign plugin release
 on: workflow_dispatch
 permissions:
   contents: read
+concurrency:
+  group: plugin-release
+  cancel-in-progress: false
 jobs:
   sign:
     if: github.ref == 'refs/heads/main'
@@ -10,7 +13,7 @@ jobs:
     runs-on: [self-hosted, fdo-release]
     timeout-minutes: 15
     steps:
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683
         with:
           persist-credentials: false
       - name: Sign reviewed source using the runner owner's registry identity
@@ -21,7 +24,7 @@ jobs:
           set -euo pipefail
           test -n "$CERTIFICATE"
           fdo sign archive "$GITHUB_WORKSPACE" --certificate "$CERTIFICATE" --output "$RUNNER_TEMP/release-$GITHUB_RUN_ID-$GITHUB_RUN_ATTEMPT.zip"
-      - uses: actions/upload-artifact@v4
+      - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02
         with:
           name: signed-registry-submission
           path: ${{ runner.temp }}/release-${{ github.run_id }}-${{ github.run_attempt }}.zip
