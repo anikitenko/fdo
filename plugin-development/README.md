@@ -32,3 +32,5 @@ npm run test:unit -- --runInBand tests/unit/plugin-development-toolkit.test.js t
 node scripts/build-web-export-assets.cjs
 node --test tests/cli/workspace-cli.test.cjs
 ```
+
+External agents can also use the [local FDO MCP server](../docs/PLUGIN_MCP_SERVER.md) for toolkit discovery and scoped starter operations.
