@@ -42,7 +42,12 @@ export function collectPluginWorkspaceFiles(latestContent = {}) {
 }
 
 function toWorkspacePath(rootDir, virtualPath) {
-    return path.join(rootDir, virtualPath.replace(/^\/+/, ""));
+    const destination = path.resolve(rootDir, virtualPath.replace(/^\/+/, ""));
+    const relative = path.relative(rootDir, destination);
+    if (relative === ".." || relative.startsWith(".." + path.sep) || path.isAbsolute(relative)) {
+        throw new Error("Workspace file paths must stay inside the temporary workspace.");
+    }
+    return destination;
 }
 
 async function materializeWorkspace(rootDir, files) {
