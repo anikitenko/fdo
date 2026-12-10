@@ -3,6 +3,16 @@ on:
   workflow_dispatch:
   pull_request:
     paths:
+      - 'plugin-development/**'
+      - 'src/components/editor/utils/**'
+      - 'src/utils/ai/codex/**'
+      - 'src/ipc/aiExtensions.js'
+      - 'src/ipc/settings.js'
+      - 'src/utils/sdk/**'
+      - 'contracts/**'
+      - 'package*.json'
+      - 'docs/**'
+      - 'tests/unit/plugin-*.test.js'
       - 'src/utils/system/**'
       - 'src/utils/plugins/**'
       - 'scripts/*workspace-cli*.cjs'
@@ -31,6 +41,7 @@ jobs:
       - run: node scripts/build-workspace-cli.cjs
       - run: node scripts/build-web-export-assets.cjs
       - run: node --test tests/cli/workspace-cli.test.cjs
+      - run: npm run test:unit -- --runInBand tests/unit/plugin-development-toolkit.test.js tests/unit/plugin-starter-templates.test.js tests/unit/cli-scaffold.test.js tests/unit/ai-extensions-ipc.test.js tests/unit/live-ui-static-preview.test.js
       - name: Build a representative plugin
         run: |
           set -euo pipefail

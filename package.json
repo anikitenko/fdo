@@ -309,6 +309,7 @@
       "!dist/main/node_modules/@openai/codex*/**/*"
     ],
     "extraResources": [
+      {"from": "plugin-development/skills", "to": "plugin-development/skills"},
       {
         "from": "dist/legal",
         "to": "legal"
