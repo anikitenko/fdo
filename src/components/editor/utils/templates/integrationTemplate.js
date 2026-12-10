@@ -33,7 +33,7 @@ class Integration extends FDO_SDK {
     declareCapabilities() { return ${ai ? "createAICapabilityBundle(['request'])" : "createNetworkCapabilityBundle({transports: ['https'], scopeId: 'public-web-secure'})"}; }
     init(): void {${ai ? '' : `
         PluginRegistry.registerHandler('loadStatus', async () => {
-            const response = await fetch('https://www.githubstatus.com/api/v2/status.json', {signal: this.signal, redirect: 'error'});
+            const response = await fetch('https://www.githubstatus.com/api/v2/status.json', {signal: AbortSignal.any([this.signal, AbortSignal.timeout(10000)]), redirect: 'error'});
             if (!response.ok) throw new Error('Status service returned HTTP ' + response.status);
             const data = await response.json();
             return {message: readMessage(data?.status?.description)};
