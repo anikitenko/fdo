@@ -69,6 +69,7 @@ export default function GitOpsPanel({focusRepositoryId}) {
             setOperation(result.operation || null);
             setRepositories(result.repositories);
             const messages = {verify: 'Repository access and manifest verified.', sync: 'Plugin checks completed. See each plugin for its result.',
+                pausePlugin: 'Sync paused. Local editing is enabled.', resumePlugin: 'Repository version checked. See the plugin status below.',
                 syncPlugin: `Check completed for ${value}.`, setInterval: 'Automatic check interval saved.',
                 reviewUpdate: 'Update review saved.', setAutoSync: value ? 'Automatic synchronization enabled.' : 'Automatic synchronization paused.'};
             if (method === 'remove') setNotice('Subscription and credentials removed. Installed plugins are now managed locally.');

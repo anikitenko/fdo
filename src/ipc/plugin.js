@@ -852,6 +852,15 @@ function getPluginRuntimeAuthoringContext(id,configuredCapabilities) {
         grantSource:Array.isArray(running)?'running-worker':'configured'});
 }
 
+function registerEditorBuild(name, metadata, home, entrypoint, capabilities) {
+    const registry = new PluginORM(PLUGINS_REGISTRY_FILE);
+    const current = registry.getPlugin(name);
+    if (current?.gitops && (!current.gitops.paused || current.home !== home)) {
+        throw new Error('GitOps changed this installation. Reopen the plugin before editing.');
+    }
+    registry.addPlugin(name, metadata, home, entrypoint, true, capabilities);
+}
+
 export function registerPluginHandlers() {
     const recordUiLifecycle = createPluginUiLifecycleRecorder({
         root: () => process.env.FDO_E2E_USER_DATA_DIR || app.getPath('userData'),
@@ -2351,7 +2360,7 @@ export function registerPluginHandlers() {
             const plugin = pluginORM.getPlugin(data.name);
             let pathToDir = path.join(PLUGINS_DIR, `${data.name}_${data.sandbox}`)
             if (plugin?.registry) return {success: false, error: 'This plugin is managed by the registry. Install a registry release, or export a source copy for local development.'};
-            if (plugin?.gitops) return {success: false, error: 'This plugin is managed by GitOps. Commit changes to its repository or remove the subscription before deploying local edits.'};
+            if (plugin?.gitops && !plugin.gitops.paused) return {success: false, error: 'This plugin is managed by GitOps. Pause sync before deploying local edits.'};
             if (plugin) {
                 pathToDir = plugin.home
             }
@@ -2381,7 +2390,7 @@ export function registerPluginHandlers() {
             }
             const capabilities = Array.isArray(data?.capabilities) ? data.capabilities : (plugin?.capabilities || []);
             reportProgress(80, "Registering plugin…");
-            pluginORM.addPlugin(data.name, metadata, pathToDir, data.entrypoint, true, capabilities)
+            registerEditorBuild(data.name, metadata, pathToDir, data.entrypoint, capabilities);
             PluginManager.sendToMainWindow(PluginChannels.on_off.SIGNATURE_CHANGED, data.name);
             const shouldReload = !!PluginManager.getLoadedPlugin(data.name) || userORM.getActivatedPlugins().includes(data.name);
             if (shouldReload) {
@@ -2414,8 +2423,8 @@ export function registerPluginHandlers() {
             const plugin = pluginORM.getPlugin(data.name);
             let pathToDir;
             if (plugin?.registry) return {success: false, error: 'This plugin is managed by the registry. Install a registry release, or export a source copy for local development.'};
-            if (plugin?.gitops) return {success: false, error: 'This plugin is managed by GitOps. Commit changes to its repository or remove the subscription before saving local edits.'};
-            if (data.dir === "sandbox" || data.dir.includes(data.sandbox) || !plugin) {
+            if (plugin?.gitops && !plugin.gitops.paused) return {success: false, error: 'This plugin is managed by GitOps. Pause sync before saving local edits.'};
+            if (!plugin?.gitops?.paused && (data.dir === "sandbox" || data.dir.includes(data.sandbox) || !plugin)) {
                 pathToDir = path.join(PLUGINS_DIR, data.name)
             } else {
                 pathToDir = plugin.home
@@ -2430,7 +2439,7 @@ export function registerPluginHandlers() {
 
             const metadata = normalizeAndValidatePluginMetadata(data.metadata)
             const capabilities = Array.isArray(data?.capabilities) ? data.capabilities : (plugin?.capabilities || []);
-            pluginORM.addPlugin(data.name, metadata, pathToDir, data.entrypoint, true, capabilities)
+            registerEditorBuild(data.name, metadata, pathToDir, data.entrypoint, capabilities);
             PluginManager.sendToMainWindow(PluginChannels.on_off.SIGNATURE_CHANGED, data.name);
 
             if (data.dir.includes(data.sandbox)) {

@@ -171,3 +171,21 @@ test('multiple repositories have independent collapsible summaries', async () =>
     expect(work).toHaveAttribute('aria-expanded', 'false');
     expect(screen.getAllByRole('button', {name: 'Sync now'})).toHaveLength(1);
 });
+
+test('offers an export and requires confirmation before restoring a paused plugin', async () => {
+    const api = window.electron.settings.gitops;
+    const installedPlugins = [{id: 'example-id', name: 'example', commit: repository.commit}];
+    api.list.mockResolvedValue({success: true, repositories: [{...repository, installedPlugins, pausedPlugins: ['example']}]});
+    api.resumePlugin = jest.fn(async () => ({success: true, repositories: [{...repository, installedPlugins}]}));
+    render(<GitOpsPanel/>);
+    fireEvent.click(await screen.findByRole('button', {name: 'Plugins (1)'}));
+    fireEvent.click(await screen.findByRole('button', {name: 'Resume sync'}));
+    expect(screen.getByRole('button', {name: 'Export local copy'})).toBeEnabled();
+    expect(api.resumePlugin).not.toHaveBeenCalled();
+    fireEvent.click(screen.getByRole('button', {name: 'Cancel'}));
+    expect(screen.queryByRole('button', {name: 'Discard local edits and resume sync'})).toBeNull();
+    fireEvent.click(screen.getByRole('button', {name: 'Resume sync'}));
+    fireEvent.click(screen.getByRole('button', {name: 'Discard local edits and resume sync'}));
+    await waitFor(() => expect(api.resumePlugin).toHaveBeenCalledWith('one', 'example'));
+    expect(await screen.findByRole('button', {name: 'Pause sync'})).toBeEnabled();
+});

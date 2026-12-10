@@ -1,3 +1,4 @@
+import PluginExportDialog from '../../plugin/PluginExportDialog';
 import GitOpsUpdateReview from './GitOpsUpdateReview';
 import React, {useEffect, useState} from 'react';
 import {Button, Callout, Card, Collapse, FormGroup, Icon, Switch, Tag} from '@blueprintjs/core';
@@ -16,7 +17,11 @@ export default function GitOpsRepositoryCard({repository, expanded, onToggle, bu
     useEffect(()=>{if(reviewIds.replace(/,/g,''))setPluginsOpen(true);},[reviewIds]);
     const [interval, setIntervalValue] = useState(repository.checkIntervalMinutes || 5);
     useEffect(() => setIntervalValue(repository.checkIntervalMinutes || 5), [repository.checkIntervalMinutes]);
-    const plugins = repository.manifest.spec.plugins;
+    const [confirmResume, setConfirmResume] = useState(null);
+    const [exportPlugin, setExportPlugin] = useState(null);
+    const declared = repository.manifest.spec.plugins;
+    const pausedNames = repository.pausedPlugins || [];
+    const plugins = [...declared, ...pausedNames.filter(name => !declared.some(plugin => plugin.name === name)).map(name => ({name}))];
     const failures = (repository.pluginStatuses || []).filter(status => status.state === 'error').length;
     const pendingCount=(repository.pluginStatuses||[]).filter(status=>status.state==='awaiting_approval').length;
     const declinedCount=(repository.pluginStatuses||[]).filter(status=>status.state==='declined').length;
@@ -70,23 +75,37 @@ export default function GitOpsRepositoryCard({repository, expanded, onToggle, bu
                         <p className="bp6-text-muted">Checks stage updates that need additional permissions. Approved versions keep running until you explicitly approve the new permissions; other updates preserve enabled states and grants.</p>
                         {plugins.map(plugin => {
                             const status = repository.pluginStatuses?.find(item => item.name === plugin.name);
+                            const paused = pausedNames.includes(plugin.name);
                             const installed = repository.installedPlugins?.find(item => item.name === plugin.name);
                             return <section className={styles.plugin} key={plugin.name} aria-label={`Plugin ${plugin.name}`}>
                                 <div className={styles.pluginHeader}><strong>{plugin.name}</strong>
                                     <Tag variant="minimal" intent={status?.state === 'error' ? 'danger' : status?.state === 'awaiting_approval' ? 'warning' : status?.state === 'synced' ? 'success' : 'none'}>
-                                        {status?.state === 'awaiting_approval'?'Awaiting approval':status?.state==='declined'?'Version declined':status?.state === 'error' ? 'Check failed' : status?.state === 'checking' ? 'Checking…' : installed ? 'Installed' : 'Not installed'}
+                                        {paused ? 'Paused' : status?.state === 'awaiting_approval'?'Awaiting approval':status?.state==='declined'?'Version declined':status?.state === 'error' ? 'Check failed' : status?.state === 'checking' ? 'Checking…' : installed ? 'Installed' : 'Not installed'}
                                     </Tag>
-                                    <Button size="small" icon="refresh" disabled={busy || status?.state === 'checking'} loading={status?.state === 'checking'} onClick={() => onAction('syncPlugin', repository.id, plugin.name)}>
+                                    {installed && <Button size="small" disabled={busy} onClick={() => paused ? setConfirmResume(plugin.name) : onAction('pausePlugin', repository.id, plugin.name)}>
+                                        {paused ? 'Resume sync' : 'Pause sync'}
+                                    </Button>}
+                                    {!paused && <Button size="small" icon="refresh" disabled={busy || status?.state === 'checking'} loading={status?.state === 'checking'} onClick={() => onAction('syncPlugin', repository.id, plugin.name)}>
                                         Check for updates
-                                    </Button>
+                                    </Button>}
                                 </div>
+                                {paused && !plugin.repository && <Callout>This plugin is no longer declared in the collection. Its local files are available.</Callout>}
+                                {paused && confirmResume === plugin.name && <Callout intent="warning" title="Replace local plugin files?">
+                                    Resuming sync replaces all local edits with the repository version at {plugin.targetRevision || 'the configured revision'}.
+                                    <Button disabled={busy} onClick={() => setExportPlugin(installed)}>Export local copy</Button>
+                                    <Button disabled={busy} onClick={() => setConfirmResume(null)}>Cancel</Button>
+                                    <Button disabled={busy} intent="danger" onClick={() => {
+                                        setConfirmResume(null);
+                                        onAction('resumePlugin', repository.id, plugin.name);
+                                    }}>Discard local edits and resume sync</Button>
+                                </Callout>}
                                 <a href={plugin.repository} onClick={event => openExternal(event, plugin.repository)}>{plugin.repository}</a>
                                 <div className={styles.metadata}><span>Declared revision: <code>{plugin.targetRevision}</code></span><span>Path: {plugin.path}</span>
-                                    {installed && <span>Installed commit: <code>{installed.commit.slice(0, 12)}</code></span>}
+                                    {installed && <span>{paused ? 'Last synced commit' : 'Installed commit'}: <code>{installed.commit.slice(0, 12)}</code></span>}
                                 </div>
                                 <p className="bp6-text-muted">Last check: {checked(status?.checkedAt)}</p>
                                 {status?.pendingUpdate&&<GitOpsUpdateReview pending={status.pendingUpdate} busy={busy||status.state==='checking'} onDecision={review=>onAction('reviewUpdate',repository.id,review)}/>}
-                                {status?.state==='declined'&&<Callout icon="lock">This version was declined. The installed version and permissions are unchanged. <Button size="small" disabled={busy} onClick={()=>onAction('reviewUpdate',repository.id,{pluginName:plugin.name,reviewId:status.commit,decision:'reconsider'})}>Review again</Button></Callout>}
+                                {!paused && status?.state==='declined'&&<Callout icon="lock">This version was declined. The installed version and permissions are unchanged. <Button size="small" disabled={busy} onClick={()=>onAction('reviewUpdate',repository.id,{pluginName:plugin.name,reviewId:status.commit,decision:'reconsider'})}>Review again</Button></Callout>}
                                 {status?.error && <Callout intent="danger" title={`Couldn’t update ${plugin.name}`}>{status.error}</Callout>}
                             </section>;
                         })}
@@ -101,5 +120,6 @@ export default function GitOpsRepositoryCard({repository, expanded, onToggle, bu
                 </div>
             </div>
         </Collapse>
+        {exportPlugin && <PluginExportDialog plugin={exportPlugin} onClose={() => setExportPlugin(null)}/>}
     </Card>;
 }

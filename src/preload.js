@@ -200,6 +200,8 @@ contextBridge.exposeInMainWorld('electron', {
             verify: id => ipcRenderer.invoke(SettingsChannels.gitops.VERIFY, id),
             remove: id => ipcRenderer.invoke(SettingsChannels.gitops.REMOVE, id),
             sync: id => ipcRenderer.invoke(SettingsChannels.gitops.SYNC, id),
+            pausePlugin: (id, pluginName) => ipcRenderer.invoke(SettingsChannels.gitops.PAUSE_PLUGIN, {id, pluginName}),
+            resumePlugin: (id, pluginName) => ipcRenderer.invoke(SettingsChannels.gitops.RESUME_PLUGIN, {id, pluginName}),
             syncPlugin: (id, pluginName) => ipcRenderer.invoke(SettingsChannels.gitops.SYNC_PLUGIN, {id, pluginName}),
             reviewUpdate: (id, review) => ipcRenderer.invoke(SettingsChannels.gitops.REVIEW_UPDATE, {id,...review}),
             setInterval: (id, minutes) => ipcRenderer.invoke(SettingsChannels.gitops.SET_INTERVAL, {id, minutes}),
