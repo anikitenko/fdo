@@ -35,7 +35,9 @@ export function hasExplicitPluginGuideIntent(prompt = '') {
         const nextAction = action.exec(text.slice(guideMatch.index + guideMatch[0].length));
         if (!nextAction) continue;
         const actionIndex = guideMatch.index + guideMatch[0].length + nextAction.index;
-        if (actionIndex - guideMatch.index <= 120 && !isNegatedAction(text, actionIndex)) return true;
+        if (actionIndex - guideMatch.index <= 120
+            && !isNegativeGuideMention(text, guideMatch.index)
+            && !isNegatedAction(text, actionIndex)) return true;
     }
     return false;
 }
@@ -100,6 +102,11 @@ function contradictsScriptAssignment(ast, {property, value}) {
                 const key = propertyName(field.key, field.computed);
                 if (key !== undefined) collect(path + '.' + key, field.value);
             }
+        } else if (!property.includes('.') && expression.type === 'ObjectExpression') {
+            for (const field of expression.properties) {
+                const key = propertyName(field.key, field.computed);
+                if (key === property) values.push(field.value?.type === 'StringLiteral' ? field.value.value : undefined);
+            }
         }
     }
     traverseFast(ast, node => {
@@ -116,7 +123,7 @@ function contradictsScriptAssignment(ast, {property, value}) {
             }
         }
     });
-    return values.length > 0 && values.every(literal => literal !== undefined && literal !== value);
+    return values.length === 0 || values.every(literal => literal !== undefined && literal !== value);
 }
 
 function assignmentContradicted(file, assignment) {

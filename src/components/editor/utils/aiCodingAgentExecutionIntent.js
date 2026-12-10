@@ -24,6 +24,11 @@ export function shouldExecuteWorkspacePlan({ prompt = "", previousResponse = "",
         return false;
     }
 
+    const explicitMultiFileEdit = isExplicitMultiFileEdit(prompt, workspaceFiles);
+    if (explicitMultiFileEdit) {
+        return true;
+    }
+
     const implementationSignals = [
         "proceed with implementation",
         "continue with implementation",
@@ -108,7 +113,7 @@ export function shouldExecuteWorkspacePlan({ prompt = "", previousResponse = "",
     }
 
     const followUpExecutionFromPlan = isConfirmationOnly && previousLooksExecutablePlan;
-    return isExplicitMultiFileEdit(prompt, workspaceFiles) || (wantsImplementation || pragmaticIntent.executionIntent || followUpExecutionFromPlan)
+    return (wantsImplementation || pragmaticIntent.executionIntent || followUpExecutionFromPlan)
         && (hasTaskSource || hasWorkspaceTarget || followUpExecutionFromPlan);
 }
 

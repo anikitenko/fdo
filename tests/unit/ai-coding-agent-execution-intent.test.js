@@ -10,6 +10,14 @@ describe("ai coding agent execution intent", () => {
         expect(shouldExecuteWorkspacePlan({prompt: 'Update metadata.name in /index.ts.', workspaceFiles})).toBe(false);
         expect(shouldExecuteWorkspacePlan({prompt: 'Compare /index.ts and /render.tsx.', workspaceFiles})).toBe(false);
     });
+    test("prioritizes explicit multi-file routing over confirmation-like words", () => {
+        const workspaceFiles = [{path: '/index.ts'}, {path: '/render.tsx'}];
+        expect(shouldExecuteWorkspacePlan({
+            prompt: 'Rename the plugin to Token Viewer in /index.ts and /render.tsx.',
+            previousResponse: '',
+            workspaceFiles,
+        })).toBe(true);
+    });
     test("treats TODO-driven implementation as workspace execution", () => {
         expect(shouldExecuteWorkspacePlan({
             prompt: "proceed with implementation from TODO",

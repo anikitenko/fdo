@@ -84,6 +84,17 @@ test('reports identified execution outcomes and redacts command and output previ
     const failed = parse('item.completed', {exit_code: 1, aggregated_output: 'ACCESS_TOKEN=example-secret'});
     expect(failed).toMatchObject({state: 'failed', exitCode: 1});
     expect(JSON.stringify(failed)).not.toMatch(/private-example|example-secret/);
+    const sensitive = parse('item.completed', {
+        exit_code: 1,
+        aggregated_output: '{"client_secret":"private-example"} AWS_SECRET_ACCESS_KEY=private-example'
+    });
+    expect(JSON.stringify(sensitive)).not.toMatch(/private-example/);
+    expect(sensitive.output).toContain('"client_secret":"[redacted]"');
+    expect(sensitive.output).toContain('AWS_SECRET_ACCESS_KEY=[redacted]');
+    const sensitiveCommand = parse('item.started', {
+        command: `curl --data '{"client_secret":"private-example"}' AWS_SECRET_ACCESS_KEY=private-example`
+    });
+    expect(JSON.stringify(sensitiveCommand.command)).not.toMatch(/private-example/);
     expect(parse('item.completed', {exit_code: 0})).toMatchObject({state: 'completed'});
     expect(parse('item.delta')).toBeNull();
     expect(parse('item.completed', {type: 'reasoning'})).toBeNull();

@@ -61,4 +61,42 @@ describe("AI coding agent edit guards", () => {
             [{path: "/index.ts", content: "export {};"}],
         )).toEqual([]);
     });
+
+    test("does not accept commented-out or string-contained metadata assignments", () => {
+        const prompt = 'Update metadata.description in /index.ts to "Required"';
+        expect(getExplicitQuotedAssignmentViolations(prompt, [{
+            path: "/index.ts",
+            content: '// metadata.description = "Required";\nconst sample = "metadata.description = Required";',
+        }])).toHaveLength(1);
+        expect(getExplicitQuotedAssignmentViolations(prompt, [{
+            path: "/index.ts",
+            content: '// metadata.description = "Required";\nexport const metadata = {description: "Wrong"};',
+        }])).toHaveLength(1);
+    });
+
+    test("supports direct object-literal properties and package version fields", () => {
+        expect(getExplicitQuotedAssignmentViolations(
+            'Update version in /package.json to "2.0.0"',
+            [{path: "/package.json", content: '{"version":"2.0.0"}'}],
+        )).toEqual([]);
+        expect(getExplicitQuotedAssignmentViolations(
+            'Update version in /index.ts to "2.0.0"',
+            [{path: "/index.ts", content: 'export const metadata = {version: "2.0.0"}'}],
+        )).toEqual([]);
+    });
+
+    test("blocks a guide rewrite mentioned after a negation", () => {
+        const existingFiles = [{path: "/SKILL.md", content: "approved guide"}];
+        const proposedFiles = [
+            {path: "/index.ts", content: "updated plugin"},
+            {path: "/SKILL.md", content: "unrequested rewrite"},
+        ];
+        const result = filterUnrequestedPluginGuideFiles(
+            proposedFiles,
+            existingFiles,
+            "Do not modify SKILL.md; update /index.ts.",
+        );
+        expect(result.files).toEqual([proposedFiles[0]]);
+        expect(result.blockedPaths).toEqual(["/SKILL.md"]);
+    });
 });

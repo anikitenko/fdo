@@ -34,6 +34,7 @@ import {
 import path from "node:path";
 import {normalizeAiProviderInstructionMap} from "../utils/ai/assistant/aiProviderInstructions";
 import {removeRetiredProviderData} from "../utils/ai/assistant/retiredProviders.cjs";
+import {mergeVerifiedAssistantRecord} from "./aiAssistantUpdateGuard";
 
 const activeCodexAuthProcesses = new Map();
 const activeGeminiAuthProcesses = new Map();
@@ -469,9 +470,11 @@ export function registerSettingsHandlers() {
                 ollamaOpenAICompatible: options.ollamaOpenAICompatible});
             const inputCapabilities = purpose === 'coding' ? {...assistantInputCapabilities({...record, inputCapabilities: undefined}, metadata),
                 checkedAt: new Date().toISOString()} : undefined;
-            settings.set(`ai.${purpose}`, records.map(a => a.id !== id ? a : {...a, baseUrl: options.baseUrl,
+            const latestRecords = assistantRecords(settings, purpose);
+            const latest = mergeVerifiedAssistantRecord(latestRecords, id, record, {baseUrl: options.baseUrl,
                 ollamaOpenAICompatible: options.ollamaOpenAICompatible, ...(inputCapabilities ? {inputCapabilities} : {}),
-                updatedAt: new Date().toISOString()}));
+                updatedAt: new Date().toISOString()});
+            settings.set(`ai.${purpose}`, latest);
             broadcastAIAssistantsUpdate();
             return options.baseUrl;
         }
@@ -490,8 +493,10 @@ export function registerSettingsHandlers() {
                 ollamaOpenAICompatible: enabled});
             const inputCapabilities = purpose === 'coding' ? {...assistantInputCapabilities({...record, inputCapabilities: undefined}, metadata),
                 checkedAt: new Date().toISOString()} : undefined;
-            settings.set(`ai.${purpose}`, records.map(a => a.id !== id ? a : {...a, ollamaOpenAICompatible: enabled,
-                ...(inputCapabilities ? {inputCapabilities} : {}), updatedAt: new Date().toISOString()}));
+            const latestRecords = assistantRecords(settings, purpose);
+            const latest = mergeVerifiedAssistantRecord(latestRecords, id, record, {ollamaOpenAICompatible: enabled,
+                ...(inputCapabilities ? {inputCapabilities} : {}), updatedAt: new Date().toISOString()});
+            settings.set(`ai.${purpose}`, latest);
             broadcastAIAssistantsUpdate();
             return enabled;
         }

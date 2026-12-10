@@ -92,13 +92,21 @@ export function extractCodexJsonToolActivity(line = '') {
 }
 
 function commandDetail(value) {
-    return diagnosticText(stripAnsi(value))
+    const credentialName = /(?:password|passwd|secret|token|api[_-]?key|access[_-]?key|private[_-]?key|credential|auth(?:entication|orization)?|client[_-]?secret)/i;
+    const redactNamedAssignment = (text) => text
+        .replace(/(^|[\s,{;])([A-Za-z_][A-Za-z0-9_.-]*)\s*=\s*(?:"[^"]*"|'[^']*'|[^\s;,&]+)/gim, (match, prefix, name) =>
+            credentialName.test(name) ? `${prefix}${name}=[redacted]` : match)
+        .replace(/((?:["']?)([A-Za-z_][A-Za-z0-9_.-]*)(?:["']?)\s*:\s*)(?:"(?:\\.|[^"\\])*"|'[^']*'|[^\s,}\]]+)/gim, (match, prefix, name) =>
+            credentialName.test(name) ? `${prefix}"[redacted]"` : match)
+        .replace(/(--[A-Za-z0-9_-]*(?:password|passwd|secret|token|api[_-]?key|access[_-]?key|private[_-]?key|credential|auth(?:entication|orization)?|client[_-]?secret)[A-Za-z0-9_-]*\s+)(?:"[^"]*"|'[^']*'|\S+)/gi,
+            '$1[redacted]');
+    const redacted = diagnosticText(stripAnsi(value))
         .replace(/-----BEGIN [^-]*PRIVATE KEY-----[\s\S]*/g, '[private key removed]')
         .replace(/(\b[A-Z_]*(?:TOKEN|SECRET|PASSWORD|API_KEY)\s*=\s*)(?:"[^"]*"|'[^']*'|[^\s;]+)/gi, '$1[redacted]')
         .replace(/(\b(?:Bearer|Basic)\s+)[A-Za-z0-9._~+/=-]+/gi, '$1[redacted]')
         .replace(/(--(?:password|token|secret|api-key)\s+)(?:"[^"]*"|'[^']*'|\S+)/gi, '$1[redacted]')
-        .replace(/\b(?:sk-|ghp_|github_pat_)[a-zA-Z0-9_-]+/g, '[redacted]')
-        .slice(0, 2400);
+        .replace(/\b(?:sk-|ghp_|github_pat_)[a-zA-Z0-9_-]+/g, '[redacted]');
+    return redactNamedAssignment(redacted).slice(0, 2400);
 }
 
 export function extractCodexExecution(line) {
