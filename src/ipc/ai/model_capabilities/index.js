@@ -87,7 +87,8 @@ async function ollamaCapabilities(modelName, assistantInfo) {
     const fallback = {provider: "ollama", reasoning: false, streaming: true, tools: false, maxTokens: 8192};
     try {
         const {capabilities = []} = await inspectOllamaModel(assistantInfo.baseUrl, modelName,
-            {apiKey: assistantInfo.apiKey, ollamaOpenAICompatible: assistantInfo.ollamaOpenAICompatible});
+            {apiKey: assistantInfo.apiKey, ollamaOpenAICompatible: assistantInfo.ollamaOpenAICompatible,
+                reuseCodingMetadata: true});
         return {...fallback, tools: capabilities.includes("tools"), reasoning: capabilities.includes("thinking"),
             supportsThinking: capabilities.includes("thinking")};
     } catch {

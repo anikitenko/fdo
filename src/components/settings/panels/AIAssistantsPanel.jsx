@@ -821,7 +821,7 @@ export default function AIAssistantsPanel() {
                                     onChange={e => setForm({...form, baseUrl: e.target.value})} />
                             </FormGroup>
                             {!form.ollamaOpenAICompatible && <FormGroup label="Context length (tokens)" labelFor="ai-ollama-context"
-                                helperText="Starting window. If a request needs more, FDO raises it up to the model's own limit, then shortens the prompt if it still does not fit. Larger contexts need more memory. Screenshot requests require a model with vision support.">
+                                helperText="Maximum context window for requests. Requests that do not fit are rejected without shortening the input. Larger contexts need more memory. Screenshot requests require a model with vision support.">
                                 <InputGroup id="ai-ollama-context" type="number" min="4096" max="262144" value={form.contextLength}
                                     onChange={e => setForm({...form, contextLength: e.target.value})} />
                             </FormGroup>}

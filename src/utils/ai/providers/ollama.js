@@ -41,20 +41,20 @@ export async function* ollamaRequest(config, conversation, options, signal) {
     let modelLimit = modelContextLimit(options.modelMetadata), lookedUp = Boolean(options.modelMetadata), charsPerToken = DEFAULT_CHARS_PER_TOKEN;
     try {
         for (let attempt = 0; ; attempt++) {
-            const plan = () => planContext({messages: source, extraChars, configured, modelLimit, reserve, charsPerToken});
-            // The model's own window is queried only when the prompt may not fit the configured one.
-            if (!lookedUp && (attempt > 0 || plan().trimmed)) { modelLimit = await contextLimit(client, host, options.model); lookedUp = true; }
-            const {messages, numCtx, fits, trimmed, raised, promptTokens} = plan();
+            const plan = () => planContext({messages: source, extraChars, configured, modelLimit, reserve, charsPerToken,
+                allowGrowth: options.options?.num_ctx == null});
+            if (!lookedUp && (attempt > 0 || !plan().fits)) { modelLimit = await contextLimit(client, host, options.model); lookedUp = true; }
+            const {messages, numCtx, fits, promptTokens} = plan();
             if (fits === false) {
-                throw new Error(`This request needs about ${promptTokens} tokens, more than the ${numCtx}-token context window available for ${options.model}. Use a model with a larger context window or send less content.`);
+                throw new Error(`This request needs about ${promptTokens} input tokens plus response space and does not fit the ${numCtx}-token context window available for ${options.model}. Increase the configured context length, use a model with a larger window, or send less content.`);
             }
-            if (trimmed || raised) console.warn(`[Ollama] ${options.model}: context ${configured} -> ${numCtx} tokens${trimmed ? '; prompt shortened to fit' : ''}`);
+            if (numCtx !== configured) console.warn(`[Ollama] ${options.model}: context ${configured} -> ${numCtx} tokens`);
             let started = false;
             try {
                 const response = await client.chat({model: options.model, messages, stream: !!options.stream, tools,
                     ...(options.responseSchema ? {format: options.responseSchema} : {}),
                     ...(typeof options.think === 'boolean' ? {think: options.think} : {}),
-                    options: {...options.options, ...(raised || options.options?.num_ctx != null ? {num_ctx: numCtx} : {}),
+                    options: {...options.options, ...(numCtx !== configured || options.options?.num_ctx != null ? {num_ctx: numCtx} : {}),
                         num_predict: reserve, ...(options.temperature != null ? {temperature: options.temperature} : {})}});
                 let text = '';
                 const calls = [];
