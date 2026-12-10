@@ -14,14 +14,13 @@ if (deprecated.length) {
     process.exit(1);
 }
 
-// npm supplies its CLI path on every supported platform, avoiding shell quoting
-// and npm.cmd differences on Windows. Include development dependencies in audit.
-if (!process.env.npm_execpath) {
-    console.error('Run this check with npm run check:dependencies.');
-    process.exit(1);
-}
+// npm scripts expose their CLI entry point. Direct Node invocations use the
+// npm on PATH on Unix, or the npm CLI bundled alongside node.exe on Windows.
+const npmCli = process.env.npm_execpath || (process.platform === 'win32'
+    ? path.join(path.dirname(process.execPath), 'node_modules', 'npm', 'bin', 'npm-cli.js')
+    : null);
 for (const args of [['ls', '--all'], ['audit', '--include=dev', '--audit-level=low']]) {
-    const result = spawnSync(process.execPath, [process.env.npm_execpath, ...args], {
+    const result = spawnSync(npmCli ? process.execPath : 'npm', npmCli ? [npmCli, ...args] : args, {
         cwd: root, stdio: args[0] === 'ls' ? 'pipe' : 'inherit', env: process.env,
     });
     if (result.error || result.status !== 0) {

@@ -198,7 +198,7 @@
     "normalize.css": "^8.0.1",
     "ollama": "0.6.4",
     "openai": "7.34.0",
-    "parse5": "8.0.1",
+    "parse5": "8.1.1",
     "pify": "^6.1.0",
     "postcss": "8.5.30",
     "postcss-safe-parser": "^7.1.0",
@@ -254,7 +254,10 @@
     "lodash.isequal": "$lodash.isequal",
     "minimatch": "$@fdo/minimatch-compat",
     "@electron/asar": "$@electron/asar",
-    "tar": "^8.0.2"
+    "tar": "^8.0.2",
+    "css-select@4.3.0": {
+      "css-what": "^8.0.1"
+    }
   },
   "build": {
     "appId": "me.alexvwan.fdo",
