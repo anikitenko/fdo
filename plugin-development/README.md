@@ -34,3 +34,5 @@ node --test tests/cli/workspace-cli.test.cjs
 ```
 
 External agents can also use the [local FDO MCP server](../docs/PLUGIN_MCP_SERVER.md) for toolkit discovery and scoped starter operations.
+
+For the reference plugin, IDE handoff, factory stages, provider setup and protected release workflow, see [Developing an FDO plugin outside the editor](../docs/EXTERNAL_PLUGIN_DEVELOPMENT.md).

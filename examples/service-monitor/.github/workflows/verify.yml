@@ -1,0 +1,67 @@
+name: Verify FDO plugin
+on:
+  pull_request:
+  push:
+    branches: [main]
+  workflow_call:
+  workflow_dispatch:
+    inputs:
+      standalone:
+        description: Export the standalone Docker project
+        type: boolean
+        default: false
+permissions:
+  contents: read
+concurrency:
+  group: verify-plugin-${{ github.workflow }}-${{ github.ref }}
+  cancel-in-progress: true
+jobs:
+  verify:
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683
+        with:
+          path: plugin
+          persist-credentials: false
+      - uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683
+        with:
+          repository: anikitenko/fdo
+          ref: 8b69713106b39a682be50c1d30255739dbb45a15
+          path: tooling
+          persist-credentials: false
+      - uses: actions/setup-node@49933ea5288caeca8642d1e84afbd3f7d6820020
+        with:
+          node-version: '24'
+      - name: Prepare pinned toolchain
+        working-directory: tooling
+        run: |
+          npm ci --ignore-scripts --no-audit
+          node scripts/build-workspace-cli.cjs
+      - name: Validate and inspect requested capabilities
+        run: |
+          node tooling/dist/cli/fdo.cjs --json validate plugin > validation.json
+          node -e "require('node:assert/strict').deepEqual(require('./validation.json').data.capabilities, [])"
+          node tooling/dist/cli/fdo.cjs --json validate plugin --publishing
+      - name: Build and test
+        run: |
+          node tooling/dist/cli/fdo.cjs --json compile plugin
+          node tooling/dist/cli/fdo.cjs --json test plugin --timeout 30
+      - name: Package and verify source
+        run: |
+          mkdir artifacts
+          node tooling/dist/cli/fdo.cjs --json package plugin -o artifacts/source.zip > package-result.json
+          digest=$(node -p "require('./package-result.json').data.sha256")
+          node tooling/dist/cli/fdo.cjs --json verify artifacts/source.zip --sha256 "$digest"
+          echo "$digest  source.zip" > artifacts/SHA256SUMS
+      - name: Export Docker project
+        if: github.event_name == 'workflow_dispatch' && inputs.standalone
+        run: |
+          (cd tooling && node scripts/build-web-export-assets.cjs)
+          node tooling/dist/cli/fdo.cjs --json export plugin -o artifacts/application.zip
+          (cd artifacts && sha256sum application.zip >> SHA256SUMS)
+      - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02
+        with:
+          name: development-${{ github.sha }}
+          path: artifacts/
+          if-no-files-found: error
