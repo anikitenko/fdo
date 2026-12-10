@@ -1,4 +1,4 @@
-import {extractCodexJsonProgress, extractCodexJsonToolActivity, extractCodexJsonReasoningActivity, extractCodexJsonEventText, extractCodexJsonFileRead, extractCodexFailure, isCodexJsonTurnStarted} from "../../src/utils/ai/codex/codexCliJson.js";
+import {extractCodexExecution, extractCodexJsonProgress, extractCodexJsonToolActivity, extractCodexJsonReasoningActivity, extractCodexJsonEventText, extractCodexJsonFileRead, extractCodexFailure, isCodexJsonTurnStarted} from "../../src/utils/ai/codex/codexCliJson.js";
 
 describe("codex CLI JSON progress extraction", () => {
     test("uses friendly wording for turn start", () => {
@@ -75,4 +75,27 @@ test("reports literal source and skill paths without command output or unrelated
     expect(extractCodexJsonFileRead(event("cat /private/path.ts"))).toBeNull();
     expect(extractCodexJsonFileRead(event("cat src/file.ts && echo secret"))).toBeNull();
     expect(extractCodexJsonFileRead(event("rg needle src/index.ts"))).toBeNull();
+});
+
+test('reports identified execution outcomes and redacts command and output previews', () => {
+    const item = {id: 'cmd-1', type: 'command_execution', command: 'npm test --token private-example'};
+    const parse = (type, fields = {}) => extractCodexExecution(JSON.stringify({type, item: {...item, ...fields}}));
+    expect(parse('item.started')).toMatchObject({id: 'cmd-1', state: 'running', command: 'npm test --token [redacted]'});
+    const failed = parse('item.completed', {exit_code: 1, aggregated_output: 'ACCESS_TOKEN=example-secret'});
+    expect(failed).toMatchObject({state: 'failed', exitCode: 1});
+    expect(JSON.stringify(failed)).not.toMatch(/private-example|example-secret/);
+    const sensitive = parse('item.completed', {
+        exit_code: 1,
+        aggregated_output: '{"client_secret":"private-example"} AWS_SECRET_ACCESS_KEY=private-example'
+    });
+    expect(JSON.stringify(sensitive)).not.toMatch(/private-example/);
+    expect(sensitive.output).toContain('"client_secret":"[redacted]"');
+    expect(sensitive.output).toContain('AWS_SECRET_ACCESS_KEY=[redacted]');
+    const sensitiveCommand = parse('item.started', {
+        command: `curl --data '{"client_secret":"private-example"}' AWS_SECRET_ACCESS_KEY=private-example`
+    });
+    expect(JSON.stringify(sensitiveCommand.command)).not.toMatch(/private-example/);
+    expect(parse('item.completed', {exit_code: 0})).toMatchObject({state: 'completed'});
+    expect(parse('item.delta')).toBeNull();
+    expect(parse('item.completed', {type: 'reasoning'})).toBeNull();
 });

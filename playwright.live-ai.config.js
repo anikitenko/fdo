@@ -29,7 +29,9 @@ module.exports = {
     // requests increases cost and contention; retain deadlines and durations.
     reportSlowTests: null,
     retries: 0,
-    maxFailures: 1,
+    // Let independent live scenarios finish so one model-specific failure does
+    // not hide evidence from the remaining provider workflows.
+    maxFailures: 0,
     // Live providers can take longer than the normal local E2E budget.
     timeout: liveTimeout,
     // Listing tests is read-only; do not erase the previous visual report.

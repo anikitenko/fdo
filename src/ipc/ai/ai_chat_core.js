@@ -1,5 +1,6 @@
 // src/main/ai/ai_chat_core.js
 import LLM from "../../utils/ai/providers/aiProviderClient";
+import {ollamaLlmOptions} from "../../utils/ai/providers/ollamaProvider.cjs";
 import {currentTurnUsage} from "../../utils/ai/billing/ledger";
 import { settings as applicationSettings } from "../../utils/persistence/store.js";
 import {assistantRecords, assistantCredentials} from '../../utils/persistence/aiCredentialSettings.cjs';
@@ -334,7 +335,13 @@ export function buildRoutingPromptForIntentAnalysis(content = "", currentReplyCo
     return [routingPrompt, replyContext].filter(Boolean).join("\n\n");
 }
 
-async function classifyLanguageWithModel({ service, apiKey, model }, text = "", { allowNull = true } = {}) {
+// Server settings that follow an LLM into its helper requests.
+function llmConnection(llm) {
+    return llm?.service === "ollama" ? {baseUrl: llm.options?.baseUrl,
+        ollamaOpenAICompatible: llm.options?.ollamaOpenAICompatible, options: llm.options?.options} : {};
+}
+
+async function classifyLanguageWithModel({ service, apiKey, model, ...connection }, text = "", { allowNull = true } = {}) {
     const value = String(text || "").trim();
     if (!value) return null;
     const heuristicLanguage = inferHeuristicMessageLanguage(value);
@@ -346,6 +353,7 @@ async function classifyLanguageWithModel({ service, apiKey, model }, text = "", 
         service,
         apiKey,
         model,
+        ...connection,
         stream: false,
         extended: false,
         max_tokens: 64,
@@ -395,6 +403,7 @@ async function repairReplyLanguage(llm, reply = "") {
         service: llm.service ?? "openai",
         apiKey: llm.apiKey,
         model: llm.options?.model ?? llm.model ?? "gpt-5",
+        ...llmConnection(llm),
     }, sanitizedReply);
     if (!detectedLanguage || detectedLanguage === targetLanguage) {
         return sanitizedReply;
@@ -404,6 +413,7 @@ async function repairReplyLanguage(llm, reply = "") {
         service: llm.service ?? "openai",
         apiKey: llm.apiKey,
         model: llm.options?.model ?? llm.model ?? "gpt-5",
+        ...llmConnection(llm),
         stream: false,
         extended: false,
         max_tokens: Math.max(256, Math.ceil(sanitizedReply.length / 2)),
@@ -441,6 +451,7 @@ async function repairReplyLanguage(llm, reply = "") {
                     service: llm.service ?? "openai",
                     apiKey: llm.apiKey,
                     model: llm.options?.model ?? llm.model ?? "gpt-5",
+                    ...llmConnection(llm),
                 }, rewritten)
                 : null;
             if (rewritten && rewrittenLanguage === targetLanguage) {
@@ -655,6 +666,7 @@ async function resolvePreferenceUpdate(assistantInfo, prompt, sessionMemory = nu
         service: assistantInfo.provider,
         apiKey: assistantInfo.apiKey,
         model: assistantInfo.model,
+        ...ollamaLlmOptions(assistantInfo),
         stream: false,
         extended: false,
         max_tokens: 120,
@@ -790,6 +802,7 @@ async function resolveSemanticIntent(assistantInfo, prompt, historyMessages = []
         service: assistantInfo.provider,
         apiKey: assistantInfo.apiKey,
         model: assistantInfo.model,
+        ...ollamaLlmOptions(assistantInfo),
         stream: false,
         extended: false,
         max_tokens: 220,
@@ -1391,6 +1404,7 @@ export async function createLlmInstance(assistantInfo, content, think, stream, c
         service: assistantInfo.provider,
         apiKey: assistantInfo.apiKey,
         model: assistantInfo.model,
+        ...ollamaLlmOptions(assistantInfo),
         stream: streaming,
         extended: true,
         tools: toolsToUse,
@@ -2254,6 +2268,7 @@ export async function compressSessionMessages(session, event, llm, assistantInfo
             service: assistantInfo.provider,
             apiKey: assistantInfo.apiKey,
             model: assistantInfo.model,
+            ...ollamaLlmOptions(assistantInfo),
             extended: true,
             stream: false,
         });
@@ -2811,6 +2826,7 @@ async function toolFollowUp(llm, toolCalls) {
         service: llm.service ?? "openai",
         apiKey: llm.apiKey,
         model: llm.options?.model ?? "gpt-5",
+        ...llmConnection(llm),
         stream: false,          // truly non-streaming
         extended: false,        // <- important!
         max_tokens: 1024,

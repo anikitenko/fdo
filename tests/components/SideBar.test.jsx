@@ -99,4 +99,22 @@ describe("SideBar", () => {
             else delete HTMLElement.prototype.clientHeight;
         }
     });
+
+    test("dismisses the active plugin menu on plugin iframe interaction", async () => {
+        const original = Object.getOwnPropertyDescriptor(HTMLElement.prototype, "clientHeight");
+        Object.defineProperty(HTMLElement.prototype, "clientHeight", {configurable: true, get: () => 500});
+        try {
+            const {container} = render(<SideBar position="left" activeItemId="plugin-a" click={jest.fn()} menuItems={[{
+                id: "plugin-a", name: "Plugin A", icon: "cog",
+                popupActions: [{id: "plugin-metrics", name: "Runtime Metrics"}],
+            }]}/>);
+            fireEvent.click(container.querySelector('[data-plugin-sidebar-item="plugin-a"] button'));
+            expect(await screen.findByText("Runtime Metrics")).toBeVisible();
+            fireEvent(window, new CustomEvent("fdo:plugin-iframe-interaction"));
+            await waitFor(() => expect(screen.queryByText("Runtime Metrics")).not.toBeInTheDocument());
+        } finally {
+            if (original) Object.defineProperty(HTMLElement.prototype, "clientHeight", original);
+            else delete HTMLElement.prototype.clientHeight;
+        }
+    });
 });

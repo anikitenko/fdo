@@ -3378,6 +3378,17 @@ test.each([false, true])('overflowing scoped repair uses exact edits and preserv
     expect(stages).toContain('Repairing exact sections of /logic.ts');
 });
 
+test('exhausted targeted repair returns structured metadata for a workspace restore point', async () => {
+    const request = jest.fn(async () => {throw outputLimit();});
+    await expect(generateStagedWorkspace({prompt: 'Repair result',
+        workspaceFiles: [{path: '/logic.ts', content: 'export const result = 1;'}], repairPaths: ['/logic.ts'], request,
+    })).rejects.toMatchObject({
+        message: expect.stringContaining('Compact targeted repair exceeded its response allowance'),
+        failure: {schemaVersion: '1.0.0', code: 'SCOPED_REPAIR_ALLOWANCE_EXCEEDED', path: '/logic.ts', workspaceChanged: false},
+    });
+    expect(request).toHaveBeenCalledTimes(3);
+});
+
 test('exact repair fallback still validates the reconstructed source', async () => {
     const request = jest.fn().mockRejectedValueOnce(outputLimit())
         .mockResolvedValueOnce(JSON.stringify({edits: [{before: '1', after: '('}]}))
@@ -3901,6 +3912,21 @@ test.each(['tokens', 'characters'])('compact repair overflow gets one anchored c
     expect(request).toHaveBeenCalledTimes(3);
     expect(request.mock.calls[2][0].prompt).toContain('SCOPED LINE RANGE REPAIR');
     expect(validateFile).toHaveBeenCalledWith({path: '/render.tsx', content: 'export const value = 2;\nexport const retained = 42;'});
+});
+
+test('continuing a scoped repair starts the failed file with line edits and preserves unrelated source', async () => {
+    const workspaceFiles = [
+        {path: '/logic.ts', content: 'export const value = 1;\nexport const retained = 42;'},
+        {path: '/unrelated.ts', content: 'export const unrelated = true;'},
+    ];
+    const request = jest.fn(async () => JSON.stringify({edits: [{start: 1, end: 1, after: 'export const value = 2;'}]}));
+    const result = await generateStagedWorkspace({prompt: 'Fix value', workspaceFiles, repairPaths: ['/logic.ts'],
+        repairRecoveryPath: '/logic.ts', request});
+    expect(request).toHaveBeenCalledTimes(1);
+    expect(request.mock.calls[0][0].prompt).toContain('SCOPED LINE RANGE REPAIR');
+    expect(result).toContain('value = 2');
+    expect(result).toContain('retained = 42');
+    expect(result).not.toContain('### File: /unrelated.ts');
 });
 
 test('repeated compact repair output limits stop without completing a file', async () => {

@@ -5,7 +5,7 @@ async function runJsonInspectorLiveScenario(deps, testInfo) {
     test, expect, editorWindow, LIVE_SCENARIO_TIMEOUT_MS, LIVE_SCENARIO_SEED,
     scenarioCatalogModule, templateModule, openAiCodingAssistant, waitForAssistantRequestToSettle,
     expectSuccessfulResponse, evaluateJsonInspectorScenario, LIVE_API_KEY, ensureRootCertificate,
-    waitForPluginRegistered, activatePlugin, waitForPluginReady, selectPluginOpen,
+    openPluginFromHome,
     waitForPluginUiRendered, waitForTargetPluginVisualState, capturePluginIframeScreenshot,
     persistLiveArtifact, removePlugin,
   } = deps;
@@ -24,7 +24,7 @@ async function runJsonInspectorLiveScenario(deps, testInfo) {
     }, {
       main: templateModule.exports.BLANK_TEMPLATE_MAIN("Scenario Fixture"),
       render: templateModule.exports.BLANK_TEMPLATE_RENDER("Scenario Fixture"),
-      tests: templateModule.exports.BLANK_TEMPLATE_TEST(),
+      tests: templateModule.exports.BLANK_TEMPLATE_TEST("Scenario Fixture"),
     });
 
     // A blank workspace includes this example test. Exercise the same Run Tests
@@ -40,7 +40,13 @@ async function runJsonInspectorLiveScenario(deps, testInfo) {
     // This is an explicit complete-workspace request. Plan mode avoids an
     // extra Smart-mode routing pass and leaves the provider budget for code.
     await actionSelect.selectOption("plan");
-    await promptInput.fill(scenario.prompt);
+    await promptInput.fill(scenario.prompt + `
+Acceptance contract for this test workspace:
+- Use metadata.icon "data-search". Keep the plan to /index.ts, /render.tsx, /styles.css, /render.test.ts, /SKILL.md, and one small independently testable JSON helper if needed. Preserve /package.json.
+- Create /SKILL.md with the implementation plan, SDK conventions and acceptance checks. Put all node:test cases in /render.test.ts. Import render and pure JSON helpers directly and assert behavior. Do not import the bootstrapping entry point or read source files from disk. The live host will exercise the real click binding.
+- In init(), register inspectJson. Receive the request content directly and return success:true with valid:false for malformed JSON so the UI receives the validation payload. Use defineRenderOnLoadActions with a click binding that calls createBackendReq for inspectJson.
+- Keep selectors stable: data-role="json-input" for the textarea, data-role="inspect-json" on a type="button", and data-role="result" on the result with data-state="success" or "error" after an inspection. Use the injected pure-form pure-form-stacked and pure-button pure-button-primary.
+- Import the stylesheet and register panel, input, action and result classes on the same SDK DOM instance used for renderHTML. Include a max-width, padding, rounded border and surface on the panel, a full-width tall textarea, and a result surface below the button. Add one simple supported nested rule, a keyframe animation and a reduced-motion override.`);
     // The code editor may retain a caret selection from the seeded file. For a
     // workspace-creation prompt it is optional context, never a prerequisite.
     await expect(editorWindow.getByText("Selection recommended", {exact: true})).toHaveCount(0);
@@ -64,6 +70,7 @@ async function runJsonInspectorLiveScenario(deps, testInfo) {
         .filter(([, content]) => typeof content === "string"),
     ));
     const rubric = evaluateJsonInspectorScenario(files);
+    expect(files["/SKILL.md"], "The generated workspace must include its approved development guide").toMatch(/JSON Inspector/i);
     const metadataIcon = files["/index.ts"]?.match(/\bicon\s*:\s*["']([^"']+)["']/)?.[1] || "";
     expect(metadataIcon, "The JSON Inspector must use the known valid Blueprint icon requested by the scenario").toBe("data-search");
     const compiled = await editorWindow.evaluate(latestContent => window.electron.plugin.build({latestContent}), files);
@@ -114,12 +121,7 @@ async function runJsonInspectorLiveScenario(deps, testInfo) {
         });
       }, {content: compiledContent, name: pluginName});
       expect(deployed.success, deployed.error || "Generated plugin deployment failed").toBe(true);
-      await waitForPluginRegistered(editorWindow, pluginName);
-      expect((await activatePlugin(editorWindow, pluginName)).success).toBe(true);
-      await waitForPluginReady(editorWindow, pluginName);
-      await editorWindow.evaluate(() => { window.location.hash = "#/"; });
-      await editorWindow.waitForFunction(() => window.location.hash === "#/");
-      await selectPluginOpen(editorWindow, pluginName);
+      await openPluginFromHome(editorWindow, pluginName);
       await waitForPluginUiRendered(editorWindow, pluginName, 30000);
 
       const uiState = await waitForTargetPluginVisualState(editorWindow, pluginName, 30000);

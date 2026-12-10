@@ -5,7 +5,7 @@ async function runWebToolsWorkbenchUserScenario(deps, testInfo) {
   const {test, expect, editorWindow, LIVE_SCENARIO_TIMEOUT_MS, LIVE_WEB_TOOLS_WORKBENCH_SEED,
     WEB_TOOLS_WORKBENCH_REFERENCE_IMAGE, scenarioCatalogModule, templateModule, openAiCodingAssistant,
     waitForAssistantRequestToSettle, expectSuccessfulResponse, LIVE_API_KEY, ensureRootCertificate,
-    waitForPluginRegistered, activatePlugin, waitForPluginReady, selectPluginOpen, waitForPluginUiRendered,
+    openPluginFromHome, waitForPluginUiRendered,
     capturePluginIframeScreenshot, persistLiveArtifact, removePlugin} = deps;
   test.setTimeout(LIVE_SCENARIO_TIMEOUT_MS);
   const scenario = scenarioCatalogModule.exports.selectPluginAuthoringScenarioById('web-tools-workbench', LIVE_WEB_TOOLS_WORKBENCH_SEED);
@@ -56,11 +56,7 @@ async function runWebToolsWorkbenchUserScenario(deps, testInfo) {
       metadata: {name: 'Live User Workbench', version: '1.0.0', author: 'Live evaluation', description: 'Disposable user acceptance check', icon: 'applications'}, rootCert: 'root',
     }), {content, name: pluginName});
     expect(deployed.success, deployed.error).toBe(true);
-    await waitForPluginRegistered(editorWindow, pluginName);
-    expect((await activatePlugin(editorWindow, pluginName)).success).toBe(true);
-    await waitForPluginReady(editorWindow, pluginName);
-    await editorWindow.evaluate(() => { window.location.hash = '#/'; });
-    await selectPluginOpen(editorWindow, pluginName);
+    await openPluginFromHome(editorWindow, pluginName);
     await waitForPluginUiRendered(editorWindow, pluginName, 30000);
     const frame = editorWindow.frameLocator(`iframe[data-plugin-id="${pluginName}"]`);
     // Record requests by the actual plugin frame, including srcdoc/opaque URLs.

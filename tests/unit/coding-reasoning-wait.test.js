@@ -7,6 +7,7 @@ import {registerAiCodingAgentHandlers} from '../../src/ipc/ai_coding_agent';
 import {AiCodingAgentChannels} from '../../src/ipc/channels';
 
 jest.mock('electron', () => ({app: {getPath: () => '/tmp', getAppPath: () => '/fdo', isPackaged: true}, ipcMain: {handle: jest.fn()}}));
+jest.mock('electron-log/main', () => ({warn: jest.fn()}));
 jest.mock('../../src/utils/persistence/store', () => ({settings: {get: jest.fn(), set: jest.fn()}}));
 jest.mock('../../src/utils/ai/providers/aiProviderClient', () => jest.fn());
 beforeEach(() => {jest.useFakeTimers(); settings.get.mockImplementation((key, fallback) => key === 'ai.coding'

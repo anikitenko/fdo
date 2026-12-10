@@ -86,6 +86,7 @@ process.stdout.write(result.renderView());`;
         expect(guide).toContain("Do not claim all models produce identical results");
         expect(guide).toContain("node:test and node:assert/strict");
         expect(guide).toContain("Do not require cloud credentials");
+        expect(guide).toContain("or live integrations");
         expect(guide).toContain("inline defineRenderOnLoad or defineRenderOnLoadActions callback: await window.FDOCharts.create(element");
         expect(guide).toContain("controller.update(fullConfig)");
         expect(guide).toContain("distinctive visual identity");
@@ -118,8 +119,8 @@ process.stdout.write(result.renderView());`;
 
     test("supplies the guide to API system prompts and CLI prompts", () => {
         const source = fs.readFileSync(path.resolve("src/ipc/ai_coding_agent.js"), "utf8");
-        expect(source).toContain('${buildPluginAuthoringGuide()}');
-        expect(source).toContain('reviewReport ? typeof reviewReport === "string" ? reviewReport : WORKSPACE_REVIEW_REPORT_CONTRACT : ""');
+        expect(source).toContain('reviewReport === INVESTIGATION_CONTRACT ? "" : buildPluginAuthoringGuide()');
+        expect(source).toContain('reviewReport === true ? WORKSPACE_REVIEW_REPORT_CONTRACT : ""');
         expect(source).toMatch(/const providerPrompt = isCliProvider\s*\? `\$\{buildPluginCodingPrompt\(prompt\)}\$\{providerInstructions}`\s*: prompt;/);
     });
 });

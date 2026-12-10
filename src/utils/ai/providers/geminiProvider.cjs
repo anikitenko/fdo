@@ -1,3 +1,5 @@
+const {providerMetadataFetch, findProviderResponseError} = require('./providerResponseDiagnostics.cjs');
+
 // Shared by native Settings, inference and CI preflight. No ambient credentials.
 async function createGeminiClient({apiKey, fetch: fetchImpl = globalThis.fetch, signal} = {}) {
     const key = String(apiKey || '').trim();
@@ -19,9 +21,12 @@ async function withGeminiMetadata(config, run, {fetchImpl = globalThis.fetch, si
     const combined = signal ? AbortSignal.any([signal, controller.signal]) : controller.signal;
     const timer = setTimeout(() => controller.abort(), 15000);
     try {
-        const client = await createGeminiClient({apiKey: config.apiKey, fetch: fetchImpl, signal: combined});
+        const client = await createGeminiClient({apiKey: config.apiKey,
+            fetch: providerMetadataFetch(fetchImpl, {service: 'gemini', apiKey: String(config.apiKey || '').trim()}), signal: combined});
         return await run(client, combined);
     } catch (error) {
+        const diagnostic = findProviderResponseError(error);
+        if (diagnostic) throw diagnostic;
         const safe = new Error(String(error?.message || error).split(config.apiKey || '[unused-secret]').join('[REDACTED]'));
         safe.status = error?.status;
         safe.name = combined.aborted ? 'AbortError' : error?.name || 'Error';

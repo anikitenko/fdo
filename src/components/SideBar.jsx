@@ -40,10 +40,17 @@ export const SideBar = ({position, menuItems, click, activeItemId = "", topOffse
             return;
         }
         const stillVisible = menuItems.some((item) => item?.id === openPopupItemId);
-        if (!stillVisible) {
+        if (!stillVisible || openPopupItemId !== activeItemId) {
             setOpenPopupItemId("");
         }
-    }, [menuItems, openPopupItemId]);
+    }, [menuItems, openPopupItemId, activeItemId]);
+
+    useEffect(() => {
+        if (!openPopupItemId) return;
+        const closePopup = () => setOpenPopupItemId("");
+        window.addEventListener("fdo:plugin-iframe-interaction", closePopup);
+        return () => window.removeEventListener("fdo:plugin-iframe-interaction", closePopup);
+    }, [openPopupItemId]);
 
     return (
         <div

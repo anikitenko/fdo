@@ -19,9 +19,10 @@ export function publicRepository(repository) {
         hasCredentials: !!repository.encryptedCredentials};
 }
 
-export function registerGitOpsHandlers({ipcMain, settings, safeStorage, getMainWindow, verify = verifyRepository, sync, detach, review, notify = () => {}, report = () => {}}) {
+export function registerGitOpsHandlers({ipcMain, settings, safeStorage, getMainWindow, verify = verifyRepository, sync, detach, review, pause, pausedNames = () => [], notify = () => {}, report = () => {}}) {
     const channels = SettingsChannels.gitops;
     const repositories = () => settings.get('gitops.repositories', []);
+    const describe = repo => ({...publicRepository(repo), pausedPlugins: pausedNames(repo.id)});
     let busy = false;
     // Runtime state survives closing Settings, but is never persisted with secrets.
     let operation = null;
@@ -68,7 +69,7 @@ export function registerGitOpsHandlers({ipcMain, settings, safeStorage, getMainW
         replace({...repository, pluginStatuses: repository.pluginStatuses.map(status => status.state === 'checking'
             ? {...status, state: 'error', error: 'The previous check was interrupted. Retry this plugin when you are ready.'} : status)});
     }
-    const synchronize = async (repository, refresh = true, pluginName) => {
+    const synchronize = async (repository, refresh = true, pluginName, resume = false) => {
         if (!sync) throw new Error('Plugin synchronization is unavailable.');
         let current = repository;
         try {
@@ -78,7 +79,8 @@ export function registerGitOpsHandlers({ipcMain, settings, safeStorage, getMainW
             if (refresh) current = {...current, ...await verify({...current, ...secret})};
             const declarations = current.manifest.spec.plugins;
             requireDeclaredPlugin(declarations, pluginName);
-            const selected = declarations.filter(plugin => !pluginName || plugin.name === pluginName);
+            const paused = new Set(pausedNames(current.id));
+            const selected = declarations.filter(plugin => (!pluginName || plugin.name === pluginName) && (!paused.has(plugin.name) || resume));
             let completed = 0;
             const statuses = new Map((current.pluginStatuses || []).filter(status => declarations.some(plugin => plugin.name === status.name)).map(status => [status.name, status]));
             for (const plugin of selected) {
@@ -87,7 +89,7 @@ export function registerGitOpsHandlers({ipcMain, settings, safeStorage, getMainW
                 current = {...current, pluginStatuses: [...statuses.values()]};
                 replace(current); notify();
                 try {
-                    const result = await sync({source: current, secret, pluginName: plugin.name});
+                    const result = await sync({source: current, secret, pluginName: plugin.name, ...(resume ? {resume: true} : {})});
                     const {pendingUpdates=[],reviewStatuses=[],...snapshot}=result;
                     current = {...current, ...snapshot};
                     const pending=pendingUpdates.find(item=>item.name===plugin.name);
@@ -135,7 +137,7 @@ export function registerGitOpsHandlers({ipcMain, settings, safeStorage, getMainW
         try { return {success: true, ...await action(input)}; }
         catch (error) { return {success: false, error: error.message}; }
     });
-    handle(channels.LIST, () => ({repositories: repositories().map(publicRepository), ...(operation ? {operation} : {})}));
+    handle(channels.LIST, () => ({repositories: repositories().map(describe), ...(operation ? {operation} : {})}));
     handle(channels.SAVE, async input => {
         if (busy) throw new Error('Repository verification is already running.');
         busy = true;
@@ -175,7 +177,7 @@ export function registerGitOpsHandlers({ipcMain, settings, safeStorage, getMainW
                 catch { repository = repositories().find(repo => repo.id === repository.id); }
             }
             notify();
-            return {repository: publicRepository(repository), repositories: repositories().map(publicRepository)};
+            return {repository: publicRepository(repository), repositories: repositories().map(describe)};
         } finally { finish(); }
     });
     handle(channels.VERIFY, async id => {
@@ -190,7 +192,7 @@ export function registerGitOpsHandlers({ipcMain, settings, safeStorage, getMainW
             const verified = await verify({...repository, ...secret});
             const updated = {...repository, ...verified};
             settings.set('gitops.repositories', repositories().map(repo => repo.id === id ? updated : repo));
-            return {repositories: repositories().map(publicRepository)};
+            return {repositories: repositories().map(describe)};
         } finally { finish(); }
     });
     handle(channels.SYNC, async id => {
@@ -201,7 +203,33 @@ export function registerGitOpsHandlers({ipcMain, settings, safeStorage, getMainW
         begin('sync', repository);
         try {
             await synchronize(repository);
-            return {repositories: repositories().map(publicRepository)};
+            return {repositories: repositories().map(describe)};
+        } finally { finish(); }
+    });
+    handle(channels.PAUSE_PLUGIN, async ({id, pluginName}) => {
+        if (busy) throw new Error('Wait for the current repository operation to finish.');
+        const repository = repositories().find(item => item.id === id);
+        if (!repository || !pluginName) throw new Error('Choose an installed plugin.');
+        busy = true;
+        try {
+            await pause(id, pluginName);
+            replace({...repository, pluginStatuses: (repository.pluginStatuses || []).filter(item => item.name !== pluginName)});
+            notify();
+            return {repositories: repositories().map(describe)};
+        } finally { finish(); }
+    });
+    handle(channels.RESUME_PLUGIN, async ({id, pluginName}) => {
+        if (busy) throw new Error('Wait for the current repository operation to finish.');
+        const repository = repositories().find(item => item.id === id);
+        if (!repository || !pausedNames(id).includes(pluginName)) throw new Error('Choose a paused plugin.');
+        requireDeclaredPlugin(repository.manifest.spec.plugins, pluginName);
+        busy = true;
+        begin('resumePlugin', repository);
+        try {
+            const result = await synchronize(repository, true, pluginName, true);
+            const status = result.pluginStatuses.find(item => item.name === pluginName);
+            if (status?.error) throw new Error(status.error);
+            return {repositories: repositories().map(describe)};
         } finally { finish(); }
     });
     handle(channels.SYNC_PLUGIN, async ({id, pluginName}) => {
@@ -212,7 +240,7 @@ export function registerGitOpsHandlers({ipcMain, settings, safeStorage, getMainW
         begin('syncPlugin', repository);
         try {
             await synchronize(repository, false, pluginName);
-            return {repositories: repositories().map(publicRepository)};
+            return {repositories: repositories().map(describe)};
         } finally { finish(); }
     });
     handle(channels.REVIEW_UPDATE, async input => {
@@ -234,7 +262,7 @@ export function registerGitOpsHandlers({ipcMain, settings, safeStorage, getMainW
                 const installedPlugins=(repository.installedPlugins||[]).map(plugin=>plugin.name===input.pluginName&&result.state==='synced'?{...plugin,commit:result.commit}:plugin);
                 replace({...repository,pluginStatuses:statuses,installedPlugins});notify();
             }
-            return {repositories:repositories().map(publicRepository)};
+            return {repositories:repositories().map(describe)};
         } finally {finish();}
     });
     handle(channels.SET_INTERVAL, ({id, minutes}) => {
@@ -243,7 +271,7 @@ export function registerGitOpsHandlers({ipcMain, settings, safeStorage, getMainW
         const repository = repositories().find(repo => repo.id === id);
         if (!repository) throw new Error('Repository no longer exists.');
         replace({...repository, checkIntervalMinutes: minutes}); notify();
-        return {repositories: repositories().map(publicRepository)};
+        return {repositories: repositories().map(describe)};
     });
     handle(channels.SET_AUTO_SYNC, ({id, enabled}) => {
         if (busy) throw new Error('Wait for repository synchronization to finish.');
@@ -252,7 +280,7 @@ export function registerGitOpsHandlers({ipcMain, settings, safeStorage, getMainW
         if (!repository) throw new Error('Repository no longer exists.');
         replace({...repository, autoSync: enabled});
         notify();
-        return {repositories: repositories().map(publicRepository)};
+        return {repositories: repositories().map(describe)};
     });
     handle(channels.REMOVE, async id => {
         if (busy) throw new Error('Wait for repository verification to finish.');
@@ -263,7 +291,7 @@ export function registerGitOpsHandlers({ipcMain, settings, safeStorage, getMainW
             await detach?.(id);
             settings.set('gitops.repositories', repositories().filter(repo => repo.id !== id));
             notify();
-            return {repositories: repositories().map(publicRepository)};
+            return {repositories: repositories().map(describe)};
         } finally { finish(); }
     });
     let stopped = false;

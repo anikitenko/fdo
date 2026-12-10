@@ -1,8 +1,66 @@
-import {runCodingInvestigation,createInvestigationActions,investigationBudget,isInvestigationPrompt,investigationAllowsRepair} from '../../src/components/editor/utils/aiCodingAgentInvestigation';
+import {runCodingInvestigation,createInvestigationActions,initialInvestigationActions,investigationBudget,isInvestigationPrompt,investigationAllowsRepair} from '../../src/components/editor/utils/aiCodingAgentInvestigation';
 const files=[{path:'/index.ts',content:Array.from({length:50},(_,i)=>`line ${i+1}`).join('\n')}];
 const report=(actions=[],extra={})=>JSON.stringify({status:actions.length?'continue':'completed',summary:'The supplied evidence confirms the source issue.',findings:[],limitations:[],actions,...extra});
 const success=content=>({success:true,content});
 const budget={tokenLimit:160000,durationMs:10000};
+
+test('an explicitly requested typecheck supplies diagnostics on the first inference turn', async () => {
+    const prompt = 'Debug /index.ts. Run a typecheck and explain the error.';
+    const ask = jest.fn(async ({prompt: context}) => {
+        expect(context).toContain('TS2322');
+        return success(report());
+    });
+    const result = await runCodingInvestigation({prompt, files, ask, budget,
+        initialActions: initialInvestigationActions(files, prompt),
+        perform: createInvestigationActions(files, {typecheck: () => ({success: false, diagnostics: ['TS2322']})}),
+    });
+    expect(result.status).toBe('completed');
+    expect(ask).toHaveBeenCalledTimes(1);
+});
+
+test('completed file reads and searches publish compact activity metadata without source content', async () => {
+    const progress = [];
+    const ask = jest.fn(async () => success(report()));
+    await runCodingInvestigation({
+        prompt: 'Review the source',
+        files,
+        ask,
+        budget,
+        initialActions: [
+            {tool: 'readFiles', paths: ['/index.ts'], startLine: 1, endLine: 1},
+            {tool: 'search', query: 'line 11'},
+        ],
+        perform: createInvestigationActions(files),
+        onProgress: event => progress.push(event),
+    });
+    expect(progress.filter(event => event.phase === 'investigation-action')).toEqual([
+        expect.objectContaining({metadata: {tool: 'readFiles', paths: ['/index.ts']}}),
+        expect.objectContaining({metadata: {tool: 'search', query: 'line 11'}}),
+    ]);
+    expect(progress.filter(event => ['file-read', 'search'].includes(event.phase))).toEqual([
+        expect.objectContaining({phase: 'file-read', metadata: {paths: ['/index.ts']}}),
+        expect.objectContaining({phase: 'search', metadata: {query: 'line 11', matchCount: 1}}),
+    ]);
+    expect(progress.find(event => event.phase === 'file-read')).not.toHaveProperty('content');
+});
+
+test('failed file reads are reported as failures rather than completed reads', async () => {
+    const progress = [];
+    await runCodingInvestigation({
+        prompt: 'Review the source',
+        files,
+        ask: jest.fn(async () => success(report())),
+        budget,
+        initialActions: [{tool: 'readFiles', paths: ['/index.ts'], startLine: 1, endLine: 1}],
+        perform: async () => {throw new Error('Read denied');},
+        onProgress: event => progress.push(event),
+    });
+    expect(progress.find(event => event.phase === 'investigation-result')).toMatchObject({
+        message: 'readFiles failed; analyzing its evidence.',
+        metadata: {success: false, error: 'Read denied', tool: 'readFiles'},
+    });
+    expect(progress.some(event => event.phase === 'file-read')).toBe(false);
+});
 
 test.each(['I will investigate.','I will review,','I will troubleshoot the issue.'])('investigation uses host results and does not accept acknowledgement "%s" as a result',async acknowledgement=>{
     const perform=jest.fn(createInvestigationActions(files,{sourceChecks:()=>({warnings:['Styles are not registered.']}),typecheck:()=>({success:false,diagnostics:['TS2339 render does not exist']})}));
@@ -19,11 +77,28 @@ test('continues beyond a fixed number of turns while budget and useful observati
     const result=await runCodingInvestigation({prompt:'Review implementation',files,ask,perform:createInvestigationActions(files,{sourceChecks:()=>[]}),budget});
     expect(result.status).toBe('completed');expect(calls).toBe(15);expect(result.observations).toHaveLength(15);
 });
-test('exhaustion returns honest partial findings; repeating a cached check does not rerun it or loop forever',async()=>{
+test('repeating a cached check returns a partial review before exhausting its budget',async()=>{
     const perform=jest.fn(()=>({success:true})),ask=jest.fn(async()=>success(report([{tool:'tests'}])));
-    const result=await runCodingInvestigation({prompt:'Troubleshoot styles even though tests pass',files,perform,ask,budget:{...budget,tokenLimit:12000}});
-    expect(result.status).toBe('partial');expect(result.limitations.join(' ')).toMatch(/budget/);
-    expect(perform.mock.calls.filter(([action])=>action.tool==='tests')).toHaveLength(1);expect(ask.mock.calls.length).toBeGreaterThan(1);expect(ask.mock.calls.length).toBeLessThan(12);
+    const result=await runCodingInvestigation({prompt:'Troubleshoot styles even though tests pass',files,perform,ask,budget});
+    expect(result.status).toBe('partial');expect(result.limitations.join(' ')).toMatch(/repeated requests/);
+    expect(perform.mock.calls.filter(([action])=>action.tool==='tests')).toHaveLength(1);expect(ask).toHaveBeenCalledTimes(3);
+});
+test('regrouped and out-of-bounds reads do not spend more turns rereading the same source', async () => {
+    const workspace = [...files, {path: '/view.ts', content: 'export const value = 1;'}];
+    const read = (paths, startLine, endLine) => ({tool: 'readFiles', paths, startLine, endLine});
+    const perform = jest.fn(createInvestigationActions(workspace));
+    const finding = {severity: 'warning', file: '/index.ts', issue: 'Fixture issue', evidence: 'Line one', repair: 'Update line one'};
+    const ask = jest.fn().mockResolvedValueOnce(success(report([read(['/index.ts', '/view.ts'], 1, 250)], {findings: [finding]})))
+        .mockResolvedValueOnce(success(report([read(['/view.ts'], 1, 10), read(['/index.ts'], 2, 40)])))
+        .mockImplementation(async input => {
+            expect(input.prompt).toContain('These actions supplied no new evidence');
+            return success(report([read(['/index.ts'], 51, 100)]));
+        });
+    const result = await runCodingInvestigation({prompt: 'Review', files: workspace, ask, perform, budget, initialActions: []});
+    expect(perform).toHaveBeenCalledTimes(1);
+    expect(ask).toHaveBeenCalledTimes(3);
+    expect(result).toMatchObject({status: 'partial', findings: [finding]});
+    expect(result.budget.tokens).toBeGreaterThan(4000);
 });
 test('failed actions are observations to analyze, not a successful investigation',async()=>{
     const ask=jest.fn().mockResolvedValueOnce(success(report([{tool:'runtime'}])))

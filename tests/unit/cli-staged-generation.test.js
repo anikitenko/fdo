@@ -1,7 +1,7 @@
+/** @jest-environment node */
 import {resolveCodexCliInvocation} from '../../src/utils/ai/codex/codexCli';
 
 const mockIsolationCleanup = jest.fn(async () => {});
-/** @jest-environment node */
 import {EventEmitter} from 'node:events';
 import {setImmediate} from 'node:timers/promises';
 import fs from 'node:fs/promises';
@@ -15,6 +15,7 @@ import {AiCodingAgentChannels} from '../../src/ipc/channels';
 import {generateStagedWorkspace} from '../../src/utils/ai/generation/codingWorkspaceGeneration';
 import {createGenerationCheckpointStore} from '../../src/utils/ai/generation/codingGenerationCheckpoint';
 
+jest.mock('electron-log/main', () => ({warn: jest.fn()}));
 jest.mock('electron', () => ({app: {getPath: jest.fn(), getAppPath: () => '/fdo', isPackaged: true}, ipcMain: {handle: jest.fn()}}));
 jest.mock('../../src/utils/persistence/store', () => ({settings: {get: jest.fn(), set: jest.fn()}}));
 jest.mock('../../src/utils/ai/codex/codexCli', () => ({resolveCodexCliInvocation: jest.fn(async () => ({command: '/fdo/codex', args: [], native: true, source: 'bundled', version: '0.162.1', execCapabilities: {supportsSandbox: true, supportsSkipGitRepoCheck: true, supportsModel: true}}))}));
@@ -212,6 +213,10 @@ test('Codex MCP requests expose configuration and actual call status, and missin
     expect(result.success).toBe(true);
     const sent = JSON.stringify(event.senderFrame.send.mock.calls);
     expect(sent).toContain('MCP enabled: Docs (1 tools)');
+    const execution = event.senderFrame.send.mock.calls.map(([, payload]) => payload?.metadata?.operation).filter(Boolean);
+    expect(execution.map(item => item.state)).toEqual(['running', 'completed']);
+    expect(execution[0].id).toBe(execution[1].id);
+    expect(execution[1].durationMs).toBeGreaterThanOrEqual(60000);
     expect(sent).toContain('MCP: calling fdo_docs / search');
     expect(sent).toContain('MCP: fdo_docs / search completed');
     expect(sent).not.toContain('private-token');

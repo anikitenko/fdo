@@ -36,7 +36,7 @@ export const NotificationChannels = withPrefix('notifications', {
 export const SettingsChannels = withPrefix('settings', {
     updates: {CHECK: 'check-updates', GET_PREFERENCES: 'get-update-preferences', SAVE_PREFERENCES: 'save-update-preferences', INSTALL: 'install-update', STATUS: 'update-status', PROGRESS: 'update-progress'},
     observability: {GET: 'get', SAVE: 'save', TEST: 'test', RETRY: 'retry', TRACE: 'trace'},
-    gitops: {LIST: 'list', SAVE: 'save', VERIFY: 'verify', REMOVE: 'remove', SYNC: 'sync', SYNC_PLUGIN: 'sync-plugin', REVIEW_UPDATE: 'review-update', SET_INTERVAL: 'set-interval', SET_AUTO_SYNC: 'set-auto-sync', UPDATED: 'updated'},
+    gitops: {LIST: 'list', SAVE: 'save', VERIFY: 'verify', REMOVE: 'remove', SYNC: 'sync', PAUSE_PLUGIN: 'pause-plugin', RESUME_PLUGIN: 'resume-plugin', SYNC_PLUGIN: 'sync-plugin', REVIEW_UPDATE: 'review-update', SET_INTERVAL: 'set-interval', SET_AUTO_SYNC: 'set-auto-sync', UPDATED: 'updated'},
     certificates: {
         ORGANIZATION_LIST: 'organization-list',
         ORGANIZATION_STATUS: 'organization-status',
@@ -74,6 +74,8 @@ export const SettingsChannels = withPrefix('settings', {
         TEST_CODEX_HOOK: 'test-codex-hook',
         GET_EXTENSIONS: 'get-ai-extensions',
         CHOOSE_CODEX_EXECUTABLE: 'choose-codex-executable',
+        UPDATE_OLLAMA_URL: 'update-ollama-url',
+        UPDATE_OLLAMA_MODE: 'update-ollama-mode',
         LOCAL_CODEX_SKILLS: 'list-local-codex-skills',
         IMPORT_LOCAL_CODEX_SKILLS: 'import-local-codex-skills',
         IMPORT_CODEX_SKILL: 'import-codex-skill',
@@ -166,6 +168,7 @@ export const SystemChannels = withPrefix('system', {
     EDITOR_CLOSE_APPROVED: 'editor-close-approved',
     EDITOR_RELOAD_APPROVED: 'editor-reload-approved',
     FOCUS_EDITOR_WINDOW: 'system:focus-editor-window',
+    FOCUS_ASSISTANT_WINDOW: 'system:focus-assistant-window',
     OPEN_PLUGIN_IN_EDITOR: 'open-plugin-in-editor',
     IS_FDO_IN_PATH: 'is-fdo-in-path',
     ADD_FDO_IN_PATH: 'add-fdo-in-path',

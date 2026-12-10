@@ -8,6 +8,7 @@ import {generateStagedWorkspace} from '../../src/utils/ai/generation/codingWorks
 import {createCodingGenerationFailure} from '../../src/utils/ai/assistant/aiCodingFailure';
 
 jest.mock('electron', () => ({ipcMain: {handle: jest.fn()}, app: {isPackaged: false}}));
+jest.mock('electron-log/main', () => ({warn: jest.fn()}));
 jest.mock('../../src/utils/persistence/store', () => ({settings: {get: jest.fn(() => [{id: 'test', provider: 'openrouter', model: 'test-model'}])}}));
 jest.mock('../../src/utils/sdk/installedSdkValidation', () => ({createInstalledSdkValidator: () => {
     const validate = () => []; validate.capabilities = {sdkVersion: 'test', fingerprint: 'test'}; validate.report = () => ({findings: []}); return validate;

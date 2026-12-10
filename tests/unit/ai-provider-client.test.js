@@ -63,6 +63,24 @@ async function consume(response) {
 const delta = content => ({choices: [{index: 0, delta: {content}}]});
 const finish = reason => ({choices: [{index: 0, delta: {}, finish_reason: reason}]});
 
+test.each(['', 'model thinking'])('Ollama empty completions carry a typed error without exposing reasoning (%j)', async thinking => {
+    const fetchImpl = async () => new Response(JSON.stringify({
+        done: true, done_reason: 'stop', message: {content: '', thinking},
+    }) + '\n', {headers: {'content-type': 'application/x-ndjson'}});
+    const client = new AiProviderClient({service: 'ollama', model: 'qwen3:8b', fetchImpl});
+    const response = await client.chat('Generate the guide', {stream: true});
+    const result = consume(response);
+    await expect(result).rejects.toMatchObject({
+        code: 'AI_PROVIDER_EMPTY_RESPONSE',
+        message: expect.stringContaining('ollama (qwen3:8b) completed without answer text or tool calls. Finish reason: stop.'),
+    });
+    await result.catch(error => {
+        expect(error.reasoningOnly).toBe(thinking ? true : undefined);
+        expect(error.message).not.toContain('model thinking');
+    });
+    await expect(response.complete()).rejects.toThrow('not completed');
+});
+
 test.each([true, false])('Cloudflare progress reflects buffered=%s while headers and body are pending', async (buffered) => {
     let releaseHeaders, body;
     let notifyFetch;

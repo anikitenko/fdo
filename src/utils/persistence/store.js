@@ -117,6 +117,9 @@ const rawSettings = new Store({
                             provider: {type: "string"},
                             model: {type: "string"},
                             apiKey: {type: "string", nullable: true},
+                            baseUrl: {type: "string"},
+                            contextLength: {type: "integer", minimum: 4096, maximum: 262144},
+                            ollamaOpenAICompatible: {type: "boolean"},
                             executablePath: {type: "string", nullable: true},
                             codexRuntime: {
                                 type: "object",
@@ -196,6 +199,7 @@ const rawSettings = new Store({
                             accountId: {type: "string", pattern: "^[a-fA-F0-9]{32}$"},
                             baseUrl: {type: "string"},
                             contextLength: {type: "integer", minimum: 4096, maximum: 262144},
+                            ollamaOpenAICompatible: {type: "boolean"},
                             executablePath: {type: "string", nullable: true},
                             codexRuntime: {
                                 type: "object",

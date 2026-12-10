@@ -61,7 +61,7 @@ export default function GitOpsBadge({plugin, verification}) {
             aria-label={`View GitOps details for ${pluginName}`} aria-haspopup="dialog" aria-expanded={open} onClick={() => setOpen(true)}>GitOps</Button>
         <Dialog isOpen={open} onClose={close} title="GitOps details" icon="git-repo" className={styles.dialog}>
             <DialogBody className={styles.body}>
-                <div className={styles.summary}><strong>{pluginName}</strong><Tag variant="minimal" intent="primary">Managed by GitOps</Tag></div>
+                <div className={styles.summary}><strong>{pluginName}</strong><Tag variant="minimal" intent="primary">{gitops.paused ? 'Sync paused · editable locally' : 'Managed by GitOps'}</Tag></div>
                 <p className="bp6-text-muted">Read-only information about this plugin’s installed source and repository subscription. Updates are managed in Settings → GitOps.</p>
                 <h4>Installed source</h4>
                 <Details rows={[

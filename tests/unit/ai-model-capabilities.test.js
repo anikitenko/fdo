@@ -25,6 +25,20 @@ test('a fresh cache for another provider does not hide an uncached Gemini model'
     expect(fs.writeFile.mock.calls[0][1]).not.toContain('test-only');
 });
 
+test('reuses Ollama server metadata across chat capability lookups without the shared disk cache', async () => {
+    const originalFetch = globalThis.fetch;
+    globalThis.fetch = jest.fn(async () => ({ok: true, headers: new Headers({'content-type': 'application/json'}),
+        json: async () => ({capabilities: ['completion', 'tools']})}));
+    try {
+        const assistant = {provider: 'ollama', model: 'chat-coder', baseUrl: 'http://localhost:11434'};
+        expect(await getModelCapabilities(assistant.model, assistant)).toMatchObject({tools: true});
+        expect(await getModelCapabilities(assistant.model, assistant)).toMatchObject({tools: true});
+        expect(globalThis.fetch).toHaveBeenCalledTimes(1);
+        expect(fs.readFile).not.toHaveBeenCalled();
+        expect(fs.writeFile).not.toHaveBeenCalled();
+    } finally { globalThis.fetch = originalFetch; }
+});
+
 test('model lookup selects the most specific name within the requested provider', async () => {
     fs.readFile.mockResolvedValue(JSON.stringify({updatedAt: Date.now(), data: {
         'model': {provider: 'openai', maxTokens: 100},

@@ -617,6 +617,10 @@ export const Home = () => {
     }, [notificationsShow]);
     const [showSettingsDialog, setShowSettingsDialog] = useState(false)
     const [notificationPluginRequest, setNotificationPluginRequest] = useState(null);
+    const pluginManagementRequestSequence = useRef(0);
+    const consumePluginManagementRequest = useCallback((requestId) => {
+        setNotificationPluginRequest(request => request?.requestId === requestId ? null : request);
+    }, []);
     const [settingsNavigation, setSettingsNavigation] = useState(null);
     useEffect(() => window.electron.settings.onOpen?.((request) => {
         setSettingsNavigation({tab: request?.tab || 'general', checkNow: !!request?.checkNow, requestId: Date.now()});
@@ -2251,6 +2255,12 @@ export const Home = () => {
                 capabilityIds: [],
                 focusSection: "capabilities",
             });
+        } else if (actionId === "plugin-export" || actionId === "plugin-metrics") {
+            setNotificationPluginRequest({
+                requestId: `sidebar-${++pluginManagementRequestSequence.current}`,
+                pluginId: newPlugin,
+                action: actionId === "plugin-export" ? "export" : "metrics",
+            });
         } else if (actionId === "plugin-open-builtin-editor") {
             window.electron.system.openEditorWindow({name: newPlugin});
         }
@@ -2769,6 +2779,16 @@ export const Home = () => {
                     labelElement: capabilityNeedsAttention ? <Tag variant="minimal" intent={statusChip.intent || "primary"}>Review</Tag> : null,
                 },
                 {
+                    id: "plugin-export",
+                    icon: "archive",
+                    name: "Export As…",
+                },
+                {
+                    id: "plugin-metrics",
+                    icon: "timeline-line-chart",
+                    name: "Runtime Metrics",
+                },
+                {
                     id: "plugin-open-builtin-editor",
                     icon: "code",
                     name: "Open in built-in Editor",
@@ -2839,6 +2859,7 @@ export const Home = () => {
                                                  refreshPluginsState={refreshPluginsState}
                                                  capabilityFocusRequest={capabilityFocusRequest}
                                                  pluginFocusRequest={notificationPluginRequest}
+                                                 onPluginFocusRequestConsumed={consumePluginManagementRequest}
                                                  onCapabilityFocusRequestConsumed={handleCapabilityFocusRequestConsumed}
                                                  pendingPluginScopeSuggestions={pendingPluginScopeSuggestions}
                                                  onPendingPluginScopeSuggestionResolved={clearPendingPluginScopeSuggestion}

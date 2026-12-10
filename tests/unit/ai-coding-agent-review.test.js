@@ -3,7 +3,7 @@ import {
     WORKSPACE_REPAIR_PROMPT,
     WORKSPACE_REVIEW_PROMPT,
     parseWorkspaceReviewReport,
-    formatWorkspaceReviewReport,
+    formatWorkspaceReviewReport, hostTestSummary, reconcileTestLimitations,
     WORKSPACE_REVIEW_REPORT_CONTRACT,
     workspaceStyleReviewContext,
     includeWorkspaceStyleFindings,
@@ -73,4 +73,17 @@ describe("AI Coding Agent workspace review prompts", () => {
         expect(rendered).toContain('Tests: still failing.');
         expect(rendered).toContain('Workspace changes were applied.');
     });
+});
+
+test.each([
+    [{success: true}, 'successfully'],
+    [{success: false}, 'did not pass'],
+    [{success: true, skipped: true}, 'no plugin tests'],
+])('reconciles pending test status with the host outcome %j', (result, expected) => {
+    const pending = 'Tests have not yet returned results.';
+    const other = ['Browser tests have not yet returned results.', 'Plugin tests do not cover startup.'];
+    const limitations = [pending, ...other];
+    expect(reconcileTestLimitations(limitations, result)).toEqual(other);
+    expect(hostTestSummary(result)).toContain(expected);
+    expect(reconcileTestLimitations(limitations, null)).toEqual(limitations);
 });

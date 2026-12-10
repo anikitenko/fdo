@@ -34,7 +34,8 @@ import {CODEX_PROPOSAL_FEATURES, createPluginAssistantIsolation} from "../utils/
 import {extractCodexFailure} from "../utils/ai/codex/codexCliJson";
 import {app, ipcMain} from "electron";
 import {AiCodingAgentChannels} from "./channels.js";
-import LLM from "../utils/ai/providers/aiProviderClient";
+import LLM, {UNDECLARED_TOOL_CALL} from "../utils/ai/providers/aiProviderClient";
+import log from 'electron-log/main';
 import {sendCodingLlmRequest} from "../utils/ai/generation/codingLlmRequest";
 import {createCodingFirstContentDeadline, createCodingAnswerDeadline} from "../utils/ai/generation/codingFirstContentDeadline";
 import {generateStagedWorkspace, useStagedWorkspaceGeneration} from "../utils/ai/generation/codingWorkspaceGeneration";
@@ -42,10 +43,11 @@ import {readWorkspaceRepairScope} from '../utils/plugins/validation/workspaceRep
 import {PLUGIN_SCAFFOLD_GUIDE_RULES, ensurePluginScaffoldGuide, reviewPluginScaffoldGuide} from '../utils/plugins/authoring/pluginScaffoldGuide';
 import {parseAiWorkspacePlanResponse} from '../components/editor/utils/aiCodingAgentPlanResponse';
 import {isExistingPluginFeatureRequest} from '../components/editor/utils/aiCodingAgentRouting';
+import {isExplicitMultiFileEdit} from '../components/editor/utils/aiCodingAgentExecutionIntent';
 import {assistantInputCapabilities, imageSupportLabel} from '../utils/ai/assistant/aiAssistantInputCapabilities';
 import {getCachedFdoSdkKnowledgeIndex} from '../utils/sdk/installedSdkKnowledge';
 import {buildCodingEvidence} from '../utils/ai/generation/codingEvidence';
-import {isAiCodingOutputLimitError, withCodingOutputRecovery} from "../utils/ai/assistant/aiCodingOutputRecovery";
+import {AI_PROVIDER_EMPTY_RESPONSE, isAiCodingOutputLimitError, withCodingOutputRecovery} from "../utils/ai/assistant/aiCodingOutputRecovery";
 import {isAiCodingTransientError, isAiCodingProviderTimeoutError, withCodingTransientRecovery} from "../utils/ai/assistant/aiCodingTransientRecovery";
 import {buildPluginAuthoringGuide, buildPluginCodingPrompt} from "../utils/plugins/authoring/pluginAuthoringGuide";
 import {isWorkspaceQualityReviewPrompt, WORKSPACE_REVIEW_REPORT_CONTRACT} from "../components/editor/utils/aiCodingAgentReview";
@@ -54,7 +56,8 @@ import {settings} from "../utils/persistence/store.js";
 import {spawn} from "node:child_process";
 import { resolveCodexCliInvocation } from "../utils/ai/codex/codexCli.js";
 import {resolveGeminiCliInvocation} from "../utils/ai/generation/geminiCli.js";
-import { extractCodexJsonEventText, extractCodexJsonProgress, extractCodexJsonToolActivity, extractCodexJsonReasoningActivity, extractCodexJsonFileRead, isCodexJsonTurnStarted, isLikelyCodexJsonEventStream } from "../utils/ai/codex/codexCliJson.js";
+import {randomUUID} from "node:crypto";
+import { extractCodexExecution, extractCodexJsonEventText, extractCodexJsonProgress, extractCodexJsonToolActivity, extractCodexJsonReasoningActivity, extractCodexJsonFileRead, isCodexJsonTurnStarted, isLikelyCodexJsonEventStream } from "../utils/ai/codex/codexCliJson.js";
 import { shouldRetryCodexWithoutJsonEarly } from "../utils/ai/codex/codexCliRetryPolicy.js";
 import {
     clearCodexJsonModeCooldown,
@@ -331,8 +334,8 @@ plugin files, diagnostics, and public plugin SDK declarations. Do not request,
 infer, or describe product-host source, settings, credentials, internal logs,
 or application architecture.
 
-${buildPluginAuthoringGuide()}
-${reviewReport ? typeof reviewReport === "string" ? reviewReport : WORKSPACE_REVIEW_REPORT_CONTRACT : ""}
+${reviewReport === INVESTIGATION_CONTRACT ? "" : buildPluginAuthoringGuide()}
+${reviewReport === true ? WORKSPACE_REVIEW_REPORT_CONTRACT : ""}
 ${providerInstructions}
 `);
     return llm;
@@ -544,7 +547,7 @@ async function runCodexCliTransport(event, requestId, assistantInfo, prompt, {de
                         event,
                         requestId,
                         generationActive ? `Codex is still working; waiting for answer text within the generation budget (${Math.round(elapsedMs / 1000)}s elapsed).` : buildAiCodingWaitingStatus({ elapsedMs, retrying }),
-                        { phase: generationActive ? "generation" : "waiting-for-first-content", elapsedMs },
+                        { phase: generationActive ? "generation-wait" : "waiting-for-first-content", elapsedMs },
                     );
                     if (shouldRetryCodexWithoutJsonEarly({
                         jsonMode: jsonMode && !mcpServers.length && !hooks.length,
@@ -575,7 +578,7 @@ async function runCodexCliTransport(event, requestId, assistantInfo, prompt, {de
                     sendBackendStatus(
                         event,
                         requestId,
-                        buildAiCodingFirstResponseStatus(firstContentAt - startedAt),
+                        buildAiCodingFirstResponseStatus(),
                         { phase: "first-content", elapsedMs: firstContentAt - startedAt },
                     );
                 }
@@ -588,6 +591,23 @@ async function runCodexCliTransport(event, requestId, assistantInfo, prompt, {de
                     type: "content",
                     content: piece,
                 });
+            };
+
+            const attemptId = randomUUID();
+            const startedTools = new Map();
+            const reportExecution = line => {
+                const operation = extractCodexExecution(line);
+                if (!operation) return false;
+                const now = Date.now();
+                if (operation.state === 'running') startedTools.set(operation.id, now);
+                else if (startedTools.has(operation.id)) {
+                    operation.durationMs = now - startedTools.get(operation.id);
+                    startedTools.delete(operation.id);
+                }
+                operation.id = attemptId + '/' + operation.id;
+                const message = operation.command ? 'Command ' + operation.state + '.' : extractCodexJsonProgress(line) || 'Tool execution ' + operation.state + '.';
+                sendBackendStatus(event, requestId, message, {phase: 'tool-execution', operation});
+                return true;
             };
 
             child.stdout.on("data", (chunk) => {
@@ -622,6 +642,7 @@ async function runCodexCliTransport(event, requestId, assistantInfo, prompt, {de
                         if (toolActivity.started) responseDeadline.toolStarted(toolActivity.id);
                         else responseDeadline.toolCompleted(toolActivity.id);
                     }
+                    const execution = reportExecution(line);
                     const fileRead = extractCodexJsonFileRead(line);
                     if (fileRead) {
                         const skills = fileRead.paths.filter(path => /(?:^|\/)SKILL\.md$/i.test(path));
@@ -630,8 +651,8 @@ async function runCodexCliTransport(event, requestId, assistantInfo, prompt, {de
                         if (files.length) sendBackendStatus(event, requestId, `${message} workspace files.`, {phase: "file-read", paths: files});
                         if (skills.length) sendBackendStatus(event, requestId, `${message} skill instructions.`, {phase: "skill-read", paths: skills});
                     }
-                    const progress = fileRead ? "" : extractCodexJsonProgress(line);
-                    if (fileRead) {
+                    const progress = fileRead || execution ? "" : extractCodexJsonProgress(line);
+                    if (fileRead || execution) {
                         responseDeadline.activity();
                         progressEventCount += 1;
                     }
@@ -683,6 +704,7 @@ async function runCodexCliTransport(event, requestId, assistantInfo, prompt, {de
                     if (!hasJsonEventStream && stdoutBuffer.trim().startsWith("{")) {
                         hasJsonEventStream = true;
                     }
+                    reportExecution(stdoutBuffer);
                     const trailingToolActivity = extractCodexJsonToolActivity(stdoutBuffer);
                     if (trailingToolActivity) {
                         if (trailingToolActivity.started) responseDeadline.toolStarted(trailingToolActivity.id);
@@ -877,7 +899,7 @@ async function runGeminiCliStream(event, requestId, assistantInfo, prompt, {defe
     }
 }
 
-async function runCodingPrompt(event, requestId, assistantInfo, prompt, { image = null, workspace = false, workspaceFiles, repairPaths, userRequirements, generationCheckpoint, investigationStep = false, maxOutputTokens } = {}) {
+async function runCodingPrompt(event, requestId, assistantInfo, prompt, { image = null, workspace = false, workspaceFiles, repairPaths, repairRecoveryPath, userRequirements, generationCheckpoint, investigationStep = false, maxOutputTokens } = {}) {
     registerActiveCodingRequest(requestId);
     let stopObservingSender = () => {};
     let cliSession;
@@ -899,6 +921,10 @@ async function runCodingPrompt(event, requestId, assistantInfo, prompt, { image 
                 return '';
             }
         };
+        stopObservingSender = observeIpcSender(event, () => cancelActiveCodingRequest(requestId));
+        if (investigationStep) {
+            return await runCodingPromptAttempt(event, requestId, assistantInfo, prompt, {maxOutputTokens, maximumResponseCharacters: 24000});
+        }
         const initialEvidence = workspace ? getEvidence({prompt, files: workspaceFiles || []}) : '';
         prompt += '\n\n' + buildPublishingAgentContext(workspace ? workspaceFiles : undefined);
         prompt += '\n\n' + pluginAuthoringInstructions(Object.fromEntries((workspaceFiles || []).map(file => [file.path, file.content])));
@@ -906,8 +932,6 @@ async function runCodingPrompt(event, requestId, assistantInfo, prompt, { image 
         prompt += '\n\n' + registrationDecoratorInstructions(installedRegistrationDecorators());
         const staged = useStagedWorkspaceGeneration(assistantInfo.provider, workspace, repairPaths, !!generationCheckpoint);
         if (initialEvidence && !staged) prompt = `${prompt}\n\n${initialEvidence}`;
-        stopObservingSender = observeIpcSender(event, () => cancelActiveCodingRequest(requestId));
-        if (investigationStep) return await runCodingPromptAttempt(event,requestId,assistantInfo,prompt,{maxOutputTokens,maximumResponseCharacters:24000});
         if (!staged && ["codex-cli", "gemini-cli"].includes(assistantInfo.provider)) {
             const entry = usageLedger.begin(assistantInfo.provider, assistantInfo.model);
             try {
@@ -1049,7 +1073,7 @@ async function runCodingPrompt(event, requestId, assistantInfo, prompt, { image 
                 }
             }
             const content = await generateStagedWorkspace({
-                prompt, workspaceFiles, repairPaths, assertActive,
+                prompt, workspaceFiles, repairPaths, repairRecoveryPath, assertActive,
                 resumeCheckpoint: generationCheckpoint?.mode === 'resume' ? savedCheckpoint : null,
                 reuseCheckpoint: generationCheckpoint?.mode === 'smaller-scope' ? savedCheckpoint : null,
                 onCheckpoint: async progress => {
@@ -1204,7 +1228,11 @@ async function runCodingPromptAttempt(event, requestId, assistantInfo, prompt, {
                 const modelMetadata = await inspectOpenRouterModel({apiKey: assistantInfo.apiKey, model: assistantInfo.model}, {requireVision: !!image, signal: inspection.signal});
                 assistantInfo = {...assistantInfo, modelMetadata};
             } else {
-                await inspectOllamaModel(assistantInfo.baseUrl, assistantInfo.model, {requireVision: !!image, signal: inspection.signal});
+                const modelMetadata = await inspectOllamaModel(assistantInfo.baseUrl, assistantInfo.model, {
+                    requireVision: !!image, signal: inspection.signal, apiKey: assistantInfo.apiKey, reuseCodingMetadata: true,
+                    ollamaOpenAICompatible: assistantInfo.ollamaOpenAICompatible,
+                });
+                assistantInfo = {...assistantInfo, modelMetadata};
             }
         }
         reserveLiveAiTestRequest();
@@ -1362,7 +1390,7 @@ async function runCodingPromptAttempt(event, requestId, assistantInfo, prompt, {
                                 sendBackendStatus(
                                     event,
                                     requestId,
-                                    buildAiCodingFirstResponseStatus(firstContentAt - startedAt),
+                                    buildAiCodingFirstResponseStatus(),
                                     { phase: "first-content", elapsedMs: firstContentAt - startedAt },
                                 );
                             }
@@ -1413,6 +1441,9 @@ async function runCodingPromptAttempt(event, requestId, assistantInfo, prompt, {
         //noinspection ExceptionCaughtLocallyJS
         throw new Error("Invalid response from assistant backend");
     } catch (error) {
+        if (error.code === UNDECLARED_TOOL_CALL) {
+            log.warn('[AI Coding Agent] Rejected tool call', {requestId, message: error.message});
+        }
         if (isAiCodingOutputLimitError(error)) {
             error.reasoningOnly = reasoningReceived && !fullContent.trim();
         }
@@ -1436,6 +1467,7 @@ async function runCodingPromptAttempt(event, requestId, assistantInfo, prompt, {
             return { success: false, requestId, cancelled: true, error: "AI request stopped by user." };
         }
         if ((!suppressOutputLimitError || !isAiCodingOutputLimitError(error))
+            && !(workspaceStep === '/SKILL.md' && error.code === AI_PROVIDER_EMPTY_RESPONSE)
             && (!suppressProviderTimeoutError || !isAiCodingProviderTimeoutError(error))
             && (!suppressTransientError || !isAiCodingTransientError(error))) {
             sendCodingEvent(event, AiCodingAgentChannels.on_off.STREAM_ERROR, {
@@ -1821,7 +1853,10 @@ async function handleRouteJudge(_event, data = {}) {
             'Return exactly: {"route":"smart","confidence":0.0,"intent":{"isQuestion":false,"asksForCodeChange":false,"asksForFileCreation":false,"asksForPlanExecution":false,"isFollowupConfirmation":false},"reasons":["..."]}',
         ].join("\n");
 
-        if (assistantInfo.provider === "ollama") await inspectOllamaModel(assistantInfo.baseUrl, assistantInfo.model);
+        const ollamaMetadata = assistantInfo.provider === "ollama"
+            ? await inspectOllamaModel(assistantInfo.baseUrl, assistantInfo.model, {apiKey: assistantInfo.apiKey,
+                ollamaOpenAICompatible: assistantInfo.ollamaOpenAICompatible, reuseCodingMetadata: true})
+            : undefined;
         const routerLlm = new LLM({
             accountId: assistantInfo.accountId,
             firstResponseTimeoutMs: codingFirstResponseTimeoutMs(assistantInfo),
@@ -1830,7 +1865,7 @@ async function handleRouteJudge(_event, data = {}) {
             model: assistantInfo.model,
             ...(['cloudflare', 'openrouter'].includes(assistantInfo.provider) && ['on', 'off'].includes(assistantInfo.defaultThinkingMode)
                 ? {think: assistantInfo.defaultThinkingMode === 'on'} : {}),
-            ...ollamaLlmOptions(assistantInfo),
+            ...ollamaLlmOptions({...assistantInfo, modelMetadata: ollamaMetadata}),
             stream: false,
             extended: false,
             max_tokens: 260,
@@ -1920,7 +1955,7 @@ export async function reviewGeneratedGuide(event, requestId, file) {
 }
 
 async function handlePlanCode(event, data) {
-    const { requestId, prompt, image, context, assistantId, workspaceFiles, repairPaths: explicitRepairPaths, userRequirements, workspaceId, checkpointId, recoveryMode, recoveryPath } = data;
+    const { requestId, prompt, image, context, assistantId, workspaceFiles, repairPaths: explicitRepairPaths, repairRecoveryPath, userRequirements, workspaceId, checkpointId, recoveryMode, recoveryPath } = data;
     let generationCheckpoint;
     let ownsLock = false;
 
@@ -1930,7 +1965,8 @@ async function handlePlanCode(event, data) {
     try {
         const repairPaths = explicitRepairPaths ?? readWorkspaceRepairScope(prompt, workspaceFiles);
         const assistantInfo = selectCodingAssistant(assistantId);
-        const executionMode = /EXECUTION MODE:\s*WORKSPACE TASK IMPLEMENTATION/i.test(prompt || "")
+        const focusedEdit = !image && !checkpointId && isExplicitMultiFileEdit(userRequirements || prompt, workspaceFiles);
+        const executionMode = focusedEdit || /EXECUTION MODE:\s*WORKSPACE TASK IMPLEMENTATION/i.test(prompt || "")
             || isExistingPluginFeatureRequest({prompt: userRequirements || prompt, workspaceFiles});
         if (workspaceId && repairPaths === undefined) {
             if (generationWorkspaceLocks.has(workspaceId)) {
@@ -1942,7 +1978,7 @@ async function handlePlanCode(event, data) {
                 //noinspection ExceptionCaughtLocallyJS
                 throw new Error('Choose a checkpoint recovery mode.');
             }
-            generationCheckpoint = {store: checkpointStore(), workspaceId, id: checkpointId, mode: recoveryMode};
+            if (!focusedEdit) generationCheckpoint = {store: checkpointStore(), workspaceId, id: checkpointId, mode: recoveryMode};
         } else if (checkpointId) {
             //noinspection ExceptionCaughtLocallyJS
             throw new Error('Checkpoint recovery requires workspace generation and cannot be used for a scoped repair.');
@@ -1959,7 +1995,7 @@ async function handlePlanCode(event, data) {
         const fullPrompt = buildPlanCodePrompt({
             prompt: recoveryMode === 'smaller-scope' ? smallerScopeGenerationPrompt(prompt, recoveryPath) : prompt,
             image,
-            context,
+            context: focusedEdit ? '' : context,
             executionMode,
             staged,
             workspaceFiles,
@@ -1979,13 +2015,13 @@ async function handlePlanCode(event, data) {
                 : "Preparing full plugin scaffold request.",
             { phase: "prepare", executionMode, promptLength: fullPrompt.length, contextLength: context?.length || 0 },
         );
-        const result = await runCodingPrompt(event, requestId, assistantInfo, fullPrompt, { image, workspace: true, workspaceFiles, repairPaths,
+        const result = await runCodingPrompt(event, requestId, assistantInfo, fullPrompt, { image, workspace: true, workspaceFiles, repairPaths, repairRecoveryPath,
             generationCheckpoint, userRequirements: typeof userRequirements === 'string' && userRequirements.trim() ? userRequirements : prompt });
         // Every provider/model must satisfy scaffold guide completeness,
         // independently of bulk versus staged transport.
         if (result?.success) {
             let approvedGuideContent = result.approvedGuideContent;
-            let content = await ensurePluginScaffoldGuide({content: result.content, workspaceFiles, repairPaths,
+            let content = executionMode ? result.content : await ensurePluginScaffoldGuide({content: result.content, workspaceFiles, repairPaths,
                 onRecovery: () => sendBackendStatus(event, requestId, 'Generating the missing plugin development guide; retaining implementation files.', {phase: 'guide-recovery'}),
                 request: async guidePrompt => {
                     const guideResult = await runCodingPrompt(event, requestId, assistantInfo, guidePrompt);

@@ -1,6 +1,6 @@
 import {listOpenAIModels} from '../../../../utils/ai/providers/catalog';
 
-export async function fetchOpenAICapabilities(apiKey) {
+export async function fetchOpenAICapabilities(apiKey, {throwOnError = false} = {}) {
     try {
         const models = await listOpenAIModels(apiKey);
         // OpenAI's Models API does not expose capability flags. Keep family
@@ -16,6 +16,7 @@ export async function fetchOpenAICapabilities(apiKey) {
                 maxTokens: model.max_context_length ?? 128000, maxOutputTokens: 8192};
         });
     } catch (error) {
+        if (throwOnError) throw error;
         console.warn('[capabilities] OpenAI fetch failed:', {error: error.message});
         return [];
     }

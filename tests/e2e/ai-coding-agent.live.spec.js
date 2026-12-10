@@ -11,12 +11,10 @@ const {evaluateJsonInspectorScenario, evaluateRoseCalculatorScenario, evaluateWe
 const {runJsonInspectorLiveScenario} = require("./live-ai-scenarios/json-inspector.cjs");
 const {runRoseCalculatorLiveScenario} = require("./live-ai-scenarios/rose-calculator.cjs");
 const {runWebToolsWorkbenchLiveScenario, runWebToolsWorkbenchContractScenario} = require("./live-ai-scenarios/web-tools-workbench.cjs");
+const {readJsonInspectorVisualState} = require("./helpers/jsonInspectorVisualState.cjs");
 const {
-  activatePlugin,
   removePlugin,
-  selectPluginOpen,
-  waitForPluginReady,
-  waitForPluginRegistered,
+  openPluginFromHome,
   waitForPluginUiRendered,
 } = require("./helpers/sdkExamples.js");
 const {
@@ -53,7 +51,7 @@ const LIVE_TIMEOUT_MS = Number(process.env.FDO_E2E_LIVE_AI_TIMEOUT_MS || 180000)
 // extends the test and UI wait together without restarting either clock.
 const LIVE_SCENARIO_TIMEOUT_MS = liveAiTimeoutPolicy().initialMs;
 const LIVE_PROVIDER = process.env.FDO_TEST_AI_PROVIDER || "openai";
-const LIVE_API_KEY = LIVE_PROVIDER === "ollama" ? "" : process.env.FDO_TEST_AI_API_KEY || "";
+const LIVE_API_KEY = LIVE_ENABLED ? readLiveAiConfig().apiKey : "";
 const LIVE_MODEL = process.env.FDO_TEST_AI_MODEL || "";
 const LIVE_SCENARIO_SEED = process.env.FDO_E2E_PLUGIN_SCENARIO_SEED || "json-inspector-v1";
 const LIVE_ROSE_CALCULATOR_SEED = process.env.FDO_E2E_ROSE_CALCULATOR_SEED || "rose-calculator-v1";
@@ -68,7 +66,6 @@ const JSON_FORMATTER_REFERENCE_IMAGE = path.resolve(
 const WEB_TOOLS_WORKBENCH_REFERENCE_IMAGE = path.resolve(
   "tests/fixtures/reference-designs/web-tools-workbench-dashboard-reference.png",
 );
-if (LIVE_ENABLED) readLiveAiConfig();
 const LIVE_ASSISTANT_NAME = process.env.FDO_E2E_LIVE_AI_NAME || "E2E Live Coding Assistant";
 
 let electronApp;
@@ -195,85 +192,7 @@ async function persistWebToolsWorkbenchArtifactStatus(testInfo) {
 }
 
 async function waitForTargetPluginVisualState(window, pluginName, timeout = 30000) {
-  const readState = async () => await window.evaluate(async (id) => {
-    const iframe = Array.from(document.querySelectorAll('iframe[data-plugin-id]'))
-      .find((node) => node?.dataset?.pluginId === id && node.getAttribute('aria-hidden') !== 'true');
-    const doc = iframe?.contentDocument;
-    const styleText = Array.from(doc?.querySelectorAll('style') || []).map((node) => node.textContent || '').join('\n');
-    const styledElements = Array.from(doc?.querySelectorAll('[class]') || [])
-      .filter((node) => /\bgo\d+/.test(node.className || '')).length;
-    const main = doc?.querySelector('main');
-    // A plugin may use <main> as its visual card or as a layout container with
-    // a child card. Prefer an explicit panel, then a styled main element. Only
-    // inspect a structural child as the card when main itself is unstyled;
-    // otherwise a styled result region would be incorrectly measured as the
-    // panel.
-    const hasGeneratedClass = (node) => /\bgo\d+\b/.test(node?.className || '');
-    const panel = doc?.querySelector('[data-role="panel"]')
-      || (hasGeneratedClass(main) ? main : null)
-      || Array.from(main?.children || []).find((node) => (
-        hasGeneratedClass(node) && /^(ARTICLE|SECTION|DIV|MAIN)$/.test(node.tagName)
-      ))
-      || main;
-    const input = doc?.querySelector('[data-role="json-input"]');
-    const action = doc?.querySelector('[data-role="inspect-json"]');
-    const result = doc?.querySelector('[data-role="result"]');
-    const styleFor = (node) => node ? iframe.contentWindow?.getComputedStyle(node) : null;
-    const generatedClassesFor = (node) => Array.from(node?.classList || [])
-      .filter((className) => /^go\d+$/.test(className));
-    const generatedClasses = {
-      panel: generatedClassesFor(panel),
-      input: generatedClassesFor(input),
-      action: generatedClassesFor(action),
-      result: generatedClassesFor(result),
-    };
-    const emittedFor = (classNames) => classNames.some((className) => (
-      className !== "go11" && styleText.includes(`.${className}{`)
-    ));
-    const panelStyle = styleFor(panel);
-    const resultStyle = styleFor(result);
-    const panelBox = panel?.getBoundingClientRect();
-    const inputBox = input?.getBoundingClientRect();
-    const actionBox = action?.getBoundingClientRect();
-    const resultBox = result?.getBoundingClientRect();
-    const viewportWidth = Number(iframe?.contentWindow?.innerWidth || 0);
-    const nonTransparent = (color) => Boolean(color && color !== 'transparent' && color !== 'rgba(0, 0, 0, 0)');
-    const runtime = await window.electron.plugin.getRuntimeStatus([id]).catch(() => null);
-    const container = document.querySelector(`[data-plugin-id="${CSS.escape(id)}"][data-plugin-active="true"]`);
-    const hostText = String(container?.innerText || '').trim();
-    const metrics = (window.__FDO_PLUGIN_METRICS__ || [])
-      .filter((entry) => entry?.plugin === id)
-      .slice(-12);
-    return {
-      iframePresent: !!iframe,
-      text: String(doc?.body?.innerText || '').trim(),
-      html: String(doc?.body?.innerHTML || '').trim().slice(0, 4000),
-      styleText,
-      styledElements,
-      generatedClasses,
-      visual: {
-        pureCssFoundationApplied: Boolean(
-          doc?.querySelector(".pure-form.pure-form-stacked")
-          && doc?.querySelector(".pure-button.pure-button-primary")
-        ),
-        coreStyleClassesEmitted: Object.values(generatedClasses).every(emittedFor),
-        panelHasSurface: nonTransparent(panelStyle?.backgroundColor),
-        panelHasRoundedCorners: Number.parseFloat(panelStyle?.borderRadius || '0') > 0,
-        panelHasPadding: Number.parseFloat(panelStyle?.paddingTop || '0') >= 16,
-        inputWidthRatio: viewportWidth > 0 && inputBox ? inputBox.width / viewportWidth : 0,
-        inputHasEditorHeight: Boolean(inputBox && inputBox.height >= 120),
-        verticalActionFlow: Boolean(inputBox && actionBox && actionBox.top >= inputBox.bottom + 4),
-        resultHasSurface: nonTransparent(resultStyle?.backgroundColor)
-          || Number.parseFloat(resultStyle?.borderLeftWidth || '0') >= 2,
-        resultBelowAction: Boolean(actionBox && resultBox && resultBox.top >= actionBox.bottom + 4),
-        panelWidth: panelBox?.width || 0,
-        viewportWidth,
-      },
-      runtimeStatus: runtime?.statuses?.[0] || null,
-      hostText: hostText.slice(0, 1200),
-      metrics,
-    };
-  }, pluginName);
+  const readState = () => readJsonInspectorVisualState(window, pluginName);
 
   try {
     await window.waitForFunction((id) => {
@@ -482,6 +401,7 @@ test.describe("AI Coding Agent Live Provider", () => {
   test.beforeAll(async () => {
     electronApp = await launchElectronApp(electron, {isolatedUserDataDir: true, keepDisplayAwake: true, env: {
       OPENAI_API_KEY: undefined, ANTHROPIC_API_KEY: undefined,
+      FDO_TEST_AI_API_KEY: undefined, FDO_TEST_OLLAMA_TOKEN: undefined,
     }});
     electronApp.process?.()?.on?.("exit", (code, signal) => {
       recordLiveLifecycle("electron-process-exit", {code, signal});
@@ -495,6 +415,18 @@ test.describe("AI Coding Agent Live Provider", () => {
     liveRequestConfiguration = null;
     stopObservingPage = undefined;
     editorWindow = await openEditorWithMockedIPC(electronApp, { __useRealAssistants: true });
+    await editorWindow.waitForFunction(() => !!window.__editorTestApi?.getFileContent('/index.ts'));
+    await editorWindow.evaluate(({main, render, tests, styles}) => {
+      window.__editorTestApi.createFile('/index.ts', main, 'typescript');
+      window.__editorTestApi.createFile('/render.tsx', render, 'typescript');
+      window.__editorTestApi.createFile('/render.test.ts', tests, 'typescript');
+      window.__editorTestApi.createFile('/styles.css', styles, 'css');
+    }, {
+      main: templateModule.exports.BLANK_TEMPLATE_MAIN('Live Fixture'),
+      render: templateModule.exports.BLANK_TEMPLATE_RENDER('Live Fixture'),
+      tests: templateModule.exports.BLANK_TEMPLATE_TEST('Live Fixture'),
+      styles: templateModule.exports.createPluginTemplateFiles({name: 'live-fixture'})['/styles.css'],
+    });
     recordLiveLifecycle("editor-window-ready");
     stopObservingPage = await observeLiveAiPage(electronApp, editorWindow, recordLiveLifecycle);
     await editorWindow.evaluate(() => {
@@ -678,10 +610,7 @@ test.describe("AI Coding Agent Live Provider", () => {
     expectSuccessfulResponse,
     evaluateJsonInspectorScenario,
     ensureRootCertificate,
-    waitForPluginRegistered,
-    activatePlugin,
-    waitForPluginReady,
-    selectPluginOpen,
+    openPluginFromHome,
     waitForPluginUiRendered,
     waitForTargetPluginVisualState,
     capturePluginIframeScreenshot,
@@ -703,10 +632,7 @@ test.describe("AI Coding Agent Live Provider", () => {
     expectSuccessfulResponse,
     evaluateRoseCalculatorScenario,
     ensureRootCertificate,
-    waitForPluginRegistered,
-    activatePlugin,
-    waitForPluginReady,
-    selectPluginOpen,
+    openPluginFromHome,
     waitForPluginUiRendered,
     waitForRoseCalculatorVisualState,
     capturePluginIframeScreenshot,
@@ -729,10 +655,7 @@ test.describe("AI Coding Agent Live Provider", () => {
     expectSuccessfulResponse,
     evaluateWebToolsWorkbenchScenario,
     ensureRootCertificate,
-    waitForPluginRegistered,
-    activatePlugin,
-    waitForPluginReady,
-    selectPluginOpen,
+    openPluginFromHome,
     waitForPluginUiRendered,
     waitForWebToolsWorkbenchVisualState,
     capturePluginIframeScreenshot,
@@ -768,11 +691,20 @@ test.describe("AI Coding Agent Live Provider", () => {
 
   test("live multi-file edit updates both files and compiles", async () => {
     const { promptInput, actionSelect } = await openAiCodingAssistant();
+    const expectedGuide = templateModule.exports.createPluginTemplateFiles({name: 'aurora-anvil'})['/SKILL.md'];
 
-    await editorWindow.evaluate(({main, render}) => {
+    await editorWindow.evaluate(({main, render, tests, guide}) => {
       window.__editorTestApi.createFile("/index.ts", main, "typescript");
       window.__editorTestApi.createFile("/render.tsx", render, "typescript");
-    }, {main: templateModule.exports.BLANK_TEMPLATE_MAIN("Aurora Anvil"), render: templateModule.exports.BLANK_TEMPLATE_RENDER("Aurora Anvil")});
+      window.__editorTestApi.createFile("/render.test.ts", tests, "typescript");
+      window.__editorTestApi.createFile("/SKILL.md", guide, "markdown");
+    }, {
+      main: templateModule.exports.BLANK_TEMPLATE_MAIN("Aurora Anvil"),
+      render: templateModule.exports.BLANK_TEMPLATE_RENDER("Aurora Anvil"),
+      tests: templateModule.exports.BLANK_TEMPLATE_TEST("Aurora Anvil")
+        .replace('assert.ok(html.includes("Aurora Anvil"));', 'assert.match(html, /<h1\\b[^>]*>[^<]+<\\/h1>/);'),
+      guide: templateModule.exports.createPluginTemplateFiles({name: 'aurora-anvil'})['/SKILL.md'],
+    });
 
     await editorWindow.getByLabel("Changes", {exact: true}).selectOption("apply");
 
@@ -792,31 +724,40 @@ test.describe("AI Coding Agent Live Provider", () => {
         indexContent,
         renderContent,
         bodyText,
+        guideContent: window.__editorTestApi.getFileContent("/SKILL.md"),
       };
     });
 
     expect(result.indexContent, "Expected the applied /index.ts to contain the new plugin name").toMatch(/Quasar Quill/i);
     expect(pluginHeading({'/index.ts': result.indexContent, '/render.tsx': result.renderContent}),
       "Expected the plugin render call to produce the new heading").toBe('Quasar Quill');
+    expect(result.guideContent, "Renaming the plugin must preserve its existing guide").toBe(expectedGuide);
     await expect(editorWindow.getByTestId("ai-conversation-history")).toContainText("rename this plugin");
+    await editorWindow.getByRole('tab', {name: /AI Coding Agent/}).click();
+    await editorWindow.getByRole('button', {name: 'Refine Response', exact: true}).click();
+    await editorWindow.evaluate(() => window.__editorTestApi.openTabs([{id: '/index.ts', active: true}]));
+    await actionSelect.selectOption('edit');
+    await expect(editorWindow.getByTestId('ai-action-contract')).toContainText('Open file /index.ts');
+    const afterResponseCount = await editorWindow.evaluate(() => window.__liveAiResponses.length);
     await promptInput.fill('Keep the plugin name we just chose. Update only metadata.description in /index.ts to "A focused monitoring plugin." Keep all other behavior and the render heading unchanged.');
     await promptInput.press(process.platform === "darwin" ? "Meta+Enter" : "Control+Enter");
-    await expect(editorWindow.locator('button:has-text("Stop")')).toBeVisible({timeout: 30000});
-    await expect(editorWindow.locator('button:has-text("Stop")')).toHaveCount(0, {timeout: LIVE_TIMEOUT_MS});
+    await waitForAssistantRequestToSettle(LIVE_TIMEOUT_MS, {afterResponseCount});
     await expectSuccessfulResponse();
     const refined = await editorWindow.evaluate(() => ({
       index: window.__editorTestApi.getFileContent("/index.ts"),
       render: window.__editorTestApi.getFileContent("/render.tsx"),
+      guide: window.__editorTestApi.getFileContent("/SKILL.md"),
     }));
     expect(refined.index).toContain("A focused monitoring plugin.");
     expect(refined.index).toContain("Quasar Quill");
     expect(refined.render).toBe(result.renderContent);
+    expect(refined.guide).toBe(expectedGuide);
     expect(pluginHeading({'/index.ts': refined.index, '/render.tsx': refined.render})).toBe('Quasar Quill');
     const compiled = await editorWindow.evaluate(async () => {
-      const latestContent = {};
-      for (const file of ["/index.ts", "/render.tsx", "/package.json"]) {
-        latestContent[file] = window.__editorTestApi.getFileContent(file);
-      }
+      const api = window.__editorTestApi;
+      const latestContent = Object.fromEntries(api.getState().filesKeys
+        .filter(path => !path.startsWith('/node_modules/') && !path.startsWith('/dist/'))
+        .map(path => [path, api.getFileContent(path)]));
       return window.electron.plugin.build({latestContent});
     });
     expect(compiled.success, compiled.error || "Generated plugin did not compile").toBe(true);
@@ -846,6 +787,44 @@ test.describe("AI Coding Agent Live Provider", () => {
     expect(after.main).toBe(brokenMain);
     expect(after.tests).toBe(brokenTests);
   }, LIVE_TIMEOUT_MS);
+
+  test("live debug: diagnoses a TypeScript error with host evidence and validates a targeted fix", async () => {
+    const {promptInput, actionSelect} = await openAiCodingAssistant();
+    const broken = 'export function buildLabel(): string { return 42; }\n';
+    await editorWindow.evaluate(source => window.__editorTestApi.createFile('/label.ts', source, 'typescript'), broken);
+    const readLabel = () => editorWindow.evaluate(() => window.__editorTestApi.getFileContent('/label.ts'));
+    const check = () => editorWindow.evaluate(async () => {
+      const api = window.__editorTestApi;
+      const latestContent = Object.fromEntries(['/index.ts', '/render.tsx', '/package.json', '/tsconfig.json', '/label.ts']
+        .map(path => [path, api.getFileContent(path)]).filter(([, content]) => typeof content === 'string'));
+      return window.electron.plugin.typecheck({latestContent});
+    });
+    expect(await check()).toMatchObject({success: false, diagnostics: expect.arrayContaining([
+      expect.objectContaining({path: '/label.ts', code: 2322}),
+    ])});
+    await actionSelect.selectOption('smart');
+    await editorWindow.getByLabel('Changes', {exact: true}).selectOption('review');
+    await promptInput.fill('Debug /label.ts. Run a typecheck and explain why buildLabel violates its declared return type. Do not change files.');
+    await promptInput.press(process.platform === 'darwin' ? 'Meta+Enter' : 'Control+Enter');
+    await waitForAssistantRequestToSettle(LIVE_TIMEOUT_MS);
+    await expectSuccessfulResponse();
+    await expect(editorWindow.getByTestId('ai-coding-response')).toContainText(/number.*string|string.*number/i);
+    await expect(editorWindow.getByText(/Investigation actions:/)).toContainText('typecheck');
+    expect(await readLabel()).toBe(broken);
+
+    const afterResponseCount = await editorWindow.evaluate(() => window.__liveAiResponses.length);
+    await editorWindow.evaluate(() => window.__editorTestApi.openTabs([{id: '/label.ts', active: true}]));
+    await editorWindow.getByLabel('Changes', {exact: true}).selectOption('apply');
+    await actionSelect.selectOption('edit');
+    await expect(editorWindow.getByTestId('ai-action-contract')).toContainText('Open file /label.ts');
+    await promptInput.fill('Update only /label.ts so buildLabel returns the string "42". Preserve the exported signature.');
+    await promptInput.press(process.platform === 'darwin' ? 'Meta+Enter' : 'Control+Enter');
+    await waitForAssistantRequestToSettle(LIVE_TIMEOUT_MS, {afterResponseCount});
+    await expectSuccessfulResponse();
+    expect(await readLabel()).toMatch(/return\s+["'`]42["'`]/);
+    const validated = await check();
+    expect(validated.success, JSON.stringify(validated.diagnostics || validated.error)).toBe(true);
+  });
 
   test("live best-practices: generates a plugin with an SDK contract and render tests", async ({}, testInfo) => {
     const {promptInput, actionSelect} = await openAiCodingAssistant();
@@ -965,11 +944,7 @@ test.describe("AI Coding Agent Live Provider", () => {
         rootCert: "root",
       }), {content, name: pluginName});
       expect(deployed.success, deployed.error || "Reference-inspired plugin deployment failed").toBe(true);
-      await waitForPluginRegistered(editorWindow, pluginName);
-      expect((await activatePlugin(editorWindow, pluginName)).success).toBe(true);
-      await waitForPluginReady(editorWindow, pluginName);
-      await editorWindow.evaluate(() => { window.location.hash = "#/"; });
-      await selectPluginOpen(editorWindow, pluginName);
+      await openPluginFromHome(editorWindow, pluginName);
       await waitForPluginUiRendered(editorWindow, pluginName, 30000);
       const uiState = await waitForTargetPluginVisualState(editorWindow, pluginName, 30000);
       const screenshotPath = testInfo.outputPath("json-inspector-reference.png");

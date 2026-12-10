@@ -5,6 +5,7 @@ import { app } from "electron";
 import { STATIC_MODEL_CAPABILITIES } from "./static_map.js";
 import { fetchOpenAICapabilities } from "./fetchers/openai_fetcher.js";
 import { fetchAnthropicCapabilities } from "./fetchers/anthropic_fetcher.js";
+import {inspectOllamaModel} from "../../../utils/ai/providers/ollamaProvider.cjs";
 import {inspectGeminiModel} from "../../../utils/ai/providers/geminiProvider.cjs";
 
 // Electron may apply a custom userData directory after imports have loaded.
@@ -40,6 +41,7 @@ function summarizeAssistantForLogs(assistantInfo) {
 // -----------------------------------------------------------------------------
 export async function getModelCapabilities(modelName, assistantInfo) {
     if (!modelName) return {};
+    if (assistantInfo?.provider === "ollama") return ollamaCapabilities(modelName, assistantInfo);
 
     await readCache();
     const now = Date.now();
@@ -77,6 +79,21 @@ export async function getModelCapabilities(modelName, assistantInfo) {
             maxTokens: 8192,
         }
     );
+}
+
+// Ollama servers differ per assistant, so capabilities come from the server
+// itself and are never written to the shared model cache.
+async function ollamaCapabilities(modelName, assistantInfo) {
+    const fallback = {provider: "ollama", reasoning: false, streaming: true, tools: false, maxTokens: 8192};
+    try {
+        const {capabilities = []} = await inspectOllamaModel(assistantInfo.baseUrl, modelName,
+            {apiKey: assistantInfo.apiKey, ollamaOpenAICompatible: assistantInfo.ollamaOpenAICompatible,
+                reuseCodingMetadata: true});
+        return {...fallback, tools: capabilities.includes("tools"), reasoning: capabilities.includes("thinking"),
+            supportsThinking: capabilities.includes("thinking")};
+    } catch {
+        return fallback;
+    }
 }
 
 export function getCacheInfo() {

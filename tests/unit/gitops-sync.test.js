@@ -5,7 +5,7 @@ import {mkdtemp, readFile, writeFile, rm, readdir, access} from 'node:fs/promise
 import os from 'node:os';
 import path from 'node:path';
 import {X509CertificateGenerator, BasicConstraintsExtension} from '@peculiar/x509';
-import {syncCollection, managedPluginId, detachCollection, decideGitOpsUpdate} from '../../src/utils/gitops/syncCollection';
+import {syncCollection, managedPluginId, pausePlugin, detachCollection, decideGitOpsUpdate} from '../../src/utils/gitops/syncCollection';
 import {Certs} from '../../src/utils/system/certs';
 import {certificateStorage} from '../../src/utils/persistence/certificateStorage';
 import * as authoringHost from '../../src/utils/sdk/pluginAuthoringContract';
@@ -411,4 +411,33 @@ test('an unchanged installed commit is revalidated against the current host',asy
  await expect(syncCollection(options)).rejects.toMatchObject({code:'PLUGIN_HOST_INCOMPATIBLE'});
  expect(await readFile(options.registryFile,'utf8')).toBe(before);
  expect(options.build).toHaveBeenCalledTimes(1);
+});
+
+test('preserves paused edits through sync, manifest pruning and a failed resume, then restores the same commit', async () => {
+    await syncCollection(options);
+    const [original] = (await readRegistry()).plugins;
+    await pausePlugin(options.registryFile, options.source.id, 'example');
+    const localFile = path.join(original.home, 'index.ts');
+    await writeFile(localFile, 'local edits');
+    options.fetchPlugin.mockClear();
+    await syncCollection(options);
+    expect(options.fetchPlugin).not.toHaveBeenCalled();
+
+    options.source.manifest.spec.plugins = [declaration('another')];
+    await syncCollection({...options, pruneOnly: true});
+    expect(await readFile(localFile, 'utf8')).toBe('local edits');
+
+    options.source.manifest.spec.plugins = [declaration('example')];
+    const resume = {...options, resume: true, pluginName: 'example'};
+    options.fetchPlugin.mockRejectedValueOnce(new Error('offline'));
+    await expect(syncCollection(resume)).rejects.toThrow('offline');
+    expect((await readRegistry()).plugins[0].gitops.paused).toBe(true);
+    expect(await readFile(localFile, 'utf8')).toBe('local edits');
+
+    await syncCollection(resume);
+    const [restored] = (await readRegistry()).plugins;
+    expect(restored.id).toBe(original.id);
+    expect(restored.gitops.commit).toBe(original.gitops.commit);
+    expect(restored.gitops.paused).toBeFalsy();
+    expect(await readFile(path.join(restored.home, 'index.ts'))).toEqual(files()[1].content);
 });

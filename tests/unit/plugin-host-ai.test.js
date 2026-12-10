@@ -101,6 +101,16 @@ describe("plugin host ai", () => {
         }));
     });
 
+    test.each([true, false])('passes the configured Ollama API mode %s to plugin requests', async ollamaOpenAICompatible => {
+        settings.get.mockImplementation(key => key === 'ai.chat'
+            ? [{id: 'local', name: 'Local', provider: 'ollama', model: 'm', baseUrl: 'http://localhost:11434',
+                ollamaOpenAICompatible, apiKey: ''}] : []);
+        const response = await handleHostAiRequest({task: 'summarize', assistantId: 'local'},
+            {grantedCapabilities: ['system.ai', 'system.ai.request']});
+        expect(response.ok).toBe(true);
+        expect(LLM).toHaveBeenCalledWith(expect.objectContaining({service: 'ollama', ollamaOpenAICompatible}));
+    });
+
     test('reports a locked credential store without sending a provider request or exposing key material', async () => {
         settings.resolveAiAssistant = () => {throw Object.assign(new Error('synthetic-private-detail'), {code:'AI_CREDENTIAL_STORE_LOCKED'});};
         try {

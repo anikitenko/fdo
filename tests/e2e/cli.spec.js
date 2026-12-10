@@ -417,12 +417,12 @@ test('CLI publishing preflight reports the registry policy before any signing or
         const file=path.join(project,'package.json');
         const pkg=JSON.parse(fs.readFileSync(file,'utf8'));
         pkg.fdo={compatibility:{fdo:'*',sdk:'*',api:'*'}};
-        pkg.scripts={build:'tsc'};
+        pkg.scripts={build:'tsc'};pkg.main='index.js';
         fs.writeFileSync(file,JSON.stringify(pkg));
         const blocked=await cli(['validate',project,'--publishing','--json'],profile);
         expect(blocked.code,blocked.stderr).toBe(1);
-        expect(JSON.parse(blocked.stdout).data.errors.join('\n')).toContain('scripts');
-        delete pkg.scripts;fs.writeFileSync(file,JSON.stringify(pkg));
+        expect(JSON.parse(blocked.stdout).data.errors.join('\n')).toContain('Runtime metadata');
+        delete pkg.main;fs.writeFileSync(file,JSON.stringify(pkg));
         fs.appendFileSync(path.join(project,'index.ts'), `\nimport {defineRenderOnLoadActions} from '@anikitenko/fdo-sdk';
             defineRenderOnLoadActions(({handlers: {check: ({element, document, window}) => {
                 const node = document.querySelector('#status');
@@ -431,6 +431,7 @@ test('CLI publishing preflight reports the registry policy before any signing or
             }}} satisfies object));`);
         const valid=await cli(['validate',project,'--publishing','--json'],profile);
         expect(valid.code,JSON.stringify(valid)).toBe(0);
+        expect(JSON.parse(valid.stdout).data.notes.join('\n')).toContain('scripts');
         expect(JSON.parse(valid.stdout).data).toMatchObject({valid:true,proposal:{pluginId:'cli-release-fixture',capabilities:['storage']}});
         expect(fs.existsSync(path.join(project,'fdo.signature'))).toBe(false);
         expect(fs.existsSync(path.join(project,'dist'))).toBe(false);

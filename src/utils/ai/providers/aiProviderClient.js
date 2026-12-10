@@ -13,15 +13,45 @@ import {openrouterRequest} from './openrouter';
 import {inspectOpenRouterModel} from './openRouterProvider.cjs';
 import {ollamaRequest} from './ollama';
 import {usageLedger} from '../billing/ledger';
+import {assertProviderNotHtml, findProviderResponseError, providerMetadataFetch} from './providerResponseDiagnostics.cjs';
+import {AI_PROVIDER_EMPTY_RESPONSE} from '../assistant/aiCodingOutputRecovery';
 
 const providers = {openai: openaiRequest, anthropic: anthropicRequest, cloudflare: cloudflareRequest, gemini: geminiRequest, opencode: opencodeRequest, openrouter: openrouterRequest, ollama: ollamaRequest};
 
-function validateProviderResult(result, reason, tools = []) {
+export const UNDECLARED_TOOL_CALL = 'undeclared_tool_call';
+
+function describeToolNames(names) {
+    const unique = [...new Set(names)];
+    if (!unique.length) return 'none';
+    // Tool names come from the wire. Keep the diagnostic bounded and single-line.
+    const visible = unique.slice(0, 8).map(name =>
+        typeof name === 'string' && name.length && name.length <= 128 && !/[^a-z0-9_.-]/i.test(name)
+            ? JSON.stringify(name) : '[missing or invalid name]');
+    if (unique.length > visible.length) visible.push(`+${unique.length - visible.length} more`);
+    return visible.join(', ');
+}
+
+function validateProviderResult(result, reason, {service, model, tools = [], reasoningCharacters}) {
     if (['tool_calls', 'tool_use'].includes(reason) && !result.tool_calls.length) throw new Error('Assistant stream ended without successful completion: missing tool calls.');
-    if (!result.content?.trim() && !result.tool_calls?.length) throw new Error('The provider completed without answer text or tool calls.');
+    const modelId = typeof model === 'string' && model.length && model.length <= 160 && !/[^a-z0-9_./:@+~-]/i.test(model)
+        ? ` (${model})` : '';
+    if (!result.content?.trim() && !result.tool_calls?.length) {
+        const finishReason = /^[a-z_]{1,40}$/.test(reason || '') ? ` Finish reason: ${reason}.` : '';
+        const reasoningOnly = reasoningCharacters > 0;
+        throw Object.assign(new Error(`${service}${modelId} completed without answer text or tool calls.${finishReason}`
+            + (reasoningOnly ? ' The model returned reasoning only.' : ' The provider returned an empty answer.')),
+        {code: AI_PROVIDER_EMPTY_RESPONSE, reasoningOnly});
+    }
     // Tool calls are proposals only. Reject undeclared tools;
     // the app's existing policy owns their execution.
-    if (result.tool_calls.some(call => !tools.some(tool => tool.name === call.name))) throw new Error('Provider returned an undeclared tool call.');
+    const declared = new Set(tools.map(tool => tool.name));
+    const rejected = result.tool_calls.map(call => call.name).filter(name => !declared.has(name));
+    if (rejected.length) {
+        throw Object.assign(new Error(
+            `Provider returned an undeclared tool call. ${service}${modelId} requested ${describeToolNames(rejected)}. `
+            + `Declared tools for this request: ${describeToolNames(declared)}. The request was rejected.`
+        ), {code: UNDECLARED_TOOL_CALL, retryable: false});
+    }
 }
 
 function validateResponseCompletion(signal, complete) {
@@ -64,16 +94,19 @@ export default class AiProviderClient {
     clientConfig() {
         return {apiKey: this.apiKey, onRequestStarted: () => {this.transport.requestStarted = true;}, onResponseStarted: () => {this.transport.headersReceived = true;}, maxRetries: 0, timeout: 30 * 60 * 1000, fetch: async (url, init = {}) => {
             const headers = new Headers(init.headers);
-            // Ollama's library can inherit OLLAMA_API_KEY. Local requests must
-            // never send any inherited cloud credentials to a configured host.
-            if (this.service === 'ollama') headers.delete('authorization');
+            // Ollama's library can inherit OLLAMA_API_KEY. Send only the token
+            // configured for this assistant, never an inherited credential.
+            if (this.service === 'ollama') {
+                headers.delete('authorization');
+                if (this.apiKey) headers.set('authorization', `Bearer ${this.apiKey}`);
+            }
             const signal = init.signal ? AbortSignal.any([init.signal, this.controller.signal]) : this.controller.signal;
             this.transport.requestStarted = true;
             const response = await (this.options.fetchImpl || globalThis.fetch)(url, {...init, headers, signal, redirect: 'error'});
             this.transport.headersReceived = true;
             this.transport.status = response.status;
             this.transport.retryAfterMs = providerRetryAfterMs({headers: response.headers});
-            return response;
+            return assertProviderNotHtml(response, {service: this.service, url, method: init.method, apiKey: this.apiKey});
         }};
     }
     async chat(prompt, request = {}) {
@@ -103,7 +136,8 @@ export default class AiProviderClient {
                         observedUsage = result.usage;
                         reportedUsage = true;
                         serviceTier = result.serviceTier ?? serviceTier;
-                        validateProviderResult(result, event.reason, options.tools || []);
+                        validateProviderResult(result, event.reason, {service: self.service, model: options.model, tools: options.tools || [],
+                            reasoningCharacters: self.transport.reasoningCharacters});
                         complete = result;
                     } else if (event.type === 'content' || event.type === 'thinking') {
                         self.transport[event.type === 'content' ? 'answerCharacters' : 'reasoningCharacters'] += event.content.length;
@@ -138,12 +172,16 @@ export default class AiProviderClient {
         } finally { clearTimeout(timer); }
     }
     normalizeError(error) {
+        const diagnostic = findProviderResponseError(error);
+        if (diagnostic) error = diagnostic;
         const safe = new Error(String(error?.message || error).split(this.apiKey || '[unused-secret]').join('[REDACTED]'));
         safe.name = this.controller.signal.aborted ? 'AbortError'
             : error?.constructor?.name === 'APIUserAbortError' ? 'APIUserAbortError' : error?.name || 'Error';
         safe.status = error?.status ?? error?.statusCode ?? error?.status_code
             ?? (this.transport.status >= 400 ? this.transport.status : undefined);
         safe.code = error?.code ?? error?.error?.code ?? error?.error?.type;
+        if (safe.code === AI_PROVIDER_EMPTY_RESPONSE && error.reasoningOnly) safe.reasoningOnly = true;
+        if (diagnostic) safe.diagnostics = diagnostic.diagnostics;
         if (this.service === 'openrouter') {
             // SSE starts with HTTP 200. The OpenAI SDK then throws APIError
             // with status undefined and the gateway status in error.code.
@@ -194,7 +232,9 @@ export default class AiProviderClient {
         if (!create) throw new Error('Use provider-specific model discovery to verify this connection.');
         const timer = setTimeout(() => this.abort(), 15000);
         try {
-            const client = await create(this.clientConfig());
+            const config = this.clientConfig();
+            const fetch = providerMetadataFetch(config.fetch, {service: this.service, apiKey: this.apiKey});
+            const client = await create({...config, fetch});
             const model = this.service === 'anthropic'
                 ? await client.models.retrieve(this.model, {}, {signal: this.controller.signal})
                 : await client.models.retrieve(this.model, {signal: this.controller.signal});

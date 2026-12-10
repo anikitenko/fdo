@@ -24,7 +24,7 @@ import {registerAiUsageHandlers} from './ipc/ai_usage';
 import {registerAiCodingActivityHandlers} from './ipc/ai_coding_activity';
 import {app, BrowserWindow, dialog, Menu, nativeTheme, protocol, safeStorage, shell} from 'electron';
 import {registerGitOpsHandlers} from './ipc/gitops';
-import {syncCollection, detachCollection, decideGitOpsUpdate} from './utils/gitops/syncCollection';
+import {syncCollection, pausePlugin, detachCollection, decideGitOpsUpdate} from './utils/gitops/syncCollection';
 import {readPluginRepository} from './utils/gitops/verifyRepository';
 import {normalizeAndValidatePluginMetadata} from './utils/plugins/runtime/pluginMetadataContract';
 import UserORM from './utils/persistence/UserORM';
@@ -963,8 +963,11 @@ app.whenReady().then(async () => {
     registerHostServiceSettings({ipcMain, getMainWindow: () => PluginManager.mainWindow,
         getPlugins: () => new PluginORM(PLUGINS_REGISTRY_FILE).getAllPlugins()});
     const gitops = registerGitOpsHandlers({ipcMain, settings, safeStorage, getMainWindow: () => PluginManager.mainWindow,
-        sync: async ({source, secret, pluginName, pruneOnly}) => {
-            const {updatedPlugins, createdPlugins, ...result} = await syncCollection({source, secret, pluginName, pruneOnly, pluginsDir: PLUGINS_DIR, registryFile: PLUGINS_REGISTRY_FILE,
+        pause: (id, name) => pausePlugin(PLUGINS_REGISTRY_FILE, id, name),
+        pausedNames: id => new PluginORM(PLUGINS_REGISTRY_FILE).getAllPlugins()
+            .filter(plugin => plugin.gitops?.sourceId === id && plugin.gitops.paused).map(plugin => plugin.gitops.declaredId),
+        sync: async ({source, secret, pluginName, pruneOnly, resume}) => {
+            const {updatedPlugins, createdPlugins, ...result} = await syncCollection({source, secret, pluginName, pruneOnly, resume, pluginsDir: PLUGINS_DIR, registryFile: PLUGINS_REGISTRY_FILE,
                 fetchPlugin: readPluginRepository, build: buildUsingEsbuild, normalizeMetadata: normalizeAndValidatePluginMetadata,
                 sign: (home, label, options) => Certs.signPlugin(home, label, undefined, options), verifySignature: home => Certs.verifyPlugin(home), runtime: PluginManager,
                 activatedIds: () => new UserORM(USER_CONFIG_FILE).getActivatedPlugins(),

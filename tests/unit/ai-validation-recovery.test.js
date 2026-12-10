@@ -1,4 +1,4 @@
-import {assertValidationRecoveryCurrent, retainValidationRecovery} from '../../src/components/editor/utils/aiValidationRecovery';
+import {assertValidationRecoveryApproval, assertValidationRecoveryCurrent, getValidationRecoveryAdditionalPaths, retainValidationRecovery} from '../../src/components/editor/utils/aiValidationRecovery';
 
 const workspaceFiles = [{path: '/retained.ts', content: 'export const retained = true;'}];
 const capture = (content, previous) => retainValidationRecovery({previous, workspaceFiles,
@@ -19,5 +19,15 @@ test('recovery rejects changed workspace contents, restored snapshots and other 
     for (const change of [{files: []}, {workspace: 'other'}, {revision: 1}]) {
         expect(() => assertValidationRecoveryCurrent(recovery, {...state, ...change})).toThrow('workspace changed');
     }
-    expect(() => assertValidationRecoveryCurrent({...recovery, repairScope: ['/retained.ts']}, state)).toThrow('outside the original repair scope');
+    expect(() => assertValidationRecoveryCurrent({...recovery, repairScope: ['/retained.ts']}, state)).not.toThrow();
+});
+
+test('requires exact explicit approval for diagnostic paths outside the original repair scope', () => {
+    const recovery = {...capture('export const value = 1;'), repairScope: ['/logic.ts'], paths: ['/logic.ts', '/logic.test.ts']};
+
+    expect(getValidationRecoveryAdditionalPaths(recovery)).toEqual(['/logic.test.ts']);
+    expect(() => assertValidationRecoveryApproval(recovery)).toThrow('explicit approval');
+    expect(() => assertValidationRecoveryApproval(recovery, ['/unrelated.ts'])).toThrow('explicit approval');
+    expect(() => assertValidationRecoveryApproval(recovery, ['/logic.test.ts', '/unrelated.ts'])).toThrow('explicit approval');
+    expect(assertValidationRecoveryApproval(recovery, ['/logic.test.ts'])).toEqual(['/logic.test.ts']);
 });

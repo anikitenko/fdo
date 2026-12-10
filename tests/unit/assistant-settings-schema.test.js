@@ -63,3 +63,19 @@ test('contains only active configuration, without JSON history fields', () => {
     expect(schema.ai.properties.observability.properties.langfuse.properties.encryptedSecretKey).toBeDefined();
     expect(schema.ai.properties.observability.properties.langfuse.properties.secretKey).toBeUndefined();
 });
+
+test('persists Ollama server settings for chat assistants', () => {
+    const validateChat = ajv.compile(Store.mock.calls.find(([options]) => options.name === 'settings')[0].schema.ai.properties.chat.items);
+    const ollama = {name: 'Ollama', provider: 'ollama', model: 'm', apiKey: '', baseUrl: 'https://ollama.example.com', contextLength: 32768};
+    expect(validateChat(ollama)).toBe(true);
+    expect(validateChat({...ollama, contextLength: 10})).toBe(false);
+});
+
+test.each(['chat', 'coding'])('persists both Ollama API modes for %s and rejects non-booleans', purpose => {
+    const validateAssistant = ajv.compile(Store.mock.calls.find(([options]) => options.name === 'settings')[0].schema.ai.properties[purpose].items);
+    const record = {name: 'Ollama', provider: 'ollama', model: 'm', apiKey: ''};
+    expect(validateAssistant({...record, ollamaOpenAICompatible: true})).toBe(true);
+    expect(validateAssistant({...record, ollamaOpenAICompatible: false})).toBe(true);
+    expect(validateAssistant({...record, ollamaOpenAICompatible: 'false'})).toBe(false);
+    expect(validateAssistant(record)).toBe(true);
+});

@@ -22,7 +22,9 @@ beforeEach(() => {
     sync = jest.fn(async () => ({lastSyncedAt: '2026-10-17T12:00:01Z', installedPlugins: []}));
     detach = jest.fn(async () => {});
     report = jest.fn();
+    const paused = new Set();
     controller = registerGitOpsHandlers({
+        pause: (_id, name) => paused.add(name), pausedNames: () => [...paused],
         ipcMain: {handle: (channel, handler) => {handlers[channel] = handler;}},
         settings: {get: () => store, set: (_key, value) => {store = value;}}, safeStorage,
         getMainWindow: () => ({webContents, isDestroyed: () => false}), verify, sync, detach, report,
@@ -238,7 +240,9 @@ test('interrupted checks become retryable after restarting the GitOps service', 
     await invoke('SAVE', input);
     store[0].pluginStatuses = [{name: 'example', state: 'checking'}];
     controller.stop();
+    const paused = new Set();
     controller = registerGitOpsHandlers({
+        pause: (_id, name) => paused.add(name), pausedNames: () => [...paused],
         ipcMain: {handle: (channel, handler) => {handlers[channel] = handler;}},
         settings: {get: () => store, set: (_key, value) => {store = value;}}, safeStorage,
         getMainWindow: () => ({webContents: event.sender, isDestroyed: () => false}), verify, sync, detach,
@@ -286,4 +290,34 @@ test('approval IPC is main-window only and updates visible status from an author
   expect(result.repositories[0].pluginStatuses[0]).toMatchObject({state:'synced',commit:'b'.repeat(40)});
   expect(result.repositories[0].installedPlugins[0].commit).toBe('b'.repeat(40));
  }finally{local.stop();}
+});
+
+test('repository checks skip a paused plugin and resume refreshes the declaration before syncing', async () => {
+    await invoke('SAVE', input);
+    const id = store[0].id;
+    const target = {id, pluginName: 'example'};
+    expect(await invoke('PAUSE_PLUGIN', target)).toMatchObject({success: true, repositories: [{pausedPlugins: ['example']}]});
+    sync.mockClear();
+    await invoke('SYNC', id);
+    await invoke('SYNC_PLUGIN', target);
+    expect(sync).not.toHaveBeenCalled();
+    verify.mockClear();
+    expect(await invoke('RESUME_PLUGIN', target)).toMatchObject({success: true});
+    expect(verify).toHaveBeenCalledTimes(1);
+    expect(sync).toHaveBeenCalledWith(expect.objectContaining({pluginName: 'example', resume: true}));
+});
+
+test('rejects resume when a paused plugin was removed from the refreshed manifest', async () => {
+    await invoke('SAVE', input);
+    const id = store[0].id;
+    const target = {id, pluginName: 'example'};
+    expect(await invoke('PAUSE_PLUGIN', target)).toMatchObject({success: true});
+    store[0] = {...store[0], manifest: {...store[0].manifest, spec: {plugins: []}}};
+    verify.mockResolvedValue({...verified, manifest: {...verified.manifest, spec: {plugins: []}}});
+    sync.mockClear();
+    expect(await invoke('RESUME_PLUGIN', target)).toMatchObject({
+        success: false,
+        error: expect.stringContaining('no longer in the collection'),
+    });
+    expect(sync).not.toHaveBeenCalled();
 });

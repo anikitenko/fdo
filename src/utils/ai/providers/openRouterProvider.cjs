@@ -1,3 +1,5 @@
+const {assertProviderNotHtml, readProviderJson} = require('./providerResponseDiagnostics.cjs');
+
 // OpenRouter is an OpenAI-compatible aggregator that explicitly supports
 // external applications. Free access comes from zero-priced catalog entries
 // (":free" variants and models whose prompt/completion prices are both zero).
@@ -34,15 +36,13 @@ function isOpenRouterChatUsable(model = {}) {
     const id = String(model?.id || "");
     if (/embedding|rerank|moderation|content-safety|whisper|tts|stt|lyria|audio/i.test(id)) return false;
     const outputs = model?.architecture?.output_modalities;
-    if (Array.isArray(outputs) && outputs.length && !outputs.map((v) => String(v).toLowerCase()).includes("text")) {
-        return false;
-    }
-    return true;
+    return !Array.isArray(outputs) || outputs.length === 0 || outputs.some(value => String(value).toLowerCase() === "text");
 }
 
 // The model catalog is public metadata: no key, no tokens. Free-tier request
 // budgets must never be spent on discovery or verification.
 async function fetchOpenRouterCatalog({fetchImpl = globalThis.fetch, signal} = {}) {
+    const context = {service: 'openrouter', url: OPENROUTER_BASE_URL, route: '/api/v1/models'};
     let response;
     try {
         response = await fetchImpl(`${OPENROUTER_BASE_URL}/models`, {signal, redirect: "error"});
@@ -50,10 +50,11 @@ async function fetchOpenRouterCatalog({fetchImpl = globalThis.fetch, signal} = {
         if (error?.name === "AbortError") throw error;
         throw new Error(`Could not reach OpenRouter at ${OPENROUTER_BASE_URL}: ${String(error?.message || error)}`);
     }
+    assertProviderNotHtml(response, context);
     if (!response.ok) {
         throw new Error(`OpenRouter model discovery failed (HTTP ${response.status}).`);
     }
-    const payload = await response.json();
+    const payload = await readProviderJson(response, context);
     const raw = Array.isArray(payload?.data) ? payload.data : null;
     if (!raw) throw new Error("OpenRouter returned an unexpected model catalog shape.");
     return raw
@@ -76,12 +77,15 @@ async function verifyOpenRouterApiKey(apiKey, {fetchImpl = globalThis.fetch, sig
         if (error?.name === "AbortError") throw error;
         throw new Error(`Could not reach OpenRouter at ${OPENROUTER_BASE_URL}: ${String(error?.message || error)}`);
     }
+    const context = {service: 'openrouter', url: OPENROUTER_BASE_URL, route: '/api/v1/auth/key', apiKey: key};
+    assertProviderNotHtml(response, context);
     if (response.status === 401 || response.status === 403) {
         throw new Error("OpenRouter rejected the API key. Create a key at https://openrouter.ai/keys and try again.");
     }
     if (!response.ok) {
         throw new Error(`OpenRouter key verification failed (HTTP ${response.status}).`);
     }
+    await readProviderJson(response, context);
     return true;
 }
 

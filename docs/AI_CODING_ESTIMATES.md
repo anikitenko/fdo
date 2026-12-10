@@ -1,14 +1,14 @@
 # Coding time estimates
 
-The coding panel and activity popover estimate remaining **file generation**,
-not final correctness or a guaranteed finish time. Planning, final validation,
-and additional repairs can extend the task.
+The native desktop activity can include an estimate for remaining **file generation**,
+not final correctness or a guaranteed finish time. The coding panel and activity
+popover instead show the current file, completed-file count when known, and
+stage elapsed time. Planning, validation, and additional repairs can extend the task.
 
-The primary display uses a median-based approximate time with a Low, Medium,
+The estimate uses a median-based approximate time with a Low, Medium,
 or High confidence label and the number of completed files in the current pass.
 Confidence reflects sample count, comparable file types, and observed timing
-consistency; it is not a calibrated probability. The wider range and estimation
-basis are available under **Estimate details**. Substantially inconsistent
+consistency; it is not a calibrated probability. Substantially inconsistent
 observations show **Timing is still unpredictable** instead of a countdown.
 
 The estimator combines recent completed-file durations with a rolling 20-second

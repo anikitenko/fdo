@@ -1,6 +1,20 @@
 import {sanitizeVirtualWorkspacePath} from '../../../components/editor/utils/aiCodingAgentWorkspacePath';
 
 const CODES = new Set(['WORKSPACE_GENERATION_BUDGET_EXHAUSTED', 'WORKSPACE_DEPENDENCY_SPLIT_EXHAUSTED']);
+export const SCOPED_REPAIR_ALLOWANCE_EXCEEDED = 'SCOPED_REPAIR_ALLOWANCE_EXCEEDED';
+
+export function normalizeScopedRepairFailure(value) {
+    if (value?.schemaVersion !== '1.0.0' || value.code !== SCOPED_REPAIR_ALLOWANCE_EXCEEDED
+        || value.workspaceChanged !== false || typeof value.path !== 'string'
+        || !value.path || sanitizeVirtualWorkspacePath(value.path) !== value.path) return null;
+    return {schemaVersion: '1.0.0', code: SCOPED_REPAIR_ALLOWANCE_EXCEEDED, workspaceChanged: false, path: value.path};
+}
+
+export function createScopedRepairAllowanceFailure(message, path, cause) {
+    const error = new Error(message, {cause});
+    error.failure = {schemaVersion: '1.0.0', code: SCOPED_REPAIR_ALLOWANCE_EXCEEDED, workspaceChanged: false, path};
+    return error;
+}
 
 // An explicit transport contract. No source, provider response, credentials, or arbitrary error properties.
 export function normalizeCodingFailure(value) {
@@ -33,7 +47,7 @@ export function codingFailureMetadata(error) {
     const seen = new Set();
     for (let current = error; current && typeof current === 'object' && !seen.has(current); current = current.cause) {
         seen.add(current);
-        const failure = normalizeCodingFailure(current.failure);
+        const failure = normalizeCodingFailure(current.failure) || normalizeScopedRepairFailure(current.failure);
         if (failure) return failure;
     }
     return null;

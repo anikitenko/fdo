@@ -1,5 +1,6 @@
 const {readLiveAiConfig, preflightLiveAi} = require("./lib/live-ai-config.cjs");
 const {spawnSync} = require('node:child_process');
+const path = require('node:path');
 const {runLivePlaywright} = require('./lib/run-live-playwright.cjs');
 const {parseLiveAiCli} = require('./lib/live-ai-cli.cjs');
 
@@ -7,6 +8,7 @@ async function main() {
 const cli = parseLiveAiCli(process.argv.slice(2));
 const config = readLiveAiConfig(cli.env);
 const args = cli.args;
+const artifactDir = process.env.FDO_E2E_LIVE_AI_ARTIFACT_DIR || 'artifacts/live-ai';
 const {provider, limit} = config;
 console.log(config.requestBudgetMode === 'adaptive'
     ? `Live AI request budget: starts at ${limit}; ${config.requestProgressAllowance ? `each distinct validated file earns one request, up to ${config.maximumRequestLimit} total` : `explicit absolute ceiling ${limit}`}; scenario deadline and bounded retries apply.`
@@ -37,11 +39,14 @@ const result = await runLivePlaywright([
     `--timeout=${liveTimeout}`,
     ...args,
 ], {
-    artifactDir: process.env.FDO_E2E_LIVE_AI_ARTIFACT_DIR || 'artifacts/live-ai',
-    env: {...process.env, FDO_E2E_LIVE_AI: '1', FDO_E2E_KEEP_USER_DATA: '0', FDO_TEST_AI_PROVIDER: provider, FDO_TEST_AI_API_KEY: config.apiKey, FDO_TEST_AI_MAX_REQUESTS: config.requestBudgetMode === 'adaptive' ? 'auto' : String(limit)},
+    artifactDir,
+    env: {...process.env, FDO_E2E_LIVE_AI: '1', FDO_E2E_KEEP_USER_DATA: '0', FDO_TEST_AI_PROVIDER: provider,
+        FDO_TEST_AI_API_KEY: provider === 'ollama' ? '' : config.apiKey,
+        FDO_TEST_OLLAMA_TOKEN: provider === 'ollama' ? config.apiKey : '',
+        FDO_TEST_AI_MAX_REQUESTS: config.requestBudgetMode === 'adaptive' ? 'auto' : String(limit)},
 });
 if (result.error) console.error(result.error.message);
-console.log(`Live AI report: ${require('node:path').resolve('artifacts/live-ai/report/index.html')}`);
+console.log(`Live AI report: ${path.resolve(artifactDir, 'report/index.html')}`);
 console.log(`Latest JSON Inspector screenshot: ${require('node:path').resolve('artifacts/live-ai/json-inspector-latest.png')}`);
 console.log(`JSON Inspector screenshot status: ${require('node:path').resolve('artifacts/live-ai/json-inspector-latest.status.json')}`);
 console.log(`Latest reference-inspired screenshot: ${require('node:path').resolve('artifacts/live-ai/json-inspector-reference-latest.png')}`);

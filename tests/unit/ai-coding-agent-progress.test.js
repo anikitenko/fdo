@@ -44,30 +44,67 @@ describe("aiCodingAgentProgress", () => {
 
     test("builds retry and completion statuses", () => {
         expect(buildAiCodingLaunchStatus({ assistantName: "Codex" })).toBe("Starting Codex.");
-        expect(buildAiCodingFirstResponseStatus(15000)).toContain("15 seconds");
+        expect(buildAiCodingFirstResponseStatus()).toBe("First answer received.");
         expect(buildAiCodingDoneStatus(37000)).toBe("Completed in 37 seconds.");
         expect(buildAiCodingTransportStatus("early-retry-without-json")).toContain("Switching");
     });
 
-    test("replaces status entries by phase instead of appending duplicates", () => {
-        const first = upsertAiCodingRequestStatus([], "Analyzing the request and plugin workspace.", {
-            phase: "waiting-for-first-content",
+    test("replaces ordinary status entries by phase instead of appending duplicates", () => {
+        const first = upsertAiCodingRequestStatus([], "Checking the workspace.", {
+            phase: "validation",
         });
         expect(first).toHaveLength(1);
 
-        const updated = upsertAiCodingRequestStatus(first, "Still analyzing the request and plugin workspace (12s elapsed).", {
-            phase: "waiting-for-first-content",
+        const updated = upsertAiCodingRequestStatus(first, "Still checking the workspace (12s elapsed).", {
+            phase: "validation",
             elapsedMs: 12000,
         });
         expect(updated).toHaveLength(1);
         expect(updated[0].message).toContain("12s elapsed");
 
-        const nextPhase = upsertAiCodingRequestStatus(updated, "First visible response received after 15s. Drafting the rest of the answer.", {
+        const nextPhase = upsertAiCodingRequestStatus(updated, buildAiCodingFirstResponseStatus(), {
             phase: "first-content",
             elapsedMs: 15000,
         });
         expect(nextPhase).toHaveLength(2);
-        expect(nextPhase[1].message).toContain("15s");
+        expect(nextPhase[1].message).toBe("First answer received.");
+        expect(nextPhase[1].metadata.elapsedMs).toBe(15000);
+    });
+
+    test("retains successive generation-wait snapshots for the activity timeline", () => {
+        const entries = [10, 20, 30].reduce((current, elapsedSeconds) => upsertAiCodingRequestStatus(
+            current,
+            `Codex is still working; waiting for answer text within the generation budget (${elapsedSeconds}s elapsed).`,
+            {phase: "generation-wait", elapsedMs: elapsedSeconds * 1000},
+        ), []);
+
+        expect(entries).toHaveLength(3);
+        expect(entries.map(entry => entry.metadata.elapsedMs)).toEqual([10000, 20000, 30000]);
+    });
+
+    test("retains successive first-response waits and reasoning snapshots", () => {
+        const entries = [
+            ...[10, 20, 30].map(elapsedSeconds => ({
+                phase: "waiting-for-first-content",
+                elapsedSeconds,
+                message: `Waiting for a response (${elapsedSeconds}s elapsed).`,
+            })),
+            ...[10, 20, 30].map(elapsedSeconds => ({
+                phase: "reasoning",
+                elapsedSeconds,
+                message: `The model is producing reasoning (${elapsedSeconds}s elapsed).`,
+            })),
+        ].reduce((current, status) => upsertAiCodingRequestStatus(current, status.message, {
+            phase: status.phase,
+            elapsedMs: status.elapsedSeconds * 1000,
+        }), []);
+
+        expect(entries).toHaveLength(6);
+        expect(entries.map(entry => entry.metadata.phase)).toEqual([
+            "waiting-for-first-content", "waiting-for-first-content", "waiting-for-first-content",
+            "reasoning", "reasoning", "reasoning",
+        ]);
+        expect(entries.map(entry => entry.metadata.elapsedMs)).toEqual([10000, 20000, 30000, 10000, 20000, 30000]);
     });
 
     test("does not repeat a lifecycle message emitted by a transport retry", () => {

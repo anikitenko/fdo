@@ -1,3 +1,4 @@
+import {diagnosticText} from "../../desktop/notificationContent";
 import shellQuote from "shell-quote";
 
 function stripAnsi(text = "") {
@@ -88,6 +89,42 @@ export function extractCodexJsonToolActivity(line = '') {
             || typeof item.id !== 'string' || !item.id || item.id.length > 256) return null;
         return {id: item.id, started: event.type === 'item.started'};
     } catch {return null;}
+}
+
+function commandDetail(value) {
+    const credentialName = /(?:password|passwd|secret|token|api[_-]?key|access[_-]?key|private[_-]?key|credential|auth(?:entication|orization)?|client[_-]?secret)/i;
+    const redactNamedAssignment = (text) => text
+        .replace(/(^|[\s,{;])([A-Za-z_][A-Za-z0-9_.-]*)\s*=\s*(?:"[^"]*"|'[^']*'|[^\s;,&]+)/gim, (match, prefix, name) =>
+            credentialName.test(name) ? `${prefix}${name}=[redacted]` : match)
+        .replace(/((?:["']?)([A-Za-z_][A-Za-z0-9_.-]*)(?:["']?)\s*:\s*)(?:"(?:\\.|[^"\\])*"|'[^']*'|[^\s,}\]]+)/gim, (match, prefix, name) =>
+            credentialName.test(name) ? `${prefix}"[redacted]"` : match)
+        .replace(/(--[A-Za-z0-9_-]*(?:password|passwd|secret|token|api[_-]?key|access[_-]?key|private[_-]?key|credential|auth(?:entication|orization)?|client[_-]?secret)[A-Za-z0-9_-]*\s+)(?:"[^"]*"|'[^']*'|\S+)/gi,
+            '$1[redacted]');
+    const redacted = diagnosticText(stripAnsi(value))
+        .replace(/-----BEGIN [^-]*PRIVATE KEY-----[\s\S]*/g, '[private key removed]')
+        .replace(/(\b[A-Z_]*(?:TOKEN|SECRET|PASSWORD|API_KEY)\s*=\s*)(?:"[^"]*"|'[^']*'|[^\s;]+)/gi, '$1[redacted]')
+        .replace(/(\b(?:Bearer|Basic)\s+)[A-Za-z0-9._~+/=-]+/gi, '$1[redacted]')
+        .replace(/(--(?:password|token|secret|api-key)\s+)(?:"[^"]*"|'[^']*'|\S+)/gi, '$1[redacted]')
+        .replace(/\b(?:sk-|ghp_|github_pat_)[a-zA-Z0-9_-]+/g, '[redacted]');
+    return redactNamedAssignment(redacted).slice(0, 2400);
+}
+
+export function extractCodexExecution(line) {
+    let event;
+    try { event = JSON.parse(line); } catch { return null; }
+    const item = event?.item;
+    if (!['item.started', 'item.completed'].includes(event?.type) || typeof item?.id !== 'string' || !item.id || item.id.length > 256) return null;
+    const type = String(item.type).replace(/_/g, '').toLowerCase();
+    if (!['commandexecution', 'mcptoolcall'].includes(type)) return null;
+    const command = type === 'commandexecution' ? commandDetail(item.command || '') : '';
+    const exitCode = Number.isInteger(item.exit_code) ? item.exit_code : undefined;
+    const failed = item.status === 'failed' || item.error || item.result?.isError || (exitCode !== undefined && exitCode !== 0);
+    const state = event.type === 'item.started' ? 'running' : failed ? 'failed' : 'completed';
+    const label = type === 'mcptoolcall'
+        ? [item.server, item.tool].filter(Boolean).join(' / ').slice(0, 160) || 'MCP tool'
+        : command.split(/\r?\n/)[0].slice(0, 100) || 'command';
+    return {id: item.id, label, state, command, exitCode, background: item.background === true,
+        output: type === 'commandexecution' ? commandDetail(item.aggregated_output || '') : ''};
 }
 
 export function extractCodexJsonFileRead(line = "") {

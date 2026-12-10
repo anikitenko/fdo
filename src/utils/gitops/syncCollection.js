@@ -73,6 +73,20 @@ async function waitForRuntime(runtime,id) {
     }
 }
 
+export async function pausePlugin(registryFile, sourceId, pluginName) {
+    let obsolete;
+    commitRegistry(registryFile, registry => {
+        const plugin = registry.plugins.find(item => item.gitops?.sourceId === sourceId && item.gitops.declaredId === pluginName);
+        if (!plugin) throw new Error('Install the plugin before pausing synchronization.');
+        const {pendingUpdate, declinedUpdate, ...source} = plugin.gitops;
+        const home = pendingUpdate?.candidate?.home;
+        if (home && home !== plugin.home && path.dirname(home) === path.dirname(plugin.home)) obsolete = home;
+        plugin.gitops = {...source, paused: true};
+        return registry;
+    });
+    if (obsolete) await rm(obsolete, {recursive: true, force: true}).catch(() => {});
+}
+
 export async function detachCollection(registryFile, sourceId) {
     const staged=[];
     commitRegistry(registryFile,data=>{
@@ -88,7 +102,7 @@ export async function detachCollection(registryFile, sourceId) {
 
 // Build, sign, and verify all candidates before making any registry changes.
 export async function syncCollection({source, secret, pluginsDir, registryFile, fetchPlugin,
-    build, normalizeMetadata, sign, verifySignature, runtime, activatedIds = () => [], removeActivated = () => {}, pluginName, pruneOnly = false}) {
+    build, normalizeMetadata, sign, verifySignature, runtime, activatedIds = () => [], removeActivated = () => {}, pluginName, resume = false, pruneOnly = false}) {
     validateCollection(JSON.stringify(source.manifest));
     await mkdir(pluginsDir, {recursive: true});
     const initial = await registry(registryFile);
@@ -105,23 +119,24 @@ export async function syncCollection({source, secret, pluginsDir, registryFile, 
         const id = managedPluginId(source.id, declaration.name);
         const previous = initial.plugins.find(plugin => plugin.id === id);
         if (previous && previous.gitops?.sourceId !== source.id) throw new Error(`Plugin identity is already in use: ${id}`);
+        if (previous?.gitops?.paused && !(resume && declaration.name === pluginName)) return;
         const url = repositoryUrl(declaration.repository);
         const useCredentials = source.authType === 'basic' && new URL(url).origin === new URL(source.url).origin;
         const snapshot = await fetchPlugin({url, targetRevision: declaration.targetRevision, path: declaration.path,
             authType: useCredentials ? 'basic' : 'none', ...(useCredentials ? secret : {})});
         const matches = candidate => candidate?.gitops?.buildPipelineVersion === BUILD_PIPELINE_VERSION && candidate.gitops.commit === snapshot.commit && candidate.gitops.repository === url && candidate.gitops.path === declaration.path;
-        if(previous?.gitops?.declinedUpdate?.commit===snapshot.commit && previous.gitops.declinedUpdate.repository===url && previous.gitops.declinedUpdate.path===declaration.path) {
+        if(!resume && previous?.gitops?.declinedUpdate?.commit===snapshot.commit && previous.gitops.declinedUpdate.repository===url && previous.gitops.declinedUpdate.path===declaration.path) {
             prepared.push(previous);return;
         }
         const staged=previous?.gitops?.pendingUpdate?.candidate;
-        if(matches(staged)) {
+        if(!resume && matches(staged)) {
             const verified=await verifySignature(staged.home);
             if(verified.success&&verified.signer?.label==='root') {
                 await assertCandidateCompatibility(staged);
                 prepared.push({...staged,gitops:{...staged.gitops,targetRevision:declaration.targetRevision}});return;
             }
         }
-        const existingSignature = previous?.gitops?.buildPipelineVersion === BUILD_PIPELINE_VERSION && previous.gitops.commit === snapshot.commit && previous.gitops.repository === url && previous.gitops.path === declaration.path
+        const existingSignature = !resume && previous?.gitops?.buildPipelineVersion === BUILD_PIPELINE_VERSION && previous.gitops.commit === snapshot.commit && previous.gitops.repository === url && previous.gitops.path === declaration.path
             ? await verifySignature(previous.home) : null;
         if (existingSignature?.success && existingSignature.signer?.label === 'root') {
             await assertCandidateCompatibility(previous);
@@ -185,6 +200,7 @@ export async function syncCollection({source, secret, pluginsDir, registryFile, 
         // Read fresh data after network/build work so other plugins' edits are retained.
         prior = await registry(registryFile);
         const owned = prior.plugins.filter(plugin => plugin.gitops?.sourceId === source.id &&
+            (!plugin.gitops.paused || (resume && plugin.gitops.declaredId === pluginName)) &&
             (!pluginName || plugin.gitops.declaredId === pluginName) && (!pruneOnly || !declarations.some(item => item.name === plugin.gitops.declaredId)));
         const chooseCandidate=(plugin,current) => {
             if (current && current.gitops?.sourceId !== source.id) throw new Error(`Plugin identity is already in use: ${plugin.id}`);

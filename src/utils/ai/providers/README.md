@@ -16,12 +16,23 @@ and this README are compatibility documentation, not runtime configuration.
 | Anthropic | `@anthropic-ai/sdk` | Messages |
 | Gemini | `@google/genai` | Interactions |
 | Cloudflare | `cloudflare` | Workers AI |
-| Ollama | `ollama` | Native HTTP chat |
+| Ollama | `ollama` / `openai` | Native `/api/chat` or OpenAI-compatible `/v1/chat/completions`; local or remote, optional bearer token (HTTPS or localhost only), chat and coding |
 
 API versions are separate from SDK releases. For example, Cloudflare's `/client/v4`
 URL and Gemini's `apiVersion: 'v1beta'` select remote API contracts. They belong
 with the corresponding client configuration and should change only when that
 integration is migrated. Model IDs are selected separately in assistant Settings.
+
+New Ollama assistants default to **Use OpenAI-compatible API**. Uncheck it for
+the native Ollama API; existing assistants without the setting retain their
+previous URL-based mode (`/v1` means OpenAI-compatible). Either mode accepts a
+server URL with or without a trailing `/v1`. Native mode uses `/api/tags` and
+`/api/show` for model capabilities and can adjust the configured context window
+and supported thinking modes.
+OpenAI-compatible mode uses `/v1/models`; context length is managed on the server
+and FDO does not send native thinking controls. Image support is unknown unless the catalog advertises it. Screenshot coding
+requests require verified vision metadata; choose native mode when the
+compatibility catalog does not expose it.
 
 ## Cloudflare model-path compatibility
 

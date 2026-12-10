@@ -1,5 +1,7 @@
 import {formatElapsedDuration} from '../../presentation/formatElapsedDuration';
 
+const requestStatusSnapshotPhases = new Set(["generation-wait", "waiting-for-first-content", "reasoning"]);
+
 export function formatAiCodingElapsedShort(elapsedMs = 0) {
     return formatElapsedDuration(elapsedMs);
 }
@@ -35,8 +37,8 @@ export function buildAiCodingWaitingStatus({
         : `Still waiting for the first answer (${elapsed} elapsed). Prompt or image processing may still be in progress.`;
 }
 
-export function buildAiCodingFirstResponseStatus(elapsedMs = 0) {
-    return `First visible response received after ${formatAiCodingElapsedShort(elapsedMs)}. Drafting the rest of the answer.`;
+export function buildAiCodingFirstResponseStatus() {
+    return "First answer received.";
 }
 
 // Per transport attempt, independent of provider tokenization and billing.
@@ -110,7 +112,7 @@ export function upsertAiCodingRequestStatus(entries = [], message = "", metadata
         return [...existing.filter((_, index) => index !== repeatedIndex), existing[repeatedIndex]];
     }
 
-    if (phase) {
+    if (phase && !requestStatusSnapshotPhases.has(phase)) {
         const index = existing.findIndex((entry) => String(entry?.metadata?.phase || "").trim() === phase);
         if (index >= 0) {
             const updated = {

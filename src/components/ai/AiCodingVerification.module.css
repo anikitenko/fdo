@@ -1,0 +1,62 @@
+.verification, .unverified {
+    margin: 8px 0 0;
+    font-size: 12px;
+    line-height: 1.4;
+}
+
+.verification ul {
+    display: grid;
+    gap: 2px;
+    margin: 4px 0 0;
+    padding: 0;
+    list-style: none;
+}
+
+.verification li {
+    display: flex;
+    justify-content: space-between;
+    gap: 12px;
+}
+
+.verification li > span:first-child {
+    min-width: 0;
+    overflow-wrap: anywhere;
+}
+
+.status {
+    flex-shrink: 0;
+    opacity: .8;
+}
+
+.verification li[data-status="failed"] .status {
+    color: #d33d42;
+    opacity: 1;
+}
+
+:global(.bp6-dark) .verification li[data-status="failed"] .status {
+    color: #fa999c;
+}
+
+.verification details {
+    margin-top: 4px;
+}
+
+.verification summary {
+    cursor: pointer;
+}
+
+.verification details > div {
+    margin-top: 6px;
+}
+
+.verification pre {
+    margin: 2px 0 0;
+    max-height: 12rem;
+    overflow: auto;
+    overflow-wrap: anywhere;
+    white-space: pre-wrap;
+}
+
+.unverified {
+    opacity: .8;
+}

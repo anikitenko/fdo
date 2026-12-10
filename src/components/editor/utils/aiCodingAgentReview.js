@@ -51,6 +51,36 @@ export function parseWorkspaceReviewReport(content, workspaceFiles = []) {
     return report;
 }
 
+export function hostTestSummary(result) {
+    if (!result) return 'Tests: not run during this investigation.';
+    if (result.skipped) return 'Tests: no plugin tests were found.';
+    return result.success ? 'Tests: the host ran plugin tests successfully.'
+        : 'Tests: plugin tests did not pass or could not complete. See the Tests output.';
+}
+
+// Only a standalone claim about the host run is superseded. Limitations about
+// particular suites, coverage or behavior still belong in the review.
+export function reconcileTestLimitations(limitations, result) {
+    if (typeof result?.success !== 'boolean') return limitations;
+    const superseded = new Set([
+        'tests have not yet returned results', 'tests have not returned results yet',
+        'tests have not returned results', 'tests are pending', 'tests are still pending',
+        'test results pending', 'test results are pending', 'test results are still pending',
+        'test results are not yet available', 'waiting for test results', 'awaiting test results',
+    ]);
+    if (result.success && !result.skipped) {
+        superseded.add('tests were not run during this investigation');
+        superseded.add('no plugin tests were available to verify behavior');
+        superseded.add('tests did not pass or could not complete');
+        superseded.add('repairs are not verified by passing plugin tests');
+    }
+    return limitations.filter(item => {
+        const statement = item.trim().toLowerCase().replace(/[.!]$/, '')
+            .replace(/^(?:the )?(?:host |plugin )?(?=tests?\b)/, '');
+        return !superseded.has(statement);
+    });
+}
+
 export function formatWorkspaceReviewReport(report, {repairSummary = '', tests = '', changed = false} = {}) {
     const title = {completed: 'Workspace review completed', partial: 'Workspace review partially completed', blocked: 'Workspace review could not complete'}[report.status];
     const findings = report.findings.map(finding => `- **${finding.severity === 'error' ? 'Error' : 'Warning'} — ${finding.file}:** ${finding.issue}\n  Evidence: ${finding.evidence}\n  Repair: ${finding.repair}`).join('\n');

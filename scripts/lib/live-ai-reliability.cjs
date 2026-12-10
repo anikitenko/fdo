@@ -19,7 +19,7 @@ function createReliabilityPlan(entries, {repeat = 3, env = process.env, requestL
         if (!["openai", "anthropic", "gemini", "ollama", "cloudflare", "opencode", "openrouter"].includes(entry.provider)) throw new Error("Live matrix supports openai, anthropic, gemini, ollama, cloudflare, opencode and openrouter.");
         if (Boolean(entry.model) === Boolean(entry.modelEnv)) throw new Error("Specify exactly one of model or modelEnv.");
         const accountIdEnv = entry.provider === "cloudflare" ? entry.accountIdEnv || "FDO_TEST_AI_ACCOUNT_ID" : null;
-        const apiKeyEnv = entry.provider === "ollama" ? null : entry.apiKeyEnv || "FDO_TEST_AI_API_KEY";
+        const apiKeyEnv = entry.apiKeyEnv || (entry.provider === "ollama" ? (env.FDO_TEST_OLLAMA_TOKEN ? "FDO_TEST_OLLAMA_TOKEN" : null) : "FDO_TEST_AI_API_KEY");
         const local = ollamaLlmOptions({...entry, baseUrl: entry.baseUrl || env.FDO_TEST_AI_BASE_URL, contextLength: entry.contextLength ?? env.FDO_TEST_AI_CONTEXT_LENGTH});
         if (![apiKeyEnv, entry.modelEnv, accountIdEnv].filter(Boolean).every(name => typeof name === "string" && /^[A-Z_][A-Z0-9_]*$/.test(name))) throw new Error("Use valid environment variable names.");
         const model = entry.model || env[entry.modelEnv];

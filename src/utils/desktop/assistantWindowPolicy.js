@@ -1,11 +1,22 @@
 import {screen, shell} from 'electron';
 import path from 'node:path';
 
+const assistantsByOwner = new WeakMap();
+
 export function focusAssistantOwner(owner) {
     if (!owner || owner.isDestroyed()) return {success: false, error: 'The IDE window is no longer available.'};
     if (owner.isMinimized()) owner.restore();
     owner.show();
     owner.focus();
+    return {success: true};
+}
+
+export function focusAssistantCompanion(owner) {
+    const child = owner && assistantsByOwner.get(owner);
+    if (!child || child.isDestroyed()) return {success: false, error: 'The detached assistant window is no longer available.'};
+    if (child.isMinimized()) child.restore();
+    child.show();
+    child.focus();
     return {success: true};
 }
 
@@ -34,6 +45,7 @@ export function installAssistantWindowPolicy(parent) {
     });
     parent.webContents.on('did-create-window', (child, details) => {
         if (details.frameName !== 'fdo-ai-assistant') return;
+        assistantsByOwner.set(parent, child);
         child.webContents.on('will-navigate', (event, url) => {
             if (url !== 'about:blank') {
                 event.preventDefault();
@@ -42,6 +54,9 @@ export function installAssistantWindowPolicy(parent) {
         });
         const closeChild = () => {if (!child.isDestroyed()) child.destroy();};
         parent.once('closed', closeChild);
-        child.once('closed', () => parent.removeListener('closed', closeChild));
+        child.once('closed', () => {
+            if (assistantsByOwner.get(parent) === child) assistantsByOwner.delete(parent);
+            parent.removeListener('closed', closeChild);
+        });
     });
 }
