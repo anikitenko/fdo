@@ -127,21 +127,31 @@ async function installSignedE2EPlugin(window, options = {}) {
 }
 
 async function purgeStabilityPlugins(window) {
-  await window.evaluate(async () => {
+  const ids = await window.evaluate(async () => {
     const all = await window.electron.plugin.getAll();
-    const ids = (all?.plugins || [])
+    return (all?.plugins || [])
       .map((plugin) => plugin?.id)
       .filter((id) => typeof id === "string" && id.startsWith("e2e-stability-plugin-"));
+  });
 
-    for (const id of ids) {
+  for (const id of ids) {
+    await window.evaluate((pluginId) => {
+      if (window.__homeTestApi?.getActivePluginIds().includes(pluginId)) {
+        window.__homeTestApi.deselectPluginById(pluginId);
+      }
+    }, id);
+    await expect.poll(() => window.evaluate((pluginId) => (
+      window.__homeTestApi?.getActivePluginIds().includes(pluginId)
+    ), id)).toBe(false);
+    await window.evaluate(async (id) => {
       try {
         await window.electron.plugin.deactivate(id);
       } catch (_) {}
       try {
         await window.electron.plugin.remove(id);
       } catch (_) {}
-    }
-  });
+    }, id);
+  }
 }
 
 async function waitForPluginRegistered(window, pluginName) {
@@ -230,7 +240,13 @@ async function expectPluginUiVisible(window, pluginName = PLUGIN_NAME) {
 }
 
 async function expectPluginUiHidden(window) {
-  await expect(window.locator('iframe[data-plugin-id][data-plugin-active="true"]')).toHaveCount(0, { timeout: 10000 });
+  const activeFrames = window.locator('iframe[data-plugin-id][data-plugin-active="true"]');
+  try {
+    await expect(activeFrames).toHaveCount(0, { timeout: 10000 });
+  } catch (error) {
+    const ids = await activeFrames.evaluateAll((frames) => frames.map((frame) => frame.dataset.pluginId));
+    throw new Error(`${error.message} active plugin IDs: ${JSON.stringify(ids)}`);
+  }
 }
 
 async function assertNoPluginErrorToast(window) {

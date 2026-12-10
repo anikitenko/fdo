@@ -40,6 +40,7 @@ for (const provider of ['openai', 'anthropic', 'cloudflare', 'ollama', 'gemini',
                     if (address !== endpoints[provider]) throw new Error('Unexpected HTTP request in native provider regression');
                     const body = JSON.parse(init.body);
                     if (body.model && body.model !== model) throw new Error('Incorrect inference parameters');
+                    if (provider === 'ollama' && body.options?.num_ctx !== 32768) throw new Error('Incorrect Ollama context length');
                     const content = 'export const answer = 42;';
                     const chatText = 'A red-black tree maintains balance with rotations and color rules.';
                     if (!body.stream && provider === 'openai') return json({id: 'response-1', status: 'completed',
@@ -79,7 +80,7 @@ for (const provider of ['openai', 'anthropic', 'cloudflare', 'ollama', 'gemini',
                 if (provider !== 'ollama') await window.electron.aiUsage.saveRate({provider, model, rate: {input: 2, output: 10}});
                 await window.electron.settings.ai.addAssistant({name: `Native ${provider}`, provider, purpose: 'coding', model, defaultThinkingMode,
                     apiKey: provider === 'ollama' ? '' : 'test-only-token', ...(provider === 'cloudflare' ? {accountId: 'a'.repeat(32)} : {}),
-                    ...(provider === 'ollama' ? {baseUrl: 'http://127.0.0.1:11434', contextLength: 8192} : {})});
+                    ...(provider === 'ollama' ? {baseUrl: 'http://127.0.0.1:11434', contextLength: 32768} : {})});
                 const assistant = (await window.electron.settings.ai.getAssistants()).find(item => item.name === `Native ${provider}`);
                 const deltas = [], done = [], errors = [];
                 let resolveDone;
@@ -100,6 +101,7 @@ for (const provider of ['openai', 'anthropic', 'cloudflare', 'ollama', 'gemini',
                 }
                 return {response, deltas, done, errors};
             }, {provider, model, defaultThinkingMode});
+            expect(result.response, JSON.stringify(result.errors)).toMatchObject({success: true, content: 'export const answer = 42;'});
             const usage = await page.evaluate(() => window.electron.aiUsage.get({surface: 'coding'}));
             expect(usage.entries).toHaveLength(1);
             expect(usage.entries[0]).toMatchObject({provider, model, requestId: 'native-test', status: 'completed',
@@ -108,7 +110,6 @@ for (const provider of ['openai', 'anthropic', 'cloudflare', 'ollama', 'gemini',
             expect(usage.persistenceError).toBe(false);
             expect(JSON.stringify(usage)).not.toContain('test-only-token');
             expect(result.errors).toEqual([]);
-            expect(result.response).toMatchObject({success: true, content: 'export const answer = 42;'});
             expect(result.deltas.join('')).toBe('export const answer = 42;');
             expect(result.done).toEqual([expect.objectContaining({requestId: 'native-test'})]);
             expect(await app.evaluate(() => globalThis.__nativeProviderRequests.filter(url => /\/(responses|messages|chat|interactions)$|\/chat\/completions$|\/ai\/run\//.test(url)).length)).toBe(1);
