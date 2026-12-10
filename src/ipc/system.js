@@ -11,7 +11,7 @@ import PluginORM from "../utils/persistence/PluginORM";
 import {editorWindow, isWindowValid, cleanupWindowResources} from "../utils/desktop/editorWindow";
 import {focusAssistantOwner, focusAssistantCompanion} from '../utils/desktop/assistantWindowPolicy';
 
-import {exec} from "child_process";
+import {execFile} from "child_process";
 import {promisify} from "util";
 import {installFDOCLI, removeFDOCLI, getCliInstallationStatus} from "../utils/system/installFDOCLI";
 import {lookpath} from "lookpath";
@@ -20,9 +20,10 @@ import {searchFdoSdkKnowledge} from "../utils/sdk/fdoSdkKnowledge";
 import {extractReferenceUrls, summarizeHtmlReference} from "../utils/ai/assistant/externalReferenceKnowledge";
 import {fetchWithTimeout} from "../utils/network/fetchWithTimeout";
 import fs from "node:fs";
+import {registerWorkspaceGit} from './workspaceGit';
 import {registerLiveUiHandlers, readLiveUiSdkMetadata} from './liveUi';
 
-const execAsync = promisify(exec);
+const execAsync = promisify(execFile);
 
 // Constants for electron-builder (replaces Forge webpack entries)
 const isDev = !app.isPackaged;
@@ -365,6 +366,10 @@ function systemOpenEditorWindow(data) {
 }
 
 export function registerSystemHandlers() {
+    registerWorkspaceGit({entry: MAIN_WINDOW_WEBPACK_ENTRY, protectedRoots: () => [
+        path.dirname(PLUGINS_REGISTRY_FILE), app.getAppPath(),
+        ...new PluginORM(PLUGINS_REGISTRY_FILE).getAllPlugins().map(plugin => plugin.home)
+    ]});
     registerLiveUiHandlers({entry: MAIN_WINDOW_WEBPACK_ENTRY, preload: MAIN_WINDOW_PRELOAD_WEBPACK_ENTRY});
     // Listen for external link requests
     ipcMain.on(SystemChannels.OPEN_EXTERNAL_LINK, (event, url) => {
@@ -561,19 +566,19 @@ export function registerSystemHandlers() {
                     if (!await lookpath("code")) {
                         return {success: false, error: "VS Code is not installed or not in PATH."};
                     }
-                    await execAsync(`code "${pluginDirectory}"`);
+                    await execAsync('code', [pluginDirectory]);
                     break;
                 case "idea":
                     if (!await lookpath("idea")) {
                         return {success: false, error: "IntelliJ IDEA is not installed or not in PATH."};
                     }
-                    await execAsync(`idea "${pluginDirectory}"`);
+                    await execAsync('idea', [pluginDirectory]);
                     break;
                 case "webstorm":
                     if (!await lookpath("webstorm")) {
                         return {success: false, error: "IntelliJ WebStorm is not installed or not in PATH."};
                     }
-                    await execAsync(`webstorm "${pluginDirectory}"`);
+                    await execAsync('webstorm', [pluginDirectory]);
             }
             return {success: true};
         }

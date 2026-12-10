@@ -2,7 +2,7 @@
 
 Snapshots save local versions of a plugin editor workspace, including files and
 editor state. Use them before an experiment, a refactor or a visual change.
-They are separate from deploying the plugin, Git commits and remote backups.
+They are separate from deploying the plugin, Git commits and remote backups. For a shared disk checkout, see [Source Control in the plugin editor](GIT_PLUGIN_WORKSPACES.md).
 
 ## Create and name a restore point
 

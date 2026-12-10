@@ -1,0 +1,391 @@
+.panel {
+    --surface: #fff;
+    --stroke: #d6d8dc;
+    --ink: #202326;
+    --muted: #60656b;
+    --hover: rgba(110, 120, 130, 0.09);
+    container-type: inline-size;
+    box-sizing: border-box;
+    margin: 6px;
+    padding: 0 12px;
+    color: var(--ink);
+    background: var(--surface);
+    border: 1px solid var(--stroke);
+    border-radius: 12px;
+    font:
+        13px/1.4 -apple-system,
+        BlinkMacSystemFont,
+        'Segoe UI',
+        sans-serif;
+}
+:global(.bp6-dark) .panel {
+    --surface: #1d1d1d;
+    --stroke: #404040;
+    --ink: #ededed;
+    --muted: #c2c2c2;
+    --hover: rgba(255, 255, 255, 0.07);
+}
+.panel button {
+    font: inherit;
+    color: inherit;
+    cursor: pointer;
+    background: transparent;
+    border: 0;
+}
+.panel button:disabled {
+    cursor: default;
+    opacity: 0.5;
+}
+.panel :is(button, summary, textarea):focus-visible {
+    outline: 2px solid #5b9cfd;
+    outline-offset: -2px;
+    border-radius: 4px;
+}
+.panel .iconButton,
+.fileIcon,
+.batch {
+    width: 22px;
+    height: 24px;
+    flex: none;
+    display: inline-grid;
+    place-items: center;
+    padding: 0;
+    border-radius: 4px;
+}
+.panel button:hover:enabled,
+.history summary:hover,
+.drafts summary:hover {
+    background: var(--hover);
+}
+.header,
+.branchRow,
+.commitRow,
+.groupHeader,
+.fileRow {
+    display: flex;
+    align-items: center;
+    min-width: 0;
+}
+.header {
+    min-height: 42px;
+    gap: 2px;
+}
+.panel .heading,
+.panel .branch,
+.panel .sectionToggle,
+.history summary,
+.panel .reviews,
+.panel .connect {
+    display: flex;
+    align-items: center;
+    gap: 8px;
+    text-align: left;
+    padding: 4px 0;
+}
+.panel .heading {
+    font-weight: 600;
+    white-space: nowrap;
+    letter-spacing: -0.015em;
+}
+.repo,
+.branch span,
+.filePath span,
+.filePath small {
+    overflow: hidden;
+    white-space: nowrap;
+    text-overflow: ellipsis;
+}
+.repo {
+    margin-left: auto;
+    min-width: 0;
+    padding: 0 3px;
+    color: var(--muted);
+    font-size: 12px;
+    text-align: right;
+}
+.body {
+    border-top: 1px solid var(--stroke);
+    padding-bottom: 8px;
+}
+.branchRow {
+    justify-content: space-between;
+    gap: 6px;
+    margin: 9px 0;
+}
+.branchTarget {
+    min-width: 0;
+}
+.panel .branch {
+    max-width: 100%;
+    padding: 2px 0;
+}
+.tracking,
+.count {
+    color: var(--muted);
+    white-space: nowrap;
+    font-variant-numeric: tabular-nums;
+}
+.composer {
+    display: grid;
+    gap: 2px;
+    padding: 7px 9px;
+    border: 1px solid var(--stroke);
+    border-radius: 7px;
+    cursor: text;
+}
+.composer:focus-within {
+    border-color: #5b9cfd;
+}
+.composer span {
+    color: var(--muted);
+    font-size: 12px;
+}
+.composer textarea {
+    width: 100%;
+    min-width: 0;
+    min-height: 1.45em;
+    padding: 0;
+    border: 0;
+    outline: 0 !important;
+    resize: vertical;
+    max-height: 110px;
+    background: transparent;
+    font: inherit;
+    color: var(--ink);
+}
+.commitRow {
+    gap: 7px;
+    margin: 7px 0 5px;
+}
+.panel .commit,
+.panel .generate,
+.panel .secondary,
+.branchMenu .secondary {
+    border-radius: 6px;
+    min-height: 31px;
+    padding: 3px 8px;
+}
+.panel .commit {
+    flex: 1;
+    background: #2863ea;
+    color: white;
+    font-weight: 600;
+}
+.panel .commit:hover:enabled {
+    background: #3470f3;
+}
+.panel .commit:disabled {
+    background: #2856b8;
+    color: #eff4ff;
+    opacity: 0.8;
+}
+.panel .generate,
+.panel .secondary,
+.branchMenu .secondary {
+    border: 1px solid var(--stroke, #666);
+}
+.panel .generate {
+    white-space: nowrap;
+}
+.generate span {
+    font-size: 16px;
+    vertical-align: -1px;
+}
+.group {
+    padding: 4px 0 7px;
+}
+.group + .group,
+.history,
+.drafts {
+    border-top: 1px solid var(--stroke);
+}
+.groupHeader {
+    min-height: 30px;
+    gap: 4px;
+}
+.panel .sectionToggle {
+    flex: 1;
+    font-weight: 600;
+}
+.count {
+    min-width: 1em;
+    text-align: right;
+}
+.batch {
+    opacity: 0;
+}
+.groupHeader:hover .batch,
+.groupHeader:focus-within .batch {
+    opacity: 1;
+}
+.fileRow {
+    gap: 3px;
+    min-height: 29px;
+    border-radius: 4px;
+}
+.fileRow:hover,
+.fileRow[data-selected='true'] {
+    background: var(--hover);
+}
+.panel .fileIcon {
+    width: 18px;
+    color: var(--muted);
+}
+.pathTarget {
+    min-width: 0;
+    flex: 1;
+}
+.panel .filePath {
+    display: flex;
+    align-items: baseline;
+    gap: 7px;
+    width: 100%;
+    min-width: 0;
+    text-align: left;
+    padding: 4px 0;
+}
+.filePath span {
+    flex: 0 1 auto;
+}
+.filePath small {
+    flex: 0 3 auto;
+    font-size: inherit;
+    color: var(--muted);
+}
+.mark {
+    font-size: 11px;
+    font-weight: 600;
+    min-width: 10px;
+    text-align: center;
+}
+.mark[data-status='M'],
+.mark[data-status='R'],
+.mark[data-status='T'] {
+    color: #cc650a;
+}
+.mark[data-status='A'],
+.mark[data-status='?'] {
+    color: #138a48;
+}
+.mark[data-status='D'],
+.mark[data-status='U'] {
+    color: #cc4747;
+}
+:global(.bp6-dark) .mark[data-status='M'] {
+    color: #ff932b;
+}
+:global(.bp6-dark) .mark:is([data-status='A'], [data-status='?']) {
+    color: #42c67b;
+}
+.history {
+    padding-top: 7px;
+}
+.history summary,
+.panel .reviews {
+    cursor: pointer;
+    font-weight: 600;
+    min-height: 29px;
+    list-style: none;
+}
+.history summary::-webkit-details-marker {
+    display: none;
+}
+.history div,
+.drafts div {
+    padding: 4px 0;
+    overflow-wrap: anywhere;
+}
+.history code,
+.history small,
+.drafts summary {
+    color: var(--muted);
+}
+.drafts {
+    margin-top: 5px;
+    font-size: 12px;
+}
+.drafts summary {
+    padding: 7px 0;
+    cursor: pointer;
+}
+.setup,
+.branchMenu,
+.branchMenu form,
+.branchMenu label {
+    display: grid;
+    gap: 6px;
+}
+.setup,
+.notice {
+    padding: 8px 0;
+}
+.branchMenu {
+    padding: 12px;
+    max-width: 250px;
+    gap: 12px;
+}
+.branchMenu select,
+.branchMenu input,
+.setup input {
+    min-width: 0;
+    border: 1px solid #808080;
+    border-radius: 4px;
+    background: transparent;
+    color: inherit;
+    font: inherit;
+    padding: 4px;
+}
+.expandedDialog:global(.bp6-dialog) {
+    background: transparent;
+    padding: 0;
+    border: 0;
+    box-shadow: none;
+    width: min(760px, 92vw);
+    max-height: 84vh;
+    overflow: auto;
+}
+.expandedDialog .panel {
+    margin: 0;
+    padding: 0 16px;
+}
+@container (min-width: 420px) {
+    .header {
+        min-height: 55px;
+    }
+    .panel .heading,
+    .sectionToggle,
+    .history summary,
+    .panel .reviews {
+        font-size: 15px;
+    }
+    .repo,
+    .composer span {
+        font-size: 14px;
+    }
+    .branchRow {
+        margin: 13px 0;
+    }
+    .body {
+        font-size: 14px;
+        padding-bottom: 15px;
+    }
+    .fileRow {
+        min-height: 33px;
+    }
+    .group {
+        padding: 7px 0 12px;
+    }
+    .commitRow button {
+        min-height: 37px;
+    }
+}
+.added {
+    border-left: 3px solid #238551;
+}
+.modified {
+    border-left: 3px solid #2d72d2;
+}
+.deleted {
+    border-bottom: 3px solid #cd4246;
+    width: 8px !important;
+}

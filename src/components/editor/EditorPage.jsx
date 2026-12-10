@@ -1,4 +1,5 @@
 import ContainerToolSetup from '../plugin/ToolInstallationGuide';
+import SourceControl from './SourceControl';
 import AiPendingFiles from './AiPendingFiles';
 import {useLocation} from "react-router-dom";
 import Split from "react-split-grid";
@@ -1285,9 +1286,11 @@ export const EditorPage = () => {
                                 <div {...getInnerGridProps()} className={styles["inner-files-deploy-grid"]}>
                                     <div className={styles["file-browser-tree"]}>
                                         <div className={styles["project-tree-scroll"]}>
+                                            <SourceControl editor={codeEditor} activePath={editorModelPath}/>
                                             <SidebarSection id="project-explorer" title="Project Explorer" defaultCollapsed={false}>
                                                 <FileBrowserComponent/>
                                             </SidebarSection>
+
                                         </div>
                                         <AiPendingFiles/>
                                     </div>

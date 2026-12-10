@@ -11,6 +11,14 @@ const subscribeSystemEvent = (channel, callback) => {
 };
 
 contextBridge.exposeInMainWorld('electron', {
+    workspaceGit: {
+        request: request => ipcRenderer.invoke('workspace-git', request),
+        onChanged: callback => {
+            const listener = (_, kinds) => callback(kinds);
+            ipcRenderer.on('workspace-git-changed', listener);
+            return () => ipcRenderer.removeListener('workspace-git-changed', listener);
+        },
+    },
     registryInstall: {
         getStatus: () => ipcRenderer.invoke(RegistryInstallChannels.STATUS),
         onProgress: callback => subscribeSystemEvent(RegistryInstallChannels.PROGRESS, callback),

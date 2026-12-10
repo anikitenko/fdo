@@ -212,6 +212,13 @@ const BuildOutputTerminalComponent = ({selectedTabId, setSelectedTabId, codeEdit
         });
         return () => {unsubscribe();};
     }, [setSelectedTabId]);
+    const [gitDraft,setGitDraft] = useState(null);
+    useEffect(() => virtualFS.notifications.subscribe('workspaceGitPrompt', draft => {
+        if (draft.workspaceId !== virtualFS.sandboxName) return;
+        setGitDraft(draft);
+        setSelectedTabId('ai-agent');
+        setSelectionFocusRequest(value => value + 1);
+    }), [setSelectedTabId]);
     const [aiActivity, setAiActivityState] = useState({
         isLoading: false,
         hasResponse: false,
@@ -352,7 +359,7 @@ const BuildOutputTerminalComponent = ({selectedTabId, setSelectedTabId, codeEdit
             {selectedTabId === "tests" && (<OutputPanel intent={testOutputIntent} entries={testOutput} revealOnMount emptyMessage="Test output will be here..." />)}
             <AiAssistantWindow visible={selectedTabId === 'ai-agent'} focusRequest={activityOpenRequest + selectionFocusRequest} onReturnToTab={() => setSelectedTabId('ai-agent')}>
                 {({eventDocument}) => <AiCodingAgentPanel codeEditor={codeEditor} response={codingAiResponse}
-                                    selectionFocusRequest={selectionFocusRequest} deploymentReviewRequest={deploymentReviewRequest}
+                                    gitDraft={gitDraft} selectionFocusRequest={selectionFocusRequest} deploymentReviewRequest={deploymentReviewRequest}
                                     setResponse={setCodingAiResponse}
                                     onActivityChange={setAiActivity}
                                     eventDocument={eventDocument}
