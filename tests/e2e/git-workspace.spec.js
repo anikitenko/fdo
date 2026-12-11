@@ -43,6 +43,10 @@ test('editor-only source attachment shares disk changes and preserves a dirty Mo
         await app.evaluate(({ dialog }) => dialog.finishPickingSource());
         await expect(win.getByRole('button', { name: 'Initialize repository' })).toBeVisible();
         await panel.screenshot({ animations: 'disabled', path: test.info().outputPath('non-git.png') });
+        const cloneUrl = panel.getByLabel('HTTPS clone URL');
+        await expect(cloneUrl).toBeHidden();
+        await panel.getByText('Clone an existing repository').click();
+        await expect(cloneUrl).toBeVisible();
         await expect
             .poll(() => win.evaluate(() => window.__editorTestApi.getFileContent('/shared.ts')))
             .toBe('export const version = 1;');
@@ -96,6 +100,8 @@ test('editor-only source attachment shares disk changes and preserves a dirty Mo
             await expect
                 .poll(async () => Math.abs((await panel.boundingBox()).width - width))
                 .toBeLessThan(4);
+            const tracking = panel.getByText('No upstream', { exact: true });
+            expect(await tracking.evaluate((el) => el.scrollWidth <= el.clientWidth)).toBe(true);
             const draftBounds = await draft.boundingBox();
             expect((await stagedRows.boundingBox()).y).toBeGreaterThan(draftBounds.y + draftBounds.height);
             if (width === 240)

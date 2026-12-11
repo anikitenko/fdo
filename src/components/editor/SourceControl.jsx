@@ -205,97 +205,100 @@ export default function SourceControl({ editor, activePath, wide = false, setWid
                     <div className={styles.setup}>
                         <strong>Folder has no Git repository</strong>
                         {button('Initialize repository', () => action('init'))}
-                        <input
-                            aria-label="HTTPS clone URL"
-                            placeholder="HTTPS clone URL"
-                            value={url}
-                            onChange={(e) => setUrl(e.target.value)}
-                        />
-                        {button('Clone into empty folder', () => action('clone', { url }), !url)}
+                        <details>
+                            <summary>Clone an existing repository</summary>
+                            <div className={styles.cloneFields}>
+                                <input
+                                    aria-label="HTTPS clone URL"
+                                    placeholder="HTTPS clone URL"
+                                    value={url}
+                                    onChange={(e) => setUrl(e.target.value)}
+                                />
+                                {button('Clone into empty folder', () => action('clone', { url }), !url)}
+                            </div>
+                        </details>
                     </div>
                 )}
                 {repo && (
-                    <>
-                        <div className={styles.identity}>
-                            <div className={styles.repo} title={status.rootName || folder}>
-                                <Icon icon="folder-close" size={17} />
-                                <strong>{status.rootName || folder}</strong>
-                            </div>
-                            <div className={styles.branchRow}>
-                                <PopoverNext
-                                    shouldReturnFocusOnClose
-                                    arrow={false}
-                                    placement="bottom-start"
-                                    className={styles.branchTarget}
-                                    content={
-                                        <div className={styles.branchMenu}>
-                                            <label>
-                                                Switch branch
-                                                <select
-                                                    aria-label="Switch branch"
-                                                    value={status.branch || ''}
-                                                    disabled={busy}
-                                                    onChange={(e) =>
-                                                        action('switch', { branch: e.target.value })
-                                                    }
-                                                >
-                                                    {!status.branch && (
-                                                        <option value="">Detached HEAD</option>
-                                                    )}
-                                                    {status.branch &&
-                                                        !ws.branches.includes(status.branch) && (
-                                                            <option>{status.branch}</option>
-                                                        )}
-                                                    {ws.branches.map((b) => (
-                                                        <option key={b}>{b}</option>
-                                                    ))}
-                                                </select>
-                                            </label>
-                                            <form
-                                                onSubmit={(e) => {
-                                                    e.preventDefault();
-                                                    action('branch', { branch });
-                                                }}
-                                            >
-                                                <label>
-                                                    New branch
-                                                    <input
-                                                        value={branch}
-                                                        onChange={(e) => setBranch(e.target.value)}
-                                                    />
-                                                </label>
-                                                <button
-                                                    className={styles.secondary}
-                                                    disabled={busy || !branch.trim()}
-                                                >
-                                                    Create branch
-                                                </button>
-                                            </form>
-                                        </div>
-                                    }
-                                >
-                                    <button
-                                        className={styles.branch}
-                                        title={status.branch || status.oid}
-                                        aria-label="Branch actions"
+                    <div className={styles.identity}>
+                        <PopoverNext
+                            shouldReturnFocusOnClose
+                            arrow={false}
+                            placement="bottom-start"
+                            className={styles.branchTarget}
+                            content={
+                                <div className={styles.branchMenu}>
+                                    <label>
+                                        Switch branch
+                                        <select
+                                            aria-label="Switch branch"
+                                            value={status.branch || ''}
+                                            disabled={busy}
+                                            onChange={(e) =>
+                                                action('switch', { branch: e.target.value })
+                                            }
+                                        >
+                                            {!status.branch && (
+                                                <option value="">Detached HEAD</option>
+                                            )}
+                                            {status.branch &&
+                                                !ws.branches.includes(status.branch) && (
+                                                    <option>{status.branch}</option>
+                                                )}
+                                            {ws.branches.map((b) => (
+                                                <option key={b}>{b}</option>
+                                            ))}
+                                        </select>
+                                    </label>
+                                    <form
+                                        onSubmit={(e) => {
+                                            e.preventDefault();
+                                            action('branch', { branch });
+                                        }}
                                     >
-                                        <Icon icon="git-branch" size={14} />
-                                        <span>{status.branch || 'Detached ' + status.oid?.slice(0, 8)}</span>
-                                        <Icon icon="chevron-down" size={12} />
-                                    </button>
-                                </PopoverNext>
-                                <span
-                                    className={styles.tracking}
-                                    title={[status.upstream, trackingDescription].filter(Boolean).join(' · ')}
-                                    aria-label={trackingDescription}
-                                >
-                                    {status.upstream && status.trackingCountsKnown
-                                        ? '↓ ' + status.behind + ' ↑ ' + status.ahead
-                                        : status.upstream || 'No upstream'}
+                                        <label>
+                                            New branch
+                                            <input
+                                                value={branch}
+                                                onChange={(e) => setBranch(e.target.value)}
+                                            />
+                                        </label>
+                                        <button
+                                            className={styles.secondary}
+                                            disabled={busy || !branch.trim()}
+                                        >
+                                            Create branch
+                                        </button>
+                                    </form>
+                                </div>
+                            }
+                        >
+                            <button
+                                className={styles.branch}
+                                title={[status.rootName || folder, status.branch || status.oid].join(' · ')}
+                                aria-label="Branch actions"
+                            >
+                                <Icon icon="git-repo" size={16} />
+                                <span className={styles.repoLabel}>
+                                    <strong>{status.rootName || folder}</strong>
+                                    <small>
+                                        <Icon icon="git-branch" size={11} />
+                                        {status.branch || 'Detached ' + status.oid?.slice(0, 8)}
+                                    </small>
                                 </span>
-                            </div>
-                        </div>
-                    </>
+                                <Icon icon="chevron-down" size={12} />
+                            </button>
+                        </PopoverNext>
+                        <span
+                            className={styles.tracking}
+                            title={[status.upstream, trackingDescription].filter(Boolean).join(' · ')}
+                            aria-label={trackingDescription}
+                        >
+                            {status.upstream && status.trackingCountsKnown
+                                ? '↓ ' + status.behind + ' ↑ ' + status.ahead
+                                : status.upstream || 'No upstream'}
+                        </span>
+                    </div>
                 )}
                 {repo && (
                     <div className={styles.navigation}>
@@ -323,6 +326,7 @@ export default function SourceControl({ editor, activePath, wide = false, setWid
                                         document.getElementById(viewId + '-' + next + '-tab')?.focus();
                                     }}
                                 >
+                                    <Icon icon={tab === 'changes' ? 'changes' : 'history'} size={12} />
                                     {tab === 'changes' ? 'Changes' : 'Commit history'}
                                 </button>
                             ))}
