@@ -133,6 +133,21 @@ test('external writes notify and stale saves preserve disk data', async () => {
     expect(await fs.readFile(path.join(root, 'demo.ts'), 'utf8')).toBe('local');
 });
 
+test('workspace snapshot refuses a file with multiple hard links', async () => {
+    const shared = path.join(tmp, 'shared.ts');
+    await fs.writeFile(shared, 'shared fixture');
+    await fs.link(shared, path.join(root, 'alias.ts'));
+    await expect(snapshot(root)).rejects.toMatchObject({ code: 'UNSAFE_WORKSPACE' });
+});
+
+test('rejects a signed workspace before creating parent directories', async () => {
+    await fs.writeFile(path.join(root, 'fdo.signature'), 'signed');
+    await expect(save(root, { name: 'new/demo.ts', expected: null, content: 'draft' })).rejects.toThrow(
+        'Signed plugin artifacts are read-only.',
+    );
+    await expect(fs.stat(path.join(root, 'new'))).rejects.toMatchObject({ code: 'ENOENT' });
+});
+
 test('prevents writes inside a signed subtree, preserves permissions and creates nested source paths', async () => {
     await save(root, { name: 'src/demo.ts', expected: null, content: 'original' });
     const target = path.join(root, 'src', 'demo.ts');

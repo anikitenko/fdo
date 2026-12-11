@@ -1,4 +1,5 @@
 import fs from "node:fs/promises";
+import {constants} from "node:fs";
 import path from "node:path";
 import {pathToFileURL} from "node:url";
 import {spawn} from "node:child_process";
@@ -175,12 +176,22 @@ async function executeNodeTestFiles(compiledDir, compiledTestFiles, nodeModulesP
         let stdout = "";
         let stderr = "";
 
-        child.stdout.on("data", (chunk) => {
-            stdout += chunk.toString();
-        });
-        child.stderr.on("data", (chunk) => {
-            stderr += chunk.toString();
-        });
+        const limit = 2 * 1024 * 1024;
+        let received = 0;
+        let exceeded = false;
+        function capture(chunk, stream) {
+            if (exceeded) return;
+            received += chunk.length;
+            if (received > limit) {
+                exceeded = true;
+                child.kill('SIGKILL');
+                return;
+            }
+            if (stream === 'stdout') stdout += chunk.toString();
+            else stderr += chunk.toString();
+        }
+        child.stdout.on("data", chunk => capture(chunk, 'stdout'));
+        child.stderr.on("data", chunk => capture(chunk, 'stderr'));
 
         child.on("error", (error) => {
             resolve({
@@ -193,8 +204,24 @@ async function executeNodeTestFiles(compiledDir, compiledTestFiles, nodeModulesP
         child.on("close", async (code) => {
             const output = [stdout.trim(), stderr.trim()].filter(Boolean).join("\n");
             let results = [];
-            try { results = (await fs.readFile(resultsPath, 'utf8')).trim().split('\n').filter(Boolean).map(line => JSON.parse(line)); }
+            if (exceeded) {
+                resolve({success: false, results, output: '', error: 'Plugin test output exceeds 2 MiB.'});
+                return;
+            }
+            let handle;
+            try {
+                const info = await fs.lstat(resultsPath);
+                if (!info.isFile() || info.nlink !== 1 || info.size > limit) throw Error('Invalid test report');
+                handle = await fs.open(resultsPath, constants.O_RDONLY | (constants.O_NOFOLLOW || 0) | (constants.O_NONBLOCK || 0));
+                const opened = await handle.stat();
+                if (opened.dev !== info.dev || opened.ino !== info.ino) throw Error('Test report changed');
+                const bytes = Buffer.alloc(info.size + 1);
+                const {bytesRead} = await handle.read(bytes);
+                if (bytesRead !== info.size) throw Error('Test report changed');
+                results = bytes.toString('utf8', 0, bytesRead).trim().split('\n').filter(Boolean).map(line => JSON.parse(line));
+            }
             catch { /* Missing structured evidence cannot satisfy acceptance criteria. */ }
+            finally { await handle?.close(); }
             resolve({
                 results,
                 success: code === 0 && (!host.restricted || results.length > 0),

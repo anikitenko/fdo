@@ -8,9 +8,11 @@ concurrency:
   cancel-in-progress: false
 jobs:
   sign:
-    if: github.ref == 'refs/heads/main'
+    if: github.event_name == 'workflow_dispatch' && github.ref == 'refs/heads/main' && github.ref_protected
     environment: plugin-release
-    runs-on: [self-hosted, fdo-release]
+    runs-on:
+      group: fdo-plugin-signers
+      labels: fdo-release
     timeout-minutes: 15
     steps:
       - uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683

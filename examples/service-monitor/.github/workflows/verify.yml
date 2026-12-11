@@ -27,7 +27,7 @@ jobs:
       - uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683
         with:
           repository: anikitenko/fdo
-          ref: 8b69713106b39a682be50c1d30255739dbb45a15
+          ref: 37680d2d1de9e03df266cf466024a587d3020704
           path: tooling
           persist-credentials: false
       - uses: actions/setup-node@49933ea5288caeca8642d1e84afbd3f7d6820020

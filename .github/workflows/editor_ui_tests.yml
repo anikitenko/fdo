@@ -49,6 +49,10 @@ jobs:
         run: npm run check:dependencies
       - name: Check host contract backward compatibility
         run: npm run check:host-contract
+      - name: Build workspace CLI and export fixtures
+        run: |
+          node scripts/build-workspace-cli.cjs
+          node scripts/build-web-export-assets.cjs
       - name: Run every Jest suite
         run: |
           mkdir -p artifacts
