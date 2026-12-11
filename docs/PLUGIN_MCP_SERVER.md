@@ -4,6 +4,8 @@ Run one local Node process per authorized plugin directory. The existing FDO Cod
 
 ## Install and connect
 
+Workspace mode requires OS support for opening files with O_NOFOLLOW. On platforms without it, omit --workspace to use the documentation catalog.
+
 In a reviewed FDO tooling checkout separate from the plugin, use Node 24 and run the following commands.
 
 ```sh

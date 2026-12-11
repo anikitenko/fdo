@@ -51,6 +51,7 @@ async function save(root, { name, expected, content }) {
         reject('Invalid source edit.');
     const dest = path.join(root, name);
     let parent = await exact(root);
+    if (await stat(path.join(root, 'fdo.signature'))) reject('Signed plugin artifacts are read-only.');
     for (const part of name.split('/').slice(0, -1)) {
         parent = path.join(parent, part);
         if (!(await stat(parent))) await fs.mkdir(parent);
@@ -58,7 +59,6 @@ async function save(root, { name, expected, content }) {
         if ((await stat(path.join(parent, 'fdo.signature'))) || (await stat(path.join(parent, '.git'))))
             reject('Select a file in the attached unsigned project.');
     }
-    if (await stat(path.join(root, 'fdo.signature'))) reject('Signed plugin artifacts are read-only.');
     if ((await readText(root, name)) !== expected)
         reject('The disk file changed. Refresh and review both versions.');
     const info = await stat(dest);
@@ -104,8 +104,9 @@ function watchWorkspace(notify) {
     function schedule(event) {
         if (changed.size < 32) changed.add(event);
         else changed.add('source');
-        clearTimeout(timer);
+        if (timer) return;
         timer = setTimeout(() => {
+            timer = undefined;
             notify([...changed]);
             changed.clear();
         }, 180);

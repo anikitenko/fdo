@@ -1,4 +1,9 @@
-const {test, after, before} = require('node:test');
+/** @jest-environment node */
+const nodeTest = require('node:test');
+const test = globalThis.test ?? nodeTest.test;
+const before = globalThis.beforeAll ?? nodeTest.before;
+const after = globalThis.afterAll ?? nodeTest.after;
+if (typeof jest !== 'undefined') jest.setTimeout(60000);
 const assert = require('node:assert/strict');
 const Ajv = require('ajv/dist/2020');
 const schema = require('../../contracts/workspace-cli-v1.schema.json');
@@ -74,6 +79,26 @@ test('test failures redact known credentials and cannot read outside the workspa
         assert.ok(!JSON.stringify(result).includes(secret));
     } finally {fs.unlinkSync(target);}
 });
+test('packaging stops when workspace exclusions cannot be read', () => {
+    const copy = path.join(root, 'invalid-ignore');
+    fs.cpSync(workspace, copy, {recursive: true});
+    const ignore = path.join(copy, '.fdoignore');
+    fs.rmSync(ignore, {force: true});
+    fs.mkdirSync(ignore);
+    const output = path.join(root, 'invalid-ignore.zip');
+    run(['package', copy, '-o', output], 1);
+    assert.equal(fs.existsSync(output), false);
+});
+
+test('excessive test diagnostics fail with a bounded response', () => {
+    const copy = path.join(root, 'verbose');
+    fs.cpSync(workspace, copy, {recursive: true});
+    fs.writeFileSync(path.join(copy, 'verbose.test.ts'),
+        "import {test} from 'node:test'; test('verbose', () => process.stderr.write('x'.repeat(3 * 1024 * 1024)));");
+    const response = run(['test', copy], 1);
+    assert.match(JSON.stringify(response), /output exceeds 2 MiB/);
+});
+
 test('workspace host rejects release actions and malformed arguments', () => {
     for (const args of [['sign','archive',workspace], ['publish',workspace], ['compile']]) {
         assert.match(run(args, 2).error.code, /^commander\./);
@@ -82,7 +107,8 @@ test('workspace host rejects release actions and malformed arguments', () => {
 test('deadline is structured', () => {
     assert.equal(run(['validate', workspace], 124, {FDO_TIMEOUT_MS:'1'}).error.code, 'TIMEOUT');
 });
-test('SIGTERM cancels an operation', {skip: process.platform === 'win32'}, async () => {
+const unixTest = process.platform === 'win32' ? test.skip : test;
+unixTest('SIGTERM cancels an operation', async () => {
     const child = spawn(process.execPath, [cli, '--json','test',workspace], {cwd:root});
     let output = '';
     child.stdout.on('data', chunk => {output += chunk;});

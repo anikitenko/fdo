@@ -65,6 +65,7 @@ async function readText(root, name) {
     );
     try {
         const current = await handle.stat();
+        if (current.nlink !== 1) reject('Use an independent copy of each source file. Hard links are unsupported.');
         if (
             !current.isFile() ||
             current.dev !== info.dev ||

@@ -10,13 +10,14 @@ export async function getIgnoreInstance(pluginDir, dataContent, {includeDist = f
     if (ignoreFileFromData) {
         lines = ignoreFileFromData.content.split(/\r?\n/).filter(Boolean);
     } else {
-        try {
-            const ignoreFilePath = path.join(pluginDir, ".fdoignore");
-            if (!(await fs.lstat(ignoreFilePath)).isFile()) throw new Error('Ignore file must be regular.');
+        const ignoreFilePath = path.join(pluginDir, ".fdoignore");
+        const info = await fs.lstat(ignoreFilePath).catch(error => {
+            if (error.code !== "ENOENT") throw error;
+        });
+        if (info) {
+            if (!info.isFile()) throw new Error('Ignore file must be regular.');
             const content = await fs.readFile(ignoreFilePath, "utf-8");
             lines = content.split(/\r?\n/).filter(Boolean);
-        } catch (err) {
-            // File doesn't exist or can't be read — ignore silently
         }
     }
 

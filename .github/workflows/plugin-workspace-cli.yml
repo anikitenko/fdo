@@ -16,6 +16,7 @@ on:
       - 'src/utils/system/**'
       - 'src/utils/plugins/**'
       - 'scripts/*workspace-cli*.cjs'
+      - 'services/plugin-mcp/**'
       - 'tests/cli/**'
       - '.github/workflows/plugin-workspace-cli.yml'
 permissions:
@@ -41,7 +42,14 @@ jobs:
       - run: node scripts/build-workspace-cli.cjs
       - run: node scripts/build-web-export-assets.cjs
       - run: node --test tests/cli/workspace-cli.test.cjs
+      - run: npx --no-install tsc --noEmit --skipLibCheck --types node --target esnext --module nodenext --allowImportingTsExtensions services/plugin-mcp/*.mts
+      - name: Verify MCP workspace authorization over stdio
+        if: runner.os != 'Windows'
+        run: node --test services/plugin-mcp/server.test.mjs
       - run: npm run test:unit -- --runInBand tests/unit/plugin-development-toolkit.test.js tests/unit/plugin-starter-templates.test.js tests/unit/cli-scaffold.test.js tests/unit/ai-extensions-ipc.test.js tests/unit/live-ui-static-preview.test.js
+      - name: Verify documentation-only MCP on Windows
+        if: runner.os == 'Windows'
+        run: node --test --test-name-pattern='catalog and unapproved workspace' services/plugin-mcp/server.test.mjs
       - name: Build a representative plugin
         run: |
           set -euo pipefail
