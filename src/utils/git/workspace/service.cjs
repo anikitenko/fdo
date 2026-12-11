@@ -14,7 +14,7 @@ const {
 } = require('./repository.cjs');
 
 function parseStatus(output) {
-    const status = { branch: null, oid: null, upstream: null, ahead: 0, behind: 0, files: [] };
+    const status = { branch: null, oid: null, upstream: null, ahead: 0, behind: 0, trackingCountsKnown: false, files: [] };
     const records = output.split('\0');
     for (let i = 0; i < records.length; i++) {
         const record = records[i];
@@ -29,8 +29,10 @@ function parseStatus(output) {
             if (key === 'head' && value !== '(detached)') status.branch = value;
             if (key === 'oid' && value !== '(initial)') status.oid = value;
             if (key === 'upstream') status.upstream = value;
-            if (key === 'ab')
+            if (key === 'ab' && /^\+\d+ -\d+$/.test(value)) {
                 [status.ahead, status.behind] = value.split(' ').map((n) => Math.abs(Number(n)));
+                status.trackingCountsKnown = true;
+            }
             continue;
         }
         if (record.startsWith('? ')) {

@@ -115,7 +115,13 @@
 .repo :global(.bp6-icon) { color: var(--muted); }
 .body { border-top: 1px solid var(--stroke); }
 .branchRow { gap: 8px; margin-top: 3px; }
-.tracking { font-size: 11px; }
+.tracking {
+    min-width: 0;
+    max-width: 50%;
+    overflow: hidden;
+    text-overflow: ellipsis;
+    font-size: 11px;
+}
 .branchTarget {
     min-width: 0;
 }
@@ -334,7 +340,7 @@
 .branchMenu input,
 .setup input {
     min-width: 0;
-    border: 1px solid #808080;
+    border: 1px solid var(--bp-surface-border-color-strong);
     border-radius: 4px;
     background: transparent;
     color: inherit;
@@ -373,12 +379,12 @@
     }
 }
 .added {
-    border-left: 3px solid #238551;
+    border-left: 3px solid var(--bp-intent-success-rest);
 }
 .modified {
-    border-left: 3px solid #2d72d2;
+    border-left: 3px solid var(--bp-intent-primary-rest);
 }
 .deleted {
-    border-bottom: 3px solid #cd4246;
+    border-bottom: 3px solid var(--bp-intent-danger-rest);
     width: 8px !important;
 }

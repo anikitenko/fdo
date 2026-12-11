@@ -287,3 +287,14 @@ test('review links use the public HTTPS origin and exclude credentials and looka
         expect((await request('status')).pullRequests).toBe(false);
     }
 });
+
+test('distinguishes unavailable upstream distances from a measured zero', () => {
+    const { parseStatus } = require('../../src/utils/git/workspace/service.cjs');
+    const upstream = '# branch.upstream origin/main\0';
+    expect(parseStatus(upstream).trackingCountsKnown).toBe(false);
+    expect(parseStatus(upstream + '# branch.ab +0 -0\0')).toMatchObject({
+        trackingCountsKnown: true,
+        ahead: 0,
+        behind: 0,
+    });
+});

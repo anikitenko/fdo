@@ -38,6 +38,7 @@ export default function GitChanges({ staged, conflicts, files, busy, onDiff, onA
                 <button
                     className={styles.sectionToggle}
                     aria-expanded={expanded}
+                    aria-description={files.length + (files.length === 1 ? ' file' : ' files')}
                     onClick={() => setExpanded(!expanded)}
                 >
                     <Icon icon={expanded ? 'chevron-down' : 'chevron-right'} size={13} />

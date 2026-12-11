@@ -177,9 +177,11 @@ export function useGitWorkspace(editor, activePath) {
               })
               .map(([key]) => key.slice(1))
         : [];
-    async function saveFile(name) {
+    async function saveFile(name, deletion = false) {
         if (baseline.current.conflicts.has(name)) throw new Error('Review the disk conflict before saving.');
         const content = models.read(name) ?? null;
+        if (deletion !== (content === null))
+            throw new Error('The editor file changed. Review its current state before saving.');
         const previous = baseline.current.disk;
         const result = await call('save', { name, content, expected: previous.get(name) ?? null });
         if (result === null) return false;
@@ -227,9 +229,9 @@ export function useGitWorkspace(editor, activePath) {
                 setStatus(null);
                 setLines([]);
             }),
-        save: (name = active) =>
+        save: (name = active, deletion = false) =>
             run(async () => {
-                await saveFile(name);
+                await saveFile(name, deletion);
                 await load(true);
             }, 'Saving file'),
         saveAll: () =>

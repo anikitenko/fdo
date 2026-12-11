@@ -22,6 +22,11 @@ export default function SourceControl({ editor, activePath, wide = false, setWid
     const conflicts = status?.files.filter((f) => f.conflict) || [];
     const staged = status?.files.filter((f) => !f.conflict && f.index !== '.') || [];
     const working = status?.files.filter((f) => !f.conflict && f.worktree !== '.') || [];
+    const trackingDescription = !status?.upstream
+        ? 'No upstream'
+        : status.trackingCountsKnown
+          ? status.behind + ' behind, ' + status.ahead + ' ahead'
+          : 'Upstream comparison unavailable';
     const refreshing = ws.activity === 'Refreshing repository';
     const commitDisabled = busy || conflicts.length > 0 || !staged.length || !message.trim();
     function action(op, fields = {}) {
@@ -281,16 +286,12 @@ export default function SourceControl({ editor, activePath, wide = false, setWid
                                 </PopoverNext>
                                 <span
                                     className={styles.tracking}
-                                    title={status.upstream || 'No upstream'}
-                                    aria-label={
-                                        status.upstream
-                                            ? status.behind + ' behind, ' + status.ahead + ' ahead'
-                                            : 'No upstream'
-                                    }
+                                    title={[status.upstream, trackingDescription].filter(Boolean).join(' · ')}
+                                    aria-label={trackingDescription}
                                 >
-                                    {status.upstream
+                                    {status.upstream && status.trackingCountsKnown
                                         ? '↓ ' + status.behind + ' ↑ ' + status.ahead
-                                        : 'No upstream'}
+                                        : status.upstream || 'No upstream'}
                                 </span>
                             </div>
                         </div>
@@ -402,6 +403,7 @@ export default function SourceControl({ editor, activePath, wide = false, setWid
                                     <button
                                         className={styles.sectionToggle}
                                         aria-expanded={draftsOpen}
+                                        aria-description={String(ws.dirty.length + deleted.length) + ' pending'}
                                         onClick={() => setDraftsOpen(!draftsOpen)}
                                     >
                                         <Icon
@@ -453,7 +455,7 @@ export default function SourceControl({ editor, activePath, wide = false, setWid
                                                     title={label}
                                                     aria-label={label}
                                                     disabled={busy || view.conflicts.has(name)}
-                                                    onClick={() => ws.save(name)}
+                                                    onClick={() => ws.save(name, removed)}
                                                 >
                                                     <Icon
                                                         icon={removed ? 'trash' : 'floppy-disk'}
