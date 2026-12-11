@@ -46,7 +46,6 @@
     background: var(--hover);
 }
 .header,
-.branchRow,
 .commitRow,
 .groupHeader,
 .fileRow {
@@ -75,7 +74,6 @@
     white-space: nowrap;
     letter-spacing: -0.015em;
 }
-.repo,
 .branch span,
 .filePath span,
 .filePath small {
@@ -96,35 +94,42 @@
 }
 @keyframes repo-refresh { to { transform: rotate(360deg); } }
 .identity {
-    padding: 12px 0 10px;
-}
-.repo {
-    display: flex;
+    display: grid;
+    grid-template-columns: minmax(0, 1fr) auto;
     align-items: center;
-    gap: 7px;
-    min-width: 0;
+    gap: 8px;
+    padding: 6px 0;
 }
-.repo strong {
+.branchTarget { min-width: 0; }
+.panel .branch {
+    width: 100%;
+    min-width: 0;
+    padding: 5px 4px;
+    border-radius: 4px;
+}
+.repoLabel {
+    display: grid;
+    min-width: 0;
+    gap: 1px;
+}
+.repoLabel strong, .repoLabel small {
     overflow: hidden;
     text-overflow: ellipsis;
     white-space: nowrap;
-    font-size: 16px;
-    font-weight: 600;
-    letter-spacing: -.025em;
 }
-.repo :global(.bp6-icon) { color: var(--muted); }
-.body { border-top: 1px solid var(--stroke); }
-.branchRow { gap: 8px; margin-top: 3px; }
-.tracking { font-size: 11px; }
-.branchTarget {
-    min-width: 0;
-}
-.panel .branch {
-    min-height: 26px;
-    max-width: 100%;
-    padding: 3px 0;
+.repoLabel strong { font-size: 13px; font-weight: 600; }
+.repoLabel small {
     font: 11px/1.5 var(--bp-typography-family-mono);
+    color: var(--muted);
 }
+.repoLabel small :global(.bp6-icon) { margin-right: 4px; }
+.tracking {
+    font-size: 11px;
+    max-width: 10ch;
+    overflow: hidden;
+    text-overflow: ellipsis;
+}
+.body { border-top: 1px solid var(--stroke); }
 .tracking,
 .count {
     color: var(--muted);
@@ -176,7 +181,8 @@
 .panel .commit:hover:enabled, .panel .connect:hover:enabled {
     background: var(--bp-intent-primary-hover);
 }
-.branchMenu .secondary:disabled { background: var(--bp-intent-default-disabled); color: var(--bp-typography-color-default-disabled); }
+.branchMenu .secondary:disabled { background: transparent; border: 1px solid var(--bp-surface-border-color-default); color: var(--bp-typography-color-muted); }
+.panel .commit { min-height: 26px; font-size: 12px; white-space: nowrap; }
 .panel .commit:disabled { background: var(--hover); color: var(--muted); }
 .panel .generate {
     display: grid;
@@ -189,7 +195,8 @@
 .panel .secondary {
     padding: 3px 6px;
     border-radius: 4px;
-    background: var(--hover);
+    font-size: 11px;
+    background: transparent;
     color: inherit;
 }
 .group { padding: 1px 0 3px; }
@@ -202,10 +209,7 @@
     font-weight: 600;
 }
 .count {
-    min-width: 1.5em;
-    padding: 0 4px;
-    border-radius: 4px;
-    background: var(--hover);
+    min-width: 1em;
     font: 10px/16px var(--bp-typography-family-mono);
     text-align: center;
 }
@@ -283,19 +287,28 @@
     align-items: center;
     justify-content: space-between;
     gap: 4px;
-    margin-bottom: 8px;
-    border-bottom: 1px solid var(--stroke);
+    margin-bottom: 10px;
 }
-.tabs { display: flex; gap: 12px; }
+.tabs {
+    display: inline-flex;
+    gap: 2px;
+    padding: 2px;
+    border-radius: 5px;
+    background: var(--hover);
+}
 .panel .tabs button {
-    min-height: 30px;
-    padding: 3px 2px;
-    border-bottom: 2px solid transparent;
-    font-size: 12px;
+    display: inline-flex;
+    align-items: center;
+    gap: 5px;
+    min-height: 24px;
+    padding: 2px 6px;
+    border-radius: 3px;
+    font-size: 11px;
     color: var(--muted);
 }
 .panel .tabs button[aria-selected="true"] {
-    border-bottom-color: var(--bp-emphasis-focus-color);
+    background: var(--bp-surface-background-color-default-rest);
+    box-shadow: inset 0 0 0 1px var(--stroke);
     color: inherit;
     font-weight: 600;
 }
@@ -325,6 +338,15 @@
 .notice {
     padding: 8px 0;
 }
+.setup { justify-items: start; }
+.setup > .secondary {
+    border: 1px solid var(--stroke);
+    padding: 4px 8px;
+    font-size: 12px;
+}
+.setup details { width: 100%; }
+.setup summary { cursor: pointer; color: var(--muted); font-size: 12px; padding: 4px 0; }
+.cloneFields { display: grid; gap: 4px; margin: 4px 0; }
 .branchMenu {
     padding: 12px;
     max-width: 250px;
@@ -334,7 +356,7 @@
 .branchMenu input,
 .setup input {
     min-width: 0;
-    border: 1px solid #808080;
+    border: 1px solid var(--bp-surface-border-color-strong);
     border-radius: 4px;
     background: transparent;
     color: inherit;
@@ -364,21 +386,21 @@
     }
     .reviewLayout .fileGroups { grid-column: 1; grid-row: 1; }
     .composer textarea { min-height: 76px; }
-    .identity { display: flex; align-items: center; flex-wrap: wrap; gap: 4px 16px; }
-    .branchRow { min-width: 0; max-width: 100%; }
+
 }
 @container (max-width: 280px) {
+    .tabs :global(.bp6-icon) { display: none; }
     .filePath small {
         max-width: 30%;
     }
 }
 .added {
-    border-left: 3px solid #238551;
+    border-left: 3px solid var(--bp-intent-success-rest);
 }
 .modified {
-    border-left: 3px solid #2d72d2;
+    border-left: 3px solid var(--bp-intent-primary-rest);
 }
 .deleted {
-    border-bottom: 3px solid #cd4246;
+    border-bottom: 3px solid var(--bp-intent-danger-rest);
     width: 8px !important;
 }

@@ -38,6 +38,7 @@ export default function GitChanges({ staged, conflicts, files, busy, onDiff, onA
                 <button
                     className={styles.sectionToggle}
                     aria-expanded={expanded}
+                    aria-description={files.length + (files.length === 1 ? ' file' : ' files')}
                     onClick={() => setExpanded(!expanded)}
                 >
                     <Icon icon={expanded ? 'chevron-down' : 'chevron-right'} size={13} />
@@ -114,13 +115,13 @@ export default function GitChanges({ staged, conflicts, files, busy, onDiff, onA
                                         />
                                         <MenuItem
                                             text="View diff"
-                                            disabled={conflict}
+                                            disabled={busy || conflict}
                                             onClick={() => onDiff(file, staged)}
                                         />
                                         {!staged && (
                                             <MenuItem
                                                 text="Discard disk changes…"
-                                                disabled={conflict || !['M', 'D'].includes(mark)}
+                                                disabled={busy || conflict || !['M', 'D'].includes(mark)}
                                                 onClick={() => onAction('discard', { files: [name] })}
                                             />
                                         )}
@@ -128,11 +129,14 @@ export default function GitChanges({ staged, conflicts, files, busy, onDiff, onA
                                 }
                             >
                                 <button
-                                    disabled={busy}
+                                    aria-disabled={busy && !conflict}
                                     className={styles.filePath}
                                     title={name}
                                     aria-label={(conflict ? 'Actions for ' : 'Diff ') + name}
-                                    onClick={() => (conflict ? setContext(name) : onDiff(file, staged))}
+                                    onClick={() => {
+                                        if (conflict) setContext(name);
+                                        else if (!busy) onDiff(file, staged);
+                                    }}
                                 >
                                     <span>{name.slice(split + 1)}</span>
                                     {split >= 0 && <small>{name.slice(0, split)}</small>}

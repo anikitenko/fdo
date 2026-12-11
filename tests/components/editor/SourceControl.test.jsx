@@ -181,3 +181,31 @@ test('cancelling Save all stops queued writes and keeps the skipped buffers', as
     fireEvent.click(screen.getByRole('button', { name: 'Unsaved files' }));
     expect(screen.getByRole('button', { name: 'Save second.ts' })).toBeEnabled();
 });
+
+test('Save all skips a buffer removed while the previous file was saving', async () => {
+    localStorage.setItem('ui.git.panel.open', 'true');
+    virtualFS.files = { '/first.ts': { content: 'one' }, '/second.ts': { content: 'two' } };
+    virtualFS.getFileContent = (path) => virtualFS.files[path]?.content;
+    const writes = [];
+    const files = [];
+    window.electron.workspaceGit = {
+        onChanged: () => () => {},
+        request: async ({ action, name, content }) => {
+            if (action === 'connect' || action === 'snapshot')
+                return { ok: true, value: { name: 'plugin', files } };
+            if (action === 'status') return { ok: true, value: { repository: false, files: [] } };
+            if (action === 'save') {
+                writes.push(name);
+                files.push({ name, content });
+                delete virtualFS.files['/second.ts'];
+            }
+            return { ok: true };
+        },
+    };
+    render(<SourceControl />);
+    fireEvent.click(screen.getByText('Connect source folder…'));
+    await screen.findByText('Folder has no Git repository');
+    fireEvent.click(screen.getByRole('button', { name: 'Save all' }));
+    await screen.findByText(/Saved 1 of 2.*second.ts.*editor file changed/);
+    expect(writes).toEqual(['first.ts']);
+});

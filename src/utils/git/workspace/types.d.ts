@@ -26,6 +26,7 @@ export type WorkspaceStatus =
           branch: string | null;
           upstream: string | null;
           oid: string | null;
+          trackingCountsKnown: boolean;
           ahead: number;
           behind: number;
           files: ChangedFile[];
