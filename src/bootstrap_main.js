@@ -8,6 +8,7 @@ import {cliProfile, resolveCliProfile} from './utils/system/cliProfile';
 async function startWithProfile() {
     const args = getCleanCliArgs(process.argv, {defaultApp: !app.isPackaged});
     if (args[0] === 'mcp') {
+        app.disableHardwareAcceleration();
         if (args[1] === '--help' || args[1] === '-h') {
             process.stdout.write('Usage: fdo mcp [--workspace ABSOLUTE_DIRECTORY [--feedback-store DIRECTORY --feedback-project ID]]\n', () => app.exit(0));
             return;

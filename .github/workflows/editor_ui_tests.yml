@@ -90,7 +90,23 @@ jobs:
       - run: npx playwright install --with-deps chromium
       - name: Install Linux credential store
         run: sudo apt-get install --no-install-recommends -y gnome-keyring libsecret-tools libglib2.0-bin dbus-x11
+      - name: Allow the tested Electron executables to create their Chromium sandbox
+        run: |
+          # Ubuntu restricts unprivileged user namespaces to profiled executables.
+          # Cover both the npm distribution and the unpacked desktop release.
+          sudo apparmor_parser -r <<EOF
+          abi <abi/4.0>,
+          include <tunables/global>
+          profile fdo-ci-electron "${GITHUB_WORKSPACE}/node_modules/electron/dist/electron" flags=(unconfined) {
+            userns,
+          }
+          profile fdo-ci-packaged "${GITHUB_WORKSPACE}/release/linux-unpacked/fdo" flags=(unconfined) {
+            userns,
+          }
+          EOF
       - run: npm run build
+      - name: Build workspace CLI for plugin compilation
+        run: node scripts/build-workspace-cli.cjs
       - name: Run deterministic Electron regressions (including fault injection)
         run: bash scripts/run-linux-e2e.sh npm run test:e2e:ci -- --shard=${{ matrix.shard }}/4
       - name: Package host for credential and SSH verification
