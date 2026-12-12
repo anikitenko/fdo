@@ -485,6 +485,10 @@ export const PluginPage = () => {
                 return;
             }
 
+            if (anchor.hasAttribute("data-no-external")) {
+                event.preventDefault();
+                return;
+            }
             const rawHref = anchor.getAttribute("href") || "";
             if (!rawHref || rawHref === "#") {
                 return;
@@ -697,6 +701,7 @@ function createESModule(pluginCode, onLoad) {
                 window.parent.postMessage({ type: "PLUGIN_STAGE", documentId: ${JSON.stringify(hostDocumentId)}, stage: "iframe-component-mounted", message: "" }, "*");
 
                 const handleDocumentClick = (event) => {
+                    if (event.defaultPrevented) return;
                     const target = event.target.closest("a");
                     if (!target) {
                         return;

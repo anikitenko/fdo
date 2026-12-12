@@ -178,6 +178,49 @@
     box-shadow: none;
 }
 
+.generation-failure {
+    min-width: 0;
+    overflow-wrap: anywhere;
+}
+
+.generation-failure p {
+    margin: 0 0 8px;
+}
+
+.generation-failure button {
+    max-width: 100%;
+    white-space: normal;
+}
+
+.generation-failure details {
+    margin-top: 10px;
+    font-size: 12px;
+}
+
+.generation-failure summary {
+    width: fit-content;
+    cursor: pointer;
+}
+
+.generation-failure dl {
+    display: grid;
+    grid-template-columns: max-content minmax(0, 1fr);
+    gap: 2px 8px;
+    margin: 8px 0;
+}
+
+.generation-failure dd {
+    margin: 0;
+}
+
+.generation-failure pre {
+    max-height: 12em;
+    margin: 0;
+    overflow: auto;
+    white-space: pre-wrap;
+    overflow-wrap: anywhere;
+}
+
 .error-list {
     margin: 8px 0 0 18px;
     padding: 0;

@@ -137,3 +137,11 @@ test('investigation mode requests host observations and a report without a sourc
     expect(prompt).toContain('readFiles');expect(prompt).toContain('remaining token/time budgets');
     expect(prompt).not.toContain('Return complete workspace file sections');
 });
+
+test.each([true, false])('a staged repair defers output format to its file step (execution mode %s)', executionMode => {
+    const prompt = buildPlanCodePrompt({prompt: 'Fix the Save binding', staged: true, executionMode,
+        repairPaths: ['/index.ts'], context: 'Save click fails'});
+    expect(prompt).toContain('Save click fails');
+    expect(prompt).toContain('response format supplied for the current file step');
+    expect(prompt).not.toMatch(/create a detailed implementation plan|### File:/i);
+});

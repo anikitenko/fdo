@@ -72,6 +72,7 @@
 
 .tabs-layout :global(.bp6-tab-panel) {
     flex: 1;
+    min-width: 0;
     min-height: 0;
 }
 
@@ -235,3 +236,38 @@
 }
 
 .danger-action > div { flex: 1 1 240px; }
+
+.declaration-panel { min-width: 0; overflow-wrap: anywhere; }
+.declaration-panel code { white-space: normal; overflow-wrap: anywhere; }
+.declaration-summary {
+    display: flex;
+    flex-wrap: wrap;
+    align-items: center;
+    gap: 4px 12px;
+    margin-top: 8px;
+}
+.declaration-summary > div { flex: 1 1 16rem; min-width: 0; }
+.declaration-summary > button { flex: none; white-space: nowrap; }
+.declaration-group { margin-top: 14px; }
+.declaration-group h4 { margin: 0 0 4px; }
+.declaration-list { list-style: none; margin: 0; padding: 0; }
+.declaration-row {
+    display: flex;
+    flex-wrap: wrap;
+    align-items: center;
+    gap: 6px 12px;
+    padding: 8px 0;
+    border-top: 1px solid color-mix(in srgb, currentColor 16%, transparent);
+}
+.declaration-copy {
+    display: grid;
+    flex: 1 1 240px;
+    min-width: 0;
+    gap: 3px;
+}
+.declaration-copy code { font-size: 12px; }
+.declaration-row > button { max-width: 100%; white-space: normal; }
+
+.declaration-diagnostics { font-size: 12px; }
+.declaration-diagnostics summary { cursor: pointer; }
+.declaration-diagnostics p { margin: 4px 0; }

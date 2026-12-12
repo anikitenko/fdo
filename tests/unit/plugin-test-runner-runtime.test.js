@@ -68,3 +68,26 @@ test('render tests consume imported CSS states and media rules using the deploym
     });
     expect({success: result.success, ...(result.success ? {} : {output: result.output})}).toEqual({success: true});
 });
+
+test('nested compiled tests load the public SDK with static and dynamic imports', async () => {
+    const result = await runPluginWorkspaceTests({
+        '/package.json': '{"type":"module"}',
+        '/tests/render.test.ts': `import {test} from 'node:test';
+            import assert from 'node:assert/strict';
+            import {DOM} from '@anikitenko/fdo-sdk';
+            test('loads the same SDK when a render action runs', async () => {
+                const sdk = await import('@anikitenko/fdo-sdk');
+                assert.equal(sdk.DOM, DOM);
+                assert.equal(sdk.default.DOM, DOM);
+                const dom = new sdk.DOM();
+                assert.match(dom.createElement('p', {}, 'Ready'), /Ready/);
+            });
+            test('resolves computed public SDK imports through the package exports', async () => {
+                const name = ['@anikitenko', 'fdo-sdk'].join('/');
+                assert.equal((await import(name)).DOM, DOM);
+                await assert.rejects(import(name + '/dist/fdo-sdk.bundle.js'), {code:'ERR_PACKAGE_PATH_NOT_EXPORTED'});
+            });`,
+    });
+    expect({success:result.success, ...(result.success ? {} : {output:result.output})}).toEqual({success:true});
+    expect(result.results.filter(item => item.file === '/tests/render.test.ts' && item.passed)).toHaveLength(2);
+});

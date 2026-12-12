@@ -30,9 +30,8 @@ test('editor-only source attachment shares disk changes and preserves a dirty Mo
         );
         const win = await nextWindow;
         const panel = win.getByRole('region', { name: 'Source Control', exact: true });
-        await panel.screenshot({ animations: 'disabled', path: test.info().outputPath('collapsed.png') });
+        await win.getByRole('region', { name: 'Project Explorer', exact: true }).screenshot({ animations: 'disabled', path: test.info().outputPath('collapsed.png') });
         await win
-            .getByRole('region', { name: 'Source Control', exact: true })
             .getByRole('button', { name: 'Source Control', exact: true })
             .click();
         await expect(panel.getByRole('button', { name: 'Repository actions' })).toHaveCount(0);

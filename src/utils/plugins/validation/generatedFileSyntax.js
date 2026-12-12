@@ -53,6 +53,8 @@ export function importsPluginSdkBase(content = '') {
     }
 }
 
+export const emptyPluginEntryDiagnostic = path => `${path}: the plugin entry contains no implementation statements. Preserve the existing entry when reporting a blocker.`;
+
 // Parse source as data, in both the editor and staged generation. Never execute
 // generated code or resolve imports while a workspace is still being assembled.
 export function validateGeneratedFileSyntax({path = '', content = ''}, {entry = false} = {}) {
@@ -192,6 +194,7 @@ export function validateGeneratedFileSyntax({path = '', content = ''}, {entry = 
             }
             if (errors.length || !entry) return errors;
             const body = ast.program.body;
+            if (body.every(node => node.type === 'EmptyStatement')) return [emptyPluginEntryDiagnostic(path)];
             const sdkNames = new Set(['FDO_SDK', 'FDOSDK']);
             let importsSdkBase = false;
             for (const node of body) {

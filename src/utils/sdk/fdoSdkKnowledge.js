@@ -233,6 +233,7 @@ export function buildFdoSdkKnowledgeIndex(files = []) {
 export function searchFdoSdkKnowledge(index = [], query = "", options = {}) {
     const { limit = 6 } = options;
     const terms = unique(tokenizeQuery(query));
+    const exactSymbol = /^\w+$/.test(String(query || '').trim()) ? terms[0] : undefined;
     const operatorStyleQuery = isOperatorStyleQuery(query);
     const needs = hostServiceEvidenceNeeds(query);
     const hostServiceQuery = needs.ssh;
@@ -245,6 +246,11 @@ export function searchFdoSdkKnowledge(index = [], query = "", options = {}) {
     const scored = index
         .map((entry) => {
             let score = 0;
+            if (exactSymbol && entry.path.endsWith('.d.ts')) {
+                for (const declaration of entry.content.matchAll(/^\s*export\s+(?:declare\s+)?(?:type|interface|function|class|enum)\s+(\w+)/gm)) {
+                    if (exactSymbol === declaration[1].toLowerCase()) { score += 80; break; }
+                }
+            }
             for (const term of terms) {
                 if (entry.path.toLowerCase().includes(term)) score += 8;
                 if (entry.symbols.some((symbol) => symbol.toLowerCase() === term)) score += 12;

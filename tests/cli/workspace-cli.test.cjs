@@ -79,6 +79,18 @@ test('test failures redact known credentials and cannot read outside the workspa
         assert.ok(!JSON.stringify(result).includes(secret));
     } finally {fs.unlinkSync(target);}
 });
+test('restricted test runtime resolves a deferred host SDK import', () => {
+    const dir = path.join(root, 'deferred-sdk');
+    fs.mkdirSync(dir);
+    fs.writeFileSync(path.join(dir, 'render.test.ts'), `import {test} from 'node:test';
+        import assert from 'node:assert/strict';
+        test('render action loads SDK', async () => {
+            const {DOM} = await import('@anikitenko/fdo-sdk');
+            assert.match(new DOM().createElement('p', {}, 'Status ready'), /Status ready/);
+        });`);
+    const result = run(['test', dir]);
+    assert.ok(result.data.results.some(test => test.name === 'render action loads SDK' && test.passed));
+});
 test('packaging stops when workspace exclusions cannot be read', () => {
     const copy = path.join(root, 'invalid-ignore');
     fs.cpSync(workspace, copy, {recursive: true});

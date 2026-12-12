@@ -81,3 +81,7 @@ The release example is a separate manually dispatched workflow for a plugin repo
 - **EXPORT_BLOCKED** — review the converter's reported capability or portability blockers. Missing runtime assets require the optional asset build during installation.
 - **HOST_ERROR** — rerun with FDO_LOG_LEVEL=info. Confirm that dependencies were installed for this OS and architecture, rebuild the launcher, and check both versions.
 - **TIMEOUT** — inspect test output and per-test timeouts before increasing the overall deadline. A cancellation racing an artifact commit can leave a complete output. Verify its checksum before retrying.
+
+The headless feedback command group accepts bounded observation files or stdin for create, import and validate. Use feedback --help for the full inventory. [Developer feedback, review and issue submission](DEVELOPER_FEEDBACK.md)
+
+The feedback store defaults to ~/.fdo-feedback. For feedback commands, an explicit --store takes precedence over FDO_FEEDBACK_STORE. Use `--shared-project PROJECT` (or `--shared-project -` for the unassigned bucket) to export a project-scoped overview. Developer Insights separately reads public GitHub issues on request. [Plugin guide](../examples/developer-insights/README.md)

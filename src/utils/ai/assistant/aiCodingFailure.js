@@ -1,18 +1,24 @@
 import {sanitizeVirtualWorkspacePath} from '../../../components/editor/utils/aiCodingAgentWorkspacePath';
 
-const CODES = new Set(['WORKSPACE_GENERATION_BUDGET_EXHAUSTED', 'WORKSPACE_DEPENDENCY_SPLIT_EXHAUSTED']);
+export const WORKSPACE_SOURCE_MISSING = 'WORKSPACE_SOURCE_MISSING';
+export const WORKSPACE_CAPABILITY_BLOCKED = 'WORKSPACE_CAPABILITY_BLOCKED';
+export const WORKSPACE_FILE_RETRY_INCOMPLETE = 'WORKSPACE_FILE_RETRY_INCOMPLETE';
+const CODES = new Set(['WORKSPACE_GENERATION_BUDGET_EXHAUSTED', 'WORKSPACE_DEPENDENCY_SPLIT_EXHAUSTED', WORKSPACE_SOURCE_MISSING, WORKSPACE_CAPABILITY_BLOCKED, WORKSPACE_FILE_RETRY_INCOMPLETE]);
 export const SCOPED_REPAIR_ALLOWANCE_EXCEEDED = 'SCOPED_REPAIR_ALLOWANCE_EXCEEDED';
+export const SCOPED_REPAIR_SOURCE_MISSING = 'SCOPED_REPAIR_SOURCE_MISSING';
+export const SCOPED_REPAIR_INVALID_EDITS = 'SCOPED_REPAIR_INVALID_EDITS';
+const SCOPED_CODES = new Set([SCOPED_REPAIR_ALLOWANCE_EXCEEDED, SCOPED_REPAIR_SOURCE_MISSING, SCOPED_REPAIR_INVALID_EDITS]);
 
 export function normalizeScopedRepairFailure(value) {
-    if (value?.schemaVersion !== '1.0.0' || value.code !== SCOPED_REPAIR_ALLOWANCE_EXCEEDED
+    if (value?.schemaVersion !== '1.0.0' || !SCOPED_CODES.has(value.code)
         || value.workspaceChanged !== false || typeof value.path !== 'string'
         || !value.path || sanitizeVirtualWorkspacePath(value.path) !== value.path) return null;
-    return {schemaVersion: '1.0.0', code: SCOPED_REPAIR_ALLOWANCE_EXCEEDED, workspaceChanged: false, path: value.path};
+    return {schemaVersion: '1.0.0', code: value.code, workspaceChanged: false, path: value.path};
 }
 
-export function createScopedRepairAllowanceFailure(message, path, cause) {
+export function createScopedRepairFailure(message, path, cause, code = SCOPED_REPAIR_ALLOWANCE_EXCEEDED) {
     const error = new Error(message, {cause});
-    error.failure = {schemaVersion: '1.0.0', code: SCOPED_REPAIR_ALLOWANCE_EXCEEDED, workspaceChanged: false, path};
+    error.failure = {schemaVersion: '1.0.0', code, workspaceChanged: false, path};
     return error;
 }
 

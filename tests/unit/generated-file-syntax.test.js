@@ -194,3 +194,9 @@ test('duplicate helper diagnostics include the destructured declaration and its 
     expect(errors.join('\n')).toContain('createTextarea is declared at lines 2, 4');
     expect(errors.join('\n')).toContain('not static constructor properties');
 });
+
+test('a prose blocker wrapped in a comment is not a plugin entry implementation', () => {
+    expect(validateGeneratedFileSyntax({path: '/index.ts', content: '/* No implementation is available. */'}, {entry: true}))
+        .toEqual([expect.stringContaining('contains no implementation statements')]);
+    expect(validateGeneratedFileSyntax({path: '/index.ts', content: 'import "./bootstrap";'}, {entry: true})).toEqual([]);
+});

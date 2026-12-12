@@ -99,3 +99,9 @@ test('reports identified execution outcomes and redacts command and output previ
     expect(parse('item.delta')).toBeNull();
     expect(parse('item.completed', {type: 'reasoning'})).toBeNull();
 });
+
+test('only the final assistant message supplies source when Codex emits phased messages', () => {
+    const message = phase => JSON.stringify({type: 'item.completed', item: {type: 'agent_message', phase, text: 'sample'}});
+    expect(extractCodexJsonEventText(message('commentary'))).toBe('');
+    expect(extractCodexJsonEventText(message('final_answer'))).toBe('sample');
+});

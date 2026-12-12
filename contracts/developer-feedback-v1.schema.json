@@ -1,0 +1,352 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "type": "object",
+  "properties": {
+    "source": {
+      "type": "string",
+      "enum": [
+        "human",
+        "agent",
+        "ci",
+        "diagnostic"
+      ]
+    },
+    "sourceId": {
+      "type": "string",
+      "pattern": "^[a-zA-Z0-9][a-zA-Z0-9_.@/+:-]{0,95}$"
+    },
+    "project": {
+      "type": "string",
+      "pattern": "^[a-zA-Z0-9][a-zA-Z0-9_.@/+:-]{0,95}$"
+    },
+    "category": {
+      "type": "string",
+      "enum": [
+        "sdk-bug",
+        "sdk-capability",
+        "sdk-usability",
+        "sdk-performance",
+        "core-defect",
+        "runtime-defect",
+        "isolation",
+        "capability-model",
+        "security",
+        "cli-defect",
+        "cli-automation",
+        "mcp-defect",
+        "mcp-integration",
+        "documentation-gap",
+        "documentation-error",
+        "template",
+        "scaffolding",
+        "packaging",
+        "artifact-verification",
+        "ide-interoperability",
+        "git-workspace",
+        "tooling-usability",
+        "compatibility",
+        "repeated-workaround",
+        "feature",
+        "other"
+      ]
+    },
+    "component": {
+      "type": "string",
+      "pattern": "^[a-zA-Z0-9][a-zA-Z0-9_.@/+:-]{0,95}$"
+    },
+    "title": {
+      "type": "string",
+      "minLength": 1,
+      "maxLength": 160,
+      "pattern": "\\S"
+    },
+    "description": {
+      "type": "string",
+      "minLength": 1,
+      "maxLength": 2048,
+      "pattern": "\\S"
+    },
+    "severity": {
+      "default": "unknown",
+      "type": "string",
+      "enum": [
+        "unknown",
+        "low",
+        "medium",
+        "high",
+        "critical"
+      ]
+    },
+    "repository": {
+      "type": "object",
+      "properties": {
+        "identifier": {
+          "type": "string",
+          "pattern": "^[a-zA-Z0-9][a-zA-Z0-9_.@/+:-]{0,95}$"
+        },
+        "authorized": {
+          "type": "boolean",
+          "const": true
+        },
+        "revision": {
+          "type": "string",
+          "pattern": "^[a-zA-Z0-9][a-zA-Z0-9_.@/+:-]{0,95}$"
+        }
+      },
+      "required": [
+        "identifier",
+        "authorized"
+      ],
+      "additionalProperties": false
+    },
+    "runtime": {
+      "type": "object",
+      "properties": {
+        "platform": {
+          "type": "string",
+          "pattern": "^[a-zA-Z0-9][a-zA-Z0-9_.@/+:-]{0,95}$"
+        },
+        "arch": {
+          "type": "string",
+          "pattern": "^[a-zA-Z0-9][a-zA-Z0-9_.@/+:-]{0,95}$"
+        },
+        "node": {
+          "type": "string",
+          "pattern": "^[a-zA-Z0-9][a-zA-Z0-9_.@/+:-]{0,95}$"
+        }
+      },
+      "additionalProperties": false
+    },
+    "reproductionConfidence": {
+      "type": "string",
+      "enum": [
+        "unknown",
+        "unavailable",
+        "intermittent",
+        "repeatable"
+      ]
+    },
+    "sensitivity": {
+      "type": "string",
+      "enum": [
+        "unspecified",
+        "private"
+      ]
+    },
+    "affectedComponents": {
+      "maxItems": 8,
+      "type": "array",
+      "items": {
+        "type": "string",
+        "pattern": "^[a-zA-Z0-9][a-zA-Z0-9_.@/+:-]{0,95}$"
+      }
+    },
+    "versions": {
+      "type": "object",
+      "properties": {
+        "sdk": {
+          "type": "string",
+          "pattern": "^[a-zA-Z0-9][a-zA-Z0-9_.@/+:-]{0,95}$"
+        },
+        "fdo": {
+          "type": "string",
+          "pattern": "^[a-zA-Z0-9][a-zA-Z0-9_.@/+:-]{0,95}$"
+        },
+        "cli": {
+          "type": "string",
+          "pattern": "^[a-zA-Z0-9][a-zA-Z0-9_.@/+:-]{0,95}$"
+        },
+        "mcp": {
+          "type": "string",
+          "pattern": "^[a-zA-Z0-9][a-zA-Z0-9_.@/+:-]{0,95}$"
+        }
+      },
+      "additionalProperties": false
+    },
+    "expected": {
+      "type": "string",
+      "minLength": 1,
+      "maxLength": 2048,
+      "pattern": "\\S"
+    },
+    "observed": {
+      "type": "string",
+      "minLength": 1,
+      "maxLength": 2048,
+      "pattern": "\\S"
+    },
+    "impact": {
+      "type": "string",
+      "minLength": 1,
+      "maxLength": 2048,
+      "pattern": "\\S"
+    },
+    "evidence": {
+      "type": "object",
+      "properties": {
+        "origin": {
+          "type": "string",
+          "enum": [
+            "user",
+            "agent",
+            "automatic"
+          ]
+        },
+        "basis": {
+          "type": "string",
+          "enum": [
+            "unknown",
+            "unavailable",
+            "inferred",
+            "observed",
+            "verified"
+          ]
+        },
+        "reproduction": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 2048,
+          "pattern": "\\S"
+        },
+        "errorCode": {
+          "type": "string",
+          "pattern": "^[a-zA-Z0-9][a-zA-Z0-9_.@/+:-]{0,95}$"
+        },
+        "symbol": {
+          "type": "string",
+          "pattern": "^[a-zA-Z0-9][a-zA-Z0-9_.@/+:-]{0,95}$"
+        },
+        "message": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 2048,
+          "pattern": "\\S"
+        },
+        "stack": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 2048,
+          "pattern": "\\S"
+        },
+        "tests": {
+          "maxItems": 8,
+          "type": "array",
+          "items": {
+            "type": "string",
+            "pattern": "^[a-zA-Z0-9][a-zA-Z0-9_.@/+:-]{0,95}$"
+          }
+        },
+        "documentation": {
+          "maxItems": 8,
+          "type": "array",
+          "items": {
+            "type": "string",
+            "pattern": "^[a-zA-Z0-9][a-zA-Z0-9_.@/+:-]{0,95}$"
+          }
+        },
+        "fixture": {
+          "type": "string",
+          "pattern": "^[a-zA-Z0-9][a-zA-Z0-9_.@/+:-]{0,95}$"
+        },
+        "artifacts": {
+          "maxItems": 8,
+          "type": "array",
+          "items": {
+            "type": "string",
+            "pattern": "^[a-zA-Z0-9][a-zA-Z0-9_.@/+:-]{0,95}$"
+          }
+        },
+        "attachments": {
+          "maxItems": 4,
+          "type": "array",
+          "items": {
+            "type": "object",
+            "properties": {
+              "reference": {
+                "type": "string",
+                "pattern": "^[a-zA-Z0-9][a-zA-Z0-9_.@/+:-]{0,95}$"
+              },
+              "sha256": {
+                "type": "string",
+                "pattern": "^[0-9a-f]{64}$"
+              },
+              "bytes": {
+                "type": "integer",
+                "minimum": 0,
+                "maximum": 32768
+              },
+              "inspected": {
+                "type": "boolean",
+                "const": true
+              }
+            },
+            "required": [
+              "reference",
+              "sha256",
+              "bytes",
+              "inspected"
+            ],
+            "additionalProperties": false
+          }
+        }
+      },
+      "required": [
+        "origin",
+        "basis"
+      ],
+      "additionalProperties": false
+    },
+    "workaround": {
+      "type": "string",
+      "minLength": 1,
+      "maxLength": 2048,
+      "pattern": "\\S"
+    },
+    "limitations": {
+      "type": "string",
+      "minLength": 1,
+      "maxLength": 2048,
+      "pattern": "\\S"
+    },
+    "suggestion": {
+      "type": "string",
+      "minLength": 1,
+      "maxLength": 2048,
+      "pattern": "\\S"
+    },
+    "regressionTest": {
+      "type": "string",
+      "minLength": 1,
+      "maxLength": 2048,
+      "pattern": "\\S"
+    },
+    "affectsOtherProjects": {
+      "type": "boolean"
+    },
+    "schemaVersion": {
+      "type": "number",
+      "const": 1
+    },
+    "id": {
+      "type": "string",
+      "format": "uuid",
+      "pattern": "^([0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[1-8][0-9a-fA-F]{3}-[89abAB][0-9a-fA-F]{3}-[0-9a-fA-F]{12}|00000000-0000-0000-0000-000000000000|ffffffff-ffff-ffff-ffff-ffffffffffff)$"
+    },
+    "createdAt": {
+      "type": "string",
+      "format": "date-time",
+      "pattern": "^(?:(?:\\d\\d[2468][048]|\\d\\d[13579][26]|\\d\\d0[48]|[02468][048]00|[13579][26]00)-02-29|\\d{4}-(?:(?:0[13578]|1[02])-(?:0[1-9]|[12]\\d|3[01])|(?:0[469]|11)-(?:0[1-9]|[12]\\d|30)|(?:02)-(?:0[1-9]|1\\d|2[0-8])))T(?:(?:[01]\\d|2[0-3]):[0-5]\\d:[0-5]\\d(?:\\.\\d+)?(?:Z))$"
+    }
+  },
+  "required": [
+    "source",
+    "category",
+    "component",
+    "title",
+    "description",
+    "schemaVersion",
+    "id",
+    "createdAt"
+  ],
+  "additionalProperties": false
+}

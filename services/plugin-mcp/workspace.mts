@@ -2,15 +2,15 @@ import {constants as flags} from 'node:fs';
 import {open, readFile, realpath, mkdtemp, writeFile, rm} from 'node:fs/promises';
 import {isAbsolute, join, resolve} from 'node:path';
 import {tmpdir} from 'node:os';
-import {fileURLToPath} from 'node:url';
 import {execFile} from 'node:child_process';
 import {promisify} from 'node:util';
 
+import {desktopEnvironment} from './desktop-environment.cjs';
+
 const run = promisify(execFile);
-const cli = fileURLToPath(new URL('../../dist/cli/fdo.cjs', import.meta.url));
-async function invokeCli(dir: string, args: string[], signal: AbortSignal) {
-    const {stdout} = await run(process.execPath, [cli, '--json', ...args], {
-        cwd: dir, env: {FDO_TIMEOUT_MS: '5000', FDO_LOG_LEVEL: 'quiet'}, signal,
+async function invokeCli(dir: string, args: string[], signal: AbortSignal, cliArgs: string[]) {
+    const {stdout} = await run(process.execPath, [...cliArgs, '--json', ...args], {
+        cwd: dir, env: {...(process.versions.electron ? desktopEnvironment() : {}), FDO_TIMEOUT_MS: '5000', FDO_LOG_LEVEL: 'quiet'}, signal,
         timeout: 7000, maxBuffer: 65536
     });
     return JSON.parse(stdout);
@@ -49,24 +49,24 @@ export async function inspect() {
     return {hasFdoManifest: !!manifest?.fdo && typeof manifest.fdo === 'object'};
 }
 
-export async function verify(sha256: string, signal: AbortSignal) {
+export async function verify(sha256: string, signal: AbortSignal, cliArgs: string[]) {
     const bytes = await snapshot('source.zip', 16 * 1024 * 1024);
     signal.throwIfAborted();
     const dir = await mkdtemp(join(tmpdir(), 'fdo-mcp-'));
     try {
         const artifact = join(dir, 'source.zip');
         await writeFile(artifact, bytes, {mode: 0o600});
-        const result = await invokeCli(dir, ['verify', artifact, '--sha256', sha256], signal);
+        const result = await invokeCli(dir, ['verify', artifact, '--sha256', sha256], signal, cliArgs);
         if (!result.ok || result.data?.sha256 !== sha256) throw Error('Verification failed');
         return {sha256, verification: 'checksum'};
     } finally { await rm(dir, {recursive: true, force: true}); }
 }
 
 // Generate official source in private staging. The client receives files for review.
-export async function scaffold(name: string, signal: AbortSignal) {
+export async function scaffold(name: string, signal: AbortSignal, cliArgs: string[]) {
     const dir = await mkdtemp(join(tmpdir(), 'fdo-starter-'));
     try {
-        const report = await invokeCli(dir, ['init', dir, '--name', name, '--template', 'blank'], signal);
+        const report = await invokeCli(dir, ['init', dir, '--name', name, '--template', 'blank'], signal, cliArgs);
         if (!report.ok || !Array.isArray(report.data?.files)) throw Error('Starter unavailable');
         const files: Record<string,string> = {};
         for (const filename of report.data.files) {
@@ -79,7 +79,7 @@ export async function scaffold(name: string, signal: AbortSignal) {
 
 // Project only the standard starter inputs into an isolated CLI working tree.
 // The CLI traverses directories, so never point it at the live repository.
-export async function validateStarter(signal: AbortSignal) {
+export async function validateStarter(signal: AbortSignal, cliArgs: string[]) {
     const dir = await mkdtemp(join(tmpdir(), 'fdo-validation-'));
     try {
         const inputs = ['package.json', 'index.ts', 'render.tsx', 'styles.css'];
@@ -91,7 +91,7 @@ export async function validateStarter(signal: AbortSignal) {
             }
             await writeFile(join(dir, filename), bytes, {mode: 0o600});
         }
-        const report = await invokeCli(dir, ['validate', dir], signal);
+        const report = await invokeCli(dir, ['validate', dir], signal, cliArgs);
         if (!report.ok || report.data?.compatibility?.status !== 'compatible') throw Error('Invalid starter');
         return {valid: true, inputs, scope: 'starter-inputs'};
     } finally { await rm(dir, {recursive: true, force: true}); }

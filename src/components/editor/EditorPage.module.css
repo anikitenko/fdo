@@ -861,8 +861,36 @@
     .ai-activity-glow { display: none; }
 }
 
+.test-validation-recovery {
+    flex: 0 0 auto;
+    max-height: 60%;
+    overflow-y: auto;
+}
+
+.testLog {
+    padding: 0 4px;
+    font: 12px/1.55 ui-monospace, monospace;
+}
+
+.testLogRow {
+    display: grid;
+    grid-template-columns: max-content minmax(0, 1fr);
+    align-items: baseline;
+    gap: 12px;
+    padding: 3px 0;
+}
+
+.testLogRow time {
+    color: color-mix(in srgb, currentColor 74%, transparent);
+    font-size: 11px;
+    font-variant-numeric: tabular-nums;
+}
+
+.testLogRow > span { white-space: pre-wrap; overflow-wrap: anywhere; }
+.testLogErrorLabel { color: var(--bp-typography-color-danger-rest); margin-inline-end: 8px; }
+
 .build-output-panel {
-    flex-grow: 1; /* Expands dynamically */
+    flex: 1 1 0; /* Let the log scroll within the space below the recovery controls. */
     overflow-y: auto; /* Scrolls only when needed */
     min-height: 0; /* Prevents layout issues */
     padding: 8px;

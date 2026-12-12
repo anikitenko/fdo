@@ -30,6 +30,36 @@ function metadataFor(value, captureContent) {
 const attribute = (key, value) => ({key, value: {stringValue: typeof value === 'string' ? value : JSON.stringify(value)}});
 const nanos = value => (BigInt(value) * 1000000n).toString();
 
+async function persistTrace(trace, destination) {
+    try {await saveTrace(trace, destination); traceIncident.recover();}
+    catch (error) {traceIncident.fail(error);}
+}
+
+// Compact repair diagnostics are a local troubleshooting record. The only
+// inputs are parser classifications and host counters, even during chat capture.
+export function startCompactRepairTrace() {
+    try {
+        if (!storedObservabilityConfig().localTracing) return null;
+    } catch (error) {
+        traceIncident.fail(error);
+        return null;
+    }
+    const createdAt = Date.now();
+    const attempts = [];
+    return {
+        startAttempt(requestedFormat) {
+            const attempt = {requestedFormat, providerDispatches: 0, replyShape: 'no reply'};
+            attempts.push(attempt);
+            return attempt;
+        },
+        async finish(status) {
+            await persistTrace({id: crypto.randomBytes(16).toString('hex'), schemaVersion: 1,
+                name: 'Coding Assistant compact repair', sessionId: null, createdAt, finishedAt: Date.now(),
+                status, captureContent: false, attempts}, null);
+        },
+    };
+}
+
 export function createAiObservabilityTrace({name = 'ai-chat-turn', sessionId = null, userId = null, input = null, metadata = {}} = {}) {
     const preferences = storedObservabilityConfig();
     const config = langfuseConfig({decrypt: false});
@@ -76,8 +106,7 @@ export function createAiObservabilityTrace({name = 'ai-chat-turn', sessionId = n
         }));
         const trace = {id, name: root.name, sessionId, createdAt, finishedAt: end, status: failed ? 'failed' : 'completed', captureContent: capture,
             otel: {resourceSpans: [{resource: {attributes: [attribute('service.name', 'fdo')]}, scopeSpans: [{scope: {name: 'fdo-ai-chat', version: '1'}, spans: otelSpans}]}]}};
-        try {await saveTrace(trace, config.enabled ? exportDestination(config) : null); traceIncident.recover();}
-        catch (error) {traceIncident.fail(error);}
+        await persistTrace(trace, config.enabled ? exportDestination(config) : null);
     }
     return {enabled: true, id, startSpan, update(extra = {}) {Object.assign(traceMetadata, metadataFor(extra, capture));},
         finish: complete, fail: (error, extra = {}) => complete({metadata: extra, statusMessage: String(error?.message || error)}, true)};

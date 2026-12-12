@@ -6,7 +6,7 @@ export async function runCandidateTests(data, run) {
     try {
         const result = await run(data);
         if (result?.output) virtualFS.build.addMessage?.(result.output, !result.success, 'test');
-        virtualFS.build.addMessage?.(result?.success && !result.skipped ? 'Candidate tests passed.' : 'Candidate tests did not pass. The coding agent will report or repair the failures.', !result?.success || !!result?.skipped, 'test');
+        virtualFS.build.addMessage?.(result?.success && !result.skipped ? 'Candidate tests passed.' : 'Candidate tests did not pass.', !result?.success || !!result?.skipped, 'test');
         return result;
     } catch (error) {
         virtualFS.build.addMessage?.(`Candidate tests failed: ${error.message}`, true, 'test');

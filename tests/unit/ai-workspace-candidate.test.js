@@ -106,7 +106,10 @@ test.each([undefined, {success: true, skipped: true}, {success: false, error: 'r
     expect((await validateAiWorkspaceCandidate(args)).join('\n')).toContain('tests failed');
 });
 test('requires a test runner when candidate contains tests', async () => {
-    await expect(validateAiWorkspaceCandidate(testContext())).rejects.toThrow('test runner is unavailable');
+    const onTestFailure = jest.fn();
+    const diagnostics = await validateAiWorkspaceCandidate({...testContext(), onTestFailure});
+    expect(diagnostics).toEqual(['Plugin test runner is unavailable.']);
+    expect(onTestFailure).toHaveBeenCalledWith([], {runnerUnavailable: true});
 });
 test.each(['edit', 'stop'])('discards candidate after %s during tests', async reason => {
     const args = testContext(async () => {
@@ -201,4 +204,15 @@ test('source failures can request static diagnostics without starting build or t
     expect(args.typecheck).toHaveBeenCalledTimes(1);
     expect(args.build).not.toHaveBeenCalled();
     expect(args.runTests).not.toHaveBeenCalled();
+});
+
+test.each(['missing', 'skipped', 'todo', 'duplicate', 'passed'])('reviewed fixture requires every original case to pass: %s', async kind => {
+    const testFile = {path: '/render.test.ts', content: 'export const value = 1;'};
+    const expected = {file: testFile.path, name: 'click shows status'};
+    const result = {...expected, passed: true, skipped: kind === 'skipped', todo: kind === 'todo'};
+    const args = context({files: [testFile], requiredTestRuns: kind === 'duplicate' ? [expected, expected] : [expected],
+        runTests: async () => ({success: true, results: kind === 'missing' ? [] : [result]})});
+    const errors = await validateAiWorkspaceCandidate(args);
+    if (kind === 'passed') expect(errors).toEqual([]);
+    else expect(errors.join('\n')).toContain('retain a passing execution');
 });

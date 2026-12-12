@@ -34,6 +34,7 @@ function collectText(node, out = []) {
 function extractAssistantItemText(parsed) {
     if (!isObject(parsed)) return "";
     const type = String(parsed.type || "").toLowerCase();
+    if (parsed.phase === "commentary" || parsed.item?.phase === "commentary") return "";
     if (type === "item.completed" || type === "item.delta") {
         const item = parsed.item;
         if (!isObject(item)) return "";

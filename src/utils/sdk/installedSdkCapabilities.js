@@ -105,6 +105,4 @@ export function installedSdkCapabilities(requireSdk, sdk, {methodSignatures = ne
             permissions: 'Determined by the host runtime; this inventory grants none.'};
     } finally {snapshot?.dispose(); compilerApi.close();}
 }
-export const readSkillFingerprint = content => /<!-- fdo-sdk-fingerprint: ([a-f0-9]{64}) -->/.exec(content || '')?.[1] || null;
-export const stampSkillFingerprint = (content, fingerprint) => content.replace(/<!-- fdo-sdk-fingerprint: [^\n]*? -->\s*/g, '').trimEnd()
-    + `\n\n<!-- fdo-sdk-fingerprint: ${fingerprint} -->\n`;
+export {readSkillFingerprint, stampSkillFingerprint} from './pluginGuideFingerprint';

@@ -1,3 +1,4 @@
+import {PLUGIN_PACKAGE_INSTRUCTIONS} from '../../../utils/sdk/pluginPackageAuthoring';
 import {starterFiles} from './templates/starterFiles';
 import {STARTER_STYLES} from './templates/starterStyles';
 import {resolvePluginTemplate} from '../../../utils/plugins/authoring/pluginTemplateCatalog';
@@ -173,7 +174,9 @@ This is the ${selected.title} starter. ${selected.value === 'service' || ['dashb
 - /render.tsx renders the interface. Keep action selectors and accessible labels consistent with bindings.
 ${selected.value === 'blank' ? '- /styles.css defines the registered page style.\n- /render.test.ts tests the render contract.' : selected.value === 'view' ? '- /text.ts escapes the heading. /starter.test.ts checks the read-only UI. This starter has no backend actions.' : ['ai', 'api'].includes(selected.value) ? '- /starter.test.ts checks the integration contract. /styles.css defines the page style.' : '- /logic.ts owns independently testable behavior. Service Monitor keeps its demo adapter here.\n- /styles.css contains standard CSS (not SCSS). Import its default style map and register entries on one SDK DOM instance and finish with that same instance’s renderHTML.\n- /text.ts escapes plain text before inserting it into HTML.\n- /starter.test.ts tests behavior and emitted styles.'}
 - /package.json declares index.ts as source and dist/index.cjs as the deployment artifact. Never replace source with compiled code.
-- Preserve package.json fdo.compatibility: it declares the supported FDO, SDK and host API ranges. Widen ranges only after verifying the plugin on those versions; a successful local build does not test older hosts.
+
+## Plugin package.json
+${PLUGIN_PACKAGE_INSTRUCTIONS}
 
 ${selected.value === 'splitGrid' ? '## Split Grid layout\n/split-layout.ts is serialized as the renderOnLoad setup callback; keep it self-contained. Use the injected window.Split, without an npm import. It destroys old instances/listeners on rerender, retains the current ratio within the iframe, and stacks panels at 640px. The separator supports drag, Left/Right, Shift+arrows and Home/End. Read the SDK 07-injected-libraries-demo example for the base API.\n' : ''}
 ${selected.value === 'dialogs' ? '## Dialog behavior\nUse the native dialog showModal()/close() methods for focus containment, Escape handling and focus restoration. The plugin iframe blocks native form submission: use the explicit Save click and input Enter bindings, not a submit button. Save settings validates unknown input in /logic.ts and updates session-local state in /index.ts; nothing is deployed or sent externally. Keep labels, form validation, error feedback and busy-state protection. Styling includes ::backdrop, focus/disabled states, gradients, descendants and narrow-screen media rules.\n' : ''}

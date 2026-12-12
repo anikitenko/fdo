@@ -25,3 +25,17 @@ test('tests without saving and reports readable connection errors', async () => 
     expect(await screen.findByText('Connection failed (HTTP 401).')).toBeVisible();
     expect(window.electron.settings.observability.save).not.toHaveBeenCalled();
 });
+
+test('opens the compact repair diagnostic from Stored history', async () => {
+    const item = {id: 'a'.repeat(32), name: 'Coding Assistant compact repair', status: 'failed',
+        createdAt: Date.now(), exportState: 'local'};
+    const api = window.electron.settings.observability;
+    api.get.mockResolvedValue({...initial, localTracing: true, traces: [item]});
+    api.trace = jest.fn(async () => ({...item, attempts: [{requestedFormat: 'line ranges',
+        editCount: 0, reason: 'the assistant proposed zero edits'}]}));
+    render(<ObservabilityPanel/>);
+    expect(await screen.findByText(item.name)).toBeVisible();
+    fireEvent.click(screen.getByRole('button', {name: 'View trace'}));
+    expect(await screen.findByText(/the assistant proposed zero edits/)).toBeVisible();
+    expect(api.trace).toHaveBeenCalledWith(item.id);
+});

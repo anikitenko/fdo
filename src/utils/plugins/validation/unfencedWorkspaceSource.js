@@ -34,8 +34,25 @@ function startsWithModuleKeywordAfterLeadingComments(text) {
     return false;
 }
 
-// Only recognize an entire completed module. Never extract a plausible code
-// fragment from prose, repair syntax, execute source, or infer its target path.
+function isModuleStatement(node) {
+    if (/^(?:ImportDeclaration|Export)/.test(node.type) || node.type === 'TSExportAssignment'
+        || node.type === 'TSImportEqualsDeclaration') return true;
+    if (node.type === 'VariableDeclaration') {
+        return node.declarations.some(({init}) => init?.type === 'CallExpression'
+            && init.callee.type === 'Identifier' && init.callee.name === 'require'
+            && init.arguments.length === 1 && init.arguments[0].type === 'StringLiteral');
+    }
+    const assignment = node.type === 'ExpressionStatement' && node.expression;
+    if (assignment?.type !== 'AssignmentExpression' || assignment.operator !== '=') return false;
+    const target = assignment.left;
+    if (target.type !== 'MemberExpression' || target.computed) return false;
+    const moduleExports = member => member.type === 'MemberExpression' && !member.computed
+        && member.object.type === 'Identifier' && member.object.name === 'module' && member.property.name === 'exports';
+    return moduleExports(target) || moduleExports(target.object)
+        || (target.object.type === 'Identifier' && target.object.name === 'exports');
+}
+
+// Recognize a whole module without extracting fragments or executing source.
 export function isUnfencedWorkspaceModule(text, path) {
     return inspectUnfencedWorkspaceModule(text, path).valid;
 }
@@ -48,7 +65,7 @@ export function inspectUnfencedWorkspaceModule(text, path) {
         const ast = parse(text, {sourceType: 'module', allowUndeclaredExports: true,
             plugins: [...(/\.[cm]?tsx?$/.test(path) ? ['typescript'] : []),
                 ...(/\.[jt]sx$/.test(path) ? ['jsx'] : []), 'decorators-legacy']});
-        return {valid: ast.program.body.some(node => /^(?:ImportDeclaration|Export)/.test(node.type))
+        return {valid: ast.program.body.some(isModuleStatement)
             && !ast.program.body.some(node => node.type === 'ExpressionStatement'
                 && ['Identifier', 'StringLiteral'].includes(node.expression.type))};
     } catch (error) {

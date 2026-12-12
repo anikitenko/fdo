@@ -14,7 +14,7 @@ module.exports = {
         path: path.resolve(__dirname, 'dist/main'),
         filename: 'index.js',
         // Old builds copied Codex here. Preserve artifacts produced by the other compilers.
-        clean: {keep: name => !/^node_modules\/@openai(?:\/|$)/.test(name)},
+        clean: {keep: name => name !== "feedbackOverviewWorker.cjs" && !/^node_modules\/@openai(?:\/|$)/.test(name)},
     },
     // Put your normal webpack config below here
     module: {
@@ -59,6 +59,23 @@ module.exports = {
             apply(compiler) {
                 compiler.hooks.thisCompilation.tap('StandaloneWebExport', compilation => {
                     compilation.hooks.processAssets.tapPromise({name:'StandaloneWebExport',stage:compiler.webpack.Compilation.PROCESS_ASSETS_STAGE_ADDITIONAL},async()=>{
+                        const catalog = require('./services/plugin-mcp/references.json');
+                        const referenceText = {};
+                        for (const [, , relative] of catalog) {
+                            const file = path.resolve(__dirname, relative);
+                            compilation.fileDependencies.add(file);
+                            referenceText[relative] = fs.readFileSync(file, 'utf8');
+                        }
+                        const mcp = await require('esbuild').build({
+                            entryPoints: [path.resolve(__dirname, 'services/plugin-mcp/runtime.mts')],
+                            platform: 'node', target: 'node24', format: 'cjs', bundle: true, write: false, metafile: true,
+                        });
+                        compilation.mcpBundledInputs = Object.keys(mcp.metafile.inputs).map(input => path.resolve(__dirname, input));
+                        for (const file of compilation.mcpBundledInputs) compilation.fileDependencies.add(file);
+                        compilation.emitAsset('pluginMcp.cjs', new compiler.webpack.sources.RawSource(Buffer.from(mcp.outputFiles[0].contents)));
+                        compilation.emitAsset('pluginMcpResources.json', new compiler.webpack.sources.RawSource(JSON.stringify({
+                            references: referenceText, versions: {cli: require('./package.json').version, sdk: require('@anikitenko/fdo-sdk/package.json').version},
+                        })));
                         const builderPath=require.resolve('./scripts/build-web-export-assets.cjs');
                         delete require.cache[builderPath];
                         const builder=require(builderPath);

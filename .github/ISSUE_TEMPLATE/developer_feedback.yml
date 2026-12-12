@@ -1,0 +1,29 @@
+name: Plugin developer feedback
+description: Share an FDO platform observation from developing a plugin.
+labels: ["dev-feedback"]
+body:
+  - type: markdown
+    attributes:
+      value: "This is public feedback. For security or isolation concerns, follow the [private reporting policy](https://github.com/anikitenko/fdo/blob/main/SECURITY.md)."
+  - type: textarea
+    id: observation
+    attributes:
+      label: What happened?
+    validations:
+      required: true
+  - type: textarea
+    id: expected
+    attributes:
+      label: Expected behavior
+  - type: input
+    id: environment
+    attributes:
+      label: Component and version
+  - type: textarea
+    id: reproduction
+    attributes:
+      label: Reproduction steps or reference
+  - type: textarea
+    id: suggestion
+    attributes:
+      label: Workaround or suggestion

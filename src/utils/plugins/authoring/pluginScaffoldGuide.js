@@ -1,6 +1,8 @@
+import {PLUGIN_PACKAGE_INSTRUCTIONS} from '../../sdk/pluginPackageAuthoring';
 import {parseAiWorkspacePlanResponse} from '../../../components/editor/utils/aiCodingAgentPlanResponse';
 
-export const PLUGIN_SCAFFOLD_GUIDE_RULES = `A plugin scaffold must include /SKILL.md unless a non-empty guide already exists in the supplied workspace. Include the guide in the planned and generated workspace. Follow the current request's response format: staged requests generate it separately, while bulk file-section requests include it alongside implementation files. Document the plugin's purpose, user flow, module responsibilities, public contracts, SDK conventions, and tests/validation. Base it on this plugin and the supplied SDK evidence; do not invent APIs or test results. Keep it below 16000 characters and use tilde fences for embedded examples so the outer file envelope remains unambiguous. Preserve an existing guide during unrelated edits.`;
+export const PLUGIN_SCAFFOLD_GUIDE_RULES = `A plugin scaffold must include /SKILL.md unless a non-empty guide already exists in the supplied workspace. Include the guide in the planned and generated workspace. Follow the current request's response format: staged requests generate it separately, while bulk file-section requests include it alongside implementation files. Document the plugin's purpose, user flow, module responsibilities, public contracts, SDK conventions, and tests/validation. Base it on this plugin and the supplied SDK evidence; do not invent APIs or test results. Keep it below 16000 characters and use tilde fences for embedded examples so the outer file envelope remains unambiguous. Preserve an existing guide during unrelated edits. When writing a new guide, include the plugin manifest rules below.
+${PLUGIN_PACKAGE_INSTRUCTIONS}`;
 
 function validGuide(file) {
     return typeof file?.content === 'string' && /^#\s+\S/m.test(file.content)

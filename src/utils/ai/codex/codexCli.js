@@ -142,6 +142,8 @@ async function detectExecCapabilities(command = "", baseArgs = []) {
         supportsSandbox: /--sandbox\b/.test(helpText),
         supportsSkipGitRepoCheck: /--skip-git-repo-check\b/.test(helpText),
         supportsModel: /--model\b/.test(helpText),
+        supportsLastMessage: /--output-last-message\b/.test(helpText),
+        supportsOutputSchema: /--output-schema\b/.test(helpText),
         supportsJson: /--json\b/.test(helpText),
     };
 }

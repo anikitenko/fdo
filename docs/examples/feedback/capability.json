@@ -1,0 +1,12 @@
+{
+  "source": "human",
+  "category": "sdk-capability",
+  "component": "sdk",
+  "title": "Developer Insights needs a scoped view of reviewed findings",
+  "description": "A dashboard plugin needs selected findings from the host-owned review store.",
+  "versions": {"sdk": "1.9.2"},
+  "expected": "A developer can select which findings to share with a plugin.",
+  "observed": "The feedback store has no SDK capability for sharing a selection.",
+  "workaround": "Explicitly select exported report files in the plugin.",
+  "limitations": "The selection is a snapshot and requires a fresh export after changes."
+}

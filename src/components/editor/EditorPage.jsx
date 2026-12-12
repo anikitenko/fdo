@@ -20,7 +20,6 @@ import MonacoEditorContextMenu from './MonacoEditorContextMenu';
 import FileDialogComponent from "./FileDialogComponent";
 import CodeDeployActions from "./CodeDeployActions";
 import SnapshotToolbarMount from "./snapshots/SnapshotMount.jsx";
-import SidebarSection from "../common/SidebarSection.jsx";
 import codeEditorActions from "./utils/codeEditorActions";
 import EditorStyle from "./monaco/EditorStyle";
 import {installSharedLogicMonaco} from './utils/sharedLogicMonaco';
@@ -1297,10 +1296,9 @@ export const EditorPage = () => {
                                 <div {...getInnerGridProps()} className={styles["inner-files-deploy-grid"]}>
                                     <div className={styles["file-browser-tree"]}>
                                         <div className={styles["project-tree-scroll"]}>
-                                            <SourceControl wide={sourceDocked} setWide={setSourceDocked} editor={codeEditor} activePath={editorModelPath}/>
-                                            <SidebarSection id="project-explorer" title="Project Explorer" defaultCollapsed={false}>
+                                            <SourceControl wide={sourceDocked} setWide={setSourceDocked} editor={codeEditor} activePath={editorModelPath}>
                                                 <FileBrowserComponent/>
-                                            </SidebarSection>
+                                            </SourceControl>
 
                                         </div>
                                         <AiPendingFiles/>

@@ -1,3 +1,4 @@
+import {PLUGIN_PACKAGE_INSTRUCTIONS} from '../../sdk/pluginPackageAuthoring';
 import {readPluginAcceptanceCriteria} from './pluginAcceptanceCriteria';
 import {AI_PROVIDER_EMPTY_RESPONSE, isAiCodingOutputLimitError} from '../../ai/assistant/aiCodingOutputRecovery';
 
@@ -58,6 +59,7 @@ export function renderGuideProposal(draft, fingerprint) {
     return '# Plugin development guide\n\n<!-- fdo-sdk-fingerprint: ' + fingerprint + ' -->\n\n## Purpose\n' + draft.purpose
         + '\n\n## Modules\n' + draft.modules.map(item => `- ${item.path}: ${item.responsibility}`).join('\n')
         + '\n\n## Conventions\n' + draft.conventions.map(item => '- ' + item).join('\n')
+        + '\n\n## Plugin package.json\n' + PLUGIN_PACKAGE_INSTRUCTIONS
         + '\n\n## Verified SDK examples\n' + draft.patterns.map(id => `### ${id}\n~~~typescript\n${GUIDE_PATTERNS[id]}\n~~~`).join('\n\n')
         + '\n\n## Acceptance criteria\nRequirements below are quoted from the request; approval must confirm coverage and meaning.\n<!-- fdo-acceptance -->\n~~~json\n'
         + JSON.stringify(draft.acceptance, null, 2) + '\n~~~\n';

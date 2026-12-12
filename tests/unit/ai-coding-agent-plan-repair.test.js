@@ -11,6 +11,7 @@ test('repairs a workspace foundation failure while retaining every other generat
     const prompt = buildValidationRepairPlanPrompt({validationErrors: errors, repairPaths: paths, invalidResponse: 'OLD FULL RESPONSE'});
     expect(prompt).toContain('Do not replan the workspace');
     expect(prompt).not.toContain('OLD FULL RESPONSE');
+    expect(prompt).not.toContain('### File:');
     const repaired = '### File: /ui/cards.tsx\n```typescript\nexport const cards = `<section class="pure-form pure-form-stacked"><input><button type="button" class="pure-button pure-button-primary">Run</button></section>`;\n```';
     const merged = parseAiWorkspacePlanResponse(mergeValidationRepairResponse(files, repaired, paths)).files;
     expect(merged).toHaveLength(21);
@@ -22,7 +23,7 @@ test('does not infer repair scope from paths mentioned in diagnostic prose', () 
     expect(getValidationRepairPaths(['Unknown failure mentions /ui/cards.tsx'], [{path: '/ui/cards.tsx'}])).toEqual([]);
 });
 
-test('runtime test repairs order authorized implementations before their tests without expanding scope', () => {
+test('runtime test repairs authorize implementation edits and keep assertions read-only through later validation', () => {
     const files = ['/render.test.ts', '/test/styles.spec.mjs', '/__tests__/tools.ts', '/render.tsx', '/image.ts', '/unrelated.ts']
         .map(path => ({path}));
     const errors = [
@@ -34,8 +35,12 @@ test('runtime test repairs order authorized implementations before their tests w
         '/render.tsx: Another diagnostic',
     ];
     expect(getValidationRepairPaths(errors, files)).toEqual([
-        '/render.tsx', '/image.ts', '/render.test.ts', '/test/styles.spec.mjs', '/__tests__/tools.ts',
+        '/render.tsx', '/image.ts',
     ]);
+    expect(getValidationRepairPaths(['/render.test.ts: Missing import'], files, true)).toEqual([]);
+    const retry = buildValidationRepairPlanPrompt({validationErrors: errors, repairPaths: ['/render.tsx'], protectTests: true});
+    expect(retry).toContain('read-only evidence');
+    expect(retry).toContain('Never hard-code a test result');
     expect(getValidationRepairPaths([...errors, '/missing.ts: Unknown owner'], files)).toEqual([]);
     expect(getValidationRepairPaths(['/render.test.ts: Missing import', '/render.tsx: Missing export'], files))
         .toEqual(['/render.test.ts', '/render.tsx']);
@@ -71,6 +76,7 @@ test('Problems repair uses the current snapshot and puts repair before the origi
     expect(prompt).not.toContain('export const hello');
     expect(prompt).not.toContain('export const render');
     expect(prompt).not.toContain('stale code');
+    expect(prompt).not.toContain('### File:');
     expect(prompt.indexOf('IMPORTANT REPAIR')).toBeLessThan(prompt.indexOf('Create all features'));
     expect(prompt).toContain('NOT a request to rebuild');
 });

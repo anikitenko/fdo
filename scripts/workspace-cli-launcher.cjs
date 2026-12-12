@@ -47,9 +47,15 @@ function run() {
     catch (error) {return fail(error.code || 'HOST_UNAVAILABLE', `Unable to create operation temporary directory: ${error.message}`, 1);}
     const env = Object.fromEntries(['PATH','SystemRoot','WINDIR','LANG','LC_ALL','TMPDIR','TEMP','TMP'].filter(key => process.env[key]).map(key => [key, process.env[key]]));
     Object.assign(env, {FDO_OPERATION_TEMP: temp, FDO_SDK_LOG_ROOT: temp});
+    const command = args.filter(arg => arg !== '--json');
+    if (command[0]==='feedback' && process.env.FDO_FEEDBACK_STORE) env.FDO_FEEDBACK_STORE=process.env.FDO_FEEDBACK_STORE;
+    const feedbackAction = command[1] === '--store' ? command[3] : command[1];
+    if (command[0] === 'feedback' && ['submit','issue-lookup','reconcile'].includes(feedbackAction) && process.env.FDO_FEEDBACK_GITHUB_TOKEN) {
+        env.FDO_FEEDBACK_GITHUB_TOKEN = process.env.FDO_FEEDBACK_GITHUB_TOKEN;
+    }
     const windows = process.platform === 'win32';
     const child = spawn(process.execPath, [path.join(__dirname, 'workspace.cjs'), ...args], {
-        env, detached: !windows, stdio: ['ignore','pipe','pipe'], windowsHide: true,
+        env, detached: !windows, stdio: [args.filter(arg => arg !== '--json')[0] === 'feedback' ? 'inherit' : 'ignore','pipe','pipe'], windowsHide: true,
     });
     let failure, output = '', size = 0;
     function stop(code, message, status) {
@@ -79,7 +85,14 @@ function run() {
         if (failure) return fail(...failure);
         process.exitCode = code ?? 1;
         if (!json) return;
-        try {emit(JSON.parse(output));}
+        try {
+            const result = JSON.parse(output);
+            if (result.command === 'feedback issue-preview' && JSON.stringify(result.data,
+                (_, value) => typeof value === 'string' ? redact(value) : value) !== JSON.stringify(result.data)) {
+                return fail('SENSITIVE_PREVIEW', 'Preview contains sensitive values. Prepare a sanitized report before publication.', 1);
+            }
+            emit(result);
+        }
         catch {
             if (!code && (args.includes('--help') || args.includes('-h') || args.length === 1)) emit({ok:true, command:'help', data:{text:output}});
             else fail('HOST_ERROR', 'Workspace host failed to return JSON. Rebuild the CLI and use FDO_LOG_LEVEL=info for diagnostics.', code || 1);

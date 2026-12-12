@@ -1,0 +1,82 @@
+.shell {
+    box-sizing: border-box;
+    min-height: 100vh;
+    padding: clamp(16px, 4vw, 38px);
+    background: #eff5fa;
+    color: #203447;
+    color-scheme: light;
+    font:
+        14px/1.5 system-ui,
+        sans-serif;
+    overflow-wrap: anywhere;
+}
+.bar {
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    flex-wrap: wrap;
+    gap: 10px;
+}
+.panel {
+    margin-top: 18px;
+    padding: clamp(14px, 3vw, 25px);
+    background: #fff;
+    border: 1px solid #cbdbe6;
+    border-radius: 8px;
+}
+.button {
+    color: #174569;
+    background: #e5f1fb;
+    border: 1px solid #b3cfe4;
+    border-radius: 5px;
+}
+.primary {
+    color: white;
+    background: #225e8b;
+    border-radius: 5px;
+}
+.muted {
+    color: #516779;
+}
+.label {
+    display: inline-block;
+    vertical-align: middle;
+    font:
+        12px/1.6 ui-monospace,
+        monospace;
+    padding: 0 7px;
+    color: #12575e;
+    background: #d9f2ee;
+    border-radius: 5px;
+}
+.list {
+    list-style: none;
+    margin: 0 0 12px;
+    padding: 0;
+}
+.dialog {
+    color-scheme: light;
+    color: #203447;
+    background: #fff;
+    width: min(550px, 90%);
+    max-height: 88vh;
+    overflow-y: auto;
+    box-sizing: border-box;
+    padding: clamp(16px, 3vw, 26px);
+    border: 1px solid #b7cbd9;
+    border-radius: 8px;
+    overflow-wrap: anywhere;
+}
+.prose {
+    white-space: pre-wrap;
+}
+.form {
+    margin-bottom: 12px;
+}
+.field {
+    display: grid;
+    gap: 4px;
+    margin-bottom: 12px;
+    color: #28475d;
+    font-weight: 600;
+}

@@ -1,18 +1,18 @@
 import {validateAiDeploymentChanges,workspaceDeployment} from '../../../utils/plugins/deployment/workspaceDeployment';
 import {validatePluginAcceptanceCriteria, readPluginAcceptanceCriteria} from '../../../utils/plugins/authoring/pluginAcceptanceCriteria';
 import {validateGeneratedCssCycles} from '../../../utils/plugins/validation/generatedCssCycles';
-import {isGeneratedTestFile, generatedWorkspaceTestDiagnostics} from '../../../utils/plugins/validation/generatedWorkspaceTestDiagnostics';
+import {isGeneratedTestFile, generatedWorkspaceTestDiagnostics, isMissingTestSdk} from '../../../utils/plugins/validation/generatedWorkspaceTestDiagnostics';
 import {validateGeneratedWorkspaceImports} from '../../../utils/plugins/validation/generatedWorkspaceImports';
 import {validateGeneratedWorkspaceCalls} from '../../../utils/plugins/validation/generatedWorkspaceCalls';
 import {validateGeneratedWorkspaceOptions} from '../../../utils/plugins/validation/generatedWorkspaceOptions';
-import {validateAiCompatibilityChanges} from '../../../utils/sdk/pluginAuthoringContract';
+import {validateAiPackageChanges} from '../../../utils/sdk/pluginAuthoringContract';
 import {validateGeneratedInteractions} from '../../../utils/plugins/validation/generatedInteractions';
 
 const fingerprint = files => JSON.stringify(files.map(({path, content}) => [path, content]).sort(([a], [b]) => a.localeCompare(b)));
 
 // Compile a detached candidate, including retained dependencies. Never mutate
 // editor models while awaiting a build, and never apply over concurrent edits.
-export async function validateAiWorkspaceCandidate({files, workspaceFiles, readWorkspace, build, typecheck, runTests, staticOnly = false, requiredInteractionPaths = [], onTestStart, onTestFailure, assertActive, onVerification = () => {}}) {
+export async function validateAiWorkspaceCandidate({files, workspaceFiles, readWorkspace, build, typecheck, runTests, staticOnly = false, requiredInteractionPaths = [], requiredTestRuns = [], onTestStart, onTestFailure, assertActive, onVerification = () => {}}) {
     const report = {
         changedPaths: files.map(file => file.path),
         checks: [
@@ -55,7 +55,7 @@ export async function validateAiWorkspaceCandidate({files, workspaceFiles, readW
         files.forEach(file => merged.set(file.path, file));
         const candidate = [...merged.values()];
         const errors = validateGeneratedWorkspaceImports(candidate);
-        errors.push(...validateAiCompatibilityChanges(workspaceFiles.find(file => file.path === '/package.json')?.content,
+        errors.push(...validateAiPackageChanges(workspaceFiles.find(file => file.path === '/package.json')?.content,
             candidate.find(file => file.path === '/package.json')?.content));
         errors.push(...validateGeneratedCssCycles(candidate));
         errors.push(...validateGeneratedWorkspaceCalls(candidate));
@@ -114,18 +114,40 @@ export async function validateAiWorkspaceCandidate({files, workspaceFiles, readW
         update('build', 'passed');
         if (candidate.some(file => isGeneratedTestFile(file.path))) {
             update('tests', 'running');
-            if (typeof runTests !== 'function') {
-                //noinspection ExceptionCaughtLocallyJS
-                throw new Error('Plugin test runner is unavailable. No generated files were applied.');
-            }
             onTestStart?.();
-            const testResult = await runTests({latestContent: Object.fromEntries(candidate.map(file => [file.path, file.content]))});
+            let testResult;
+            try {
+                if (typeof runTests !== 'function') throw new Error('Plugin test runner is unavailable.');
+                testResult = await runTests({latestContent: Object.fromEntries(candidate.map(file => [file.path, file.content]))});
+            } catch (failure) {
+                assertCurrent();
+                const message = String(failure?.message || failure).slice(0, 6000);
+                onTestFailure?.([], {runnerUnavailable: true});
+                update('tests', 'failed', message);
+                return [message];
+            }
             assertCurrent();
             if (testResult?.success !== true || testResult?.skipped) {
-                onTestFailure?.(testResult.results || []);
+                onTestFailure?.(testResult?.results || [], {runnerUnavailable: isMissingTestSdk(testResult?.output || testResult?.error || '')});
                 const diagnostics = generatedWorkspaceTestDiagnostics(testResult, candidate);
                 update('tests', 'failed', diagnostics.join('\n'));
                 return diagnostics;
+            }
+            const passing = new Map();
+            for (const result of testResult.results || []) {
+                if (!result.passed || result.skipped || result.todo) continue;
+                const key = JSON.stringify([result.file, result.name]);
+                passing.set(key, (passing.get(key) || 0) + 1);
+            }
+            for (const {file, name} of requiredTestRuns) {
+                const key = JSON.stringify([file, name]);
+                if (!passing.get(key)) {
+                    const message = `${file}: Test setup repair must retain a passing execution of ${JSON.stringify(name)}.`;
+                    update('tests', 'failed', message);
+                    onTestFailure?.(testResult.results || []);
+                    return [message];
+                }
+                passing.set(key, passing.get(key) - 1);
             }
             update('tests', 'passed');
             const unmet = criteria.filter(item => !(testResult.results || []).some(result => result.file === item.testFile
@@ -133,7 +155,7 @@ export async function validateAiWorkspaceCandidate({files, workspaceFiles, readW
             if (unmet.length) {
                 const diagnostics = unmet.map(item => `${item.testFile}: Acceptance ${item.id} has no passing execution evidence for ${JSON.stringify(item.testName)}.`);
                 update('acceptance', 'failed', diagnostics.join('\n'));
-                onTestFailure?.(testResult.results || []);
+                onTestFailure?.(testResult?.results || []);
                 return diagnostics;
             }
             if (criteria.length) update('acceptance', 'passed', criteria.map(item => `${item.id}: ${item.testFile} — ${item.testName}`).join('\n'));

@@ -7,6 +7,19 @@ import {cliProfile, resolveCliProfile} from './utils/system/cliProfile';
 
 async function startWithProfile() {
     const args = getCleanCliArgs(process.argv, {defaultApp: !app.isPackaged});
+    if (args[0] === 'mcp') {
+        if (args[1] === '--help' || args[1] === '-h') {
+            process.stdout.write('Usage: fdo mcp [--workspace ABSOLUTE_DIRECTORY [--feedback-store DIRECTORY --feedback-project ID]]\n', () => app.exit(0));
+            return;
+        }
+        const {startPluginMcp} = __non_webpack_require__(path.join(__dirname, 'pluginMcp.cjs'));
+        const {references, versions} = __non_webpack_require__(path.join(__dirname, 'pluginMcpResources.json'));
+        await startPluginMcp(args.slice(1), {
+            reference: async key => references[key], versions,
+            cliArgs: app.isPackaged ? [] : [app.getAppPath()], onClose: () => app.exit(0),
+        });
+        return;
+    }
     const base = process.env.FDO_E2E === '1' && process.env.FDO_E2E_USER_DATA_DIR
         ? process.env.FDO_E2E_USER_DATA_DIR : app.getPath('userData');
     const selection = resolveCliProfile(args, base);
@@ -35,7 +48,7 @@ try {
     await startWithProfile();
 } catch (error) {
     const message = error.message || String(error);
-    if (process.argv.includes('--json')) process.stdout.write(JSON.stringify({ok: false, error: {message, code: 'CLI_STARTUP_ERROR'}}) + '\n');
+    if (!process.argv.includes('mcp') && process.argv.includes('--json')) process.stdout.write(JSON.stringify({ok: false, error: {message, code: 'CLI_STARTUP_ERROR'}}) + '\n');
     process.stderr.write(`Error: ${message}\n`);
     await Promise.all([process.stdout, process.stderr].map(stream => new Promise(resolve => stream.write('', resolve))));
     app.exit(2);

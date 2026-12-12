@@ -2581,7 +2581,7 @@ const SelectPluginPanel = ({
                 )}
             </ControlGroup>
             <Divider/>
-            <Card ref={pluginScopesCardRef} style={{marginTop: "15px", marginBottom: "15px", border: "1px solid #d4d5d7"}}>
+            <Card ref={pluginScopesCardRef} className={styles["declaration-panel"]} style={{marginTop: "15px", marginBottom: "15px", border: "1px solid #d4d5d7"}}>
                 <div style={{display: "flex", alignItems: "center", justifyContent: "space-between", gap: "12px", flexWrap: "wrap"}}>
                     <div>
                         <div className={"bp6-heading"} style={{fontSize: "0.95rem"}}>Declared Capability Intent</div>
@@ -2593,13 +2593,14 @@ const SelectPluginPanel = ({
                         {capabilityIntentSummary.title}
                     </Tag>
                 </div>
-                <div style={{display: "flex", alignItems: "center", justifyContent: "space-between", gap: "12px", marginTop: "8px"}}>
-                    <div className={classNames("bp6-text-small", "bp6-text-muted")} style={{flex: "1 1 auto"}}>
+                <div className={styles["declaration-summary"]}>
+                    <div className={classNames("bp6-text-small", "bp6-text-muted")}>
                         {capabilityIntentSummary.summary}
                     </div>
                     <Button
                         variant="minimal"
                         size="small"
+                        aria-expanded={showCapabilityIntent}
                         icon={showCapabilityIntent ? "chevron-up" : "chevron-down"}
                         onClick={() => setShowCapabilityIntent((prev) => !prev)}
                     >
@@ -2691,79 +2692,52 @@ const SelectPluginPanel = ({
                             </Tag>
                         </div>
                         {[
-                            ["Declared by plugin", capabilityIntent.declared, "primary"],
-                            ["Missing for full feature set", capabilityIntent.missingDeclared, "warning"],
-                            ["Granted by host but undeclared", capabilityIntent.undeclaredGranted, "none"],
-                        ].map(([label, values, intent]) => (
-                            <div key={label} style={{marginTop: "10px"}}>
-                                <div className={"bp6-text-small"} style={{fontWeight: 600, marginBottom: "6px"}}>{label}</div>
-                                {values.length > 0 ? (
-                                    <div style={{display: "flex", gap: "6px", flexWrap: "wrap"}}>
-                                        {values.map((capability) => {
-                                            const presentation = getCapabilityPresentation(capability, scopePolicies);
-                                            return (
-                                                <span key={`${label}-${capability}`} style={{display:'inline-flex',gap:6,alignItems:'center',flexWrap:'wrap'}}>
-                                                    <Tag variant="minimal" intent={intent}>{presentation.title} <code>{capability}</code></Tag>
-                                                    {label === 'Missing for full feature set' && sharedAccessRequestButton(capability)}
-                                                </span>
-                                            );
-                                        })}
-                                    </div>
-                                ) : (
-                                    <div className={classNames("bp6-text-small", "bp6-text-muted")}>None.</div>
-                                )}
-                            </div>
+                            {
+                                label: "Missing for full feature set",
+                                values: capabilityIntent.missingDeclared,
+                                diagnostics: capabilityPreflightMissingItems,
+                                missing: true,
+                            },
+                            {
+                                label: "Declared and granted",
+                                values: capabilityIntent.declared.filter(id => !capabilityIntent.missingDeclared.includes(id)),
+                            },
+                            {
+                                label: "Granted by host but undeclared",
+                                values: capabilityIntent.undeclaredGranted,
+                                diagnostics: capabilityPreflightUndeclaredDescriptors,
+                            },
+                        ].filter(group => group.values.length).map(({label, values, diagnostics, missing}) => (
+                            <section key={label} aria-label={label} className={styles["declaration-group"]}>
+                                <h4 className="bp6-text-small">{label}</h4>
+                                <ul className={styles["declaration-list"]}>
+                                    {values.map(capability => {
+                                        const presentation = getCapabilityPresentation(capability, scopePolicies);
+                                        const target = targetFromCapability(capability);
+                                        const diagnostic = diagnostics?.find(item => item.capability === capability);
+                                        const title = target ? `${target.name} v${target.version}` : presentation.title;
+                                        const purpose = capability === "plugins.shared.use" ? "Included when you approve a shared service." : null;
+                                        return (
+                                            <li key={capability} className={styles["declaration-row"]}>
+                                                <div className={styles["declaration-copy"]}>
+                                                    <strong>{title}</strong>
+                                                    {title !== capability && <code className="bp6-text-muted">{capability}</code>}
+                                                    {purpose && <span className="bp6-text-small">{purpose}</span>}
+                                                    {(diagnostic?.description || diagnostic?.remediation) && (
+                                                        <details className={styles["declaration-diagnostics"]}>
+                                                            <summary>Technical details</summary>
+                                                            {diagnostic.description && <p>{diagnostic.description}</p>}
+                                                            {diagnostic.remediation && <p>{diagnostic.remediation}</p>}
+                                                        </details>
+                                                    )}
+                                                </div>
+                                                {missing && sharedAccessRequestButton(capability)}
+                                            </li>
+                                        );
+                                    })}
+                                </ul>
+                            </section>
                         ))}
-                        {capabilityPreflightMissingItems.length > 0 ? (
-                            <div style={{marginTop: "12px"}}>
-                                <div className={"bp6-text-small"} style={{fontWeight: 600, marginBottom: "6px"}}>
-                                    Missing capability diagnostics
-                                </div>
-                                <div style={{display: "flex", flexDirection: "column", gap: "8px"}}>
-                                    {capabilityPreflightMissingItems.map((item, index) => (
-                                        <Card key={`preflight-missing-${item.capability || index}`} style={{border: "1px solid #f6d667", background: "#fff8db"}}>
-                                            <div style={{display: "flex", gap: "8px", alignItems: "center", flexWrap: "wrap"}}>
-                                                <Tag variant="minimal" intent="warning">{item.label || item.capability}</Tag>
-                                                {item.capability ? <code>{item.capability}</code> : null}
-                                                {sharedAccessRequestButton(item.capability)}
-                                            </div>
-                                            {item.description ? (
-                                                <div className={classNames("bp6-text-small", "bp6-text-muted")} style={{marginTop: "6px"}}>
-                                                    {item.description}
-                                                </div>
-                                            ) : null}
-                                            {item.remediation ? (
-                                                <div className={"bp6-text-small"} style={{marginTop: "8px"}}>
-                                                    {item.remediation}
-                                                </div>
-                                            ) : null}
-                                        </Card>
-                                    ))}
-                                </div>
-                            </div>
-                        ) : null}
-                        {capabilityPreflightUndeclaredDescriptors.length > 0 ? (
-                            <div style={{marginTop: "12px"}}>
-                                <div className={"bp6-text-small"} style={{fontWeight: 600, marginBottom: "6px"}}>
-                                    Granted by host but undeclared
-                                </div>
-                                <div style={{display: "flex", flexDirection: "column", gap: "8px"}}>
-                                    {capabilityPreflightUndeclaredDescriptors.map((item, index) => (
-                                        <Card key={`preflight-undeclared-${item.capability || index}`} style={{border: "1px solid #d8e1f0", background: "#f7f9fc"}}>
-                                            <div style={{display: "flex", gap: "8px", alignItems: "center", flexWrap: "wrap"}}>
-                                                <Tag variant="minimal" intent="primary">{item.label || item.capability}</Tag>
-                                                {item.capability ? <code>{item.capability}</code> : null}
-                                            </div>
-                                            {item.description ? (
-                                                <div className={classNames("bp6-text-small", "bp6-text-muted")} style={{marginTop: "6px"}}>
-                                                    {item.description}
-                                                </div>
-                                            ) : null}
-                                        </Card>
-                                    ))}
-                                </div>
-                            </div>
-                        ) : null}
                     </>
                 ) : showCapabilityIntent ? (
                     <div className={classNames("bp6-text-small", "bp6-text-muted")} style={{marginTop: "10px"}}>

@@ -98,7 +98,7 @@ function recordReadCoverage(coverage, {action, result}) {
         const lines = coverage.get(file.path) || new Set();
         for (const line of file.content.split('\n')) {
             const number = Number(/^([0-9]+): /.exec(line)?.[1]);
-            if (number >= action.startLine && number <= action.endLine) lines.add(number);
+            if (number >= action.startLine && number <= action.endLine && number !== file.truncatedLine) lines.add(number);
         }
         coverage.set(file.path, lines);
     }
@@ -129,15 +129,16 @@ function completedActivity(action, result) {
 }
 
 export async function runCodingInvestigation({prompt,files,context='',ask,perform,onProgress=()=>{},assertCurrent=()=>{},signal,
-    budget=investigationBudget(files,prompt),now=Date.now,cancel=()=>{},initialActions=[{tool:'sourceChecks'}],resume=null}) {
+    budget=investigationBudget(files,prompt),now=Date.now,cancel=()=>{},initialActions=[{tool:'sourceChecks'}],resume=null,validateConclusion,
+    followSearchResultsOnStall=false}) {
     const paths=new Set(files.map(file=>file.path));
     const observations=(resume?.observations||[]).slice(-64).map(item=>({...item,action:validateAction(item.action,paths)}));
     const carriedObservations=observations.length,started=now(),cache=new Map();
-    const lineCounts = new Map(files.map(file => [file.path, String(file.content || '').split('\n').length]));
+    const sourceLines = new Map(files.map(file => [file.path, String(file.content || '').split('\n')]));
     const readCoverage = new Map();
     for (const observation of observations) recordReadCoverage(readCoverage, observation);
     for(const observation of observations)if(!['runtime','logs'].includes(observation.action.tool))cache.set(JSON.stringify(observation.action),{value:observation.result,at:started});
-    let repeatedBatches = 0;
+    let repeatedBatches = 0, expandedSearch = false;
     let spent=0,lastReport=resume?{status:'partial',summary:resume.summary,findings:resume.findings,limitations:resume.limitations}:null;
     let feedback=resume?'Continue the saved review using its findings and observations. The budget is fresh for this user-requested continuation; do not repeat cached checks.':'',lastAnalysis=resume?.summary||'';
     const remaining=()=>({tokens:Math.max(0,budget.tokenLimit-spent),milliseconds:Math.max(0,budget.durationMs-(now()-started)),estimated:true});
@@ -148,19 +149,25 @@ export async function runCodingInvestigation({prompt,files,context='',ask,perfor
     let abort;
     const stopped=new Promise((_,reject)=>{abort=()=>reject(Object.assign(new Error('Investigation stopped.'),{name:'AbortError'}));signal?.addEventListener('abort',abort,{once:true});});
     const bounded=promise=>Promise.race([promise,deadline,stopped]);
+    let replayedReads = [];
     const observe=async action=>{
         assertActive();
         if (action.tool === 'readFiles') {
+            let firstUnread = Infinity;
             const unreadPaths = action.paths.filter(path => {
                 const covered = readCoverage.get(path);
-                const end = Math.min(action.endLine, lineCounts.get(path));
+                const end = Math.min(action.endLine, sourceLines.get(path).length);
                 for (let line = action.startLine; line <= end; line++) {
-                    if (!covered?.has(line)) return true;
+                    if (!covered?.has(line)) {
+                        firstUnread = Math.min(firstUnread, line);
+                        return true;
+                    }
                 }
+                if (end >= action.startLine) replayedReads.push(readSourceWindow(sourceLines.get(path), path, action.startLine, end, 2400));
                 return false;
             });
             if (!unreadPaths.length) return;
-            action = {...action, paths: unreadPaths};
+            action = {...action, paths: unreadPaths, startLine: firstUnread};
         }
         const key=JSON.stringify(action);
         const cached=cache.get(key),volatile=action.tool==='runtime'||action.tool==='logs';
@@ -197,22 +204,45 @@ export async function runCodingInvestigation({prompt,files,context='',ask,perfor
             const evidenceLimit=Math.min(24000,Math.max(2000,Math.floor(remaining().tokens*.6)));
             const contextLimit=Math.min(6000,Math.max(500,Math.floor(remaining().tokens*.1)));
             const input=`${INVESTIGATION_CONTRACT}\nUSER REQUEST\n${prompt}\nWorkspace inventory:\n${JSON.stringify(files.map(file=>({path:file.path,lines:String(file.content||'').split('\n').length})))}\nExisting plugin context:\n${clip(context,contextLimit)}\nLatest analysis:\n${clip(lastAnalysis,2500)}\nSaved findings:\n${clip(JSON.stringify(lastReport?.findings||[]),6000)}\nHost evidence (only these actions actually ran):\n${clip(JSON.stringify(evidence),evidenceLimit)}\nRemaining estimated budget:\n${JSON.stringify(remaining())}\n${clip(feedback,2500)}`;
-            const inputCost=tokens(input)+1500,outputAllowance=Math.min(3000,remaining().tokens-inputCost);
+            const replay = replayedReads.length ? '\nRequested, previously read source:\n' + clip(replayedReads, 6000) : '';
+            replayedReads = [];
+            const inputCost=tokens(input + replay)+1500,outputAllowance=Math.min(3000,remaining().tokens-inputCost);
             if(outputAllowance<800)break;
             onProgress({phase:'investigation-analysis',message:'Analyzing evidence and choosing the next useful check.',budget:remaining()});
-            const result=await bounded(Promise.resolve().then(()=>{assertActive();return ask({prompt:input,maxOutputTokens:outputAllowance,remaining:remaining()});}));
+            const result=await bounded(Promise.resolve().then(()=>{assertActive();return ask({prompt:input + replay,maxOutputTokens:outputAllowance,remaining:remaining()});}));
             assertActive();
             const estimated=inputCost+tokens(result?.content||'');
             const reported=[result?.usage?.input_tokens??result?.usage?.prompt_tokens,result?.usage?.output_tokens??result?.usage?.completion_tokens].reduce((total,value)=>total+(Number.isFinite(Number(value))&&Number(value)>0?Number(value):0),0);
             spent+=Math.max(estimated,reported);
             validateProviderResult(result);
-            let turn;try{turn=parseTurn(result.content,files);}catch(error){feedback=`Protocol correction: ${error.message} Remaining budget is shared; do useful investigation now or give an honest partial report.`;continue;}
+            let turn;try{
+                turn=parseTurn(result.content,files);
+                if (turn.status === 'completed') validateConclusion?.(turn, readCoverage);
+            }catch(error){feedback=`Protocol correction: ${error.message} Remaining budget is shared; do useful investigation now or give an honest partial report.`;continue;}
             const findings=turn.status==='continue'?[...new Map([...(lastReport?.findings||[]),...turn.findings].map(finding=>[finding.file+'\n'+finding.issue,finding])).values()]:turn.findings;
             lastReport={status:turn.status==='continue'?'partial':turn.status,summary:turn.summary,findings,limitations:turn.limitations};
             lastAnalysis=turn.summary;feedback='';
             if(turn.status!=='continue')return {...lastReport,observations,budget:usage()};
             const before=observations.length;
             for(const action of turn.actions)await observe(action);
+            if (followSearchResultsOnStall && before === observations.length && !expandedSearch) {
+                expandedSearch = true;
+                // A literal match is just one line. Supply the surrounding block
+                // once if the model keeps requesting that same evidence.
+                const expandedPaths = new Set();
+                for (const observation of observations.slice().reverse()) {
+                    if (observation.action.tool !== 'search') continue;
+                    let result;
+                    try {result = JSON.parse(observation.result);} catch {continue;}
+                    for (const match of result?.matches || []) {
+                        if (!paths.has(match.path) || !Number.isInteger(match.line) || match.line < 1 || expandedPaths.has(match.path)) continue;
+                        expandedPaths.add(match.path);
+                        await observe({tool: 'readFiles', paths: [match.path], startLine: Math.max(1, match.line - 8), endLine: match.line + 12});
+                        if (expandedPaths.size === 3) break;
+                    }
+                    if (expandedPaths.size === 3) break;
+                }
+            }
             if (observations.length > before) {
                 repeatedBatches = 0;
                 continue;
@@ -231,12 +261,30 @@ export async function runCodingInvestigation({prompt,files,context='',ask,perfor
     }finally{clearTimeout(expire);signal?.removeEventListener('abort',abort);}
 }
 
+// Page by text size as well as line count so JSON clipping cannot silently lose
+// the tail of a read. Keep line numbers absolute for the next request.
+function readSourceWindow(lines, path, startLine, endLine, limit) {
+    const parts = [];
+    let length = 0;
+    const end = Math.min(lines.length, endLine);
+    for (let line = startLine; line <= end; line++) {
+        const text = line + ': ' + lines[line - 1];
+        if (length + text.length + 1 > limit) {
+            if (parts.length) return {path, startLine, content: parts.join('\n'), nextLine: line};
+            return {path, startLine, content: text.slice(0, limit), truncatedLine: line, nextLine: line + 1};
+        }
+        parts.push(text);
+        length += text.length + 1;
+    }
+    return {path, startLine, content: parts.join('\n')};
+}
+
 export function createInvestigationActions(files,host={}) {
     const byPath=new Map(files.map(file=>[file.path,String(file.content||'')]));
     return async requested=>{
         const action=validateAction(requested,new Set(byPath.keys()));
-        if(action.tool==='readFiles')return {files:action.paths.map(path=>({path,startLine:action.startLine,
-            content:byPath.get(path).split('\n').slice(action.startLine-1,action.endLine).map((line,index)=>`${action.startLine+index}: ${line}`).join('\n')}))};
+        if(action.tool==='readFiles')return {files:action.paths.map(path=>readSourceWindow(byPath.get(path).split('\n'),
+            path, action.startLine, action.endLine, Math.floor(7200 / action.paths.length)))};
         if(action.tool==='search') {
             const matches=[];
             for(const [path,content] of byPath)if(!action.paths||action.paths.includes(path)) {

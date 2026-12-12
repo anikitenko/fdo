@@ -2,6 +2,62 @@
 
 Deployment tooling is shared with AI Coding and Live UI: see [Deployment authoring workflow](DEPLOYMENT_AUTHORING.md) for source review, tool editing, authentication and recovery.
 
+## Resume a repair after an SDK update
+
+If validation reports a missing or stale plugin guide fingerprint, select **Revise SKILL.md and resume repair** in the recovery panel. FDO checks the retained candidate against the installed SDK. For a compatible guide it fills in the fingerprint and opens the existing guide for review. If the guide needs substantive changes, review the proposed corrections and acceptance criteria. Choose **Approve and continue** to resume the scoped repair. The assistant validates the combined changes before applying them.
+
+The failed proposal is kept in the current session. If the workspace or snapshot has changed, start a new review against your edits.
+
+## Repairing a failing plugin test
+
+When a candidate builds but a test fails, **Repair failed validation** uses the assertion and its inputs as evidence. FDO groups stack locations shared by failing cases and uses runtime imports to locate implementation files. A literal `require("./index")` or `import("./index")` in a test fixture can identify the entry. If the callback cannot be mapped, FDO can use a single unambiguous implementation dependency. Scoped repair receives the importing test as read-only evidence. The repair can change only those files. FDO reruns validation and the candidate suite with the original assertions before applying the proposal.
+
+After a failed assistant proposal, **Repair failed validation** appears above the output in the **Test** tab and is also available in the assistant. If the runner cannot identify a source file, click the same button. Your selected assistant can read and search the saved candidate, including its tests and existing dependencies, to identify the implementation that caused the failure. The target is labelled **New in proposal**, **Modified in proposal**, or **Existing workspace file**. An in-scope diagnosis continues directly into repair. If an explicit file scope must expand, FDO lists the diagnosed files for approval. If the assistant cannot establish a cause, the panel shows its explanation. Diagnosis uses the configured provider and can take multiple analysis turns. If the host SDK or test runner was unavailable, restore it and select **Re-run validation**. This local check runs the saved candidate through validation and applies it if all checks pass. It uses no AI provider request. If a final test fails after workspace changes have already been applied, the same controls operate on that workspace. Re-running its tests does not reapply any files. For an incorrect expectation, check the documented behavior and request a separate change naming the test and the reason. A compiler error that prevents a test from running, such as an invalid import, can still be repaired in the file that contains it.
+
+For a shared test failure, diagnosis reads the source around reported workspace stack frames, including fixture assertions. It can query the bundled SDK and follow a search match into the surrounding implementation. Large source reads are paged. If diagnosis stops before identifying a fix, **Continue diagnosis** reuses the saved observations for that proposal in the current session. When a proposed test mistakes the on-load SDK descriptor for its handler options, FDO retrieves the installed return declaration. Choose **Propose test setup fix**, then **Review test changes** to inspect the diff. **Approve and run validation** checks that exact proposal against the workspace. Previously executed cases from the affected test file must still run and pass. If a failing test passes the SDK’s serialized on-load transport directly to Node’s VM, FDO identifies that fixture locally and offers the same diff review, including for an existing workspace test. For declarative actions, evaluate the resolved action source once and save its returned cleanup for disposal. If a continued investigation produces no new evidence, supply a new observation or re-run validation locally.
+
+### Review a missing DOM fixture method
+
+If a failing VM test supplies its own `Element` class and an imported on-load handler calls `hasAttribute("disabled")`, FDO can prepare a local diff when the class has a supported Map-backed `getAttribute` implementation. Choose **Review test changes** to inspect the added method. An attribute with an empty string value counts as present. **Back** leaves the proposal pending. **Approve and run validation** tests the saved candidate before applying it. Preparing this diff and validating it use no model requests. Other failures uncovered by the rerun retain their own diagnostics.
+
+### When an assistant returns prose instead of a file
+
+For a JavaScript or TypeScript source request, FDO can recognize a complete bare ES module, TypeScript module export, or CommonJS export locally. A single leading file heading must match the requested path. The same syntax and workspace checks apply to bare and fenced source.
+
+If an unfenced reply contains only ordinary prose or cannot be identified as a module, FDO stops before an automatic formatting retry. For a scoped repair, **Continue targeted repair** uses the saved file and requests line edits from the selected provider. Clicking it starts a new provider request. During workspace generation, **Incomplete file response** offers a retry for the unfinished file. One click resumes the saved plan with the original requirements, revalidates completed files and requests the missing file using structured JSON. Remaining files follow in plan order. If no checkpoint was saved, **Retry original request** restarts generation with the same requirements. Identified source defects, including syntax errors, still follow the usual validation repair flow.
+
+For a missing-file retry, FDO asks for either the complete source or an explicit indication that the assistant could not find a required SDK API. Codex CLI versions that advertise native structured output can enforce the file envelope. Assigned skills can request their instructions first, so those calls use the prompt contract and local validation. On supported runtimes FDO reads the final message separately from progress events. File contents still pass the usual local checks. If the assistant reports an API gap, or the file retry again contains no usable implementation, **Edit request** opens the requirements for revision. Opening the editor makes no provider call. The capability message is the assistant’s assessment and may need verification against the installed SDK.
+
+The opt-in Electron regression uses a signed-in Codex CLI, an isolated FDO profile and a synthetic checkpoint. It allows one real provider request per scenario. After building FDO, run both the supported entry and the missing-capability case with:
+
+```sh
+FDO_LIVE_CODEX_ENTRY=1 npm run test:e2e -- tests/e2e/codex-entry-recovery.live.spec.js --workers=1
+```
+
+
+### When a targeted repair returns invalid edits
+
+**Continue targeted repair** requests up to 16 line edits against a numbered copy of the saved file. FDO can also read a bare edits array, an edits object that repeats the requested path, or exact text replacements that each match once. If the assistant supplies a complete JSON file response naming that same path, FDO runs normal file validation on it. These conversions happen locally.
+
+An empty edits array means the assistant supplied no correction. A different file path, overlapping ranges, or an ambiguous replacement stops the repair. A resumed line-edit request that runs out of output also stops. FDO reports the reason and keeps the saved proposal. Clicking **Continue targeted repair** again starts another provider request.
+
+To diagnose a future occurrence, open **Settings → Observability**, enable **Record AI traces locally**, and select **Save observability settings**. Leave **Include prompts, responses, and tool content** off. After a compact repair, select **Refresh history → Coding Assistant compact repair → View trace**. The JSON in that dialog can be copied for troubleshooting.
+
+Each record covers one file’s compact repair sequence. Attempts appear in order with the requested format, the reply shape, the edit count when available, and the parser’s rejection reason or local file validation outcome. Only recognized field names are shown. Other fields are counted. `providerDispatches` counts FDO-initiated model calls or CLI launches for each compact attempt, including retries FDO observes. Provider-internal retries, earlier diagnosis, billing, and subsequent plugin test results are outside this count. The record shares local trace encryption and retention. It contains no file path, source, prompts, response text, or credentials and is excluded from Langfuse export.
+
+## Editing a plugin’s package.json
+
+| Operation | Assistant rule |
+| --- | --- |
+| Create a plugin manifest | Start with the scaffold’s `name`, `source`, `main` and `fdo.compatibility`. The standard source is `index.ts` and the compiled output is `dist/index.cjs`. |
+| Update metadata | Change task-relevant fields such as description, author or version. Keep the version aligned with plugin metadata. Preserve unrelated keys and entry points. |
+| Declare platform requirements | Preserve established FDO, SDK and host API support ranges and required features. Use `fdo.deployment` for documented CLI requirements. Capability grants belong to the host. |
+| Declare a package | In `dependencies`, `devDependencies` and `peerDependencies`, new or changed entries can name only `@anikitenko/fdo-sdk`, `react` and `react-dom`. Use a numeric version such as `1.2.3`, `^1.2.3` or `~1.2.3`. A prerelease suffix is supported. |
+| Add executable or installation behavior | Assistant edits cannot introduce or rewrite `scripts`, `bin`, `exports`, `optionalDependencies`, `bundleDependencies`, `bundledDependencies`, `overrides` or `resolutions`. Run builds and tests through FDO. |
+| Repair a stale guide | Update the fingerprint in `SKILL.md`. This operation needs no change to the package manifest. |
+
+Existing imported projects may have local scripts and extra dependencies. Unrelated metadata edits can preserve them. The registry preflight still checks the prepared publishing copy. Host application development and standalone export generation use their own package manifests.
+
 ## Connect local Codex CLI
 
 Install Codex CLI separately on macOS, Windows or Linux. In Settings → AI Assistants, select Codex. FDO detects `codex` on PATH or lets you choose the executable. Supported npm launchers resolve to their native binary. FDO checks the version (0.162.1 or later) and required command options before loading models. Use the existing sign-in controls for your account. [Installation instructions](https://developers.openai.com/codex/cli/)

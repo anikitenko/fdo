@@ -2208,7 +2208,7 @@ are shared, so use local inline overrides when styling just the copy.
 ### SDK guide recovery during workspace repair (2026-10-15)
 
 When scoped repair encounters an outdated SDK guide, it leaves files untouched and
-offers **Update guide and resume repair**. This rechecks the current workspace,
+offers **Revise SKILL.md and resume repair**. This rechecks the current workspace,
 adds `/SKILL.md` to the confirmed repair paths, migrates the existing product guide
 against the installed SDK, and pauses for human approval before generating repairs.
 The guide sees all existing workspace paths, including retained acceptance tests.

@@ -11,7 +11,7 @@ import {discoverMcpTools, validateMcpServer, publicMcpServer} from '../utils/ai/
 import {SettingsChannels} from './channels';
 import {codexAssistantChoices, parseCodexSkill, validateCodexSkillAssignments, MAX_CODEX_SKILLS} from '../utils/ai/codex/codexSkills';
 
-export function registerAiExtensionsHandlers({ipcMain, dialog, BrowserWindow, settings, openExternal, bundledSkillRoot}) {
+export function registerAiExtensionsHandlers({ipcMain, dialog, BrowserWindow, settings, openExternal, bundledSkillRoot, bundledMcp}) {
     const discoverSkills = () => localCodexSkills(bundledSkillRoot);
     const channels = SettingsChannels.ai_assistants;
     const signIns = new Map();
@@ -27,7 +27,7 @@ export function registerAiExtensionsHandlers({ipcMain, dialog, BrowserWindow, se
     const inventory = () => {
         const assistants = codexAssistantChoices(assistantRecords(settings, 'coding'));
         const allowed = new Set(assistants.map(assistant => assistant.id));
-        return {hooks: settings.get('ai.codexHooks', []).map(hook => publicCodexHook({...hook,assistantIds:hook.assistantIds.filter(id=>allowed.has(id))})), mcpServers: storedServers().map(server => ({...publicMcpServer({...server, assistantIds: server.assistantIds.filter(id => allowed.has(id))}), oauthStatus: (signIns.get(server.id)?.status !== 'authorized' ? signIns.get(server.id)?.status : undefined) || (hasMcpOAuthCredentials(server.id) ? 'authorized' : 'signed_out'), oauthMessage: signIns.get(server.id)?.message || ''})), skills: settings.get('ai.codexSkills', []).map(skill => ({...skill, assistantIds: skill.assistantIds.filter(id => allowed.has(id))})), assistants};
+        return {bundledMcp, hooks: settings.get('ai.codexHooks', []).map(hook => publicCodexHook({...hook,assistantIds:hook.assistantIds.filter(id=>allowed.has(id))})), mcpServers: storedServers().map(server => ({...publicMcpServer({...server, assistantIds: server.assistantIds.filter(id => allowed.has(id))}), oauthStatus: (signIns.get(server.id)?.status !== 'authorized' ? signIns.get(server.id)?.status : undefined) || (hasMcpOAuthCredentials(server.id) ? 'authorized' : 'signed_out'), oauthMessage: signIns.get(server.id)?.message || ''})), skills: settings.get('ai.codexSkills', []).map(skill => ({...skill, assistantIds: skill.assistantIds.filter(id => allowed.has(id))})), assistants};
     };
     const save = skills => {
         validateCodexSkillAssignments(skills, assistantRecords(settings, 'coding'));

@@ -60,7 +60,12 @@ test('requests scoped staged context for a draft and unsubscribes when the panel
     const request = jest.fn(async ({ action }) => ({ ok: true, value: responses[action] }));
     window.electron.workspaceGit = { request, onChanged: () => unsubscribe };
     const panel = render(<SourceControl />);
-    fireEvent.click(screen.getByRole('button', { name: 'Source Control' }));
+    const sourceToggle = screen.getByRole('button', { name: 'Source Control' });
+    const explorerToggle = screen.getByRole('button', { name: /Project Explorer/ });
+    fireEvent.click(explorerToggle);
+    fireEvent.click(sourceToggle);
+    expect(sourceToggle).toHaveAttribute('aria-expanded', 'true');
+    expect(explorerToggle).toHaveAttribute('aria-expanded', 'false');
     fireEvent.click(screen.getByText('Connect source folder…'));
     const suggest = await screen.findByRole('button', { name: 'Generate' });
     await waitFor(() => expect(suggest).toBeEnabled());

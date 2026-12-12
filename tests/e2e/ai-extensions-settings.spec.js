@@ -143,3 +143,21 @@ test('Codex skill import uses native Settings IPC, fits the nested tabs, and per
         expect(fs.readFileSync(file, 'utf8')).toBe(content);
     } finally {if (app) await closeElectronApp(app); fs.rmSync(directory, {recursive: true, force: true});}
 });
+
+test('bundled FDO server preset discovers feedback without granting tool access', async () => {
+    const app = await launchElectronApp(electron, {isolatedUserDataDir:true});
+    try {
+        const page = await app.firstWindow();
+        await page.getByLabel('Open command search').click();
+        await page.getByRole('menuitem').filter({hasText:'Configure FDO'}).click();
+        await page.getByRole('tab',{name:'AI Extensions',exact:true}).click();
+        await page.getByRole('tab',{name:'MCP Tools',exact:true}).click();
+        await page.getByRole('button',{name:'Use bundled FDO server'}).click();
+        await expect(page.getByLabel('Transport',{exact:true})).toHaveValue('stdio');
+        await page.getByRole('button',{name:'Test and add server',exact:true}).click();
+        await expect(page.getByLabel('Enable FDO plugin development')).toBeVisible({timeout:25000});
+        const saved = await page.evaluate(async () => (await window.electron.settings.ai.getExtensions()).mcpServers);
+        expect(saved[0]).toMatchObject({enabled:false,enabledTools:[],assistantIds:[],hasBearerToken:false});
+        expect(saved[0].tools.some(tool => tool.name === 'fdo_prepare_feedback_issue')).toBe(true);
+    } finally { await closeElectronApp(app); }
+});

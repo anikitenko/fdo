@@ -3401,6 +3401,23 @@ describe('explicit coding action contracts', () => {
         expect(window.electron.aiCodingAgent.editCode).not.toHaveBeenCalled();
     });
 
+    test('Edit refuses an npm lifecycle script in a manifest patch before writing the editor', async () => {
+        const original = '{"name":"tools"}';
+        const {editor, model} = editorFor(original);
+        virtualFS.getFileName.mockReturnValue('/package.json');
+        virtualFS.getLatestContent.mockReturnValue({'/package.json':original});
+        const patch = ['```patch', 'File: /package.json', '<<<<<<< SEARCH', original, '=======',
+            '{"name":"tools","scripts":{"postinstall":"example"}}', '>>>>>>> REPLACE', '```'].join('\n');
+        window.electron.aiCodingAgent.editCode.mockImplementation(replyWith(patch));
+        render(<TestHarness codeEditor={editor}/>);
+        fireEvent.change(await screen.findByLabelText('Action'), {target:{value:'edit'}});
+        fireEvent.change(screen.getByRole('textbox'), {target:{value:'Update the package description.'}});
+        fireEvent.click(screen.getByRole('button', {name:'Submit'}));
+        expect((await screen.findAllByText(/cannot add or rewrite "scripts"/)).length).toBeGreaterThan(0);
+        expect(model.pushEditOperations).not.toHaveBeenCalled();
+        expect(virtualFS.setFileContent).not.toHaveBeenCalled();
+    });
+
     test('a patch cannot broaden an explicit Edit request into another file', async () => {
         const {editor, model} = editorFor();
         const patch = path => `\`\`\`patch\nFile: ${path}\n<<<<<<< SEARCH\nexport const value = 1;\n=======\nexport const value = 2;\n>>>>>>> REPLACE\n\`\`\``;
@@ -4528,9 +4545,9 @@ test.each([false, true])('validation can repair a retained caller while respecti
         expect(window.electron.aiCodingAgent.planCode).toHaveBeenCalledTimes(1);
         expect(virtualFS.createFile).not.toHaveBeenCalled();
         const recovery = screen.getByTestId('validation-recovery');
-        expect(recovery).toHaveTextContent('Authorize these diagnostic files');
+        expect(recovery).toHaveTextContent('The repair needs permission to edit one more file');
         expect(recovery).toHaveTextContent('/render.test.ts');
-        const continueRepair = within(recovery).getByRole('button', {name: 'Authorize 1 additional file(s) and continue'});
+        const continueRepair = within(recovery).getByRole('button', {name: 'Approve and repair'});
         fireEvent.click(continueRepair);
         await waitFor(() => expect(window.electron.aiCodingAgent.planCode).toHaveBeenCalledTimes(2));
         const retry = window.electron.aiCodingAgent.planCode.mock.calls[1][0];
@@ -4599,7 +4616,8 @@ test('removes the unused theme import before applying without another AI request
 test('failed candidate validation can be repaired repeatedly using the latest candidate until checks pass', async () => {
     virtualFS.getLatestContent.mockReturnValue({'/retained.ts': 'export const untouched = true;'});
     const testSource = 'import {value} from "./logic"; export const actual = value;';
-    const response = value => `### File: /logic.ts\n\`\`\`typescript\nexport const value = ${value};\n\`\`\`\n\n### File: /logic.test.ts\n\`\`\`typescript\n${testSource}\n\`\`\``;
+    const response = value => `### File: /logic.ts\n\`\`\`typescript\nexport const value = ${value};\n\`\`\``
+        + (value === 1 ? `\n\n### File: /logic.test.ts\n\`\`\`typescript\n${testSource}\n\`\`\`` : '');
     let calls = 0;
     window.electron.aiCodingAgent.planCode.mockImplementation(async ({requestId}) => {
         const content = response(++calls);
@@ -4633,13 +4651,174 @@ test('failed candidate validation can be repaired repeatedly using the latest ca
     expect(window.electron.aiCodingAgent.planCode).toHaveBeenCalledTimes(5);
 });
 
+test('after a test failure an unusable implementation reply waits for the developer to continue with line edits', async () => {
+    const implementation = '### File: /logic.ts\n```typescript\nexport const value = 1;\n```';
+    const tests = '### File: /logic.test.ts\n```typescript\nimport {value} from "./logic"; export const actual = value;\n```';
+    const plan = window.electron.aiCodingAgent.planCode;
+    virtualFS.getLatestContent.mockReturnValue({'/retained.ts': 'export const untouched = true;'});
+    const success = content => async ({requestId}) => {
+        streamHandlers.done?.({requestId, fullContent: content});
+        return {requestId, success: true, content};
+    };
+    plan.mockImplementationOnce(success(implementation + '\n' + tests))
+        .mockImplementationOnce(async ({requestId}) => ({requestId, success: false, error: 'FDO could not identify a complete module for /logic.ts.',
+            failure: {schemaVersion: '1.0.0', code: 'SCOPED_REPAIR_SOURCE_MISSING', workspaceChanged: false, path: '/logic.ts'}}))
+        .mockImplementationOnce(success(implementation.replace('= 1', '= 2')));
+    window.electron.plugin.runTests.mockResolvedValueOnce({success: false, output: '\ntest at logic.test.js:1:1\nAssertionError: received 1'})
+        .mockResolvedValue({success: true});
+    render(<TestHarness/>);
+    fireEvent.change(await screen.findByLabelText(/Describe what you want to do/i), {target: {value: 'Create /logic.ts and its tests.'}});
+    fireEvent.change(screen.getByLabelText('Action'), {target: {value: 'plan'}});
+    fireEvent.click(screen.getByRole('button', {name: /Submit/i}));
+    const resume = await screen.findByRole('button', {name: 'Continue targeted repair'});
+    await waitFor(() => expect(resume).toBeEnabled());
+    expect(plan).toHaveBeenCalledTimes(2);
+    expect(virtualFS.createFile).not.toHaveBeenCalled();
+    fireEvent.click(resume);
+    await waitFor(() => expect(screen.queryByTestId('validation-recovery')).toBeNull());
+    expect(plan).toHaveBeenCalledTimes(3);
+    expect(plan.mock.lastCall[0]).toMatchObject({repairPaths: ['/logic.ts'], repairRecoveryPath: '/logic.ts'});
+    expect(virtualFS.createFile).toHaveBeenCalled();
+});
+
+test.each(['changed assertion', 'unmapped failure', 'missing SDK'])('test repair protects the candidate on %s', async scenario => {
+    const source = '### File: /logic.ts\n```typescript\nexport const value = 1;\n```';
+    const tests = '### File: /logic.test.ts\n```typescript\nimport {test} from "node:test"; import assert from "node:assert/strict"; import {value} from "./logic"; test("value", () => assert.equal(value, 2));\n```';
+    const candidate = source + '\n' + tests;
+    window.electron.aiCodingAgent.planCode.mockImplementation(async ({requestId, repairPaths}) => {
+        const content = repairPaths ? candidate.replace('equal(value, 2)', 'equal(value, 1)') : candidate;
+        streamHandlers.done?.({requestId, fullContent: content});
+        return {success: true, requestId, content};
+    });
+    const output = scenario === 'missing SDK'
+        ? "test at logic.test.js:1:1\nError [ERR_MODULE_NOT_FOUND]: Cannot find package '@anikitenko/fdo-sdk'"
+        : scenario === 'unmapped failure' ? 'Test process exited before reporting a test location'
+            : 'test at logic.test.js:1:1\nAssertionError: expected 2, received 1';
+    window.electron.plugin.runTests.mockResolvedValue({success: false, output});
+    render(<TestHarness/>);
+    fireEvent.change(await screen.findByLabelText(/Describe what you want to do/i), {target: {value: 'Create /logic.ts and its tests.'}});
+    fireEvent.change(screen.getByLabelText('Action'), {target: {value: 'plan'}});
+    fireEvent.click(screen.getByRole('button', {name: /Submit/i}));
+    const error = await screen.findByTestId('ai-coding-error');
+    if (scenario === 'changed assertion') {
+        expect(error).toHaveTextContent('exactly the requested files');
+        expect(window.electron.aiCodingAgent.planCode.mock.calls[1][0].repairPaths).toEqual(['/logic.ts']);
+    } else {
+        expect(error).toHaveTextContent('Test failure needs review');
+        expect(window.electron.aiCodingAgent.planCode).toHaveBeenCalledTimes(1);
+        expect(screen.getByRole('button', {name: 'Re-run validation'})).toBeEnabled();
+        if (scenario === 'unmapped failure') {
+            expect(screen.queryByLabelText('Implementation file to repair')).toBeNull();
+            window.electron.aiCodingAgent.smartMode.mockResolvedValueOnce({success: true, content: JSON.stringify({
+                status: 'completed', summary: 'The returned value contradicts the expected result.', actions: [], limitations: [],
+                findings: [{severity: 'error', file: '/logic.ts', issue: 'Incorrect value', evidence: 'value = 1', repair: 'Return 2.'}],
+            })});
+            expect(screen.getByRole('button', {name: 'Repair failed validation'})).toBeEnabled();
+        } else expect(screen.queryByLabelText('Implementation file to repair')).toBeNull();
+    }
+    expect(screen.getByTestId('validation-recovery')).toHaveTextContent(scenario === 'missing SDK' ? 'could not load the host SDK' : output.split('\n').pop());
+    expect(window.electron.plugin.runTests).toHaveBeenCalledTimes(1);
+    expect(virtualFS.createFile).not.toHaveBeenCalled();
+    if (scenario === 'missing SDK' || scenario === 'unmapped failure') {
+        window.electron.plugin.runTests.mockResolvedValue({success: true});
+        if (scenario === 'unmapped failure') {
+            window.electron.aiCodingAgent.planCode.mockImplementationOnce(async ({requestId, repairPaths}) => {
+                expect(repairPaths).toEqual(['/logic.ts']);
+                return {success: true, requestId, content: source.replace('value = 1', 'value = 2')};
+            });
+        }
+        fireEvent.click(screen.getByRole('button', {name: scenario === 'missing SDK' ? 'Re-run validation' : 'Repair failed validation'}));
+        await waitFor(() => expect(screen.queryByTestId('validation-recovery')).toBeNull());
+        expect(window.electron.aiCodingAgent.planCode).toHaveBeenCalledTimes(scenario === 'missing SDK' ? 1 : 2);
+        expect(window.electron.plugin.runTests.mock.calls[1][0].latestContent['/logic.test.ts'])
+            .toBe(window.electron.plugin.runTests.mock.calls[0][0].latestContent['/logic.test.ts']);
+        expect(virtualFS.createFile).toHaveBeenCalled();
+    }
+});
+
+test('diagnosis identifies an existing dependency and waits for authorization to extend explicit edit scope', async () => {
+    const assertion = 'import {test} from "node:test"; import assert from "node:assert/strict"; import {value} from "./logic"; test("value", () => assert.equal(value, 2));';
+    virtualFS.getLatestContent.mockReturnValue({'/logic.ts': 'export const value = 0;', '/model.ts': 'export const value = 1;', '/logic.test.ts': assertion});
+    const proposal = '### File: /logic.ts\n```typescript\nexport {value} from "./model";\n```';
+    const fix = '### File: /model.ts\n```typescript\nexport const value = 2;\n```';
+    window.electron.aiCodingAgent.planCode.mockImplementationOnce(async ({requestId}) => {
+        streamHandlers.done?.({requestId, fullContent: proposal});
+        return {success: true, requestId, content: proposal};
+    }).mockResolvedValueOnce({success: true, content: fix});
+    window.electron.plugin.runTests.mockResolvedValueOnce({success: false, output: 'Test process exited before reporting a test location'})
+        .mockResolvedValue({success: true});
+    const turn = (status, actions, findings) => ({success: true, content: JSON.stringify({status, actions, findings,
+        summary: 'Traced the exported value.', limitations: []})});
+    window.electron.aiCodingAgent.smartMode
+        .mockResolvedValueOnce(turn('continue', [{tool: 'readFiles', paths: ['/model.ts']}], []))
+        .mockResolvedValueOnce(turn('partial', [], []))
+        .mockResolvedValueOnce(turn('partial', [], []))
+        .mockImplementationOnce(async ({context}) => {
+            expect(context).toContain('Continue the saved review');
+            expect(context).toContain('The status control displayed 1.');
+            expect(context).toContain('export const value = 1;');
+            return turn('completed', [], [{file: '/model.ts', severity: 'error', issue: 'Wrong default value',
+                evidence: 'The existing model exports 1 and the test requires 2.', repair: 'Correct the default.'}]);
+        });
+    render(<TestHarness/>);
+    fireEvent.change(await screen.findByLabelText(/Describe what you want to do/i), {target: {value:
+        'WORKSPACE_REPAIR_PATHS: ["/logic.ts"]\nUpdate /logic.ts to export the model value.'}});
+    fireEvent.change(screen.getByLabelText('Action'), {target: {value: 'plan'}});
+    fireEvent.click(screen.getByRole('button', {name: /Submit/i}));
+    fireEvent.click(await screen.findByRole('button', {name: 'Repair failed validation'}));
+    fireEvent.click(await screen.findByRole('button', {name: 'Continue diagnosis'}));
+    const observation = await screen.findByLabelText(/The last attempt found no new evidence/);
+    const resume = screen.getByRole('button', {name: 'Continue diagnosis'});
+    expect(resume).toBeDisabled();
+    fireEvent.click(resume);
+    expect(window.electron.aiCodingAgent.smartMode).toHaveBeenCalledTimes(3);
+    fireEvent.change(observation, {target: {value: 'The status control displayed 1.'}});
+    fireEvent.click(resume);
+    const approve = await screen.findByRole('button', {name: 'Approve and repair'});
+    expect(screen.getByTestId('validation-recovery')).toHaveTextContent('/model.ts · Existing workspace file');
+    expect(window.electron.aiCodingAgent.planCode).toHaveBeenCalledTimes(1);
+    expect(virtualFS.createFile).not.toHaveBeenCalled();
+    fireEvent.click(approve);
+    await waitFor(() => expect(screen.queryByTestId('validation-recovery')).toBeNull());
+    expect(window.electron.aiCodingAgent.planCode.mock.lastCall[0]).toMatchObject({repairPaths: ['/model.ts'],
+        prompt: expect.stringContaining('The existing model exports 1 and the test requires 2.')});
+    expect(window.electron.plugin.runTests.mock.lastCall[0].latestContent).toMatchObject({
+        '/logic.test.ts': assertion, '/model.ts': 'export const value = 2;', '/logic.ts': 'export {value} from "./model";'});
+});
+
+test('a failed final test on an applied workspace offers repair and a local recheck', async () => {
+    virtualFS.getLatestContent.mockReturnValue({'/logic.ts': 'export const value = 1;',
+        '/logic.test.ts': 'import {value} from "./logic"; export const actual = value;'});
+    runPluginTests.mockResolvedValueOnce({success: false, output: 'test at logic.test.js:1:1\nAssertionError: wrong value'})
+        .mockResolvedValue({success: true});
+    window.electron.aiCodingAgent.planCode.mockImplementation(async ({requestId}) => {
+        const content = '### File: /logic.ts\n```typescript\nexport const value = 2;\n```';
+        streamHandlers.done?.({requestId, fullContent: content});
+        return {success: true, requestId, content};
+    });
+    window.electron.plugin.runTests.mockResolvedValue({success: true});
+    render(<TestHarness/>);
+    fireEvent.change(await screen.findByLabelText(/Describe what you want to do/i), {target: {value: 'Workspace quality review. Update /logic.ts to export value 2.'}});
+    fireEvent.change(screen.getByLabelText('Action'), {target: {value: 'plan'}});
+    fireEvent.click(screen.getByRole('button', {name: /Submit/i}));
+    await screen.findByText('Workspace tests need repair');
+    expect(screen.getByRole('button', {name: 'Repair failed validation'})).toBeEnabled();
+    const writes = virtualFS.setFileContent.mock.calls.length;
+    fireEvent.click(screen.getByRole('button', {name: 'Re-run validation'}));
+    await waitFor(() => expect(screen.queryByTestId('validation-recovery')).toBeNull());
+    expect(virtualFS.setFileContent).toHaveBeenCalledTimes(writes);
+    expect(window.electron.aiCodingAgent.planCode).toHaveBeenCalledTimes(1);
+    expect(runPluginTests).toHaveBeenCalledTimes(2);
+});
+
 test('stopping a manual validation repair retains recovery and ignores a late provider response', async () => {
     const activity = jest.fn();
     virtualFS.getLatestContent.mockReturnValue({'/retained.ts': 'export const untouched = true;'});
     const content = '### File: /logic.ts\n```typescript\nexport const value = 1;\n```\n### File: /logic.test.ts\n```typescript\nimport {value} from "./logic"; export const actual = value;\n```';
-    window.electron.aiCodingAgent.planCode.mockImplementation(async ({requestId}) => {
-        streamHandlers.done?.({requestId, fullContent: content});
-        return {success: true, requestId, content};
+    window.electron.aiCodingAgent.planCode.mockImplementation(async ({requestId, repairPaths}) => {
+        const reply = repairPaths ? content.split('### File: /logic.test.ts')[0] : content;
+        streamHandlers.done?.({requestId, fullContent: reply});
+        return {success: true, requestId, content: reply};
     });
     window.electron.plugin.runTests.mockResolvedValue({success: false, output: '\ntest at logic.test.js:1:1\nAssertionError: wrong value'});
     render(<TestHarness onActivityChange={activity}/>);
@@ -4669,7 +4848,8 @@ test('stopping a manual validation repair retains recovery and ignores a late pr
 test.each([true, false])('candidate tests allow one scoped repair and apply only on success (%s)', async passes => {
     virtualFS.getLatestContent.mockReturnValue({'/retained.ts': 'export const untouched = true;'});
     const testSource = 'import {value} from "./logic"; export const actual = value;';
-    const response = value => `### File: /logic.ts\n\`\`\`typescript\nexport const value = ${value};\n\`\`\`\n\n### File: /logic.test.ts\n\`\`\`typescript\n${testSource}\n\`\`\``;
+    const response = value => `### File: /logic.ts\n\`\`\`typescript\nexport const value = ${value};\n\`\`\``
+        + (value === 1 ? `\n\n### File: /logic.test.ts\n\`\`\`typescript\n${testSource}\n\`\`\`` : '');
     let calls = 0;
     window.electron.aiCodingAgent.planCode.mockImplementation(async ({requestId}) => {
         const content = response(++calls);
@@ -4691,7 +4871,9 @@ test.each([true, false])('candidate tests allow one scoped repair and apply only
     }
     expect(window.electron.plugin.runTests).toHaveBeenCalledTimes(2);
     expect(window.electron.aiCodingAgent.planCode).toHaveBeenCalledTimes(2);
-    expect(window.electron.aiCodingAgent.planCode.mock.calls[1][0].repairPaths.sort()).toEqual(['/logic.test.ts', '/logic.ts']);
+    expect(window.electron.aiCodingAgent.planCode.mock.calls[1][0].repairPaths).toEqual(['/logic.ts']);
+    expect(window.electron.plugin.runTests.mock.calls[1][0].latestContent['/logic.test.ts'])
+        .toBe(window.electron.plugin.runTests.mock.calls[0][0].latestContent['/logic.test.ts']);
     expect(window.electron.plugin.runTests.mock.calls[1][0].latestContent['/retained.ts']).toBe('export const untouched = true;');
     expect(screen.getByLabelText('Verification attempt 1')).toHaveTextContent('failed');
     expect(screen.getByLabelText('Verification attempt 2')).toHaveTextContent(passes ? 'Candidate tests: passed' : 'Candidate tests: failed');
@@ -4706,7 +4888,7 @@ test.each([true, false])('test repair remains available after source validation 
     const fixedTest = 'import {value} from "./logic"; export const actual = value();';
     const replies = [section('/logic.ts', source(1)) + '\n' + section('/logic.test.ts', initialTest),
         section('/logic.test.ts', fixedTest),
-        section('/logic.test.ts', fixedTest) + '\n' + section('/logic.ts', source(2))];
+        section('/logic.ts', source(2))];
     let call = 0;
     window.electron.aiCodingAgent.planCode.mockImplementation(async ({requestId}) => {
         const content = replies[call++];
@@ -4728,7 +4910,9 @@ test.each([true, false])('test repair remains available after source validation 
     }
     expect(window.electron.aiCodingAgent.planCode).toHaveBeenCalledTimes(3);
     expect(window.electron.aiCodingAgent.planCode.mock.calls[1][0].repairPaths).toEqual(['/logic.test.ts']);
-    expect(window.electron.aiCodingAgent.planCode.mock.calls[2][0].repairPaths.sort()).toEqual(['/logic.test.ts', '/logic.ts']);
+    expect(window.electron.aiCodingAgent.planCode.mock.calls[2][0].repairPaths).toEqual(['/logic.ts']);
+    expect(window.electron.plugin.runTests.mock.calls[1][0].latestContent['/logic.test.ts'])
+        .toBe(window.electron.plugin.runTests.mock.calls[0][0].latestContent['/logic.test.ts']);
     expect(window.electron.plugin.runTests).toHaveBeenCalledTimes(2);
 });
 
@@ -4801,7 +4985,8 @@ test('one repair includes retained import failures and independent TypeScript ow
 
 test.each([true, false])('test progress permits exactly one final repair with application only on success (%s)', async passes => {
     virtualFS.getLatestContent.mockReturnValue({});
-    const response = value => `### File: /logic.ts\n\`\`\`typescript\nexport const value = ${value};\n\`\`\`\n\n### File: /logic.test.ts\n\`\`\`typescript\nimport {value} from "./logic"; export const actual = value;\n\`\`\``;
+    const response = value => `### File: /logic.ts\n\`\`\`typescript\nexport const value = ${value};\n\`\`\``
+        + (value === 1 ? `\n\n### File: /logic.test.ts\n\`\`\`typescript\nimport {value} from "./logic"; export const actual = value;\n\`\`\`` : '');
     let calls = 0;
     window.electron.aiCodingAgent.planCode.mockImplementation(async ({requestId}) => {
         expect(virtualFS.createFile).not.toHaveBeenCalled();
@@ -5146,7 +5331,7 @@ test('stale SDK guide offers a migration that reuses the current review and repa
     const review = await screen.findByRole('button',{name:'Review & repair'});
     await waitFor(()=>expect(review).toBeEnabled());
     fireEvent.click(review);
-    const recover = await screen.findByRole('button',{name:'Update guide and resume repair'});
+    const recover = await screen.findByRole('button',{name:'Revise SKILL.md and resume repair'});
     await waitFor(()=>expect(recover).toBeEnabled());
     expect(virtualFS.setFileContent).not.toHaveBeenCalled();
     expect(window.electron.aiCodingAgent.planCode.mock.calls[0][0].repairPaths).not.toContain('/SKILL.md');
@@ -5263,7 +5448,7 @@ test('investigation continues after an announcement, analyzes host diagnostics a
     expect(screen.getByText(/Investigation actions:/)).toHaveTextContent('typecheck');
 });
 
-test.each(['repair','continue','stale','late-stale','failed','allowance'])('an exhausted review keeps a usable recovery action: %s',async mode=>{
+test.each(['repair','continue','stale','late-stale','failed','allowance','missing-source'])('an exhausted review keeps a usable recovery action: %s',async mode=>{
     let sources={'/view.ts':`export const render = () => '<p id="summary">Ready</p>';`};
     virtualFS.getLatestContent.mockImplementation(()=>sources);
     virtualFS.createFile.mockImplementation((path,model)=>{sources={...sources,[path]:model.getValue()};});
@@ -5278,6 +5463,10 @@ test.each(['repair','continue','stale','late-stale','failed','allowance'])('an e
         finish=()=>resolve({success:true,requestId,content:'### File: /view.ts\n```typescript\n'+candidate+'\n```'});
     }));
     if(mode==='failed')window.electron.aiCodingAgent.planCode.mockResolvedValueOnce({success:false,error:'Fixture provider could not finish.'});
+    if (mode === 'missing-source') window.electron.aiCodingAgent.planCode.mockResolvedValueOnce({
+        success: false, error: 'FDO could not identify a complete module for /view.ts.',
+        failure: {schemaVersion: '1.0.0', code: 'SCOPED_REPAIR_SOURCE_MISSING', path: '/view.ts', workspaceChanged: false},
+    });
     if (mode === 'allowance') window.electron.aiCodingAgent.planCode.mockResolvedValueOnce({
         success: false, error: 'The repair of /view.ts exceeded its complete-file response allowance.',
         failure: {schemaVersion: '1.0.0', code: 'SCOPED_REPAIR_ALLOWANCE_EXCEEDED', path: '/view.ts', workspaceChanged: false},
@@ -5337,11 +5526,12 @@ test.each(['repair','continue','stale','late-stale','failed','allowance'])('an e
         await screen.findAllByText(/workspace changed since this review/);
         expect(sources['/view.ts']).toBe('export const newer=true;');
         expect(virtualFS.createFile).not.toHaveBeenCalled();
-    }else if(mode==='allowance'){
+    }else if(mode==='allowance' || mode==='missing-source'){
         fireEvent.click(recover);
         await waitFor(() => expect(screen.getByTestId('ai-coding-error')).toHaveTextContent('Recovery point saved in Snapshots as snapshot-1.'));
         expect(virtualFS.fs.create).toHaveBeenCalledTimes(1);
         expect(virtualFS.createFile).not.toHaveBeenCalled();
+        expect(window.electron.aiCodingAgent.planCode).toHaveBeenCalledTimes(1);
         const retry = screen.getByRole('button', {name: 'Continue targeted repair'});
         await waitFor(() => expect(retry).toBeEnabled());
         fireEvent.click(retry);
@@ -5392,3 +5582,89 @@ test('a late editor failure reports applied review repairs and does not expand t
         expect(screen.getByRole('button',{name:'Continue review'})).toBeVisible();
     }finally{markers.mockRestore();}
 });
+
+test('a stale fingerprint during candidate validation offers guide review and resumes the retained proposal', async () => {
+    const originalGuide = '# Existing guide\n\n<!-- fdo-acceptance -->\n~~~json\n[{"id":"proof","description":"Verify value","testFile":"/logic.test.ts","testName":"proof"}]\n~~~';
+    const stamped = originalGuide + '\n\n<!-- fdo-sdk-fingerprint: ' + 'a'.repeat(64) + ' -->';
+    const sources = {'/logic.ts': 'export const value = 1;', '/logic.test.ts': 'import {test} from "node:test"; import assert from "node:assert/strict"; import {value} from "./logic"; test("proof", () => {assert.equal(value,2);});'};
+    const sections = entries => Object.entries(entries).map(([path,content]) => '### File: ' + path + '\n```' + (path === '/SKILL.md' ? 'markdown' : 'typescript') + '\n' + content + '\n```').join('\n\n');
+    virtualFS.getLatestContent.mockReturnValue({'/SKILL.md': originalGuide});
+    window.electron.aiCodingAgent.planCode.mockImplementationOnce(async ({requestId}) => {
+        const content = sections(sources);
+        streamHandlers.done?.({requestId,fullContent:content});
+        return {success:true,requestId,content};
+    }).mockResolvedValueOnce({success:false,error:'Plugin guide SDK fingerprint is missing or stale.',
+        guideRecovery:{schemaVersion:'1.0.0',code:'PLUGIN_GUIDE_SDK_REVIEW_REQUIRED',path:'/SKILL.md',workspaceChanged:false}});
+    window.electron.plugin.runTests.mockResolvedValueOnce({success:false,output:'\ntest at logic.test.js:1:1\nAssertionError: incorrect value'}).mockResolvedValue({success:true,results:[{file:'/logic.test.ts',name:'proof',passed:true}]});
+    render(<TestHarness/>);
+    fireEvent.change(await screen.findByLabelText(/Describe what you want to do/i), {target:{value:'Create /logic.ts and its tests.'}});
+    fireEvent.change(screen.getByLabelText('Action'), {target:{value:'plan'}});
+    fireEvent.click(screen.getByRole('button', {name:/Submit/i}));
+    const revise = await screen.findByRole('button', {name:'Revise SKILL.md and resume repair'});
+    await waitFor(() => expect(revise).toBeEnabled());
+    expect(virtualFS.createFile).not.toHaveBeenCalled();
+    const failedRequest = window.electron.aiCodingAgent.planCode.mock.lastCall[0];
+    window.electron.aiCodingAgent.planCode.mockImplementationOnce(async ({requestId,repairPaths}) => {
+        const fixed = {...sources, '/logic.ts':'export const value = 2;', '/SKILL.md':stamped};
+        return {success:true,requestId,content:sections(Object.fromEntries(repairPaths.map(path=>[path,fixed[path]])))};
+    });
+    fireEvent.click(revise);
+    await waitFor(() => expect(window.electron.aiCodingAgent.planCode).toHaveBeenCalledTimes(3));
+    expect(window.electron.aiCodingAgent.planCode.mock.lastCall[0]).toMatchObject({
+        refreshGuideFingerprint:true, workspaceFiles:failedRequest.workspaceFiles, repairPaths:['/SKILL.md',...failedRequest.repairPaths]
+    });
+    await waitFor(() => expect(screen.queryByTestId('validation-recovery')).toBeNull());
+    expect(JSON.stringify([...virtualFS.createFile.mock.calls,...virtualFS.setFileContent.mock.calls])).toContain('fdo-sdk-fingerprint');
+});
+
+test.each([true, false])('missing module recovery keeps the full requirements and submits once (checkpoint=%s)', async resumable => {
+    const checkpointId = '12345678-1234-1234-1234-123456789abc';
+    const requirements = 'Build a JSON inspector with nested values.';
+    virtualFS.sandboxName = 'retry-missing-source';
+    window.electron.aiCodingAgent.planCode.mockImplementationOnce(async ({requestId}) => ({
+        success: false, requestId, error: 'Incomplete source response', failure: {schemaVersion: '1.0.0',
+            code: 'WORKSPACE_SOURCE_MISSING', stage: 'file-generation', path: '/index.ts', workspaceChanged: false,
+            completedFileCount: 4, resumable, ...(resumable ? {checkpointId} : {}),
+            recoveryActions: resumable ? ['resume', 'smaller-scope'] : ['smaller-scope']},
+    }));
+    let finishRetry;
+    window.electron.aiCodingAgent.planCode.mockImplementationOnce(() => new Promise(resolve => {finishRetry = resolve;}));
+    render(<TestHarness/>);
+    fireEvent.change(await screen.findByLabelText(/Describe what you want to do/i), {target: {value: requirements}});
+    fireEvent.change(screen.getByLabelText('Action'), {target: {value: 'plan'}});
+    fireEvent.click(screen.getByRole('button', {name: /Submit/i}));
+    const retry = await screen.findByRole('button', {name: resumable ? 'Retry /index.ts' : 'Retry original request'});
+    expect(screen.queryByRole('button', {name: 'Retry with smaller scope'})).toBeNull();
+    expect(screen.getByTestId('ai-coding-error')).toHaveTextContent(resumable ? '4 validated files' : 'no resumable checkpoint');
+    fireEvent.click(retry);
+    fireEvent.click(retry);
+    await waitFor(() => expect(window.electron.aiCodingAgent.planCode).toHaveBeenCalledTimes(2));
+    const payload = window.electron.aiCodingAgent.planCode.mock.lastCall[0];
+    expect(payload.userRequirements).toBe(requirements);
+    if (resumable) expect(payload).toMatchObject({checkpointId, recoveryMode: 'resume', recoveryPath: '/index.ts'});
+    else expect(payload.checkpointId).toBeUndefined();
+    expect(virtualFS.createFile).not.toHaveBeenCalled();
+    await act(async () => finishRetry({success: false, error: 'End fixture'}));
+});
+
+test.each(['WORKSPACE_CAPABILITY_BLOCKED', 'WORKSPACE_FILE_RETRY_INCOMPLETE'])(
+    'editing requirements after %s costs no provider request', async code => {
+        const requirements = 'Use the documented SDK operation to connect.';
+        window.electron.aiCodingAgent.planCode.mockImplementationOnce(async ({requestId}) => ({
+            success: false, requestId, error: 'File recovery stopped', failure: {
+                schemaVersion: '1.0.0', code, stage: 'file-generation', path: '/index.ts',
+                workspaceChanged: false, resumable: false, recoveryActions: ['smaller-scope'],
+            },
+        }));
+        render(<TestHarness/>);
+        const input = await screen.findByLabelText(/Describe what you want to do/i);
+        fireEvent.change(input, {target: {value: requirements}});
+        fireEvent.change(screen.getByLabelText('Action'), {target: {value: 'plan'}});
+        fireEvent.click(screen.getByRole('button', {name: /Submit/i}));
+        const edit = await screen.findByRole('button', {name: 'Edit request'});
+        expect(screen.queryByRole('button', {name: 'Retry /index.ts'})).toBeNull();
+        fireEvent.click(edit);
+        expect(input).toHaveValue(requirements);
+        expect(window.electron.aiCodingAgent.planCode).toHaveBeenCalledTimes(1);
+        expect(virtualFS.createFile).not.toHaveBeenCalled();
+    });

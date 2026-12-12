@@ -1,0 +1,51 @@
+# Install in the plugin repository. Set FDO_TOOLING_SHA to a reviewed commit.
+name: Plugin verification and optional developer feedback
+on:
+  workflow_dispatch:
+    inputs:
+      collect:
+        description: Export the reviewed draft in .fdo/feedback-draft.json
+        type: boolean
+        default: false
+permissions:
+  contents: read
+jobs:
+  verify:
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683
+        with:
+          path: plugin
+          persist-credentials: false
+      - uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683
+        with:
+          repository: ${{ vars.FDO_TOOLING_REPOSITORY }}
+          ref: ${{ vars.FDO_TOOLING_SHA }}
+          path: tooling
+          persist-credentials: false
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '24'
+      - working-directory: tooling
+        run: npm ci --ignore-scripts --no-audit && node scripts/build-workspace-cli.cjs
+      - name: Verify the plugin
+        run: |
+          set -eu
+          for command in validate compile test; do node tooling/dist/cli/fdo.cjs --json "$command" plugin; done
+      - name: Prepare selected feedback
+        if: ${{ !cancelled() && inputs.collect }}
+        id: feedback
+        run: |
+          set -eu
+          fdo() { node tooling/dist/cli/fdo.cjs --json feedback --store "$RUNNER_TEMP/feedback-store" "$@"; }
+          fdo create plugin/.fdo/feedback-draft.json > "$RUNNER_TEMP/created.json"
+          id=$(jq -er '.data.id' "$RUNNER_TEMP/created.json")
+          fdo export "$id" -o "$RUNNER_TEMP/finding.json"
+          fdo validate "$RUNNER_TEMP/finding.json"
+      - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02
+        if: ${{ !cancelled() && steps.feedback.outcome == 'success' }}
+        with:
+          name: reviewed-platform-observation
+          path: ${{ runner.temp }}/finding.json
+          retention-days: 7

@@ -4,10 +4,11 @@ import * as styles from './SourceControl.module.css';
 import { getIconForFile } from './utils/fileIcons';
 import virtualFS from './utils/VirtualFS';
 import { useGitWorkspace, call, models, openFile } from './utils/useGitWorkspace';
+import SidebarSection from '../common/SidebarSection';
 import WorkspaceDiff from './WorkspaceDiff';
 import GitChanges from './GitChanges';
 
-export default function SourceControl({ editor, activePath, wide = false, setWide }) {
+export default function SourceControl({ editor, activePath, wide = false, setWide, children }) {
     const ws = useGitWorkspace(editor, activePath);
     const { folder, status, busy, view } = ws;
     const [expanded, setExpanded] = useState(() => localStorage.getItem('ui.git.panel.open') === 'true');
@@ -134,13 +135,11 @@ export default function SourceControl({ editor, activePath, wide = false, setWid
             )}
         </Menu>
     );
+    const panelId = useId();
     const panel = (
-        <section data-source-docked={wide} className={styles.panel} aria-label="Source Control">
+        <section id={panelId} hidden={!expanded && !wide} data-source-docked={wide} className={styles.panel} aria-label="Source Control">
             <header className={styles.header}>
-                <button className={styles.heading} onClick={toggle} aria-expanded={expanded || wide}>
-                    <Icon icon="git-branch" size={16} />
-                    Source Control
-                </button>
+                <strong className={styles.heading}>Source Control</strong>
                 <button
                     className={styles.iconButton}
                     title={wide ? 'Return to sidebar' : 'Expand panel'}
@@ -175,7 +174,7 @@ export default function SourceControl({ editor, activePath, wide = false, setWid
                     </PopoverNext>
                 )}
             </header>
-            <div className={styles.body} hidden={!expanded && !wide}>
+            <div className={styles.body}>
                 {ws.error && (
                     <Callout intent="warning" role="alert">
                         {ws.error}
@@ -564,7 +563,20 @@ export default function SourceControl({ editor, activePath, wide = false, setWid
     );
     return (
         <>
-            {panel}
+            <SidebarSection
+                id="project-explorer"
+                title="Project Explorer"
+                leadingAction={
+                    <button type="button" className={styles.sourceToggle} onClick={toggle}
+                        aria-label="Source Control" title="Source Control"
+                        aria-controls={panelId} aria-expanded={expanded || wide}>
+                        <Icon icon="git-branch" size={16} />
+                    </button>
+                }
+                beforeBody={panel}
+            >
+                {children}
+            </SidebarSection>
             <WorkspaceDiff diff={diff} onClose={() => setDiff(null)} />
         </>
     );

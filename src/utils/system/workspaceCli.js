@@ -13,6 +13,8 @@ import {compilePluginDirectory, validatePluginDirectory, readCliWorkspaceFiles} 
 import {checkPublishingDirectory} from '../plugins/publishing/publishingDirectory';
 import {withCliLock} from './cliLock';
 
+import {registerFeedback} from '../../../services/feedback/cli.mjs';
+
 const args = process.argv.slice(2);
 const compiler = {build: files => buildWorkspace(files, sdk, esbuild, {hostModules: false}), extractMetadata};
 const testHost = {
@@ -27,6 +29,7 @@ if (args.includes('--json') && (args.includes('--version') || args.includes('-V'
 } else {
     runFdoCli(args, {
         version: appPackage.version, workspaceOnly: true,
+        feedback: (program, report) => registerFeedback(program, report, {cli:appPackage.version, sdk:sdkPackage.version}),
         compile: directory => withCliLock(directory, () => compilePluginDirectory(directory, compiler)),
         validate: directory => validatePluginDirectory(directory, compiler),
         test: async (directory, timeoutMs) => runWorkspaceTests(await readCliWorkspaceFiles(directory), {timeoutMs}, testHost),
