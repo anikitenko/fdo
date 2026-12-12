@@ -448,7 +448,8 @@ for (const repeated of [false, true]) {
                     JSON.stringify({files: [{path: '/types.ts', contract: 'Shared types'}, {path, contract: entry ? 'Start plugin' : 'Overlay styles'},
                         ...(jsonFormat ? [{path: '/styles/category.css', contract: 'Category styles'}] : [])]}),
                     JSON.stringify({path: '/types.ts', lines: ['// Shared state', 'export type State = "open" | "closed";']}),
-                    ...(phased ? ['Not a file envelope'] : []),
+                    // Two complete blocks trigger a recoverable format error. Prose alone stops generation.
+                    ...(phased ? ['```ts\nexport const first = 1;\n```\n```ts\nexport const second = 2;\n```'] : []),
                     invalid,
                     repeated ? invalid : jsonFormat ? `Looking at the diagnostics, align the category roles.\n\`\`\`ts\n${valid}\n\`\`\`\nThe requested file is complete.` : JSON.stringify({path, lines: valid.split('\n')}),
                     // An identical second source rejection earns one flagged final round.
