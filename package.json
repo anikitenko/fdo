@@ -311,6 +311,11 @@
     "extraResources": [
       {"from": "plugin-development/skills", "to": "plugin-development/skills"},
       {
+        "from": "examples/developer-insights",
+        "to": "plugin-development/examples/developer-insights",
+        "filter": ["*.ts", "*.tsx", "*.css", "package.json", "README.md"]
+      },
+      {
         "from": "dist/legal",
         "to": "legal"
       },

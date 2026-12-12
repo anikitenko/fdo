@@ -124,3 +124,59 @@ test('classification-only plans get one corrective attempt and a model-selection
     expect(request.mock.calls[1][0].prompt).toContain('Do not return User Safety or Response Safety labels');
     expect(completed).not.toHaveBeenCalled();
 });
+
+test.each([
+    ['File: /index.ts\n', 'module.exports = class Plugin {};'],
+    ['### File: /index.ts\r\n', 'const api = require("./api");\r\nexports.start = api.start;\r\n'],
+    ['', 'const {Plugin} = require("./plugin"); new Plugin();'],
+    ['', 'module.exports.run = () => 42;'],
+    ['', 'const api = {}; export = api;'],
+])('decodes one bare module for the requested file, preserving its body', (heading, body) => {
+    expect(validateWorkspaceFile(heading + body, '/index.ts', {allowSourceFence: true}))
+        .toBe('### File: /index.ts\n```typescript\n' + body + '\n```');
+});
+
+test.each([
+    '### File: /unexpected.ts\nmodule.exports = 1;',
+    'File: /index.ts\nFile: /other.ts\nexport default 1;',
+    'File: /index.ts\nconst incomplete =',
+    'module.exports === 42;',
+    'I can fix the failing tests.',
+    '',
+])('stops generation at an unidentifiable reply without another provider call', async reply => {
+    const complete = jest.fn();
+    const onValidation = jest.fn();
+    const request = jest.fn().mockResolvedValueOnce(JSON.stringify({files: [{path, contract: 'Shared types'}, {path: '/index.ts', contract: 'Entry'}]}))
+        .mockResolvedValueOnce(source).mockResolvedValueOnce(reply);
+    await expect(generateStagedWorkspace({prompt: 'Build', streamFiles: true, request, onFileCompleted: complete, onValidation}))
+        .rejects.toMatchObject({failure: {code: 'WORKSPACE_SOURCE_MISSING', path: '/index.ts', completedFileCount: 1}});
+    expect(request).toHaveBeenCalledTimes(3);
+    expect(complete).toHaveBeenCalledTimes(1);
+    expect(onValidation).toHaveBeenLastCalledWith(expect.objectContaining({path: '/index.ts', repairAvailable: false}));
+});
+
+test('a scoped repair retains its target and original file after one unusable provider response', async () => {
+    const original = 'export const value = 1;';
+    const workspaceFiles = [{path: '/index.ts', content: original}];
+    const request = jest.fn().mockResolvedValue('I will update the plugin.');
+    const completed = jest.fn();
+    await expect(generateStagedWorkspace({prompt: 'Fix value', repairPaths: ['/index.ts'], workspaceFiles,
+        streamFiles: true, request, onFileCompleted: completed})).rejects.toMatchObject({
+        failure: {code: 'SCOPED_REPAIR_SOURCE_MISSING', path: '/index.ts', workspaceChanged: false},
+    });
+    expect(request).toHaveBeenCalledTimes(1);
+    expect(completed).not.toHaveBeenCalled();
+    expect(workspaceFiles[0].content).toBe(original);
+});
+
+test('a fenced comment-only blocker cannot replace the scoped entry or trigger a paid format retry', async () => {
+    const workspaceFiles = [{path: '/index.ts', content: 'export const active = true;'}];
+    const request = jest.fn().mockResolvedValue('```typescript\n/* Blocked. Preserve the original file. */\n```');
+    const completed = jest.fn();
+    await expect(generateStagedWorkspace({prompt: 'Repair the button', repairPaths: ['/index.ts'], workspaceFiles,
+        streamFiles: true, request, onFileCompleted: completed})).rejects.toMatchObject({
+        failure: {code: 'SCOPED_REPAIR_SOURCE_MISSING', path: '/index.ts', workspaceChanged: false},
+    });
+    expect(completed).not.toHaveBeenCalled();
+    expect(request).toHaveBeenCalledTimes(1);
+});

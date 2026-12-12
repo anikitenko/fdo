@@ -5,7 +5,7 @@ import {ipcMain} from 'electron';
 import {registerAiCodingAgentHandlers} from '../../src/ipc/ai_coding_agent';
 import {AiCodingAgentChannels} from '../../src/ipc/channels';
 import {generateStagedWorkspace} from '../../src/utils/ai/generation/codingWorkspaceGeneration';
-import {createCodingGenerationFailure} from '../../src/utils/ai/assistant/aiCodingFailure';
+import {createCodingGenerationFailure, createScopedRepairFailure, SCOPED_REPAIR_INVALID_EDITS} from '../../src/utils/ai/assistant/aiCodingFailure';
 
 jest.mock('electron', () => ({ipcMain: {handle: jest.fn()}, app: {isPackaged: false}}));
 jest.mock('electron-log/main', () => ({warn: jest.fn()}));
@@ -15,8 +15,10 @@ jest.mock('../../src/utils/sdk/installedSdkValidation', () => ({createInstalledS
 }}));
 jest.mock('../../src/utils/ai/generation/codingWorkspaceGeneration', () => ({generateStagedWorkspace: jest.fn(), useStagedWorkspaceGeneration: () => true}));
 
-test('terminal generator failure crosses both stream and invoke boundaries without parsing wording', async () => {
-    const error = createCodingGenerationFailure('A completely different error message', {path: '/plugin/lifecycle-styles.ts', completedFileCount: 4, pendingFileCount: 2});
+test.each([
+    createCodingGenerationFailure('A completely different error message', {path: '/plugin/lifecycle-styles.ts', completedFileCount: 4, pendingFileCount: 2}),
+    createScopedRepairFailure('The assistant proposed zero edits', '/index.ts', undefined, SCOPED_REPAIR_INVALID_EDITS),
+])('terminal failure crosses stream and invoke boundaries without parsing wording (%#)', async error => {
     generateStagedWorkspace.mockRejectedValueOnce(error);
     registerAiCodingAgentHandlers();
     const handler = ipcMain.handle.mock.calls.find(([channel]) => channel === AiCodingAgentChannels.PLAN_CODE)[1];

@@ -1,3 +1,4 @@
+import {OMITTED_PACKAGE_FIELDS} from './publishingSourcePolicy';
 import {isUtf8} from 'node:buffer';
 import {sourcePathProblem, sourceFileProblem} from './registryPolicy/archive-path';
 import {validateSourceFiles, MAX_ENTRIES, MAX_FILE_BYTES, MAX_EXPANDED_BYTES} from './registryPolicy/source-archive';
@@ -44,10 +45,6 @@ export function explainPublishingError(message) {
     const hint = GUIDANCE.find(([pattern]) => pattern.test(message));
     return hint ? `${message}\n  How to fix:\n${hint[1].map((line, i) => `    ${i + 1}. ${line}`).join('\n')}` : message;
 }
-
-// Keep this list aligned with the registry's top-level package policy.
-const OMITTED_PACKAGE_FIELDS = ['scripts', 'bin', 'exports', 'optionalDependencies',
-    'bundledDependencies', 'bundleDependencies', 'overrides', 'resolutions'];
 
 const PROTECTED_PACKAGE_FIELDS = new Set(['name', 'version', 'author', 'description', 'source', 'main',
     'module', 'fdo', 'dependencies', 'peerDependencies']);

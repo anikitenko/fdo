@@ -1,5 +1,6 @@
 /** @jest-environment node */
-import {createAiObservabilityTrace} from '../../src/ipc/ai/observability';
+import {generateStagedWorkspace} from '../../src/utils/ai/generation/codingWorkspaceGeneration';
+import {createAiObservabilityTrace, startCompactRepairTrace} from '../../src/ipc/ai/observability';
 import {storedObservabilityConfig, langfuseConfig} from '../../src/utils/persistence/observabilityConfig';
 import {saveTrace} from '../../src/utils/persistence/observabilityStorage';
 jest.mock('../../src/utils/persistence/observabilityConfig', () => ({storedObservabilityConfig: jest.fn(), langfuseConfig: jest.fn(), exportDestination: () => 'project'}));
@@ -25,4 +26,72 @@ test('explicit content capture includes bounded input/output, redacts credential
 test('disabled recording and exporting produce no local history', async () => {
     storedObservabilityConfig.mockReturnValue({localTracing: false});
     const trace = createAiObservabilityTrace(); await trace.finish(); expect(saveTrace).not.toHaveBeenCalled();
+});
+
+describe('local diagnostics for a compact file repair', () => {
+    const path = '/private-project.ts';
+    const source = 'export const marker = "private-source";';
+    function repair(replies, {resume = true, ...options} = {}) {
+        const request = jest.fn(async ({onProviderDispatch}) => {
+            onProviderDispatch?.();
+            const response = replies.shift();
+            if (response instanceof Error) throw response;
+            return response;
+        });
+        const result = generateStagedWorkspace({prompt: 'private-prompt', workspaceFiles: [{path, content: source}],
+            repairPaths: [path], repairRecoveryPath: resume ? path : undefined, request, startCompactRepairTrace, ...options});
+        return {result, request};
+    }
+    const saved = () => saveTrace.mock.calls[0][0];
+
+    test.each([
+        [JSON.stringify({edits: []}), {knownFields: ['edits'], editCount: 0, reason: 'the assistant proposed zero edits'}],
+        [JSON.stringify({'private-key': 'private-value'}), {knownFields: [], otherFieldCount: 1, reason: 'reply is missing the edits array'}],
+        [JSON.stringify({path: '/private-other.ts', edits: [{start: 1, end: 1, after: 'private-edit'}]}),
+            {editCount: 1, editShape: 'line range', reason: 'reply targets a different file'}],
+        ['private-prose', {replyShape: 'invalid JSON', reason: 'expected one complete JSON edits object'}],
+        [new Error('private-provider-error'), {replyShape: 'no reply', reason: 'request did not complete'}],
+    ])('preserves evidence without raw text even when chat export and capture are on (%#)', async (reply, observation) => {
+        storedObservabilityConfig.mockReturnValue({localTracing: true, captureContent: true});
+        langfuseConfig.mockReturnValue({enabled: true});
+        const {result, request} = repair([reply]);
+        await expect(result).rejects.toThrow();
+        expect(request).toHaveBeenCalledTimes(1);
+        expect(saveTrace).toHaveBeenCalledTimes(1);
+        expect(saveTrace.mock.calls[0][1]).toBeNull();
+        expect(saved()).toMatchObject({name: 'Coding Assistant compact repair', status: 'failed', captureContent: false,
+            attempts: [{requestedFormat: 'line ranges', providerDispatches: 1, ...observation}]});
+        expect(JSON.stringify(saved())).not.toContain('private');
+    });
+
+    test('links an exact-match failure to the line-range request and its validation outcome', async () => {
+        const {result, request} = repair([new Error('max_output_tokens'),
+            JSON.stringify({edits: [{before: 'private-missing', after: 'private-replacement'}]}),
+            JSON.stringify([{start: 1, end: 1, after: 'export const marker = 2;'}])], {resume: false});
+        await expect(result).resolves.toContain('marker = 2');
+        expect(request).toHaveBeenCalledTimes(3);
+        expect(saveTrace).toHaveBeenCalledTimes(1);
+        expect(saved()).toMatchObject({status: 'completed', attempts: [
+            {requestedFormat: 'exact text', editShape: 'exact text', editCount: 1, providerDispatches: 1, matchCount: 0},
+            {requestedFormat: 'line ranges', replyShape: 'array', editCount: 1, providerDispatches: 1, outcome: 'file validation passed'},
+        ]});
+        expect(JSON.stringify(saved())).not.toContain('private');
+    });
+
+    test('distinguishes a decoded file that leaves the implementation unchanged', async () => {
+        await expect(repair([JSON.stringify({path, content: source})]).result).rejects.toThrow('unchanged');
+        expect(saved().attempts[0]).toMatchObject({knownFields: ['path', 'content'], reason: 'unchanged file'});
+    });
+    test('Langfuse alone cannot enable these diagnostics', async () => {
+        storedObservabilityConfig.mockReturnValue({localTracing: false, captureContent: true});
+        langfuseConfig.mockReturnValue({enabled: true});
+        await expect(repair(['{}']).result).rejects.toThrow('missing the edits array');
+        expect(saveTrace).not.toHaveBeenCalled();
+    });
+    test('trace storage failure preserves the original repair error and request count', async () => {
+        saveTrace.mockRejectedValueOnce(new Error('Storage unavailable'));
+        const {result, request} = repair(['{}']);
+        await expect(result).rejects.toThrow('missing the edits array');
+        expect(request).toHaveBeenCalledTimes(1);
+    });
 });

@@ -1,3 +1,5 @@
+import {desktopEnvironment} from '../../services/plugin-mcp/desktop-environment.cjs';
+import {cliExecutable} from '../utils/system/installFDOCLI';
 import {importRootCertificate} from '../utils/system/certificateImports';
 import {registerRegistryCertificateHandlers} from './registryCertificates';
 import {NotificationCenter} from '../utils/desktop/NotificationCenter';
@@ -397,6 +399,11 @@ export function registerSettingsHandlers() {
     });
     registerAiExtensionsHandlers({
         ipcMain, dialog, BrowserWindow, settings,
+        bundledMcp: {
+            command: cliExecutable({osType: process.platform, packaged: app.isPackaged}),
+            args: app.isPackaged ? ['mcp'] : [app.getAppPath(), 'mcp'],
+            environment: desktopEnvironment(),
+        },
         bundledSkillRoot: path.join(app.isPackaged ? process.resourcesPath : app.getAppPath(), 'plugin-development', 'skills'),
         openExternal: url => shell.openExternal(url),
     });

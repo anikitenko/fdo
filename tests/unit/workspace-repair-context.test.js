@@ -81,3 +81,11 @@ export function read() { return lastHandledResult; }`};
     expect(evidence).toContain('restore mocked methods');
     expect(target.content).toContain('(globalThis as any).lastHandledResult = data');
 });
+
+test.each(['await import("./index")', 'require("./index")'])('implementation repair sees the click helper and assertion behind %s', load => {
+    const tests = {path: '/render.test.ts', content: 'async function fixture() { const plugin = ' + load + '; return plugin; }\nasync function save() { dispatch("save-password"); assert.equal(writes.length, 1); }'};
+    const context = workspaceRepairContext('/index.ts', [{path: '/index.ts', content: 'export class Plugin {}'}, tests,
+        {path: '/other.test.ts', content: 'function example(require) { require("./index"); }'}]);
+    expect(context).toContain(tests.content);
+    expect(context).not.toContain('/other.test.ts');
+});

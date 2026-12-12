@@ -149,3 +149,11 @@ test('registrations are owned by providers and malformed results never escape as
     const pending=invoke(consumer,{target:alias});const failure=expect(pending).rejects.toMatchObject({code:'ACCESS_DENIED'});
     const invocation=dispatched();delete bindings.consumer[aliasCap];reply(invocation);await failure;
  });
+
+test.each(['feedback-overview','feedback-findings','feedback-issues'])('retired grant %s cannot be rebound to a plugin',async name=>{
+    const old = {providerId:'fdo-platform',name,version:1};
+    const imposter = endpoint('fdo-platform',['plugins.shared.provide']);
+    await expect(imposter.request({op:'register',definition:{name,version:1,description:'Old target'},methods:['list']})).rejects.toMatchObject({code:'ACCESS_DENIED'});
+    const viewer = endpoint('viewer',['plugins.shared.use',capability(old)]);
+    await expect(invoke(viewer,{target:old,method:'list',input:{}})).rejects.toMatchObject({code:'ACCESS_DENIED'});
+});

@@ -19,15 +19,36 @@ async function connect(t, ...args) {
 const call = (client, name, args = {}) => client.callTool({name:'fdo_' + name, arguments:args});
 test('catalog and unapproved workspace', async t => {
     const c = await connect(t);
-    assert.equal((await c.listTools()).tools.length, 16);
+    assert.equal((await c.listTools()).tools.length, 26);
     for (const {uri} of (await c.listResources()).resources) assert.ok((await c.readResource({uri})).contents[0].text);
     assert.equal((await call(c,'inspect_plugin')).structuredContent.code,'WORKSPACE_UNAUTHORIZED');
+});
+test('developer feedback needs neither a workspace nor a store', async t => {
+    const c = await connect(t);
+    const draft = {source:'human', category:'sdk-bug', component:'sdk', title:'Example', description:'Observation', project:'private-project'};
+    const prepared = (await call(c,'prepare_feedback_issue',{draft})).structuredContent;
+    assert.equal(prepared.url,'https://github.com/anikitenko/fdo/issues/new?template=developer_feedback.yml');
+    assert.match(prepared.body,/Observation/);
+    assert.doesNotMatch(JSON.stringify(prepared), /private-project/);
+    for (const restriction of [{sensitivity:'private'}, {category:'security'}, {category:'isolation'}]) {
+        const response = (await call(c,'prepare_feedback_issue',{draft:{...draft,...restriction}})).structuredContent;
+        assert.deepEqual(response,{url:'https://github.com/anikitenko/fdo/blob/main/SECURITY.md',privateReporting:true});
+    }
 });
 test('workspace adapters and enforcement over stdio', async t => {
     const dir = await realpath(await mkdtemp(join(tmpdir(),'mcp-test-')));
     t.after(() => rm(dir,{recursive:true,force:true}));
     const c = await connect(t,'--workspace',dir);
     const {tools} = await c.listTools();
+    const feedback = await call(c,'create_feedback',{draft:{source:'agent',category:'other',component:'sdk',title:'Example',description:'Example observation'}});
+    assert.equal((await call(c,'validate_feedback',feedback.structuredContent)).structuredContent.valid,true);
+    assert.equal((await call(c,'request_feedback_submission')).structuredContent.code,'APPROVAL_REQUIRED');
+    const {id}=feedback.structuredContent.report;
+    assert.equal((await call(c,'inspect_feedback',{id})).structuredContent.report.id,id);
+    const second=await connect(t,'--workspace',dir);
+    assert.equal((await call(second,'export_feedback',{id})).structuredContent.code,'REPORT_UNAVAILABLE');
+    assert.ok((await call(c,'collect_diagnostics',{scope:'logs'})).isError);
+    assert.equal((await call(c,'collect_diagnostics',{scope:'runtime'})).structuredContent.data.node,process.version);
     const scaffold = tools.find(tool => tool.name === 'fdo_scaffold_plugin');
     const {pattern, maxLength} = scaffold.inputSchema.properties.name;
     assert.equal(maxLength, 48);
@@ -72,4 +93,20 @@ test('client deadline cancels a CLI call and releases the workspace', async t =>
     assert.equal(response.structuredContent.code,'DESKTOP_UNAVAILABLE');
     await c.close();
     assert.equal(c.transport,undefined);
+});
+
+test('authorized project store is shared across processes and clients cannot select another project',async t=>{
+    const root=await realpath(await mkdtemp(join(tmpdir(),'feedback-mcp-')));
+    t.after(()=>rm(root,{recursive:true,force:true}));
+    const store=join(root,'store');
+    const client=await connect(t,'--workspace',root,'--feedback-store',store,'--feedback-project','monitor');
+    const draft={source:'agent',category:'other',component:'sdk',title:'SDK test',description:'Synthetic integration fixture'};
+    assert.equal((await call(client,'create_feedback',{draft:{...draft,project:'other'}})).structuredContent.code,'WORKSPACE_UNAUTHORIZED');
+    assert.equal((await call(client,'create_feedback',{draft})).structuredContent.report.project,'monitor');
+    const data=(await call(client,'get_feedback_overview')).structuredContent;
+    const {execFileSync}=await import('node:child_process');
+    const cli=JSON.parse(execFileSync(process.execPath,['dist/cli/fdo.cjs','--json','feedback','--store',store,'overview','--shared-project','monitor']));
+    delete cli.data.createdAt;
+    assert.deepEqual(data,cli.data);
+    assert.equal(data.total,1);
 });

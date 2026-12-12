@@ -31,7 +31,7 @@ export default function ObservabilityPanel() {
             {(data.storage?.error || data.lastExportError) && <Callout intent="warning" style={{marginBottom: 12}}>{data.storage?.error || data.lastExportError}</Callout>}
             <Switch label="Record AI traces locally" checked={form.localTracing} disabled={!!busy} onChange={event => setForm({...form, localTracing: event.target.checked})}/>
             <Switch label="Include prompts, responses, and tool content" checked={form.captureContent} disabled={!!busy} onChange={event => setForm({...form, captureContent: event.target.checked})}/>
-            <p className="bp6-text-muted">Trace content is encrypted using your OS credential store. When content capture is off, traces contain timings, outcomes, and basic metadata.</p>
+            <p className="bp6-text-muted">Trace content is encrypted using your OS credential store. When content capture is off, traces contain timings, outcomes, and basic metadata. Coding Assistant compact repairs record a local diagnostic with edit formats, attempts, and validation results. Prompt and response text are always omitted from that diagnostic.</p>
             <H3 style={{marginTop: 24}}>Langfuse</H3>
             <p className="bp6-text-muted">Export AI traces to your Langfuse project. Enabling export also records encrypted traces locally so interrupted exports can resume.</p>
             {overrides.length > 0 && <Callout intent="primary" style={{marginBottom: 12}}>Environment variables override these fields: {overrides.join(', ')}. Change those variables and restart FDO to edit them here.</Callout>}

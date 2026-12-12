@@ -1,3 +1,4 @@
+import {startCompactRepairTrace} from './ai/observability';
 import {buildPublishingAgentContext} from '../utils/plugins/publishing/publishingAgentContext';
 import {INVESTIGATION_CONTRACT} from '../components/editor/utils/aiCodingAgentInvestigation';
 import {assistantRecords, assistantCredentials} from '../utils/persistence/aiCredentialSettings.cjs';
@@ -9,6 +10,7 @@ import {selectedCodexSkills} from '../utils/ai/codex/codexSkills';
 import {explicitCodexSkillNames, withCodexSkillDisclosure} from '../utils/ai/codex/codexSkillDisclosure';
 import {smallerScopeGenerationPrompt} from '../utils/ai/generation/codingGenerationRecoveryPrompt';
 import path from 'node:path';
+import {open, writeFile, unlink} from 'node:fs/promises';
 import {createGenerationCheckpointStore, generationCheckpointSummary, generationImageFingerprint} from '../utils/ai/generation/codingGenerationCheckpoint';
 import {codingFailureMetadata} from '../utils/ai/assistant/aiCodingFailure';
 import {createPluginGuideReview} from "../utils/plugins/authoring/pluginGuideReview";
@@ -425,7 +427,7 @@ async function runCodexCliStream(event, requestId, assistantInfo, prompt, option
             run: async stepPrompt => {
                 await session.isolation.assertAuthentication?.();
                 return runCodexCliTransport(event, requestId, assistantInfo, stepPrompt,
-                    {...options, cliSession: session, deferCompletion: true, suppressContent: true});
+                    {...options, allowSkillRequests: true, cliSession: session, deferCompletion: true, suppressContent: true});
             },
         });
         if (result.success && !options.deferCompletion) sendCodingEvent(event, AiCodingAgentChannels.on_off.STREAM_DONE, {requestId, fullContent: result.content});
@@ -433,7 +435,7 @@ async function runCodexCliStream(event, requestId, assistantInfo, prompt, option
     } finally {if (ownsSession && session) await closeCliSession(session);}
 }
 
-async function runCodexCliTransport(event, requestId, assistantInfo, prompt, {deferCompletion = false, maximumResponseCharacters, cliSession, suppressContent = false} = {}) {
+async function runCodexCliTransport(event, requestId, assistantInfo, prompt, {deferCompletion = false, maximumResponseCharacters, cliSession, suppressContent = false, recoverySchema, allowSkillRequests = false, onProviderDispatch} = {}) {
     const invocation = cliSession?.invocation || await resolveCodexExecutable(assistantInfo);
     const hooks = cliSession?.hooks || selectedCodexHooks(settings.get('ai.codexHooks', []), assistantInfo.id);
     const mcpServers = cliSession?.mcpServers || selectedCodexMcpServers(settings.get('ai.codexMcpServers', []), assistantInfo.id);
@@ -451,7 +453,7 @@ async function runCodexCliTransport(event, requestId, assistantInfo, prompt, {de
         model: assistantInfo?.model || "",
         command: invocation.command || "",
     };
-    const buildExecArgs = (jsonMode) => {
+    const buildExecArgs = (jsonMode, schemaPath, finalPath) => {
         const execArgs = [
             ...(invocation.args || []),
             "exec",
@@ -472,6 +474,8 @@ async function runCodexCliTransport(event, requestId, assistantInfo, prompt, {de
         if (jsonMode && invocation.execCapabilities?.supportsJson) {
             execArgs.push("--json");
         }
+        if (finalPath) execArgs.push('--output-last-message', finalPath);
+        if (schemaPath) execArgs.push('--output-schema', schemaPath);
         if (hooks.length) execArgs.push('--dangerously-bypass-hook-trust');
         execArgs.push('-c', `features.hooks=${hooks.length ? 'true' : 'false'}`);
         // This integration generates proposals from supplied context; it does not need local tools.
@@ -488,14 +492,22 @@ async function runCodexCliTransport(event, requestId, assistantInfo, prompt, {de
         reserveLiveAiTestRequest();
         const isolation = cliSession?.isolation || await createPluginAssistantIsolation(invocation, "codex-cli", [app.getAppPath(), app.getPath("userData"), process.resourcesPath, process.execPath],
             {codexSkills: selectedCodexSkills(settings.get('ai.codexSkills', []), assistantInfo.id), codexMcpServers: mcpServers, codexHooks: hooks});
+        const schemaPath = recoverySchema && !allowSkillRequests && invocation.execCapabilities?.supportsOutputSchema
+            ? path.join(isolation.options.cwd, 'fdo-response-' + randomUUID() + '.json') : null;
+        const finalPath = recoverySchema && invocation.execCapabilities?.supportsLastMessage
+            ? path.join(isolation.options.cwd, 'fdo-final-' + randomUUID() + '.json') : null;
+        let finalFile;
         let child;
         try {
-        return await new Promise((resolve, reject) => {
-            const execArgs = buildExecArgs(jsonMode);
+        if (finalPath) finalFile = await open(finalPath, 'wx+', 0o600);
+        if (schemaPath) await writeFile(schemaPath, JSON.stringify(recoverySchema), {mode: 0o600, flag: 'wx'});
+        const result = await new Promise((resolve, reject) => {
+            const execArgs = buildExecArgs(jsonMode, schemaPath, finalPath);
             const heartbeatIntervalMs = 10000;
             const startedAt = Date.now();
             let firstContentAt = null;
             child = spawn(isolation.command, [...isolation.args, ...execArgs], isolation.options);
+            onProviderDispatch?.();
             if (cliSession) cliSession.child = child;
             child.stdout.setEncoding?.('utf8'); child.stderr.setEncoding?.('utf8');
             const responseDeadline = cliCodingResponseDeadline(assistantInfo, child, reject);
@@ -550,7 +562,7 @@ async function runCodexCliTransport(event, requestId, assistantInfo, prompt, {de
                         { phase: generationActive ? "generation-wait" : "waiting-for-first-content", elapsedMs },
                     );
                     if (shouldRetryCodexWithoutJsonEarly({
-                        jsonMode: jsonMode && !mcpServers.length && !hooks.length,
+                        jsonMode: jsonMode && !recoverySchema && !mcpServers.length && !hooks.length,
                         retrying,
                         generationActive,
                         elapsedMs,
@@ -586,7 +598,7 @@ async function runCodexCliTransport(event, requestId, assistantInfo, prompt, {de
                 catch (error) {clearInterval(heartbeat); responseDeadline.clear(); reject(error); return;}
                 responseDeadline.content();
                 fullContent += piece;
-                if (!suppressContent) sendCodingEvent(event, AiCodingAgentChannels.on_off.STREAM_DELTA, {
+                if (!suppressContent && !finalFile) sendCodingEvent(event, AiCodingAgentChannels.on_off.STREAM_DELTA, {
                     requestId,
                     type: "content",
                     content: piece,
@@ -762,7 +774,29 @@ async function runCodexCliTransport(event, requestId, assistantInfo, prompt, {de
                 });
             });
         });
+        if (finalFile && !result.cancelled && !result.earlyRetryTriggered) {
+            // Read only the inode opened by the host. Progress events, including
+            // older runtimes' unphased messages, are never part of this envelope.
+            const {size} = await finalFile.stat();
+            enforceCodingResponseSize(size, maximumResponseCharacters * 4);
+            const bytes = Buffer.alloc(size);
+            let offset = 0;
+            while (offset < size) {
+                const {bytesRead} = await finalFile.read(bytes, offset, size - offset, offset);
+                if (!bytesRead) break;
+                offset += bytesRead;
+            }
+            result.content = bytes.toString('utf8', 0, offset).trim();
+            enforceCodingResponseSize(result.content.length, maximumResponseCharacters);
+            result.retryWithoutJson = false;
+            if (!suppressContent && result.content) sendCodingEvent(event, AiCodingAgentChannels.on_off.STREAM_DELTA,
+                {requestId, type: 'content', content: result.content});
+        }
+        return result;
         } finally {
+            if (finalFile) await finalFile.close();
+            if (finalPath) await unlink(finalPath).catch(() => {});
+            if (schemaPath) await unlink(schemaPath).catch(() => {});
             if (cliSession) await stopCliChild(child);
             else await closeCliSession({child, isolation});
         }
@@ -780,7 +814,7 @@ async function runCodexCliTransport(event, requestId, assistantInfo, prompt, {de
             throw new AiCodingRequestCancelledError();
         }
         let usedJsonFallback = false;
-        if (result.retryWithoutJson) {
+        if (result.retryWithoutJson && !recoverySchema) {
             usedJsonFallback = true;
             markCodexJsonModeCooldown(jsonPreference, undefined, result.earlyRetryTriggered ? "progress-only-json-early-retry" : "progress-only-json");
             if (!result.earlyRetryTriggered) {
@@ -798,7 +832,7 @@ async function runCodexCliTransport(event, requestId, assistantInfo, prompt, {de
             }
         }
 
-        if (!result.content.trim()) {
+        if (!result.content.trim() && !recoverySchema) {
             //noinspection ExceptionCaughtLocallyJS
             throw new Error("Codex did not produce any assistant text for this request. Try a narrower prompt or another assistant.");
         }
@@ -851,7 +885,7 @@ async function runCodexCliTransport(event, requestId, assistantInfo, prompt, {de
     }
 }
 
-async function runGeminiCliStream(event, requestId, assistantInfo, prompt, {deferCompletion = false, maximumResponseCharacters, cliSession} = {}) {
+async function runGeminiCliStream(event, requestId, assistantInfo, prompt, {deferCompletion = false, maximumResponseCharacters, cliSession, onProviderDispatch} = {}) {
     const invocation = cliSession?.invocation || await resolveGeminiCliInvocation({configuredPath: assistantInfo?.executablePath});
     const isolation = cliSession?.isolation || await createPluginAssistantIsolation(invocation, 'gemini-cli');
     let child;
@@ -861,6 +895,7 @@ async function runGeminiCliStream(event, requestId, assistantInfo, prompt, {defe
             const args = [...isolation.args, ...(invocation.args || []), '--prompt', 'Follow the task supplied on stdin exactly.', '--output-format', 'text',
                 ...(assistantInfo.model ? ['--model', String(assistantInfo.model)] : [])];
             child = spawn(isolation.command, args, isolation.options);
+            onProviderDispatch?.();
             if (cliSession) cliSession.child = child;
             child.stdout.setEncoding?.('utf8'); child.stderr.setEncoding?.('utf8');
             const responseDeadline = cliCodingResponseDeadline(assistantInfo, child, reject);
@@ -899,7 +934,7 @@ async function runGeminiCliStream(event, requestId, assistantInfo, prompt, {defe
     }
 }
 
-async function runCodingPrompt(event, requestId, assistantInfo, prompt, { image = null, workspace = false, workspaceFiles, repairPaths, repairRecoveryPath, userRequirements, generationCheckpoint, investigationStep = false, maxOutputTokens } = {}) {
+async function runCodingPrompt(event, requestId, assistantInfo, prompt, { image = null, workspace = false, workspaceFiles, repairPaths, repairRecoveryPath, refreshGuideFingerprint, userRequirements, generationCheckpoint, investigationStep = false, maxOutputTokens } = {}) {
     registerActiveCodingRequest(requestId);
     let stopObservingSender = () => {};
     let cliSession;
@@ -1073,8 +1108,9 @@ async function runCodingPrompt(event, requestId, assistantInfo, prompt, { image 
                 }
             }
             const content = await generateStagedWorkspace({
-                prompt, workspaceFiles, repairPaths, repairRecoveryPath, assertActive,
+                prompt, workspaceFiles, repairPaths, repairRecoveryPath, startCompactRepairTrace, refreshGuideFingerprint, assertActive,
                 resumeCheckpoint: generationCheckpoint?.mode === 'resume' ? savedCheckpoint : null,
+                retrySourcePath: generationCheckpoint?.mode === 'resume' ? generationCheckpoint.retrySourcePath : undefined,
                 reuseCheckpoint: generationCheckpoint?.mode === 'smaller-scope' ? savedCheckpoint : null,
                 onCheckpoint: async progress => {
                     if (!generationCheckpoint) return;
@@ -1102,7 +1138,7 @@ async function runCodingPrompt(event, requestId, assistantInfo, prompt, { image 
                     {requestId, type: 'estimate-complete', path}),
                 onStage: stage => sendCodingEvent(event, AiCodingAgentChannels.on_off.STREAM_DELTA,
                     {requestId, type: 'stage', ...stage}),
-                request: async ({prompt: stagePrompt, maxOutputTokens, maximumResponseCharacters, minimumRequests, responseSchema, bufferedResponse, workspaceStep, includeImage = true}) => {
+                request: async ({prompt: stagePrompt, maxOutputTokens, maximumResponseCharacters, minimumRequests, responseSchema, bufferedResponse, workspaceStep, onProviderDispatch, includeImage = true}) => {
                     // The workspace orchestrator owns plan/file output-limit
                     // recovery. A generic complete-answer retry can repeat an
                     // oversized plan or module and leak a premature UI error.
@@ -1126,7 +1162,7 @@ async function runCodingPrompt(event, requestId, assistantInfo, prompt, { image 
                             assertLiveAiTestRequestsAvailable(minimumRequests);
                             return runCodingPromptAttempt(event, requestId, assistantInfo, stagePrompt, {
                                 cliSession, image: includeImage ? image : null, maxOutputTokens, maximumResponseCharacters, responseSchema, bufferedResponse, workspaceStep, deferCompletion: true, suppressOutputLimitError: true,
-                                suppressProviderTimeoutError: true, suppressTransientError,
+                                suppressProviderTimeoutError: true, suppressTransientError, onProviderDispatch,
                             });
                         },
                         onRetry: ({delayMs}) => {
@@ -1166,7 +1202,7 @@ async function runCodingPrompt(event, requestId, assistantInfo, prompt, { image 
     }
 }
 
-async function runCodingPromptAttempt(event, requestId, assistantInfo, prompt, {image = null, suppressOutputLimitError = false, suppressProviderTimeoutError = false, suppressTransientError = false, maxOutputTokens, maximumResponseCharacters, responseSchema, bufferedResponse, workspaceStep, deferCompletion = false, cliSession} = {}) {
+async function runCodingPromptAttempt(event, requestId, assistantInfo, prompt, {image = null, suppressOutputLimitError = false, suppressProviderTimeoutError = false, suppressTransientError = false, maxOutputTokens, maximumResponseCharacters, responseSchema, bufferedResponse, workspaceStep, deferCompletion = false, cliSession, onProviderDispatch} = {}) {
     const attemptStartedAt = Date.now();
     const stepDetails = workspaceStep ? {workspaceStep} : {};
     // Planning and file generation both honor the saved thinking preference.
@@ -1202,9 +1238,10 @@ async function runCodingPromptAttempt(event, requestId, assistantInfo, prompt, {
         if (isCliProvider) {
             const entry = workspaceStep ? usageLedger.begin(assistantInfo.provider, assistantInfo.model) : null;
             try {
-                const options = {deferCompletion, maximumResponseCharacters, cliSession};
+                const options = {deferCompletion, maximumResponseCharacters, cliSession, onProviderDispatch};
                 const result = assistantInfo.provider === 'codex-cli'
-                    ? await runCodexCliStream(event, requestId, assistantInfo, scopedPrompt, options)
+                    ? await runCodexCliStream(event, requestId, assistantInfo, scopedPrompt, {...options,
+                        recoverySchema: responseSchema?.properties?.outcome?.enum?.includes('missing-sdk-api') ? responseSchema : undefined})
                     : await runGeminiCliStream(event, requestId, assistantInfo, scopedPrompt, options);
                 entry?.finish(result.success ? 'completed' : 'failed');
                 return result;
@@ -1321,6 +1358,7 @@ async function runCodingPromptAttempt(event, requestId, assistantInfo, prompt, {
                 .reduce((total, message) => total + String(message.content || '').length, 0) || 0,
             hasImage: !!image, structured: !!responseSchema,
             maxOutputTokens: Math.min(maxOutputTokens || CODING_MAX_OUTPUT_TOKENS, CODING_MAX_OUTPUT_TOKENS)});
+        onProviderDispatch?.();
         const resp = await Promise.race([
             sendCodingLlmRequest(llm, scopedPrompt, image, {
                 ...(assistantInfo.provider === "ollama" ? {options: ollamaLlmOptions(assistantInfo).options} : {}),
@@ -1329,6 +1367,7 @@ async function runCodingPromptAttempt(event, requestId, assistantInfo, prompt, {
                 onProviderRetry: ({reason, nativeSchemaFallback}) => {
                     if (isActiveCodingRequestCancelled(requestId)) throw new AiCodingRequestCancelledError();
                     reserveLiveAiTestRequest();
+                    onProviderDispatch?.();
                     recordE2ECodingLifecycle("provider-routing-retry", requestId, {reason, nativeSchemaFallback});
                     sendBackendStatus(event, requestId, reason === "mandatory-reasoning"
                         ? "This endpoint requires reasoning. Retrying with its default reasoning setting; the output token limit is unchanged."
@@ -1499,6 +1538,13 @@ ${JSON.stringify(suppliedFiles.map(({path, content}) => ({path, content})))}
 END VIRTUAL PLUGIN WORKSPACE SOURCE
 ` : "";
     const workspaceContext = `${context ? `Workspace context:\n${context}\n` : ""}${candidateContext}`;
+    if (staged && repairPaths !== undefined) {
+        return `Repair the reported plugin defects in the host-selected files. Preserve the installed SDK contracts, acceptance criteria and unaffected behavior.
+USER REQUEST
+${prompt}
+${workspaceContext}
+Use the candidate source and response format supplied for the current file step.`;
+    }
     if (!staged && repairPaths !== undefined) {
         const available = new Set(suppliedFiles.map(file => file.path));
         if (!Array.isArray(repairPaths) || !repairPaths.length || repairPaths.some(path => !available.has(path))) {
@@ -1978,7 +2024,7 @@ async function handlePlanCode(event, data) {
                 //noinspection ExceptionCaughtLocallyJS
                 throw new Error('Choose a checkpoint recovery mode.');
             }
-            if (!focusedEdit) generationCheckpoint = {store: checkpointStore(), workspaceId, id: checkpointId, mode: recoveryMode};
+            if (!focusedEdit) generationCheckpoint = {store: checkpointStore(), workspaceId, id: checkpointId, mode: recoveryMode, retrySourcePath: recoveryPath};
         } else if (checkpointId) {
             //noinspection ExceptionCaughtLocallyJS
             throw new Error('Checkpoint recovery requires workspace generation and cannot be used for a scoped repair.');
@@ -2015,7 +2061,7 @@ async function handlePlanCode(event, data) {
                 : "Preparing full plugin scaffold request.",
             { phase: "prepare", executionMode, promptLength: fullPrompt.length, contextLength: context?.length || 0 },
         );
-        const result = await runCodingPrompt(event, requestId, assistantInfo, fullPrompt, { image, workspace: true, workspaceFiles, repairPaths, repairRecoveryPath,
+        const result = await runCodingPrompt(event, requestId, assistantInfo, fullPrompt, { image, workspace: true, workspaceFiles, repairPaths, repairRecoveryPath, refreshGuideFingerprint: data.refreshGuideFingerprint === true,
             generationCheckpoint, userRequirements: typeof userRequirements === 'string' && userRequirements.trim() ? userRequirements : prompt });
         // Every provider/model must satisfy scaffold guide completeness,
         // independently of bulk versus staged transport.

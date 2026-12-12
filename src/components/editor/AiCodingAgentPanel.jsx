@@ -1,3 +1,4 @@
+import {validateAiPackageChanges} from '../../utils/sdk/pluginAuthoringContract';
 import CodexSetup from '../settings/panels/CodexSetup';
 import {liveUiWorkspacePayload} from '../../utils/plugins/authoring/liveUi/workspaceState';
 import AiDeploymentRequirements from './AiDeploymentRequirements';
@@ -13,15 +14,18 @@ import {pluginTestsVerificationCheck} from '../../utils/ai/assistant/aiCodingVer
 import {assistantInputCapabilities, imageSupportLabel, imageSupportOptionSuffix} from '../../utils/ai/assistant/aiAssistantInputCapabilities';
 import {hasStrictTestRepairProgress} from './utils/aiTestRepairProgress';
 import {stagePendingFiles, startPendingFiles, updatePendingFiles} from './utils/aiPendingFiles';
+import {diagnoseValidationRepair} from './utils/aiValidationDiagnosis';
 import {runCandidateTests} from './utils/runCandidateTests';
-import {assertValidationRecoveryApproval, assertValidationRecoveryCurrent, getValidationRecoveryAdditionalPaths, retainValidationRecovery} from './utils/aiValidationRecovery';
-import {normalizeScopedRepairFailure} from '../../utils/ai/assistant/aiCodingFailure';
+import {assertValidationRecoveryApproval, assertValidationRecoveryCurrent, getValidationRecoveryAdditionalPaths, retainValidationRecovery, validationWorkspaceKey} from './utils/aiValidationRecovery';
+import {normalizeScopedRepairFailure, WORKSPACE_CAPABILITY_BLOCKED, WORKSPACE_FILE_RETRY_INCOMPLETE, WORKSPACE_SOURCE_MISSING} from '../../utils/ai/assistant/aiCodingFailure';
 import {assertWorkspaceReviewCurrent, retainWorkspaceReview, reviewRepairDisposition, deferredReviewRepairMessage} from './utils/aiWorkspaceReviewRecovery';
 import AiUsagePopover from "../ai-chat/AiUsagePopover";
 import {repairGeneratedUnusedImports} from '../../utils/plugins/validation/generatedUnusedImports';
 import FdoPet from "../common/FdoPet";
 import AiCodingActivity from "./AiCodingActivity";
 import {createCodingEstimator} from '../../utils/ai/assistant/aiCodingEstimate';
+import AiValidationRecoveryPanel from './AiValidationRecoveryPanel';
+import {createPortal} from "react-dom";
 import React, {useEffect, useMemo, useReducer, useRef, useState} from "react";
 import {rasterImagePreview} from './utils/rasterImagePreview';
 import PluginAuthoringContract from '../plugin/PluginAuthoringContract';
@@ -85,7 +89,8 @@ import {findWorkspaceStyleIssues, normalizeReservedHostBindingMarkers, validateG
 import {normalizeGeneratedModuleExports} from "../../utils/plugins/validation/generatedModuleExports";
 import {repairWorkspaceSdkDom} from '../../utils/plugins/validation/workspaceSdkDomRepair';
 import {parseAiWorkspacePlanResponse, shouldApplyAiResponseToWorkspace} from "./utils/aiCodingAgentPlanResponse.js";
-import {buildExecutablePlanRetryPrompt, buildProblemsRepairPlanPrompt, buildValidationRepairPlanPrompt, getProblemsRepairPaths, getValidationRepairPaths, mergeValidationRepairResponse} from "./utils/aiCodingAgentPlanRepair.js";
+import {isImplementationRepairPath, generatedWorkspaceTestDiagnostics, isMissingTestSdk} from '../../utils/plugins/validation/generatedWorkspaceTestDiagnostics';
+import {buildExecutablePlanRetryPrompt, buildProblemsRepairPlanPrompt, buildValidationRepairPlanPrompt, getProblemsRepairPaths, mergeValidationRepairResponse, formatPlanFiles} from "./utils/aiCodingAgentPlanRepair.js";
 import {buildAiCodingProblemsContext} from "./utils/aiCodingAgentProblems.js";
 import {buildAiCodingBuildOutputContext} from "./utils/aiCodingAgentBuildOutput.js";
 import {applyAiMetadataBlockResponse, decideAiSingleFileApplyStrategy} from "./utils/aiCodingAgentSingleFileApply.js";
@@ -708,7 +713,7 @@ export function buildSmartModeGuidance({
     };
 }
 
-export default function AiCodingAgentPanel({ codeEditor, response, setResponse, onActivityChange, onShowTests, eventDocument = document, selectionFocusRequest = 0, deploymentReviewRequest = null, gitDraft = null }) {
+export default function AiCodingAgentPanel({ codeEditor, response, setResponse, onActivityChange, onShowTests, testRecoveryHost = null, eventDocument = document, selectionFocusRequest = 0, deploymentReviewRequest = null, gitDraft = null }) {
     const scheduleUiFrame = callback => (eventDocument.defaultView || window).requestAnimationFrame(callback);
     const historyKey = historyStorageKey(virtualFS.sandboxName);
     const [conversation, setConversation] = useState(() => readHistory(localStorage, historyKey));
@@ -917,16 +922,31 @@ export default function AiCodingAgentPanel({ codeEditor, response, setResponse, 
     const [mentionState, setMentionState] = useState(null);
     const lastPluginTraceToastRef = useRef({key: "", at: 0});
 
-    const runPluginTests = async () => {
+    const runPluginTests = async ({offerRepair = false} = {}) => {
+        const workspace = virtualFS.sandboxName;
+        const revision = virtualFS.fs.snapshotSwitchRevision || 0;
+        const baseline = offerRepair ? getAllProjectFiles() : null;
+        const requestId = streamingRequestIdRef.current;
+        const retainFailedRun = (result, runnerUnavailable) => {
+            if (!baseline || !panelMountedRef.current || timedOutRequestIdsRef.current.has(requestId) || workspace !== virtualFS.sandboxName || revision !== (virtualFS.fs.snapshotSwitchRevision || 0)
+                || cancelledRequestIdsRef.current.has(requestId) || validationWorkspaceKey(baseline) !== validationWorkspaceKey(getAllProjectFiles())) return;
+            const saved = retainValidationRecovery({files: [], workspaceFiles: baseline, workspace, revision,
+                originalPrompt: currentRequestRef.current?.prompt || '', repairScope: currentRequestRef.current?.repairPaths,
+                diagnostics: generatedWorkspaceTestDiagnostics(result, baseline), protectTests: true, runnerUnavailable});
+            updateValidationRecovery({...saved, appliedWorkspace: true, observedTests: (result?.results || [])
+                .filter(test => test.file && test.name && !test.skipped && !test.todo).map(({file, name}) => ({file, name}))});
+        };
         const attempt = ++verificationSequence.current;
         const publish = check => setVerificationReports(previous => [...previous.filter(report => report.attempt !== attempt),
             {attempt, changedPaths: [], checks: [check]}].slice(-10));
         publish({id: 'tests', label: 'Plugin tests', status: 'running'});
         try {
             const result = await runHostPluginTests();
+            if (!result?.success) retainFailedRun(result, isMissingTestSdk(result?.output || result?.error || ''));
             publish(pluginTestsVerificationCheck(result));
             return result;
         } catch (error) {
+            retainFailedRun({success: false, error: error.message}, true);
             publish(pluginTestsVerificationCheck({success: false, error: error.message}));
             throw error;
         }
@@ -1195,6 +1215,7 @@ export default function AiCodingAgentPanel({ codeEditor, response, setResponse, 
         }
 
         onActivityChange({
+            hasValidationRecovery: !!validationRecovery,
             guideReviewPending: !!skillReview,
             requestStopped: !isLoading && operationSummary?.title === "AI Request Stopped",
             isLoading,
@@ -1213,7 +1234,7 @@ export default function AiCodingAgentPanel({ codeEditor, response, setResponse, 
             entries: activityEntries,
             detached: eventDocument !== document,
         });
-    }, [onActivityChange, skillReview, isLoading, hasResponse, streamStatus, error, requestElapsedMs, stageElapsedMs, progressStage, operationSummary, finishEstimate, estimateDetails, estimateProgress, currentVerification, responseNeedsVerification, currentGeneration, activityEntries, eventDocument]);
+    }, [onActivityChange, validationRecovery, skillReview, isLoading, hasResponse, streamStatus, error, requestElapsedMs, stageElapsedMs, progressStage, operationSummary, finishEstimate, estimateDetails, estimateProgress, currentVerification, responseNeedsVerification, currentGeneration, activityEntries, eventDocument]);
 
     const operations = useMemo(() => activityEntries.filter(entry => entry.metadata.operation), [activityEntries]);
     const history = useMemo(() => activityEntries.filter(entry => !entry.metadata.operation), [activityEntries]);
@@ -2078,11 +2099,15 @@ export default function AiCodingAgentPanel({ codeEditor, response, setResponse, 
         const revision = virtualFS.fs.snapshotSwitchRevision || 0;
         const result = await window.electron.aiCodingAgent.planCode(payload);
         const failure = normalizeScopedRepairFailure(result?.failure);
-        if (result?.success || result?.cancelled || !failure
+        if (result?.success || result?.cancelled
             || !panelMountedRef.current || cancelledRequestIdsRef.current.has(payload.requestId)
             || timedOutRequestIdsRef.current.has(payload.requestId)
             || workspace !== virtualFS.sandboxName || revision !== (virtualFS.fs.snapshotSwitchRevision || 0)) return result;
         const validation = validationRecoveryRef.current;
+        if (pluginGuideRecoveryMetadata(result) && validation && validation.candidate === payload.workspaceFiles) {
+            updateValidationRecovery({...validation, needsGuideReview: true});
+        }
+        if (!failure) return result;
         if (validation?.paths.includes(failure.path)) updateValidationRecovery({...validation, repairRecoveryPath: failure.path});
         const snapshot = createWorkspaceRestorePoint();
         const status = snapshot?.version && !snapshot.error
@@ -2843,6 +2868,37 @@ Rules:
         handleSubmit({prompt: retryPrompt, action: 'plan'});
     };
 
+    const missingModule = recoveryFailure?.code === WORKSPACE_SOURCE_MISSING;
+    const reportedApiGap = recoveryFailure?.code === WORKSPACE_CAPABILITY_BLOCKED;
+    const needsRevisedRequest = reportedApiGap || recoveryFailure?.code === WORKSPACE_FILE_RETRY_INCOMPLETE;
+    const editGenerationRequest = () => {
+        const requirements = generationRecovery.originalPrompt || savedGenerationCheckpoint?.requirements;
+        clearResponse();
+        setAction('plan');
+        setPrompt(requirements || '');
+    };
+    const matchingCheckpoint = missingModule && recoveryFailure.resumable
+        && savedGenerationCheckpoint?.id === recoveryFailure.checkpointId ? savedGenerationCheckpoint : null;
+    let retryBlocker = '';
+    if (missingModule && savedGenerationCheckpoint && !matchingCheckpoint) retryBlocker = 'Another checkpoint is present. Review Saved generation work before continuing.';
+    else if (matchingCheckpoint && !matchingCheckpoint.canResume) retryBlocker = matchingCheckpoint.reason || 'This checkpoint cannot be resumed.';
+    else if (matchingCheckpoint?.requiresImage && !uploadedImage) retryBlocker = 'Reattach the original reference image to continue.';
+
+    const handleRetryMissingModule = () => {
+        if (!missingModule || retryBlocker || !selectedAssistant || isLoading || submitInFlightRef.current) return;
+        const requirements = matchingCheckpoint?.requirements || generationRecovery.originalPrompt;
+        if (!requirements) return;
+        clearResponse({preserveRecovery: true});
+        preservePendingFilesOnRetryRef.current = true;
+        preparedRecoveryRef.current = recoveryFailure.resumable
+            ? {checkpointId: recoveryFailure.checkpointId, recoveryMode: 'resume', recoveryPath: recoveryFailure.path}
+            : {};
+        dispatchGenerationRecovery({type: 'prepare-checkpoint', originalPrompt: requirements});
+        setAction('plan');
+        setPrompt(requirements);
+        handleSubmit({prompt: requirements, action: 'plan'});
+    };
+
     const handleResumeGenerationCheckpoint = () => {
         if (!savedGenerationCheckpoint?.canResume) return;
         const checkpoint = savedGenerationCheckpoint;
@@ -3211,7 +3267,9 @@ Rules:
             createSnapshot = true,
             allowValidationRetry = true,
             allowTestRetry = true,
+            protectTests = false,
             previousTestResults = null,
+            requiredTestRuns = [],
             allowProgressTestRetry = true,
             allowProblemsRetry = true,
             onApplied = () => {},
@@ -3294,6 +3352,7 @@ Rules:
             detail: pluginValidation.errors.join('\n')};
         publishVerification({changedPaths: files.map(file => file.path), checks: [sourceCheck]});
         let candidateTestsFailed = false;
+        let runnerUnavailable = false;
         let candidateTestResults = null;
         {
             const candidateRequestId = streamingRequestIdRef.current;
@@ -3301,13 +3360,17 @@ Rules:
             pushRequestStatus('Compiling proposed workspace changes before applying them.', {phase: 'validation'});
             pluginValidation.errors.push(...await validateAiWorkspaceCandidate({
                 files, workspaceFiles: getAllProjectFiles(), readWorkspace: getAllProjectFiles,
-                requiredInteractionPaths,
+                requiredInteractionPaths, requiredTestRuns,
                 staticOnly: pluginValidation.errors.length > 0,
                 build: window.electron.plugin?.build,
                 typecheck: window.electron.plugin?.typecheck,
                 runTests: window.electron.plugin?.runTests ? data => runCandidateTests(data, window.electron.plugin.runTests) : undefined,
                 onVerification: report => publishVerification({...report, checks: [sourceCheck, ...report.checks]}),
-                onTestFailure: results => { candidateTestsFailed = true; candidateTestResults = results; },
+                onTestFailure: (results, failure) => {
+                    candidateTestsFailed = true;
+                    candidateTestResults = results;
+                    runnerUnavailable = !!failure?.runnerUnavailable;
+                },
                 onTestStart: () => {
                     updatePendingFiles({activePath: '', status: 'testing'});
                     onShowTests?.();
@@ -3323,18 +3386,30 @@ Rules:
             }));
         }
         if (pluginValidation.errors.length > 0) {
-            updateValidationRecovery(retainValidationRecovery({previous: validationRecoveryRef.current, files,
+            const retainedProposal = retainValidationRecovery({previous: validationRecoveryRef.current, files,
                 workspaceFiles: getAllProjectFiles(), diagnostics: pluginValidation.errors,
                 originalPrompt: currentRequestRef.current?.prompt || prompt || '',
-                workspace: virtualFS.sandboxName, revision: virtualFS.fs.snapshotSwitchRevision || 0, repairScope}));
+                workspace: virtualFS.sandboxName, revision: virtualFS.fs.snapshotSwitchRevision || 0, repairScope, runnerUnavailable, protectTests: protectTests || candidateTestsFailed});
+            if (retainedProposal) {
+                retainedProposal.requiredTestRuns = requiredTestRuns;
+                retainedProposal.observedTests = (candidateTestResults || []).filter(result => !result.skipped && !result.todo && result.file && result.name)
+                    .map(({file, name}) => ({file, name}));
+            }
+            updateValidationRecovery(retainedProposal);
+            if (retainedProposal?.fixtureExplanation) throw new Error(retainedProposal.fixtureExplanation);
+            if (retainedProposal && !retainedProposal.paths.length) {
+                const nextAction = retainedProposal.needsDiagnosis
+                    ? 'Select Repair failed validation to let the assistant trace the cause.'
+                    : 'Review the saved failure and its available repair actions.';
+                throw new Error('Test failure needs review. ' + nextAction + '\n' + pluginValidation.errors.join('\n'));
+            }
             const progressRetry = candidateTestsFailed && !allowTestRetry && allowProgressTestRetry
                 && hasStrictTestRepairProgress(previousTestResults, candidateTestResults);
             if ((candidateTestsFailed ? (allowTestRetry || progressRetry) : allowValidationRetry) && selectedAssistant?.id) {
-                const candidateFiles = [...new Map([...getAllProjectFiles(), ...files].map(file => [file.path, file])).values()];
-                const validationRepairPaths = getValidationRepairPaths(pluginValidation.errors, candidateFiles);
-                if (!validationRepairPaths.length) {
+                if (!retainedProposal) {
                     throw new Error(`Automatic repair stopped: validation errors could not be mapped to specific candidate workspace files. No additional AI request was sent and no generated files were applied. Review these diagnostics before requesting a broader change: ${pluginValidation.errors.join(' ; ')}`);
                 }
+                const {candidate: candidateFiles, paths: validationRepairPaths} = retainedProposal;
                 if (repairScope && validationRepairPaths.some(path => !repairScope.includes(path))) {
                     throw new Error(`Automatic repair stopped: validation requires changes outside your explicit repair scope (${validationRepairPaths.filter(path => !repairScope.includes(path)).join(', ')}). No additional AI request was sent and no generated files were applied. ${pluginValidation.errors.join(' ; ')}`);
                 }
@@ -3348,6 +3423,7 @@ Rules:
                     invalidResponse: planResponse,
                     validationErrors: pluginValidation.errors,
                     repairPaths: validationRepairPaths,
+                    protectTests: retainedProposal.protectTests,
                 });
                 const retryRequestId = `${Date.now()}-${Math.random().toString(36).slice(2, 11)}`;
                 beginStreamingRequest(retryRequestId);
@@ -3383,12 +3459,14 @@ Rules:
                         createSnapshot: false,
                         allowValidationRetry: candidateTestsFailed ? allowValidationRetry : false,
                         allowTestRetry: candidateTestsFailed ? false : allowTestRetry,
+                        protectTests: retainedProposal.protectTests,
                         previousTestResults: candidateTestsFailed ? candidateTestResults : previousTestResults,
                         allowProgressTestRetry: progressRetry ? false : allowProgressTestRetry,
                         allowProblemsRetry,
                         onApplied,
                     });
                 }
+                if (pluginGuideRecoveryMetadata(retryResult) || normalizeScopedRepairFailure(retryResult?.failure)) throw new Error(retryResult.error);
                 throw new Error(`Validation repair failed: ${retryResult?.error || 'The assistant returned no corrected files.'} No generated files were applied.`);
             }
             throw new Error(`Generated plugin files failed validation: ${pluginValidation.errors.join(' ; ')}`);
@@ -3439,6 +3517,10 @@ Rules:
                 if (!repairPaths.length) {
                     throw new Error(`Automatic repair stopped: editor errors could not be mapped to specific workspace files. Generated files remain applied. No additional AI request was sent. Review these diagnostics before requesting a broader change: ${problemsContext}`);
                 }
+                if (protectTests && repairPaths.some(path => !isImplementationRepairPath(path))) {
+                    throw new Error(`The implementation passed candidate validation and was applied. Editor diagnostics also reference protected files. Review those diagnostics separately.
+${problemsContext}`);
+                }
                 if(repairScope && repairPaths.some(path=>!repairScope.includes(path))){
                     throw new Error(`Editor diagnostics require changes outside the approved repair scope (${repairPaths.filter(path=>!repairScope.includes(path)).join(', ')}). Earlier repairs remain applied. Start a new request authorizing those files; no additional AI request was sent.`);
                 }
@@ -3484,6 +3566,7 @@ Rules:
                         createSnapshot: false,
                         allowValidationRetry: false,
                         allowTestRetry,
+                        protectTests,
                         previousTestResults,
                         allowProgressTestRetry,
                         allowProblemsRetry: false,
@@ -3500,9 +3583,14 @@ Rules:
         return { successCount, errorCount, errorDetails };
     };
     
-    const handleRepairFailedValidation = async (approvedAdditionalPaths = [], displayedRecovery = null) => {
-        const retained = validationRecoveryRef.current;
-        if (!retained || submitInFlightRef.current || isLoading || !selectedAssistant) return;
+    const handleRepairFailedValidation = async (approvedAdditionalPaths = [], displayedRecovery = null, recheck = false, approvedPreview = null, observation = '') => {
+        let retained = validationRecoveryRef.current;
+        if (!retained || submitInFlightRef.current || isLoading) return;
+        const newEvidence = observation.trim().slice(0, 1500);
+        if (!recheck && retained.diagnosisCheckpoint?.needsEvidence && (!newEvidence || newEvidence === retained.diagnosisCheckpoint.lastInput)) return;
+        if (!recheck && (retained.testPreview || approvedPreview) && retained.testPreview !== approvedPreview) return;
+        if (recheck && (!retained.protectTests || retained.needsGuideReview)) return;
+        if (!recheck && ((!selectedAssistant && !approvedPreview) || (!retained.paths.length && !retained.needsDiagnosis))) return;
         if (displayedRecovery && retained !== displayedRecovery) {
             setError('The retained proposal changed. Review the current validation recovery before authorizing additional files.');
             return;
@@ -3510,39 +3598,125 @@ Rules:
         try {assertValidationRecoveryCurrent(retained, {files: getAllProjectFiles(), workspace: virtualFS.sandboxName, revision: virtualFS.fs.snapshotSwitchRevision || 0});}
         catch (failure) {setError(failure.message); return;}
         let approvedPaths;
-        try {approvedPaths = assertValidationRecoveryApproval(retained, approvedAdditionalPaths);}
+        try {approvedPaths = recheck ? [] : assertValidationRecoveryApproval(retained, approvedAdditionalPaths);}
         catch (failure) {setError(failure.message); return;}
         submitInFlightRef.current = true;
         setIsOperationActive(true); setIsLoading(true); setError(null); setOperationSummary(null);
         pendingAutoFileCreateRef.current = false; expectWorkspaceApplyRef.current = false;
         setRequestStatusEntries([]); setResponseApplied(false);
         responseRef.current = ''; setResponse('');
-        updateValidationRecovery({...retained, attempts: retained.attempts + 1});
+        if (!recheck) {
+            retained = {...retained, diagnosisFailure: undefined, attempts: retained.attempts + 1};
+            updateValidationRecovery(retained);
+        }
         requestSnapshotRef.current = {revision: retained.revision, workspace: retained.workspace};
-        const retryPrompt = buildValidationRepairPlanPrompt({originalPrompt: retained.originalPrompt,
-            validationErrors: retained.diagnostics, repairPaths: retained.paths});
         const repairScope = retained.repairScope
-            ? [...new Set([...retained.repairScope, ...approvedPaths])]
+            ? [...new Set([...retained.repairScope, ...approvedPaths, ...(retained.needsGuideReview ? ['/SKILL.md'] : [])])]
             : undefined;
-        currentRequestRef.current = {...currentRequestRef.current, prompt: retained.originalPrompt, repairPaths: repairScope};
-        const requestId = `${Date.now()}-${Math.random().toString(36).slice(2)}`;
-        beginStreamingRequest(requestId); scheduleRequestTimeout(selectedAssistant.provider);
-        pushRequestStatus(`Repair attempt ${retained.attempts + 1}: retaining the latest candidate and correcting its validation failures.`, {phase: 'validation-repair'});
-        saveConversation([...conversationRef.current, {role: 'user', content: 'Repair failed validation.', snapshot: virtualFS.fs.version()?.version ?? ''}]);
-        // Validation failures intentionally share this boundary with operation failures.
+        currentRequestRef.current = {...currentRequestRef.current, prompt: retained.originalPrompt, repairPaths: repairScope,
+            ...(retained.needsGuideReview ? {explicitRepairPaths: [...new Set([...(currentRequestRef.current?.explicitRepairPaths || []), '/SKILL.md'])]} : {})};
+        let requestId = `${Date.now()}-${Math.random().toString(36).slice(2)}`;
+        beginStreamingRequest(requestId);
+        const actionLabel = recheck ? 'Re-run validation' : 'Repair failed validation';
+        pushRequestStatus(recheck ? 'Checking the saved proposal locally.' : retained.needsDiagnosis ? 'Tracing the failing test to its implementation.' : `Repairing ${retained.paths.join(', ')}.`, {phase: 'validation-repair'});
+        saveConversation([...conversationRef.current, {role: 'user', content: actionLabel + '.', snapshot: virtualFS.fs.version()?.version ?? ''}]);
         try {
-            const result = await requestWorkspacePlan({requestId, assistantId: selectedAssistant.id,
-                workspaceFiles: retained.candidate, repairPaths: retained.paths, repairRecoveryPath: retained.repairRecoveryPath, prompt: retryPrompt,
-                context: currentRequestRef.current?.context || '', image: uploadedImage});
-            if (cancelledRequestIdsRef.current.has(requestId) || result?.cancelled) return;
-            assertValidationRecoveryCurrent(retained, {files: getAllProjectFiles(), workspace: virtualFS.sandboxName, revision: virtualFS.fs.snapshotSwitchRevision || 0});
-            if (!result?.success || !result.content) {
-                //noinspection ExceptionCaughtLocallyJS
-                throw new Error(result?.error || 'The assistant returned no corrected files.');
+            if (recheck && retained.appliedWorkspace) {
+                const result = await runPluginTests({offerRepair: true});
+                if (cancelledRequestIdsRef.current.has(requestId)) return;
+                assertValidationRecoveryCurrent(retained, {files: getAllProjectFiles(), workspace: virtualFS.sandboxName, revision: virtualFS.fs.snapshotSwitchRevision || 0});
+                if (result?.skipped) throw new Error('No plugin tests ran. Check the test files before retrying.');
+                if (result?.success) {
+                    updateValidationRecovery(null);
+                    setOperationSummary({intent: 'success', title: 'Tests Passed', message: 'The current workspace passed its plugin tests.'});
+                }
+                return;
             }
-            const merged = mergeValidationRepairResponse(retained.files, result.content, retained.paths);
-            const execution = await executePlanResponse(merged, {createSnapshot: false, allowValidationRetry: false,
-                allowTestRetry: false, allowProgressTestRetry: false, allowProblemsRetry: false});
+            let merged = approvedPreview ? approvedPreview.merged : formatPlanFiles(retained.files);
+            if (!recheck && !approvedPreview) {
+                if (retained.needsDiagnosis) {
+                    const controller = new AbortController();
+                    investigationAbortRef.current = controller;
+                    workspaceReviewInProgressRef.current = true;
+                    const assertCurrent = () => {
+                        if (controller.signal.aborted || !panelMountedRef.current || cancelledRequestIdsRef.current.has(requestId)
+                            || validationRecoveryRef.current !== retained) throw Object.assign(new Error('Repair diagnosis stopped.'), {name: 'AbortError'});
+                        assertValidationRecoveryCurrent(retained, {files: getAllProjectFiles(), workspace: virtualFS.sandboxName,
+                            revision: virtualFS.fs.snapshotSwitchRevision || 0});
+                    };
+                    try {
+                        const diagnosis = await diagnoseValidationRepair(retained, {
+                            signal: controller.signal, assertCurrent, lookupSdk: getRelevantSdkKnowledgeContext, newEvidence,
+                            cancel: () => window.electron.aiCodingAgent.cancelRequest?.({requestId}),
+                            onProgress: ({message, phase, metadata, operation}) => {
+                                setWorkspaceStage('Diagnosing failed tests');
+                                pushRequestStatus(message, {phase, ...metadata, operation});
+                            },
+                            ask: ({prompt: context, maxOutputTokens}) => {
+                                requestId = `validation-analysis-${Date.now()}-${Math.random().toString(36).slice(2)}`;
+                                beginStreamingRequest(requestId);
+                                setWorkspaceStage('Diagnosing failed tests');
+                                scheduleRequestTimeout(selectedAssistant.provider);
+                                return window.electron.aiCodingAgent.smartMode({requestId, assistantId: selectedAssistant.id,
+                                    prompt: 'Diagnose the saved validation failure.', context, investigation: true, maxOutputTokens});
+                            },
+                        });
+                        assertCurrent();
+                        retained = {...retained, ...diagnosis, needsDiagnosis: false, diagnosisCheckpoint: undefined};
+                        updateValidationRecovery(retained);
+                    } catch (failure) {
+                        if (!controller.signal.aborted && validationRecoveryRef.current === retained && !cancelledRequestIdsRef.current.has(requestId)) {
+                            updateValidationRecovery({...retained, diagnosisFailure: failure.message, diagnosisCheckpoint: failure.diagnosisCheckpoint});
+                        }
+                        throw failure;
+                    } finally {
+                        clearRequestTimeout();
+                        investigationAbortRef.current = null;
+                        flushStreamContent();
+                        responseRef.current = '';
+                        setResponse('');
+                        workspaceReviewInProgressRef.current = false;
+                    }
+                    if (retained.reviewTestSetup) {
+                        setOperationSummary({intent: 'warning', title: 'Review test setup', message: retained.fixtureExplanation || 'The failing fixture appears to use the SDK helper inputs as its return value.'});
+                        return;
+                    }
+                    if (getValidationRecoveryAdditionalPaths(retained).length) {
+                        setOperationSummary({intent: 'warning', title: 'Approval needed', message: 'The assistant identified a repair outside the original file scope. Review the listed files to continue.'});
+                        return;
+                    }
+                    requestId = `validation-repair-${Date.now()}-${Math.random().toString(36).slice(2)}`;
+                    beginStreamingRequest(requestId);
+                    pushRequestStatus(`Repairing ${retained.paths.join(', ')}.`, {phase: 'validation-repair'});
+                }
+                const repairPaths = retained.needsGuideReview ? [...new Set(['/SKILL.md', ...retained.paths])] : retained.paths;
+                const diagnosticEvidence = (retained.findings || []).map(finding =>
+                    `${finding.file} (${retained.fileOrigins[finding.file]}): ${finding.issue} Evidence: ${finding.evidence} Proposed correction: ${finding.repair}`);
+                const retryPrompt = buildValidationRepairPlanPrompt({originalPrompt: retained.originalPrompt,
+                    validationErrors: [...retained.diagnostics, ...diagnosticEvidence], repairPaths, protectTests: retained.protectTests && !retained.reviewTestSetup});
+                scheduleRequestTimeout(selectedAssistant.provider);
+                if (retained.reviewTestSetup) workspaceReviewInProgressRef.current = true;
+                const result = await requestWorkspacePlan({requestId, assistantId: selectedAssistant.id,
+                    workspaceFiles: retained.candidate, repairPaths, refreshGuideFingerprint: !!retained.needsGuideReview, repairRecoveryPath: retained.repairRecoveryPath, prompt: retryPrompt,
+                    context: currentRequestRef.current?.context || '', image: uploadedImage});
+                if (cancelledRequestIdsRef.current.has(requestId) || result?.cancelled) return;
+                assertValidationRecoveryCurrent(retained, {files: getAllProjectFiles(), workspace: virtualFS.sandboxName, revision: virtualFS.fs.snapshotSwitchRevision || 0});
+                if (!result?.success || !result.content) throw new Error(result?.error || 'The assistant returned no corrected files.');
+                merged = mergeValidationRepairResponse(retained.files, result.content, repairPaths);
+                if (retained.reviewTestSetup) {
+                    if (validationRecoveryRef.current !== retained) throw new Error('The saved test proposal changed during generation.');
+                    const name = retained.paths[0];
+                    const before = retained.candidate.find(file => file.path === name).content;
+                    const after = parseAiWorkspacePlanResponse(result.content).files.find(file => file.path === name)?.content;
+                    if (!after || before === after) throw new Error('The assistant returned no test setup changes to review.');
+                    updateValidationRecovery({...retained, testPreview: {name, before, after, merged, title: 'Review test setup change'}});
+                    return;
+                }
+            }
+            const execution = await executePlanResponse(merged, {createSnapshot: !!retained.appliedWorkspace, allowValidationRetry: false,
+                allowTestRetry: false, allowProgressTestRetry: false, allowProblemsRetry: false, protectTests: retained.protectTests,
+                requiredTestRuns: approvedPreview && !retained.requiredTestRuns?.length
+                    ? retained.observedTests?.filter(test => test.file === approvedPreview.name) : retained.requiredTestRuns});
             if (execution.errorCount || !execution.successCount) {
                 //noinspection ExceptionCaughtLocallyJS
                 throw new Error(execution.errorDetails.join('\n') || 'No validated files were applied.');
@@ -3561,9 +3735,15 @@ Rules:
             if (!cancelledRequestIdsRef.current.has(requestId)) {
                 setError(failure.message);
                 setOperationSummary({intent: 'warning', title: 'Validation Repair Needs Another Attempt',
-                    message: 'The latest candidate and diagnostics are retained. You can repair again or select another assistant.'});
+                    message: 'Review the latest diagnostics and available actions in the saved proposal.'});
             }
         } finally {
+            if (retained.reviewTestSetup && !approvedPreview && !recheck) {
+                flushStreamContent();
+                responseRef.current = '';
+                setResponse('');
+                workspaceReviewInProgressRef.current = false;
+            }
             clearRequestTimeout(); streamingRequestIdRef.current = null;
             submitInFlightRef.current = false; setIsOperationActive(false); setIsLoading(false);
         }
@@ -4271,6 +4451,7 @@ Rules:
                     if (requestAutoApply && disposition === 'repair') {
                         const repairPaths = [...new Set([...(migrateGuide ? ["/SKILL.md"] : []), ...report.findings.map(finding => finding.file)])];
                         currentRequestRef.current={...currentRequestRef.current,repairPaths,
+                            ...(migrateGuide ? {explicitRepairPaths: [...new Set([...(currentRequestRef.current?.explicitRepairPaths || []), '/SKILL.md'])]} : {}),
                             requiredInteractionPaths:report.findings.filter(finding=>finding.code===INTERACTION_DIAGNOSTIC_CODE).map(finding=>finding.file)};
                         assertSnapshotUnchanged();
                         const repairRequestId = `${Date.now()}-${Math.random().toString(36).slice(2, 11)}`;
@@ -4282,8 +4463,8 @@ Rules:
                             assistantId: selectedAssistant.id,
                             workspaceFiles: getAllProjectFiles(),
                             repairPaths,
-                            repairRecoveryPath,
-                            prompt: `${migrateGuide ? "First migrate /SKILL.md to the installed SDK, preserving the product requirements and acceptance behavior. Pause for human guide approval before repairing implementation files. " : ""}Repair only these confirmed plugin-local findings. Preserve working behavior and public SDK contracts. Return complete changed files for the approved paths.\n${JSON.stringify(report.findings)}\n${interactionRepairDiagnostics(report.findings)}`,
+                            repairRecoveryPath, refreshGuideFingerprint: migrateGuide,
+                            prompt: `${migrateGuide ? "First migrate /SKILL.md to the installed SDK, preserving the product requirements and acceptance behavior. Pause for human guide approval before repairing implementation files. " : ""}Repair only these confirmed plugin-local findings. Preserve working behavior and public SDK contracts. Use the host-specified response format for the approved paths.\n${JSON.stringify(report.findings)}\n${interactionRepairDiagnostics(report.findings)}`,
                             context: requestContexts.referenceContext,
                             image: null,
                         });
@@ -4311,7 +4492,7 @@ Rules:
                             }
                         }
                         reviewTests = null;
-                        reviewTests = await runPluginTests();
+                        reviewTests = await runPluginTests({offerRepair: true});
                         report.limitations = reconcileTestLimitations(report.limitations, reviewTests);
                         const remainingStyleIssues = findWorkspaceStyleIssues(getAllProjectFiles());
                         if (remainingStyleIssues.length) {
@@ -4506,7 +4687,7 @@ Rules:
                             setError(execution.errorCount > 0 ? `Plan application failed: ${execution.errorDetails.join('; ')}` : null);
                             if (workspaceQualityReview && execution.errorCount === 0) {
                                 pushRequestStatus("Workspace review changes were applied. Running plugin tests to verify the final workspace.", { phase: "tests" });
-                                const verification = await runPluginTests();
+                                const verification = await runPluginTests({offerRepair: true});
                                 setOperationSummary({
                                     intent: verification?.success ? "success" : "warning",
                                     title: verification?.success ? "Workspace Review Complete" : "Workspace Review Needs Attention",
@@ -4696,6 +4877,15 @@ Rules:
                 : currentRequestRef.current;
             return {success: false, mode, error};
         };
+        const wholeFileWithSelection = replacement => {
+            const range = model.getFullModelRange();
+            const prefix = model.getValueInRange({...range, endLineNumber: selection.startLineNumber, endColumn: selection.startColumn});
+            const suffix = model.getValueInRange({...range, startLineNumber: selection.endLineNumber, startColumn: selection.endColumn});
+            return prefix + replacement + suffix;
+        };
+        const packageErrors = (path, content) => path === '/package.json'
+            ? validateAiPackageChanges(path === currentModelPath ? model.getValue() : virtualFS.getLatestContent?.()[path], content)
+            : [];
         const protectedGuidePaths = paths => filterUnrequestedPluginGuideFiles(
             paths.map(path => ({path})), existingFiles, requestPrompt, requestMeta.explicitRepairPaths || [],
         ).blockedPaths;
@@ -4735,6 +4925,13 @@ Rules:
                     candidates.push({path: blockFilePath || currentModelPath, content: patchedText, isCurrentEditorFile,
                         range: isEmptySelection ? model.getFullModelRange() : selection});
                 });
+                for (const candidate of candidates) {
+                    if (candidate.path !== '/package.json') continue;
+                    const content = candidate.isCurrentEditorFile && !isEmptySelection
+                        ? wholeFileWithSelection(candidate.content) : candidate.content;
+                    const errors = packageErrors(candidate.path, content);
+                    if (errors.length) return refuseCandidate(errors.join(' '), 'invalid-plugin-manifest');
+                }
                 const literalViolations = getExplicitQuotedAssignmentViolations(requestPrompt, candidates, targetFilePath || currentModelPath);
                 if (literalViolations.length) return refuseCandidate(`${literalViolations.join(' ')} No files were changed.`);
 
@@ -4810,6 +5007,8 @@ Rules:
             if (blockedGuidePaths.length) {
                 return refuseCandidate(`Refused to change the existing ${blockedGuidePaths.join(', ')} because this request did not ask to change the plugin guide. No files were changed.`, "unrequested-plugin-guide");
             }
+            const errors = packageErrors(targetFileContent ? targetFilePath : currentModelPath, metadataPatchedText);
+            if (errors.length) return refuseCandidate(errors.join(' '), 'invalid-plugin-manifest');
             const literalViolations = getExplicitQuotedAssignmentViolations(requestPrompt,
                 [{path: candidatePath, content: metadataPatchedText}], candidatePath);
             if (literalViolations.length) return refuseCandidate(`${literalViolations.join(' ')} No files were changed.`);
@@ -4870,13 +5069,10 @@ Rules:
         if (blockedGuidePaths.length) {
             return refuseCandidate(`Refused to change the existing ${blockedGuidePaths.join(', ')} because this request did not ask to change the plugin guide. No files were changed.`, "unrequested-plugin-guide");
         }
-        let candidateText = codeToInsert;
-        if (!targetFileContent && applyDecision.mode === "replace-selection") {
-            const fullRange = model.getFullModelRange();
-            const prefix = model.getValueInRange({...fullRange, endLineNumber: selection.startLineNumber, endColumn: selection.startColumn});
-            const suffix = model.getValueInRange({...fullRange, startLineNumber: selection.endLineNumber, startColumn: selection.endColumn});
-            candidateText = prefix + codeToInsert + suffix;
-        }
+        const candidateText = !targetFileContent && applyDecision.mode === "replace-selection"
+            ? wholeFileWithSelection(codeToInsert) : codeToInsert;
+        const errors = packageErrors(targetFileContent ? targetFilePath : currentModelPath, candidateText);
+        if (errors.length) return refuseCandidate(errors.join(' '), 'invalid-plugin-manifest');
         const literalViolations = getExplicitQuotedAssignmentViolations(requestPrompt,
             [{path: candidatePath, content: candidateText}], candidatePath);
         if (literalViolations.length) return refuseCandidate(`${literalViolations.join(' ')} No files were changed.`);
@@ -5097,6 +5293,29 @@ Rules:
     const requestProgress = <AiCodingRequestProgress
         stage={progressStage} status={streamStatus} elapsedMs={stageElapsedMs}
         generation={currentGeneration} verification={currentVerification}/>;
+    const additionalValidationPaths = getValidationRecoveryAdditionalPaths(validationRecovery);
+    let recoveryHelp = 'Each repair request validates the saved proposal before applying changes.';
+    if (validationRecovery?.protectTests) {
+        if (validationRecovery.runnerUnavailable) recoveryHelp = 'Restore the test runner or installed SDK, then re-run validation locally.';
+        else if (validationRecovery.needsDiagnosis) recoveryHelp = 'Repair asks your assistant to trace the failing tests through the proposed and existing source files, then verify its fix.';
+        else if (validationRecovery.paths.length) recoveryHelp = 'Repair targets the implementation. FDO runs the original tests against the change.';
+        else recoveryHelp = 'Review the diagnostics below. You can re-run validation on the saved proposal locally.';
+    }
+    if (validationRecovery?.repairRecoveryPath) recoveryHelp = 'Continue targeted repair starts a new provider request for line edits against the saved file.';
+    let validationRepairLabel = validationRecovery?.repairRecoveryPath ? 'Continue targeted repair' : 'Repair failed validation';
+    if (validationRecovery?.diagnosisCheckpoint) validationRepairLabel = 'Continue diagnosis';
+    if (additionalValidationPaths.length) validationRepairLabel = 'Approve and repair';
+    if (validationRecovery?.reviewTestSetup) validationRepairLabel = validationRecovery.testPreview ? 'Review test changes' : 'Propose test setup fix';
+    if (validationRecovery?.needsGuideReview) validationRepairLabel = additionalValidationPaths.length
+        ? 'Authorize listed files, revise SKILL.md and resume repair' : 'Revise SKILL.md and resume repair';
+
+    const renderValidationRecovery = compact => validationRecovery && <AiValidationRecoveryPanel
+        recovery={validationRecovery} repairLabel={validationRepairLabel} help={recoveryHelp}
+        additionalPaths={additionalValidationPaths} compact={compact} busy={isLoading} hasAssistant={!!selectedAssistant} error={error}
+        onRepair={(preview, observation) => handleRepairFailedValidation(additionalValidationPaths, validationRecovery, false, preview, observation)}
+        onRecheck={() => handleRepairFailedValidation([], validationRecovery, true)}
+        onDiscard={() => updateValidationRecovery(null)}/>;
+
     return (
         <div className={styles["panel-viewport"]}>
         <div
@@ -5462,7 +5681,7 @@ Rules:
                 )}
 
                 </details>
-                {savedGenerationCheckpoint && !isLoading && <Callout intent={savedGenerationCheckpoint.canResume ? 'primary' : 'warning'} title="Saved generation work" data-testid="saved-generation-checkpoint">
+                {savedGenerationCheckpoint && !(error && matchingCheckpoint?.canResume) && !isLoading && <Callout intent={savedGenerationCheckpoint.canResume ? 'primary' : 'warning'} title="Saved generation work" data-testid="saved-generation-checkpoint">
                     <p>{savedGenerationCheckpoint.completedFileCount} validated files saved · {savedGenerationCheckpoint.pendingFileCount} unfinished files. These files are separate from your workspace.</p>
                     {savedGenerationCheckpoint.requiresImage && <p>Resume requires the original reference image. Reattach it after restarting FDO, or replan using your current reference.</p>}
                     {savedGenerationCheckpoint.reason && <p>{savedGenerationCheckpoint.reason}</p>}
@@ -5471,7 +5690,7 @@ Rules:
                     <Button text="Discard saved generation work" onClick={handleDiscardGenerationCheckpoint}/>
                 </Callout>}
                 {checkpointError && <Callout intent="danger" role="alert">{checkpointError}{!savedGenerationCheckpoint && !isLoading && <Button text="Discard unreadable checkpoint" onClick={handleDiscardGenerationCheckpoint}/>}</Callout>}
-                {['prepared', 'retrying'].includes(generationRecovery.status) && <Callout data-testid="generation-recovery-state" intent="primary" title={generationRecovery.status === 'prepared' ? 'Recovery prompt ready for review' : preparedRecoveryRef.current?.recoveryMode === 'resume' ? 'Resuming saved generation' : 'Generating the smaller-scope retry'}>
+                {['prepared', 'retrying'].includes(generationRecovery.status) && <Callout data-testid="generation-recovery-state" intent="primary" title={generationRecovery.status === 'prepared' ? 'Recovery prompt ready for review' : preparedRecoveryRef.current?.recoveryMode === 'resume' ? 'Resuming saved generation' : preparedRecoveryRef.current?.recoveryMode === 'smaller-scope' ? 'Generating the smaller-scope retry' : 'Retrying generation'}>
                     {generationRecovery.status === 'prepared' ? 'Edit the prompt and Submit when ready. No provider request has been sent.' : 'A new generation attempt is running against your current workspace. You can stop it at any time.'}
                     {generationRecovery.status === 'prepared' && <Button text="Discard recovery draft" onClick={() => {setPrompt(''); clearResponse();}}/>}
                 </Callout>}
@@ -5571,33 +5790,36 @@ Rules:
                     <Button text="Discard saved review" variant="minimal" disabled={isLoading} onClick={() => setReviewRecovery(null)}/>
                     <p><small>Each action starts a new bounded request. Repair validates proposed files before applying them; Continue review gathers evidence without changing files. Workspace changes require a new review.</small></p>
                 </Callout>}
-                {validationRecovery && <Callout intent="warning" title="Unapplied proposal needs repair" data-testid="validation-recovery">
-                    <p>The latest candidate and validation diagnostics are kept in this session. Each click requests one focused repair, then validates it before applying changes. You can repeat after a failure or select another assistant.</p>
-                    {validationRecovery.repairRecoveryPath && <p>Continue with compact edits for <code>{validationRecovery.repairRecoveryPath}</code>.</p>}
-                    {getValidationRecoveryAdditionalPaths(validationRecovery).length > 0 && <>
-                        <p>Validation also needs changes outside the original repair scope. Authorize these diagnostic files to continue with the retained proposal:</p>
-                        <ul>{getValidationRecoveryAdditionalPaths(validationRecovery).map(path => <li key={path}><code>{path}</code></li>)}</ul>
-                    </>}
-                    <Button text={getValidationRecoveryAdditionalPaths(validationRecovery).length
-                        ? `Authorize ${getValidationRecoveryAdditionalPaths(validationRecovery).length} additional file(s) and continue`
-                        : validationRecovery.repairRecoveryPath ? 'Continue targeted repair' : 'Repair failed validation'}
-                        icon="wrench" loading={isLoading} disabled={isLoading || !selectedAssistant}
-                        onClick={() => handleRepairFailedValidation(getValidationRecoveryAdditionalPaths(validationRecovery), validationRecovery)}/>
-                    <Button text="Discard retained proposal" variant="minimal" disabled={isLoading} onClick={() => updateValidationRecovery(null)}/>
-                    <p><small>{validationRecovery.attempts} user-requested repair attempt(s). Repair requests use your selected provider and may incur costs.</small></p>
-                    <details><summary>Files and latest diagnostics</summary>
-                        <p>{validationRecovery.paths.join(', ')}</p>
-                        <pre style={{whiteSpace: 'pre-wrap', overflowWrap: 'anywhere'}}>{validationRecovery.diagnostics.join('\n')}</pre>
-                    </details>
-                </Callout>}
+                {testRecoveryHost && createPortal(renderValidationRecovery(true), testRecoveryHost)}
+                {(!testRecoveryHost || eventDocument !== document) && renderValidationRecovery(false)}
                 {error && (
-                    <div data-testid="ai-coding-error" role="alert" className={styles["error-message"]}>
-                        {recoveryFailure ? <Callout intent="warning" title="Generation stopped before changes were applied">
-                            <p>The assistant could not complete <code>{recoveryFailure.path}</code> {recoveryFailure.code === 'WORKSPACE_DEPENDENCY_SPLIT_EXHAUSTED' ? 'because stylesheet dependencies remained unresolved after automatic splitting.' : 'within its response limits, even after automatic recovery.'}</p>
-                            <p>Your existing workspace is unchanged. {recoveryFailure.resumable ? 'Validated progress is saved in a checkpoint. Resume or replan using Saved generation work.' : 'This attempt has no resumable checkpoint.'} Partial output is not a complete proposal and cannot be applied.</p>
-                            <Button text="Retry with smaller scope" icon="refresh" disabled={isLoading || !!(savedGenerationCheckpoint && !savedGenerationCheckpoint.canResume)} onClick={handleSmallerScopeRetry}/>
-                            <p><small>This prepares an editable Plan Code prompt. Review which features to keep or defer, then Submit to start a new attempt. You can also select another assistant before submitting.</small></p>
-                            <details><summary>Technical details</summary><p>Code: {recoveryFailure.code} · Stage: {recoveryFailure.stage}</p><p>{recoveryFailure.completedFileCount ?? 0} files completed in memory; {recoveryFailure.resumable ? 'these are saved separately for recovery and have not been applied.' : 'these were not applied or saved as a resumable checkpoint.'}</p><pre>{error}</pre></details>
+                    <div data-testid="ai-coding-error" role="alert" className={styles[recoveryFailure ? "generation-failure" : "error-message"]}>
+                        {recoveryFailure ? <Callout intent="warning" title={needsRevisedRequest ? (reportedApiGap ? "SDK capability needs review" : "File retry was unsuccessful") : missingModule ? "Incomplete file response" : "Generation stopped before changes were applied"}>
+                            {needsRevisedRequest ? <>
+                                <p>{reportedApiGap
+                                    ? <>The assistant could not find a supported SDK operation for <code>{recoveryFailure.path}</code>. Check the plugin guide or specify the documented API in your request.</>
+                                    : <>The retry still produced no usable source for <code>{recoveryFailure.path}</code>. Review the request and the file’s required behavior before submitting again.</>}</p>
+                                {recoveryFailure.resumable && <p>Your validated files are available in Saved generation work.</p>}
+                                <Button icon="edit" text="Edit request" onClick={editGenerationRequest} disabled={isLoading}/>
+                            </> : missingModule ? <>
+                                <p>The assistant did not return a complete <code>{recoveryFailure.path}</code>.</p>
+                                <p>{recoveryFailure.resumable
+                                    ? `Retry from the saved plan. ${recoveryFailure.completedFileCount ?? 0} validated ${recoveryFailure.completedFileCount === 1 ? 'file' : 'files'} will be reused.`
+                                    : 'Retry the original request from the beginning. This attempt has no resumable checkpoint.'}</p>
+                                {retryBlocker && <p>{retryBlocker}</p>}
+                                <Button intent="primary" icon="refresh" text={recoveryFailure.resumable ? `Retry ${recoveryFailure.path}` : 'Retry original request'}
+                                    disabled={isLoading || !selectedAssistant || !!retryBlocker || !(matchingCheckpoint?.requirements || generationRecovery.originalPrompt)}
+                                    onClick={handleRetryMissingModule}/>
+                            </> : <>
+                                <p>The assistant could not complete <code>{recoveryFailure.path}</code> {recoveryFailure.code === 'WORKSPACE_DEPENDENCY_SPLIT_EXHAUSTED' ? 'because stylesheet dependencies remained unresolved after automatic splitting.' : 'within its response limits.'}</p>
+                                <p>{recoveryFailure.resumable ? 'Validated files are saved in a checkpoint.' : 'This attempt has no resumable checkpoint.'} Retrying starts a new request with fewer features.</p>
+                                <Button text="Retry with smaller scope" icon="refresh" disabled={isLoading || !!(savedGenerationCheckpoint && !savedGenerationCheckpoint.canResume)} onClick={handleSmallerScopeRetry}/>
+                            </>}
+                            <details>
+                                <summary>Technical details</summary>
+                                <dl><dt>Code</dt><dd><code>{recoveryFailure.code}</code></dd><dt>Stage</dt><dd>{recoveryFailure.stage}</dd></dl>
+                                <pre>{error}</pre>
+                            </details>
                         </Callout> : renderErrorContent(error)}
                         {!recoveryFailure && isAiCodingOutputLimitError(error) && response && (
                             <Button
@@ -5624,7 +5846,7 @@ Rules:
                     <Callout intent="primary" icon="manual" title="Update the plugin guide for this SDK" data-testid="guide-sdk-recovery">
                         <p>Update SKILL.md for the installed SDK and approve the guide before repairs continue. If you edited the workspace, run a new review first.</p>
                         <Button icon="refresh" disabled={isLoading || !selectedAssistant} onClick={() => handleSubmit({prompt: guideRecovery.prompt, action: 'smart', autoApply: true,
-                            migrateGuide: true, retainedReview: guideRecovery.retainedReview, reviewRecoveryMode: guideRecovery.retainedReview ? 'repair' : null})}>Update guide and resume repair</Button>
+                            migrateGuide: true, retainedReview: guideRecovery.retainedReview, reviewRecoveryMode: guideRecovery.retainedReview ? 'repair' : null})}>Revise SKILL.md and resume repair</Button>
                     </Callout>
                 )}
 

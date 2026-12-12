@@ -111,6 +111,9 @@ const ActivityTabTitle = ({activity, label, id, openRequest = 0, onLayoutChange}
     useEffect(() => {
         if (openRequest && !activity.guideReviewPending) setIsOpen(true);
     }, [openRequest]);
+    useEffect(() => {
+        if (!activity.isLoading && activity.hasValidationRecovery) setIsOpen(false);
+    }, [activity.isLoading, activity.hasValidationRecovery]);
     const lastRunningActivity = useRef(activity);
     if (activity.isLoading) lastRunningActivity.current = activity;
     const displayedActivity = activity.isLoading ? activity : {...activity, elapsedMs: lastRunningActivity.current.elapsedMs,
@@ -194,9 +197,9 @@ const BuildOutputTerminalComponent = ({selectedTabId, setSelectedTabId, codeEdit
     const [buildOutput, setBuildOutput] = useState(virtualFS.build.getHistory(80, "build"));
     const [testOutput, setTestOutput] = useState(virtualFS.build.getHistory(80, "test"));
     const [buildOutputIntent, setBuildOutputIntent] = useState("primary");
-    const [testOutputIntent, setTestOutputIntent] = useState("primary");
     const [codingAiResponse, setCodingAiResponse] = useState("");
     const [activityOpenRequest, setActivityOpenRequest] = useState(0);
+    const [testRecoveryHost, setTestRecoveryHost] = useState(null);
     const [selectionFocusRequest, setSelectionFocusRequest] = useState(0);
     const [deploymentReviewRequest,setDeploymentReviewRequest]=useState(null);
     useEffect(() => window.electron?.aiCodingAgent?.onOpenActivity?.(() => {
@@ -262,9 +265,7 @@ const BuildOutputTerminalComponent = ({selectedTabId, setSelectedTabId, codeEdit
                 const nextTestHistory = virtualFS.build.getHistory(80, "test");
                 setBuildOutput(nextBuildHistory);
                 setTestOutput(nextTestHistory);
-                if (buildOutputStatus.message.kind === "test") {
-                    setTestOutputIntent(buildOutputStatus.message.error ? "danger" : "primary");
-                } else {
+                if (buildOutputStatus.message.kind !== "test") {
                     setBuildOutputIntent(buildOutputStatus.message.error ? "danger" : "primary");
                 }
             }
@@ -328,7 +329,8 @@ const BuildOutputTerminalComponent = ({selectedTabId, setSelectedTabId, codeEdit
                 </Tabs>
                 <Divider/>
             </div>
-            {selectedTabId !== "ai-agent" && aiActivity.error && (
+            {selectedTabId === 'tests' && <div className={styles['test-validation-recovery']} ref={setTestRecoveryHost}/>}
+            {selectedTabId !== "ai-agent" && aiActivity.error && !(selectedTabId === 'tests' && aiActivity.hasValidationRecovery) && (
                 <div
                     className={styles["ai-agent-activity-summary"]}
                     role="button"
@@ -356,10 +358,10 @@ const BuildOutputTerminalComponent = ({selectedTabId, setSelectedTabId, codeEdit
             )}
             {selectedTabId === "problems" && (<ProblemsPanel markers={markers}/>)}
             {selectedTabId === "output" && (<OutputPanel intent={buildOutputIntent} entries={buildOutput} revealOnMount emptyMessage="Build output will be here..." />)}
-            {selectedTabId === "tests" && (<OutputPanel intent={testOutputIntent} entries={testOutput} revealOnMount emptyMessage="Test output will be here..." />)}
+            {selectedTabId === "tests" && (<OutputPanel entries={testOutput} revealOnMount emptyMessage="Test output will be here..." />)}
             <AiAssistantWindow visible={selectedTabId === 'ai-agent'} focusRequest={activityOpenRequest + selectionFocusRequest} onReturnToTab={() => setSelectedTabId('ai-agent')}>
                 {({eventDocument}) => <AiCodingAgentPanel codeEditor={codeEditor} response={codingAiResponse}
-                                    gitDraft={gitDraft} selectionFocusRequest={selectionFocusRequest} deploymentReviewRequest={deploymentReviewRequest}
+                                    gitDraft={gitDraft} testRecoveryHost={testRecoveryHost} selectionFocusRequest={selectionFocusRequest} deploymentReviewRequest={deploymentReviewRequest}
                                     setResponse={setCodingAiResponse}
                                     onActivityChange={setAiActivity}
                                     eventDocument={eventDocument}
@@ -426,7 +428,16 @@ const OutputPanel = ({intent, entries, emptyMessage, revealOnMount = false}) => 
     }, [revealOnMount]);
     return (
         <div ref={outputRef} role="region" aria-label={revealOnMount ? "Plugin test output" : "Plugin build output"} className={styles["build-output-panel"]}>
-            <div>
+            {revealOnMount ? <div className={styles.testLog}>
+                {entries.length === 0 && <span className={Classes.TEXT_MUTED}>{emptyMessage}</span>}
+                {entries.map((entry, index) => <div key={entry.ts + '-' + index} className={styles.testLogRow}>
+                    <time>{formatHistoryTimestamp(entry.ts)}</time>
+                    <span>
+                        {entry.error && <span className={styles.testLogErrorLabel}>Error</span>}
+                        <AnsiOutput text={entry.message}/>
+                    </span>
+                </div>)}
+            </div> : <div>
                 <Callout style={{margin: "10px", borderRadius: "5px", wordBreak: "break-word"}} intent={intent}>
                     {entries.length === 0 && <div>
                         <span>{emptyMessage}</span>
@@ -443,13 +454,13 @@ const OutputPanel = ({intent, entries, emptyMessage, revealOnMount = false}) => 
                         )
                     })}
                 </Callout>
-            </div>
+            </div>}
         </div>
     )
 }
 OutputPanel.propTypes = {
     revealOnMount: PropTypes.bool,
-    intent: PropTypes.string.isRequired,
+    intent: PropTypes.string,
     entries: PropTypes.array,
     emptyMessage: PropTypes.string.isRequired,
 }

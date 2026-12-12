@@ -107,3 +107,49 @@ test('observability settings, encrypted history migration, AI accounting and dur
         }
     } finally {await closeElectronApp(app); fs.rmSync(profile, {recursive: true, force: true});}
 });
+
+test('a rejected compact repair can be diagnosed from local history with content capture off', async () => {
+    const app = await launchElectronApp(electron, {isolatedUserDataDir: true, reviewedWorkspaceFixture: true,
+        env: {FDO_E2E_LIVE_AI: '0', LANGFUSE_ENABLED: 'false'}});
+    try {
+        const page = await app.firstWindow();
+        await app.evaluate(() => {
+            globalThis.__compactRepairResponses = 0;
+            globalThis.fetch = async url => {
+                const address = String(url);
+                if (address.includes('/models/search')) return Response.json({success: true,
+                    result: [{name: '@cf/test/model', task: {name: 'Text Generation'}}]});
+                if (!address.endsWith('/run/@cf/test/model')) throw new Error('Unexpected fixture request');
+                globalThis.__compactRepairResponses++;
+                return Response.json({result: {choices: [{message: {content: '{"edits":[]}'}, finish_reason: 'stop'}]}});
+            };
+        });
+        await page.getByLabel('Open command search').click();
+        await page.getByRole('menuitem').filter({hasText: 'Configure FDO'}).click();
+        await page.getByRole('tab', {name: 'Observability', exact: true}).click();
+        await page.getByText('Record AI traces locally', {exact: true}).click();
+        await expect(page.getByLabel('Include prompts, responses, and tool content')).not.toBeChecked();
+        await page.getByRole('button', {name: 'Save observability settings'}).click();
+        await expect(page.getByText('Observability settings saved.')).toBeVisible();
+        const result = await page.evaluate(async () => {
+            await window.electron.settings.ai.addAssistant({name: 'Mock repair provider', purpose: 'coding', provider: 'cloudflare',
+                accountId: 'a'.repeat(32), apiKey: 'fixture-only-token', model: '@cf/test/model', defaultThinkingMode: 'off'});
+            const assistant = (await window.electron.settings.ai.getAssistants()).find(item => item.name === 'Mock repair provider');
+            return window.electron.aiCodingAgent.planCode(window.__withReviewedWorkspace({requestId: 'local-trace-fixture',
+                assistantId: assistant.id, prompt: 'Correct the private-fixture behavior.', repairRecoveryPath: '/logic.ts',
+                repairPaths: ['/logic.ts'], workspaceFiles: [{path: '/logic.ts', content: 'export const marker = "private-source";'}]}));
+        });
+        expect(result.error).toContain('proposed zero edits');
+        expect(await app.evaluate(() => globalThis.__compactRepairResponses)).toBe(1);
+        await page.getByRole('button', {name: 'Refresh history'}).click();
+        await expect(page.getByText('Coding Assistant compact repair', {exact: true})).toBeVisible();
+        await page.getByRole('button', {name: 'View trace'}).click();
+        const detail = page.getByRole('dialog').filter({hasText: 'AI trace details'}).locator('pre');
+        await expect(detail).toContainText('the assistant proposed zero edits');
+        const trace = JSON.parse(await detail.textContent());
+        expect(trace).toMatchObject({status: 'failed', captureContent: false, attempts: [
+            {requestedFormat: 'line ranges', replyShape: 'object', knownFields: ['edits'], editCount: 0, providerDispatches: 1},
+        ]});
+        for (const value of ['private-fixture', 'private-source', '/logic.ts', 'fixture-only-token']) expect(JSON.stringify(trace)).not.toContain(value);
+    } finally {await closeElectronApp(app);}
+});

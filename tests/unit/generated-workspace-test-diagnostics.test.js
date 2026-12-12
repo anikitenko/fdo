@@ -32,7 +32,7 @@ test('keeps all three live failure causes and limits repair scope', () => {
     expect(errors.join('\n')).toContain('PluginRegistry is not defined');
     expect(errors.join('\n')).toContain('1 !== 2');
     expect(errors.join('\n')).toContain('process.parentPort');
-    expect(getValidationRepairPaths(errors, files).sort()).toEqual(files.slice(0, 6).map(file => file.path).sort());
+    expect(getValidationRepairPaths(errors, files).sort()).toEqual(['/actions.ts', '/features/tools/logic.ts', '/index.ts']);
 });
 test('unmapped or ambiguous output does not authorize a guessed repair', () => {
     const errors = diagnose({output: output.replace('actions.test.js:757', 'missing.test.js:757')}, files);
@@ -93,4 +93,37 @@ it('JSON', () => formatJson('{}'));`},
     const result = diagnose({output: 'Test failures:\ntest at /tmp/run/workspace/render.test.ts:4:1\n✖ empty HTML\n  AssertionError: true !== false'}, candidate);
     expect(result.some(line => line.startsWith('/features/html/logic.ts:'))).toBe(true);
     expect(result.some(line => line.startsWith('/features/json/logic.ts:'))).toBe(false);
+});
+
+test('ambiguous bundle locations preserve diagnostics without authorizing a guess', () => {
+    const tests = {path: '/actions.test.ts', content: 'import {one} from "./one"; import {two} from "./two";'};
+    const candidate = [tests, {path: '/one.ts'}, {path: '/two.ts'}];
+    const errors = diagnose({output: 'test at actions.test.cjs:201:1\nAssertionError: expected result'}, candidate);
+    expect(errors[0]).toContain('expected result');
+    expect(getValidationRepairPaths(errors, candidate)).toEqual([]);
+});
+
+test('protects imported test support files and authorizes the production dependency', () => {
+    const candidate = [{path: '/logic.test.ts', content: `import {it} from 'node:test';
+import {actual} from './logic';
+import {expected} from './fixtures';
+import {prepare} from './__mocks__/setup';
+it('contract', () => prepare(actual, expected));`}, {path: '/logic.ts'}, {path: '/fixtures.ts'}, {path: '/__mocks__/setup.ts'}];
+    const errors = diagnose({output: 'test at ../workspace/logic.test.ts:5:1\nAssertionError: wrong value'}, candidate);
+    expect(getValidationRepairPaths(errors, candidate)).toEqual(['/logic.ts']);
+});
+
+test.each(['require("./index")', 'await import("./index")'])('retains a single runtime entry and marks a shared failure once per case (%s)', load => {
+    const candidate = [{path: '/render.test.ts', content: 'import test from "node:test";\nasync function fixture() { return ' + load + '; }'},
+        {path: '/index.ts', content: 'export class Plugin {}'}];
+    const output = Array.from({length: 7}, (_, i) => '\ntest at ../workspace/render.test.ts:' + (460+i) + ':1\nAssertionError: no write\n    at Object.save (/render.test.ts:354:16)\n    at save (/render.test.ts:354:16)').join('');
+    const errors = diagnose({output}, candidate);
+    expect(getValidationRepairPaths(errors, candidate, true)).toEqual(['/index.ts']);
+    expect(errors[0]).toContain('All 7 failing cases reached /render.test.ts:354:16');
+});
+
+test.each(['require(variable)', 'require("./missing")', 'require("./other")'])('ambiguous fallback %s does not pick an implementation', other => {
+    const candidate = [{path: '/render.test.ts', content: 'require("./index"); ' + other},
+        {path: '/index.ts'}, {path: '/other.ts'}];
+    expect(getValidationRepairPaths(diagnose({output: 'test at render.test.cjs:804:1\nAssertionError'}, candidate), candidate, true)).toEqual([]);
 });

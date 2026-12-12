@@ -14,7 +14,7 @@ import * as styles from "./sidebar.module.css";
  * Behavior:
  * - Reads compact mode from localStorage key `ui.compact.enabled` and from a custom window event `ui:compact-changed`.
  */
-const SidebarSection = ({ id, title, defaultCollapsed = false, sticky = null, children }) => {
+const SidebarSection = ({ id, title, defaultCollapsed = false, sticky = null, leadingAction, beforeBody, children }) => {
   const [collapsed, setCollapsed] = useState(defaultCollapsed);
   const [compact, setCompact] = useState(false);
   const bodyRef = useRef(null);
@@ -108,18 +108,22 @@ const SidebarSection = ({ id, title, defaultCollapsed = false, sticky = null, ch
 
   return (
     <section className={`${styles.sectionRoot} ${compact ? styles.compactRoot : ''}`} aria-expanded={!collapsed} aria-label={typeof title === 'string' ? title : undefined}>
-      <div className={styles.sectionHeader} role="button" tabIndex={0}
-           onClick={() => setCollapsed(c => !c)}
-           onKeyDown={(e) => { if (e.key === 'Enter' || e.key === ' ') { e.preventDefault(); setCollapsed(c => !c); } }}
-           aria-controls={`section-body-${id}`}
-           aria-expanded={!collapsed}
-      >
-        <div className={styles.sectionTitle}>
-          <Icon icon={collapsed ? "caret-right" : "caret-down"} />
-          <span>{title}</span>
+      <div className={styles.headerRow}>
+        {leadingAction}
+        <div className={styles.sectionHeader} role="button" tabIndex={0}
+             onClick={() => setCollapsed(c => !c)}
+             onKeyDown={(e) => { if (e.key === 'Enter' || e.key === ' ') { e.preventDefault(); setCollapsed(c => !c); } }}
+             aria-controls={`section-body-${id}`}
+             aria-expanded={!collapsed}
+        >
+          <div className={styles.sectionTitle}>
+            <Icon icon={collapsed ? "caret-right" : "caret-down"} />
+            <span>{title}</span>
+          </div>
+          <Button variant={"minimal"} size={"small"} icon={collapsed ? "chevron-down" : "chevron-up"} aria-label={collapsed ? "Expand" : "Collapse"} />
         </div>
-        <Button variant={"minimal"} size={"small"} icon={collapsed ? "chevron-down" : "chevron-up"} aria-label={collapsed ? "Expand" : "Collapse"} />
       </div>
+      {beforeBody}
       <div id={`section-body-${id}`} ref={bodyRef} className={`${styles.sectionBody} ${collapsed ? styles.collapsed : ''}`} style={{ maxHeight }}>
         <div className={styles.sectionBodyInner}>
           {sticky ? (<div className={styles.stickyBar}>{sticky}</div>) : null}

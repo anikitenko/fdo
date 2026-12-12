@@ -39,6 +39,7 @@ class WebpackDependencyInventory {
                     if (module.modules) for (const child of module.modules) visit(child);
                 };
                 for (const module of compilation.modules) visit(module);
+                for (const resource of compilation.mcpBundledInputs || []) visit({resource});
                 const inventory = {schemaVersion:1,compiler:this.name,packages:[...packages.values()].sort((a,b)=>a.root.localeCompare(b.root))};
                 compilation.emitAsset(`legal-inputs/${this.name}.json`,new compiler.webpack.sources.RawSource(JSON.stringify(inventory,null,2)+'\n'));
             });

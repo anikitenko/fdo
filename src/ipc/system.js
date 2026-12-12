@@ -382,7 +382,7 @@ export function registerSystemHandlers() {
                 return;
             }
             shell.openExternal(parsed.href).catch((error) => {
-                console.error("[System] Failed to open external URL", { url: parsed.href, error: error?.message || error });
+                console.error("[System] Failed to open external URL", { origin: parsed.origin, code: error?.code });
             });
         } catch (_) {
             // Ignore invalid external-link requests.

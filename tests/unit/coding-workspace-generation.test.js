@@ -1,6 +1,6 @@
 import {workspaceModuleSplitRepair} from '../../src/utils/plugins/validation/workspaceModuleSplitRepair';
 import {getValidationRepairPaths} from '../../src/components/editor/utils/aiCodingAgentPlanRepair';
-import {workspaceFileSchema, WORKSPACE_MANIFEST_SCHEMA, generateStagedWorkspace, parseWorkspaceManifest, useStagedWorkspaceGeneration, validateWorkspaceFile} from '../../src/utils/ai/generation/codingWorkspaceGeneration';
+import {workspaceFileRecoverySchema, workspaceFileSchema, WORKSPACE_MANIFEST_SCHEMA, generateStagedWorkspace, parseWorkspaceManifest, useStagedWorkspaceGeneration, validateWorkspaceFile} from '../../src/utils/ai/generation/codingWorkspaceGeneration';
 
 const manifest = JSON.stringify({files: [
     {path: '/render.ts', contract: 'Export render(): string'},
@@ -2146,7 +2146,7 @@ test('an accepted file\u2019s repair history cannot leak into the next file\u201
 
 test('fence-failure diagnostics state exactly what the parser found', () => {
     expect(() => validateWorkspaceFile('Here is the source: export const a = 1;', '/a.ts', {allowSourceFence: true}))
-        .toThrow('no ``` fence line at all');
+        .toThrow('no identifiable complete JavaScript or TypeScript module');
     expect(() => validateWorkspaceFile('```ts\nexport const a = 1;', '/a.ts', {allowSourceFence: true}))
         .toThrow('1 fence line (line 1) but no closed block');
     expect(() => validateWorkspaceFile('```ts\nexport const a = 1;\n```\ntext\n```js\nconst b = 2;\n```', '/a.ts', {allowSourceFence: true}))
@@ -3217,7 +3217,7 @@ test.each([false, true])('at 36 files CSS splitting selects only existing depend
     expect(calls.filter(call => call.workspaceStep === '/styles/tokens.css')).toHaveLength(1);
 });
 
-test('runtime repair gives test requests the repaired implementation and preserves original assertions as evidence', async () => {
+test('runtime repair shows the failing assertion to the implementation request and never requests replacement tests', async () => {
     const original = 'export function role(): string { return "bug"; }';
     const repaired = 'export function role(): string { return "img"; }';
     const assertion = 'import {test} from "node:test"; import assert from "node:assert/strict"; import {role} from "./logic"; test("SVG role", () => assert.equal(role(), "img"));';
@@ -3227,16 +3227,12 @@ test('runtime repair gives test requests the repaired implementation and preserv
         '/logic.ts: Implementation referenced by a failing test or its stack',
     ], workspaceFiles);
     const request = jest.fn(async options => {
-        if (options.workspaceStep === '/logic.ts') {
-            expect(options.prompt).toContain(assertion);
-            return file('/logic.ts', repaired);
-        }
-        expect(options.prompt).toContain(repaired);
-        expect(options.prompt).not.toContain(original);
-        return file('/logic.test.ts', assertion);
+        expect(options.workspaceStep).toBe('/logic.ts');
+        expect(options.prompt).toContain(assertion);
+        return file('/logic.ts', repaired);
     });
     await generateStagedWorkspace({prompt: 'Fix the SVG role without weakening its assertion.', workspaceFiles, repairPaths, request});
-    expect(request.mock.calls.map(([options]) => options.workspaceStep)).toEqual(['/logic.ts', '/logic.test.ts']);
+    expect(request.mock.calls.map(([options]) => options.workspaceStep)).toEqual(['/logic.ts']);
 });
 
 test('scoped test-first repair carries pending implementations and then repaired assertions', async () => {
@@ -4147,7 +4143,7 @@ test('guide migration retains the full existing workspace and product requiremen
         expect(options.prompt).toContain('Inspect JSON locally and show nested values.');
         throw new Error('Stop proposal fixture');
     });
-    await expect(generateStagedWorkspace({prompt:'Repair current diagnostics',request,sdkFingerprint:'a'.repeat(64),
+    await expect(generateStagedWorkspace({prompt:'Repair current diagnostics',request,refreshGuideFingerprint:true,sdkFingerprint:'a'.repeat(64),
         repairPaths:['/logic.ts','/SKILL.md'],workspaceFiles:[{path:'/SKILL.md',content:guide},
             {path:'/logic.ts',content:'export const value = 1;'}, {path:'/retained.test.ts',content:'export {};'}],
         guideProposalOptions:{requirements:'Repair current diagnostics',validateSection:async()=>[]}}))
@@ -4163,4 +4159,117 @@ test('cancelling scoped guide approval prevents implementation generation',async
         reviewSkill:async()=>{throw new Error('User stopped approval');}})).rejects.toThrow('User stopped approval');
     expect(request).toHaveBeenCalledTimes(1);
     expect(request.mock.calls[0][0].workspaceStep).toBe('/SKILL.md');
+});
+
+test.each(['', '<!-- fdo-sdk-fingerprint: ' + 'b'.repeat(64) + ' -->'])(
+    'fingerprint recovery preserves compatible guide text and waits for approval before requesting code (%s)', async oldMarker => {
+        const guide = '# Guide\n\nKeep the operator workflow.\n\n<!-- fdo-acceptance -->\n~~~json\n[{"id":"proof","description":"Keep behavior","testFile":"/proof.test.ts","testName":"proof"}]\n~~~';
+        const fingerprint = 'a'.repeat(64);
+        const request = jest.fn(async () => file('/logic.ts', 'export const value = 2;'));
+        const reviewSkill = jest.fn(async candidate => {
+            expect(request).not.toHaveBeenCalled();
+            expect(candidate.content).toBe(guide + '\n\n<!-- fdo-sdk-fingerprint: ' + fingerprint + ' -->');
+            return candidate.content.replace('operator workflow', 'approved operator workflow');
+        });
+        const output = await generateStagedWorkspace({prompt:'Repair', request, reviewSkill, sdkFingerprint:fingerprint,
+            refreshGuideFingerprint:true, streamFiles:true, repairPaths:['/logic.ts','/SKILL.md'],
+            workspaceFiles:[{path:'/SKILL.md',content:guide + '\n' + oldMarker},{path:'/logic.ts',content:'export const value = 1;'}]});
+        expect(reviewSkill).toHaveBeenCalledTimes(1);
+        expect(request).toHaveBeenCalledTimes(1);
+        expect(request.mock.calls[0][0].workspaceStep).toBe('/logic.ts');
+        expect(output).toContain('approved operator workflow');
+        expect(output).toContain('export const value = 2;');
+    });
+
+describe('resumed compact repair of a saved candidate', () => {
+    const path = '/logic.ts';
+    const original = 'export const value = 1;\nexport const other = 42;';
+    const line = 'export const value = 2;';
+    const fixed = line + '\nexport const other = 42;';
+    const edit = {start: 1, end: 1, after: line};
+    function run(reply) {
+        const workspaceFiles = [{path, content: original}, {path: '/SKILL.md', content: '# Guide\nKeep tests.'}];
+        const request = jest.fn(async () => reply);
+        const validateFile = jest.fn(() => []);
+        const completed = jest.fn();
+        const result = generateStagedWorkspace({prompt: 'Fix value', request, workspaceFiles,
+            repairPaths: [path], repairRecoveryPath: path, validateFile, onFileCompleted: completed});
+        return {result, request, validateFile, workspaceFiles, completed};
+    }
+
+    test.each([
+        ['matching path', JSON.stringify({path, edits: [edit]})],
+        ['array in a plain fence', '```\n' + JSON.stringify([edit]) + '\n```'],
+        ['exact replacement', JSON.stringify({edits: [{before: 'value = 1', after: 'value = 2'}]})],
+        ['complete source lines', JSON.stringify({path, lines: fixed.split('\n')})],
+        ['complete file', JSON.stringify({path, content: fixed})],
+    ])('validates a %s reply without buying another completion', async (_name, reply) => {
+        const {result, request, validateFile, workspaceFiles} = run(reply);
+        expect(await result).toContain(fixed);
+        expect(validateFile).toHaveBeenCalledWith({path, content: fixed});
+        expect(request).toHaveBeenCalledTimes(1);
+        const prompt = request.mock.calls[0][0].prompt;
+        expect(prompt.lastIndexOf('FINAL RESPONSE FORMAT')).toBeGreaterThan(prompt.indexOf('</plugin-skill>'));
+        expect(workspaceFiles[0].content).toBe(original);
+    });
+
+    test.each([
+        [{}, 'missing the edits array'],
+        [{edits: []}, 'zero edits'],
+        [{edits: [edit], notes: 'private'}, 'unexpected fields'],
+        [{edits: 'private'}, 'edits must be an array'],
+        [{edits: Array(17).fill(edit)}, 'more than 16'],
+        [{path: '/other.ts', edits: [edit]}, 'different file'],
+        [{path: '/other.ts', content: fixed}, 'different file'],
+        [{path, lines: [12]}, 'source line'],
+        [{path, content: original}, 'unchanged'],
+        [{edits: [{before: 'ambiguous', after: 'private'}]}, '0 exact matches'],
+        [{edits: [edit, {before: 'value', after: 'private'}]}, 'edit 2'],
+    ])('stops locally on a rejected reply (%#)', async (proposal, reason) => {
+        const {result, request, workspaceFiles, completed} = run(JSON.stringify(proposal));
+        await expect(result).rejects.toThrow(reason);
+        await expect(result).rejects.toMatchObject({failure: {code: 'SCOPED_REPAIR_INVALID_EDITS', path, workspaceChanged: false}});
+        expect(request).toHaveBeenCalledTimes(1);
+        expect(workspaceFiles[0].content).toBe(original);
+        expect(completed).not.toHaveBeenCalled();
+    });
+
+    test('a direct line-edit continuation never repeats the same request on overflow', async () => {
+        const request = jest.fn().mockRejectedValue(outputLimit());
+        await expect(generateStagedWorkspace({prompt: 'Fix value', request, workspaceFiles: [{path, content: original}],
+            repairPaths: [path], repairRecoveryPath: path})).rejects.toThrow('Compact targeted repair exceeded');
+        expect(request).toHaveBeenCalledTimes(1);
+    });
+});
+
+test('retrying a missing module reuses saved files and requests structured source only for that file', async () => {
+    const helpers = ['a', 'b', 'c', 'd'].map(name => ({
+        path: '/' + name + '.ts', contract: 'Export helper ' + name, content: 'export const ' + name + ' = 1;',
+    }));
+    const entry = {path: '/index.ts', contract: 'Export the entry'};
+    const tail = {path: '/tail.ts', contract: 'Export the tail'};
+    const request = jest.fn()
+        .mockResolvedValueOnce(JSON.stringify({path: entry.path, outcome: 'source', lines: ['export const entry = 1;']}))
+        .mockResolvedValueOnce('```ts\nexport const tail = 1;\n```');
+    const result = await generateStagedWorkspace({prompt: 'Build complete plugin', workspaceFiles: [], request,
+        streamFiles: true, resumeCheckpoint: {completed: helpers, pending: [entry, tail]}, retrySourcePath: entry.path});
+    expect(request.mock.calls.map(([step]) => step.workspaceStep)).toEqual(['/index.ts', '/tail.ts']);
+    expect(request.mock.calls[0][0].responseSchema).toEqual(workspaceFileRecoverySchema('/index.ts'));
+    expect(request.mock.calls[1][0].responseSchema).toBeUndefined();
+    for (const helper of helpers) expect(result).toContain(helper.content);
+    expect(result).toContain('export const entry = 1;');
+    expect(result).toContain('export const tail = 1;');
+});
+
+test.each([
+    [{outcome: 'missing-sdk-api', lines: []}, 'WORKSPACE_CAPABILITY_BLOCKED'],
+    [{outcome: 'source', lines: ['// No executable implementation']}, 'WORKSPACE_FILE_RETRY_INCOMPLETE'],
+    [{outcome: 'missing-sdk-api', lines: ['export const fake = true;']}, 'WORKSPACE_FILE_RETRY_INCOMPLETE'],
+])('an incomplete recovery stops after one request', async (reply, code) => {
+    const entry = {path: '/index.ts', contract: 'Implement the plugin entry'};
+    const request = jest.fn().mockResolvedValue(JSON.stringify({path: entry.path, ...reply}));
+    await expect(generateStagedWorkspace({prompt: 'Build the plugin', workspaceFiles: [], request,
+        resumeCheckpoint: {completed: [], pending: [entry]}, retrySourcePath: entry.path}))
+        .rejects.toMatchObject({failure: {code, path: entry.path, workspaceChanged: false}});
+    expect(request).toHaveBeenCalledTimes(1);
 });

@@ -463,3 +463,51 @@ test('CLI imports a shared root and reuses it for existing directory signing', a
         expect(fs.readFileSync(path.join(project,'fdo.signature')).length).toBeGreaterThan(0);
     } finally {fs.rmSync(root,{recursive:true,force:true});}
 });
+
+const {desktopEnvironment} = require('../../services/plugin-mcp/desktop-environment.cjs');
+
+test('installed MCP command prepares public feedback over stdio from an unrelated directory', async ({}) => {
+    const {Client} = require('@modelcontextprotocol/sdk/client/index.js');
+    const {StdioClientTransport} = require('@modelcontextprotocol/sdk/client/stdio.js');
+    const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'fdo-installed-mcp-'));
+    const packaged = process.env.FDO_E2E_EXECUTABLE;
+    const client = new Client({name:'fdo-release-check', version:'1'});
+    try {
+        await client.connect(new StdioClientTransport({
+            command: packaged || require('electron'),
+            args: [...(packaged ? [] : [path.resolve(__dirname, '../..')]), 'mcp'], cwd:dir, env:desktopEnvironment(),
+        }));
+        const response = await client.callTool({name:'fdo_prepare_feedback_issue',arguments:{
+            draft:{source:'human',category:'other',component:'cli',title:'Release fixture',description:'Observation'},
+        }});
+        expect(response.structuredContent.url).toBe('https://github.com/anikitenko/fdo/issues/new?template=developer_feedback.yml');
+        expect(response.structuredContent.title).toBe('Release fixture');
+        const {contents} = await client.readResource({uri:'fdo://toolkit/v1/feedback_schema'});
+        expect(JSON.parse(contents[0].text)).toHaveProperty('properties');
+        expect(fs.readdirSync(dir)).toEqual([]);
+    } finally {
+        await client.close();
+        fs.rmSync(dir,{recursive:true,force:true});
+    }
+});
+
+test('installed MCP workspace adapter delegates checksum verification to the bundled CLI', async ({}) => {
+    test.skip(!fs.constants.O_NOFOLLOW, 'Workspace tools require no-follow opens');
+    const {Client} = require('@modelcontextprotocol/sdk/client/index.js');
+    const {StdioClientTransport} = require('@modelcontextprotocol/sdk/client/stdio.js');
+    const dir = fs.realpathSync(fs.mkdtempSync(path.join(os.tmpdir(), 'fdo-installed-workspace-')));
+    const packaged = process.env.FDO_E2E_EXECUTABLE;
+    const client = new Client({name:'workspace-check',version:'1'});
+    try {
+        const artifact = 'fixture';
+        fs.writeFileSync(path.join(dir, 'source.zip'), artifact);
+        const sha256 = require('node:crypto').createHash('sha256').update(artifact).digest('hex');
+        await client.connect(new StdioClientTransport({command:packaged || require('electron'),
+            args:[...(packaged ? [] : [path.resolve(__dirname,'../..')]), 'mcp', '--workspace', dir], cwd:dir, env:desktopEnvironment()}));
+        const reply = await client.callTool({name:'fdo_verify_plugin', arguments:{sha256}});
+        expect(reply.structuredContent).toEqual({sha256,verification:'checksum'});
+    } finally {
+        await client.close();
+        fs.rmSync(dir,{recursive:true,force:true});
+    }
+});

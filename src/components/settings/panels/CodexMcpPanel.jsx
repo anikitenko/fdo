@@ -58,6 +58,11 @@ export default function CodexMcpPanel({inventory, busy, run, api}) {
         <p>Connect remote or local MCP servers, select tools, and assign them to saved Codex coding assistants.</p>
         <Callout title="HTTP and command servers" className={styles.info}>Use remote HTTPS or local loopback HTTP endpoints, or launch an installed command over stdio. Command servers run as separate trusted tools with your user permissions and the environment you configure. Codex’s own shell remains disabled. Connection testing starts command servers but does not call their tools.</Callout>
         <details className={styles.skill} open={!(inventory.mcpServers || []).length}><summary className={styles.disclosureSummary}><Icon icon="chevron-right" className={styles.disclosureChevron}/><span>Add MCP server</span></summary><Card className={styles.skill}>
+            {inventory.bundledMcp && <Button text="Use bundled FDO server" icon="application" disabled={busy} onClick={() => {
+                setTransport('stdio'); setName('FDO plugin development'); setCommand(inventory.bundledMcp.command);
+                setArgs(inventory.bundledMcp.args.map((value, id) => ({id, value}))); setCwd('');
+                setEnvironment(Object.entries(inventory.bundledMcp.environment || {}).map(([name,value],id) => ({id,name,value})));
+            }}/>}
             <FormGroup label="Server name" labelFor="mcp-name"><InputGroup id="mcp-name" value={name} disabled={busy} onChange={e => setName(e.target.value)} placeholder="Team documentation"/></FormGroup>
             <FormGroup label="Transport" labelFor="mcp-transport"><HTMLSelect className={styles.selectControl} fill iconName="caret-down" id="mcp-transport" value={transport} disabled={busy} options={[{label: 'HTTP · remote or local', value: 'http'}, {label: 'Command · stdio', value: 'stdio'}]} onChange={e => setTransport(e.target.value)}/></FormGroup>
             {transport === 'http' ? <>

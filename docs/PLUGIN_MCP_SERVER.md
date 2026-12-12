@@ -1,24 +1,32 @@
 # FDO plugin development MCP server
 
-Run one local Node process per authorized plugin directory. The existing FDO Coding Assistant connects *out* to tool servers configured in Settings. This service accepts incoming requests over its parent process's stdio pipes. It uses the checkout's locked MCP TypeScript SDK and workspace CLI launcher. Desktop IPC, editor Git attachments, guard decisions, runtime grants and signing identities belong to the desktop session. An editor attachment grants no access to this process. [FDO client](CODEX_MCP_TOOLS.md) · [MCP transport specification](https://modelcontextprotocol.io/specification/2025-11-25/basic/transports) · [Official SDK](https://github.com/modelcontextprotocol/typescript-sdk)
-
 ## Install and connect
 
-Workspace mode requires OS support for opening files with O_NOFOLLOW. On platforms without it, omit --workspace to use the documentation catalog.
+Install or extract FDO into its permanent location. The desktop distribution embeds the MCP server, development references and feedback schema. A client starts the FDO executable with the single argument `mcp` and talks over its standard input and output. Each client connection owns its process. The app can already be open. There is no port, background service, separate npm installation or Git checkout to configure.
 
-In a reviewed FDO tooling checkout separate from the plugin, use Node 24 and run the following commands.
+| Distribution | Command for an external MCP client |
+| --- | --- |
+| macOS DMG or ZIP | Use the executable inside the installed app, typically `/Applications/FDO.app/Contents/MacOS/FDO`. |
+| Linux DEB or RPM | Use the installed FDO executable or its installed `fdo` CLI wrapper. Use an absolute path if the client has a different PATH. |
+| Windows installer or extracted desktop ZIP | Browse to the installed `FDO.exe` and supply `mcp` as a separate argument. |
 
-```sh
-npm ci --ignore-scripts --no-audit
-node scripts/build-workspace-cli.cjs
-node services/plugin-mcp/server.mts --workspace /absolute/canonical/plugin-directory
-```
-
-Omit both workspace arguments for documentation-only access. Set the workspace in operator-controlled user configuration. Use a canonical directory with trusted parent directories and a platform supporting no-follow file opens. In VS Code the following user-profile configuration launches the same command used by the SDK integration test. Replace all three absolute paths. The configuration format was checked against the [VS Code MCP reference](https://code.visualstudio.com/docs/agents/reference/mcp-configuration).
+**Settings → AI Extensions → Codex → MCP Tools → Add MCP server → Use bundled FDO server** fills in the actual executable and arguments for this installation. The same values work in another local client's stdio configuration. For example, in a VS Code user profile:
 
 ```json
-{"servers":{"fdo":{"type":"stdio","command":"/absolute/path/to/node","args":["/absolute/fdo/services/plugin-mcp/server.mts","--workspace","/absolute/plugin"]}}}
+{"servers":{"fdo":{"type":"stdio","command":"/Applications/FDO.app/Contents/MacOS/FDO","args":["mcp"]}}}
 ```
+
+After moving the app, update the command in the client. On Linux the installed executable uses the desktop runtime. The preset includes the active display environment. If an external Linux client filters environment variables, copy the display entries shown by the preset. A server-only machine can use the source launcher documented below.
+
+## Enable feedback in the FDO Coding Assistant
+
+Choose **Test and add server**. Expand **Tools and settings**, enable **fdo_prepare_feedback_issue**, select your saved assistant, enable the server and **Save MCP permissions**. Ask the assistant to draft plugin feedback. Review its returned title and Markdown, open the returned GitHub issue URL, fill the corresponding template fields with the reviewed content and submit it using your own GitHub account. Security, isolation and private drafts return the private reporting policy. The preparation tool needs no workspace, store, token or external request.
+
+For workspace inspection, add `--workspace` and the canonical absolute path as separate arguments before testing the connection. Workspace file tools require OS support for no-follow opens. The catalog and feedback preparation work without a workspace on all supported targets. Local persistence is an optional advanced workflow described below.
+
+### Source checkout and CI
+
+Run `npm ci --ignore-scripts --no-audit` and `node scripts/build-workspace-cli.cjs` in a trusted tooling checkout using Node 24. Launch `node services/plugin-mcp/server.mts` with the same optional workspace arguments.
 
 ## Contracts
 
@@ -27,6 +35,7 @@ Every tool has the prefix `fdo_`. Arguments are strict objects. Successful resul
 | Tool suffix | Input | Result |
 | --- | --- | --- |
 | get_sdk_reference, get_compatibility_info, list_capabilities, list_templates | {} | uri and text from the pinned toolkit or host documentation |
+| prepare_feedback_issue | draft following the v1 feedback draft schema | Reviewed by the developer before submission. Returns a GitHub URL and editable, sanitized title/body, or a private reporting URL. |
 | scaffold_plugin | name, 1–48 ASCII characters starting with a lowercase letter. Use lowercase letters and digits in segments separated by single hyphens, e.g. `my-plugin-2`. | template and filename-to-source map generated by CLI init in private staging. Review before applying. |
 | inspect_plugin | {} | hasFdoManifest boolean from package.json |
 | validate_plugin | {} | valid, inputs and scope. Validates the projected package.json, index.ts, render.tsx and styles.css with the CLI. Requires source index.ts and main dist/index.cjs. Other layouts need the workspace CLI. |
@@ -34,12 +43,18 @@ Every tool has the prefix `fdo_`. Arguments are strict objects. Successful resul
 | build_plugin, test_plugin, package_plugin, export_plugin, request_publish | {} | APPROVAL_REQUIRED |
 | preview_plugin, stop_preview, get_runtime_logs | {} | DESKTOP_UNAVAILABLE |
 
-Use resources/list and resources/read. Fixed URIs begin with `fdo://toolkit/v1/` and end with sdk_reference, compatibility, capabilities, templates, guidelines or cli. All come from the tooling checkout. Compatibility contains host contract JSON. Other resources contain Markdown.
+Use resources/list and resources/read. Fixed URIs begin with `fdo://toolkit/v1/` and end with sdk_reference, compatibility, capabilities, templates, guidelines or cli. Installed distributions embed these resources at build time. Compatibility contains host contract JSON. Other resources contain Markdown.
 
 ## Authorization and troubleshooting
 
-The server anchors relative opens to its authorized working directory. Fixed filenames, no-follow and single-link regular-file checks limit reads. Artifact input is limited to 16 MiB, inspection to 64 KiB and each validation input to 256 KiB. Workspace source and raw CLI diagnostics stay private. CLI calls use fixed argument vectors, a minimal environment, private staging and a five-second worker deadline. Stdio buffering is capped at 64 KiB. Serialize lifecycle calls within a connection. The server writes generated files only in temporary directories.
+The server anchors relative opens to its authorized working directory. Fixed filenames, no-follow and single-link regular-file checks limit reads. Artifact input is limited to 16 MiB, inspection to 64 KiB and each validation input to 256 KiB. Workspace source and raw CLI diagnostics stay private. CLI calls use fixed argument vectors, a minimal environment, private staging and a five-second worker deadline. Stdio buffering is capped at 64 KiB. Serialize lifecycle calls within a connection. Scaffold and validation staging use temporary directories. An explicitly configured feedback store retains submitted observations across sessions.
 
 Tool failures set isError and carry a code. WORKSPACE_UNAUTHORIZED means the operator must configure a directory. Retry WORKSPACE_BUSY after the active operation finishes. For OPERATION_FAILED check fixed filenames, layout, size, permissions and the CLI build. Run the trusted CLI locally for diagnostics. APPROVAL_REQUIRED is a terminal refusal for this call. There is no pending approval, token to replay, or client confirmation parameter. Use the trusted CLI or FDO UI to perform a separately reviewed operation. DESKTOP_UNAVAILABLE means this process has no authenticated desktop bridge. Opening the desktop does not change this response.
 
 Run the protocol tests with `node --test services/plugin-mcp/server.test.mjs` after building the CLI.
+
+## Developer feedback
+
+The feedback_schema, feedback_example and feedback_guidelines resources document observations. Use fdo_get_feedback_schema for the JSON Schema. With workspace authorization, fdo_create_feedback takes a draft and returns a sanitized v1 report. fdo_validate_feedback accepts a report. fdo_list_feedback, fdo_inspect_feedback, fdo_find_related_feedback and fdo_export_feedback operate only on the active connection. Inspect, related and export take the report UUID. A connection can hold 64 observations, lost on disconnect. Export an artifact before closing the connection. fdo_collect_diagnostics takes scope versions or runtime. fdo_request_feedback_submission returns APPROVAL_REQUIRED. An MCP client cannot review or publish. Store access requires explicit operator configuration. [Feedback guide](DEVELOPER_FEEDBACK.md)
+
+To authorize persistent contributions, append `--feedback-store /absolute/private/store --feedback-project monitor` after `--workspace /absolute/plugin` at server launch. Both switches are required together. Each created observation is assigned to that project. A conflicting caller-supplied project is rejected. The additional fdo_get_feedback_overview tool accepts the canonical overview filters and only returns that configured project's nonprivate data. An operator may point the MCP server and CLI to the same private store and project. Session inspection and export continue to see only artifacts created on the connection. No MCP request can choose a store path, broaden its project or perform review transitions.

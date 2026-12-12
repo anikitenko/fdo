@@ -106,6 +106,27 @@ test('failed actions are observations to analyze, not a successful investigation
     const result=await runCodingInvestigation({prompt:'Diagnose UI startup',files,ask,budget,perform:async action=>{if(action.tool==='runtime')throw new Error('Runtime unavailable');return [];}});
     expect(result.status).toBe('blocked');expect(result.observations).toHaveLength(2);
 });
+
+test('a repeated broad read advances through a paged file and a previously seen narrow read is replayed', async () => {
+    const workspace = [{path: '/view.ts', content: Array.from({length: 160}, (_, i) => 'x'.repeat(88) + i).join('\n')}];
+    const broad = {tool: 'readFiles', paths: ['/view.ts'], startLine: 1, endLine: 150};
+    const narrow = {...broad, startLine: 10, endLine: 11};
+    const ask = jest.fn().mockImplementationOnce(async ({prompt}) => {
+        expect(prompt).toContain('nextLine');
+        return success(report([broad]));
+    }).mockImplementationOnce(async ({prompt}) => {
+        expect(prompt).toContain('120: ' + 'x'.repeat(88));
+        return success(report([narrow]));
+    }).mockImplementationOnce(async ({prompt}) => {
+        expect(prompt.split('Requested, previously read source:')[1]).toContain('10: ' + 'x'.repeat(88));
+        return success(report());
+    });
+    const result = await runCodingInvestigation({prompt: 'Trace the view', files: workspace, ask, budget,
+        initialActions: [broad], perform: createInvestigationActions(workspace)});
+    expect(result.status).toBe('completed');
+    expect(result.observations).toHaveLength(2);
+    expect(result.observations[1].action.startLine).toBeGreaterThan(1);
+});
 test('rejects arbitrary host access, mutation tools, file traversal and unsafe action parameters',async()=>{
     const perform=createInvestigationActions(files,{tests:jest.fn()});
     for(const action of [{tool:'shell',command:'rm -rf /'},{tool:'readFiles',paths:['/../../host']},{tool:'runtime',pluginId:'another'},{tool:'search',query:'x',paths:['/missing']},{tool:'readFiles',paths:['/index.ts'],startLine:0}])await expect(perform(action)).rejects.toThrow();

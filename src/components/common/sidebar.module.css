@@ -9,7 +9,13 @@
 .compactRoot .sectionHeader { padding: 4px 8px; }
 .compactRoot .sectionBodyInner { padding: 6px 8px 8px 8px; }
 
+.headerRow {
+  display: flex;
+  align-items: center;
+}
+
 .sectionHeader {
+  flex: 1;
   display: flex;
   align-items: center;
   justify-content: space-between;

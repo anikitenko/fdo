@@ -1,3 +1,21 @@
+.sourceToggle {
+    display: grid;
+    place-items: center;
+    flex: none;
+    width: 28px;
+    height: 28px;
+    margin-left: 6px;
+    padding: 0;
+    border: 0;
+    border-radius: 4px;
+    background: transparent;
+    color: inherit;
+    cursor: pointer;
+}
+.sourceToggle:hover,
+.sourceToggle[aria-expanded="true"] {
+    background: var(--bp-surface-background-color-default-hover);
+}
 .panel {
     --stroke: var(--bp-surface-border-color-default);
     --ink: currentColor;

@@ -36,6 +36,7 @@ export async function runFdoCli(args, dependencies) {
     let openGui = false, commandName, data, exitCode = 0;
     const isJson = () => !!program.opts().json || (dependencies.workspaceOnly && args.includes('--json'));
     const report = (command, result, print) => {commandName = command; data = result; if (!isJson()) print();};
+    if (!dependencies.workspaceOnly) program.command('mcp').description('Start the bundled plugin development MCP server over stdio');
     program.command('completion <shell>').description('Print a shell completion script').action(shell => {
         if (isJson()) throw new Error('--json is unavailable for completion scripts.');
         stdout.write(getCliCompletion(shell));
@@ -263,7 +264,8 @@ export async function runFdoCli(args, dependencies) {
             } catch (error) {error.exitCode = getSdkMigrationExitCode(error); throw error;}
         });
     if (dependencies.workspaceOnly) {
-        const supported = ['init', 'compile', 'test', 'validate', 'package', 'verify', 'export'];
+        dependencies.feedback?.(program, report);
+        const supported = ['feedback', 'init', 'compile', 'test', 'validate', 'package', 'verify', 'export'];
         program.commands = program.commands.filter(command => supported.includes(command.name()));
     }
     try {

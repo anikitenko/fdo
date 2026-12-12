@@ -1,6 +1,6 @@
 /** @jest-environment node */
 import {HOST_PLUGIN_API_VERSION} from '../../src/utils/sdk/pluginHostContract';
-import {workspaceAuthoringContract, validateAiCompatibilityChanges, pluginAuthoringInstructions} from '../../src/utils/sdk/pluginAuthoringContract';
+import {workspaceAuthoringContract, validateAiCompatibilityChanges, validateAiPackageChanges, pluginAuthoringInstructions} from '../../src/utils/sdk/pluginAuthoringContract';
 const host = {fdo: '1.4.0', sdk: '1.8.3', api: '1.0.0', features: {pluginDoctorReport: true}};
 const pkg = compatibility => JSON.stringify({name: 'tools', ...(compatibility === undefined ? {} : {fdo: {compatibility}})});
 const policy = {fdo: '>=1.0.3 <2', sdk: '^1.8.0', api: '^1', features: ['pluginDoctorReport']};
@@ -45,4 +45,30 @@ test('a new policy cannot promise older hosts just because current compilation p
 test('invalid policies and unavailable features fail closed', () => {
     expect(workspaceAuthoringContract({'/package.json': '{broken'}, host).compatibility.status).toBe('incompatible');
     expect(validateAiCompatibilityChanges(pkg(), pkg({fdo: '^1', features: ['unknown']}), host).join('\n')).toContain('unavailable');
+});
+
+describe('assistant edits to plugin package.json', () => {
+    const edit = (before, after) => validateAiPackageChanges(JSON.stringify(before), JSON.stringify(after), host);
+    test.each(['scripts','bin','exports','optionalDependencies','bundledDependencies','bundleDependencies','overrides','resolutions'])(
+        'rejects a new or changed %s but allows existing local tooling', field => {
+            const original = {name:'tools', [field]:{a:'one',b:'two'}};
+            expect(edit({}, original).join(' ')).toContain('"' + field + '"');
+            expect(edit(original, {...original,[field]:{b:'two',a:'one'},description:'Updated'})).toEqual([]);
+            expect(edit(original, {...original,[field]:{a:'new'}}).join(' ')).toContain('"' + field + '"');
+        });
+    test.each(['dependencies','peerDependencies','devDependencies'])('checks only new or changed entries in %s', field => {
+        const original = {[field]:{legacy:'file:../local'}};
+        const allowed = {...original[field],react:'~18.2.0','react-dom':'18.2.0','@anikitenko/fdo-sdk':'^1.9.2-beta.1'};
+        expect(edit(original, {[field]:allowed})).toEqual([]);
+        for (const spec of ['latest','*','file:../local','workspace:*','npm:other@1','https://example.org/pkg.tgz','git+ssh://example.org/pkg']) {
+            expect(edit(original,{[field]:{...allowed,react:spec}}).join(' ')).toContain('Invalid ' + field + ' entry "react"');
+        }
+        expect(edit(original,{[field]:{...allowed,other:'1.0.0'}}).join(' ')).toContain('"other"');
+        expect(edit({}, {[field]:[]})).toHaveLength(1);
+    });
+    test('rejects malformed and non-object manifest proposals and retains support-range checks', () => {
+        for(const invalid of ['{','[]','null','42']) expect(validateAiPackageChanges(undefined,invalid,host).join(' ')).toContain('/package.json:');
+        expect(validateAiPackageChanges(pkg(policy),'{}',host).join(' ')).toContain('cannot remove fdo.compatibility');
+        expect(validateAiPackageChanges(undefined,pkg(),host)).toEqual([]);
+    });
 });

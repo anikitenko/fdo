@@ -253,6 +253,13 @@ export async function runWorkspaceTests(latestContent, {timeoutMs} = {}, host) {
         await materializeWorkspace(workspaceDir, files);
         const {compiledTestFiles, nodeModulesPath} = await transpilePluginTests(workspaceDir, compiledDir, testFiles, Object.fromEntries(files.map(file => [file.path, file.content])), host);
         await copyWorkspaceRuntimeFiles(workspaceDir, compiledDir, files, testFiles, compiledTestFiles);
+        // Native import() ignores NODE_PATH even inside a CommonJS test bundle.
+        // Link just the installed SDK above the writable compilation directory so
+        // Node selects its public import/require exports using normal resolution.
+        const sdkScope = path.join(tempRoot, 'node_modules', '@anikitenko');
+        await fs.mkdir(sdkScope, {recursive: true});
+        await fs.symlink(path.resolve(nodeModulesPath, '@anikitenko', 'fdo-sdk'),
+            path.join(sdkScope, 'fdo-sdk'), process.platform === 'win32' ? 'junction' : 'dir');
         const result = await executeNodeTestFiles(compiledDir, compiledTestFiles, nodeModulesPath, timeoutMs, host);
         // esbuild reports canonical paths even when Electron supplied a Windows
         // short temp path. macOS source maps may also repeat the /private alias.

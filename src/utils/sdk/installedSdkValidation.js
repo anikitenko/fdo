@@ -4,7 +4,7 @@ import Module from 'node:module';
 import path from 'node:path';
 import {getHostPluginNodeModulesPath} from '../plugins/runtime/pluginRuntimeBundle';
 import {validatePluginWorkspaceSdkContract} from './pluginWorkspaceSdkContract';
-import {validateAiCompatibilityChanges, workspaceAuthoringContract} from './pluginAuthoringContract';
+import {validateAiPackageChanges, workspaceAuthoringContract} from './pluginAuthoringContract';
 import {createHash} from 'node:crypto';
 
 // Resolve from the same runtime dependency directory used by the plugin build.
@@ -47,7 +47,7 @@ export function createInstalledSdkValidator(workspaceFiles = []) {
     const validate = file => file.path === '/SKILL.md'
         ? report(file.content).findings.filter(item => item.status === 'conflict')
             .map(item => `/SKILL.md:${item.line || 1}: ${item.message} ${item.correction} Contract source: ${source}`)
-        : [...check(file), ...(file.path === '/package.json' ? validateAiCompatibilityChanges(workspace['/package.json'], file.content) : [])];
+        : [...check(file), ...(file.path === '/package.json' ? validateAiPackageChanges(workspace['/package.json'], file.content) : [])];
     validate.report = report;
     validate.capabilities = capabilities;
     validate.plan = files => files.flatMap(file => compatibility(file.contract).findings.filter(item => item.status === 'conflict').map(item => `${file.path}: ${item.message}`));

@@ -2,6 +2,8 @@ import {parse} from '@babel/parser';
 import traverseModule from '@babel/traverse';
 const traverse = traverseModule.default || traverseModule;
 import {compactWorkspaceDependency} from './workspaceDependencyContext';
+import {runtimeTestImports} from './generatedTestDependencies';
+import {isGeneratedTestFile} from './generatedWorkspaceTestDiagnostics';
 import {resolveGeneratedImport} from './generatedWorkspaceImports';
 
 // Diagnostic repair needs executable contracts: signatures alone omit test
@@ -14,8 +16,12 @@ export function workspaceRepairContext(targetPath, existingFiles, completedFiles
     const imports = file => {
         try {
             const ast = parse(file.content, {sourceType: 'unambiguous', plugins: ['typescript', 'jsx', 'decorators-legacy']});
-            return ast.program.body.flatMap(node => node.source && ['ImportDeclaration', 'ExportNamedDeclaration', 'ExportAllDeclaration'].includes(node.type)
-                ? [resolveGeneratedImport(file.path, node.source.value, paths)] : []).filter(Boolean);
+            const specifiers = new Set(ast.program.body.filter(node => node.source && ['ImportDeclaration', 'ExportNamedDeclaration', 'ExportAllDeclaration'].includes(node.type))
+                .map(node => node.source.value));
+            if (isGeneratedTestFile(file.path)) {
+                for (const name of runtimeTestImports(ast).imports) specifiers.add(name);
+            }
+            return [...specifiers].map(name => resolveGeneratedImport(file.path, name, paths)).filter(Boolean);
         } catch { return []; }
     };
     const target = files.get(targetPath);

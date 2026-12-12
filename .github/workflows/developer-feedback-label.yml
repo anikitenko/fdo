@@ -1,0 +1,30 @@
+name: Provision developer feedback label
+
+on:
+  push:
+    branches: [main]
+    paths:
+      - .github/ISSUE_TEMPLATE/developer_feedback.yml
+      - .github/workflows/developer-feedback-label.yml
+  workflow_dispatch:
+
+permissions:
+  issues: write
+
+jobs:
+  label:
+    if: github.repository == 'anikitenko/fdo' && github.ref == 'refs/heads/main'
+    runs-on: ubuntu-latest
+    timeout-minutes: 2
+    concurrency: developer-feedback-label
+    steps:
+      - name: Ensure the issue form label exists
+        env:
+          GH_TOKEN: ${{ github.token }}
+        shell: bash
+        run: |
+          set -euo pipefail
+          labels=$(gh api --paginate "repos/$GITHUB_REPOSITORY/labels?per_page=100" --jq '.[].name')
+          if ! grep -Fxiq 'dev-feedback' <<< "$labels"; then
+            gh label create dev-feedback --repo "$GITHUB_REPOSITORY" --color 167D88 --description "Feedback from FDO plugin developers"
+          fi

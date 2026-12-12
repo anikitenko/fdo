@@ -12,6 +12,8 @@ test('host owns Markdown, fingerprint and verified example code', async () => {
     const content = await generateGuideProposal(options(request));
     expect(content).toContain('fdo-sdk-fingerprint: ' + 'a'.repeat(64));
     expect(content).toContain(GUIDE_PATTERNS['dom-text']);
+    expect(content).toContain('## Plugin package.json');
+    expect(content).toContain('preinstall and postinstall');
     expect(readPluginAcceptanceCriteria(content)).toEqual(proposal().acceptance);
     expect(request).toHaveBeenCalledTimes(1);
 });

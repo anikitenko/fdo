@@ -35,6 +35,8 @@ One trace per AI chat turn:
 - tool follow-up span
 - final trace metadata with route, scope, task shape, tools, and prompt version
 
+Coding Assistant compact repairs also appear in local history when **Record AI traces locally** is enabled. These content-free diagnostics use the local trace store and are excluded from the export queue. See [diagnosing a targeted repair](AI_CODING_AGENT.md#when-a-targeted-repair-returns-invalid-edits).
+
 ## Manual verification
 
 1. Configure valid Langfuse credentials.

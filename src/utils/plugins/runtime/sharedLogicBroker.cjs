@@ -1,5 +1,8 @@
 const {randomUUID} = require('node:crypto');
 const {error, ensure, record, provider, target, capability, method, identifier, json} = require('./sharedLogicContracts.cjs');
+// Old installations may still hold one of these retired host grants. A plugin provider must never inherit it.
+const retiredFeedbackTarget = target => target.providerId === 'fdo-platform' && target.version === 1 &&
+    ['feedback-overview','feedback-findings','feedback-issues'].includes(target.name);
 const {normalizeContract} = require('./sharedLogicTypeContract.cjs');
 
 // In-memory registrations are bound to a concrete utility-process session.
@@ -86,6 +89,7 @@ function createSharedLogicBroker({getWorker, getGrants, resolveTarget = (_consum
                     record(value, ['op','definition','methods']);ensure(granted(endpoint, 'plugins.shared.provide'), 'ACCESS_DENIED');
                     record(value.definition, ['name','version','description','contract'], ['name','version','description']);
                     const service = {...value.definition, providerId: id};target({providerId:id,name:service.name,version:service.version});
+                    ensure(!retiredFeedbackTarget(service), 'ACCESS_DENIED');
                     ensure(typeof service.description === 'string' && service.description.trim() && service.description.length <= 1000);
                     ensure(Array.isArray(value.methods) && value.methods.length >= 1 && value.methods.length <= 32 && value.methods.every(method) && new Set(value.methods).size === value.methods.length);
                     try { service.contract = normalizeContract(json(value.definition).contract, value.methods); }
@@ -114,6 +118,7 @@ function createSharedLogicBroker({getWorker, getGrants, resolveTarget = (_consum
                     ensure(Number.isSafeInteger(value.timeoutMs) && value.timeoutMs > 0 && value.timeoutMs <= 30000);
                     // Authorize before lookup: unapproved consumers cannot probe a private service.
                     ensure(granted(endpoint, 'plugins.shared.use') && granted(endpoint, capability(value.target)), 'ACCESS_DENIED');
+                    ensure(!retiredFeedbackTarget(value.target), 'ACCESS_DENIED');
                     const resolvedTarget = resolveTarget(endpoint.id, value.target);
                     target(resolvedTarget);
                     ensure(resolvedTarget.name === value.target.name && resolvedTarget.version === value.target.version, 'ACCESS_DENIED');

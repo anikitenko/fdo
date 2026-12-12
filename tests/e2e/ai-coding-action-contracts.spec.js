@@ -347,3 +347,59 @@ test('explicit modes preserve their target, reply contract and Changes preferenc
         await page.screenshot({path: testInfo.outputPath('action-contracts.png')});
     } finally {await closeElectronApp(app);}
 });
+
+test('incomplete module notice fits the panel and resumes the original plan with one click', async ({}, testInfo) => {
+    const app = await launchElectronApp(electron, {isolatedUserDataDir: true});
+    try {
+        const checkpointId = '12345678-1234-1234-1234-123456789abc';
+        const requirements = 'Build a plugin to inspect nested JSON.';
+        await app.evaluate(({ipcMain}, checkpointId) => {
+            ipcMain.removeHandler('settings:ai_assistants:get');
+            ipcMain.handle('settings:ai_assistants:get', () => [{id: 'fixture', name: 'Test assistant',
+                provider: 'openai', model: 'fixture', purpose: 'coding', default: true}]);
+            globalThis.__missingModuleCalls = [];
+            ipcMain.removeHandler('ai-coding-agent:plan-code');
+            ipcMain.handle('ai-coding-agent:plan-code', (_event, request) => {
+                globalThis.__missingModuleCalls.push(request);
+                if (request.recoveryMode === 'resume') return {success: false, requestId: request.requestId, error: 'End of test'};
+                return {success: false, requestId: request.requestId,
+                    error: 'FDO could not identify a complete module for /index.ts. ' + 'Diagnostic detail. '.repeat(8),
+                    failure: {schemaVersion: '1.0.0', code: 'WORKSPACE_SOURCE_MISSING', stage: 'file-generation',
+                        path: '/index.ts', workspaceChanged: false, resumable: true, checkpointId,
+                        completedFileCount: 4, pendingFileCount: 1, recoveryActions: ['resume', 'smaller-scope']}};
+            });
+        }, checkpointId);
+        const page = await openEditorWithMockedIPC(app, {__useRealAssistants: true});
+        await page.waitForFunction(() => window.__editorTestApi?.getState().nodeModulesLoading === false);
+        await app.evaluate(({BrowserWindow}) => BrowserWindow.getFocusedWindow().setContentSize(1100, 900));
+        const gutter = await page.locator('[class*="gutter-row-editor-terminal"]').boundingBox();
+        await page.mouse.move(gutter.x + gutter.width / 2, gutter.y + gutter.height / 2);
+        await page.mouse.down();
+        await page.mouse.move(gutter.x + gutter.width / 2, 170, {steps: 12});
+        await page.mouse.up();
+        await page.getByRole('tab', {name: 'AI Coding Agent', exact: true}).click();
+        await page.locator('#action-select').selectOption('plan');
+        await page.locator('#prompt-input').fill(requirements);
+        await page.getByRole('button', {name: 'Submit', exact: true}).click();
+        const notice = page.getByTestId('ai-coding-error');
+        await expect(notice).toContainText('4 validated files');
+        await expect(notice.getByRole('button', {name: /smaller scope/i})).toHaveCount(0);
+        await page.keyboard.press('Escape');
+        await notice.getByText('Incomplete file response').click();
+        await page.mouse.move(1, 1);
+        await notice.screenshot({path: testInfo.outputPath('incomplete-file.png'), animations: 'disabled'});
+        await notice.locator('summary').click();
+        await notice.evaluate(el => {el.style.maxWidth = '280px';});
+        await notice.scrollIntoViewIfNeeded();
+        await page.mouse.move(1, 1);
+        const fits = await notice.evaluate(el => [el, el.querySelector('pre'), el.querySelector('details')]
+            .every(node => node.scrollWidth <= node.clientWidth + 1));
+        expect(fits).toBe(true);
+        await notice.screenshot({path: testInfo.outputPath('incomplete-file-narrow.png')});
+        await notice.getByRole('button', {name: 'Retry /index.ts', exact: true}).click();
+        await expect(notice).toContainText('End of test');
+        const calls = await app.evaluate(() => globalThis.__missingModuleCalls);
+        expect(calls).toHaveLength(2);
+        expect(calls[1]).toMatchObject({userRequirements: requirements, checkpointId, recoveryMode: 'resume', recoveryPath: '/index.ts'});
+    } finally {await closeElectronApp(app);}
+});
