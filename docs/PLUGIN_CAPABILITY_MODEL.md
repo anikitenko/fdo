@@ -113,6 +113,26 @@ This applies both to backend runtime APIs and plugin UI runtime APIs:
 - `WebSocket`
 - Node network modules such as `http`, `https`, `net`, `dgram`, and `dns`
 
+### Backend process sessions (`system.process.start`)
+
+- `requestScopedProcessStart` requires the separate `system.process.start` grant
+  in addition to `system.process.exec` and `system.process.scope.<scope-id>`.
+  Existing grants and Exec helpers do not imply Start.
+- Manage Plugins shows **Allow Scoped Process Sessions** under scoped tool
+  execution. Disabling Exec removes Start too.
+- The host binds sessions to the actual worker and epoch. Copied, unknown and
+  reloaded-instance IDs return `SESSION_NOT_FOUND`.
+- Start applies the existing executable, argument, cwd, env, confirmation and
+  timeout policy, then returns on spawn. Readiness parsing stays in the plugin.
+- Output is opt-in, bounded, UTF-8 streamed data with explicit loss gaps.
+  Stop waits for confirmed close. Nonzero independent exits are terminal data.
+- Unload, disable, worker/bridge loss and host shutdown terminate the foreground
+  child without depending on plugin disposal, acknowledgement or a renderer.
+  Detached descendants, PTYs and interactive stdin are not supported.
+- Start approval and audit omit plugin arguments, reasons, env, stdin and output.
+  The broker does not depend on the secrets database or SSH service.
+- See [the approved contract and verification plan](SCOPED_PROCESS_SESSIONS_SPEC.md).
+
 ### Process Env Semantics (`system.process.exec`)
 
 - `Allowed env keys` in a process scope define which host env keys are injected into the spawned process.

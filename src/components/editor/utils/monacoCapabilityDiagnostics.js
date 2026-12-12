@@ -293,6 +293,7 @@ function detectProcessExecUsage(source) {
     const matches = [];
     const patterns = [
         /createProcessExecActionRequest\s*\(/g,
+        /requestScopedProcessStart\s*\(/g,
         /["'`]system\.process\.exec["'`]/g,
     ];
     patterns.forEach((pattern) => {
@@ -503,6 +504,13 @@ export function computeCapabilityAndDeprecationMarkers({
     }
 
     const processExecs = detectProcessExecUsage(text);
+    if (!hasCapability(granted, "system.process.start")) {
+        for (const match of text.matchAll(/\brequestScopedProcessStart\s*\(/g)) {
+            markers.push(createMarker(text, match.index, match.index + match[0].length,
+                'Missing capability: "system.process.start". Backend process sessions require this separate grant, system.process.exec and a narrow process scope.',
+                pluginPersisted ? 4 : 2, "FDO_MISSING_SYSTEM_PROCESS_START"));
+        }
+    }
     const clipboardReads = detectClipboardReadUsage(text);
     const clipboardWrites = detectClipboardWriteUsage(text);
     const rawClipboardApi = detectRawClipboardApiUsage(text);
@@ -566,6 +574,9 @@ export function computeCapabilityAndDeprecationMarkers({
 
     if (processExecs.length > 0) {
         const scopes = detectScopes(text);
+        for (const match of text.matchAll(/requestScopedProcessStart\s*\(\s*["'`]([a-zA-Z0-9._-]+)["'`]/g)) {
+            scopes.push({id: match[1], start: match.index, end: match.index + match[0].length});
+        }
         const knownScope = scopes.find((scope) => isCuratedOperatorProcessScopeId(scope.id)) || null;
         const lowLevelRequests = detectLowLevelProcessExecRequests(text);
         lowLevelRequests.forEach((match) => {

@@ -77,6 +77,9 @@ export const PLUGIN_CAPABILITY_DEFINITIONS = Object.freeze({
     "system.process.exec": Object.freeze({
         description: "Allows host-mediated scoped process execution with explicit host-side policy checks.",
     }),
+    "system.process.start": Object.freeze({
+        description: "Allows backend foreground process sessions. Also requires Exec and a narrow process scope.",
+    }),
     "system.clipboard.read": Object.freeze({
         description: "Allows host-mediated clipboard reads through the trusted host boundary.",
     }),

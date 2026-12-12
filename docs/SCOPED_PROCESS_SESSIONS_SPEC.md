@@ -1,6 +1,6 @@
 # Scoped process sessions
 
-Revision: 1. Status: proposed; implementation requires maintainer approval.
+Revision: 1. Status: approved by the maintainer for implementation.
 Tracking issue: [fdo#51](https://github.com/anikitenko/fdo/issues/51).
 Contract proposal: [issue discussion](https://github.com/anikitenko/fdo/issues/51#issuecomment-7651719776).
 

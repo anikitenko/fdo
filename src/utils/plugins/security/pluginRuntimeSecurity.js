@@ -85,7 +85,7 @@ const allowedNetworkScopes = Array.isArray(runtimePolicy?.networkScopes) ? runti
 const backendBridgePending = new Map();
 const hostServicePending = new Map();
 let hostServicesClosed = false;
-const hostServiceCodes = new Set(['ACCESS_DENIED','UNAVAILABLE','LOCKED','TIMEOUT','CANCELLED','HOST_KEY_REJECTED','CONNECTION_FAILED','INVALID_REQUEST','BACKPRESSURE','SESSION_CLOSED','IDLE_TIMEOUT','SESSION_LIMIT','X11_UNSUPPORTED','X11_UNAVAILABLE','X11_AUTH_UNAVAILABLE','X11_FORWARDING_DENIED', 'NOT_FOUND', 'CONFLICT', 'SERVICE_ERROR']);
+const hostServiceCodes = new Set(['ACCESS_DENIED','UNAVAILABLE','LOCKED','TIMEOUT','CANCELLED','HOST_KEY_REJECTED','CONNECTION_FAILED','INVALID_REQUEST','BACKPRESSURE','SESSION_CLOSED','IDLE_TIMEOUT','SESSION_LIMIT','X11_UNSUPPORTED','X11_UNAVAILABLE','X11_AUTH_UNAVAILABLE','X11_FORWARDING_DENIED', 'NOT_FOUND', 'CONFLICT', 'SERVICE_ERROR', 'SESSION_NOT_FOUND', 'PROCESS_STOP_FAILED']);
 const hostServiceError = code => Object.assign(new Error('Host service request failed.'), {code: hostServiceCodes.has(code) ? code : 'UNAVAILABLE'});
 const backendBridgeResponseType = "HOST_BACKEND_RESPONSE";
 const backendBridgeRequestType = "HOST_BACKEND_REQUEST";
@@ -133,6 +133,7 @@ if (!process.parentPort && parentPort) {
 
 parentPort.on('message', event => {
     const data = event && typeof event === 'object' && 'data' in event ? event.data : event;
+    if (data?.message === 'HOST_SERVICE_CLOSED_V1') {closeHostServiceTransport(); return;}
     if (data?.message !== 'HOST_SERVICE_RESPONSE_V1') return;
     const pending = hostServicePending.get(data.content?.requestId);
     if (!pending) return;
@@ -167,7 +168,7 @@ parentPort.on = function(event, listener) {
     if (event !== 'message') return originalParentOn(event, listener);
     const wrapped = message => {
         const data = message && typeof message === 'object' && 'data' in message ? message.data : message;
-        if (!['HOST_SERVICE_RESPONSE_V1', backendBridgeResponseType, 'HOST_STORAGE_SHUTDOWN_V1', 'HOST_PLUGIN_HEARTBEAT_V1', 'HOST_SHARED_INVOKE_V1', 'HOST_SHARED_CANCEL_V1'].includes(data?.message)) listener(message);
+        if (!['HOST_SERVICE_RESPONSE_V1', 'HOST_SERVICE_CLOSED_V1', backendBridgeResponseType, 'HOST_STORAGE_SHUTDOWN_V1', 'HOST_PLUGIN_HEARTBEAT_V1', 'HOST_SHARED_INVOKE_V1', 'HOST_SHARED_CANCEL_V1'].includes(data?.message)) listener(message);
     };
     wrappedParentListeners.set(listener, wrapped);
     return originalParentOn(event, wrapped);
@@ -175,7 +176,7 @@ parentPort.on = function(event, listener) {
 
 function requestHostService(request) {return sendHostServiceMessage({request});}
 function sendHostServiceMessage(body) {
-    if (hostServicesClosed || hostServicePending.size >= ((body.request?.action === 'plugins.shared' && ['cancel','unregister'].includes(body.request?.payload?.op)) ? 48 : ['terminal.close','terminal.cancel','terminal.eof'].includes(body.operation)?32:24)) return Promise.reject(hostServiceError('UNAVAILABLE'));
+    if (hostServicesClosed || hostServicePending.size >= ((body.request?.action === 'plugins.shared' && ['cancel','unregister'].includes(body.request?.payload?.op)) ? 48 : ['terminal.close','terminal.cancel','terminal.eof','process.stop','process.unsubscribe','process.ack'].includes(body.operation)?48:24)) return Promise.reject(hostServiceError('UNAVAILABLE'));
     return new Promise((resolve, reject) => {
         const requestId = require('node:crypto').randomUUID();
         const timer = setTimeout(() => {hostServicePending.delete(requestId); reject(hostServiceError('TIMEOUT'));}, body.operation==='terminal.open'?50000:body.operation==='terminal.result'?3700000:body.operation==='terminal.next'?310000:body.operation?.startsWith('terminal.')?25000:140000);
@@ -1268,6 +1269,9 @@ Module._load = function patchedLoad(request, parent, isMain) {
                     try { parentPort.postMessage({type: 'HOST_SHARED_REPLY_V1', callId: invocation.callId, registrationId: invocation.registrationId, error: 'SERVICE_ERROR'}); } catch {}
                 });
             });
+        }
+        if (typeof registry.configureScopedProcesses === 'function') {
+            registry.configureScopedProcesses({request: requestHostOperation});
         }
         if (typeof registry.configureHostServices === 'function') {
             registry.configureHostServices({request: requestHostService,watchSSHStatus:watchHostSSHStatus,startSSHExecution:startHostSSHExecution,openSSHTerminal:openHostSSHTerminal});

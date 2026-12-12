@@ -604,7 +604,7 @@ function normalizeAllowedEnvKeys(allowed = []) {
     return normalized;
 }
 
-function buildScopedProcessEnvironment(planEnv = {}, allowedEnvKeys = [], hostEnv = process.env) {
+export function buildScopedProcessEnvironment(planEnv = {}, allowedEnvKeys = [], hostEnv = process.env) {
     const allowedKeys = normalizeAllowedEnvKeys(allowedEnvKeys);
     const allowedSet = new Set(allowedKeys);
     const effectiveEnv = {};
@@ -626,7 +626,7 @@ function buildScopedProcessEnvironment(planEnv = {}, allowedEnvKeys = [], hostEn
     return effectiveEnv;
 }
 
-function buildProcessExecutionPlan(payload = {}, policy = {}) {
+export function buildProcessExecutionPlan(payload = {}, policy = {}) {
     const timeoutMs = payload.timeoutMs
         ? Math.min(Number(payload.timeoutMs) || 0, Number(policy.timeoutCeilingMs) || Number(payload.timeoutMs) || 0)
         : Number(policy.timeoutCeilingMs) || 0;
@@ -790,7 +790,7 @@ function toProcessValidationFailure(rawFailure = null, fallbackReason = "SCOPE_P
     return failure;
 }
 
-function validateProcessExecutionPlan(plan, policy) {
+export function validateProcessExecutionPlan(plan, policy) {
     if (!policy) {
         return toProcessValidationFailure(
             `Unknown or unsupported process scope "${plan.scope}".`,

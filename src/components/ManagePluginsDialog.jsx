@@ -1490,6 +1490,15 @@ const SelectPluginPanel = ({
         return [...entries.values()];
     }, [sharedLogicServices, capabilitiesDraft, plugin?.id]);
     const scopeCapabilities = useMemo(() => buildScopeCapabilities(scopePolicies), [scopePolicies]);
+    const processCapabilityChildren = useMemo(() => [{
+        id: 'system.process.start', capability: 'system.process.start',
+        title: getCapabilityPresentation('system.process.start').title,
+        description: getCapabilityPresentation('system.process.start').description,
+        kind: 'capability', category: 'Process sessions', baseCapability: 'system.process.exec',
+        fallback: false, userDefined: false, allowedRoots: [], allowedCwdRoots: [],
+        allowedOperationTypes: [], allowedExecutables: [], allowedEnvKeys: [],
+        timeoutCeilingMs: null, requireConfirmation: null,
+    }], []);
     const availableScopeCapabilityIds = useMemo(
         () => new Set(scopeCapabilities.map((item) => item.capability)),
         [scopeCapabilities]
@@ -1720,6 +1729,8 @@ const SelectPluginPanel = ({
             const extraChildren = (
                 baseCapability === 'plugins.shared.use'
                     ? sharedLogicChildren
+                    : baseCapability === 'system.process.exec'
+                    ? processCapabilityChildren
                     : baseCapability === 'secrets.use' || baseCapability === 'ssh.use'
                     ? hostServiceCapabilityChildren.filter(item => item.baseCapability === baseCapability)
                     : baseCapability === HOST_WRITE_CAPABILITY
@@ -1735,7 +1746,7 @@ const SelectPluginPanel = ({
             groups[baseCapability] = [...scopeChildren, ...extraChildren];
             return groups;
         }, {});
-    }, [BASE_PRIVILEGED_CAPABILITIES, scopeCapabilitiesByBase, clipboardCapabilityChildren, storageCapabilityChildren, aiCapabilityChildren, networkCapabilityChildren, hostServiceCapabilityChildren, sharedLogicChildren]);
+    }, [BASE_PRIVILEGED_CAPABILITIES, scopeCapabilitiesByBase, clipboardCapabilityChildren, storageCapabilityChildren, aiCapabilityChildren, networkCapabilityChildren, hostServiceCapabilityChildren, sharedLogicChildren, processCapabilityChildren]);
     const unresolvedGrantedScopeCapabilities = useMemo(
         () => [...new Set((Array.isArray(capabilitiesDraft) ? capabilitiesDraft : [])
             .map((capability) => String(capability || "").trim())

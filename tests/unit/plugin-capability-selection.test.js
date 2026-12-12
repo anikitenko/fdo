@@ -157,7 +157,7 @@ describe("pluginCapabilitySelection", () => {
 
     test("disabling process base capability removes process scope capabilities", () => {
         const next = applyCapabilityToggle(
-            ["system.process.exec", "system.process.scope.docker-cli"],
+            ["system.process.exec", "system.process.start", "system.process.scope.docker-cli"],
             {capability: "system.process.exec", checked: false}
         );
         expect(next).toEqual([]);

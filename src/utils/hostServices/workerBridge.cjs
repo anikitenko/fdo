@@ -5,20 +5,21 @@ const DISCONNECT = 'HOST_SERVICE_DISCONNECT_V1';
 function attachHostServiceBridge(child, endpoint) {
     let closed = false;
     const pending = new Set();
-    const send = message => {if (!closed) try {child.postMessage(message);} catch {close();}};
+    const send = message => {if (!closed) try {child.postMessage(message);} catch {close(false);}};
+    const onLoss = () => close(false);
     const onMessage = message => {
         if (message?.type === DISCONNECT && Object.keys(message).length === 1) {close(); return;}
         if (message?.type !== REQUEST || closed) return;
         const id = message.requestId;
         if (typeof id !== 'string' || !/^[a-zA-Z0-9-]{1,80}$/.test(id)) return;
-        if (Object.keys(message).some(key => !['type', 'requestId', 'request', 'operation', 'payload'].includes(key)) || pending.has(id) || pending.size >= ((message.request?.action === 'plugins.shared' && ['cancel','unregister'].includes(message.request?.payload?.op)) ? 48 : ['terminal.close','terminal.cancel','terminal.eof'].includes(message.operation)?32:24)) {
+        if (Object.keys(message).some(key => !['type', 'requestId', 'request', 'operation', 'payload'].includes(key)) || pending.has(id) || pending.size >= ((message.request?.action === 'plugins.shared' && ['cancel','unregister'].includes(message.request?.payload?.op)) ? 48 : ['terminal.close','terminal.cancel','terminal.eof','process.stop','process.unsubscribe','process.ack'].includes(message.operation)?48:24)) {
             send({message: RESPONSE, content: {requestId: id, error: 'INVALID_REQUEST'}}); return;
         }
         pending.add(id);
         let response;
         try {
             if(message.operation!==undefined) {
-                ensure(message.request===undefined && ['watch','start','next','return','result','cancel','terminal.open','terminal.next','terminal.write','terminal.resize','terminal.eof','terminal.result','terminal.cancel','terminal.close'].includes(message.operation) && typeof endpoint.operation==='function');
+                ensure(message.request===undefined && ['watch','start','next','return','result','cancel','terminal.open','terminal.next','terminal.write','terminal.resize','terminal.eof','terminal.result','terminal.cancel','terminal.close','process.start','process.next','process.exited','process.unsubscribe','process.ack','process.stop'].includes(message.operation) && typeof endpoint.operation==='function');
                 response = endpoint.operation(message.operation,message.payload,id);
             } else {
                 ensure(message.payload===undefined);
@@ -30,14 +31,15 @@ function attachHostServiceBridge(child, endpoint) {
         }, error => send({message: RESPONSE, content: {requestId: id, error: failure(error?.code).code}}))
             .finally(() => pending.delete(id)).catch(() => {});
     };
-    function close() {
+    function close(notify = true) {
         if (closed) return;
         closed = true;
+        if (notify) try {child.postMessage({message: 'HOST_SERVICE_CLOSED_V1'});} catch {}
         try { Promise.resolve(endpoint.close()).catch(() => {}); } catch {}
         pending.clear();
-        child.removeListener('message', onMessage); child.removeListener('exit', close); child.removeListener('error', close);
+        child.removeListener('message', onMessage); child.removeListener('exit', onLoss); child.removeListener('error', onLoss); child.removeListener('disconnect', onLoss);
     }
-    child.on('message', onMessage); child.once('exit', close); child.once('error', close);
+    child.on('message', onMessage); child.once('exit', onLoss); child.once('error', onLoss); child.once('disconnect', onLoss);
     return close;
 }
 module.exports = {attachHostServiceBridge, REQUEST, RESPONSE, DISCONNECT};
