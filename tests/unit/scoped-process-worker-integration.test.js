@@ -2,7 +2,7 @@
 import fs from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
-import {fork} from 'node:child_process';
+import childProcess, {fork} from 'node:child_process';
 import {once} from 'node:events';
 import * as sdk from '@anikitenko/fdo-sdk';
 import {buildPluginRuntimeBootstrapSource} from '../../src/utils/plugins/security/pluginRuntimeSecurity';
@@ -71,7 +71,7 @@ process.on('message',async message=>{
    })().catch(error=>process.send({type:'observation-error',tag,code:error.code}));
   } else if(action==='stop')process.send({type:'reply',tag,response:await requestScopedProcessStop(message.sessionId)});
   else if(action==='dispose'){await plugin.dispose();process.send({type:'reply',tag,disposed:true});}
-  else if(action==='clear'){await PluginRegistry.clearPlugin();process.send({type:'reply',tag,disposed:true});}
+  else if(action==='clear'){const clearing=PluginRegistry.clearPlugin();process.send({type:'clearing',tag});await clearing;process.send({type:'reply',tag,disposed:true});}
  }catch(error){process.send({type:'reply',tag,code:error.code || 'FAILED'});}
 });
 process.send({type:'loaded'});
@@ -117,6 +117,7 @@ afterEach(async () => {
         if (child.exitCode !== null || child.signalCode !== null) return;
         const exited = once(child, 'exit'); child.kill(); await exited;
     }));
+    jest.restoreAllMocks();
     fs.rmSync(root, {recursive: true, force: true});
     setHostSharedProcessScopes([]);
 });
@@ -142,7 +143,7 @@ pairedTest.each(['dispose', 'clear', 'unload', 'exit', 'disconnect'])('%s termin
     await command(child, 'start');
     const {pid} = await waitMessage(child, value => value.type === 'ready');
     if (action === 'dispose') expect((await command(child, action)).disposed).toBe(true);
-    else if (action === 'clear') expect(await command(child, action)).toMatchObject({code: 'FAILED'});
+    else if (action === 'clear') expect((await command(child, action)).disposed).toBe(true);
     else if (action === 'unload') child.closeBridge();
     else if (action === 'disconnect') child.disconnect();
     else {const exited = once(child, 'exit'); child.kill('SIGKILL'); await exited;}
@@ -180,4 +181,24 @@ pairedTest('host denial remains authoritative and copied IDs cannot control anot
     first.closeBridge();
     const replacement = await worker();
     expect((await command(replacement, 'stop', {sessionId: started.response.sessionId})).response).toMatchObject({ok: false, code: 'SESSION_NOT_FOUND'});
+});
+
+pairedTest('registry clearing stops a launch whose approval completes during disposal', async () => {
+    setHostSharedProcessScopes([{scope: 'fixture', title: 'Local fixture', allowedExecutables: [process.execPath],
+        allowedCwdRoots: [os.tmpdir()], allowedEnvKeys: [], requireConfirmation: true, timeoutCeilingMs: 30000}]);
+    let entered, approve;
+    const requested = new Promise(resolve => {entered = resolve;});
+    const decision = new Promise(resolve => {approve = resolve;});
+    const child = await worker(grants, () => {entered(); return decision;});
+    const spawn = jest.spyOn(childProcess, 'spawn');
+    const starting = command(child, 'start');
+    await requested;
+    const clearing = command(child, 'clear');
+    await waitMessage(child, value => value.type === 'clearing');
+    approve(true);
+    expect((await starting).response).toMatchObject({ok: false, code: 'UNAVAILABLE'});
+    expect((await clearing).disposed).toBe(true);
+    expect(spawn).toHaveBeenCalledTimes(1);
+    const launched = spawn.mock.results[0].value;
+    expect(() => process.kill(launched.pid, 0)).toThrow();
 });

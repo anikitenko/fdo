@@ -85,6 +85,7 @@ const allowedNetworkScopes = Array.isArray(runtimePolicy?.networkScopes) ? runti
 const backendBridgePending = new Map();
 const hostServicePending = new Map();
 let hostServicesClosed = false;
+let hostServicesClosing = false;
 const hostServiceCodes = new Set(['ACCESS_DENIED','UNAVAILABLE','LOCKED','TIMEOUT','CANCELLED','HOST_KEY_REJECTED','CONNECTION_FAILED','INVALID_REQUEST','BACKPRESSURE','SESSION_CLOSED','IDLE_TIMEOUT','SESSION_LIMIT','X11_UNSUPPORTED','X11_UNAVAILABLE','X11_AUTH_UNAVAILABLE','X11_FORWARDING_DENIED', 'NOT_FOUND', 'CONFLICT', 'SERVICE_ERROR', 'SESSION_NOT_FOUND', 'PROCESS_STOP_FAILED']);
 const hostServiceError = code => Object.assign(new Error('Host service request failed.'), {code: hostServiceCodes.has(code) ? code : 'UNAVAILABLE'});
 const backendBridgeResponseType = "HOST_BACKEND_RESPONSE";
@@ -146,6 +147,15 @@ function closeHostServiceTransport() {
     for (const pending of hostServicePending.values()) {clearTimeout(pending.timer); pending.reject(hostServiceError('UNAVAILABLE'));}
     hostServicePending.clear();
 }
+function beginHostServiceShutdown() {
+    hostServicesClosing = true;
+    for (const [id, pending] of hostServicePending) {
+        if (['process.start', 'process.stop'].includes(pending.operation)) continue;
+        clearTimeout(pending.timer);
+        hostServicePending.delete(id);
+        pending.reject(hostServiceError('UNAVAILABLE'));
+    }
+}
 parentPort.on('close', closeHostServiceTransport);
 process.once('exit', closeHostServiceTransport);
 // Service replies are private to the adapter, outside SDK lifecycle/UI dispatch
@@ -176,11 +186,12 @@ parentPort.on = function(event, listener) {
 
 function requestHostService(request) {return sendHostServiceMessage({request});}
 function sendHostServiceMessage(body) {
+    if (hostServicesClosing && !['process.stop', 'process.unsubscribe', 'process.ack'].includes(body.operation)) return Promise.reject(hostServiceError('UNAVAILABLE'));
     if (hostServicesClosed || hostServicePending.size >= ((body.request?.action === 'plugins.shared' && ['cancel','unregister'].includes(body.request?.payload?.op)) ? 48 : ['terminal.close','terminal.cancel','terminal.eof','process.stop','process.unsubscribe','process.ack'].includes(body.operation)?48:24)) return Promise.reject(hostServiceError('UNAVAILABLE'));
     return new Promise((resolve, reject) => {
         const requestId = require('node:crypto').randomUUID();
         const timer = setTimeout(() => {hostServicePending.delete(requestId); reject(hostServiceError('TIMEOUT'));}, body.operation==='terminal.open'?50000:body.operation==='terminal.result'?3700000:body.operation==='terminal.next'?310000:body.operation?.startsWith('terminal.')?25000:140000);
-        hostServicePending.set(requestId, {resolve, reject, timer});
+        hostServicePending.set(requestId, {resolve, reject, timer, operation: body.operation});
         try {parentPort.postMessage({type:'HOST_SERVICE_REQUEST_V1', requestId, ...body});}
         catch {clearTimeout(timer); hostServicePending.delete(requestId); reject(hostServiceError('UNAVAILABLE'));}
     });
@@ -1277,9 +1288,13 @@ Module._load = function patchedLoad(request, parent, isMain) {
             registry.configureHostServices({request: requestHostService,watchSSHStatus:watchHostSSHStatus,startSSHExecution:startHostSSHExecution,openSSHTerminal:openHostSSHTerminal});
             const clearPlugin = registry.clearPlugin.bind(registry);
             registry.clearPlugin = function(...args) {
-                closeHostServiceTransport();
-                try {parentPort.postMessage({type:'HOST_SERVICE_DISCONNECT_V1'});} catch { /* Worker is disconnecting. */ }
-                return clearPlugin(...args);
+                beginHostServiceShutdown();
+                const disconnect = () => {
+                    closeHostServiceTransport();
+                    try {parentPort.postMessage({type:'HOST_SERVICE_DISCONNECT_V1'});} catch { /* Worker is disconnecting. */ }
+                };
+                try {return Promise.resolve(clearPlugin(...args)).finally(disconnect);}
+                catch (error) {disconnect(); throw error;}
             };
             // SDK rechecks backend identity after await and on iterator/cancel
             // calls. Async-local scope keeps those checks in the actual worker
