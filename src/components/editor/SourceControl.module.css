@@ -392,7 +392,8 @@
 .drafts .filePath {
     flex: 1;
 }
-@container (min-width: 438px) {
+/* Room for the 175px composer, 16px gutter and a 225px file list. */
+@container (min-width: 416px) {
     .reviewLayout:has(.composer) {
         grid-template-columns: minmax(0, 1fr) minmax(175px, 40%);
         column-gap: 16px;
