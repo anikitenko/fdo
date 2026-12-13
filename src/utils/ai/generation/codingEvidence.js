@@ -68,7 +68,7 @@ export function scopedProcessGuidance(index, requirements) {
         return 'The installed SDK evidence does not establish public process-session Start and Stop exports. Explain the compatibility prerequisite before proposing a session implementation.';
     }
     const names = new Set([
-        'DOMInput', 'DOMButton', 'DOM', 'DOMOptions',
+        'DOMInput', 'DOMButton', 'DOM', 'DOMOptions', 'DOMStyleMap',
         'ScopedProcessSession', 'ScopedProcessEvent', 'ScopedProcessGap', 'ScopedProcessOutput', 'ScopedProcessTerminal',
         'PrivilegedActionSuccessResponse', 'PrivilegedActionErrorResponse', 'PluginMetadata',
         'FDOInterface', 'ScopedProcessStartOptions', 'RenderOnLoadActionBindingsModuleOptions', 'RenderOnLoadActionBinding',
@@ -144,7 +144,12 @@ export function buildCodingEvidence(index, {prompt = '', files = [], targetPath 
     }
     const receiverContracts = declarations.filter(item => receivers.has(item.typeName));
     const sdkMessagingRepair = receivers.has('FDO_SDK') && missingMembers.some(match => ['postMessage', 'requestClipboardRead'].includes(match[1]));
-    const matches = [...receiverContracts, ...methodOwners, ...serviceContracts,
+    // The first renderer request has no imports yet. Rank the input contract
+    // and its option types together before generic search consumes the budget.
+    const inputContracts = /(?:^|\/)render\.[jt]sx?$/i.test(targetPath) || /\bDOMInput\b/.test(query)
+        ? ['DOMInput', 'DOMOptions', 'DOMStyleMap', 'DOM'].map(name =>
+            declarations.find(item => item.typeName === name)).filter(Boolean) : [];
+    const matches = [...receiverContracts, ...methodOwners, ...inputContracts, ...serviceContracts,
         ...(sdkMessagingRepair ? searchFdoSdkKnowledge(declarations.filter(item => /clipboardTooling\.d\.ts$/i.test(item.path)), 'requestClipboardRead', {limit: 1}) : []),
         ...(diagnostics ? searchFdoSdkKnowledge(declarations, diagnostics, {limit: 2}) : []),
         ...searchFdoSdkKnowledge(declarations, symbols.length ? symbols.join(' ') : query, {limit: 3}),
