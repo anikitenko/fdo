@@ -65,7 +65,8 @@ import {resolveGeminiCliInvocation} from "../utils/ai/generation/geminiCli.js";
 import {runWithDeveloperDecisions} from '../utils/ai/generation/codingDecision';
 import {randomUUID} from "node:crypto";
 import { extractCodexExecution, extractCodexJsonEventText, extractCodexJsonProgress, extractCodexJsonToolActivity, extractCodexJsonReasoningActivity, extractCodexJsonFileRead, isCodexJsonTurnStarted, isLikelyCodexJsonEventStream } from "../utils/ai/codex/codexCliJson.js";
-import { shouldRetryCodexWithoutJsonEarly } from "../utils/ai/codex/codexCliRetryPolicy.js";
+import {lookup} from 'node:dns/promises';
+import {codexHostsUnresolved, codexRoutingError, shouldRetryCodexWithoutJsonEarly} from "../utils/ai/codex/codexCliRetryPolicy.js";
 import {
     clearCodexJsonModeCooldown,
     markCodexJsonModeCooldown,
@@ -379,7 +380,7 @@ function classifyCodexCliError(stderr = "") {
     if (/401 Unauthorized/i.test(normalized)) {
         return "Codex CLI authentication failed. Your ChatGPT/Codex login is missing, expired, or not authorized. Please sign in again in Codex CLI and retry.";
     }
-    return normalized.trim();
+    return codexRoutingError(normalized) || normalized.trim();
 }
 
 async function stopCliChild(child) {
@@ -553,6 +554,10 @@ async function runCodexCliTransport(event, requestId, assistantInfo, prompt, {de
             let hasJsonEventStream = false;
             let generationActive = false;
             let earlyRetryWithoutJson = false;
+            let checkedDns = false;
+            const waitingForLaunch = () => !firstContentAt && !generationActive
+                && !child.killed && child.exitCode === null && child.signalCode === null
+                && !isActiveCodingRequestCancelled(requestId);
             const heartbeat = setInterval(() => {
                 sendCodingEvent(event, AiCodingAgentChannels.on_off.STREAM_DELTA, {
                     requestId,
@@ -567,6 +572,15 @@ async function runCodexCliTransport(event, requestId, assistantInfo, prompt, {de
                         generationActive ? `Codex is still working; waiting for answer text within the generation budget (${Math.round(elapsedMs / 1000)}s elapsed).` : buildAiCodingWaitingStatus({ elapsedMs, retrying }),
                         { phase: generationActive ? "generation-wait" : "waiting-for-first-content", elapsedMs },
                     );
+                    if (!checkedDns && waitingForLaunch()) {
+                        checkedDns = true;
+                        void codexHostsUnresolved(lookup).then(unresolved => {
+                            if (!unresolved || !waitingForLaunch()) return;
+                            clearInterval(heartbeat);
+                            responseDeadline.clear();
+                            reject(new Error('DNS lookup failed for chatgpt.com and api.openai.com. Check your internet connection and VPN DNS settings, then retry the Codex request.'));
+                        });
+                    }
                     if (shouldRetryCodexWithoutJsonEarly({
                         jsonMode: jsonMode && !recoverySchema && !mcpServers.length && !hooks.length,
                         retrying,
