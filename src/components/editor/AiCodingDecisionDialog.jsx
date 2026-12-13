@@ -1,8 +1,9 @@
 import React, {useEffect, useRef, useState} from 'react';
 import {Button, Callout, Dialog, Icon, TextArea} from '@blueprintjs/core';
+import {FileProgress} from '../ai/AiCodingProgress';
 import * as styles from './AiCodingAgentPanel.module.css';
 
-export default function AiCodingDecisionDialog({decision, onAnswer, onStop}) {
+export default function AiCodingDecisionDialog({decision, generation, onAnswer, onStop}) {
     const {questions} = decision;
     const [answers, setAnswers] = useState(() => questions.map(() => ''));
     const [index, setIndex] = useState(0);
@@ -62,6 +63,7 @@ export default function AiCodingDecisionDialog({decision, onAnswer, onStop}) {
                 </div>
                 <span aria-live="polite">{current ? `Question ${index + 1} of ${questions.length}` : `${answers.length} answered`}</span>
             </header>
+            {generation && <div className={styles['decision-files']}><FileProgress generation={generation}/></div>}
             <div className={styles['decision-progress']} aria-hidden="true">
                 {answers.map((value, i) => <span key={i} data-state={i === index ? 'current' : value ? 'done' : 'pending'}/>)}
             </div>

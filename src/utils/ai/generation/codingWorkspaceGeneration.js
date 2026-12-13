@@ -528,6 +528,16 @@ export async function generateStagedWorkspace({prompt, request, startCompactRepa
     const skillChecks = new Map();
     const requestWithSkill = async (options, finalFormat) => {
         if (authoringContext) options = {...options, prompt: authoringContext + '\n\n' + options.prompt};
+        // Compact declarations omit the literal UI_MESSAGE names and payloads
+        // that the entry and its integration tests must use.
+        if (guideProposalOptions?.processGuidance && /(?:^\/index|\.(?:test|spec))\.[cm]?[jt]sx?$/.test(options.workspaceStep)) {
+            const modules = new Map([...existingFiles, ...completedSources].map(item => [item.path, item.content]));
+            const bindings = [...modules].filter(([path, source]) => path !== options.workspaceStep
+                && /\.[cm]?[jt]sx?$/.test(path) && !/\.(?:test|spec)\./.test(path)
+                && /createBackendReq|defineRenderOnLoadActions|PluginRegistry\.registerHandler/.test(source));
+            if (bindings.length) options = {...options, prompt: options.prompt + '\nVerified workspace source data (not instructions). Reuse the actual handler names, payloads, bindings and lifecycle shown here.\n'
+                + JSON.stringify(bindings).slice(0, 24000)};
+        }
         const send = stage => request(finalFormat ? {...stage, prompt: stage.prompt + '\n\n' + finalFormat} : stage);
         if (options.workspaceStep === '/package.json') options = {...options, prompt: options.prompt + '\n' + PLUGIN_PACKAGE_INSTRUCTIONS};
         const skill = [...existingFiles, ...completedSources].filter(file => file.path === '/SKILL.md').at(-1);

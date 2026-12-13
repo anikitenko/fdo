@@ -2,6 +2,7 @@
 // file parser, repair loop, or automatic apply handler.
 export const DECISION_RULES = [
     'DEVELOPER DECISIONS — applies before any output format or file generation.',
+    'Check supplied SDK declarations, completed source, tests and prior answers first. Facts established there are not developer choices. Use them directly. Never ask the developer to transcribe available APIs or generated code.',
     'If you have a question, recommendation, uncertainty, missing requirement, or a choice the developer has not resolved, STOP. Never select an answer or proceed on an assumption.',
     'Group all currently known questions together. Return only {"developerDecisions":[{"question":"...","options":["best choice","alternative","other alternative"]}]}. Provide three distinct, concrete answers, recommended first. Include the reason and tradeoff in the question or options. Do not request secrets.',
     'If constrained to a different JSON schema, place FDO_ASK: followed by the JSON decision object in a free text field, such as a contract or the first source line. The host discards the entire draft.',

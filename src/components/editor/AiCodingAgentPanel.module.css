@@ -744,6 +744,7 @@
 .decision-header strong { display: block; color: var(--accent); font-size: 14px; margin-bottom: 3px; }
 .decision-header > span:last-child { margin-left: auto; font-weight: 600; white-space: nowrap; }
 .decision-icon { display: grid; place-items: center; background: var(--tint); color: var(--accent); padding: 10px; border-radius: 12px; }
+.decision-files { margin: 0 22px 12px 2px; }
 .decision-progress { display: flex; gap: 4px; margin: 0 22px; }
 .decision-progress span { flex: 1; height: 3px; border-radius: 2px; background: var(--line); }
 .decision-progress [data-state="done"], .decision-progress [data-state="current"] { background: var(--accent); }

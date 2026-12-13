@@ -68,9 +68,9 @@ export function scopedProcessGuidance(index, requirements) {
         return 'The installed SDK evidence does not establish public process-session Start and Stop exports. Explain the compatibility prerequisite before proposing a session implementation.';
     }
     const names = new Set([
-        'ScopedProcessSession', 'ScopedProcessEvent', 'ScopedProcessOutput', 'ScopedProcessTerminal',
+        'ScopedProcessSession', 'ScopedProcessEvent', 'ScopedProcessGap', 'ScopedProcessOutput', 'ScopedProcessTerminal',
         'PrivilegedActionSuccessResponse', 'PrivilegedActionErrorResponse', 'PluginMetadata',
-        'FDOInterface', 'RenderOnLoadActionBindingsModuleOptions', 'RenderOnLoadActionBinding',
+        'FDOInterface', 'ScopedProcessStartOptions', 'RenderOnLoadActionBindingsModuleOptions', 'RenderOnLoadActionBinding',
         'RenderOnLoadActionHandlerContext', 'UIMessageRequest', 'UIMessageResponse',
     ]);
     const contracts = declarationEvidence(index).filter(item => names.has(item.typeName))
@@ -89,6 +89,10 @@ export function scopedProcessGuidance(index, requirements) {
         'A scoped executable is configured by the host separately from catalog tools. No catalog entry is required for desktop-only execution. Ask for any undecided scope ID, absolute executable, readiness condition, secret key or deployment choice. Do not ask developers for SDK declarations already supplied here.',
         'For new metadata use only verified Blueprint v6 icon names such as "shield", "lock", or "cog". Preserve existing plugin metadata. Include tests of the actual connection adapter with injected SDK dependencies.',
         'SDK entry: instantiate an FDO_SDK subclass once, use get metadata(): PluginMetadata, init(), render(), renderOnLoad(), this.onDispose(cleanup). Register backend handlers with PluginRegistry.registerHandler(name, handler). In self-contained defineRenderOnLoadActions handlers use await window.createBackendReq("UI_MESSAGE",{handler,content}) and validate the returned handler value. this.secrets.get(key) returns Promise<string|null>. requestScopedProcessStop returns Promise<PrivilegedActionResponse<ScopedProcessTerminal>>.',
+        'For a new workspace define runnable acceptance tests with exact testName and testFile identities matching the approved guide. Use a direct named test import from node:test. Test actual controls, output fragments, gaps, separate streams and exit. Give async consumers time to drain queued events before asserting. Narrow DOM elements with instanceof before accessing disabled or value.',
+        'Use DOMInput for input controls. DOM.createElement can serialize an explicit closing tag even for void elements. A test DOM must ignore closing tags for void elements such as input. Guard optional payload.args before indexing. A captured base FDO_SDK instance needs a runtime metadata property check before accessing the subclass getter.',
+        'Public SDK test contracts from @anikitenko/fdo-sdk: resolveRenderOnLoadSource(output: RenderOnLoadOutput): string returns a self-invoking script. In node:vm runInNewContext(source, {window, document, Element, console, setInterval, clearInterval, setTimeout, clearTimeout}) mounts it and returns the cleanup function. Use matching DOM constructors, controls, querySelectorAll, event listeners and fake timers. Call cleanup in finally. Do not invoke the result to mount.',
+        'For an entry that instantiates its plugin on import, a Node test can capture it without changing exports. Before importing the entry, install a configurable process.parentPort via Object.defineProperty with Object.assign(new EventEmitter(), {postMessage(){}}) from node:events. Temporarily capture the FDO_SDK instance via the public PluginRegistry.registerPlugin(plugin: FDO_SDK): void method. Await import of the entry before reading the captured instance. Restore the original method and property descriptor and await disposal in finally. These are test fixtures only.',
         contracts,
         'Test the production adapter using mocked SDK calls, synthetic credentials and exact expected arguments. Never execute privileged programs or contact real endpoints in tests.',
     ].join(' ');

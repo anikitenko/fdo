@@ -275,3 +275,11 @@ test('Smart Mode treats documentation retrieval as an explanation even when it b
     expect(resolveAiCodingAgentAction({requestedAction: 'generate', prompt})).toBe('generate');
     expect(resolveAiCodingAgentAction({requestedAction: 'smart', prompt: 'Find the docs and add a button to this plugin.', workspaceFiles: [{path: '/index.ts'}]})).not.toBe('explain');
 });
+
+test('Smart Mode stages explicit new process plugins and leaves technical questions advisory', () => {
+    const prompt = 'Please create a plugin with a 2026 interface that will execute "$(brew --prefix)/sbin/sstpc" using sudo. It exits only on error. Keep metadata in index.ts.';
+    expect(resolveAiCodingAgentAction({prompt})).toBe('plan');
+    expect(resolveAiCodingAgentAction({prompt: 'How do I create a plugin that uses sudo?'})).not.toBe('plan');
+    expect(resolveAiCodingAgentAction({prompt: 'Create a plugin with sudo, explain only'})).not.toBe('plan');
+    expect(resolveAiCodingAgentAction({prompt, requestedAction: 'explain'})).toBe('explain');
+});

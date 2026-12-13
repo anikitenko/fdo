@@ -1187,10 +1187,13 @@ export default function AiCodingAgentPanel({ codeEditor, response, setResponse, 
     const currentStreamStage = isLoading && fileGeneration?.stage === workspaceStage ? fileGeneration : null;
     const currentGeneration = currentStreamStage?.generating ? currentStreamStage : null;
     const displayedGeneration = useMemo(() => {
-        if (!currentGeneration) return fileProgress?.pendingPath && isLoading ? null : fileProgress;
+        if (!currentGeneration) return fileProgress;
+        if (currentGeneration.repair && fileProgress && fileProgress.completed === fileProgress.total) {
+            return {...fileProgress, path: currentGeneration.path};
+        }
         return fileProgress && currentGeneration.total === fileProgress.total
             ? {...currentGeneration, completed: fileProgress.completed} : currentGeneration;
-    }, [currentGeneration, fileProgress, isLoading]);
+    }, [currentGeneration, fileProgress]);
     const currentVerification = useMemo(() => verificationReports.filter(report => report.attempt > Math.max(
         verificationAttemptFloor, currentStreamStage?.verificationFloor || 0)).at(-1),
     [verificationReports, verificationAttemptFloor, currentStreamStage]);
@@ -1342,23 +1345,30 @@ export default function AiCodingAgentPanel({ codeEditor, response, setResponse, 
                 streamContentBufferRef.current = "";
                 streamProgressRef.current = createAiCodingStreamProgress();
                 stagePendingFiles(data.content, data.estimate?.path || '');
-                const stage = data.label || "Generating workspace files";
+                const stage = data.estimate?.repair && data.estimate.path
+                    ? `Repairing file ${data.estimate.index} of ${data.estimate.total}: ${data.estimate.path}`
+                    : data.label || "Generating workspace files";
                 setWorkspaceStage(stage);
                 const path = typeof data.estimate?.path === 'string' ? data.estimate.path
                     : /^Generating file\b.*:\s*(\/.+)$/.exec(stage)?.[1];
                 if (data.estimate !== undefined) {
                     const {index, total} = data.estimate || {};
-                    setFileProgress(path && Number.isInteger(index) && Number.isInteger(total) && index > 0 && index <= total
-                        ? {pendingPath: path, completed: index - 1, total} : null);
+                    setFileProgress(previous => {
+                        // A validation repair has a separate file inventory. Keep
+                        // the completed generation total across all repair calls.
+                        if (previous && previous.completed === previous.total && (data.estimate?.repair || !data.estimate)) return previous;
+                        return path && Number.isInteger(index) && Number.isInteger(total) && index > 0 && index <= total
+                            ? {pendingPath: path, completed: index - 1, total} : null;
+                    });
                 }
-                setFileGeneration({stage, path, index: data.estimate?.index, total: data.estimate?.total,
+                setFileGeneration({stage, path, repair: data.estimate?.repair, index: data.estimate?.index, total: data.estimate?.total,
                     generating: !!path || /^Generating (?:workspace )?files?\b/i.test(stage),
                     verificationFloor: verificationSequence.current});
                 // These are pending files, not applied edits. STREAM_DONE is
                 // emitted only after every file completed successfully.
                 responseRef.current = data.content ? `${data.content}\n\n` : "";
                 if (!workspaceReviewInProgressRef.current) setResponse(responseRef.current);
-                pushRequestStatus(data.label || "Generating workspace files", {phase: 'workspace-stage'});
+                pushRequestStatus(stage, {phase: data.estimate?.repair ? 'workspace-repair' : 'workspace-stage'});
                 scheduleRequestTimeout(selectedAssistant?.provider || "");
                 return;
             }
@@ -3244,7 +3254,7 @@ Rules:
         pendingDecision.current = null;
         setDecision(null);
         // A new stage can arrive before the answer IPC resolves.
-        setWorkspaceStage(stage => stage === 'Waiting for your answer' ? 'Continuing with your answer' : stage);
+        setWorkspaceStage(stage => stage === 'Waiting for your answer' ? fileGeneration?.stage || 'Continuing with your answer' : stage);
         scheduleRequestTimeout(selectedAssistant?.provider || '');
     };
 
@@ -6006,7 +6016,7 @@ ${problemsContext}`);
                     It does not delete files, snapshots, or provider-side data.
                 </p>
             </Alert>
-            {decision && <AiCodingDecisionDialog key={decision.decisionId} decision={decision}
+            {decision && <AiCodingDecisionDialog key={decision.decisionId} decision={decision} generation={fileProgress}
                 onAnswer={answerDecision} onStop={handleStopRequest}/>}
             <Dialog isOpen={!!skillReview} title={skillReview?.proposal ? "Fix plugin guide draft" : "Review plugin guide"} canEscapeKeyClose={false} canOutsideClickClose={false} isCloseButtonShown={false} className={styles["guide-review-dialog"]}>
                 <div className={styles["guide-review-body"]}>

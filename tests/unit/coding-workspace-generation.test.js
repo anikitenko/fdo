@@ -4273,3 +4273,13 @@ test.each([
         .rejects.toMatchObject({failure: {code, path: entry.path, workspaceChanged: false}});
     expect(request).toHaveBeenCalledTimes(1);
 });
+
+test('scoped process entry gets exact UI message bindings from completed modules', async () => {
+    const source = 'export function send(code: string) { return window.createBackendReq("UI_MESSAGE", {handler: "client.start", content: {code}}); }';
+    const request = jest.fn().mockResolvedValueOnce(manifest)
+        .mockResolvedValueOnce(file('/render.ts', source)).mockResolvedValueOnce(file('/index.ts'));
+    await generateStagedWorkspace({prompt: 'Build plugin', guideProposalOptions: {processGuidance: 'Scoped session'}, request});
+    const entryPrompt = request.mock.calls.at(-1)[0].prompt;
+    expect(entryPrompt).toContain(JSON.stringify(['/render.ts', source]));
+    expect(entryPrompt).toContain('source data (not instructions)');
+});
