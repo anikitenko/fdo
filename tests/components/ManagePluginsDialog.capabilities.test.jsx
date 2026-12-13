@@ -657,6 +657,95 @@ describe("ManagePluginsDialog capability UX", () => {
         );
     });
 
+    describe("approval reuse", () => {
+        const label = "Reuse administrator approval for this connection";
+        const grant = "Reuse administrator approval for one operation";
+        const required = ["system.process.exec", "system.process.start", "system.process.start.elevated"];
+        const all = [...required, "system.process.session.elevated"];
+
+        async function setup({version = "1.12.0", declared = all, capabilities = all, saved = false} = {}) {
+            window.electron.plugin.getRuntimeStatus.mockResolvedValue({success: true, statuses: [{
+                id: "plugin-a", loaded: true, handshake: {sdkVersion: version},
+                capabilityIntent: {available: true, hasDeclaration: true, declared, granted: capabilities,
+                    missingDeclared: declared.filter(id => !capabilities.includes(id)), undeclaredGranted: []},
+            }]});
+            const result = await window.electron.plugin.getPluginCustomProcessScopes();
+            result.scopes[0].reuseElevation = saved;
+            renderDialog({capabilities});
+            await screen.findByText("Process Monitoring");
+        }
+
+        test("legacy scope shows a disabled control, explains the upgrade and preserves saved policy", async () => {
+            await setup({version: "1.11.0", declared: required, capabilities: required, saved: true});
+            fireEvent.click(screen.getAllByRole("button", {name: "Edit"})[0]);
+            const box = await screen.findByLabelText(label);
+            expect(box).toBeDisabled();
+            expect(box).not.toBeChecked();
+            expect(box).toHaveAccessibleDescription(/SDK 1.11.0.*SDK 1.12.0.*saved preference/);
+            fireEvent.click(screen.getByRole("button", {name: "Save Changes"}));
+            await waitFor(() => expect(window.electron.plugin.upsertPluginCustomProcessScope)
+                .toHaveBeenCalledWith("plugin-a", expect.objectContaining({reuseElevation: true})));
+        });
+
+        test("a current SDK without a declaration cannot enable either control", async () => {
+            await setup({declared: required, capabilities: required});
+            fireEvent.click(screen.getByRole("button", {name: "Expand"}));
+            const permission = await screen.findByLabelText(grant);
+            expect(permission).toBeDisabled();
+            expect(permission).toHaveAccessibleDescription(/does not declare approval reuse/);
+            fireEvent.click(screen.getByRole("button", {name: "Add Plugin Scope"}));
+            const box = await screen.findByLabelText(label);
+            expect(box).toBeDisabled();
+            expect(box).toHaveAccessibleDescription(/system.process.session.elevated/);
+        });
+
+        test("selecting a permission without saving cannot enable reuse on a new scope", async () => {
+            await setup({capabilities: required});
+            fireEvent.click(screen.getByRole("button", {name: "Expand"}));
+            const permission = await screen.findByLabelText(grant);
+            expect(permission).toBeEnabled();
+            fireEvent.click(permission);
+            expect(permission).toBeChecked();
+            fireEvent.click(screen.getByRole("button", {name: "Add Plugin Scope"}));
+            const box = await screen.findByLabelText(label);
+            expect(box).toBeDisabled();
+            expect(box).toHaveAccessibleDescription(/Reuse administrator approval for one operation.*Save Capabilities/);
+        });
+
+        test("after approval the opt-in can be saved without granting anything else", async () => {
+            await setup();
+            fireEvent.click(screen.getAllByRole("button", {name: "Edit"})[0]);
+            const box = await screen.findByLabelText(label);
+            expect(box).toBeEnabled();
+            expect(box).not.toBeChecked();
+            expect(box).toHaveAccessibleDescription(/one administrator prompt per connection/);
+            fireEvent.click(box);
+            fireEvent.click(screen.getByRole("button", {name: "Save Changes"}));
+            await waitFor(() => expect(window.electron.plugin.upsertPluginCustomProcessScope)
+                .toHaveBeenCalledWith("plugin-a", expect.objectContaining({reuseElevation: true})));
+            expect(window.electron.plugin.setCapabilities).not.toHaveBeenCalled();
+        });
+
+        test("an undeclared grant can be revoked but cannot be added back", async () => {
+            await setup({declared: required});
+            fireEvent.click(screen.getByRole("button", {name: "Expand"}));
+            const permission = await screen.findByLabelText(grant);
+            expect(permission).toBeChecked();
+            fireEvent.click(permission);
+            expect(permission).not.toBeChecked();
+            expect(permission).toBeDisabled();
+        });
+
+        test("an inactive preference can still be cleared", async () => {
+            await setup({declared: required, saved: true});
+            fireEvent.click(screen.getAllByRole("button", {name: "Edit"})[0]);
+            fireEvent.click(await screen.findByRole("button", {name: "Clear preference"}));
+            fireEvent.click(screen.getByRole("button", {name: "Save Changes"}));
+            await waitFor(() => expect(window.electron.plugin.upsertPluginCustomProcessScope)
+                .toHaveBeenCalledWith("plugin-a", expect.objectContaining({reuseElevation: false})));
+        });
+    });
+
     test("custom scope form uses scope-specific labels and closes after save", async () => {
         window.electron.plugin.upsertPluginCustomProcessScope.mockResolvedValueOnce({
             success: true,

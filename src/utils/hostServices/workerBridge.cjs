@@ -12,14 +12,14 @@ function attachHostServiceBridge(child, endpoint) {
         if (message?.type !== REQUEST || closed) return;
         const id = message.requestId;
         if (typeof id !== 'string' || !/^[a-zA-Z0-9-]{1,80}$/.test(id)) return;
-        if (Object.keys(message).some(key => !['type', 'requestId', 'request', 'operation', 'payload'].includes(key)) || pending.has(id) || pending.size >= ((message.request?.action === 'plugins.shared' && ['cancel','unregister'].includes(message.request?.payload?.op)) ? 48 : ['terminal.close','terminal.cancel','terminal.eof','process.stop','process.unsubscribe','process.ack'].includes(message.operation)?48:24)) {
+        if (Object.keys(message).some(key => !['type', 'requestId', 'request', 'operation', 'payload'].includes(key)) || pending.has(id) || pending.size >= ((message.request?.action === 'plugins.shared' && ['cancel','unregister'].includes(message.request?.payload?.op)) ? 48 : ['terminal.close','terminal.cancel','terminal.eof','process.stop','process.unsubscribe','process.ack','process.operation.v1'].includes(message.operation)?48:24)) {
             send({message: RESPONSE, content: {requestId: id, error: 'INVALID_REQUEST'}}); return;
         }
         pending.add(id);
         let response;
         try {
             if(message.operation!==undefined) {
-                ensure(message.request===undefined && ['watch','start','next','return','result','cancel','terminal.open','terminal.next','terminal.write','terminal.resize','terminal.eof','terminal.result','terminal.cancel','terminal.close','process.start','process.next','process.exited','process.unsubscribe','process.ack','process.stop'].includes(message.operation) && typeof endpoint.operation==='function');
+                ensure(message.request===undefined && ['watch','start','next','return','result','cancel','terminal.open','terminal.next','terminal.write','terminal.resize','terminal.eof','terminal.result','terminal.cancel','terminal.close','process.start','process.next','process.exited','process.unsubscribe','process.ack','process.stop','process.operation.v1'].includes(message.operation) && typeof endpoint.operation==='function');
                 response = endpoint.operation(message.operation,message.payload,id);
             } else {
                 ensure(message.payload===undefined);

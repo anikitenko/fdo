@@ -77,6 +77,9 @@ export const PLUGIN_CAPABILITY_DEFINITIONS = Object.freeze({
     "system.process.exec": Object.freeze({
         description: "Allows host-mediated scoped process execution with explicit host-side policy checks.",
     }),
+    "system.process.session.elevated": Object.freeze({
+        description: "Request reuse of administrator approval for one fixed process operation through cleanup.",
+    }),
     "system.process.start.elevated": Object.freeze({
         description: "Allows requests for administrator approval when starting a scoped process session.",
     }),

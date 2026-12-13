@@ -57,6 +57,7 @@ export function buildScopeCapabilities(scopePolicies = []) {
             ? scope.argumentPolicy
             : null,
         timeoutCeilingMs: Number.isFinite(scope.timeoutCeilingMs) ? scope.timeoutCeilingMs : null,
+        ...(scope.kind === "process" ? {reuseElevation: scope.reuseElevation === true} : {}),
         requireConfirmation: scope.requireConfirmation !== false,
     }));
 }
@@ -86,6 +87,9 @@ export function applyCapabilityToggle(previousCapabilities = [], {
 
     if (!checked && ["system.process.exec", "system.process.start"].includes(normalizedCapability)) {
         next = next.filter(item => item !== "system.process.start.elevated");
+    }
+    if (!checked && ["system.process.exec", "system.process.start", "system.process.start.elevated"].includes(normalizedCapability)) {
+        next = next.filter(item => item !== "system.process.session.elevated");
     }
     return next;
 }

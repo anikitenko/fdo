@@ -318,6 +318,7 @@ contextBridge.exposeInMainWorld('electron', {
         },
     },
     plugin: {
+        supportsElevationReuse: ['darwin', 'linux'].includes(process.platform),
         getDoctorPresentation: (diagnostics, options) => ipcRenderer.invoke(PluginChannels.GET_DOCTOR_PRESENTATION, diagnostics, options),
         inspectFolder: (directory) => ipcRenderer.invoke(PluginChannels.INSPECT_FOLDER, directory),
         installFolder: (data) => ipcRenderer.invoke(PluginChannels.INSTALL_FOLDER, data),

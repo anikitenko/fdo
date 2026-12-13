@@ -2,6 +2,8 @@ import React, {useEffect, useMemo, useState} from "react";
 import {Button, Card, Dialog, FormGroup, InputGroup, Switch, Tag} from "@blueprintjs/core";
 import classNames from "classnames";
 
+import ElevationReuseCheckbox from "../../plugin/ElevationReuseCheckbox";
+import {unsupportedPlatform} from "../../../utils/presentation/elevationReuse";
 import * as styles from "../../css/SettingsDialog.module.css";
 
 const PROCESS_SCOPE_POLICY_VERSION = 1;
@@ -157,7 +159,8 @@ const EMPTY_SCOPE_DRAFT = Object.freeze({
     argumentPolicyRaw: null,
     policyVersion: PROCESS_SCOPE_POLICY_VERSION,
     timeoutCeilingMs: "30000",
-    requireConfirmation: true,
+    reuseElevation: false,
+        requireConfirmation: true,
 });
 
 export default function SharedProcessScopesPanel() {
@@ -287,6 +290,7 @@ export default function SharedProcessScopesPanel() {
                 ? Math.trunc(Number(scope.policyVersion))
                 : PROCESS_SCOPE_POLICY_VERSION,
             timeoutCeilingMs: scope?.timeoutCeilingMs ? String(scope.timeoutCeilingMs) : "30000",
+            reuseElevation: scope?.reuseElevation === true,
             requireConfirmation: scope?.requireConfirmation !== false,
         });
         setError("");
@@ -417,6 +421,7 @@ export default function SharedProcessScopesPanel() {
                     : PROCESS_SCOPE_POLICY_VERSION,
                 argumentPolicy,
                 timeoutCeilingMs: Number(draft.timeoutCeilingMs || 0),
+                reuseElevation: draft.reuseElevation === true,
                 requireConfirmation: draft.requireConfirmation !== false,
             });
             if (!result?.success) {
@@ -705,14 +710,17 @@ export default function SharedProcessScopesPanel() {
                                 onChange={(event) => setDraft((prev) => ({...prev, timeoutCeilingMs: event.target.value}))}
                             />
                         </FormGroup>
-                        <FormGroup
-                            label="Approval policy"
-                            helperText="Turn this on when operators should explicitly approve commands in this shared scope."
-                        >
+                        <FormGroup label="Approval policy">
                             <Switch
                                 checked={draft.requireConfirmation}
                                 label="Require confirmation before execution"
                                 onChange={(event) => setDraft((prev) => ({...prev, requireConfirmation: event.target.checked}))}
+                            />
+                            <ElevationReuseCheckbox
+                                shared
+                                blocked={window.electron.plugin.supportsElevationReuse === false ? unsupportedPlatform : ""}
+                                checked={draft.reuseElevation === true}
+                                onChange={reuseElevation => setDraft(prev => ({...prev, reuseElevation}))}
                             />
                         </FormGroup>
                     </div>

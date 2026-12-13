@@ -4,6 +4,9 @@ import {pluginDisplayName, operationError} from '../utils/desktop/notificationCo
 import PluginLocation from './plugin/PluginLocation';
 import PluginExportDialog from './plugin/PluginExportDialog';
 import PluginNameFilter from './plugin/PluginNameFilter';
+import ElevationReuseCheckbox from './plugin/ElevationReuseCheckbox';
+import {elevationReuseBlockers, REUSE_GRANT} from '../utils/presentation/elevationReuse';
+import ProcessDiagnostics from './plugin/ProcessDiagnostics';
 import PluginRuntimeMetrics from './plugin/PluginRuntimeMetrics';
 import PluginDangerZone from './plugin/PluginDangerZone';
 import {
@@ -904,6 +907,7 @@ const SelectPluginPanel = ({
         additionalAllowedFirstArgsByExecutable: {},
         additionalAllowedLeadingOptionsByExecutable: {},
         timeoutCeilingMs: "30000",
+        reuseElevation: false,
         requireConfirmation: true,
     };
     const emptyCustomFilesystemScopeDraft = {
@@ -1490,7 +1494,7 @@ const SelectPluginPanel = ({
         return [...entries.values()];
     }, [sharedLogicServices, capabilitiesDraft, plugin?.id]);
     const scopeCapabilities = useMemo(() => buildScopeCapabilities(scopePolicies), [scopePolicies]);
-    const processCapabilityChildren = useMemo(() => ['system.process.start', 'system.process.start.elevated'].map(capability => ({
+    const processCapabilityChildren = useMemo(() => ['system.process.start', 'system.process.start.elevated', 'system.process.session.elevated'].map(capability => ({
         id: capability, capability,
         title: getCapabilityPresentation(capability).title,
         description: getCapabilityPresentation(capability).description,
@@ -1915,6 +1919,13 @@ const SelectPluginPanel = ({
         [capabilitiesDraft]
     );
     const capabilityIntent = runtimeStatus?.capabilityIntent || null;
+    const reuseBlockers = elevationReuseBlockers(
+        runtimeStatus, plugin?.capabilities, capabilitiesDraft, window.electron.plugin.supportsElevationReuse
+    );
+    const reuseGrantHelpId = React.useId();
+    const savedReuse = customProcessScopes.some(
+        scope => scope.scope === editingCustomScopeId && scope.reuseElevation === true
+    );
     const capabilityIntentSummary = useMemo(
         () => buildCapabilityDeclarationSummary(capabilityIntent || {}),
         [capabilityIntent]
@@ -2237,6 +2248,10 @@ const SelectPluginPanel = ({
                 additionalAllowedFirstArgsByExecutable: customScopeDraft.additionalAllowedFirstArgsByExecutable,
                 additionalAllowedLeadingOptionsByExecutable: customScopeDraft.additionalAllowedLeadingOptionsByExecutable,
                 timeoutCeilingMs: Number(customScopeDraft.timeoutCeilingMs || 0),
+                // Keep an existing opt-in on unrelated edits, but never create one while blocked.
+                reuseElevation: customScopeDraft.reuseElevation === true && (
+                    !reuseBlockers.scope || (normalizedScopeId === editingCustomScopeId && savedReuse)
+                ),
                 requireConfirmation: customScopeDraft.requireConfirmation !== false,
             };
             const result = await window.electron.plugin.upsertPluginCustomProcessScope(plugin?.id, payload);
@@ -2290,6 +2305,7 @@ const SelectPluginPanel = ({
                 ? scope.additionalAllowedLeadingOptionsByExecutable
                 : {},
             timeoutCeilingMs: scope?.timeoutCeilingMs ? String(scope.timeoutCeilingMs) : "30000",
+            reuseElevation: scope?.reuseElevation === true,
             requireConfirmation: scope?.requireConfirmation !== false,
         });
         setCustomScopeError("");
@@ -3253,14 +3269,16 @@ const SelectPluginPanel = ({
                                 onChange={(event) => setCustomScopeDraft((prev) => ({...prev, timeoutCeilingMs: event.target.value}))}
                             />
                         </FormGroup>
-                        <FormGroup
-                            label="Approval policy"
-                            helperText="Turn this on when operators should explicitly approve commands in this scope."
-                        >
+                        <FormGroup label="Approval policy">
                             <Switch
                                 checked={customScopeDraft.requireConfirmation}
                                 label="Require confirmation before execution"
                                 onChange={(event) => setCustomScopeDraft((prev) => ({...prev, requireConfirmation: event.target.checked}))}
+                            />
+                            <ElevationReuseCheckbox
+                                blocked={reuseBlockers.scope}
+                                checked={customScopeDraft.reuseElevation === true}
+                                onChange={reuseElevation => setCustomScopeDraft(prev => ({...prev, reuseElevation}))}
                             />
                         </FormGroup>
                     </div>
@@ -3767,6 +3785,7 @@ const SelectPluginPanel = ({
                                                     return leftTitle.localeCompare(rightTitle);
                                                 })
                                                 .map((scopeItem) => {
+                                                const reuseGrant = scopeItem.capability === REUSE_GRANT;
                                                 const basePresentation = getCapabilityPresentation(scopeItem.capability, scopePolicies);
                                                 const presentation = baseCapability === 'plugins.shared.use'
                                                     ? {...basePresentation, title: scopeItem.title, description: `${scopeItem.description} ${basePresentation.description}`}
@@ -3791,12 +3810,15 @@ const SelectPluginPanel = ({
                                                         {sharedAccessRequestButton(scopeItem.capability)}
                                                         <Checkbox
                                                             checked={hasCapability(scopeItem.capability)}
-                                                            disabled={!baseEnabled || (scopeItem.capability === 'system.process.start.elevated' && !hasCapability('system.process.start'))}
+                                                            disabled={!baseEnabled
+                                                                || (scopeItem.capability === 'system.process.start.elevated' && !hasCapability('system.process.start'))
+                                                                || (reuseGrant && Boolean(reuseBlockers.grant) && !hasCapability(REUSE_GRANT))}
+                                                            aria-describedby={reuseGrant ? reuseGrantHelpId : undefined}
                                                             label={presentation.title}
                                                             onChange={(event) => setCapability(scopeItem.capability, event.target.checked)}
                                                         />
-                                                        <div className={classNames("bp6-text-small", "bp6-text-muted")}>
-                                                            {presentation.description}
+                                                        <div id={reuseGrant ? reuseGrantHelpId : undefined} className={classNames("bp6-text-small", "bp6-text-muted")}>
+                                                            {reuseGrant && reuseBlockers.grant ? reuseBlockers.grant : presentation.description}
                                                         </div>
                                                         <div style={{display: "flex", gap: "6px", flexWrap: "wrap", marginTop: "8px", marginBottom: "6px"}}>
                                                             <Tag variant="minimal">Technical ID: <code>{scopeItem.capability}</code></Tag>
@@ -3924,6 +3946,8 @@ const SelectPluginPanel = ({
                 )}
             </Card>
             <Divider/>
+            <ProcessDiagnostics operations={runtimeStatus?.processOperations}
+                                onRefresh={() => refreshRuntimeStatuses?.([plugin.id])}/>
             <div ref={metricsRef} tabIndex={-1} aria-label="Runtime metrics">
                 <PluginRuntimeMetrics key={plugin.id} pluginId={plugin.id} active={activePlugins.some(item => item.id === plugin.id)}/>
             </div>

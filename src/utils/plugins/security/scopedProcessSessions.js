@@ -1,3 +1,5 @@
+import {operationRegistry} from './processOperationBroker';
+import {openProcessApproval} from './processApproval';
 import {launchElevated} from './elevatedProcess';
 import {spawn} from 'node:child_process';
 import {randomUUID} from 'node:crypto';
@@ -14,7 +16,7 @@ const denied = (code, correlationId) => ({
     ok: false, correlationId, code, error: `Scoped process request failed (${code}).`,
 });
 
-function createSession(plan, sessionId, output, onClose, elevate) {
+function createSession(plan, sessionId, output, onClose, elevate, {capture: observe, stopMs = 2000, onStopTimeout, onStopSignal} = {}) {
     const queue = new ScopedProcessQueue();
     const environment = buildScopedProcessEnvironment(plan.env, plan.allowedEnvKeys);
     if (plan.scope === 'git') {
@@ -25,6 +27,7 @@ function createSession(plan, sessionId, output, onClose, elevate) {
         cwd: plan.cwd, env: environment, shell: false, stdio: 'pipe',
     });
     let subscribed = output, reason, result, stopFailed = false, stopping;
+    let spawnTime, spawnFailed = false;
     let timeout, escalation, deadline, reading = false, closed = false;
     const waiters = new Set();
     const sequence = {stdout: 0, stderr: 0};
@@ -34,20 +37,29 @@ function createSession(plan, sessionId, output, onClose, elevate) {
         const timer = setTimeout(done, 25000);
         waiters.add(done);
     });
-    let resolveStop;
+    let resolveStop, exited = false;
     function stop(why) {
         if (result) return Promise.resolve(result);
         if (stopping) return stopping;
         reason ||= why;
         clearTimeout(timeout);
         stopping = new Promise(resolve => {resolveStop = resolve;});
-        const kill = signal => {try {child.kill(signal);} catch { /* Confirmation comes only from close. */ }};
+        const kill = signal => {
+            // After exit only stream draining remains. Never signal a departed child.
+            if (exited || closed) return;
+            onStopSignal?.(signal);
+            try {child.kill(signal);} catch { /* Confirmation comes only from close. */ }
+        };
+        // Give the child the requested stop budget minus a bounded window for
+        // confirming a last-resort kill. Short budgets still split evenly.
+        const graceMs = stopMs - Math.min(1000, Math.ceil(stopMs / 2));
+        if (!exited) escalation = setTimeout(() => kill('SIGKILL'), graceMs);
+        deadline = setTimeout(() => {stopFailed = true; resolveStop(null); wake(); onStopTimeout?.();}, stopMs);
         kill('SIGTERM');
-        escalation = setTimeout(() => kill('SIGKILL'), 1000);
-        deadline = setTimeout(() => {stopFailed = true; resolveStop(null); wake();}, 2000);
         return stopping;
     }
     const capture = stream => chunk => {
+        observe?.(stream, chunk);
         if (!subscribed) return;
         const bytes = Buffer.from(chunk);
         for (let offset = 0; offset < bytes.length; offset += 32768) {
@@ -57,15 +69,23 @@ function createSession(plan, sessionId, output, onClose, elevate) {
         wake();
     };
     const stdout = capture('stdout'), stderr = capture('stderr');
-    const onExit = () => {reason ||= 'exited';};
+    const onExit = () => {
+        exited = true;
+        clearTimeout(escalation);
+        reason ||= 'exited';
+    };
     let resolveSpawn, rejectSpawn;
     const started = new Promise((resolve, reject) => {resolveSpawn = resolve; rejectSpawn = reject;});
     const onSpawn = () => {
+        spawnTime = Date.now();
         if (plan.timeoutMs > 0 && !stopping) timeout = setTimeout(() => {void stop('timeout');}, plan.timeoutMs);
         resolveSpawn();
     };
-    const onError = error => rejectSpawn(failure(elevate ? error?.code : error?.code === 'ENOENT' ? 'PROCESS_SPAWN_ENOENT'
+    const onError = error => {
+        spawnFailed = !spawnTime;
+        rejectSpawn(failure(elevate ? error?.code : error?.code === 'ENOENT' ? 'PROCESS_SPAWN_ENOENT'
         : ['EPERM', 'EACCES'].includes(error?.code) ? 'PROCESS_SPAWN_PERMISSION_DENIED' : 'PROCESS_SPAWN_FAILED'));
+    };
     const onChildClose = (exitCode, signal) => {
         closed = true;
         clearTimeout(timeout); clearTimeout(escalation); clearTimeout(deadline);
@@ -76,7 +96,7 @@ function createSession(plan, sessionId, output, onClose, elevate) {
         result = {sessionId, reason: reason || 'exited',
             exitCode: Number.isInteger(exitCode) ? exitCode : null, signal: typeof signal === 'string' ? signal : null};
         if (subscribed) queue.push({type: 'terminal', sessionId, result});
-        resolveStop?.(result); wake(); onClose();
+        resolveStop?.(result); wake(); onClose(result);
     };
     const ignoreInputError = () => {};
     child.stdout?.on('data', stdout); child.stderr?.on('data', stderr);
@@ -87,6 +107,8 @@ function createSession(plan, sessionId, output, onClose, elevate) {
     return {
         started,
         get result() {return result;},
+        get spawnTime() {return spawnTime;},
+        get spawnFailed() {return spawnFailed;},
         get closed() {return closed;},
         stop,
         unsubscribe() {subscribed = false; queue.clear(); wake();},
@@ -113,19 +135,21 @@ function createSession(plan, sessionId, output, onClose, elevate) {
     };
 }
 
-export function createScopedProcessBroker() {
+export function createScopedProcessBroker({openApproval = openProcessApproval} = {}) {
     const live = new Set();
     const owners = new Set();
+    const registry = operationRegistry(createSession, openApproval, live);
     return {
-        bind({pluginId, isCurrent, getGrants, confirm, audit = () => {}}) {
+        bind({pluginId, installation, sessionId, isCurrent, getGrants, confirm, audit = () => {}}) {
             let closed = false;
             const opening = new Set();
             const sessions = new Map(), cached = new Map(), approvals = new Set();
             owners.add(close);
             const current = () => !closed && isCurrent();
             const log = (event, fields = {}) => {
-                try {audit({action: 'system.process.start', event, ...fields});} catch { /* Audit storage cannot own child cleanup. */ }
+                try {audit({action: 'system.process.start', event, sessionId, ...fields});} catch { /* Audit storage cannot own child cleanup. */ }
             };
+            const operations = registry.bind({pluginId,installation,current,getGrants,confirm,log});
             const prune = () => {
                 for (const [id, item] of cached) {
                     if (cached.size <= 128 && Date.now() - item.at < 300000) break;
@@ -149,7 +173,7 @@ export function createScopedProcessBroker() {
                     throw Object.assign(failure('SCOPE_VIOLATION'), {reason: violation.reason,
                         scopeId: value.scopeId, inheritedCwd: !value.payload.cwd});
                 }
-                ensure(!violation, 'SCOPE_VIOLATION');
+                if (violation) throw Object.assign(failure('SCOPE_VIOLATION'),{reason:violation.reason});
                 if (value.elevated) {
                     ensure(policy.allowedExecutables.includes(value.payload.command), 'SCOPE_VIOLATION');
                 }
@@ -248,6 +272,10 @@ export function createScopedProcessBroker() {
                         log('rejected', {code, reason, scopeId, inheritedCwd, message});
                         return {...denied(code, correlationId), reason, error: message};
                     }
+                    if (code === 'SCOPE_VIOLATION' && error.reason) {
+                        log('rejected', {code,reason:error.reason});
+                        return {...denied(code,correlationId), reason:error.reason};
+                    }
                     log('rejected', {code});
                     return denied(code, correlationId);
                 }
@@ -255,6 +283,7 @@ export function createScopedProcessBroker() {
             function close() {
                 if (closed) return;
                 closed = true;
+                operations.close();
                 for (const cancel of opening) cancel();
                 opening.clear(); owners.delete(close); approvals.clear(); cached.clear();
                 for (const item of sessions.values()) {
@@ -267,11 +296,15 @@ export function createScopedProcessBroker() {
             }
             return {
                 close,
+                diagnostics: operations.diagnostics,
                 async operation(operation, value) {
+                    if (operation === 'process.operation.v1') return operations.control(value);
                     if (operation === 'process.start') return start(value);
                     record(value, ['sessionId']);
                     ensure(validId(value.sessionId));
                     prune();
+                    const stream = operations.stream(value.sessionId,operation);
+                    if (stream) return stream;
                     const item = sessions.get(value.sessionId);
                     ensure(current() && item?.session, 'SESSION_NOT_FOUND');
                     switch (operation) {
@@ -298,7 +331,7 @@ export function createScopedProcessBroker() {
         },
         async close() {
             for (const close of [...owners]) close();
-            await Promise.all([...live].map(item => item.session?.stop('unloaded')));
+            await Promise.all([registry.drain(), ...[...live].map(item => item.session?.stop('unloaded'))]);
         },
     };
 }

@@ -37,3 +37,10 @@ On 2026-12-13, the maintainer authorized Core to use the ISC notice for
 `@anikitenko/fdo-sdk@1.11.0` in the issue #54 review. The published package
 declares ISC and omits the notice. Core retains the existing notice verbatim
 in `third_party/licenses/fdo-sdk-1.11.0-ISC.txt`.
+
+## SDK 1.12.0
+
+On 2026-12-13, the maintainer authorized Core-only reuse of the existing
+ISC notice naming Oleksandr Nykytenko (AleXvWaN) for issue #56.
+The published `@anikitenko/fdo-sdk@1.12.0` tarball declares ISC and omits the
+notice. Core retains it verbatim in `third_party/licenses/fdo-sdk-1.12.0-ISC.txt`.

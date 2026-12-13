@@ -139,6 +139,14 @@ export const CAPABILITY_PRESENTATION = Object.freeze({
         dependsOn: Object.freeze([]),
         category: "system",
     }),
+    "system.process.session.elevated": Object.freeze({
+        id: "system.process.session.elevated",
+        title: "Reuse administrator approval for one operation",
+        description: "Allow a fixed plan of elevated commands through cleanup. Each elevated scope must opt in. A new connection requires fresh approval.",
+        risk: CAPABILITY_RISK_LEVELS.high,
+        dependsOn: Object.freeze(["system.process.start.elevated"]),
+        category: "system",
+    }),
     "system.process.start.elevated": Object.freeze({
         id: "system.process.start.elevated",
         title: "Allow Elevated Scoped Process Sessions",

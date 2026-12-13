@@ -137,6 +137,9 @@ function shouldSurfacePluginBackendFailure(code = "") {
     const normalized = String(code || "").trim().toUpperCase();
     return normalized === "PLUGIN_BACKEND_EMPTY_RESPONSE"
         || normalized === "PLUGIN_BACKEND_HANDLER_NOT_REGISTERED"
+        || normalized === "PLUGIN_BACKEND_SESSION_EXPIRED"
+        || normalized === "PLUGIN_BACKEND_QUEUE_TIMEOUT"
+        || normalized === "PLUGIN_BACKEND_UNAVAILABLE"
         || normalized === "PLUGIN_BACKEND_TIMEOUT";
 }
 
@@ -167,7 +170,6 @@ export const PluginContainer = ({
     const onRequestCommandBarRef = useRef(onRequestCommandBar);
     const contentRef = useRef("");
     const requestedInitRef = useRef(false);
-    const lastCapabilityDeniedToastAtRef = useRef(0);
     const lastPostedRenderSignatureRef = useRef(null);
     const lastIncomingRenderSignatureRef = useRef(null);
     const lastIncomingRenderAtRef = useRef(0);
@@ -636,6 +638,9 @@ export const PluginContainer = ({
     }, [plugin, capabilitiesKey, pluginCanRender, renderAttempt]);
 
     useEffect(() => {
+        const failures = new Map();
+        const toastKey = 'backend-' + plugin;
+        let detached = false;
         const handlePluginUiMessage = (payload) => {
             if (!payload || payload.id !== plugin) return;
             iframeRef.current?.contentWindow?.postMessage({type: "UI_MESSAGE", content: payload.content}, "*");
@@ -755,9 +760,23 @@ export const PluginContainer = ({
 
                 const handlerName = String(event?.data?.message?.handler || "").trim();
                 const isPrivilegedHandler = handlerName === "requestPrivilegedAction" || handlerName === "__host.privilegedAction";
-                window.electron.plugin.uiMessage(plugin, event.data.message).then((response) => {
+                const poll = /(?:^|[.:-])(?:get)?(?:status|state|progress|reconcile|health)$/i.test(handlerName);
+                const last = failures.get(handlerName);
+                if (poll && last && last.retryAt > Date.now()) {
+                    activeIframeWindow.postMessage({type:"UI_MESSAGE_RESPONSE", requestId:event.data.requestId,
+                        content:{ok:false, code:last.code, error:"Waiting for the plugin to recover."}}, "*");
+                    return;
+                }
+                const documentId = documentIdRef.current;
+                const obsolete = () => detached || documentId !== documentIdRef.current || activeIframeWindow !== iframeRef.current?.contentWindow;
+                window.electron.plugin.uiMessage(plugin, event.data.message).catch(error => {
+                    if (!poll) throw error;
+                    return {ok: false, code: "PLUGIN_BACKEND_UNAVAILABLE", error: "Could not retrieve plugin status."};
+                }).then((response) => {
+                    if (obsolete()) return;
                     const hasErrorCode = typeof response?.code === "string" && response.code.trim().length > 0;
-                    const failedResponse = response?.ok === false || response?.success === false || hasErrorCode;
+                    const failedResponse = response?.ok === false || response?.success === false ||
+                        (hasErrorCode && response?.ok !== true && response?.success !== true);
                     if (failedResponse) {
                         const missingCapabilityDiagnostics = parseMissingCapabilityDiagnosticsFromError(response?.error || "");
                         const missingCapabilities = missingCapabilityDiagnostics.map((item) => item.capability);
@@ -766,17 +785,25 @@ export const PluginContainer = ({
                             || missingCapabilities.length > 0
                         );
                         const backendBridgeFailure = shouldSurfacePluginBackendFailure(response?.code);
-                        const now = Date.now();
-                        if (now - lastCapabilityDeniedToastAtRef.current > 1500) {
-                            lastCapabilityDeniedToastAtRef.current = now;
+                        const previous = failures.get(handlerName);
+                        const isNew = !previous || previous.code !== response.code;
+                        const attempts = Math.min(5, (previous?.attempts || 0) + 1);
+                        if (failures.size >= 32 && !previous) failures.delete(failures.keys().next().value);
+                        failures.set(handlerName, {
+                            code: response.code, attempts,
+                            retryAt: Date.now() + Math.min(30000, 1000 * 2 ** attempts),
+                        });
+                        if (isNew) {
+                            const recoverable = response?.code !== "PLUGIN_BACKEND_SESSION_EXPIRED" && (backendBridgeFailure || poll);
                             AppToaster.show({
                                 message: response?.code === "CAPABILITY_DENIED"
                                     ? `${pluginName || pluginDisplayName({id: plugin})} needs additional permission${missingCapabilities.length > 1 ? "s" : ""}. Review the permission request before granting access.`
                                     : `${pluginName || pluginDisplayName({id: plugin})} could not complete the requested action. Open its diagnostic details to review the cause.`,
                                 intent: response?.code === "CAPABILITY_DENIED" ? "warning" : "danger",
-                            });
+                                ...(recoverable ? {action: {text: "Reload view", onClick: handleRetry}} : {}),
+                            }, toastKey);
                         }
-                        if (privilegedFailure || backendBridgeFailure) {
+                        if (isNew && (privilegedFailure || backendBridgeFailure)) {
                             onCapabilityDeniedRef.current?.({
                                 pluginId: plugin,
                                 missingCapabilities,
@@ -784,9 +811,11 @@ export const PluginContainer = ({
                                 details: response?.error || "Capability denied.",
                                 code: response?.code,
                                 correlationId: response?.correlationId || "",
-                                extraDetails: response?.details || response?.result || null,
+                                extraDetails: response?.reason ? {reason:response.reason} : response?.details || response?.result || null,
                             });
                         }
+                    } else if (failures.delete(handlerName) && failures.size === 0) {
+                        AppToaster.dismiss?.(toastKey);
                     }
                     iframeRef.current?.contentWindow?.postMessage({
                         type: "UI_MESSAGE_RESPONSE",
@@ -794,6 +823,7 @@ export const PluginContainer = ({
                         content: response,
                     }, "*");
                 }).catch((error) => {
+                    if (obsolete()) return;
                     iframeRef.current?.contentWindow?.postMessage({
                         type: "UI_MESSAGE_RESPONSE",
                         requestId: event.data.requestId,
@@ -834,6 +864,8 @@ export const PluginContainer = ({
         const unsubscribeUiMessage = subscribePluginEvent("uiMessage", handlePluginUiMessage);
         window.addEventListener("message", handlePluginMessages);
         return () => {
+            detached = true;
+            if (failures.size) AppToaster.dismiss?.(toastKey);
             unsubscribeUiMessage();
             window.removeEventListener("message", handlePluginMessages);
         };

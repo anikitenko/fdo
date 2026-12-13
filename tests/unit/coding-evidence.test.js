@@ -199,6 +199,10 @@ test('foreground process guidance requires installed public exports and identifi
     for (const term of ['requestScopedProcessStart', 'requestScopedProcessStop', 'system.process.start.elevated', 'elevated: true', 'elevationMessage', 'omit timeoutMs', 'requestScopedProcessStop(session.sessionId)', 'absolute command path', 'stdin', 'sessionId', 'this.secrets.get(key)', 'fresh one-time code', 'second password prompt']) {
         expect(guidance).toContain(term);
     }
+    for (const name of ['requestScopedProcessOperationStart','listScopedProcessOperations','getScopedProcessOperationStatus',
+        'requestScopedProcessOperationStop','system.process.session.elevated','ifSetupSucceeded','retrySafe']) {
+        expect(guidance).toContain(name);
+    }
     expect(scopedProcessGuidance(index, 'Start an elevated VPN')).toContain('system.process.start.elevated');
     const renderer = buildCodingEvidence(index, {targetPath: '/render.tsx', prompt: 'Build a styled login screen'});
     for (const term of ['class DOMInput extends DOM', 'constructor(id?: string, styleOptions?: Partial<DOMOptions>',

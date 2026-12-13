@@ -53,7 +53,15 @@ process.on('message',async message=>{
  if(!message.fixture)return;
  const {tag,action}=message;
  try {
-  if(action==='start'){
+  if(action==='operation'){
+   const api=require('@anikitenko/fdo-sdk');
+   const receipt=await api.requestScopedProcessOperationStart({primary:{scopeId:'fixture',command:process.execPath,
+       args:['-e','process.exitCode=7'],cwd:${JSON.stringify(os.tmpdir())}}});
+   process.send({type:'reply',tag,response:receipt});
+  } else if(action==='operationStatus'){
+   const api=require('@anikitenko/fdo-sdk');
+   process.send({type:'reply',tag,response:await api.getScopedProcessOperationStatus(message.id)});
+  } else if(action==='start'){
    const response=await requestScopedProcessStart('fixture',{command:process.execPath,args:['-e',${JSON.stringify(source)}],cwd:${JSON.stringify(os.tmpdir())},reason:'private-request-marker'},{output:true});
    if(!response.ok){process.send({type:'reply',tag,response});return;}
    const session=response.result;process.send({type:'reply',tag,response:{ok:true,sessionId:session.sessionId}});
@@ -201,4 +209,21 @@ pairedTest('registry clearing stops a launch whose approval completes during dis
     expect(spawn).toHaveBeenCalledTimes(1);
     const launched = spawn.mock.results[0].value;
     expect(() => process.kill(launched.pid, 0)).toThrow();
+});
+
+test('SDK 1.12 worker transports the operation receipt and reconciles a real failed command', async () => {
+    const child = await worker();
+    const {response} = await command(child,'operation');
+    expect(response.ok).toBe(true);
+    expect(child.messages.some(message=>message.type==='HOST_UI_CORRELATION_V1')).toBe(true);
+    for (let i=0;i<90;i++) {
+        const {response:current} = await command(child,'operationStatus',{id:response.result.operationId});
+        expect(current.ok).toBe(true);
+        if (current.result.phase==='failed') {
+            expect(current.result).toMatchObject({exitCode:7,terminationConfirmed:true,failure:{code:'NONZERO_EXIT'}});
+            return;
+        }
+        await new Promise(resolve=>setTimeout(resolve,25));
+    }
+    throw Error('Missing terminal operation');
 });

@@ -67,3 +67,39 @@ unixTest.each([[126,'CANCELLED'],[127,'ACCESS_DENIED']])('pkexec exit %i maps to
     const {start} = setup('linux',async()=>true);
     expect(await start()).toMatchObject({ok:false,code:expected});
 });
+
+unixTest('per-command elevation clears an inherited TERM mask before exec', async () => {
+    const spawn = childProcess.spawn;
+    jest.spyOn(childProcess, 'spawn').mockImplementation((_file, args, options) =>
+        spawn(
+            args[1],
+            [
+                '-MPOSIX',
+                '-e',
+                'sigprocmask(SIG_BLOCK, POSIX::SigSet->new(SIGTERM)) or die $!; exec @ARGV or die $!;',
+                '--',
+                ...args.slice(1),
+            ],
+            options,
+        ),
+    );
+    const { endpoint } = setup('linux', async () => true);
+    setHostSharedProcessScopes([
+        {
+            scope: 'review',
+            allowedExecutables: ['/bin/sleep'],
+            allowedCwdRoots: ['/tmp'],
+            requireConfirmation: false,
+        },
+    ]);
+    const receipt = await endpoint.operation('process.start', {
+        scopeId: 'review',
+        elevated: true,
+        output: false,
+        elevationMessage: message,
+        payload: { command: '/bin/sleep', args: ['10'], cwd: '/tmp' },
+    });
+    expect(receipt.ok).toBe(true);
+    const stopped = await endpoint.operation('process.stop', receipt.result);
+    expect(stopped).toMatchObject({ ok: true, result: { reason: 'stopped', signal: 'SIGTERM' } });
+});

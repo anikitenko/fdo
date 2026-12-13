@@ -187,10 +187,10 @@ parentPort.on = function(event, listener) {
 function requestHostService(request) {return sendHostServiceMessage({request});}
 function sendHostServiceMessage(body) {
     if (hostServicesClosing && !['process.stop', 'process.unsubscribe', 'process.ack'].includes(body.operation)) return Promise.reject(hostServiceError('UNAVAILABLE'));
-    if (hostServicesClosed || hostServicePending.size >= ((body.request?.action === 'plugins.shared' && ['cancel','unregister'].includes(body.request?.payload?.op)) ? 48 : ['terminal.close','terminal.cancel','terminal.eof','process.stop','process.unsubscribe','process.ack'].includes(body.operation)?48:24)) return Promise.reject(hostServiceError('UNAVAILABLE'));
+    if (hostServicesClosed || hostServicePending.size >= ((body.request?.action === 'plugins.shared' && ['cancel','unregister'].includes(body.request?.payload?.op)) ? 48 : ['terminal.close','terminal.cancel','terminal.eof','process.stop','process.unsubscribe','process.ack','process.operation.v1'].includes(body.operation)?48:24)) return Promise.reject(hostServiceError('UNAVAILABLE'));
     return new Promise((resolve, reject) => {
         const requestId = require('node:crypto').randomUUID();
-        const timer = setTimeout(() => {hostServicePending.delete(requestId); reject(hostServiceError('TIMEOUT'));}, body.operation==='terminal.open'?50000:body.operation==='terminal.result'?3700000:body.operation==='terminal.next'?310000:body.operation?.startsWith('terminal.')?25000:140000);
+        const timer = setTimeout(() => {hostServicePending.delete(requestId); reject(hostServiceError('TIMEOUT'));}, body.operation==='process.operation.v1'?5000:body.operation==='terminal.open'?50000:body.operation==='terminal.result'?3700000:body.operation==='terminal.next'?310000:body.operation?.startsWith('terminal.')?25000:140000);
         hostServicePending.set(requestId, {resolve, reject, timer, operation: body.operation});
         try {parentPort.postMessage({type:'HOST_SERVICE_REQUEST_V1', requestId, ...body});}
         catch {clearTimeout(timer); hostServicePending.delete(requestId); reject(hostServiceError('UNAVAILABLE'));}
@@ -1282,7 +1282,13 @@ Module._load = function patchedLoad(request, parent, isMain) {
             });
         }
         if (typeof registry.configureScopedProcesses === 'function') {
-            registry.configureScopedProcesses({request: requestHostOperation});
+            registry.configureScopedProcesses({
+                request: requestHostOperation,
+                requestOperationV1: (request, correlationId) => requestHostOperation('process.operation.v1', {request, correlationId}),
+            });
+            if (typeof loaded.requestScopedProcessOperationStart === 'function') {
+                parentPort.postMessage({type:'HOST_UI_CORRELATION_V1'});
+            }
         }
         if (typeof registry.configureHostServices === 'function') {
             registry.configureHostServices({request: requestHostService,watchSSHStatus:watchHostSSHStatus,startSSHExecution:startHostSSHExecution,openSSHTerminal:openHostSSHTerminal});
