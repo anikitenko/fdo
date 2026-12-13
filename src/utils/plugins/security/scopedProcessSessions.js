@@ -141,6 +141,8 @@ export function createScopedProcessBroker() {
                 const policy = getHostProcessScopePolicy(value.scopeId, {pluginId});
                 ensure(policy, 'SCOPE_DENIED');
                 const plan = buildProcessExecutionPlan({...value.payload, scope: value.scopeId}, policy);
+                // Exec defaults to the scope ceiling. Sessions opt into a runtime limit.
+                if (value.payload.timeoutMs === undefined) plan.timeoutMs = 0;
                 ensure(!validateProcessExecutionPlan(plan, policy), 'SCOPE_VIOLATION');
                 if (value.elevated) {
                     ensure(policy.allowedExecutables.includes(value.payload.command), 'SCOPE_VIOLATION');
@@ -176,7 +178,9 @@ export function createScopedProcessBroker() {
                     ensure([...sessions.values()].filter(item => !item.acknowledged).length < 8 && live.size < 64, 'SESSION_LIMIT');
                     reservation = {sessionId: randomUUID()};
                     sessions.set(reservation.sessionId, reservation); live.add(reservation);
-                    const approvalKey = JSON.stringify([value.scopeId, policy, plan.command]);
+                    const approvalIdentity = (plan, policy) => JSON.stringify([value.scopeId, policy, plan.command, plan.timeoutMs]);
+                    const approvalKey = approvalIdentity(plan, policy);
+                    const duration = plan.timeoutMs ? plan.timeoutMs + 'ms' : 'No runtime limit';
                     const nativePreview = value.elevated && process.platform !== 'darwin';
                     if (nativePreview || (policy.requireConfirmation && !approvals.has(approvalKey))) {
                         let timer, cancel;
@@ -185,12 +189,12 @@ export function createScopedProcessBroker() {
                                 Promise.resolve().then(() => current() && confirm(value.elevated ? {
                                     title: 'Confirm Elevated Process Session',
                                     message: 'Allow this plugin to request administrator access?',
-                                    detail: 'Plugin: ' + pluginId + '\nExecutable: ' + plan.command +
+                                    detail: 'Plugin: ' + pluginId + '\nExecutable: ' + plan.command + '\nTimeout: ' + duration +
                                         (value.elevationMessage ? '\n\nPlugin explanation: ' + value.elevationMessage : ''),
                                 } : {
                                     title: 'Confirm Scoped Process Session',
                                     message: 'Plugin requests a foreground process session.',
-                                    detail: `Scope: ${policy.title || 'Host-managed scope'}\nExecutable: ${path.basename(plan.command)}\nTimeout: ${plan.timeoutMs}ms\nControls only the foreground child.`,
+                                    detail: `Scope: ${policy.title || 'Host-managed scope'}\nExecutable: ${path.basename(plan.command)}\nTimeout: ${duration}\nControls only the foreground child.`,
                                 })),
                                 new Promise(resolve => {cancel = () => resolve(false); opening.add(cancel);}),
                                 new Promise(resolve => {timer = setTimeout(() => resolve(false), 45000);}),
@@ -202,14 +206,14 @@ export function createScopedProcessBroker() {
                         if (approvals.size > 128) approvals.delete(approvals.values().next().value);
                     }
                     ({plan, policy} = authorize(value));
-                    ensure(JSON.stringify([value.scopeId, policy, plan.command]) === approvalKey, 'SCOPE_VIOLATION');
+                    ensure(approvalIdentity(plan, policy) === approvalKey, 'SCOPE_VIOLATION');
                     ensure(current(), 'UNAVAILABLE');
                     const item = reservation;
                     const elevate = value.elevated ? () => launchElevated(plan,
                         `FDO plugin ${pluginId} requests administrator access to run ${plan.command}.` +
                         (value.elevationMessage ? `\nPlugin explanation: ${value.elevationMessage}` : ''), () => {
                             const latest = authorize(value);
-                            ensure(JSON.stringify([value.scopeId, latest.policy, latest.plan.command]) === approvalKey, 'SCOPE_VIOLATION');
+                            ensure(approvalIdentity(latest.plan, latest.policy) === approvalKey, 'SCOPE_VIOLATION');
                         }) : undefined;
                     item.session = createSession(plan, item.sessionId, value.output === true, () => {
                         if (closed || item.orphaned) live.delete(item);

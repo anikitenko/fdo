@@ -3246,7 +3246,7 @@ const SelectPluginPanel = ({
                         </Card>
                     ) : null}
                     <div style={{display: "grid", gridTemplateColumns: "minmax(220px, 1fr)", gap: "10px", alignItems: "start"}}>
-                        <FormGroup label="Timeout ceiling (ms)">
+                        <FormGroup label="Timeout ceiling (ms)" helperText="Applies to Exec and explicit session timeouts. Sessions without a timeout run until stopped or the process exits.">
                             <InputGroup
                                 type="number"
                                 value={customScopeDraft.timeoutCeilingMs}

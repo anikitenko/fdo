@@ -193,9 +193,11 @@ test('foreground process guidance requires installed public exports and identifi
     const content = readFileSync(resolve(types, '@types/index.d.ts'), 'utf8');
     const index = buildFdoSdkKnowledgeIndex([{path: 'index.d.ts', content}]);
     const guidance = scopedProcessGuidance(index, 'Run a foreground process using sudo');
-    for (const term of ['requestScopedProcessStart', 'requestScopedProcessStop', 'cannot grant OS elevation', 'absolute command path', 'stdin', 'sessionId', 'this.secrets.get(key)', 'fresh one-time code', 'second password prompt']) {
+    for (const term of ['requestScopedProcessStart', 'requestScopedProcessStop', 'system.process.start.elevated', 'elevated: true', 'elevationMessage', 'omit timeoutMs', 'requestScopedProcessStop(session.sessionId)', 'absolute command path', 'stdin', 'sessionId', 'this.secrets.get(key)', 'fresh one-time code', 'second password prompt']) {
         expect(guidance).toContain(term);
     }
+    expect(scopedProcessGuidance(index, 'Start an elevated VPN')).toContain('system.process.start.elevated');
+    expect(scopedProcessGuidance(index, 'Use UAC')).toContain('elevationMessage');
     expect(scopedProcessGuidance(index, 'Change the dashboard colors')).toBe('');
     expect(scopedProcessGuidance([{path: 'private/index.d.ts', content}], 'VPN')).toContain('does not establish');
 });

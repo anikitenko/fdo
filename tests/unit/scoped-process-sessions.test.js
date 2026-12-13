@@ -1,4 +1,5 @@
 /** @jest-environment node */
+import * as elevation from '../../src/utils/plugins/security/elevatedProcess';
 import childProcess from 'node:child_process';
 import {EventEmitter} from 'node:events';
 import {PassThrough} from 'node:stream';
@@ -79,10 +80,23 @@ test('immediate nonzero exits remain terminal data and preserve their final byte
     expect((await endpoint.operation('process.stop', {sessionId})).result).toEqual(events.at(-1).result);
 });
 
-test('scope timeout begins at spawn and retains the configured ceiling calculation', async () => {
+test.each([[999999, 150], [75, 75]])('explicit timeout %i starts at spawn and respects the scope ceiling', async (timeoutMs, effectiveMs) => {
+    jest.useFakeTimers();
     scope({timeoutCeilingMs: 150});
+    const child = syntheticChild();
+    jest.spyOn(childProcess, 'spawn').mockReturnValue(child);
     const endpoint = bind();
-    const {result: {sessionId}} = await start(endpoint, forever, {timeoutMs: 999999});
+    const opening = start(endpoint, forever, {timeoutMs});
+    await jest.advanceTimersByTimeAsync(1000);
+    expect(child.kill).not.toHaveBeenCalled();
+    child.emit('spawn');
+    const {result: {sessionId}} = await opening;
+    child.stdout.write('ready\n');
+    await jest.advanceTimersByTimeAsync(effectiveMs - 1);
+    expect(child.kill).not.toHaveBeenCalled();
+    await jest.advanceTimersByTimeAsync(1);
+    expect(child.kill).toHaveBeenCalledWith('SIGTERM');
+    child.emit('close', null, 'SIGTERM');
     const events = await until(endpoint, sessionId, values => values.some(event => event.type === 'terminal'));
     expect(text(events)).toContain('ready\n');
     expect(events.at(-1).result.reason).toBe('timeout');
@@ -187,6 +201,37 @@ function syntheticChild() {
     child.kill = jest.fn(() => false);
     return child;
 }
+test.each([false, true])('omitting timeoutMs keeps the session alive until Stop (elevated=%s)', async elevated => {
+    jest.useFakeTimers();
+    const child = syntheticChild();
+    const launch = elevated ? jest.spyOn(elevation, 'launchElevated') : jest.spyOn(childProcess, 'spawn');
+    launch.mockImplementation(() => {
+        Promise.resolve().then(() => child.emit('spawn'));
+        return child;
+    });
+    const endpoint = bind({getGrants: () => [...grants, 'system.process.start.elevated']});
+    const response = await endpoint.operation('process.start', {
+        scopeId: 'fixture', elevated, payload: {command: process.execPath, cwd: os.tmpdir()},
+    });
+    expect(response.ok).toBe(true);
+    await jest.advanceTimersByTimeAsync(86400000);
+    expect(child.kill).not.toHaveBeenCalled();
+    const stopped = endpoint.operation('process.stop', response.result);
+    expect(child.kill).toHaveBeenCalledWith('SIGTERM');
+    child.emit('close', null, 'SIGTERM');
+    expect((await stopped).result.reason).toBe('stopped');
+});
+
+test('a timed approval cannot silently authorize an unlimited session', async () => {
+    scope({requireConfirmation: true});
+    const confirm = jest.fn().mockResolvedValueOnce(true).mockResolvedValueOnce(false);
+    const endpoint = bind({confirm});
+    const first = await start(endpoint, 'process.exit(0)', {timeoutMs: 5000});
+    expect(first.ok).toBe(true);
+    expect(await start(endpoint)).toMatchObject({ok: false, code: 'CANCELLED'});
+    expect(confirm.mock.calls[1][0].detail).toContain('No runtime limit');
+});
+
 test('observed exit wins a Stop race, and successful Stop cannot precede close', async () => {
     const child = syntheticChild();
     jest.spyOn(childProcess, 'spawn').mockImplementation(() => {queueMicrotask(() => child.emit('spawn')); return child;});

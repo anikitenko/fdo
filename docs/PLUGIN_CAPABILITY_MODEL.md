@@ -123,7 +123,9 @@ This applies both to backend runtime APIs and plugin UI runtime APIs:
 - The host binds sessions to the actual worker and epoch. Copied, unknown and
   reloaded-instance IDs return `SESSION_NOT_FOUND`.
 - Start applies the existing executable, argument, cwd, env, confirmation and
-  timeout policy, then returns on spawn. Readiness parsing stays in the plugin.
+  scope policies, then returns on spawn. Readiness parsing stays in the plugin.
+- Omit `timeoutMs` to run until exit, Stop or owner cleanup. The scope ceiling
+  caps explicit Start timeouts and supplies the default for buffered Exec.
 - Output is opt-in, bounded, UTF-8 streamed data with explicit loss gaps.
   Stop waits for confirmed close. Nonzero independent exits are terminal data.
 - Unload, disable, worker/bridge loss and host shutdown terminate the foreground
