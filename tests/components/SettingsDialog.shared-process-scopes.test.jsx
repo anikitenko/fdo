@@ -105,10 +105,8 @@ describe("SettingsDialog shared process scopes", () => {
 
         await waitFor(() => {
             expect(screen.getByText("Shared Monitoring")).toBeInTheDocument();
+            expect(screen.getByText(/Granted to plugins: 1/)).toBeInTheDocument();
         });
-
-        expect(screen.getByText("Shared Monitoring")).toBeInTheDocument();
-        expect(screen.getByText(/Granted to plugins: 1/)).toBeInTheDocument();
     });
 
     test("approval reuse is opt-in and saved on the selected scope", async () => {
@@ -142,9 +140,8 @@ describe("SettingsDialog shared process scopes", () => {
 
         await waitFor(() => {
             expect(screen.getByText("Shared Filesystem Scopes")).toBeInTheDocument();
+            expect(screen.getByText("Shared Workspace Write")).toBeInTheDocument();
+            expect(screen.getByText(/Granted to plugins: 1/)).toBeInTheDocument();
         });
-
-        expect(screen.getByText("Shared Workspace Write")).toBeInTheDocument();
-        expect(screen.getByText(/Granted to plugins: 1/)).toBeInTheDocument();
     });
 });
