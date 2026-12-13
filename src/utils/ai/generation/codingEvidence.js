@@ -68,6 +68,7 @@ export function scopedProcessGuidance(index, requirements) {
         return 'The installed SDK evidence does not establish public process-session Start and Stop exports. Explain the compatibility prerequisite before proposing a session implementation.';
     }
     const names = new Set([
+        'DOMInput', 'DOMButton', 'DOM', 'DOMOptions',
         'ScopedProcessSession', 'ScopedProcessEvent', 'ScopedProcessGap', 'ScopedProcessOutput', 'ScopedProcessTerminal',
         'PrivilegedActionSuccessResponse', 'PrivilegedActionErrorResponse', 'PluginMetadata',
         'FDOInterface', 'ScopedProcessStartOptions', 'RenderOnLoadActionBindingsModuleOptions', 'RenderOnLoadActionBinding',
