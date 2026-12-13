@@ -1,3 +1,4 @@
+import {createVirtualFile} from "../../src/components/editor/utils/createVirtualFile";
 import virtualFS from "../../src/components/editor/utils/VirtualFS";
 import * as monaco from "monaco-editor";
 
@@ -211,6 +212,18 @@ describe("editor snapshot state", () => {
         expect(virtualFS.tabs.get().map((tab) => tab.id)).toEqual(["/features/alpha.ts", "/utils/math.ts"]);
         expect(virtualFS.tabs.getActiveTabId()).toBe("/features/alpha.ts");
         expect(virtualFS.fs.version().version).toBe(target.version);
+    });
+
+    test("dependency reads stay model-free until the dependency is opened", () => {
+        const path = '/node_modules/example/types.d.ts';
+        const content = 'export type Result = string;';
+        createVirtualFile(path, content, undefined, false, false, undefined, {suppressCompilerRefresh:true});
+        expect(virtualFS.getLatestContent()[path]).toBe(content);
+        expect(virtualFS.getFileContent(path)).toBe(content);
+        expect(virtualFS.files[path].model).toBeUndefined();
+        const model = virtualFS.getModel(path);
+        expect(model.getValue()).toBe(content);
+        expect(virtualFS.getModel(path)).toBe(model);
     });
 
     test("node_modules preload emits nodeModulesLoading instead of treeLoading", async () => {

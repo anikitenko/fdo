@@ -13,6 +13,13 @@ export function createVirtualFile(filePath, content, template = undefined, ignor
     let model = {};
     if (!ignoreModel) {
         model = monaco.editor.getModel(uri);
+        // Dependencies are already registered as language-service extra libraries.
+        // Allocate a Monaco model (and its listeners) only when a file is opened.
+        if (!model && filePath.startsWith('/node_modules/') && options?.suppressCompilerRefresh) {
+            virtualFS.createFile(filePath, null, {...options, deferredContent: fileContent,
+                deferredLanguage: plaintext ? 'plaintext' : getLanguage(filePath)});
+            return;
+        }
         if (!model) {
             let language = getLanguage(filePath)
             if (plaintext) language = "plaintext"

@@ -567,7 +567,7 @@ export const EditorPage = () => {
     };
 
     const applyFdoCapabilityDiagnostics = (modelPath, baseMarkers = null) => {
-        if (!modelPath) return;
+        if (!modelPath || modelPath.startsWith("/node_modules/")) return;
         const model = virtualFS.getModel(modelPath);
         if (!model) return;
 
