@@ -29,6 +29,14 @@ test('SSH metadata and advanced Git requests retrieve current installed contract
     expect(HOST_SERVICES_AUTHORING_GUIDE).toContain('remoteProcessStopped:null');
 });
 
+test('initial renderer includes the installed input builder and option types despite competing service evidence', () => {
+    const evidence = buildCodingEvidence(getCachedFdoSdkKnowledgeIndex(), {
+        targetPath: '/render.tsx', prompt: 'Render a styled credential input using the stylesheet and saved API credentials',
+    });
+    for (const signature of ['constructor(id?: string, styleOptions?: Partial<DOMOptions>', 'createInput(type: string): string',
+        'interface DOMOptions', 'interface DOMStyleMap']) expect(evidence).toContain(signature);
+});
+
 test('network and credential requests retrieve real backend APIs and current host scope policies', () => {
     const index = getCachedFdoSdkKnowledgeIndex();
     const results = searchFdoSdkKnowledge(index, 'Save API credentials securely and check an HTTPS endpoint');

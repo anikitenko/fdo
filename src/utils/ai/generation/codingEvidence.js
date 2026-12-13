@@ -146,7 +146,7 @@ export function buildCodingEvidence(index, {prompt = '', files = [], targetPath 
     const sdkMessagingRepair = receivers.has('FDO_SDK') && missingMembers.some(match => ['postMessage', 'requestClipboardRead'].includes(match[1]));
     // The first renderer request has no imports yet. Rank the input contract
     // and its option types together before generic search consumes the budget.
-    const inputContracts = /(?:^|\/)render\.[jt]sx?$/i.test(targetPath) || /\bDOMInput\b/.test(query)
+    const inputContracts = /(?:^|\/)render\.[jt]sx?$/i.test(targetPath)
         ? ['DOMInput', 'DOMOptions', 'DOMStyleMap', 'DOM'].map(name =>
             declarations.find(item => item.typeName === name)).filter(Boolean) : [];
     const matches = [...receiverContracts, ...methodOwners, ...inputContracts, ...serviceContracts,
