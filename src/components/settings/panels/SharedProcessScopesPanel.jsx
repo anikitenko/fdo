@@ -1,5 +1,5 @@
 import React, {useEffect, useMemo, useState} from "react";
-import {Button, Card, Dialog, FormGroup, InputGroup, Switch, Tag} from "@blueprintjs/core";
+import {Button, Card, Checkbox, Dialog, FormGroup, InputGroup, Switch, Tag} from "@blueprintjs/core";
 import classNames from "classnames";
 
 import * as styles from "../../css/SettingsDialog.module.css";
@@ -157,7 +157,8 @@ const EMPTY_SCOPE_DRAFT = Object.freeze({
     argumentPolicyRaw: null,
     policyVersion: PROCESS_SCOPE_POLICY_VERSION,
     timeoutCeilingMs: "30000",
-    requireConfirmation: true,
+    reuseElevation: false,
+        requireConfirmation: true,
 });
 
 export default function SharedProcessScopesPanel() {
@@ -287,6 +288,7 @@ export default function SharedProcessScopesPanel() {
                 ? Math.trunc(Number(scope.policyVersion))
                 : PROCESS_SCOPE_POLICY_VERSION,
             timeoutCeilingMs: scope?.timeoutCeilingMs ? String(scope.timeoutCeilingMs) : "30000",
+            reuseElevation: scope?.reuseElevation === true,
             requireConfirmation: scope?.requireConfirmation !== false,
         });
         setError("");
@@ -417,6 +419,7 @@ export default function SharedProcessScopesPanel() {
                     : PROCESS_SCOPE_POLICY_VERSION,
                 argumentPolicy,
                 timeoutCeilingMs: Number(draft.timeoutCeilingMs || 0),
+                reuseElevation: draft.reuseElevation === true,
                 requireConfirmation: draft.requireConfirmation !== false,
             });
             if (!result?.success) {
@@ -714,6 +717,15 @@ export default function SharedProcessScopesPanel() {
                                 label="Require confirmation before execution"
                                 onChange={(event) => setDraft((prev) => ({...prev, requireConfirmation: event.target.checked}))}
                             />
+                            <Checkbox
+                                checked={draft.reuseElevation === true}
+                                label="Reuse administrator approval for this connection"
+                                onChange={event => setDraft(prev => ({...prev, reuseElevation: event.target.checked}))}
+                            />
+                            <div className="bp6-text-small bp6-text-muted">
+                                Review the fixed commands before starting. Approval ends after cleanup.
+                                No password is saved. Requires the reuse grant on macOS or Linux. Windows uses separate UAC prompts per command.
+                            </div>
                         </FormGroup>
                     </div>
                     {error ? <div className="bp6-text-small" style={{color: "#c23030", marginTop: 8}}>{error}</div> : null}

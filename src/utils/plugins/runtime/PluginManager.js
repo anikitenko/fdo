@@ -362,6 +362,7 @@ const PluginManager = {
         if (!resources) return null;
         const sanitized = this.sanitizePluginDiagnostics(id, response);
         sanitized.resources = resources;
+        sanitized.processOperations = loadedPlugin.instance?.__processDiagnostics?.() || [];
         this.pluginDiagnosticsByPlugin = {
             ...this.pluginDiagnosticsByPlugin,
             [id]: sanitized,
@@ -755,14 +756,14 @@ const PluginManager = {
             const hostEndpoint = createHostServiceEndpoint(id);
             const sharedEndpoint = getSharedLogicBroker().bind(id, child, sessionId);
             const processEndpoint = scopedProcessBroker.bind({
-                pluginId: id,
+                pluginId: id, installation: plugin.home, sessionId,
                 isCurrent: () => this.loadedPlugins[id]?.instance === child && this.pluginProcessEpoch[id] === epoch,
                 getGrants: () => resolveHostGrantedCapabilities({
                     pluginCapabilities: new PluginORM(this.pluginConfigFile).getPlugin(id)?.capabilities || [],
                 }),
                 audit: event => {
                     this.tracePluginEvent(id, `process.${event.event}`, event);
-                    // SDK 1.11 normalizes broker errors to their public code.
+                    // Keep actionable diagnostics for workers with a legacy SDK.
                     if (event.reason === 'CWD_OUTSIDE_ALLOWED_ROOTS') {
                         void Promise.resolve(NotificationCenter.addNotification({...notificationContext, type: 'warning',
                             groupKey: `process-cwd:${id}:${event.scopeId}`,
@@ -778,6 +779,7 @@ const PluginManager = {
                     return result.response === 1;
                 },
             });
+            child.__processDiagnostics = processEndpoint.diagnostics;
             const closeHostBridge = attachHostServiceBridge(child, {
                 ...hostEndpoint,
                 request(value, requestId) {
@@ -958,6 +960,10 @@ const PluginManager = {
                         });
                         return;
                     }
+                    if (message.type === 'HOST_UI_CORRELATION_V1') {
+                        child.__correlatedUi = true;
+                        return;
+                    }
                     if (message.type === "PLUGIN_READY") {
                         clearReadyHandshake();
                         this.setPluginReady(id);
@@ -1013,7 +1019,7 @@ const PluginManager = {
                             content: message.response,
                             renderRequest: consumePluginRenderRequest(child),
                         })
-                    } else if (message.type === 'UI_MESSAGE') {
+                    } else if (message.type === 'UI_MESSAGE' && !message.requestId) {
                         this.tracePluginEvent(id, "runtime.ui_message", {sessionId});
                         this.sendToMainWindow(PluginChannels.on_off.UI_MESSAGE, {
                             id,

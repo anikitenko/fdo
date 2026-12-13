@@ -111,6 +111,19 @@ describe("SettingsDialog shared process scopes", () => {
         expect(screen.getByText(/Granted to plugins: 1/)).toBeInTheDocument();
     });
 
+    test("approval reuse is opt-in and saved on the selected scope", async () => {
+        render(<SettingsDialog showSettingsDialog={true} setShowSettingsDialog={jest.fn()}/>);
+        fireEvent.click(screen.getByRole("tab", {name: /Shared Process Scopes/i}));
+        fireEvent.click(await screen.findByText("Edit"));
+        const reuse = await screen.findByLabelText("Reuse administrator approval for this connection");
+        expect(reuse).not.toBeChecked();
+        fireEvent.click(reuse);
+        fireEvent.click(screen.getByText("Save Changes"));
+        await waitFor(() => expect(window.electron.plugin.upsertSharedProcessScope).toHaveBeenCalledWith(
+            expect.objectContaining({scope:"shared-monitoring", reuseElevation:true})
+        ));
+    });
+
     test("shows shared filesystem scopes under Settings", async () => {
         render(<SettingsDialog showSettingsDialog={true} setShowSettingsDialog={jest.fn()}/>);
 

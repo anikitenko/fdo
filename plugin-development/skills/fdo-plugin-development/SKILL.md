@@ -4,14 +4,16 @@ description: Scaffold, modify, test and release FDO plugins with the official wo
 metadata:
   version: "1.0.0"
   cli: "1.0.7"
-  sdk: "1.11.0"
+  sdk: "1.12.0"
 ---
 
 Read the plugin's package.json and workspace SKILL.md. Identify the user action, expected result, data leaving the device, credentials, failure states and intended deployment target. On an existing workspace inspect the diff and preserve unrelated changes.
 
 Preserve the existing entry’s public metadata and its values when extending a plugin. Read the original entry and test the resulting instance. Change metadata only when the user requests it.
 
-For a command that finishes, use `requestScopedProcessExec`. For a foreground session, confirm the installed SDK exports `requestScopedProcessStart` and `requestScopedProcessStop`. Implement them in the backend, observe the session’s output and exit, and stop the owned session during disconnect or disposal. Use an absolute executable path matching the operator’s scope. Declare `system.process.exec`, `system.process.start` and the matching `system.process.scope.<scopeId>`. For long-running sessions, omit `timeoutMs`. An explicit positive timeout is capped by the scope ceiling. For administrator access, also declare `system.process.start.elevated` and pass `{ elevated: true, output: true, elevationMessage: "…" }` as the third argument to Start. Give a short explanation of the requested operation. Let Core handle OS authorization. Use mocked SDK sessions for tests.
+For long-running services and multi-step work with SDK 1.12.0, use backend `requestScopedProcessOperationStart(plan)`. Return the receipt ID promptly and retain optional output in the backend. Check status by ID, reconcile with `listScopedProcessOperations()` after a timeout or reload and wait for a terminal status before offering a safe retry. A stop acknowledgement starts cleanup. Use `readyWhen` for the first complete line containing the required literal, and use `ifSetupSucceeded` to undo only completed work. Each elevated command requires a narrow scope and elevation grant. Reusing approval requires explicit consent, `system.process.session.elevated`, the scope checkbox and `reuseElevation: true` on a supported host. Ask before switching to separate prompts. Never store an administrator password.
+
+For a command that finishes, use `requestScopedProcessExec`. For a legacy foreground session, confirm the installed SDK exports `requestScopedProcessStart` and `requestScopedProcessStop`. Implement them in the backend, observe the session’s output and exit, and stop the owned session during disconnect or disposal. Use an absolute executable path matching the operator’s scope. Declare `system.process.exec`, `system.process.start` and the matching `system.process.scope.<scopeId>`. For long-running sessions, omit `timeoutMs`. An explicit positive timeout is capped by the scope ceiling. For administrator access, also declare `system.process.start.elevated` and pass `{ elevated: true, output: true, elevationMessage: "…" }` as the third argument to Start. Give a short explanation of the requested operation. Let Core handle OS authorization. Use mocked SDK sessions for tests.
 
 For a credential already configured in Settings → Credentials & SSH, use its key in the owning plugin backend with `secrets.use` and `secrets.get`. Send only a fresh one-time code from the renderer. Prefer stdin where supported. If the tool requires a password argument, construct it only in the backend at launch. Keep credentials out of logs, approval text, status and history. Reserve secrets.set for a requested credential-editing feature.
 

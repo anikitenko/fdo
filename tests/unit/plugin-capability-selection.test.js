@@ -81,6 +81,7 @@ describe("pluginCapabilitySelection", () => {
             additionalAllowedLeadingOptionsByExecutable: {},
             argumentPolicy: null,
             timeoutCeilingMs: 30000,
+            reuseElevation: false,
             requireConfirmation: true,
         }]);
     });
@@ -154,6 +155,13 @@ describe("pluginCapabilitySelection", () => {
         );
         expect(selected).toEqual(["system.fs.scope.etc-hosts"]);
     });
+
+    test.each(["system.process.exec", "system.process.start", "system.process.start.elevated"])(
+        "disabling %s removes the separate approval reuse grant", capability => {
+            const grants = [capability, "system.process.session.elevated"];
+            expect(applyCapabilityToggle(grants, {capability, checked:false})).toEqual([]);
+        }
+    );
 
     test("disabling process base capability removes process scope capabilities", () => {
         const next = applyCapabilityToggle(

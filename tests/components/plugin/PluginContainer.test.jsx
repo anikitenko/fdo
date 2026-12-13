@@ -1,5 +1,6 @@
 import React from "react";
 import {act, fireEvent, render, screen, waitFor} from "@testing-library/react";
+import {AppToaster} from "../../../src/components/AppToaster.jsx";
 import {PluginContainer} from "../../../src/components/PluginContainer.jsx";
 
 jest.mock("../../../src/components/plugin/utils/useBabelWorker", () => ({
@@ -11,6 +12,7 @@ jest.mock("../../../src/components/plugin/utils/useBabelWorker", () => ({
 jest.mock("../../../src/components/AppToaster.jsx", () => ({
     AppToaster: {
         show: jest.fn(),
+        dismiss: jest.fn(),
     },
 }));
 
@@ -459,6 +461,46 @@ describe("PluginContainer message hardening", () => {
         expect(screen.getByRole("button", {name: "Reload plugin frame"})).toBeInTheDocument();
         expect(container.querySelector("iframe")).toBe(iframe);
         expect(iframeWindow.postMessage).not.toHaveBeenCalledWith(expect.objectContaining({type: "PLUGIN_RENDER"}), "*");
+    });
+
+    test("backs off repeated status failures and clears one actionable toast on recovery", async () => {
+        const request = jest.fn().mockResolvedValue({ok:false, code:"PLUGIN_BACKEND_TIMEOUT"});
+        window.electron.plugin.uiMessage = request;
+        const {container} = render(<PluginContainer plugin="example-plugin"/>);
+        const iframeWindow = {postMessage: jest.fn()};
+        Object.defineProperty(container.querySelector("iframe"), "contentWindow", {
+            configurable:true, value:iframeWindow,
+        });
+        await waitFor(() => expect(window.electron.plugin.on.uiMessage).toHaveBeenCalled());
+        const poll = id => act(async () => {
+            window.dispatchEvent(new MessageEvent("message", {
+                data: {type:"UI_MESSAGE_REQUEST", requestId:String(id), message:{handler:"service.status", content:{}}},
+                source: iframeWindow,
+            }));
+        });
+        AppToaster.show.mockClear();
+        AppToaster.dismiss.mockClear();
+        const clock = jest.spyOn(Date, "now").mockReturnValue(100000);
+        try {
+            await poll(1);
+            await poll(2);
+            expect(request).toHaveBeenCalledTimes(1);
+            clock.mockReturnValue(102001);
+            await poll(3);
+            expect(request).toHaveBeenCalledTimes(2);
+            expect(AppToaster.show).toHaveBeenCalledTimes(1);
+            expect(AppToaster.show).toHaveBeenCalledWith(expect.objectContaining({
+                action:expect.objectContaining({text:"Reload view"}),
+            }), "backend-example-plugin");
+            clock.mockReturnValue(106002);
+            request.mockResolvedValue({ok:true, code:"READY"});
+            await poll(4);
+            expect(AppToaster.dismiss).toHaveBeenCalledWith("backend-example-plugin");
+            await poll(5);
+            expect(request).toHaveBeenCalledTimes(4);
+        } finally {
+            clock.mockRestore();
+        }
     });
 
     test("does not route non-privileged backend handler failures into capability-denied flow", async () => {

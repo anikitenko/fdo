@@ -4,6 +4,7 @@ import {pluginDisplayName, operationError} from '../utils/desktop/notificationCo
 import PluginLocation from './plugin/PluginLocation';
 import PluginExportDialog from './plugin/PluginExportDialog';
 import PluginNameFilter from './plugin/PluginNameFilter';
+import ProcessDiagnostics from './plugin/ProcessDiagnostics';
 import PluginRuntimeMetrics from './plugin/PluginRuntimeMetrics';
 import PluginDangerZone from './plugin/PluginDangerZone';
 import {
@@ -904,6 +905,7 @@ const SelectPluginPanel = ({
         additionalAllowedFirstArgsByExecutable: {},
         additionalAllowedLeadingOptionsByExecutable: {},
         timeoutCeilingMs: "30000",
+        reuseElevation: false,
         requireConfirmation: true,
     };
     const emptyCustomFilesystemScopeDraft = {
@@ -1490,7 +1492,7 @@ const SelectPluginPanel = ({
         return [...entries.values()];
     }, [sharedLogicServices, capabilitiesDraft, plugin?.id]);
     const scopeCapabilities = useMemo(() => buildScopeCapabilities(scopePolicies), [scopePolicies]);
-    const processCapabilityChildren = useMemo(() => ['system.process.start', 'system.process.start.elevated'].map(capability => ({
+    const processCapabilityChildren = useMemo(() => ['system.process.start', 'system.process.start.elevated', 'system.process.session.elevated'].map(capability => ({
         id: capability, capability,
         title: getCapabilityPresentation(capability).title,
         description: getCapabilityPresentation(capability).description,
@@ -2237,6 +2239,7 @@ const SelectPluginPanel = ({
                 additionalAllowedFirstArgsByExecutable: customScopeDraft.additionalAllowedFirstArgsByExecutable,
                 additionalAllowedLeadingOptionsByExecutable: customScopeDraft.additionalAllowedLeadingOptionsByExecutable,
                 timeoutCeilingMs: Number(customScopeDraft.timeoutCeilingMs || 0),
+                reuseElevation: customScopeDraft.reuseElevation === true,
                 requireConfirmation: customScopeDraft.requireConfirmation !== false,
             };
             const result = await window.electron.plugin.upsertPluginCustomProcessScope(plugin?.id, payload);
@@ -2290,6 +2293,7 @@ const SelectPluginPanel = ({
                 ? scope.additionalAllowedLeadingOptionsByExecutable
                 : {},
             timeoutCeilingMs: scope?.timeoutCeilingMs ? String(scope.timeoutCeilingMs) : "30000",
+            reuseElevation: scope?.reuseElevation === true,
             requireConfirmation: scope?.requireConfirmation !== false,
         });
         setCustomScopeError("");
@@ -3262,6 +3266,15 @@ const SelectPluginPanel = ({
                                 label="Require confirmation before execution"
                                 onChange={(event) => setCustomScopeDraft((prev) => ({...prev, requireConfirmation: event.target.checked}))}
                             />
+                            <Checkbox
+                                checked={customScopeDraft.reuseElevation === true}
+                                label="Reuse administrator approval for this connection"
+                                onChange={event => setCustomScopeDraft(prev => ({...prev, reuseElevation: event.target.checked}))}
+                            />
+                            <div className="bp6-text-small bp6-text-muted">
+                                Review the fixed commands before starting. Approval ends after cleanup.
+                                No password is saved. Requires the reuse grant on macOS or Linux. Windows uses separate UAC prompts per command.
+                            </div>
                         </FormGroup>
                     </div>
                     {customScopeError ? (
@@ -3791,7 +3804,9 @@ const SelectPluginPanel = ({
                                                         {sharedAccessRequestButton(scopeItem.capability)}
                                                         <Checkbox
                                                             checked={hasCapability(scopeItem.capability)}
-                                                            disabled={!baseEnabled || (scopeItem.capability === 'system.process.start.elevated' && !hasCapability('system.process.start'))}
+                                                            disabled={!baseEnabled
+                                                                || (scopeItem.capability === 'system.process.start.elevated' && !hasCapability('system.process.start'))
+                                                                || (scopeItem.capability === 'system.process.session.elevated' && !hasCapability('system.process.start.elevated'))}
                                                             label={presentation.title}
                                                             onChange={(event) => setCapability(scopeItem.capability, event.target.checked)}
                                                         />
@@ -3924,6 +3939,8 @@ const SelectPluginPanel = ({
                 )}
             </Card>
             <Divider/>
+            <ProcessDiagnostics operations={runtimeStatus?.processOperations}
+                                onRefresh={() => refreshRuntimeStatuses?.([plugin.id])}/>
             <div ref={metricsRef} tabIndex={-1} aria-label="Runtime metrics">
                 <PluginRuntimeMetrics key={plugin.id} pluginId={plugin.id} active={activePlugins.some(item => item.id === plugin.id)}/>
             </div>

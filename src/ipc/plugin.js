@@ -1,3 +1,4 @@
+import {randomUUID} from 'node:crypto';
 import {createRegistryInstallStore} from '../utils/plugins/importing/registryInstallStore';
 import {buildWorkspace} from '../utils/plugins/runtime/buildWorkspace';
 import {inspectPluginFolder, installPluginFolder} from '../utils/plugins/importing/pluginFolderImport';
@@ -390,6 +391,7 @@ function sanitizeScopePolicy(policy = {}) {
         ownerType: typeof policy.ownerType === "string" ? policy.ownerType : "",
         ownerPluginId: typeof policy.ownerPluginId === "string" ? policy.ownerPluginId : "",
         requireConfirmation: policy.requireConfirmation === true,
+        ...(policy.kind === "process" ? {reuseElevation: policy.reuseElevation === true} : {}),
         policyVersion: (Number.isFinite(Number(policy.policyVersion)) && Number(policy.policyVersion) > 0)
             ? Math.trunc(Number(policy.policyVersion))
             : undefined,
@@ -435,6 +437,7 @@ function formatPrivilegedAuditEventText(event = {}) {
 
 async function postPluginUiMessageAndAwaitResult(child, pluginId, content, options = {}) {
     return requestPluginUiMessage(child, pluginId, options.sessionId || '', content, {
+        requestId: options.requestId,
         timeoutMs: options.timeoutMs || PLUGIN_UI_BRIDGE_TIMEOUT_MS,
         isCurrent: options.isCurrent,
     });
@@ -524,14 +527,17 @@ async function dispatchPluginUiMessageAndAwaitResult(pluginId, plugin, content, 
     }
 
     return (async () => {
+        const requestId = randomUUID();
+        const dispatchedAt = Date.now();
         console.info("[PLUGIN_UI_BRIDGE_REQUEST]", JSON.stringify({
+            requestId,
             pluginId,
             sessionId: requestedSessionId,
             handler: handlerName,
             timeoutMs,
         }));
 
-        const rawResponse = await postPluginUiMessageAndAwaitResult(child, pluginId, content, {timeoutMs, sessionId: requestedSessionId,
+        const rawResponse = await postPluginUiMessageAndAwaitResult(child, pluginId, content, {timeoutMs, requestId, sessionId: requestedSessionId,
             isCurrent: () => getPluginRuntimeSessionId(pluginId, PluginManager.getLoadedPlugin(pluginId)) === requestedSessionId});
         const activePlugin = PluginManager.getLoadedPlugin(pluginId);
         const activeSessionId = getPluginRuntimeSessionId(pluginId, activePlugin);
@@ -566,7 +572,12 @@ async function dispatchPluginUiMessageAndAwaitResult(pluginId, plugin, content, 
             normalized = {...normalized, resources};
         }
 
+        const operationId = normalized?.result?.operationId || normalized?.operationId;
+        const owned = typeof operationId === "string" && child.__processDiagnostics?.().some(item => item.operationId === operationId);
         console.info("[PLUGIN_UI_BRIDGE_RESPONSE]", JSON.stringify({
+            requestId,
+            elapsedMs: Date.now() - dispatchedAt,
+            ...(owned ? {operationId} : {}),
             pluginId,
             sessionId: activeSessionId || requestedSessionId,
             handler: handlerName,
@@ -1957,6 +1968,7 @@ export function registerPluginHandlers() {
                 return {
                     id,
                     runtimeContract:getPluginRuntimeAuthoringContext(id,persistedCapabilities),
+                    processOperations: PluginManager.getLoadedPlugin(id)?.instance?.__processDiagnostics?.() || [],
                     loading: !!PluginManager.loadingPlugins?.[id] && !PluginManager.getLoadedPluginReady(id) && !PluginManager.getLoadedPluginInited(id),
                     loaded: !!PluginManager.getLoadedPlugin(id),
                     ready: !!PluginManager.getLoadedPluginReady(id),

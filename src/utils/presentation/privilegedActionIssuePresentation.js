@@ -122,7 +122,7 @@ export function classifyPrivilegedActionIssue(payload = {}) {
     const unknownProcessScopeMatch = errorText.match(/Unknown or unsupported process scope "([a-zA-Z0-9._-]+)"/i);
     const requestedScope = String(details?.scope || unknownProcessScopeMatch?.[1] || "").trim();
     const scopeViolation = extractScopeViolation(details);
-    const scopeViolationReason = String(scopeViolation?.reason || "").trim().toUpperCase();
+    const scopeViolationReason = String(scopeViolation?.reason || details?.reason || payload?.reason || "").trim().toUpperCase();
     const deniedEnvKeys = Array.isArray(scopeViolation?.deniedEnvKeys)
         ? uniqueList(scopeViolation.deniedEnvKeys)
         : [];
@@ -179,11 +179,21 @@ export function classifyPrivilegedActionIssue(payload = {}) {
         };
     }
 
+    if (code === "PLUGIN_BACKEND_SESSION_EXPIRED") {
+        return {
+            title: "Plugin Session Expired",
+            summary: "A previous request timed out and this worker cannot match late replies.",
+            remediation: "Check for a running process first. Restart the plugin in Manage Plugins before sending another command.",
+            intent: "warning",
+            showCapabilitiesButton: false,
+        };
+    }
+
     if (code === "PLUGIN_BACKEND_TIMEOUT") {
         return {
             title: "Plugin Handler Timed Out",
             summary: "The plugin backend handler did not respond before timeout.",
-            remediation: "Reduce handler startup latency, avoid blocking work in init/handler code, and verify plugin runtime health.",
+            remediation: "The operation may still be running. Check Process operations in Manage Plugins and refresh status before retrying.",
             intent: "warning",
             showCapabilitiesButton: false,
         };
@@ -210,6 +220,24 @@ export function classifyPrivilegedActionIssue(payload = {}) {
     }
 
     if (code === "SCOPE_VIOLATION" || code === "STEP_SCOPE_VIOLATION" || code === "SCOPE_DENIED") {
+        if (["CWD_OUTSIDE_ALLOWED_ROOTS", "CWD_PATH_NOT_ABSOLUTE"].includes(scopeViolationReason)) {
+            return {
+                title: "Working Directory Blocked",
+                summary: "The requested or inherited working directory does not match the process scope.",
+                remediation: "Set cwd to an absolute directory inside an allowed root for this scope.",
+                intent: "warning",
+                showCapabilitiesButton: false,
+            };
+        }
+        if (["COMMAND_NOT_ALLOWLISTED", "COMMAND_PATH_NOT_ABSOLUTE"].includes(scopeViolationReason)) {
+            return {
+                title: "Executable Blocked",
+                summary: "The executable path does not match an allowed command for this process scope.",
+                remediation: "Check the absolute executable path against the scope’s allowed executables.",
+                intent: "warning",
+                showCapabilitiesButton: false,
+            };
+        }
         if (scopeViolationReason === "ENV_KEYS_NOT_ALLOWED") {
             return {
                 title: "Blocked Env Keys",

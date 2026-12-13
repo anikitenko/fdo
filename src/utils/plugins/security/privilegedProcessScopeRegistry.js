@@ -1715,6 +1715,7 @@ export function normalizeCustomProcessScope(scope = {}, owner = {}) {
         allowedEnvKeys: Object.freeze(uniqueNormalizedStrings(scope?.allowedEnvKeys)),
         timeoutCeilingMs,
         requireConfirmation: scope?.requireConfirmation !== false,
+        reuseElevation: scope?.reuseElevation === true,
         fallback: false,
         policyVersion,
         ownerPluginId: ownerMeta.ownerPluginId,
