@@ -6,8 +6,11 @@ Core uses SDK 1.12.0 for foreground services, tunnels and other work that may ou
 
 1. Declare and grant `system.process.exec`, `system.process.start`, and `system.process.scope.<id>` for each command. Configure the exact executable, allowed working directories and narrow argument rules in the host scope.
 2. For administrator commands, grant `system.process.start.elevated` and set `elevated: true` on each such command. Provide a short, non-sensitive `elevationMessage` explaining why access is needed.
-3. To request a single approval, grant `system.process.session.elevated`. In Manage Plugins or Settings → Shared Process Scopes, edit **each** elevated scope and select **Reuse administrator approval for this connection**. This defaults to off. The plan must also set `reuseElevation: true`.
-4. Review the executable paths, scopes, allowed argument names, hidden argument counts, cleanup conditions and lifetime before approving. No administrator password is saved. Reconnect requires another review.
+3. For one approval per connection, declare `system.process.session.elevated` in the plugin and start it. In Manage Plugins → Capabilities, enable **Reuse administrator approval for one operation** and save. Restart the plugin if the running worker still has the old permissions.
+4. In Manage Plugins or Settings → Shared Process Scopes, edit **each** elevated scope and select **Reuse administrator approval for this connection**. This defaults to off. The plan must also set `reuseElevation: true`.
+5. Review the executable paths, scopes, allowed argument names, hidden argument counts, cleanup conditions and lifetime before approving. No administrator password is saved. Reconnect requires another review.
+
+If the plugin-specific checkbox is disabled, read the explanation below it. Core checks the running SDK version (1.12.0 or later), the plugin’s declared reuse capability and both saved and running permissions. A saved scope preference alone cannot combine separate process requests. You can clear an earlier preference while reuse is unavailable. Shared scopes apply across plugins, so each plugin still needs its own declaration, permission and operation plan.
 
 The macOS and Linux implementations launch a supervised helper via the native administrator dialog or polkit. They need the system Perl runtime and a working desktop authorization agent. A helper accepts only the preapproved command slots, each once. An unsupported reuse request fails with `HOST_UNSUPPORTED`. Windows supports per-command UAC. Ask the user before submitting a separate plan without reuse. A scope or grant denial needs review and must never trigger automatic fallback.
 

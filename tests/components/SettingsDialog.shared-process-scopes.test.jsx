@@ -117,11 +117,22 @@ describe("SettingsDialog shared process scopes", () => {
         fireEvent.click(await screen.findByText("Edit"));
         const reuse = await screen.findByLabelText("Reuse administrator approval for this connection");
         expect(reuse).not.toBeChecked();
+        expect(reuse).toHaveAccessibleDescription(/Each plugin must declare and receive/);
         fireEvent.click(reuse);
         fireEvent.click(screen.getByText("Save Changes"));
         await waitFor(() => expect(window.electron.plugin.upsertSharedProcessScope).toHaveBeenCalledWith(
             expect.objectContaining({scope:"shared-monitoring", reuseElevation:true})
         ));
+    });
+
+    test("hosts without approval reuse explain why the shared scope checkbox is disabled", async () => {
+        window.electron.plugin.supportsElevationReuse = false;
+        render(<SettingsDialog showSettingsDialog={true} setShowSettingsDialog={jest.fn()}/>);
+        fireEvent.click(screen.getByRole("tab", {name: /Shared Process Scopes/i}));
+        fireEvent.click(await screen.findByText("Edit"));
+        const reuse = await screen.findByLabelText("Reuse administrator approval for this connection");
+        expect(reuse).toBeDisabled();
+        expect(reuse).toHaveAccessibleDescription(/separate UAC prompt/);
     });
 
     test("shows shared filesystem scopes under Settings", async () => {

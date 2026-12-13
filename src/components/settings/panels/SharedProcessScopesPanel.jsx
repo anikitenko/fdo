@@ -1,7 +1,9 @@
 import React, {useEffect, useMemo, useState} from "react";
-import {Button, Card, Checkbox, Dialog, FormGroup, InputGroup, Switch, Tag} from "@blueprintjs/core";
+import {Button, Card, Dialog, FormGroup, InputGroup, Switch, Tag} from "@blueprintjs/core";
 import classNames from "classnames";
 
+import ElevationReuseCheckbox from "../../plugin/ElevationReuseCheckbox";
+import {unsupportedPlatform} from "../../../utils/presentation/elevationReuse";
 import * as styles from "../../css/SettingsDialog.module.css";
 
 const PROCESS_SCOPE_POLICY_VERSION = 1;
@@ -708,24 +710,18 @@ export default function SharedProcessScopesPanel() {
                                 onChange={(event) => setDraft((prev) => ({...prev, timeoutCeilingMs: event.target.value}))}
                             />
                         </FormGroup>
-                        <FormGroup
-                            label="Approval policy"
-                            helperText="Turn this on when operators should explicitly approve commands in this shared scope."
-                        >
+                        <FormGroup label="Approval policy">
                             <Switch
                                 checked={draft.requireConfirmation}
                                 label="Require confirmation before execution"
                                 onChange={(event) => setDraft((prev) => ({...prev, requireConfirmation: event.target.checked}))}
                             />
-                            <Checkbox
+                            <ElevationReuseCheckbox
+                                shared
+                                blocked={window.electron.plugin.supportsElevationReuse === false ? unsupportedPlatform : ""}
                                 checked={draft.reuseElevation === true}
-                                label="Reuse administrator approval for this connection"
-                                onChange={event => setDraft(prev => ({...prev, reuseElevation: event.target.checked}))}
+                                onChange={reuseElevation => setDraft(prev => ({...prev, reuseElevation}))}
                             />
-                            <div className="bp6-text-small bp6-text-muted">
-                                Review the fixed commands before starting. Approval ends after cleanup.
-                                No password is saved. Requires the reuse grant on macOS or Linux. Windows uses separate UAC prompts per command.
-                            </div>
                         </FormGroup>
                     </div>
                     {error ? <div className="bp6-text-small" style={{color: "#c23030", marginTop: 8}}>{error}</div> : null}

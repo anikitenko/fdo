@@ -4,6 +4,8 @@ import {pluginDisplayName, operationError} from '../utils/desktop/notificationCo
 import PluginLocation from './plugin/PluginLocation';
 import PluginExportDialog from './plugin/PluginExportDialog';
 import PluginNameFilter from './plugin/PluginNameFilter';
+import ElevationReuseCheckbox from './plugin/ElevationReuseCheckbox';
+import {elevationReuseBlockers, REUSE_GRANT} from '../utils/presentation/elevationReuse';
 import ProcessDiagnostics from './plugin/ProcessDiagnostics';
 import PluginRuntimeMetrics from './plugin/PluginRuntimeMetrics';
 import PluginDangerZone from './plugin/PluginDangerZone';
@@ -1917,6 +1919,13 @@ const SelectPluginPanel = ({
         [capabilitiesDraft]
     );
     const capabilityIntent = runtimeStatus?.capabilityIntent || null;
+    const reuseBlockers = elevationReuseBlockers(
+        runtimeStatus, plugin?.capabilities, capabilitiesDraft, window.electron.plugin.supportsElevationReuse
+    );
+    const reuseGrantHelpId = React.useId();
+    const savedReuse = customProcessScopes.some(
+        scope => scope.scope === editingCustomScopeId && scope.reuseElevation === true
+    );
     const capabilityIntentSummary = useMemo(
         () => buildCapabilityDeclarationSummary(capabilityIntent || {}),
         [capabilityIntent]
@@ -2239,7 +2248,10 @@ const SelectPluginPanel = ({
                 additionalAllowedFirstArgsByExecutable: customScopeDraft.additionalAllowedFirstArgsByExecutable,
                 additionalAllowedLeadingOptionsByExecutable: customScopeDraft.additionalAllowedLeadingOptionsByExecutable,
                 timeoutCeilingMs: Number(customScopeDraft.timeoutCeilingMs || 0),
-                reuseElevation: customScopeDraft.reuseElevation === true,
+                // Keep an existing opt-in on unrelated edits, but never create one while blocked.
+                reuseElevation: customScopeDraft.reuseElevation === true && (
+                    !reuseBlockers.scope || (normalizedScopeId === editingCustomScopeId && savedReuse)
+                ),
                 requireConfirmation: customScopeDraft.requireConfirmation !== false,
             };
             const result = await window.electron.plugin.upsertPluginCustomProcessScope(plugin?.id, payload);
@@ -3257,24 +3269,17 @@ const SelectPluginPanel = ({
                                 onChange={(event) => setCustomScopeDraft((prev) => ({...prev, timeoutCeilingMs: event.target.value}))}
                             />
                         </FormGroup>
-                        <FormGroup
-                            label="Approval policy"
-                            helperText="Turn this on when operators should explicitly approve commands in this scope."
-                        >
+                        <FormGroup label="Approval policy">
                             <Switch
                                 checked={customScopeDraft.requireConfirmation}
                                 label="Require confirmation before execution"
                                 onChange={(event) => setCustomScopeDraft((prev) => ({...prev, requireConfirmation: event.target.checked}))}
                             />
-                            <Checkbox
+                            <ElevationReuseCheckbox
+                                blocked={reuseBlockers.scope}
                                 checked={customScopeDraft.reuseElevation === true}
-                                label="Reuse administrator approval for this connection"
-                                onChange={event => setCustomScopeDraft(prev => ({...prev, reuseElevation: event.target.checked}))}
+                                onChange={reuseElevation => setCustomScopeDraft(prev => ({...prev, reuseElevation}))}
                             />
-                            <div className="bp6-text-small bp6-text-muted">
-                                Review the fixed commands before starting. Approval ends after cleanup.
-                                No password is saved. Requires the reuse grant on macOS or Linux. Windows uses separate UAC prompts per command.
-                            </div>
                         </FormGroup>
                     </div>
                     {customScopeError ? (
@@ -3780,6 +3785,7 @@ const SelectPluginPanel = ({
                                                     return leftTitle.localeCompare(rightTitle);
                                                 })
                                                 .map((scopeItem) => {
+                                                const reuseGrant = scopeItem.capability === REUSE_GRANT;
                                                 const basePresentation = getCapabilityPresentation(scopeItem.capability, scopePolicies);
                                                 const presentation = baseCapability === 'plugins.shared.use'
                                                     ? {...basePresentation, title: scopeItem.title, description: `${scopeItem.description} ${basePresentation.description}`}
@@ -3806,12 +3812,13 @@ const SelectPluginPanel = ({
                                                             checked={hasCapability(scopeItem.capability)}
                                                             disabled={!baseEnabled
                                                                 || (scopeItem.capability === 'system.process.start.elevated' && !hasCapability('system.process.start'))
-                                                                || (scopeItem.capability === 'system.process.session.elevated' && !hasCapability('system.process.start.elevated'))}
+                                                                || (reuseGrant && Boolean(reuseBlockers.grant) && !hasCapability(REUSE_GRANT))}
+                                                            aria-describedby={reuseGrant ? reuseGrantHelpId : undefined}
                                                             label={presentation.title}
                                                             onChange={(event) => setCapability(scopeItem.capability, event.target.checked)}
                                                         />
-                                                        <div className={classNames("bp6-text-small", "bp6-text-muted")}>
-                                                            {presentation.description}
+                                                        <div id={reuseGrant ? reuseGrantHelpId : undefined} className={classNames("bp6-text-small", "bp6-text-muted")}>
+                                                            {reuseGrant && reuseBlockers.grant ? reuseBlockers.grant : presentation.description}
                                                         </div>
                                                         <div style={{display: "flex", gap: "6px", flexWrap: "wrap", marginTop: "8px", marginBottom: "6px"}}>
                                                             <Tag variant="minimal">Technical ID: <code>{scopeItem.capability}</code></Tag>
