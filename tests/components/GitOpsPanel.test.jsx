@@ -107,6 +107,23 @@ test('edits without loading secrets into the form and allows removal and re-veri
     await waitFor(() => expect(screen.queryByText('Team Tools')).not.toBeInTheDocument());
 });
 
+test('a repository status refresh preserves a check interval being edited', async () => {
+    const api = window.electron.settings.gitops;
+    let refresh;
+    api.onUpdated = callback => { refresh = callback; return () => {}; };
+    api.list.mockResolvedValue({success: true, repositories: [repository]});
+    render(<GitOpsPanel/>);
+    const minutes = await screen.findByRole('spinbutton', {name: 'minutes'});
+    fireEvent.focus(minutes);
+    fireEvent.change(minutes, {target: {value: '7'}});
+    api.list.mockResolvedValue({success: true, repositories: [{...repository, lastCheckedAt: '2026-10-18T12:00:00Z'}]});
+    await act(refresh);
+    expect(minutes).toHaveValue(7);
+    fireEvent.blur(minutes);
+    fireEvent.click(screen.getByRole('button', {name: 'Save interval'}));
+    await waitFor(() => expect(api.setInterval).toHaveBeenCalledWith(repository.id, 7));
+});
+
 test('uses Blueprint empty state', async () => {
     const {container} = render(<GitOpsPanel/>);
     await screen.findByRole('heading', {name: 'No Git repositories'});

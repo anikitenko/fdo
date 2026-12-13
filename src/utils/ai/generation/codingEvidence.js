@@ -56,6 +56,20 @@ function sdkSymbols(source) {
     return [...names];
 }
 
+// Public exports vary independently of the FDO host version. A private
+// declaration alone cannot make an API available to plugin authors.
+export function scopedProcessGuidance(index, requirements) {
+    if (!/\b(?:sudo|sstpc|vpn|daemon|foreground process|process session|long[- ]running (?:process|command)|requestScopedProcess(?:Start|Stop))\b/i.test(requirements)) return '';
+    const root = index.filter(item => /^(?:(?:dist\/)?@types\/)?index\.d\.ts$/.test(item.path))
+        .sort((a, b) => a.chunkIndex - b.chunkIndex).map(item => item.content).join('\n');
+    const exported = [...root.matchAll(/export\s*\{([^}]+)\}\s*from\s*["']\.\/utils\/scopedProcesses["']/g)]
+        .flatMap(match => match[1].split(',').map(name => name.trim()));
+    if (!['requestScopedProcessStart', 'requestScopedProcessStop'].every(name => exported.includes(name))) {
+        return 'The installed SDK evidence does not establish public process-session Start and Stop exports. Explain the compatibility prerequisite before proposing a session implementation.';
+    }
+    return `FDO BACKEND PROCESS CONTRACT: Use requestScopedProcessExec for a command whose result is awaited. For a supervised foreground command implement the actual production adapter with public named imports requestScopedProcessStart(scopeId, {command, args, input, reason}, {output:true}) and requestScopedProcessStop(sessionId) from @anikitenko/fdo-sdk. Check both response.ok and response.result before using the session. A failed response supplies a code such as CAPABILITY_DENIED, SCOPE_DENIED or UNAVAILABLE; test with the declared response shape. The session exposes sessionId, exited, optional async iterable events and unsubscribe(). Handle output chunks/gaps, unexpected exit, disconnect and disposal. Test the production adapter with mocked SDK calls. Preserve the base SDK disposal lifecycle. Declare the capabilities through the public instance declareCapabilities() method returning constant capability strings. A static capabilities field is ignored. Required grants are system.process.start, system.process.exec and system.process.scope.<scopeId>, with a matching operator-configured scope. The host requires an absolute command path matching the configured executable allowlist. Bare executable names, PATH lookup and shell substitutions are invalid. Have tests assert the authorized absolute path and exact literal arguments passed to the SDK. A scope authorizes a command as the host user. It cannot grant OS elevation or hide argv. If elevation or a secret command-line argument is required, explain that constraint in the UI and guide. Support an explicitly operator-provisioned fixed, narrowly authorized helper contract if applicable, passing sensitive input via stdin only to a helper designed for it. For an existing per-plugin Secret String, use its configured key and the installed SDK secret API in the plugin backend. When plaintext is required by a stdin protocol, use this.secrets.get(key) with secrets.use and secrets.get. Ask only for a fresh one-time code in the UI. If the key is missing or access is denied, direct the user to Settings → Credentials & SSH or Manage Plugins. Do not add a second password prompt, a secret-write grant or a terminal fallback for an already provisioned credential. OS administrator authorization is separate from the application credential. Surface missing configuration, denial and unavailability. Do not claim the helper exists, put credentials in argv/logs, start a shell, invoke sudo from plugin code, or replace the production SDK adapter with an unconditional unsupported stub. Never execute privileged programs, real credentials or endpoints in tests.`;
+}
+
 // Evidence is read from the installed SDK, not generated from a model-specific
 // recipe. Refresh the query for each changed file and each rejected response.
 export function buildCodingEvidence(index, {prompt = '', files = [], targetPath = '', source = '', diagnostics = '', limit = 7000} = {}) {

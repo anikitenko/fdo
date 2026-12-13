@@ -156,7 +156,13 @@ test('editor-only source attachment shares disk changes and preserves a dirty Mo
             animations: 'disabled',
             path: test.info().outputPath('source-control-light-fixture.png'),
         });
-        await win.locator('iframe[title="Light theme panel fixture"]').evaluate((frame) => frame.remove());
+        const fixtureFrame = win.locator('iframe[title="Light theme panel fixture"]');
+        // A 1024px editor docks the panel at about 450px, including its inline padding.
+        await fixtureFrame.evaluate((frame) => { frame.style.width = '448px'; });
+        const compactStaged = await light.getByRole('region', { name: 'Staged changes' }).boundingBox();
+        const compactDraft = await light.getByRole('textbox', { name: 'Commit message' }).boundingBox();
+        expect(compactDraft.x).toBeGreaterThanOrEqual(compactStaged.x + compactStaged.width);
+        await fixtureFrame.evaluate((frame) => frame.remove());
         await panel.getByRole('button', { name: 'Return to sidebar' }).click();
         await panel.getByRole('button', { name: 'Branch actions' }).click();
         await expect(win.getByLabel('Switch branch')).toBeVisible();

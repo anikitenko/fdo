@@ -139,6 +139,14 @@ export const CAPABILITY_PRESENTATION = Object.freeze({
         dependsOn: Object.freeze([]),
         category: "system",
     }),
+    "system.process.start": Object.freeze({
+        id: "system.process.start",
+        title: "Allow Scoped Process Sessions",
+        description: "Starts plugin-owned foreground processes with live output and Stop. Requires scoped tool execution and a narrow process scope. Does not grant shell or process-tree control.",
+        risk: CAPABILITY_RISK_LEVELS.high,
+        dependsOn: Object.freeze(["system.process.exec"]),
+        category: "system",
+    }),
     "system.tray": Object.freeze({
         id: "system.tray",
         title: "System tray icon and actions",

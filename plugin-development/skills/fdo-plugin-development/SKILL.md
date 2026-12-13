@@ -4,10 +4,14 @@ description: Scaffold, modify, test and release FDO plugins with the official wo
 metadata:
   version: "1.0.0"
   cli: "1.0.7"
-  sdk: "1.9.2"
+  sdk: "1.10.0"
 ---
 
 Read the plugin's package.json and workspace SKILL.md. Identify the user action, expected result, data leaving the device, credentials, failure states and intended deployment target. On an existing workspace inspect the diff and preserve unrelated changes.
+
+Preserve the existing entry’s public metadata and its values when extending a plugin. Read the original entry and test the resulting instance. Change metadata only when the user requests it.
+
+For a command that finishes, use `requestScopedProcessExec`. For a foreground session, confirm the installed SDK exports `requestScopedProcessStart` and `requestScopedProcessStop`. Implement them in the backend, observe the session’s output and exit, and stop the owned session during disconnect or disposal. Use an absolute executable path matching the operator’s scope. A process scope runs as the host user. It supplies neither OS elevation nor private command-line arguments. Explain any operator-provisioned helper and process scope required for privileged work. Pass sensitive input only through an appropriate protected interface supported by the helper. Use mocked SDK sessions for tests. For a credential already configured in Settings → Credentials & SSH, use its key in the owning plugin backend. Request secrets.use and secrets.get when the scoped stdin operation needs plaintext. Send only a fresh one-time code from the renderer. Keep plaintext out of status, arguments and logs. Reserve secrets.set for a requested credential-editing feature.
 
 For plugin `package.json` edits, preserve unrelated fields and existing local tooling. Use the scaffold's name, TypeScript source and compiled main entry. Keep version and descriptive fields consistent with plugin metadata. Keep the installed host's compatibility ranges and required features. Declare justified CLI tools in `fdo.deployment`. A guide fingerprint belongs in `SKILL.md`.
 

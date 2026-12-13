@@ -1,5 +1,6 @@
 import {watchRegistryPlugin} from '../security/registryVerificationWatch';
 import {createSharedLogicBroker} from './sharedLogicBroker.cjs';
+import {createScopedProcessBroker} from '../security/scopedProcessSessions';
 import {configureSharedLogicAuthoringCatalog} from '../../sdk/sharedLogicAuthoringCatalog';
 import {sharedLogicAuthoringCatalog} from '../../sdk/sharedLogicAuthoring';
 import {randomUUID} from 'node:crypto';
@@ -73,6 +74,7 @@ const SDK_DIAGNOSTICS_HANDLER = "__sdk.getDiagnostics";
 const SDK_PRIVILEGED_ACTION_HANDLER = "requestPrivilegedAction";
 
 let sharedLogicBroker;
+const scopedProcessBroker = createScopedProcessBroker();
 function notifySharedLogic(notice) {
     try { void Promise.resolve(NotificationCenter.addNotification(notice)).catch(() => {}); }
     catch { /* Notifications must not break permission requests or shared calls. */ }
@@ -752,6 +754,21 @@ const PluginManager = {
             child.__drainStorage = () => drainWorkerStorage(child);
             const hostEndpoint = createHostServiceEndpoint(id);
             const sharedEndpoint = getSharedLogicBroker().bind(id, child, sessionId);
+            const processEndpoint = scopedProcessBroker.bind({
+                pluginId: id,
+                isCurrent: () => this.loadedPlugins[id]?.instance === child && this.pluginProcessEpoch[id] === epoch,
+                getGrants: () => resolveHostGrantedCapabilities({
+                    pluginCapabilities: new PluginORM(this.pluginConfigFile).getPlugin(id)?.capabilities || [],
+                }),
+                audit: event => this.tracePluginEvent(id, `process.${event.event}`, event),
+                confirm: async preview => {
+                    const result = await dialog.showMessageBox({
+                        type: 'warning', ...preview, buttons: ['Cancel', 'Start'],
+                        cancelId: 0, defaultId: 0, noLink: true,
+                    });
+                    return result.response === 1;
+                },
+            });
             const closeHostBridge = attachHostServiceBridge(child, {
                 ...hostEndpoint,
                 request(value, requestId) {
@@ -765,7 +782,12 @@ const PluginManager = {
                     }
                     return hostEndpoint.request(value, requestId);
                 },
-                close() { sharedEndpoint.close(); hostEndpoint.close(); },
+                operation(operation, value, requestId) {
+                    return operation.startsWith('process.')
+                        ? processEndpoint.operation(operation, value)
+                        : hostEndpoint.operation(operation, value, requestId);
+                },
+                close() { processEndpoint.close(); sharedEndpoint.close(); hostEndpoint.close(); },
             });
             child.__closeHostServices = () => {invalidateHostServices(id); closeHostBridge();};
 
@@ -1260,7 +1282,7 @@ const PluginManager = {
     },
     async drainPluginWorkers() {
         for(const id of Object.keys(this.loadedPlugins))this.unLoadPlugin(id,{force:true,reason:'host_shutdown'});
-        await Promise.allSettled(Object.values(this.drainingPlugins));
+        await Promise.allSettled([...Object.values(this.drainingPlugins), scopedProcessBroker.close()]);
     },
     tracePluginEvent(id, event, details = {}) {
         const pluginId = String(id || "").trim();

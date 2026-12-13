@@ -6,6 +6,7 @@ import {authorize, inspect, scaffold, validateStarter, verify} from './workspace
 import {withStore,save,overview} from '../feedback/store.mjs';
 import {overviewSchema,overviewFilters} from '../feedback/overview.mts';
 import {isAbsolute} from 'node:path';
+import type {Readable} from 'node:stream';
 import refs from './references.json' with {type:'json'};
 import {diagnostics} from '../feedback/diagnostics.mts';
 import {draftSchema, parseReport, reportSchema, fingerprint,type FeedbackReport} from '../feedback/contract.mts';
@@ -16,6 +17,7 @@ const fail = (code: string) => ({...result({code}), isError: true});
 export async function startPluginMcp(args: string[], runtime: {
     reference: (path: string) => Promise<string>;
     cliArgs: string[];
+    stdin?: Readable;
     versions: {cli: string; sdk: string};
     onClose?: () => void;
 }) {
@@ -124,13 +126,15 @@ export async function startPluginMcp(args: string[], runtime: {
     for (const name of ['preview_plugin','stop_preview','get_runtime_logs']) {
         operation(name, 'Requires an authenticated FDO runtime session', {}, {code: z.literal('DESKTOP_UNAVAILABLE')}, async () => fail('DESKTOP_UNAVAILABLE'));
     }
-    await server.connect(new StdioServerTransport(process.stdin, process.stdout, {maxBufferSize: 65536}));
+    const stdin = runtime.stdin ?? process.stdin;
     const close = () => {
         if (shutdown.signal.aborted) return;
         shutdown.abort();
         runtime.onClose?.();
     };
     server.server.onclose = close;
-    process.stdin.once('end', close);
-    process.once('SIGTERM', () => { close(); process.stdin.destroy(); });
+    stdin.once('end', close);
+    stdin.once('error', close);
+    process.once('SIGTERM', () => { close(); stdin.destroy(); });
+    await server.connect(new StdioServerTransport(stdin, process.stdout, {maxBufferSize: 65536}));
 }

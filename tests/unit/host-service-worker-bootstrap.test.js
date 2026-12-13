@@ -67,8 +67,9 @@ PluginRegistry.configureCapabilities({granted:['secrets.use','secrets.set','secr
  const terminal=await ssh.openTerminal({profileId:'vm'});const terminalOutput=[Buffer.from((await terminal.output[Symbol.asyncIterator]().next()).value.data).toString()];await terminal.write('hello');await terminal.resize(40,120);await terminal.endInput();await terminal.close();const terminalCancel=await terminal.cancel();const interactive=terminalOutput.join('')==='terminal €'&&(await terminal.result).reason==='exited'&&terminalCancel.remoteProcessStopped===null;
  const controller=new AbortController();const interrupted=await ssh.openTerminal({profileId:'vm'},controller.signal);controller.abort();const aborted=(await interrupted.result).reason==='cancelled';
  const live=aborted&&interactive&&initial==='unknown'&&connected==='connected'&&output.join('')===result.stdout&&cancel.remoteProcessStopped===null;
- const pending=store.get('pending'); PluginRegistry.clearPlugin();
+ const pending=store.get('pending'); const clearing=PluginRegistry.clearPlugin();
  let code;try {await pending;} catch(error){code=error.code;}
+ await clearing;
  process.stdout.write('RESULT:'+JSON.stringify({renders,live,roundtrip,listed:entries.length===1,deleted,code,disconnected:global.__serviceDisconnected,nativePort:process.parentPort===global.__nativeServicePort,legacyBridge:typeof window.createBackendReq==='function'}));
 })().catch(error=>{process.stderr.write(error.stack);process.exitCode=1;});
 `);

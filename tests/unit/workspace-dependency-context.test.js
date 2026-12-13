@@ -80,3 +80,14 @@ test('preserves short, non-code, and unsupported source rather than guessing its
         expect(compactWorkspaceDependency(path, source)).toBe(source);
     }
 });
+
+test('retains real DOM hooks from omitted render bodies without including input values', () => {
+    const source = padding + `
+export function render(): string {
+    return dom.createElement('button', {id:'vpn-save', 'data-role':'save-password', value:'private-fixture'}, 'Save');
+}`;
+    const context = compactWorkspaceDependency('/render.tsx', source);
+    expect(context).toContain('button#vpn-save');
+    expect(context).toContain('button[data-role="save-password"]');
+    expect(context).not.toContain('private-fixture');
+});

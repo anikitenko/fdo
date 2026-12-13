@@ -13,7 +13,7 @@ export const DEPLOYMENT_REVIEW_PROMPT='Workspace quality review. Focus on this p
 const basename=value=>String(value).split(/[\\/]/).at(-1).replace(/\.exe$/i,'');
 const stable=value=>JSON.stringify(value && typeof value==='object'?Array.isArray(value)?value.map(item=>JSON.parse(stable(item) || 'null')):Object.fromEntries(Object.keys(value).sort().map(key=>[key,JSON.parse(stable(value[key]) || 'null')])):value);
 const entries=input=>Array.isArray(input)?Object.fromEntries(input.map(file=>[file.path,file.content])):input || {};
-const helpers=new Set(['createScopedProcessExecActionRequest','createProcessExecActionRequest','createOperatorToolActionRequest']);
+const helpers=new Set(['createScopedProcessExecActionRequest','createProcessExecActionRequest','createOperatorToolActionRequest','requestScopedProcessStart']);
 function readPackage(source) {
     if(typeof source!=='string')throw new Error('Create package.json to declare deployment requirements.');
     const pkg=JSON.parse(source);

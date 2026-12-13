@@ -1,3 +1,6 @@
+import {workspaceTestContracts, formatWorkspaceTestContracts} from '../../plugins/validation/workspaceTestContracts';
+import {normalizeSerializedActionMethods} from '../../plugins/validation/serializedActionMethods';
+import {workspaceMetadataContract} from './workspaceMetadata';
 import {PLUGIN_PACKAGE_INSTRUCTIONS} from '../../sdk/pluginPackageAuthoring';
 import {readSkillFingerprint, stampSkillFingerprint} from '../../sdk/pluginGuideFingerprint';
 import {createPluginGuideRecoveryError} from '../assistant/pluginGuideRecovery';
@@ -518,10 +521,13 @@ export async function generateStagedWorkspace({prompt, request, startCompactRepa
     const completedSources = [];
     const existingFiles = Array.isArray(workspaceFiles) ? workspaceFiles.filter(file =>
         typeof file?.path === 'string' && sanitizeVirtualWorkspacePath(file.path) === file.path && typeof file.content === 'string') : [];
+    const metadata = workspaceMetadataContract(existingFiles, guideProposalOptions?.requirements || prompt);
+    const authoringContext = [metadata?.guidance, guideProposalOptions?.processGuidance].filter(Boolean).join('\n');
     // Plugin-local guidance travels with the virtual workspace, across providers.
     // Read the latest validated version; it never grants additional edit scope.
     const skillChecks = new Map();
     const requestWithSkill = async (options, finalFormat) => {
+        if (authoringContext) options = {...options, prompt: authoringContext + '\n\n' + options.prompt};
         const send = stage => request(finalFormat ? {...stage, prompt: stage.prompt + '\n\n' + finalFormat} : stage);
         if (options.workspaceStep === '/package.json') options = {...options, prompt: options.prompt + '\n' + PLUGIN_PACKAGE_INSTRUCTIONS};
         const skill = [...existingFiles, ...completedSources].filter(file => file.path === '/SKILL.md').at(-1);
@@ -843,7 +849,7 @@ RESPONSE SHAPE — this request accepts ONLY the compact JSON inventory {"files"
         const restoredPlan = [...resumeCheckpoint.completed, ...pending].map(({content, ...file}) => file);
         validateInitialPlan(restoredPlan);
         for (const file of resumeCheckpoint.completed) {
-            const errors = await validateFile(file);
+            const errors = [...await validateFile(file), ...(metadata?.entry === file.path ? metadata.validate(resumeCheckpoint.completed) : [])];
             if (errors.length) throw new Error(`Saved ${file.path} no longer validates: ${errors.join('\n')}`);
             if (file.path === '/SKILL.md') {
                 const reviewed = await reviewSkill({path: file.path, content: file.content});
@@ -874,6 +880,7 @@ RESPONSE SHAPE — this request accepts ONLY the compact JSON inventory {"files"
     // checkpoint's next file. All later steps retain normal transport recovery.
     let retryWithFileSchema = !!retrySourcePath && resumeCheckpoint && pending[0]?.path === retrySourcePath;
     await saveCheckpoint();
+    const testContracts = targetedRepair ? new Map() : workspaceTestContracts(existingFiles, pending.map(file => file.path));
     while (pending.length) {
         await saveCheckpoint();
         assertActive();
@@ -1045,7 +1052,7 @@ Return only the line-range edits JSON within ${maxOutputTokens} output tokens.`;
                     // A persistent guide describes the product, not this host's
                     // current file-response protocol. Do not feed execution
                     // wrappers back as candidate guide conventions.
-                    prompt: targetedRepair && existingGuide ? existingGuide.content : guideProposalOptions.requirements || prompt,
+                    prompt: [targetedRepair && existingGuide ? existingGuide.content : guideProposalOptions.requirements || prompt, authoringContext].filter(Boolean).join('\n\n'),
                     requirements: targetedRepair && existingGuide ? existingGuide.content : guideProposalOptions.requirements || prompt,
                     files: [...existingFiles.filter(existing => ![...completed, ...pending].some(planned => planned.path === existing.path)), ...completed, ...pending], fingerprint: sdkFingerprint,
                     validateFile, assertActive, assertBudget, existing: existingGuide?.content || '',
@@ -1110,6 +1117,9 @@ STAGED WORKSPACE GENERATION — ONE COMPLETE FILE
 Approved file inventory (interfaces must agree across files):
 ${JSON.stringify([...completed, ...pending])}
 
+Original source of the target file (retain existing interfaces and behavior unless the request changes them):
+${existingFiles.find(item => item.path === file.path)?.content.slice(0, MAX_FILE_CHARACTERS) || '(new file)'}
+
 Existing workspace paths (unchanged files remain available):
 ${JSON.stringify(existingFiles.map(file => file.path))}
 
@@ -1128,6 +1138,7 @@ Completed modules that already import this file (applied and immutable — this 
 ${inboundImports.length ? inboundImports.map(item => `${item.path} imports { ${item.names.join(', ')} } from this file.`).join('\n') : '(none)'}
 
 ${targetedRepair && !focusedFormatRepair ? workspaceRepairContext(file.path, existingFiles, completedSources) : ''}
+${!targetedRepair && !focusedFormatRepair ? formatWorkspaceTestContracts(testContracts.get(file.path)) : ''}
 
 Generate ONLY ${file.path}. Its contract: ${file.contract}
 ${consolidatedResponsibilities.size ? `HOST-OWNED CONSOLIDATION MAP: Original paths are responsibility labels, not files to import or generate. Use only destinations in the approved inventory.\n${JSON.stringify([...consolidatedResponsibilities].map(([path, members]) => ({path, originalPaths: members.map(member => member.path)})))}\nRetained responsibilities for this module (implement all):\n${JSON.stringify(consolidatedResponsibilities.get(file.path) || [])}` : ''}
@@ -1200,6 +1211,11 @@ Do not repeat other files or add prose. Preserve all requested functionality ass
             if (file.path === '/SKILL.md' && content.length > 16000) {
                 //noinspection ExceptionCaughtLocallyJS
                 throw Object.assign(new Error('Plugin guide exceeds 16000 characters.'), {code: 'CODING_RESPONSE_TOO_LARGE'});
+            }
+            const serializable = normalizeSerializedActionMethods(file.path, content);
+            if (serializable !== content) {
+                content = serializable;
+                validated = validateWorkspaceFile(JSON.stringify({path: file.path, content}), file.path);
             }
             const stateResult = repairConcreteStateResult({path: file.path, content});
             if (stateResult.repaired) {
@@ -1291,6 +1307,7 @@ Do not repeat other files or add prose. Preserve all requested functionality ass
             const interactionBaseline = existingFiles;
             const requiredInteractionPaths = interactionRepair ? [file.path] : [];
             const {errors} = validateGeneratedPluginFiles([{path: file.path, content}], {partial: true, workspaceFiles:existingFiles, interactionBaseline,requiredInteractionPaths});
+            if (metadata?.entry === file.path) errors.push(...metadata.validate([...completedSources, {path: file.path, content}]));
             const emptyEntry = emptyPluginEntryDiagnostic(file.path);
             if (errors.includes(emptyEntry)) throw Object.assign(new Error(emptyEntry), {code: WORKSPACE_SOURCE_MISSING, reason: emptyEntry});
             // Runtime SDK validation is injected by the main process, where
@@ -1731,6 +1748,8 @@ Return 1–${MAX_SPLIT_REFERENCES} helper references total, with at most ${maxHe
         }
     }
     assertActive();
+    const metadataErrors = metadata?.validate(completedSources) || [];
+    if (metadataErrors.length) throw new Error(metadataErrors.join('\n'));
     // A response that repeats a diagnostic owner is not a repair when none of
     // the candidate's public dependency contracts changed. Check the complete
     // batch so a legitimate dependency-side correction can keep its consumer.

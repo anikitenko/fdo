@@ -113,7 +113,7 @@
 @keyframes repo-refresh { to { transform: rotate(360deg); } }
 .identity {
     display: grid;
-    grid-template-columns: minmax(0, 1fr) auto;
+    grid-template-columns: minmax(0, 1fr) fit-content(45%);
     align-items: center;
     gap: 8px;
     padding: 6px 0;
@@ -143,7 +143,7 @@
 .repoLabel small :global(.bp6-icon) { margin-right: 4px; }
 .tracking {
     font-size: 11px;
-    max-width: 10ch;
+    min-width: 0;
     overflow: hidden;
     text-overflow: ellipsis;
 }
@@ -392,7 +392,8 @@
 .drafts .filePath {
     flex: 1;
 }
-@container (min-width: 438px) {
+/* Room for the 175px composer, 16px gutter and a 225px file list. */
+@container (min-width: 416px) {
     .reviewLayout:has(.composer) {
         grid-template-columns: minmax(0, 1fr) minmax(175px, 40%);
         column-gap: 16px;

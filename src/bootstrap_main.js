@@ -16,6 +16,9 @@ async function startWithProfile() {
         const {references, versions} = __non_webpack_require__(path.join(__dirname, 'pluginMcpResources.json'));
         await startPluginMcp(args.slice(1), {
             reference: async key => references[key], versions,
+            // Electron's Windows browser process replaces process.stdin with an EOF stream.
+            // Read the inherited MCP pipe from fd 0 without taking ownership of the descriptor.
+            stdin: process.platform === 'win32' ? fs.createReadStream(null, {fd: 0, autoClose: false}) : process.stdin,
             cliArgs: app.isPackaged ? [] : [app.getAppPath()], onClose: () => app.exit(0),
         });
         return;

@@ -52,6 +52,14 @@ test('the independent conversion contract covers every host capability and all s
     expect(WEB_EXPORT_CONTRACT.contractVersion).toBe('2.3.0');
 });
 
+test('desktop process sessions block standalone packaging with an explicit adapter diagnostic',async()=>{
+    const files=fixture();files['/index.ts']=files['/index.ts'].replace("['storage','storage.json'","['system.process.start','storage','storage.json'");
+    const result=await prepare(files,{...plugin,capabilities:[...capabilities,'system.process.start']});
+    expect(result.files).toBeUndefined();
+    expect(result.report.requirements).toContainEqual(expect.objectContaining({capability:'system.process.start',adapter:'process-sessions',status:'blocked'}));
+    expect(result.report.blockers).toContain('Scoped process sessions require the desktop host; standalone Start/Stop is not implemented.');
+});
+
 test('pure helpers are compiled without loading the SDK registry or communicator',()=>{
     const source=compilePortableHelpers(sdkSource,['DOM','DOMInput','defineRenderOnLoadActions','resolveRenderOnLoadSource']);
     expect(source).not.toContain('class Communicator');expect(source).not.toContain('class PluginRegistry');

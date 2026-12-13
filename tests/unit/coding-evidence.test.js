@@ -184,3 +184,18 @@ test('published SDK preview metadata enables provider-neutral component and repa
     expect(evidence).toContain('Omit absent optional ARIA');
     expect(evidence).toContain('Do not mount owned children separately');
 });
+
+test('foreground process guidance requires installed public exports and identifies the OS privilege boundary', () => {
+    const {scopedProcessGuidance} = require('../../src/utils/ai/generation/codingEvidence');
+    const {readFileSync} = require('node:fs');
+    const {dirname, resolve} = require('node:path');
+    const types = dirname(require.resolve('@anikitenko/fdo-sdk'));
+    const content = readFileSync(resolve(types, '@types/index.d.ts'), 'utf8');
+    const index = buildFdoSdkKnowledgeIndex([{path: 'index.d.ts', content}]);
+    const guidance = scopedProcessGuidance(index, 'Run a foreground process using sudo');
+    for (const term of ['requestScopedProcessStart', 'requestScopedProcessStop', 'cannot grant OS elevation', 'absolute command path', 'stdin', 'sessionId', 'this.secrets.get(key)', 'fresh one-time code', 'second password prompt']) {
+        expect(guidance).toContain(term);
+    }
+    expect(scopedProcessGuidance(index, 'Change the dashboard colors')).toBe('');
+    expect(scopedProcessGuidance([{path: 'private/index.d.ts', content}], 'VPN')).toContain('does not establish');
+});

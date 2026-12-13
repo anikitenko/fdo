@@ -34,6 +34,7 @@ export function getPluginTrustTier(capabilities = []) {
         .map((capability) => capability.slice("system.process.scope.".length));
 
     const hasPrivilegedBroad = capabilitySet.has("system.process.exec")
+        || capabilitySet.has("system.process.start")
         || hasCapability(normalized, HOST_WRITE_CAPABILITY)
         || capabilitySet.has("system.clipboard.read")
         || capabilitySet.has("system.clipboard.write");

@@ -8,7 +8,7 @@ Install or extract FDO into its permanent location. The desktop distribution emb
 | --- | --- |
 | macOS DMG or ZIP | Use the executable inside the installed app, typically `/Applications/FDO.app/Contents/MacOS/FDO`. |
 | Linux DEB or RPM | Use the installed FDO executable or its installed `fdo` CLI wrapper. Use an absolute path if the client has a different PATH. |
-| Windows installer or extracted desktop ZIP | Browse to the installed `FDO.exe` and supply `mcp` as a separate argument. |
+| Windows installer or extracted desktop ZIP | Select the installed `FDO.exe`, supply `mcp` as a separate argument and set `ELECTRON_NO_ATTACH_CONSOLE=1` in the client's server environment to preserve its stdio pipes. The bundled preset sets this automatically. |
 
 **Settings → AI Extensions → Codex → MCP Tools → Add MCP server → Use bundled FDO server** fills in the actual executable and arguments for this installation. The same values work in another local client's stdio configuration. For example, in a VS Code user profile:
 

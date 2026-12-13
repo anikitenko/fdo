@@ -80,6 +80,9 @@ export function applyCapabilityToggle(previousCapabilities = [], {
         const prefix = SCOPE_PREFIX_BY_BASE[effectiveBaseCapability] || "";
         next = prefix ? next.filter((item) => !item.startsWith(prefix)) : next;
     }
+    if (normalizedCapability === "system.process.exec" && !checked) {
+        next = next.filter(item => item !== "system.process.start");
+    }
 
     return next;
 }

@@ -1,6 +1,6 @@
 import PluginExportDialog from '../../plugin/PluginExportDialog';
 import GitOpsUpdateReview from './GitOpsUpdateReview';
-import React, {useEffect, useState} from 'react';
+import React, {useEffect, useMemo, useState} from 'react';
 import {Button, Callout, Card, Collapse, FormGroup, Icon, Switch, Tag} from '@blueprintjs/core';
 import {TimePicker} from '@blueprintjs/datetime';
 import '@blueprintjs/datetime/lib/css/blueprint-datetime.css';
@@ -16,6 +16,8 @@ export default function GitOpsRepositoryCard({repository, expanded, onToggle, bu
     const reviewIds=(repository.pluginStatuses||[]).map(status=>status.pendingUpdate?.reviewId||'').join(',');
     useEffect(()=>{if(reviewIds.replace(/,/g,''))setPluginsOpen(true);},[reviewIds]);
     const [interval, setIntervalValue] = useState(repository.checkIntervalMinutes || 5);
+    // Blueprint resets uncommitted input when its Date prop changes identity.
+    const intervalTime = useMemo(() => dateForMinutes(interval), [interval]);
     useEffect(() => setIntervalValue(repository.checkIntervalMinutes || 5), [repository.checkIntervalMinutes]);
     const [confirmResume, setConfirmResume] = useState(null);
     const [exportPlugin, setExportPlugin] = useState(null);
@@ -55,7 +57,7 @@ export default function GitOpsRepositoryCard({repository, expanded, onToggle, bu
                     </div>
                     <FormGroup label="Check every (hours:minutes)" className={styles.interval}>
                         <div role="group" aria-label={`Check interval for ${title}`} className={styles.intervalControls}>
-                            <TimePicker value={dateForMinutes(interval)} useAmPm={false} precision="minute" showArrowButtons selectAllOnFocus disabled={busy}
+                            <TimePicker value={intervalTime} useAmPm={false} precision="minute" showArrowButtons selectAllOnFocus disabled={busy}
                                 onChange={value => {if (value && Number.isFinite(value.getTime())) setIntervalValue(value.getHours() * 60 + value.getMinutes());}}/>
                             <Button size="small" disabled={busy || interval < 1} onClick={() => onAction('setInterval', repository.id, interval)}>Save interval</Button>
                         </div>

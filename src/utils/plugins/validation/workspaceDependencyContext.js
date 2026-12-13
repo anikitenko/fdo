@@ -1,5 +1,26 @@
 import {parse} from '@babel/parser';
+import {traverseFast} from '@babel/types';
 import postcss from 'postcss';
+
+// Handlers and tests consume rendered selectors even when a typed render
+// function's implementation is omitted from the dependency excerpt.
+function renderedSelectors(ast) {
+    const selectors = new Set();
+    traverseFast(ast, node => {
+        if (selectors.size >= 64 || node.type !== 'CallExpression' || node.callee.property?.name !== 'createElement') return;
+        const [tag, attributes] = node.arguments;
+        if (tag?.type !== 'StringLiteral' || !/^[a-z][a-z0-9-]*$/.test(tag.value) || attributes?.type !== 'ObjectExpression') return;
+        for (const property of attributes.properties) {
+            const key = property.key?.name || property.key?.value;
+            const value = property.value?.value;
+            if (property.computed || typeof value !== 'string' || !/^[a-z0-9_-]{1,80}$/i.test(value)) continue;
+            if (key === 'id') selectors.add(`${tag.value}#${value}`);
+            else if (/^(?:role|data-[a-z0-9-]{1,60})$/.test(key)) selectors.add(`${tag.value}[${key}="${value}"]`);
+            if (selectors.size >= 64) break;
+        }
+    });
+    return selectors.size ? '/* Rendered selectors: ' + [...selectors].join(', ') + ' */\n' : '';
+}
 
 // These are source excerpts for model context, never replacement workspace
 // files. Preserve inferred return implementations rather than inventing types.
@@ -83,7 +104,7 @@ export function compactWorkspaceDependency(path, content) {
                 }
             }
         }
-        return `/* Dependency declarations only; omitted implementations remain in the completed file. Do not copy these excerpts as source. */\n${excerpts.filter(item => retained.has(item)).map(item => item.excerpt).join('\n')}`;
+        return renderedSelectors(ast) + `/* Dependency declarations only; omitted implementations remain in the completed file. Do not copy these excerpts as source. */\n${excerpts.filter(item => retained.has(item)).map(item => item.excerpt).join('\n')}`;
     } catch {
         // Context compaction must never make valid source unavailable merely
         // because its syntax is unsupported by this optional optimization.

@@ -7,6 +7,20 @@ import {
 } from "../../src/components/editor/utils/monacoCapabilityDiagnostics";
 
 describe("monaco capability diagnostics", () => {
+    test("Start diagnoses its separate grant and literal process scope without filesystem scope leakage", () => {
+        const source = `requestScopedProcessStart("demo", {command: "/usr/bin/demo"}); createFilesystemMutateActionRequest({payload: {scope: "workspace"}});`;
+        const markers = computeCapabilityAndDeprecationMarkers({source, grantedCapabilities: []});
+        expect(markers.some(marker => marker.code === "FDO_MISSING_SYSTEM_PROCESS_START")).toBe(true);
+        expect(markers.some(marker => marker.code === "FDO_MISSING_SYSTEM_PROCESS_EXEC")).toBe(true);
+        expect(markers.some(marker => marker.code === "FDO_MISSING_PROCESS_SCOPE_CAPABILITY" && marker.message.includes("system.process.scope.demo"))).toBe(true);
+        expect(markers.some(marker => marker.message.includes("system.fs.scope.demo"))).toBe(false);
+        const granted = computeCapabilityAndDeprecationMarkers({
+            source: `requestScopedProcessStart("demo", {command: "/usr/bin/demo"});`,
+            grantedCapabilities: ["system.process.start", "system.process.exec", "system.process.scope.demo"],
+        });
+        expect(granted.some(marker => String(marker.code).startsWith("FDO_MISSING_"))).toBe(false);
+    });
+
     test("flags missing system.hosts.write when privileged hosts action is used", () => {
         const markers = computeCapabilityAndDeprecationMarkers({
             source: `const req = createHostsWriteActionRequest({ action: "system.hosts.write", payload: { records: [] } });`,

@@ -28,6 +28,7 @@
     "system.network.dns": "raw-network",
     "system.host.write": "privileged-base",
     "system.process.exec": "process",
+    "system.process.start": "process-sessions",
     "system.clipboard.read": "clipboard",
     "system.clipboard.write": "clipboard",
     "system.ai": "ai",
@@ -102,6 +103,10 @@
     "process": {
       "status": "configuration",
       "description": "Scoped commands execute in the container with original executable/argument policies and confirmation. Azure CLI and Git tooling are included when required; install other tools in Dockerfile and map their paths."
+    },
+    "process-sessions": {
+      "status": "blocked",
+      "description": "Scoped process sessions require the desktop host; standalone Start/Stop is not implemented."
     },
     "ai": {
       "status": "configuration",
