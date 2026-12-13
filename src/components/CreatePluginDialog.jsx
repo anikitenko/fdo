@@ -24,6 +24,7 @@ export const CreatePluginDialog = ({show, close}) => {
     const [uploadLoading, setUploadLoading] = useState(false);
     const [createLoading, setCreateLoading] = useState(false);
     const [pluginName, setPluginName] = useState('');
+    const [review, setReview] = useState(null);
     const [importPreview, setImportPreview] = useState(null);
     const [importMode, setImportMode] = useState('bundle');
     const [importError, setImportError] = useState('');
@@ -42,6 +43,11 @@ export const CreatePluginDialog = ({show, close}) => {
     const previewRef = useRef(null);
     const hasSavedWorkspace = id => localStorage.getItem(`sandbox_${id}`) !== null;
     const validation = validateNewPluginName(pluginName, {plugins: nameInventory.plugins, hasSavedWorkspace});
+    const existing = importPreview && validation.code === 'plugin_exists'
+        ? nameInventory.plugins.find(plugin => plugin.id === validation.id) : null;
+    const blocked = existing && (existing.gitops || existing.registry
+        ? 'This plugin is managed externally. Update it through its original source or choose another ID.'
+        : importMode === 'bundle' && !importPreview.signed ? 'Choose a signed bundle or build from source to replace this plugin.' : '');
     const pluginMetadata = importMode === 'build' ? importPreview?.sourceMetadata || importPreview?.metadata : importPreview?.metadata;
     const importCompatibility = importMode === 'build' ? importPreview?.sourceCompatibility : importPreview?.compatibility;
     const importMetadataError = (importMode === 'build' ? importPreview?.sourceMetadataError : importPreview?.metadataError)
@@ -122,7 +128,7 @@ export const CreatePluginDialog = ({show, close}) => {
         openingRef.current = null;
         setNameTouched(false);
         setOpeningEditor(false);
-        setImportPreview(null); setImportError(''); setDraftMessage(''); setDraftBusy(false);
+        setReview(null); setImportPreview(null); setImportError(''); setDraftMessage(''); setDraftBusy(false);
         setUpdateInitial(true);
         setPluginName('');
         setPluginTemplate('blank');
@@ -185,19 +191,56 @@ export const CreatePluginDialog = ({show, close}) => {
         finally {uploadingRef.current = false; setUploadLoading(false);}
     };
     const createPlugin = async () => {
-        if (createLoading || !validation.valid || !importPreview) return;
+        if (createLoading || (!validation.valid && !review) || !importPreview) return;
         setCreateLoading(true); setImportError('');
         try {
             const plugins = await loadPluginInventory();
             const latest = validateNewPluginName(pluginName, {plugins, hasSavedWorkspace});
             setNameInventory({status: 'ready', plugins});
-            if (!latest.valid) {setImportError(latest.message); return;}
-            const result = await window.electron.plugin.installFolder({token: importPreview.token, id: latest.id, mode: importMode});
+            if (review) {
+                const current = plugins.find(plugin => plugin.id === review.id);
+                if (latest.id !== review.id || !current || current.home !== review.home) {
+                    setImportError('The installation changed. Select the folder again.');
+                    return;
+                }
+            } else if (!latest.valid) {setImportError(latest.message); return;}
+            const result = await window.electron.plugin.installFolder({token: importPreview.token, id: latest.id, mode: importMode,
+                replace: review ? {id: review.id, home: review.home, mode: importMode} : undefined});
             if (!result?.success) {setImportError(result?.error || 'The plugin was not imported.'); return;}
             dialogClose();
         } catch (error) {setImportError(error.message);}
         finally {setCreateLoading(false);}
     };
+
+    if (review) {
+        const cancel = () => {setReview(null); setImportError('');};
+        return <Dialog isOpen={show} title="Replace installed plugin?" icon="warning-sign"
+                       canOutsideClickClose={false} canEscapeKeyClose={!createLoading} isCloseButtonShown={!createLoading}
+                       onClose={createLoading ? undefined : cancel} style={{width: 540, maxWidth: 'calc(100vw - 32px)', paddingBottom: 0}}>
+            <DialogBody className={styles.review}>
+                <div className={styles.compare}>
+                    {[review.metadata, pluginMetadata].map((item, index) => <React.Fragment key={index}>
+                        {index === 1 && <Icon icon="arrow-right" intent="warning"/>}
+                        <div><small>{index ? 'Selected folder' : 'Installed'}</small>
+                            <strong>{item?.name || review.id}</strong>
+                            <span>v{item?.version || '?'} · {item?.author || 'Unknown author'}</span></div>
+                    </React.Fragment>)}
+                </div>
+                <div className={styles.keep}><Icon icon="tick-circle" intent="success"/>
+                    <div><strong>Settings and credentials stay in place</strong>
+                        <p>FDO keeps the ID <code>{review.id}</code>, saved data and existing permissions. A running plugin will restart.</p></div>
+                </div>
+                <Callout intent="warning" title="Only replace with code you trust">
+                    The new code can use existing permissions, including access to saved credentials where allowed.
+                    {review.capabilities?.length > 0 && <details><summary>Review permissions ({review.capabilities.length})</summary>
+                        {review.capabilities.map(value => <div key={value}><code>{value}</code></div>)}</details>}
+                </Callout>
+                {importError && <Callout role="alert" intent="danger">{importError}</Callout>}
+            </DialogBody>
+            <DialogFooter actions={<><Button autoFocus disabled={createLoading} onClick={cancel}>Cancel</Button>
+                <Button intent="warning" icon="refresh" loading={createLoading} onClick={createPlugin}>Replace plugin</Button></>}/>
+        </Dialog>;
+    }
 
     return (
         <Dialog autoFocus={true}
@@ -275,7 +318,7 @@ export const CreatePluginDialog = ({show, close}) => {
                         <Tag>{pluginMetadata?.version || 'Version missing'}</Tag>
                     </div>
                     <PluginCompatibilityNotice report={importCompatibility}/>
-                    <FormGroup label="Plugin ID" labelFor="import-plugin-id" helperText={<>{validation.message}{draftControls}</>} intent={!validation.valid ? 'danger' : 'none'} style={{marginTop: 16}}>
+                    <FormGroup label="Plugin ID" labelFor="import-plugin-id" helperText={existing ? <span role="status">{blocked || 'Already installed. Review the replacement or choose another ID to keep both.'}</span> : <>{validation.message}{draftControls}</>} intent={existing ? 'warning' : !validation.valid ? 'danger' : 'none'} style={{marginTop: 16}}>
                         <InputGroup id="import-plugin-id" value={pluginName} disabled={createLoading || draftBusy} onValueChange={setPluginName}/>
                     </FormGroup>
                     <p className="bp6-text-muted">{importPreview.hasSource ? `Source: ${importPreview.sourceEntry}. ` : ''}{importPreview.hasCompiled ? `Runtime: ${importPreview.entryPoint}.` : 'A runtime bundle will be built locally.'}</p>
@@ -289,7 +332,7 @@ export const CreatePluginDialog = ({show, close}) => {
                         {importMode === 'build' ? 'FDO compiles the source using its existing build pipeline and signs it with the default root certificate. Package install/build scripts are not run.'
                             : importPreview.signed ? 'The supplied signature is verified before installation. Source files and binary assets are preserved.' : 'This bundle is unsigned. Review and sign it in Manage Plugins before using it.'}
                         <p>Files are snapshotted when inspected. Select the folder again to include later changes.</p>
-                        <p>Imported plugins stay inactive and receive no capability grants. Existing plugins are never overwritten.</p>
+                        <p>{existing ? 'Replacing keeps your settings, credentials and permissions.' : 'New plugins stay inactive and receive no capability grants.'}</p>
                         {importMode === 'bundle' && importPreview.hasSource && <p>If the source changed after the last build, choose Build from source and install.</p>}
                     </Callout>
                     {importMetadataError && <Callout intent="danger" title="Cannot use this import mode">{importMetadataError} Correct the folder and select it again, or choose another available import mode.</Callout>}
@@ -311,8 +354,9 @@ export const CreatePluginDialog = ({show, close}) => {
                     )}
                 </FormGroup>
             </DialogBody>
-            {!updateInitial && <DialogFooter actions={<Button onClick={createPlugin} loading={createLoading} disabled={!validation.valid || draftBusy || !!importMetadataError || nameInventory.status !== 'ready'}
-                                           intent="success">{importMode === 'build' ? 'Build and install plugin' : 'Install compiled plugin'}</Button>}/>}
+            {!updateInitial && <DialogFooter actions={<Button onClick={existing ? () => {setImportError(''); setReview(existing);} : createPlugin}
+                                           loading={createLoading} disabled={(!validation.valid && !existing) || !!blocked || uploadLoading || draftBusy || !!importMetadataError || nameInventory.status !== 'ready'}
+                                           intent={existing ? 'warning' : 'success'}>{existing ? 'Review replacement' : importMode === 'build' ? 'Build and install plugin' : 'Install compiled plugin'}</Button>}/>}
         </Dialog>
     )
 }

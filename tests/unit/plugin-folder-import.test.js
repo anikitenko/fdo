@@ -2,6 +2,7 @@
 import fs from 'node:fs/promises';
 import os from 'node:os';
 import path from 'node:path';
+import {createRegistryInstallStore} from "../../src/utils/plugins/importing/registryInstallStore";
 import {inspectPluginFolder, installPluginFolder} from '../../src/utils/plugins/importing/pluginFolderImport';
 import {getIgnoreInstance} from '../../src/utils/filesystem/getIgnoreInstance';
 let root;
@@ -115,4 +116,62 @@ test('parses bundles without executing them and allows rebuilding invalid bundle
     await expect(installPluginFolder(snapshot, config)).rejects.toThrow('not valid CommonJS');
     config.mode = 'build';
     await expect(installPluginFolder(snapshot, config)).resolves.toMatchObject({success:true});
+});
+
+async function replacementFixture(extra = {}) {
+    const config = options();
+    const store = createRegistryInstallStore(path.join(root, 'plugins.json'));
+    const previous = {id:config.id, home:path.join(config.pluginsDir, 'old'), metadata, entry:'original.js',
+        capabilities:['secrets.get'], customProcessScopes:[{id:'sstpc'}], customFilesystemScopes:[{id:'files'}], ...extra};
+    await fs.mkdir(previous.home, {recursive:true});
+    await fs.writeFile(path.join(previous.home, previous.entry), 'old');
+    store.commit(config.id, null, previous);
+    const runtime = {getLoadedPlugin:jest.fn(() => null), unLoadPlugin:jest.fn(), loadPlugin:jest.fn()};
+    config.replacement = {previous, store, runtime};
+    return {config, previous, store, runtime, snapshot:await inspectPluginFolder(await fixture())};
+}
+
+test('replaces code while retaining ID, grants and both types of scope', async () => {
+    const {config, previous, store, snapshot} = await replacementFixture();
+    expect(await installPluginFolder(snapshot, config)).toMatchObject({replaced:true});
+    const current = store.get(config.id);
+    expect(current).toMatchObject({...previous, metadata:snapshot.sourceMetadata, home:expect.any(String), entry:'dist/index.cjs'});
+    expect(await fs.readFile(path.join(current.home,current.entry),'utf8')).toBe('compiled bundle');
+});
+
+test('a failed signature, stale approval or managed installation cannot replace existing code', async () => {
+    const {config, previous, store, snapshot, runtime} = await replacementFixture();
+    config.verify.mockResolvedValue({success:false,error:'invalid'});
+    await expect(installPluginFolder(snapshot, config)).rejects.toThrow('verification failed');
+    expect(store.get(config.id)).toEqual(previous);
+    const updated = {...previous,gitops:{paused:true}};
+    store.commit(config.id,previous,updated);
+    await expect(installPluginFolder(snapshot,config)).rejects.toThrow('installation changed');
+    config.replacement.previous = updated;
+    await expect(installPluginFolder(snapshot,config)).rejects.toThrow('managed');
+    expect(runtime.unLoadPlugin).not.toHaveBeenCalled();
+    expect(await fs.readdir(config.pluginsDir)).toEqual(['old']);
+});
+
+test('a failed restart restores the previous installation and restarts the old worker', async () => {
+    const {config, previous, store, snapshot, runtime} = await replacementFixture();
+    runtime.getLoadedPlugin.mockReturnValueOnce({});
+    runtime.loadPlugin.mockResolvedValueOnce({success:false,error:'startup failed'}).mockResolvedValue({success:true});
+    await expect(installPluginFolder(snapshot, config)).rejects.toThrow('startup failed');
+    expect(runtime.loadPlugin).toHaveBeenCalledTimes(2);
+    expect(store.get(config.id)).toEqual(previous);
+    expect(await fs.readdir(config.pluginsDir)).toEqual(['old']);
+});
+
+test('waits for Electron spawn before checking readiness of a running replacement', async () => {
+    const {config, snapshot, runtime} = await replacementFixture();
+    runtime.getLoadedPlugin.mockReturnValueOnce({});
+    runtime.loadingPlugins = {};
+    runtime.getLoadedPluginReady = jest.fn().mockReturnValueOnce(false).mockReturnValue(true);
+    runtime.loadPlugin.mockImplementation(async id => {
+        runtime.loadingPlugins[id] = true;
+        return {success:true};
+    });
+    expect(await installPluginFolder(snapshot,config)).toMatchObject({replaced:true});
+    expect(runtime.loadPlugin).toHaveBeenCalledTimes(1);
 });

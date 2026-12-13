@@ -21,3 +21,19 @@
     pointer-events: none;
 }
 .nameStatus { display: flex; align-items: center; justify-content: center; width: 16px; }
+
+.review { display: grid; gap: 18px; overflow-wrap: anywhere; line-height: 1.5; }
+.compare { display: grid; grid-template-columns: minmax(0, 1fr) auto minmax(0, 1fr); gap: 16px; align-items: center; padding: 16px; border: 1px solid #8394a54d; border-radius: 12px; background: #8394a510; }
+.compare div { display: grid; gap: 4px; }
+.compare small { font-size: 11px; font-weight: 600; letter-spacing: .08em; text-transform: uppercase; opacity: .78; }
+.compare strong { font-size: 16px; }
+.compare div span { font-size: 13px; opacity: .85; }
+.keep { display: flex; align-items: baseline; gap: 10px; }
+.keep p { margin: 3px 0 0; }
+.review details { margin-top: 8px; }
+.review summary { cursor: pointer; font-weight: 600; }
+.review code { white-space: normal; }
+@media (max-width: 440px) {
+    .compare { grid-template-columns: 1fr; gap: 8px; }
+    .compare > span { transform: rotate(90deg); justify-self: start; }
+}
