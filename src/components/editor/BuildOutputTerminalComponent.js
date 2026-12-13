@@ -76,7 +76,7 @@ const ActivityStatusPopover = ({activity, label, testId, stageTiming = false, on
                 ? <div className={styles["ai-agent-status-current"]}>
                     <AiCodingProgress stage={activity.error ? `${label} Error` : activity.stage || (activity.isLoading ? "Working on your request" : "Finished")}
                         status={activity.error || activity.latestStatus} elapsedMs={activity.stageElapsedMs}
-                        generation={activity.isLoading ? activity.generation : null} verification={activity.verification}
+                        generation={activity.generation} verification={activity.verification}
                         showUnverified={!activity.isLoading && activity.showUnverified}/>
                 </div>
                 : <>
@@ -96,7 +96,8 @@ const ActivityStatusPopover = ({activity, label, testId, stageTiming = false, on
 
 const ActivityTabTitle = ({activity, label, id, openRequest = 0, onLayoutChange}) => {
     const [isOpen, setIsOpen] = useState(false);
-    const statusVisible = activity.isLoading || isOpen;
+    const hasHistory = id === "ai-agent" && activity.entries?.length > 0;
+    const statusVisible = activity.isLoading || isOpen || hasHistory;
     // Blueprint measures the indicator on parent updates, but closing this
     // popover changes the tab width through local state alone.
     useLayoutEffect(() => {onLayoutChange?.();}, [statusVisible, onLayoutChange]);
@@ -164,7 +165,8 @@ const ActivityTabTitle = ({activity, label, id, openRequest = 0, onLayoutChange}
                     <button
                         type="button"
                         disabled={!!activity.guideReviewPending}
-                        aria-label={`Show ${label} status`}
+                        aria-label={hasHistory && !activity.isLoading ? "Reopen Live activity" : `Show ${label} status`}
+                        title={hasHistory ? "Live activity" : undefined}
                         className={`${styles["ai-agent-status-trigger"]} ${id === "ai-agent" ? styles["ai-agent-status-trigger-with-time"] : ""}`}
                         aria-describedby={id === "ai-agent" ? `${id}-overall-elapsed` : undefined}
                         data-testid={`${id}-status-trigger`}

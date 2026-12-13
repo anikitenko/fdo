@@ -53,6 +53,10 @@ test('file progress uses actual completed counts and falls back to indeterminate
     expect(screen.getByRole('progressbar')).toHaveAttribute('value', '1');
     expect(screen.getByText('1 of 3 files complete')).toBeVisible();
     expect(screen.getByText('40s elapsed')).toBeVisible();
+    expect(screen.getByText('2 remaining')).toBeVisible();
+    rerender(<AiCodingProgress generation={{completed: 3, total: 3}}/>);
+    expect(screen.getByRole('progressbar')).toHaveAttribute('value', '3');
+    expect(screen.getByText('0 remaining')).toBeVisible();
     rerender(<AiCodingProgress stage="Generating workspace files" generation={{index: 4, total: 3}}/>);
     expect(screen.getByRole('progressbar')).not.toHaveAttribute('aria-valuenow');
     expect(screen.queryByText(/files complete/)).toBeNull();

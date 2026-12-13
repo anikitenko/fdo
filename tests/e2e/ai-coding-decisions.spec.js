@@ -16,6 +16,16 @@ test('developer questions wait for explicit submission and support editing and c
                 model:'fixture',purpose:'coding',default:true,apiKey:'fixture'}]);
             handle('ai-coding-agent:explain-code', (event,{requestId}) => new Promise(resolve => {
                 globalThis.finishDecision = resolve;
+                globalThis.reportGeneration = () => event.sender.send('ai-coding-agent:on_off:stream-delta', {
+                    requestId, type:'stage', label:'Generating file 2 of 2: /connection.ts',
+                    estimate:{path:'/connection.ts', index:2, total:2}, content:'',
+                });
+                globalThis.completeGeneration = () => {
+                    event.sender.send('ai-coding-agent:on_off:stream-delta', {
+                        requestId, type:'estimate-complete', path:'/connection.ts',
+                    });
+                    resolve({success:true,requestId,content:'Answers received.'});
+                };
                 event.sender.send('ai-coding-agent:on_off:stream-delta', {
                     requestId, decisionId:'batch', type:'developer-decision', questions:[
                         {question:'When should the connection start?',options:['On demand','At startup','On a schedule']},
@@ -25,7 +35,7 @@ test('developer questions wait for explicit submission and support editing and c
             }));
             handle('ai-coding-agent:answer-decision', (_event, data) => {
                 globalThis.submissions.push(data.answers);
-                globalThis.finishDecision({success:true,requestId:data.requestId,content:'Answers received.'});
+                globalThis.reportGeneration();
                 return {success:true};
             });
             handle('ai-coding-agent:cancel-request', () => {
@@ -67,6 +77,28 @@ test('developer questions wait for explicit submission and support editing and c
         expect(await app.evaluate(() => globalThis.submissions)).toEqual([]);
         await dialog.getByRole('button',{name:'Submit answers'}).click();
         await expect(dialog).toBeHidden();
+        const activity = page.getByTestId('ai-agent-status-popover');
+        const trigger = page.getByTestId('ai-agent-status-trigger');
+        await expect(trigger).toBeEnabled();
+        if (!(await activity.isVisible())) await trigger.click();
+        const meter = activity.getByRole('progressbar', {name:'File generation progress'});
+        await expect(meter).toHaveAttribute('aria-valuetext','1 of 2 files complete, 1 remaining');
+        await activity.locator('summary').filter({hasText:'When should'}).click();
+        await expect(activity.locator('details[open]').filter({hasText:'On demand'})).toBeVisible();
+        await expect(activity.getByText(/On demand/)).toBeInViewport({ratio:0.95});
+        await activity.screenshot({path:testInfo.outputPath('live-progress.png'),animations:'disabled'});
+        await app.evaluate(() => globalThis.completeGeneration());
+        await expect(activity.getByText('Last request activity')).toBeVisible();
+        await activity.getByRole('button',{name:'Close AI Coding Agent status'}).click();
+        await expect(activity).toBeHidden();
+        await page.getByRole('button',{name:'Reopen Live activity'}).click();
+        await expect(meter).toHaveAttribute('aria-valuetext','2 of 2 files complete, 0 remaining');
+        await activity.locator('summary').filter({hasText:'How long'}).click();
+        await expect(activity.getByText(/24 hours/)).toBeVisible();
+        await expect(activity.locator('input, textarea, [contenteditable=true]')).toHaveCount(0);
+        await expect(activity.getByText(/24 hours/)).toBeInViewport({ratio:0.95});
+        await activity.screenshot({path:testInfo.outputPath('history.png'),animations:'disabled'});
+        await activity.getByRole('button',{name:'Close AI Coding Agent status'}).click();
         await ask();
         await page.keyboard.press('1');
         await expect(page.getByText('Question 2 of 2')).toBeVisible();
@@ -74,6 +106,10 @@ test('developer questions wait for explicit submission and support editing and c
         await expect(dialog.getByText('Eight hours',{exact:true})).toBeVisible();
         await dialog.getByRole('button',{name:'Cancel',exact:true}).click();
         await expect(dialog).toBeHidden();
+        await page.getByRole('button',{name:'Reopen Live activity'}).click();
+        await expect(activity.getByText('Unanswered')).toHaveCount(2);
+        await expect(activity.getByText(/24 hours/)).toHaveCount(0);
+        await expect(meter).toHaveCount(0);
         expect(await app.evaluate(() => globalThis.submissions)).toEqual([['On demand','24 hours']]);
         const errors = (await page.consoleMessages()).filter(message => message.type() === 'error');
         expect((await page.pageErrors()).map(error => error.stack || error.message)).toEqual([]);

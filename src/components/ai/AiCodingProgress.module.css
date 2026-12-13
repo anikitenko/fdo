@@ -39,7 +39,9 @@
 .generation {
     display: flex;
     align-items: center;
-    gap: 8px;
+    flex-wrap: wrap;
+    gap: 3px 8px;
+    font-variant-numeric: tabular-nums;
     margin: 4px 0 0 20px;
     font-size: 11px;
 }
@@ -81,4 +83,27 @@
         width: 100%;
         animation: none;
     }
+}
+
+.generation progress {
+    order: 1;
+    width: 100%;
+    appearance: none;
+    border: 0;
+    border-radius: 4px;
+    overflow: hidden;
+    background: color-mix(in srgb, currentColor 22%, transparent);
+}
+
+.generation progress::-webkit-progress-bar { background: transparent; }
+.generation progress::-webkit-progress-value { background: #4396de; }
+.generation progress::-moz-progress-bar { background: #4396de; }
+
+.remaining {
+    margin-inline-start: auto;
+    opacity: .8;
+}
+
+@media (forced-colors: active) {
+    .generation progress { appearance: auto; }
 }

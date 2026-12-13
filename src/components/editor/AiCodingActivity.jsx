@@ -140,10 +140,10 @@ function groupActivityEntries(entries) {
         statusRunPhase = "";
     };
     entries.forEach(entry => {
-        if (entry.metadata?.operation) {
+        if (entry.metadata?.operation || entry.metadata?.phase === "developer-question") {
             flushRun();
             flushStatusRun();
-            rows.push({kind: "execution", entry});
+            rows.push({kind: entry.metadata.operation ? "execution" : "question", entry});
             return;
         }
         const phase = String(entry?.metadata?.phase || "").toLowerCase();
@@ -194,6 +194,10 @@ function statusGroupSummary(phase, entries) {
 }
 
 function rowState(row, running, latest, highlightActive, awaitingUser, requestStopped) {
+    if (row.kind === "question") {
+        if (row.entry.answer != null) return "completed";
+        return running && awaitingUser ? "attention" : "cancelled";
+    }
     if (row.kind === "execution") {
         const state = row.entry.metadata.operation.state;
         if (state === "failed") return "failed";
@@ -300,6 +304,24 @@ const AiCodingActivity = React.memo(function AiCodingActivity({entries = [], run
             const active = state === "active";
             const attention = state === "attention";
             const itemProps = {className: styles["activity-row"], "data-state": state, "data-active": active ? "true" : undefined};
+            if (row.kind === "question") {
+                const {id, message, answer} = row.entry;
+                const heading = <ActivityRowHeading icon="help" attention={attention}>
+                    <strong className={styles.primary}>Question</strong>{" "}
+                    <span className={styles.description}>{message}</span>
+                    {answer != null ? <span className={styles.viewAnswer}>View answer</span>
+                        : !attention && <span className={styles.meta}>Unanswered</span>}
+                </ActivityRowHeading>;
+                return <li key={id} {...itemProps}>
+                    {answer == null ? <div className={styles.heading}>{heading}</div> :
+                        <details className={styles.group} onToggle={({currentTarget}) => {
+                            if (currentTarget.open) currentTarget.scrollIntoView?.({block: "center", inline: "nearest"});
+                        }}>
+                            <summary className={styles.heading}>{heading}</summary>
+                            <div className={styles.answer}><strong>Your answer</strong>{answer}</div>
+                        </details>}
+                </li>;
+            }
             if (row.kind === "execution") {
                 const op = row.entry.metadata.operation;
                 let verb = state === "failed" ? "Failed" : state === "cancelled" ? "Cancelled" : op.state === "pending" ? "Pending" : "Ran";

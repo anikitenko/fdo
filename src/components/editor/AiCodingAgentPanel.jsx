@@ -6,7 +6,7 @@ import {DEPLOYMENT_REVIEW_PROMPT} from '../../utils/plugins/deployment/workspace
 import {isInvestigationPrompt, investigationAllowsRepair, investigationBudget, runCodingInvestigation, createInvestigationActions, initialInvestigationActions} from './utils/aiCodingAgentInvestigation';
 import {pluginGuideRecoveryMetadata} from '../../utils/ai/assistant/pluginGuideRecovery';
 import {generationRecoveryReducer, initialGenerationRecovery} from './utils/aiGenerationRecoveryState';
-import AiCodingProgress from '../ai/AiCodingProgress';
+import AiCodingProgress, {FileProgress} from '../ai/AiCodingProgress';
 import AiCodingVerification, {displayableVerificationChecks} from '../ai/AiCodingVerification';
 import {formatElapsedDuration} from '../../utils/presentation/formatElapsedDuration';
 import {isClassificationOnly} from '../../utils/ai/assistant/aiCodingClassification';
@@ -739,6 +739,7 @@ export default function AiCodingAgentPanel({ codeEditor, response, setResponse, 
         catch { setHistoryWarning("Conversation is available for this session, but could not be saved on this device."); }
     };
     useEffect(() => {
+        resetActivity();
         const restored = readHistory(localStorage, historyKey);
         setConversation(restored);
         conversationRef.current = restored;
@@ -886,6 +887,12 @@ export default function AiCodingAgentPanel({ codeEditor, response, setResponse, 
     const [requestStatusEntries, setRequestStatusEntries] = useState([]);
     const [activityEntries, setActivityEntries] = useState([]);
     const [progressExpanded, setProgressExpanded] = useState(true);
+    const [fileProgress, setFileProgress] = useState(null);
+    function resetActivity() {
+        setActivityEntries([]);
+        setFileProgress(null);
+        setProgressExpanded(true);
+    }
     const [{elapsedMs: requestElapsedMs, sampledAt}, setRequestClock] = useState({elapsedMs: 0, sampledAt: 0});
     const [stageElapsedMs, setStageElapsedMs] = useState(0);
     const [requestAttempt, setRequestAttempt] = useState(0);
@@ -1179,6 +1186,11 @@ export default function AiCodingAgentPanel({ codeEditor, response, setResponse, 
     const progressStage = getRequestProgressStage(latestProgressPhase, hasResponse, requestAttempt, workspaceStage);
     const currentStreamStage = isLoading && fileGeneration?.stage === workspaceStage ? fileGeneration : null;
     const currentGeneration = currentStreamStage?.generating ? currentStreamStage : null;
+    const displayedGeneration = useMemo(() => {
+        if (!currentGeneration) return fileProgress?.pendingPath && isLoading ? null : fileProgress;
+        return fileProgress && currentGeneration.total === fileProgress.total
+            ? {...currentGeneration, completed: fileProgress.completed} : currentGeneration;
+    }, [currentGeneration, fileProgress, isLoading]);
     const currentVerification = useMemo(() => verificationReports.filter(report => report.attempt > Math.max(
         verificationAttemptFloor, currentStreamStage?.verificationFloor || 0)).at(-1),
     [verificationReports, verificationAttemptFloor, currentStreamStage]);
@@ -1242,11 +1254,11 @@ export default function AiCodingAgentPanel({ codeEditor, response, setResponse, 
             estimateProgress,
             verification: currentVerification,
             showUnverified: responseNeedsVerification,
-            generation: currentGeneration,
+            generation: displayedGeneration,
             entries: activityEntries,
             detached: eventDocument !== document,
         });
-    }, [onActivityChange, validationRecovery, skillReview, decision, isLoading, hasResponse, streamStatus, error, requestElapsedMs, stageElapsedMs, progressStage, operationSummary, finishEstimate, estimateDetails, estimateProgress, currentVerification, responseNeedsVerification, currentGeneration, activityEntries, eventDocument]);
+    }, [onActivityChange, validationRecovery, skillReview, decision, isLoading, hasResponse, streamStatus, error, requestElapsedMs, stageElapsedMs, progressStage, operationSummary, finishEstimate, estimateDetails, estimateProgress, currentVerification, responseNeedsVerification, displayedGeneration, activityEntries, eventDocument]);
 
     const operations = useMemo(() => activityEntries.filter(entry => entry.metadata.operation), [activityEntries]);
     const history = useMemo(() => activityEntries.filter(entry => !entry.metadata.operation), [activityEntries]);
@@ -1288,6 +1300,12 @@ export default function AiCodingAgentPanel({ codeEditor, response, setResponse, 
                 responseRef.current = '';
                 setResponse('');
                 investigationWait.current?.(true);
+                // Keep question text out of lifecycle logs and drafts out of the timeline.
+                setActivityEntries(entries => [...entries, ...data.questions.map(({question}, index) => ({
+                    id: `question:${data.requestId}:${data.decisionId}:${index}`,
+                    message: question,
+                    metadata: {phase: 'developer-question', requestId: data.requestId, decisionId: data.decisionId, index},
+                }))]);
                 pendingDecision.current = data;
                 setDecision(data);
                 setWorkspaceStage('Waiting for your answer');
@@ -1310,6 +1328,8 @@ export default function AiCodingAgentPanel({ codeEditor, response, setResponse, 
 
             if (data.type === 'estimate-complete') {
                 estimatorRef.current?.complete(data.path);
+                setFileProgress(current => current && current.pendingPath === data.path
+                    ? {completed: current.completed + 1, total: current.total} : current);
                 return;
             }
 
@@ -1326,6 +1346,11 @@ export default function AiCodingAgentPanel({ codeEditor, response, setResponse, 
                 setWorkspaceStage(stage);
                 const path = typeof data.estimate?.path === 'string' ? data.estimate.path
                     : /^Generating file\b.*:\s*(\/.+)$/.exec(stage)?.[1];
+                if (data.estimate !== undefined) {
+                    const {index, total} = data.estimate || {};
+                    setFileProgress(path && Number.isInteger(index) && Number.isInteger(total) && index > 0 && index <= total
+                        ? {pendingPath: path, completed: index - 1, total} : null);
+                }
                 setFileGeneration({stage, path, index: data.estimate?.index, total: data.estimate?.total,
                     generating: !!path || /^Generating (?:workspace )?files?\b/i.test(stage),
                     verificationFloor: verificationSequence.current});
@@ -1349,6 +1374,7 @@ export default function AiCodingAgentPanel({ codeEditor, response, setResponse, 
                 setRequestStatusEntries([]);
                 setWorkspaceStage("");
                 setFileGeneration(null);
+                setFileProgress(null);
                 responseRef.current = "";
                 setResponse("");
                 requestAttemptRef.current += 1;
@@ -3194,6 +3220,12 @@ Rules:
         const {requestId, decisionId} = decision;
         const result = await window.electron.aiCodingAgent.answerDecision({requestId, decisionId, answers});
         if (result?.success && panelMountedRef.current && !cancelledRequestIdsRef.current.has(requestId)) {
+            // The provider may already have sent the next batch or finished streaming.
+            setActivityEntries(entries => entries.map(entry => {
+                const {phase, requestId: owner, decisionId: batch, index} = entry.metadata;
+                return phase === 'developer-question' && owner === requestId && batch === decisionId
+                    ? {...entry, answer: answers[index]} : entry;
+            }));
             const snapshot = virtualFS.fs.version()?.version ?? '';
             const messages = decision.questions.flatMap(({question}, index) => [
                 {role: 'assistant', content: question, snapshot},
@@ -3211,7 +3243,8 @@ Rules:
         }
         pendingDecision.current = null;
         setDecision(null);
-        setWorkspaceStage('Continuing with your answer');
+        // A new stage can arrive before the answer IPC resolves.
+        setWorkspaceStage(stage => stage === 'Waiting for your answer' ? 'Continuing with your answer' : stage);
         scheduleRequestTimeout(selectedAssistant?.provider || '');
     };
 
@@ -3888,7 +3921,7 @@ ${problemsContext}`);
         const userMessage = {role: "user", content: requestPrompt, snapshot: virtualFS.fs.version()?.version ?? ""};
         saveConversation([...priorConversation, userMessage]);
         setRequestStatusEntries([]);
-        setActivityEntries([]);
+        resetActivity();
         pushRequestStatus("Preparing the coding request.", {phase: "launch"});
         setIsLoading(true);
         setError(null);
@@ -5182,7 +5215,6 @@ ${problemsContext}`);
         setRepairNotice(null);
         setResponse("");
         setRequestStatusEntries([]);
-        if (!preserveRecovery) setActivityEntries([]);
         responseRef.current = "";
         setError(null);
         setOperationSummary(null);
@@ -5350,7 +5382,8 @@ ${problemsContext}`);
             awaitingUser={!!(decision || skillReview) && !!activityEntries.at(-1)?.metadata.operation}
             requestStopped={!isLoading && operationSummary?.title === "AI Request Stopped" && !!activityEntries.at(-1)?.metadata.operation}/>
         {history.length > 0 && <details className={styles["request-progress-details"]}>
-        <summary>{isLoading ? "Live activity" : "Last request activity"} ({history.length})</summary>
+        <summary>{isLoading ? "Live activity" : eventDocument !== document ? "Reopen Live activity" : "Last request activity"} ({history.length})</summary>
+        {!isLoading && fileProgress && <FileProgress generation={fileProgress}/>}
         <AiCodingActivity entries={history} running={isLoading}
             highlightActive={!decision && !skillReview && !error && !activityEntries.at(-1)?.metadata.operation}
             awaitingUser={!!(decision || skillReview) && !activityEntries.at(-1)?.metadata.operation}
@@ -5358,7 +5391,7 @@ ${problemsContext}`);
     </details>}</>;
     const requestProgress = <AiCodingRequestProgress
         stage={progressStage} status={streamStatus} elapsedMs={stageElapsedMs}
-        generation={currentGeneration} verification={currentVerification}/>;
+        generation={displayedGeneration} verification={currentVerification}/>;
     const additionalValidationPaths = getValidationRecoveryAdditionalPaths(validationRecovery);
     let recoveryHelp = 'Each repair request validates the saved proposal before applying changes.';
     if (validationRecovery?.protectTests) {
@@ -5958,6 +5991,7 @@ ${problemsContext}`);
                 canOutsideClickCancel
                 onCancel={() => setIsResetConversationOpen(false)}
                 onConfirm={() => {
+                    resetActivity();
                     saveConversation([]);
                     setResponse("");
                     responseRef.current = "";
@@ -6024,7 +6058,7 @@ ${problemsContext}`);
             </Dialog>
         </div>
         {showFloatingProgress && <FloatingExecutionProgress stage={progressStage} status={streamStatus}
-            stageElapsedMs={stageElapsedMs} elapsedMs={requestElapsedMs} generation={currentGeneration}
+            stageElapsedMs={stageElapsedMs} elapsedMs={requestElapsedMs} generation={displayedGeneration}
             verification={currentVerification} entries={activityEntries} awaitingUser={!!(decision || skillReview)} error={!!error}
             expanded={progressExpanded} setExpanded={setProgressExpanded}/>}
         </div>
