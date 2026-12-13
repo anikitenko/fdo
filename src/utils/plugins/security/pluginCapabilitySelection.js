@@ -84,6 +84,9 @@ export function applyCapabilityToggle(previousCapabilities = [], {
         next = next.filter(item => item !== "system.process.start");
     }
 
+    if (!checked && ["system.process.exec", "system.process.start"].includes(normalizedCapability)) {
+        next = next.filter(item => item !== "system.process.start.elevated");
+    }
     return next;
 }
 

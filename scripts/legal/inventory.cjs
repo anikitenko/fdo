@@ -133,6 +133,7 @@ function generate({root=process.cwd(), platform=process.platform, arch=process.a
         const recovered={
             '@anikitenko/fdo-sdk@1.9.2':['fdo-sdk-1.9.2-ISC.txt'],
             '@anikitenko/fdo-sdk@1.10.0':['fdo-sdk-1.10.0-ISC.txt'],
+            '@anikitenko/fdo-sdk@1.11.0':['fdo-sdk-1.11.0-ISC.txt'],
             'tree-sitter@0.21.1':['tree-sitter-0.21.1-LICENSE'],
             'tree-sitter-bash@0.21.0':['tree-sitter-bash-0.21.0-LICENSE'],
             'data-uri-to-buffer@4.0.1':['data-uri-to-buffer-4.0.1-LICENSE.txt'],

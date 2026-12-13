@@ -247,3 +247,32 @@ test('the new grant is known, high-risk and never implied by Exec', () => {
     expect(applyCapabilityToggle(grants, {capability: 'system.process.exec', checked: false})).toEqual([]);
     expect(applyCapabilityToggle([], {capability: 'system.process.exec', checked: true})).toEqual(['system.process.exec']);
 });
+
+test.each([
+    [false, process.execPath, 'CAPABILITY_DENIED'],
+    [true, '/outside/scope', 'SCOPE_VIOLATION'],
+])('elevated Start checks grant and path before prompting or spawning', async (allowed, command, code) => {
+    scope({requireConfirmation: true});
+    const audit = jest.fn(), confirm = jest.fn();
+    const spawn = jest.spyOn(childProcess, 'spawn');
+    const endpoint = bind({getGrants: () => allowed ? [...grants, 'system.process.start.elevated'] : [...grants, 'sudo.prompt'], audit, confirm});
+    const response = await endpoint.operation('process.start', {
+        scopeId: 'fixture', elevated: true,
+        payload: {command, cwd: os.tmpdir(), args: ['--password', 'sstp-secret-fixture']},
+    });
+    expect(response).toMatchObject({ok: false, code});
+    expect(confirm).not.toHaveBeenCalled();
+    expect(spawn).not.toHaveBeenCalled();
+    expect(JSON.stringify([response, audit.mock.calls])).not.toMatch(/--password|sstp-secret-fixture/);
+});
+
+test('elevated Start is an explicit child grant revoked with either prerequisite', () => {
+    const elevated = 'system.process.start.elevated';
+    expect(normalizeCapabilityList([elevated])).toEqual([elevated]);
+    expect(getCapabilityPresentation(elevated)).toMatchObject({dependsOn: ['system.process.start'], risk: 'high'});
+    const selected = applyCapabilityToggle(['system.process.exec'], {capability: 'system.process.start', checked: true});
+    expect(selected).toEqual(['system.process.exec', 'system.process.start']);
+    for (const capability of selected) {
+        expect(applyCapabilityToggle([...selected, elevated], {capability, checked: false})).not.toContain(elevated);
+    }
+});

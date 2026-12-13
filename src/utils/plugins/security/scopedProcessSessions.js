@@ -1,3 +1,4 @@
+import {launchElevated} from './elevatedProcess';
 import {spawn} from 'node:child_process';
 import {randomUUID} from 'node:crypto';
 import path from 'node:path';
@@ -13,14 +14,14 @@ const denied = (code, correlationId) => ({
     ok: false, correlationId, code, error: `Scoped process request failed (${code}).`,
 });
 
-function createSession(plan, sessionId, output, onClose) {
+function createSession(plan, sessionId, output, onClose, elevate) {
     const queue = new ScopedProcessQueue();
     const environment = buildScopedProcessEnvironment(plan.env, plan.allowedEnvKeys);
     if (plan.scope === 'git') {
         environment.GIT_TERMINAL_PROMPT = '0';
         environment.GIT_SSH_COMMAND = 'ssh -o BatchMode=yes -o StrictHostKeyChecking=yes';
     }
-    const child = spawn(plan.command, plan.args, {
+    const child = elevate ? elevate() : spawn(plan.command, plan.args, {
         cwd: plan.cwd, env: environment, shell: false, stdio: 'pipe',
     });
     let subscribed = output, reason, result, stopFailed = false, stopping;
@@ -63,7 +64,7 @@ function createSession(plan, sessionId, output, onClose) {
         if (plan.timeoutMs > 0 && !stopping) timeout = setTimeout(() => {void stop('timeout');}, plan.timeoutMs);
         resolveSpawn();
     };
-    const onError = error => rejectSpawn(failure(error?.code === 'ENOENT' ? 'PROCESS_SPAWN_ENOENT'
+    const onError = error => rejectSpawn(failure(elevate ? error?.code : error?.code === 'ENOENT' ? 'PROCESS_SPAWN_ENOENT'
         : ['EPERM', 'EACCES'].includes(error?.code) ? 'PROCESS_SPAWN_PERMISSION_DENIED' : 'PROCESS_SPAWN_FAILED'));
     const onChildClose = (exitCode, signal) => {
         closed = true;
@@ -136,17 +137,27 @@ export function createScopedProcessBroker() {
                 const grants = getGrants();
                 ensure(['system.process.start', 'system.process.exec', `system.process.scope.${value.scopeId}`]
                     .every(capability => grants.includes(capability)), 'CAPABILITY_DENIED');
+                if (value.elevated) ensure(grants.includes('system.process.start.elevated'), 'CAPABILITY_DENIED');
                 const policy = getHostProcessScopePolicy(value.scopeId, {pluginId});
                 ensure(policy, 'SCOPE_DENIED');
                 const plan = buildProcessExecutionPlan({...value.payload, scope: value.scopeId}, policy);
                 ensure(!validateProcessExecutionPlan(plan, policy), 'SCOPE_VIOLATION');
+                if (value.elevated) {
+                    ensure(policy.allowedExecutables.includes(value.payload.command), 'SCOPE_VIOLATION');
+                }
                 return {plan, policy};
             };
             async function start(value) {
                 const correlationId = validId(value?.correlationId) ? value.correlationId : randomUUID();
                 let reservation;
                 try {
-                    record(value, ['scopeId', 'payload', 'output', 'correlationId'], ['scopeId', 'payload']);
+                    record(value, ['scopeId', 'payload', 'output', 'elevated', 'elevationMessage', 'correlationId'], ['scopeId', 'payload']);
+                    ensure(value.elevated === undefined || typeof value.elevated === 'boolean');
+                    if (value.elevationMessage !== undefined) {
+                        ensure(value.elevated === true && typeof value.elevationMessage === 'string'
+                            && value.elevationMessage.trim() && value.elevationMessage.length <= 240
+                            && !/[\p{Cc}\p{Cf}\p{Zl}\p{Zp}]/u.test(value.elevationMessage));
+                    }
                     ensure(value.output === undefined || typeof value.output === 'boolean');
                     ensure(value.correlationId === undefined || validId(value.correlationId));
                     record(value.payload, ['command', 'args', 'cwd', 'env', 'timeoutMs', 'input', 'reason'], ['command']);
@@ -154,16 +165,29 @@ export function createScopedProcessBroker() {
                     validateHostPrivilegedActionRequest({action: 'system.process.exec', payload: {...value.payload, scope: value.scopeId}});
                     value = JSON.parse(JSON.stringify(value));
                     let {plan, policy} = authorize(value);
+                    // Elevated sessions require a supervisor that can terminate the privileged child.
+                    if (value.elevated) {
+                        ensure(['darwin','linux','win32'].includes(process.platform), 'HOST_UNSUPPORTED');
+                        ensure(![plan.command, plan.cwd, ...plan.args].some(part => part.includes('\0')));
+                        if (process.platform === 'win32') ensure(/\.exe$/i.test(plan.command), 'SCOPE_VIOLATION');
+                        ensure(!Object.keys(plan.env).length, 'SCOPE_VIOLATION');
+                    }
                     prune();
                     ensure([...sessions.values()].filter(item => !item.acknowledged).length < 8 && live.size < 64, 'SESSION_LIMIT');
                     reservation = {sessionId: randomUUID()};
                     sessions.set(reservation.sessionId, reservation); live.add(reservation);
                     const approvalKey = JSON.stringify([value.scopeId, policy, plan.command]);
-                    if (policy.requireConfirmation && !approvals.has(approvalKey)) {
+                    const nativePreview = value.elevated && process.platform !== 'darwin';
+                    if (nativePreview || (policy.requireConfirmation && !approvals.has(approvalKey))) {
                         let timer, cancel;
                         try {
                             const decision = await Promise.race([
-                                Promise.resolve().then(() => current() && confirm({
+                                Promise.resolve().then(() => current() && confirm(value.elevated ? {
+                                    title: 'Confirm Elevated Process Session',
+                                    message: 'Allow this plugin to request administrator access?',
+                                    detail: 'Plugin: ' + pluginId + '\nExecutable: ' + plan.command +
+                                        (value.elevationMessage ? '\n\nPlugin explanation: ' + value.elevationMessage : ''),
+                                } : {
                                     title: 'Confirm Scoped Process Session',
                                     message: 'Plugin requests a foreground process session.',
                                     detail: `Scope: ${policy.title || 'Host-managed scope'}\nExecutable: ${path.basename(plan.command)}\nTimeout: ${plan.timeoutMs}ms\nControls only the foreground child.`,
@@ -174,17 +198,23 @@ export function createScopedProcessBroker() {
                             ensure(current(), 'UNAVAILABLE');
                             ensure(decision === true, 'CANCELLED');
                         } finally {clearTimeout(timer); opening.delete(cancel);}
-                        approvals.add(approvalKey);
+                        if (!value.elevated) approvals.add(approvalKey);
                         if (approvals.size > 128) approvals.delete(approvals.values().next().value);
                     }
                     ({plan, policy} = authorize(value));
                     ensure(JSON.stringify([value.scopeId, policy, plan.command]) === approvalKey, 'SCOPE_VIOLATION');
                     ensure(current(), 'UNAVAILABLE');
                     const item = reservation;
+                    const elevate = value.elevated ? () => launchElevated(plan,
+                        `FDO plugin ${pluginId} requests administrator access to run ${plan.command}.` +
+                        (value.elevationMessage ? `\nPlugin explanation: ${value.elevationMessage}` : ''), () => {
+                            const latest = authorize(value);
+                            ensure(JSON.stringify([value.scopeId, latest.policy, latest.plan.command]) === approvalKey, 'SCOPE_VIOLATION');
+                        }) : undefined;
                     item.session = createSession(plan, item.sessionId, value.output === true, () => {
                         if (closed || item.orphaned) live.delete(item);
                         log('closed', {sessionId: item.sessionId});
-                    });
+                    }, elevate);
                     await item.session.started;
                     ensure(current(), 'UNAVAILABLE');
                     log('started', {sessionId: item.sessionId});

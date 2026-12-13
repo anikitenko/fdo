@@ -30,3 +30,10 @@ FDO retains the identical notice as `third_party/licenses/fdo-sdk-1.10.0-ISC.txt
 for `@anikitenko/fdo-sdk@1.10.0`, whose package declares ISC but omits the notice.
 This authorization does not cover other SDK versions or the separate publication
 rights review. The SDK repository/package was not changed.
+
+## SDK 1.11.0
+
+On 2026-12-13, the maintainer authorized Core to use the ISC notice for
+`@anikitenko/fdo-sdk@1.11.0` in the issue #54 review. The published package
+declares ISC and omits the notice. Core retains the existing notice verbatim
+in `third_party/licenses/fdo-sdk-1.11.0-ISC.txt`.
