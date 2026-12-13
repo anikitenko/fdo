@@ -4316,3 +4316,15 @@ test('oversized contracts cannot truncate smaller ones or leak stale versions in
     const contracts = actionPrompt.split('Verified workspace source data')[1].split('\n')[1];
     expect(JSON.parse(contracts)).toEqual([[paths[0], source]]);
 });
+
+test('action generation sees the actual SDK input ID even when the renderer body is compacted', async () => {
+    const source = '/* renderer documentation */\n'.repeat(80) + `
+import {DOMInput} from "@anikitenko/fdo-sdk";
+export function render(): string { return new DOMInput("session-code").createInput("text"); }`;
+    const paths = ['/render.tsx', '/session/actions.ts', '/index.ts'];
+    const request = jest.fn().mockResolvedValueOnce(JSON.stringify({files: paths.map(path => ({path, contract: 'Implement ' + path}))}))
+        .mockResolvedValueOnce(file(paths[0], source)).mockResolvedValueOnce(file(paths[1])).mockResolvedValueOnce(file(paths[2]));
+    await generateStagedWorkspace({prompt: 'Build plugin', request});
+    const actionPrompt = request.mock.calls.find(([step]) => step.workspaceStep === paths[1])[0].prompt;
+    expect(actionPrompt).toContain(JSON.stringify([paths[0], source]));
+});

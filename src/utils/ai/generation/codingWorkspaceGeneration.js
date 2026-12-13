@@ -528,7 +528,7 @@ function workspaceRuntimeContracts(target, completed, existing) {
     // mid-function or let one oversized module hide smaller contracts.
     for (const [path, source] of [...modules].reverse()) {
         if (path === target || !/\.[cm]?[jt]sx?$/i.test(path) || /\.(?:test|spec)\./i.test(path)) continue;
-        if (!/createBackendReq|defineRenderOnLoadActions|PluginRegistry\.registerHandler|:\s*unknown\b/.test(source)) continue;
+        if (!/\bDOMInput\b|createBackendReq|defineRenderOnLoadActions|PluginRegistry\.registerHandler|:\s*unknown\b/.test(source)) continue;
         const entry = [path, source];
         const size = JSON.stringify(entry).length + (contracts.length ? 1 : 0);
         if (size > remaining) continue;
