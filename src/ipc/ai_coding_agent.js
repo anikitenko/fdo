@@ -51,7 +51,8 @@ import {isExplicitMultiFileEdit} from '../components/editor/utils/aiCodingAgentE
 import {assistantInputCapabilities, imageSupportLabel} from '../utils/ai/assistant/aiAssistantInputCapabilities';
 import {getCachedFdoSdkKnowledgeIndex} from '../utils/sdk/installedSdkKnowledge';
 import {workspaceIconIssues, workspaceMetadataContract} from '../utils/ai/generation/workspaceMetadata';
-import {buildCodingEvidence, scopedProcessGuidance} from '../utils/ai/generation/codingEvidence';
+import {getHostProcessScopePolicy} from '../utils/plugins/security/privilegedProcessScopeRegistry';
+import {buildCodingEvidence, scopedProcessGuidance, processDirectoryGuidance} from '../utils/ai/generation/codingEvidence';
 import {AI_PROVIDER_EMPTY_RESPONSE, isAiCodingOutputLimitError, withCodingOutputRecovery} from "../utils/ai/assistant/aiCodingOutputRecovery";
 import {isAiCodingTransientError, isAiCodingProviderTimeoutError, withCodingTransientRecovery} from "../utils/ai/assistant/aiCodingTransientRecovery";
 import {buildPluginAuthoringGuide, buildPluginCodingPrompt} from "../utils/plugins/authoring/pluginAuthoringGuide";
@@ -939,7 +940,7 @@ async function runGeminiCliStream(event, requestId, assistantInfo, prompt, {defe
     }
 }
 
-async function runCodingPrompt(event, requestId, assistantInfo, prompt, { image = null, workspace = false, workspaceFiles, repairPaths, repairRecoveryPath, refreshGuideFingerprint, userRequirements, generationCheckpoint, investigationStep = false, maxOutputTokens, developerAnswers, smartRequest } = {}) {
+async function runCodingPrompt(event, requestId, assistantInfo, prompt, { image = null, workspace = false, workspaceFiles, repairPaths, repairRecoveryPath, refreshGuideFingerprint, userRequirements, generationCheckpoint, investigationStep = false, maxOutputTokens, developerAnswers, smartRequest, pluginId } = {}) {
     registerActiveCodingRequest(requestId, {answers: developerAnswers});
     let stopObservingSender = () => {};
     let cliSession;
@@ -969,9 +970,12 @@ async function runCodingPrompt(event, requestId, assistantInfo, prompt, { image 
         if (investigationStep) {
             return await runCodingPromptAttempt(event, requestId, assistantInfo, prompt, {maxOutputTokens, maximumResponseCharacters: 24000});
         }
-        const processGuidance = workspace || smartRequest
-            ? getEvidence(smartRequest || userRequirements || prompt, scopedProcessGuidance) : '';
-        const processWorkspace = smartRequest && processGuidance ? workspaceFiles || [] : undefined;
+        const requirements = smartRequest || userRequirements || prompt;
+        const processContract = workspace || smartRequest ? getEvidence(requirements, scopedProcessGuidance) : '';
+        const directoryContext = processContract || ((workspace || smartRequest) && /\b(?:cwd|working directory|SCOPE_VIOLATION|process scope)\b/i.test(requirements))
+            ? processDirectoryGuidance(requirements, workspaceFiles, scope => getHostProcessScopePolicy(scope, {pluginId})) : '';
+        const processGuidance = [processContract, directoryContext].filter(Boolean).join('\n');
+        const processWorkspace = smartRequest && processContract ? workspaceFiles || [] : undefined;
         if (smartRequest && processGuidance) prompt += '\n\n' + processGuidance;
         const initialEvidence = workspace ? getEvidence({prompt, files: workspaceFiles || []}) : '';
         prompt += '\n\n' + buildPublishingAgentContext(workspace ? workspaceFiles : undefined);
@@ -1929,7 +1933,7 @@ async function handleSmartMode(event, data) {
         const assistantInfo = selectCodingAssistant(assistantId);
         const fullPrompt = buildSmartModePrompt({ prompt, code, language, context, investigation:investigation===true });
         console.log('[AI Coding Agent Backend] Sending to coding backend');
-        return await runCodingPrompt(event, requestId, assistantInfo, fullPrompt, investigation===true ? {investigationStep:true,maxOutputTokens:Number.isInteger(maxOutputTokens)?Math.max(800,Math.min(3000,maxOutputTokens)):3000} : {smartRequest: prompt, workspaceFiles: data.workspaceFiles});
+        return await runCodingPrompt(event, requestId, assistantInfo, fullPrompt, investigation===true ? {investigationStep:true,maxOutputTokens:Number.isInteger(maxOutputTokens)?Math.max(800,Math.min(3000,maxOutputTokens)):3000} : {smartRequest: prompt, workspaceFiles: data.workspaceFiles, pluginId: data.pluginId});
     } catch (error) {
         console.error('[AI Coding Agent Backend] Error in handleSmartMode', error);
         sendCodingEvent(event, AiCodingAgentChannels.on_off.STREAM_ERROR, {
@@ -2160,7 +2164,7 @@ async function handlePlanCode(event, data) {
             { phase: "prepare", executionMode, promptLength: fullPrompt.length, contextLength: context?.length || 0 },
         );
         const developerAnswers = Array.isArray(data.developerAnswers) ? data.developerAnswers.slice() : [];
-        const result = await runCodingPrompt(event, requestId, assistantInfo, fullPrompt, { developerAnswers, image, workspace: true, workspaceFiles, repairPaths, repairRecoveryPath, refreshGuideFingerprint: data.refreshGuideFingerprint === true,
+        const result = await runCodingPrompt(event, requestId, assistantInfo, fullPrompt, { developerAnswers, image, workspace: true, pluginId: data.pluginId, workspaceFiles, repairPaths, repairRecoveryPath, refreshGuideFingerprint: data.refreshGuideFingerprint === true,
             generationCheckpoint, userRequirements: typeof userRequirements === 'string' && userRequirements.trim() ? userRequirements : prompt });
         // Every provider/model must satisfy scaffold guide completeness,
         // independently of bulk versus staged transport.

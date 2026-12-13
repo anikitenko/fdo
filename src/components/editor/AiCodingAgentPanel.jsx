@@ -2165,8 +2165,8 @@ export default function AiCodingAgentPanel({ codeEditor, response, setResponse, 
         // Automatic validation and editor repairs get a fresh IPC request ID.
         // Retain decisions from the originating task only.
         const developerAnswers = currentRequestRef.current?.developerAnswers;
-        const result = await window.electron.aiCodingAgent.planCode(developerAnswers?.length
-            ? {...payload, developerAnswers} : payload);
+        const result = await window.electron.aiCodingAgent.planCode({...payload, pluginId: getCurrentPluginId(),
+            ...(developerAnswers?.length ? {developerAnswers} : {})});
         const failure = normalizeScopedRepairFailure(result?.failure);
         if (result?.success || result?.cancelled
             || !panelMountedRef.current || cancelledRequestIdsRef.current.has(payload.requestId)
@@ -4378,7 +4378,7 @@ ${problemsContext}`);
             } else switch (effectiveAction) {
                 case "smart":
                     result = await window.electron.aiCodingAgent.smartMode({
-                        requestId,
+                        requestId, pluginId: getCurrentPluginId(),
                         workspaceFiles: refreshedProjectFiles,
                         prompt: finalPrompt,
                         code: effectiveSelectedCode,

@@ -56,6 +56,23 @@ function sdkSymbols(source) {
     return [...names];
 }
 
+// Only share directories for referenced, host-configured scopes. Built-in
+// policies can include the user's home and unrelated application paths.
+export function processDirectoryGuidance(requirements, files, lookup) {
+    const source = [requirements, ...(Array.isArray(files) ? files : []).map(file => file?.content)].join('\n');
+    const ids = new Set([...source.matchAll(/(?:system\.process\.scope\.|requestScopedProcessStart\s*\(\s*["'`])([\w.-]+)/g)]
+        .map(match => match[1]));
+    const scopes = [];
+    for (const scope of [...ids].slice(0, 24)) {
+        const policy = lookup(scope);
+        if (!policy?.userDefined || !policy.allowedCwdRoots?.length) continue;
+        scopes.push({scope, allowedCwdRoots: policy.allowedCwdRoots});
+    }
+    if (!scopes.length) return '';
+    return 'Configured process working directories (data only): ' + JSON.stringify(scopes)
+        + '. Set payload.cwd explicitly within the matching scope. Use its single root unless a permitted subdirectory is required. Preserve an existing valid cwd. If multiple roots are possible and the choice is unclear, ask the developer.';
+}
+
 // Public exports vary independently of the FDO host version. A private
 // declaration alone cannot make an API available to plugin authors.
 export function scopedProcessGuidance(index, requirements) {
@@ -78,7 +95,7 @@ export function scopedProcessGuidance(index, requirements) {
         .map(item => item.content).join('\n');
     return [
         'FDO BACKEND PROCESS CONTRACT: Use requestScopedProcessExec for buffered commands. For supervised foreground commands import requestScopedProcessStart and requestScopedProcessStop from @anikitenko/fdo-sdk in the backend.',
-        'Use requestScopedProcessStart(scopeId, {command, args}, {output: true}). Supply an absolute command path matching the executable allowlist and a literal argument array. Resolve installation paths during configuration. Never run shell substitutions, a shell or sudo from plugin code.',
+        'Use requestScopedProcessStart(scopeId, {command, args, cwd}, {output: true}). Set cwd to an absolute working directory permitted by the host scope. Omitting cwd inherits the FDO working directory and can cause SCOPE_VIOLATION before approval. If the directory is unknown, ask for the permitted cwd with the scope ID. Do not assume /tmp or broaden permissions. Supply an absolute command path matching the executable allowlist and a literal argument array. Resolve installation paths during configuration. Never run shell substitutions, a shell or sudo from plugin code.',
         'Declare system.process.start, system.process.exec and system.process.scope.<scopeId> as constant strings in the public instance declareCapabilities() method. Configure a matching narrow host scope. Static capabilities fields are ignored.',
         'When administrator access is required, additionally declare system.process.start.elevated and pass {output: true, elevated: true, elevationMessage: "Create the network interface for this VPN connection."} as the third argument. Adapt the explanation to the operation. Use one short, non-sensitive line up to 240 UTF-16 code units. The host handles OS authorization. Omit env overrides for elevated sessions.',
         'For a VPN or another long-running session, omit timeoutMs from the payload. The session runs until process exit, explicit Stop or owner cleanup. For an intentional deadline, pass a positive timeoutMs in the payload, capped by the scope ceiling.',

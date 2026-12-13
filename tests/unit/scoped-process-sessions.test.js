@@ -321,3 +321,14 @@ test('elevated Start is an explicit child grant revoked with either prerequisite
         expect(applyCapabilityToggle([...selected, elevated], {capability, checked: false})).not.toContain(elevated);
     }
 });
+
+test.each([undefined, '/unapproved/private'])('reports a denied working directory before confirmation (%s)', async cwd => {
+    scope({allowedCwdRoots: [os.tmpdir() + '/specific-only'], requireConfirmation: true});
+    const audit = jest.fn(), confirm = jest.fn();
+    const response = await start(bind({audit, confirm}), 'sensitive argument', {cwd});
+    expect(response).toMatchObject({ok: false, code: 'SCOPE_VIOLATION', reason: 'CWD_OUTSIDE_ALLOWED_ROOTS'});
+    expect(response.error).toContain(cwd ? 'requested working directory' : 'inherited working directory');
+    expect(audit).toHaveBeenCalledWith(expect.objectContaining({reason: response.reason, scopeId: 'fixture', inheritedCwd: !cwd}));
+    expect(JSON.stringify([response, audit.mock.calls])).not.toMatch(/sensitive argument|unapproved|specific-only/);
+    expect(confirm).not.toHaveBeenCalled();
+});

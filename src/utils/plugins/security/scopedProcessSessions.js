@@ -143,7 +143,13 @@ export function createScopedProcessBroker() {
                 const plan = buildProcessExecutionPlan({...value.payload, scope: value.scopeId}, policy);
                 // Exec defaults to the scope ceiling. Sessions opt into a runtime limit.
                 if (value.payload.timeoutMs === undefined) plan.timeoutMs = 0;
-                ensure(!validateProcessExecutionPlan(plan, policy), 'SCOPE_VIOLATION');
+                const violation = validateProcessExecutionPlan(plan, policy);
+                if (violation?.reason === 'CWD_OUTSIDE_ALLOWED_ROOTS') {
+                    // Never include command arguments, host paths or environment data in the trace.
+                    throw Object.assign(failure('SCOPE_VIOLATION'), {reason: violation.reason,
+                        scopeId: value.scopeId, inheritedCwd: !value.payload.cwd});
+                }
+                ensure(!violation, 'SCOPE_VIOLATION');
                 if (value.elevated) {
                     ensure(policy.allowedExecutables.includes(value.payload.command), 'SCOPE_VIOLATION');
                 }
@@ -234,6 +240,13 @@ export function createScopedProcessBroker() {
                                 if (reservation.session.closed) live.delete(reservation);
                             });
                         }
+                    }
+                    if (code === 'SCOPE_VIOLATION' && error.reason === 'CWD_OUTSIDE_ALLOWED_ROOTS') {
+                        const {reason, scopeId, inheritedCwd} = error;
+                        const message = (inheritedCwd ? 'No cwd was supplied. The inherited working directory' : 'The requested working directory')
+                            + ' is outside the allowed roots for scope ' + scopeId + '. Set cwd to an allowed directory in the process payload.';
+                        log('rejected', {code, reason, scopeId, inheritedCwd, message});
+                        return {...denied(code, correlationId), reason, error: message};
                     }
                     log('rejected', {code});
                     return denied(code, correlationId);

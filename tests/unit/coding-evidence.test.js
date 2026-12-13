@@ -214,3 +214,15 @@ test('foreground process guidance requires installed public exports and identifi
     expect(scopedProcessGuidance(index, 'Change the dashboard colors')).toBe('');
     expect(scopedProcessGuidance([{path: 'private/index.d.ts', content}], 'VPN')).toContain('does not establish');
 });
+
+test('process working directories are selected from referenced custom policies only', () => {
+    const {processDirectoryGuidance} = require('../../src/utils/ai/generation/codingEvidence');
+    const lookup = scope => ({userDefined: scope !== 'git', allowedCwdRoots: ['/' + scope], allowedEnvKeys: ['PRIVATE']});
+    const files = [{content: 'declareCapabilities() { return ["system.process.scope.sstpc", "system.process.scope.git"]; }'}];
+    const result = processDirectoryGuidance('Update VPN', files, lookup);
+    expect(result).toContain('"/sstpc"');
+    expect(result).toContain('payload.cwd');
+    expect(result).not.toMatch(/git|PRIVATE/);
+    expect(processDirectoryGuidance('requestScopedProcessStart("client", payload)', [], lookup)).toContain('"/client"');
+    expect(processDirectoryGuidance('unrelated', [], lookup)).toBe('');
+});
