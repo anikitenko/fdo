@@ -444,3 +444,114 @@ test('a stuck release is bounded and cannot silently become reusable', async () 
     });
     expect(abort).toHaveBeenCalledTimes(1);
 });
+
+const posixTest = ['darwin', 'linux'].includes(process.platform) ? test : test.skip;
+
+posixTest(
+    'an inherited blocked SIGTERM cannot force an elevated sleep into SIGKILL',
+    async () => {
+        const launcher = ([perl, ...args]) =>
+            spawn(
+                perl,
+                [
+                    '-MPOSIX',
+                    '-e',
+                    'sigprocmask(SIG_BLOCK, POSIX::SigSet->new(SIGTERM)) or die $!; exec @ARGV or die $!;',
+                    '--',
+                    perl,
+                    ...args,
+                ],
+                { stdio: ['ignore', 'ignore', 'pipe'] },
+            );
+        const signals = [];
+        approval.mockImplementation(async (entries, prompt, signal) => {
+            const ticket = await openPosixApproval(entries, prompt, signal, launcher);
+            const launch = ticket.launch;
+            ticket.launch = (slot) => {
+                const child = launch(slot);
+                const send = child.kill;
+                child.kill = (name) => {
+                    signals.push(name);
+                    return send(name);
+                };
+                return child;
+            };
+            return ticket;
+        });
+        setHostSharedProcessScopes([
+            {
+                scope: 'fixture',
+                allowedExecutables: ['/bin/sleep'],
+                allowedCwdRoots: [os.tmpdir()],
+                reuseElevation: true,
+                requireConfirmation: false,
+            },
+        ]);
+        const { operationId: id } = (
+            await start({
+                primary: { scopeId: 'fixture', command: '/bin/sleep', args: ['10'], cwd: os.tmpdir(), elevated: true },
+                reuseElevation: true,
+                timeouts: { stop: 1600 },
+            })
+        ).result;
+        await until(id, 'running');
+        await Promise.all([stop(id), stop(id)]);
+        const final = await until(id, 'stopped');
+        expect(signals).toEqual(['SIGTERM']);
+        expect(final).toMatchObject({ signal: 'SIGTERM', terminationConfirmed: true, authorization: 'released' });
+        expect(audit).toHaveBeenCalledWith(expect.objectContaining({ operationId: id, inheritedTermBlocked: true }));
+    },
+    10000,
+);
+
+test('a cooperative process has time to finish cleanup after the first second of the stop budget', async () => {
+    const child = Object.assign(new EventEmitter(), {
+        kill: jest.fn((signal) => {
+            if (signal === 'SIGTERM') setTimeout(() => child.emit('close', 0, null), 1300);
+            else child.emit('close', null, signal);
+        }),
+    });
+    approval.mockResolvedValue({
+        launch() {
+            setImmediate(() => child.emit('spawn'));
+            return child;
+        },
+        release: async () => {},
+    });
+    const { operationId: id } = (await start({ primary: { ...once, elevated: true }, reuseElevation: true })).result;
+    await until(id, 'running');
+    await stop(id);
+    const final = await until(id, 'stopped');
+    expect(child.kill.mock.calls).toEqual([['SIGTERM']]);
+    expect(final).toMatchObject({ exitCode: 0, signal: null, retrySafe: true });
+});
+
+posixTest('release completes after helper acknowledgement and EOF even when the launcher lingers', async () => {
+    const launcher = ([perl, ...args]) => {
+        const child = spawn(perl, args, { stdio: ['ignore', 'ignore', 'pipe'] });
+        // Deliberately withhold the wrapper's close event.
+        return Object.assign(new EventEmitter(), { stderr: child.stderr, kill: () => child.kill() });
+    };
+    const ticket = await openPosixApproval(
+        [{ plan: once, elevated: true }],
+        'Test',
+        new AbortController().signal,
+        launcher,
+    );
+    await ticket.release();
+    expect(() => ticket.launch(0)).toThrow();
+});
+
+posixTest('a successful launcher exit cannot substitute for a missing release acknowledgement', async () => {
+    const launcher = ([perl, flag, program, ...args]) =>
+        spawn(perl, [flag, program.replace('print $socket "RELEASED\\n";', ''), ...args], {
+            stdio: ['ignore', 'ignore', 'pipe'],
+        });
+    const ticket = await openPosixApproval(
+        [{ plan: once, elevated: true }],
+        'Test',
+        new AbortController().signal,
+        launcher,
+    );
+    await expect(ticket.release()).rejects.toMatchObject({ code: 'RELEASE_FAILED' });
+});

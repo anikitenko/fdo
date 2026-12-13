@@ -38,6 +38,9 @@ die "fork" unless defined $pid;
 if (!$pid) {
     close $reader; close $control;
     $SIG{TERM} = "DEFAULT";
+    # A default handler cannot receive TERM while it is masked by the launcher.
+    POSIX::sigprocmask(POSIX::SIG_UNBLOCK(), POSIX::SigSet->new(POSIX::SIGTERM()))
+        or do {syswrite($writer, "E"); POSIX::_exit(127)};
     exec {$command} $command, @args or do {syswrite($writer, "E"); POSIX::_exit(127)};
 }
 close $writer;

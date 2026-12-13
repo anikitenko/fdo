@@ -21,6 +21,10 @@ The macOS and Linux implementations launch a supervised helper via the native ad
 
 The worker control deadline is 5 seconds and the default UI deadline is 15 seconds. Host defaults are 90 seconds for approval, 15 for launch, 60 for readiness, 90 for setup, 5 for stop, 60 for cleanup and 5 for release. Each requested stage budget must be between 1 and 300,000 ms. Command limits begin at spawn and must fit the scope ceiling.
 
+On macOS and Linux the supervisor unblocks SIGTERM before launching the tool. When stopping the default operation, Core allows four seconds for the foreground process to shut down on SIGTERM. If it is still running, Core reserves the last second for forced termination and exit confirmation. Shorter budgets reserve at most half for that fallback. The lifecycle trace records the inherited signal mask flag and each stop signal attempted. The terminal result reports the observed exit code or signal.
+
+On release, the helper confirms that it has reaped all children and discarded the approved commands. Core waits for this acknowledgement and the end of the control stream. A missing acknowledgement fails release, even if the authorization launcher exits successfully.
+
 ## Recovery and verification
 
 Manage Plugins → **Process operations** shows the operation ID, phase, authorization, timings, exit status and teardown results. Refresh status before retrying an interrupted request. Recent outcomes are held in memory for up to five minutes, subject to the history limit of 64 per installation. Unconfirmed termination remains visible and blocks a new operation on that primary scope. A replacement worker can inspect its installation’s outcomes without inheriting approval. A hard host crash can interrupt cleanup. Check external resources after a crash.

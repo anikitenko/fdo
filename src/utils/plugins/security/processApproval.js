@@ -44,6 +44,12 @@ sub shutdown_all {
 }
 END {shutdown_all() if $$ == $parent;}
 $SIG{PIPE} = $SIG{TERM} = $SIG{HUP} = sub {exit 1};
+# An authorization launcher can block TERM. The mask survives both fork
+# and exec, independently of the signal disposition reset in start_slot.
+my $previous = POSIX::SigSet->new();
+POSIX::sigprocmask(POSIX::SIG_UNBLOCK(), POSIX::SigSet->new(POSIX::SIGTERM()), $previous)
+    or die "signal mask";
+my $blocked = $previous->ismember(POSIX::SIGTERM()) ? 1 : 0;
 sub start_slot {
     my ($slot) = @_;
     my $entry = $plans->[$slot];
@@ -88,7 +94,7 @@ sub drain {
     $poll->remove($fd); close $fd;
     return 0;
 }
-print $socket "READY\n";
+print $socket "READY $blocked\n";
 my $buffer = "";
 while (1) {
     for my $fd ($poll->can_read(0.04)) {
@@ -98,7 +104,13 @@ while (1) {
         $buffer .= $chunk;
         while ($buffer =~ s/^([^\n]*)\n//) {
             my $line = $1;
-            exit 0 if $line eq "Q";
+            if ($line eq "Q") {
+                die "active child" if keys %running;
+                undef $plans;
+                print $socket "RELEASED\n";
+                close $socket;
+                exit 0;
+            }
             die "invalid" unless $line =~ /^([RTK]) ([0-9]{1,2})$/;
             my ($action,$slot) = ($1,0+$2);
             if ($action eq "R") {start_slot($slot);}
@@ -156,12 +168,14 @@ export async function openPosixApproval(entries, prompt, signal, launcher = laun
         finished = false,
         ready = false,
         closing = false,
+        releaseRequested = false,
+        acknowledged = false,
         stderr = '';
     const children = new Map(),
         used = new Set();
-    let resolveExit;
-    const exited = new Promise((resolve) => {
-        resolveExit = resolve;
+    let resolveRelease;
+    const released = new Promise((resolve) => {
+        resolveRelease = resolve;
     });
     const abort = () => {
         closing = true;
@@ -182,11 +196,12 @@ export async function openPosixApproval(entries, prompt, signal, launcher = laun
     async function release() {
         if (!closing) {
             closing = true;
+            releaseRequested = true;
             socket.end('Q\n');
         }
-        if (!(await exited)) throw fault('RELEASE_FAILED');
+        if (!(await released)) throw fault('RELEASE_FAILED');
     }
-    function finish(code) {
+    function finish(confirmed = false) {
         if (finished) return;
         finished = true;
         signal.removeEventListener('abort', abort);
@@ -197,14 +212,21 @@ export async function openPosixApproval(entries, prompt, signal, launcher = laun
         try {
             rmSync(dir, { recursive: true, force: true });
         } catch {
-            code = 1;
+            confirmed = false;
         }
         for (const child of children.values()) {
             if (!child.started) child.emit('error', fault('PROCESS_SPAWN_FAILED'));
             child.emit('close', null, null);
         }
         children.clear();
-        resolveExit(code === 0);
+        resolveRelease(confirmed);
+        // The unprivileged authorization UI may outlive the helper. It no
+        // longer owns the plan or the control channel after acknowledged EOF.
+        if (helper && helper.exitCode === null && helper.signalCode === null) {
+            const timer = setTimeout(() => helper.kill('SIGTERM'), 2000);
+            timer.unref?.();
+            helper.once('close', () => clearTimeout(timer));
+        }
     }
     try {
         await new Promise((resolve, reject) => server.once('error', reject).listen(dir + '/control', resolve));
@@ -216,6 +238,12 @@ export async function openPosixApproval(entries, prompt, signal, launcher = laun
                 socket = connection;
                 server.close();
                 socket.on('error', () => socket.destroy());
+                socket.once('end', () => {
+                    if (ready) finish(releaseRequested && acknowledged && children.size === 0);
+                });
+                socket.once('close', () => {
+                    if (ready) finish();
+                });
                 let pending = '',
                     authenticated = false;
                 socket.on('data', (chunk) => {
@@ -239,11 +267,13 @@ export async function openPosixApproval(entries, prompt, signal, launcher = laun
                             }
                             authenticated = true;
                             socket.write(packet, () => packet.fill(0));
-                        } else if (!ready && line === 'READY') {
+                        } else if (!ready && /^READY [01]$/.test(line)) {
                             if (signal.aborted) return abort();
                             ready = true;
                             signal.removeEventListener('abort', abort);
-                            resolve({ launch, release, abort });
+                            resolve({ launch, release, abort, inheritedTermBlocked: line === 'READY 1' });
+                        } else if (line === 'RELEASED' && releaseRequested && !children.size) {
+                            acknowledged = true;
                         } else {
                             const [id, event, value] = line.split(' '),
                                 slot = Number(id);
@@ -285,14 +315,17 @@ export async function openPosixApproval(entries, prompt, signal, launcher = laun
             });
             helper.once('error', () => reject(fault('HOST_UNSUPPORTED')));
             helper.once('close', (code) => {
-                finish(code);
-                if (!ready) reject(fault(code === 126 || /\(-128\)/.test(stderr) ? 'CANCELLED' : 'ACCESS_DENIED'));
+                // The last socket frame can arrive after the launcher closes.
+                // Never infer successful release from the launcher's exit code.
+                if (ready && releaseRequested) return;
+                finish();
+                reject(fault(code === 126 || /\(-128\)/.test(stderr) ? 'CANCELLED' : 'ACCESS_DENIED'));
             });
         });
     } catch (error) {
         signal.removeEventListener('abort', abort);
         abort();
-        finish(1);
+        finish();
         throw error;
     }
 }

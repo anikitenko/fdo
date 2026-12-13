@@ -16,7 +16,7 @@ const denied = (code, correlationId) => ({
     ok: false, correlationId, code, error: `Scoped process request failed (${code}).`,
 });
 
-function createSession(plan, sessionId, output, onClose, elevate, {capture: observe, stopMs = 2000, onStopTimeout} = {}) {
+function createSession(plan, sessionId, output, onClose, elevate, {capture: observe, stopMs = 2000, onStopTimeout, onStopSignal} = {}) {
     const queue = new ScopedProcessQueue();
     const environment = buildScopedProcessEnvironment(plan.env, plan.allowedEnvKeys);
     if (plan.scope === 'git') {
@@ -37,17 +37,25 @@ function createSession(plan, sessionId, output, onClose, elevate, {capture: obse
         const timer = setTimeout(done, 25000);
         waiters.add(done);
     });
-    let resolveStop;
+    let resolveStop, exited = false;
     function stop(why) {
         if (result) return Promise.resolve(result);
         if (stopping) return stopping;
         reason ||= why;
         clearTimeout(timeout);
         stopping = new Promise(resolve => {resolveStop = resolve;});
-        const kill = signal => {try {child.kill(signal);} catch { /* Confirmation comes only from close. */ }};
-        kill('SIGTERM');
-        escalation = setTimeout(() => kill('SIGKILL'), Math.min(1000, Math.floor(stopMs / 2)));
+        const kill = signal => {
+            // After exit only stream draining remains. Never signal a departed child.
+            if (exited || closed) return;
+            onStopSignal?.(signal);
+            try {child.kill(signal);} catch { /* Confirmation comes only from close. */ }
+        };
+        // Give the child the requested stop budget minus a bounded window for
+        // confirming a last-resort kill. Short budgets still split evenly.
+        const graceMs = stopMs - Math.min(1000, Math.ceil(stopMs / 2));
+        if (!exited) escalation = setTimeout(() => kill('SIGKILL'), graceMs);
         deadline = setTimeout(() => {stopFailed = true; resolveStop(null); wake(); onStopTimeout?.();}, stopMs);
+        kill('SIGTERM');
         return stopping;
     }
     const capture = stream => chunk => {
@@ -61,7 +69,11 @@ function createSession(plan, sessionId, output, onClose, elevate, {capture: obse
         wake();
     };
     const stdout = capture('stdout'), stderr = capture('stderr');
-    const onExit = () => {reason ||= 'exited';};
+    const onExit = () => {
+        exited = true;
+        clearTimeout(escalation);
+        reason ||= 'exited';
+    };
     let resolveSpawn, rejectSpawn;
     const started = new Promise((resolve, reject) => {resolveSpawn = resolve; rejectSpawn = reject;});
     const onSpawn = () => {

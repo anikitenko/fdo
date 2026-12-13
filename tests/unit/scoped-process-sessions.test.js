@@ -242,6 +242,7 @@ test('observed exit wins a Stop race, and successful Stop cannot precede close',
     const stop = endpoint.operation('process.stop', {sessionId}).then(value => {stopped = true; return value;});
     await Promise.resolve();
     expect(stopped).toBe(false);
+    expect(child.kill).not.toHaveBeenCalled();
     child.emit('close', 3, null);
     expect((await stop).result.reason).toBe('exited');
     expect(child.eventNames()).toEqual([]);

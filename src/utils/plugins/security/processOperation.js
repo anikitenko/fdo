@@ -134,7 +134,15 @@ export function createOperation(operationId, spec, context, createSession) {
             entry === primary && subscribed,
             onClose,
             elevate,
-            { capture, stopMs: limits.stop, onStopTimeout: entry === primary ? end.resolve : undefined },
+            {
+                capture,
+                stopMs: limits.stop,
+                onStopTimeout: entry === primary ? end.resolve : undefined,
+                onStopSignal: (signal) => context.log('stop-signal', {
+                    operationId, signal, stage: entry === primary ? 'stop' : entry.stage,
+                    ...(entry === primary ? {} : {stepIndex: entry.index}),
+                }),
+            },
         );
     }
     async function runSteps(stage, steps) {
@@ -246,6 +254,9 @@ export function createOperation(operationId, spec, context, createSession) {
                         'APPROVAL_TIMEOUT',
                         controller.signal,
                     );
+                    if (typeof ticket.inheritedTermBlocked === 'boolean') {
+                        context.log('supervisor-ready', { operationId, inheritedTermBlocked: ticket.inheritedTermBlocked });
+                    }
                     state.authorization = 'active';
                 }
                 verifyAll();
