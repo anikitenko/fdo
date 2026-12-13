@@ -48,7 +48,8 @@ import {isExistingPluginFeatureRequest} from '../components/editor/utils/aiCodin
 import {isExplicitMultiFileEdit} from '../components/editor/utils/aiCodingAgentExecutionIntent';
 import {assistantInputCapabilities, imageSupportLabel} from '../utils/ai/assistant/aiAssistantInputCapabilities';
 import {getCachedFdoSdkKnowledgeIndex} from '../utils/sdk/installedSdkKnowledge';
-import {buildCodingEvidence} from '../utils/ai/generation/codingEvidence';
+import {workspaceMetadataContract} from '../utils/ai/generation/workspaceMetadata';
+import {buildCodingEvidence, scopedProcessGuidance} from '../utils/ai/generation/codingEvidence';
 import {AI_PROVIDER_EMPTY_RESPONSE, isAiCodingOutputLimitError, withCodingOutputRecovery} from "../utils/ai/assistant/aiCodingOutputRecovery";
 import {isAiCodingTransientError, isAiCodingProviderTimeoutError, withCodingTransientRecovery} from "../utils/ai/assistant/aiCodingTransientRecovery";
 import {buildPluginAuthoringGuide, buildPluginCodingPrompt} from "../utils/plugins/authoring/pluginAuthoringGuide";
@@ -940,17 +941,21 @@ async function runCodingPrompt(event, requestId, assistantInfo, prompt, { image 
     let cliSession;
     // Validation failures intentionally share this boundary with operation failures.
     try {
+        let metadata;
         const finalizeResponse = async result => {
             if (!result?.success || typeof result.content !== 'string') return result;
             const content = await reviewPluginScaffoldGuide({content: result.content, workspaceFiles,
                 approvedGuideContent: result.approvedGuideContent,
                 reviewSkill: file => reviewGeneratedGuide(event, requestId, file)});
-            const approvedGuideContent = parseAiWorkspacePlanResponse(content).files.find(file => file.path === '/SKILL.md')?.content;
+            const files = parseAiWorkspacePlanResponse(content).files;
+            const errors = metadata?.validate(files) || [];
+            if (errors.length) throw new Error(errors.join('\n'));
+            const approvedGuideContent = files.find(file => file.path === '/SKILL.md')?.content;
             if (content !== result.content) sendCodingEvent(event, AiCodingAgentChannels.on_off.STREAM_DONE, {requestId, fullContent: content});
             return {...result, content, approvedGuideContent};
         };
-        const getEvidence = request => {
-            try { return buildCodingEvidence(getCachedFdoSdkKnowledgeIndex(), request); }
+        const getEvidence = (request, lookup = buildCodingEvidence) => {
+            try { return lookup(getCachedFdoSdkKnowledgeIndex(), request); }
             catch (error) {
                 sendBackendStatus(event, requestId, 'SDK evidence lookup is unavailable; continuing with supplied workspace context.', {phase: 'sdk-evidence-unavailable'});
                 return '';
@@ -960,12 +965,17 @@ async function runCodingPrompt(event, requestId, assistantInfo, prompt, { image 
         if (investigationStep) {
             return await runCodingPromptAttempt(event, requestId, assistantInfo, prompt, {maxOutputTokens, maximumResponseCharacters: 24000});
         }
+        const processGuidance = workspace ? getEvidence(userRequirements || prompt, scopedProcessGuidance) : '';
         const initialEvidence = workspace ? getEvidence({prompt, files: workspaceFiles || []}) : '';
         prompt += '\n\n' + buildPublishingAgentContext(workspace ? workspaceFiles : undefined);
         prompt += '\n\n' + pluginAuthoringInstructions(Object.fromEntries((workspaceFiles || []).map(file => [file.path, file.content])));
         prompt += '\n\n' + sharedLogicAuthoringInstructions(getSharedLogicAuthoringCatalog());
         prompt += '\n\n' + registrationDecoratorInstructions(installedRegistrationDecorators());
         const staged = useStagedWorkspaceGeneration(assistantInfo.provider, workspace, repairPaths, !!generationCheckpoint);
+        if (workspace && !staged) {
+            metadata = workspaceMetadataContract(workspaceFiles || [], userRequirements || prompt);
+            prompt += [metadata?.guidance, processGuidance].filter(Boolean).map(context => '\n\n' + context).join('');
+        }
         if (initialEvidence && !staged) prompt = `${prompt}\n\n${initialEvidence}`;
         if (!staged && ["codex-cli", "gemini-cli"].includes(assistantInfo.provider)) {
             const entry = usageLedger.begin(assistantInfo.provider, assistantInfo.model);
@@ -1125,6 +1135,7 @@ async function runCodingPrompt(event, requestId, assistantInfo, prompt, { image 
                 planningEvidence: `${initialEvidence}\nHOST CAPABILITY SCAN (installed runtime, not permission grants):\n${JSON.stringify(installedValidator.capabilities)}`, streamFiles: true,
                 guideProposalOptions: {
                     requirements: userRequirements || prompt,
+                    processGuidance,
                     validateSection: installedValidator,
                     recover: guideReview.recover,
                 },
