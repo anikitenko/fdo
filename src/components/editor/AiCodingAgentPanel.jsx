@@ -22,6 +22,7 @@ import {assertWorkspaceReviewCurrent, retainWorkspaceReview, reviewRepairDisposi
 import AiUsagePopover from "../ai-chat/AiUsagePopover";
 import {repairGeneratedUnusedImports} from '../../utils/plugins/validation/generatedUnusedImports';
 import FdoPet from "../common/FdoPet";
+import AiCodingDecisionDialog from './AiCodingDecisionDialog';
 import AiCodingActivity from "./AiCodingActivity";
 import {createCodingEstimator} from '../../utils/ai/assistant/aiCodingEstimate';
 import AiValidationRecoveryPanel from './AiValidationRecoveryPanel';
@@ -858,12 +859,22 @@ export default function AiCodingAgentPanel({ codeEditor, response, setResponse, 
     const [verificationReports, setVerificationReports] = useState([]);
     const verificationSequence = useRef(0);
     const [verificationAttemptFloor, setVerificationAttemptFloor] = useState(0);
+    const [decision, setDecision] = useState(null);
+    const pendingDecision = useRef(null);
+    const investigationWait = useRef(null);
+    const investigationAnswers = useRef([]);
     const [skillReview, setSkillReview] = useState(null);
     const [skillReviewError, setSkillReviewError] = useState('');
     const [skillReviewAction, setSkillReviewAction] = useState(null);
     const [skillReviewFeedback, setSkillReviewFeedback] = useState('');
     const skillReviewActionRef = useRef(null);
-    useEffect(() => { if (!isLoading) setSkillReview(null); }, [isLoading]);
+    useEffect(() => {
+        if (!isLoading) {
+            setSkillReview(null);
+            pendingDecision.current = null;
+            setDecision(null);
+        }
+    }, [isLoading]);
     const [imagePreview, setImagePreview] = useState(null);
     const imageUploadVersion = useRef(0);
     useEffect(() => () => { imageUploadVersion.current++; }, []);
@@ -1074,6 +1085,7 @@ export default function AiCodingAgentPanel({ codeEditor, response, setResponse, 
 
     const scheduleRequestTimeout = (provider = "") => {
         clearRequestTimeout();
+        if (pendingDecision.current) return;
         const timeoutMs = getAiCodingAgentIdleTimeoutMs(provider);
         timeoutRef.current = setTimeout(() => {
             console.error(`[AI Coding Agent] Request timeout after ${Math.round(timeoutMs / 1000)}s of inactivity`);
@@ -1216,7 +1228,7 @@ export default function AiCodingAgentPanel({ codeEditor, response, setResponse, 
 
         onActivityChange({
             hasValidationRecovery: !!validationRecovery,
-            guideReviewPending: !!skillReview,
+            guideReviewPending: !!(skillReview || decision),
             requestStopped: !isLoading && operationSummary?.title === "AI Request Stopped",
             isLoading,
             hasResponse,
@@ -1234,7 +1246,7 @@ export default function AiCodingAgentPanel({ codeEditor, response, setResponse, 
             entries: activityEntries,
             detached: eventDocument !== document,
         });
-    }, [onActivityChange, validationRecovery, skillReview, isLoading, hasResponse, streamStatus, error, requestElapsedMs, stageElapsedMs, progressStage, operationSummary, finishEstimate, estimateDetails, estimateProgress, currentVerification, responseNeedsVerification, currentGeneration, activityEntries, eventDocument]);
+    }, [onActivityChange, validationRecovery, skillReview, decision, isLoading, hasResponse, streamStatus, error, requestElapsedMs, stageElapsedMs, progressStage, operationSummary, finishEstimate, estimateDetails, estimateProgress, currentVerification, responseNeedsVerification, currentGeneration, activityEntries, eventDocument]);
 
     const operations = useMemo(() => activityEntries.filter(entry => entry.metadata.operation), [activityEntries]);
     const history = useMemo(() => activityEntries.filter(entry => !entry.metadata.operation), [activityEntries]);
@@ -1266,6 +1278,19 @@ export default function AiCodingAgentPanel({ codeEditor, response, setResponse, 
                 if (data.checkpoint.workspaceId !== virtualFS.sandboxName) return;
                 setSavedGenerationCheckpoint(data.checkpoint);
                 applyingGenerationCheckpointRef.current = data.checkpoint.id;
+                return;
+            }
+            if (data.type === 'developer-decision') {
+                clearRequestTimeout();
+                clearTimeout(streamContentFlushTimerRef.current);
+                streamContentFlushTimerRef.current = null;
+                streamContentBufferRef.current = '';
+                responseRef.current = '';
+                setResponse('');
+                investigationWait.current?.(true);
+                pendingDecision.current = data;
+                setDecision(data);
+                setWorkspaceStage('Waiting for your answer');
                 return;
             }
             if (data.type === 'skill-review') {
@@ -1459,6 +1484,9 @@ export default function AiCodingAgentPanel({ codeEditor, response, setResponse, 
 
         return () => {
             panelMountedRef.current = false;
+            if (pendingDecision.current) {
+                void window.electron.aiCodingAgent.cancelRequest({requestId: pendingDecision.current.requestId});
+            }
             investigationAbortRef.current?.abort();
             if (submitInFlightRef.current) {
                 const requestId = currentRequestRef.current?.requestId || streamingRequestIdRef.current;
@@ -3156,6 +3184,31 @@ Rules:
         }
     };
 
+    const answerDecision = async answers => {
+        if (decision !== pendingDecision.current || decision.requestId !== streamingRequestIdRef.current) return;
+        assertSnapshotUnchanged();
+        const {requestId, decisionId} = decision;
+        const result = await window.electron.aiCodingAgent.answerDecision({requestId, decisionId, answers});
+        if (result?.success && panelMountedRef.current && !cancelledRequestIdsRef.current.has(requestId)) {
+            const snapshot = virtualFS.fs.version()?.version ?? '';
+            const messages = decision.questions.flatMap(({question}, index) => [
+                {role: 'assistant', content: question, snapshot},
+                {role: 'user', content: answers[index], snapshot},
+            ]);
+            saveConversation([...conversationRef.current, ...messages]);
+        }
+        if (pendingDecision.current !== decision || streamingRequestIdRef.current !== requestId) return;
+        if (!result?.success) throw new Error(result?.error || 'Could not submit your answer.');
+        if (investigationWait.current) {
+            investigationAnswers.current.push(...decision.questions.map(({question}, i) => ({question, answer: answers[i]})));
+            investigationWait.current(false);
+        }
+        pendingDecision.current = null;
+        setDecision(null);
+        setWorkspaceStage('Continuing with your answer');
+        scheduleRequestTimeout(selectedAssistant?.provider || '');
+    };
+
     const handleGuideReviewAction = async action => {
         if (!skillReview || skillReviewActionRef.current) return;
         const review = skillReview;
@@ -4224,7 +4277,9 @@ ${problemsContext}`);
                 const latestContent=Object.fromEntries(refreshedProjectFiles.map(file=>[file.path,file.content]));
                 let firstAnalysis=true;
                 const cancel=()=>window.electron.aiCodingAgent.cancelRequest?.({requestId:streamingRequestIdRef.current});
+                investigationAnswers.current = [];
                 const report=await runCodingInvestigation({prompt:requestPrompt,files:refreshedProjectFiles,
+                    onWaitControl: control => {investigationWait.current = control;},
                     context:`${sdkKnowledgeContext}${getProblemsContext()}${getBuildOutputContext(refreshedProjectFiles)}\n${conversationContext}`,
                     budget:investigationBudget(refreshedProjectFiles,requestPrompt,selectedAssistant.firstResponseTimeoutMs),
                     signal:controller.signal,assertCurrent,cancel,
@@ -4237,6 +4292,9 @@ ${problemsContext}`);
                     ask:async ({prompt:investigationPrompt,maxOutputTokens})=>{
                         const id=firstAnalysis?requestId:`${requestId}-analysis-${Math.random().toString(36).slice(2)}`;firstAnalysis=false;
                         beginStreamingRequest(id);setWorkspaceStage('Investigating plugin');scheduleRequestTimeout(selectedAssistant.provider||'');
+                        if (investigationAnswers.current.length) {
+                            investigationPrompt += '\nBinding developer answers: ' + JSON.stringify(investigationAnswers.current);
+                        }
                         return window.electron.aiCodingAgent.smartMode({requestId:id,prompt:requestPrompt,context:reviewTests ? `${investigationPrompt}\nHost test outcome for this workspace: ${hostTestSummary(reviewTests)} Report any remaining coverage limitations separately.` : investigationPrompt,assistantId:selectedAssistant.id,
                             investigation:true,maxOutputTokens,language});
                     },
@@ -5280,14 +5338,14 @@ ${problemsContext}`);
     const showFloatingProgress = isLoading && eventDocument !== document;
     const activityTimeline = hasActivity && <>
         <AiCodingActivity entries={operations} running={isLoading}
-            highlightActive={!skillReview && !error && !!activityEntries.at(-1)?.metadata.operation}
-            awaitingUser={!!skillReview && !!activityEntries.at(-1)?.metadata.operation}
+            highlightActive={!decision && !skillReview && !error && !!activityEntries.at(-1)?.metadata.operation}
+            awaitingUser={!!(decision || skillReview) && !!activityEntries.at(-1)?.metadata.operation}
             requestStopped={!isLoading && operationSummary?.title === "AI Request Stopped" && !!activityEntries.at(-1)?.metadata.operation}/>
         {history.length > 0 && <details className={styles["request-progress-details"]}>
         <summary>{isLoading ? "Live activity" : "Last request activity"} ({history.length})</summary>
         <AiCodingActivity entries={history} running={isLoading}
-            highlightActive={!skillReview && !error && !activityEntries.at(-1)?.metadata.operation}
-            awaitingUser={!!skillReview && !activityEntries.at(-1)?.metadata.operation}
+            highlightActive={!decision && !skillReview && !error && !activityEntries.at(-1)?.metadata.operation}
+            awaitingUser={!!(decision || skillReview) && !activityEntries.at(-1)?.metadata.operation}
             requestStopped={!isLoading && operationSummary?.title === "AI Request Stopped" && !activityEntries.at(-1)?.metadata.operation}/>
     </details>}</>;
     const requestProgress = <AiCodingRequestProgress
@@ -5906,6 +5964,8 @@ ${problemsContext}`);
                     It does not delete files, snapshots, or provider-side data.
                 </p>
             </Alert>
+            {decision && <AiCodingDecisionDialog key={decision.decisionId} decision={decision}
+                onAnswer={answerDecision} onStop={handleStopRequest}/>}
             <Dialog isOpen={!!skillReview} title={skillReview?.proposal ? "Fix plugin guide draft" : "Review plugin guide"} canEscapeKeyClose={false} canOutsideClickClose={false} isCloseButtonShown={false} className={styles["guide-review-dialog"]}>
                 <div className={styles["guide-review-body"]}>
                     {skillReview?.proposal ? <Callout intent="warning" title="The guide draft needs correction">
@@ -5957,7 +6017,7 @@ ${problemsContext}`);
         </div>
         {showFloatingProgress && <FloatingExecutionProgress stage={progressStage} status={streamStatus}
             stageElapsedMs={stageElapsedMs} elapsedMs={requestElapsedMs} generation={currentGeneration}
-            verification={currentVerification} entries={activityEntries} awaitingUser={!!skillReview} error={!!error}
+            verification={currentVerification} entries={activityEntries} awaitingUser={!!(decision || skillReview)} error={!!error}
             expanded={progressExpanded} setExpanded={setProgressExpanded}/>}
         </div>
     );

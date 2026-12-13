@@ -130,7 +130,7 @@ function completedActivity(action, result) {
 
 export async function runCodingInvestigation({prompt,files,context='',ask,perform,onProgress=()=>{},assertCurrent=()=>{},signal,
     budget=investigationBudget(files,prompt),now=Date.now,cancel=()=>{},initialActions=[{tool:'sourceChecks'}],resume=null,validateConclusion,
-    followSearchResultsOnStall=false}) {
+    onWaitControl=()=>{},followSearchResultsOnStall=false}) {
     const paths=new Set(files.map(file=>file.path));
     const observations=(resume?.observations||[]).slice(-64).map(item=>({...item,action:validateAction(item.action,paths)}));
     const carriedObservations=observations.length,started=now(),cache=new Map();
@@ -141,11 +141,28 @@ export async function runCodingInvestigation({prompt,files,context='',ask,perfor
     let repeatedBatches = 0, expandedSearch = false;
     let spent=0,lastReport=resume?{status:'partial',summary:resume.summary,findings:resume.findings,limitations:resume.limitations}:null;
     let feedback=resume?'Continue the saved review using its findings and observations. The budget is fresh for this user-requested continuation; do not repeat cached checks.':'',lastAnalysis=resume?.summary||'';
-    const remaining=()=>({tokens:Math.max(0,budget.tokenLimit-spent),milliseconds:Math.max(0,budget.durationMs-(now()-started)),estimated:true});
+    let pausedAt = null, pausedMs = 0;
+    const remaining=()=>({tokens:Math.max(0,budget.tokenLimit-spent),milliseconds:Math.max(0,budget.durationMs-((pausedAt ?? now())-started-pausedMs)),estimated:true});
     const usage=()=>({...remaining(),spentTokens:spent,tokenLimit:budget.tokenLimit,carriedObservations});
     const assertActive=()=>{if(signal?.aborted)throw Object.assign(new Error('Investigation stopped.'),{name:'AbortError'});assertCurrent();};
     let expire;
-    const deadline=new Promise((_,reject)=>{expire=setTimeout(()=>reject(Object.assign(new Error('Investigation time budget reached.'),{code:'INVESTIGATION_BUDGET'})),budget.durationMs);});
+    const deadline = new Promise((_, reject) => {
+        const schedule = () => {
+            expire = setTimeout(() => reject(Object.assign(new Error('Investigation time budget reached.'),
+                {code:'INVESTIGATION_BUDGET'})), remaining().milliseconds);
+        };
+        schedule();
+        onWaitControl(waiting => {
+            if (waiting && pausedAt === null) {
+                pausedAt = now();
+                clearTimeout(expire);
+            } else if (!waiting && pausedAt !== null) {
+                pausedMs += now() - pausedAt;
+                pausedAt = null;
+                schedule();
+            }
+        });
+    });
     let abort;
     const stopped=new Promise((_,reject)=>{abort=()=>reject(Object.assign(new Error('Investigation stopped.'),{name:'AbortError'}));signal?.addEventListener('abort',abort,{once:true});});
     const bounded=promise=>Promise.race([promise,deadline,stopped]);
@@ -258,7 +275,7 @@ export async function runCodingInvestigation({prompt,files,context='',ask,perfor
         if(error.name==='AbortError'){Promise.resolve(cancel()).catch(()=>{});throw error;}
         if(error.code==='INVESTIGATION_BUDGET')Promise.resolve(cancel()).catch(()=>{});
         return {...interruptedReport(lastReport,error),observations,budget:usage()};
-    }finally{clearTimeout(expire);signal?.removeEventListener('abort',abort);}
+    }finally{onWaitControl(null);clearTimeout(expire);signal?.removeEventListener('abort',abort);}
 }
 
 // Page by text size as well as line count so JSON clipping cannot silently lose

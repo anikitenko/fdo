@@ -1,0 +1,113 @@
+import React, {useEffect, useRef, useState} from 'react';
+import {Button, Callout, Dialog, Icon, TextArea} from '@blueprintjs/core';
+import * as styles from './AiCodingAgentPanel.module.css';
+
+export default function AiCodingDecisionDialog({decision, onAnswer, onStop}) {
+    const {questions} = decision;
+    const [answers, setAnswers] = useState(() => questions.map(() => ''));
+    const [index, setIndex] = useState(0);
+    const [custom, setCustom] = useState('');
+    const [error, setError] = useState('');
+    const [sending, setSending] = useState(false);
+    const busy = useRef(false);
+    const field = useRef(null);
+    const heading = useRef(null);
+    const current = questions[index];
+
+    function choose(value) {
+        if (!value.trim()) return;
+        const next = [...answers];
+        next[index] = value.trim();
+        setAnswers(next);
+        setCustom('');
+        setIndex(next.indexOf(''));
+    }
+
+    useEffect(() => {
+        heading.current?.focus();
+        if (!current) return;
+        function shortcut(event) {
+            if (event.ctrlKey || event.metaKey || event.altKey || event.isComposing ||
+                event.target === field.current || !/^[1-4]$/.test(event.key)) return;
+            event.preventDefault();
+            event.stopPropagation();
+            if (event.repeat) return;
+            if (event.key === '4') field.current?.focus();
+            else choose(current.options[Number(event.key) - 1]);
+        }
+        window.addEventListener('keydown', shortcut, true);
+        return () => window.removeEventListener('keydown', shortcut, true);
+    }, [current, answers]);
+
+    async function submit() {
+        if (current || busy.current || answers.some(answer => !answer)) return;
+        busy.current = true;
+        setSending(true);
+        try {
+            await onAnswer(answers);
+        } catch (failure) {
+            setError(failure.message || 'Could not submit your answers. Please try again.');
+            busy.current = false;
+            setSending(false);
+        }
+    }
+
+    return (
+        <Dialog isOpen className={styles['decision-dialog']} aria-labelledby="decision-title"
+            canEscapeKeyClose={false} canOutsideClickClose={false} isCloseButtonShown={false}>
+            <header className={styles['decision-header']}>
+                <span className={styles['decision-icon']}><Icon icon={current ? 'chat' : 'tick-circle'} size={18}/></span>
+                <div><strong id="decision-title">{current ? 'Developer input' : 'Review your answers'}</strong>
+                    <div>{current ? 'The assistant is waiting for your answers.' : 'The assistant will continue once you submit.'}</div>
+                </div>
+                <span aria-live="polite">{current ? `Question ${index + 1} of ${questions.length}` : `${answers.length} answered`}</span>
+            </header>
+            <div className={styles['decision-progress']} aria-hidden="true">
+                {answers.map((value, i) => <span key={i} data-state={i === index ? 'current' : value ? 'done' : 'pending'}/>)}
+            </div>
+            <div className={styles['decision-body']}>
+                {current ? <>
+                    <h4 ref={heading} tabIndex={-1}>{current.question}</h4>
+                    {current.options.map((option, i) => (
+                        <button key={option} type="button" className={styles['decision-option']}
+                            onClick={() => choose(option)}>
+                            <kbd>{i + 1}</kbd><span>{option}</span>
+                            {i === 0 && <span className={styles['decision-badge']}>Recommended</span>}
+                        </button>
+                    ))}
+                    <div className={styles['decision-custom']}>
+                        <button type="button" aria-label="Focus custom answer" onClick={() => field.current?.focus()}><kbd>4</kbd></button>
+                        <TextArea fill rows={2} placeholder="Your answer..." aria-label="Your answer"
+                            inputRef={field} maxLength={4000} value={custom} onChange={event => setCustom(event.target.value)}
+                            onKeyDown={event => {
+                                if (event.key === 'Enter' && !event.shiftKey && !event.nativeEvent.isComposing) {
+                                    event.preventDefault();
+                                    event.stopPropagation();
+                                    choose(custom);
+                                }
+                            }}/>
+                        <Button icon="arrow-right" aria-label="Use your answer" disabled={!custom.trim()} onClick={() => choose(custom)}/>
+                    </div>
+                </> : <div ref={heading} tabIndex={-1} aria-label="Answer summary">
+                    {questions.map(({question, options}, i) => (
+                        <div className={styles['decision-summary']} key={i}>
+                            <kbd>{i + 1}</kbd>
+                            <div><strong>{question}</strong><div>{answers[i]}</div></div>
+                            <Button minimal disabled={sending} onClick={() => {
+                                setCustom(options.includes(answers[i]) ? '' : answers[i]);
+                                setIndex(i);
+                                setError('');
+                            }}>Edit</Button>
+                        </div>
+                    ))}
+                </div>}
+                {error && <Callout intent="danger" role="alert">{error}</Callout>}
+            </div>
+            <div className={styles['decision-actions']}>
+                    {current && <span>Click or press 1–4 · Enter to use your own answer</span>}
+                    <Button onClick={onStop} disabled={sending}>Cancel</Button>
+                    {!current && <Button intent="primary" loading={sending} onClick={submit}>Submit answers</Button>}
+            </div>
+        </Dialog>
+    );
+}

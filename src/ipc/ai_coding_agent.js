@@ -59,6 +59,7 @@ import {settings} from "../utils/persistence/store.js";
 import {spawn} from "node:child_process";
 import { resolveCodexCliInvocation } from "../utils/ai/codex/codexCli.js";
 import {resolveGeminiCliInvocation} from "../utils/ai/generation/geminiCli.js";
+import {runWithDeveloperDecisions} from '../utils/ai/generation/codingDecision';
 import {randomUUID} from "node:crypto";
 import { extractCodexExecution, extractCodexJsonEventText, extractCodexJsonProgress, extractCodexJsonToolActivity, extractCodexJsonReasoningActivity, extractCodexJsonFileRead, isCodexJsonTurnStarted, isLikelyCodexJsonEventStream } from "../utils/ai/codex/codexCliJson.js";
 import { shouldRetryCodexWithoutJsonEarly } from "../utils/ai/codex/codexCliRetryPolicy.js";
@@ -179,6 +180,7 @@ export function handleRecordLifecycle(_event, data = {}) {
 function registerActiveCodingRequest(requestId, controls = {}) {
     if (!requestId) return;
     activeCodingRequests.set(requestId, {
+        answers: controls.answers || [],
         cancelled: false,
         cancel: typeof controls.cancel === "function" ? controls.cancel : null,
     });
@@ -935,8 +937,8 @@ async function runGeminiCliStream(event, requestId, assistantInfo, prompt, {defe
     }
 }
 
-async function runCodingPrompt(event, requestId, assistantInfo, prompt, { image = null, workspace = false, workspaceFiles, repairPaths, repairRecoveryPath, refreshGuideFingerprint, userRequirements, generationCheckpoint, investigationStep = false, maxOutputTokens } = {}) {
-    registerActiveCodingRequest(requestId);
+async function runCodingPrompt(event, requestId, assistantInfo, prompt, { image = null, workspace = false, workspaceFiles, repairPaths, repairRecoveryPath, refreshGuideFingerprint, userRequirements, generationCheckpoint, investigationStep = false, maxOutputTokens, developerAnswers } = {}) {
+    registerActiveCodingRequest(requestId, {answers: developerAnswers});
     let stopObservingSender = () => {};
     let cliSession;
     // Validation failures intentionally share this boundary with operation failures.
@@ -1213,7 +1215,54 @@ async function runCodingPrompt(event, requestId, assistantInfo, prompt, { image 
     }
 }
 
-async function runCodingPromptAttempt(event, requestId, assistantInfo, prompt, {image = null, suppressOutputLimitError = false, suppressProviderTimeoutError = false, suppressTransientError = false, maxOutputTokens, maximumResponseCharacters, responseSchema, bufferedResponse, workspaceStep, deferCompletion = false, cliSession, onProviderDispatch} = {}) {
+function waitForDeveloperAnswer(event, requestId, questions) {
+    const decisionId = randomUUID();
+    return new Promise((resolve, reject) => {
+        updateActiveCodingRequest(requestId, {
+            decision: {sender: event.sender, frame: event.senderFrame, decisionId, questions, resolve},
+            cancel: () => reject(new AiCodingRequestCancelledError()),
+        });
+        if (isActiveCodingRequestCancelled(requestId)) return;
+        sendCodingEvent(event, AiCodingAgentChannels.on_off.STREAM_DELTA,
+            {requestId, type: 'developer-decision', decisionId, questions});
+    });
+}
+
+function handleDeveloperAnswer(event, data) {
+    const active = getActiveCodingRequestState(data?.requestId);
+    const pending = active?.decision;
+    if (!pending || active.cancelled || pending.sender !== event.sender || pending.frame !== event.senderFrame ||
+        pending.decisionId !== data.decisionId) {
+        return {success: false, error: 'This question is no longer active.'};
+    }
+    if (!Array.isArray(data.answers) || data.answers.length !== pending.questions.length ||
+        pending.questions.some((_, index) => typeof data.answers[index] !== 'string' ||
+            !data.answers[index].trim() || data.answers[index].length > 4000)) {
+        return {success: false, error: 'Choose an option or enter an answer of up to 4,000 characters.'};
+    }
+    updateActiveCodingRequest(data.requestId, {decision: null, cancel: () => {}});
+    pending.resolve(data.answers.map(answer => answer.trim()));
+    return {success: true};
+}
+
+async function runCodingPromptAttempt(event, requestId, assistantInfo, prompt, options = {}) {
+    const active = getActiveCodingRequestState(requestId);
+    const result = await runWithDeveloperDecisions({
+        prompt,
+        answers: active.answers,
+        ask: questions => waitForDeveloperAnswer(event, requestId, questions),
+        run: nextPrompt => {
+            if (isActiveCodingRequestCancelled(requestId)) throw new AiCodingRequestCancelledError();
+            return runProviderAttempt(event, requestId, assistantInfo, nextPrompt, {...options, deferCompletion: true});
+        },
+    });
+    if (result.success && !options.deferCompletion) {
+        sendCodingEvent(event, AiCodingAgentChannels.on_off.STREAM_DONE, {requestId, fullContent: result.content});
+    }
+    return result;
+}
+
+async function runProviderAttempt(event, requestId, assistantInfo, prompt, {image = null, suppressOutputLimitError = false, suppressProviderTimeoutError = false, suppressTransientError = false, maxOutputTokens, maximumResponseCharacters, responseSchema, bufferedResponse, workspaceStep, deferCompletion = false, cliSession, onProviderDispatch} = {}) {
     const attemptStartedAt = Date.now();
     const stepDetails = workspaceStep ? {workspaceStep} : {};
     // Planning and file generation both honor the saved thinking preference.
@@ -1826,7 +1875,7 @@ Read the whole request, including short follow-ups, informal wording, and langua
 - Explanation, documentation, or a question: return prose and retrieved links; keep the workspace unchanged and do not emit SOLUTION markers or file replacements.
 - Review or diagnosis without an edit: explain concrete plugin issues and the SDK-based correction. Keep the workspace unchanged.
 - A request to create, change, fix, or repair plugin behavior: return complete workspace file sections that use virtual paths only.
-If one detail is ambiguous, make the smallest assumption that fulfills the request and state it in one sentence.
+Stop for a developer decision whenever a detail is ambiguous. Follow the developer’s answer before continuing.
 
 Use the supplied plugin workspace context and public plugin contract for workspace facts. Separately configured MCP tools may retrieve external documentation when relevant. Do not claim you inspected local files, ran commands, or received diagnostics that are absent from the context. Do not request or describe product-host source, settings, credentials, internal logs, or application architecture.
 Do not include meta-commentary about action selection.`;
@@ -2072,7 +2121,8 @@ async function handlePlanCode(event, data) {
                 : "Preparing full plugin scaffold request.",
             { phase: "prepare", executionMode, promptLength: fullPrompt.length, contextLength: context?.length || 0 },
         );
-        const result = await runCodingPrompt(event, requestId, assistantInfo, fullPrompt, { image, workspace: true, workspaceFiles, repairPaths, repairRecoveryPath, refreshGuideFingerprint: data.refreshGuideFingerprint === true,
+        const developerAnswers = [];
+        const result = await runCodingPrompt(event, requestId, assistantInfo, fullPrompt, { developerAnswers, image, workspace: true, workspaceFiles, repairPaths, repairRecoveryPath, refreshGuideFingerprint: data.refreshGuideFingerprint === true,
             generationCheckpoint, userRequirements: typeof userRequirements === 'string' && userRequirements.trim() ? userRequirements : prompt });
         // Every provider/model must satisfy scaffold guide completeness,
         // independently of bulk versus staged transport.
@@ -2081,7 +2131,7 @@ async function handlePlanCode(event, data) {
             let content = executionMode ? result.content : await ensurePluginScaffoldGuide({content: result.content, workspaceFiles, repairPaths,
                 onRecovery: () => sendBackendStatus(event, requestId, 'Generating the missing plugin development guide; retaining implementation files.', {phase: 'guide-recovery'}),
                 request: async guidePrompt => {
-                    const guideResult = await runCodingPrompt(event, requestId, assistantInfo, guidePrompt);
+                    const guideResult = await runCodingPrompt(event, requestId, assistantInfo, guidePrompt, {developerAnswers});
                     if (!guideResult?.success) throw new Error(guideResult?.error || 'Plugin guide generation did not complete.');
                     approvedGuideContent = guideResult.approvedGuideContent || approvedGuideContent;
                     return guideResult.content;
@@ -2176,6 +2226,7 @@ export function registerAiCodingAgentHandlers() {
             await checkpointStore().discard(data.workspaceId, data.id); return {success: true};
         } catch (error) {return {success: false, error: error.message};}
     });
+    ipcMain.handle(AiCodingAgentChannels.ANSWER_DECISION, handleDeveloperAnswer);
     ipcMain.handle(AiCodingAgentChannels.REVIEW_SKILL, handleSkillReview);
     ipcMain.handle(AiCodingAgentChannels.ROUTE_JUDGE, withUsageContext(handleRouteJudge, "coding"));
     ipcMain.handle(AiCodingAgentChannels.GENERATE_CODE, withUsageContext(handleGenerateCode, "coding"));
