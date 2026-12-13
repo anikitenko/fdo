@@ -6,7 +6,7 @@ import {PLUGIN_RUNTIME_GUIDANCE} from './pluginRuntimeAuthoringContext';
 // implementation details so every coding provider receives the same contract.
 export const PLUGIN_AUTHORING_GUIDE_VERSION = "2026.11.10";
 
-export const PLUGIN_STYLE_RENDERING_GUIDANCE = "CSS entries are objects, not strings: never test typeof css.panel === 'string', stringify an entry, or fall back to literal selector names. Share one DOM across child renderers, register styles there and finish with dom.renderHTML(html). In SDK 1.6, collectStylesFrom() starts an isolated retained collector; attach helpers before styling. Legacy collection is shared and drained. DOMStyleMap supports nested rules and numbers without automatic units. Plugin render() must call this composition entry; an unused renderShell does not style the deployed UI. Register palette/custom-property styles on an ancestor of every styled region. For repairs, inspect the actual entry-to-render call chain, replace string-only style lookups, preserve state and handlers, and test the deployed render path and emitted CSS, not only class attributes or stylesheet text.";
+export const PLUGIN_STYLE_RENDERING_GUIDANCE = "CSS entries are objects, not strings: never test typeof css.panel === 'string', stringify an entry, or fall back to literal selector names. Share one DOM across child renderers, register styles there and finish with dom.renderHTML(html). In SDK 1.6, collectStylesFrom() starts an isolated retained collector; attach helpers before styling. Legacy collection is shared and drained. DOMStyleMap supports nested rules and numbers without automatic units. Use class-first selectors for every base, state and media rule. Both .field and .field:focus contribute to css.field. Element-prefixed input.field and input.field:focus stay separate keys. Use .action and .action:focus-visible for buttons. Plugin render() must call this composition entry; an unused renderShell does not style the deployed UI. Register palette/custom-property styles on an ancestor of every styled region. For repairs, inspect the actual entry-to-render call chain, replace string-only style lookups, preserve state and handlers, and test the deployed render path and emitted CSS, not only class attributes or stylesheet text.";
 
 export const PLUGIN_STYLE_RENDERING_EXAMPLE = `import {DOM} from '@anikitenko/fdo-sdk';
 import css from './styles.css';
@@ -90,10 +90,10 @@ export function buildPluginAuthoringGuide() {
     return `SHARED FDO PLUGIN AUTHORING GUIDE v${PLUGIN_AUTHORING_GUIDE_VERSION}
 
 WORKING METHOD
-- Inspect the user's goal, workspace and installed SDK evidence. Declarations and existing consumers define interfaces; examples show usage. Never invent SDK APIs, signatures or globals. Do not claim all models produce identical results.
-- Make the smallest coherent change, planning contracts and dependency order. Split cohesive modules without minimum file/line counts; preserve unrelated files and behavior.
-- Check imports, compiler/editor diagnostics, tests and available rendered evidence. Locate each failure's owner and consumers, repair its cause, then repeat validation. Preserve assertions. A type assertion is not runtime validation. Bundling alone does not establish type correctness.
-- Return complete changed files. Distinguish evidence from assumptions; never claim unperformed build/test/visual checks.
+- Inspect the goal, workspace and installed SDK evidence. Trust declarations and consumers over examples. Never invent APIs or globals. Do not claim all models produce identical results.
+- Plan contracts and dependency order. Keep modules cohesive without size quotas. Preserve unrelated behavior and files.
+- Check imports, diagnostics, tests and renders. Fix causes across consumers, preserve assertions and repeat validation. A type assertion is not runtime validation. Bundling alone does not establish type correctness.
+- Return complete changed files. Report only verified results and identify assumptions.
 
 ${PLUGIN_PUBLISHING_GUIDANCE}
 
@@ -102,18 +102,18 @@ ${HOST_SERVICES_AUTHORING_SUMMARY}
 ${PLUGIN_RUNTIME_GUIDANCE}
 
 PLUGIN CONTRACT
-- Use the plugin workspace and public SDK APIs, including backend secret storage. Host internals and arbitrary host paths are outside the task. Preserve declared lifecycle and registration contracts.
-- Keep backend and iframe responsibilities separate. Serialized browser handlers cannot access module closures automatically. Use supported SDK lifecycle bindings; data-bound and element.dataset.bound are reserved for host bindings.
-- The UI_MESSAGE bridge passes the content payload directly to the handler. Expected input-validation failures belong in application result data, not transport failure flags.
+- Use only workspace files and public SDK APIs. Keep secrets in backend storage. Preserve lifecycle and registration.
+- Separate backend and iframe. Serialized handlers lose closures. Use SDK lifecycle APIs. Reserve data-bound and element.dataset.bound for FDO.
+- UI_MESSAGE passes content directly. Return input errors as application data, never transport failures.
 - Registration decorators require installed SDK evidence; older SDKs keep manual registration.
-- Plugin UI renders HTML strings. Do not use React, JSX, className, htmlFor, or react/jsx-runtime. Use documented SDK imports and instance APIs as declared.
+- Render HTML strings. Do not use React, JSX, className, htmlFor, or react/jsx-runtime.
 - Avoid autofocus/autoFocus in sandboxed UI; use SDK or user-triggered focus.
-- New/changed UI uses installed SDK DOM helpers/components, including nested fragments. Fall back to dom.createElement(...) on an instance, not raw HTML wrapped in renderHTML. Explain SDK limitations; preserve escaping, styles, IDs, bindings and user data.
+- Use SDK DOM helpers even for fragments. Fall back to dom.createElement(...). Explain limits. Preserve escaping, styles, IDs, bindings and data.
 
 PLUGIN ACTIONS AND MUTATIONS
 ${PLUGIN_ACTION_GUIDANCE}
 DEFAULT VISUAL QUALITY
-- The attached screenshot is visual evidence for hierarchy, spacing, typography, palette and states. Preserve behavior across viewports; do not invent unseen screens or claim visual checks from source.
+- The attached screenshot is visual evidence of layout, typography, colors and states. Preserve responsive behavior. Never infer unseen screens.
 - Keep a distinctive visual identity, accessible navigation/focus/labels/contrast, narrow layouts and reduced motion. Preserve design during code repairs.
 
 VERIFIED IFRAME RUNTIME
@@ -129,8 +129,8 @@ Host supplies these libraries; do not add dependencies.
 PLUGIN STYLESHEET CONTRACT
 - Relative .css imports yield style maps. Keys omit the leading dot; register entries with the SDK and apply returned class names.
 - ${PLUGIN_STYLE_RENDERING_GUIDANCE}
-- Style every component and preserve state when routing render() through the composition entry.
-Canonical composition (use the actual stylesheet keys and existing public interfaces):
+- Style every component. Preserve state.
+Canonical composition:
 ~~~typescript
 ${PLUGIN_STYLE_RENDERING_EXAMPLE}
 ~~~

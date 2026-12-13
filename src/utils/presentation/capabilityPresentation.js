@@ -139,6 +139,14 @@ export const CAPABILITY_PRESENTATION = Object.freeze({
         dependsOn: Object.freeze([]),
         category: "system",
     }),
+    "system.process.start.elevated": Object.freeze({
+        id: "system.process.start.elevated",
+        title: "Allow Elevated Scoped Process Sessions",
+        description: "Allows the plugin to request administrator approval for a scoped executable. Requires Scoped Process Sessions.",
+        risk: CAPABILITY_RISK_LEVELS.high,
+        dependsOn: Object.freeze(["system.process.start"]),
+        category: "system",
+    }),
     "system.process.start": Object.freeze({
         id: "system.process.start",
         title: "Allow Scoped Process Sessions",

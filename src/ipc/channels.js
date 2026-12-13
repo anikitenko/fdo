@@ -128,6 +128,7 @@ export const AiCodingAgentChannels = withPrefix('ai-coding-agent', {
     PLAN_CODE: 'plan-code',
     GET_GENERATION_CHECKPOINT: 'ai-coding-generation-checkpoint-get',
     DISCARD_GENERATION_CHECKPOINT: 'ai-coding-generation-checkpoint-discard',
+    ANSWER_DECISION: 'answer-decision',
     REVIEW_SKILL: 'ai-coding-review-skill',
     CANCEL_REQUEST: 'cancel-request',
     RECORD_LIFECYCLE: 'record-lifecycle',

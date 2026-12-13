@@ -167,7 +167,7 @@
     font-weight: 400;
 }
 
-.meta {
+.viewAnswer, .meta {
     display: block;
     opacity: .75;
     font-size: 11px;
@@ -291,4 +291,23 @@
     overflow-wrap: anywhere;
     max-height: 12rem;
     overflow: auto;
+}
+
+.group[open] .viewAnswer { display: none; }
+
+.answer {
+    margin: 4px 0 8px var(--activity-indent);
+    padding: 7px 10px;
+    border-inline-start: 2px solid var(--activity-rail);
+    border-radius: 0 5px 5px 0;
+    background: rgba(86, 147, 200, .1);
+    white-space: pre-wrap;
+    overflow-wrap: anywhere;
+    user-select: text;
+}
+
+.answer strong {
+    display: block;
+    color: var(--activity-text-highlight);
+    font-size: 11px;
 }

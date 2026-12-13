@@ -3,7 +3,7 @@ import {sanitizeVirtualWorkspacePath} from "./aiCodingAgentWorkspacePath.js";
 export function parseAiWorkspacePlanResponse(response = "") {
     const files = [];
     const invalidPaths = [];
-    const filePattern = /^###[ \t]+File:[ \t]+(\/[^\s\n]+)[ \t]*\r?\n[ \t]*```(\w+)?[ \t]*\r?\n([^]{0,50000}?)^[ \t]*```[ \t]*\r?$/gm;
+    const filePattern = /^###[ \t]+(?:File:[ \t]+)?(\/[^\s\n]+)[ \t]*\r?\n(?:[ \t]*\r?\n)*[ \t]*```(\w+)?[ \t]*\r?\n([^]{0,50000}?)^[ \t]*```[ \t]*\r?$/gm;
 
     let match;
     while ((match = filePattern.exec(response)) !== null) {

@@ -8,6 +8,11 @@ describe("plugin CSS style-map transform", () => {
             .toEqual({control: {color: 'red', '&:focus-visible': {outline: '2px solid blue'}},
                 textarea: {color: 'red', '&:focus-visible': {outline: '2px solid blue'}}, select: {color: 'red'}});
     });
+    test('class-first state rules reach the class registered by the renderer', () => {
+        const map = extractCssStyles('.field { color: black } input.field:focus { outline: red } .field:focus { outline: blue }');
+        expect(map.field['&:focus']).toEqual({outline: 'blue'});
+        expect(map['input.field:focus']).toEqual({outline: 'red'});
+    });
     test('commas in selector functions and quoted values are not split or rewritten', () => {
         const map = extractCssStyles('.panel { content: "a,  b"; background: linear-gradient(red, blue); } .panel:is(:hover, :focus), .panel[data-label="a,b"] { color: green; }');
         expect(map.panel).toEqual({content: '"a,  b"', background: 'linear-gradient(red, blue)',

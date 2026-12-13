@@ -1,4 +1,5 @@
 /** @jest-environment node */
+import * as elevation from '../../src/utils/plugins/security/elevatedProcess';
 import childProcess from 'node:child_process';
 import {EventEmitter} from 'node:events';
 import {PassThrough} from 'node:stream';
@@ -79,10 +80,23 @@ test('immediate nonzero exits remain terminal data and preserve their final byte
     expect((await endpoint.operation('process.stop', {sessionId})).result).toEqual(events.at(-1).result);
 });
 
-test('scope timeout begins at spawn and retains the configured ceiling calculation', async () => {
+test.each([[999999, 150], [75, 75]])('explicit timeout %i starts at spawn and respects the scope ceiling', async (timeoutMs, effectiveMs) => {
+    jest.useFakeTimers();
     scope({timeoutCeilingMs: 150});
+    const child = syntheticChild();
+    jest.spyOn(childProcess, 'spawn').mockReturnValue(child);
     const endpoint = bind();
-    const {result: {sessionId}} = await start(endpoint, forever, {timeoutMs: 999999});
+    const opening = start(endpoint, forever, {timeoutMs});
+    await jest.advanceTimersByTimeAsync(1000);
+    expect(child.kill).not.toHaveBeenCalled();
+    child.emit('spawn');
+    const {result: {sessionId}} = await opening;
+    child.stdout.write('ready\n');
+    await jest.advanceTimersByTimeAsync(effectiveMs - 1);
+    expect(child.kill).not.toHaveBeenCalled();
+    await jest.advanceTimersByTimeAsync(1);
+    expect(child.kill).toHaveBeenCalledWith('SIGTERM');
+    child.emit('close', null, 'SIGTERM');
     const events = await until(endpoint, sessionId, values => values.some(event => event.type === 'terminal'));
     expect(text(events)).toContain('ready\n');
     expect(events.at(-1).result.reason).toBe('timeout');
@@ -187,6 +201,37 @@ function syntheticChild() {
     child.kill = jest.fn(() => false);
     return child;
 }
+test.each([false, true])('omitting timeoutMs keeps the session alive until Stop (elevated=%s)', async elevated => {
+    jest.useFakeTimers();
+    const child = syntheticChild();
+    const launch = elevated ? jest.spyOn(elevation, 'launchElevated') : jest.spyOn(childProcess, 'spawn');
+    launch.mockImplementation(() => {
+        Promise.resolve().then(() => child.emit('spawn'));
+        return child;
+    });
+    const endpoint = bind({getGrants: () => [...grants, 'system.process.start.elevated']});
+    const response = await endpoint.operation('process.start', {
+        scopeId: 'fixture', elevated, payload: {command: process.execPath, cwd: os.tmpdir()},
+    });
+    expect(response.ok).toBe(true);
+    await jest.advanceTimersByTimeAsync(86400000);
+    expect(child.kill).not.toHaveBeenCalled();
+    const stopped = endpoint.operation('process.stop', response.result);
+    expect(child.kill).toHaveBeenCalledWith('SIGTERM');
+    child.emit('close', null, 'SIGTERM');
+    expect((await stopped).result.reason).toBe('stopped');
+});
+
+test('a timed approval cannot silently authorize an unlimited session', async () => {
+    scope({requireConfirmation: true});
+    const confirm = jest.fn().mockResolvedValueOnce(true).mockResolvedValueOnce(false);
+    const endpoint = bind({confirm});
+    const first = await start(endpoint, 'process.exit(0)', {timeoutMs: 5000});
+    expect(first.ok).toBe(true);
+    expect(await start(endpoint)).toMatchObject({ok: false, code: 'CANCELLED'});
+    expect(confirm.mock.calls[1][0].detail).toContain('No runtime limit');
+});
+
 test('observed exit wins a Stop race, and successful Stop cannot precede close', async () => {
     const child = syntheticChild();
     jest.spyOn(childProcess, 'spawn').mockImplementation(() => {queueMicrotask(() => child.emit('spawn')); return child;});
@@ -246,4 +291,44 @@ test('the new grant is known, high-risk and never implied by Exec', () => {
     expect(getCapabilityPresentation('system.process.start')).toMatchObject({dependsOn: ['system.process.exec'], risk: 'high'});
     expect(applyCapabilityToggle(grants, {capability: 'system.process.exec', checked: false})).toEqual([]);
     expect(applyCapabilityToggle([], {capability: 'system.process.exec', checked: true})).toEqual(['system.process.exec']);
+});
+
+test.each([
+    [false, process.execPath, 'CAPABILITY_DENIED'],
+    [true, '/outside/scope', 'SCOPE_VIOLATION'],
+])('elevated Start checks grant and path before prompting or spawning', async (allowed, command, code) => {
+    scope({requireConfirmation: true});
+    const audit = jest.fn(), confirm = jest.fn();
+    const spawn = jest.spyOn(childProcess, 'spawn');
+    const endpoint = bind({getGrants: () => allowed ? [...grants, 'system.process.start.elevated'] : [...grants, 'sudo.prompt'], audit, confirm});
+    const response = await endpoint.operation('process.start', {
+        scopeId: 'fixture', elevated: true,
+        payload: {command, cwd: os.tmpdir(), args: ['--password', 'sstp-secret-fixture']},
+    });
+    expect(response).toMatchObject({ok: false, code});
+    expect(confirm).not.toHaveBeenCalled();
+    expect(spawn).not.toHaveBeenCalled();
+    expect(JSON.stringify([response, audit.mock.calls])).not.toMatch(/--password|sstp-secret-fixture/);
+});
+
+test('elevated Start is an explicit child grant revoked with either prerequisite', () => {
+    const elevated = 'system.process.start.elevated';
+    expect(normalizeCapabilityList([elevated])).toEqual([elevated]);
+    expect(getCapabilityPresentation(elevated)).toMatchObject({dependsOn: ['system.process.start'], risk: 'high'});
+    const selected = applyCapabilityToggle(['system.process.exec'], {capability: 'system.process.start', checked: true});
+    expect(selected).toEqual(['system.process.exec', 'system.process.start']);
+    for (const capability of selected) {
+        expect(applyCapabilityToggle([...selected, elevated], {capability, checked: false})).not.toContain(elevated);
+    }
+});
+
+test.each([undefined, '/unapproved/private'])('reports a denied working directory before confirmation (%s)', async cwd => {
+    scope({allowedCwdRoots: [os.tmpdir() + '/specific-only'], requireConfirmation: true});
+    const audit = jest.fn(), confirm = jest.fn();
+    const response = await start(bind({audit, confirm}), 'sensitive argument', {cwd});
+    expect(response).toMatchObject({ok: false, code: 'SCOPE_VIOLATION', reason: 'CWD_OUTSIDE_ALLOWED_ROOTS'});
+    expect(response.error).toContain(cwd ? 'requested working directory' : 'inherited working directory');
+    expect(audit).toHaveBeenCalledWith(expect.objectContaining({reason: response.reason, scopeId: 'fixture', inheritedCwd: !cwd}));
+    expect(JSON.stringify([response, audit.mock.calls])).not.toMatch(/sensitive argument|unapproved|specific-only/);
+    expect(confirm).not.toHaveBeenCalled();
 });

@@ -75,14 +75,22 @@ export async function inspectPluginFolder(directory) {
     const metadata = hasCompiled ? await extractMetadata(virtual['/' + runtimeEntry] || '') || fallbackMetadata : sourceMetadata;
     const compatibility = inspectPluginCompatibility(virtual['/package.json'], virtual['/' + runtimeEntry]);
     const sourceCompatibility = inspectSourcePluginCompatibility(virtual['/package.json']);
-    return {files, virtual, sourceEntry, runtimeEntry, hasCompiled, signed, bundleError, metadata, sourceMetadata, bytes, compatibility, sourceCompatibility,
+    return {directory, files, virtual, sourceEntry, runtimeEntry, hasCompiled, signed, bundleError, metadata, sourceMetadata, bytes, compatibility, sourceCompatibility,
         proposedId: generatePluginName([metadata.name, pkg.name, path.basename(directory)].find(value => typeof value === 'string' && value) || 'imported-plugin')};
 }
 
-export async function installPluginFolder(snapshot, {id, mode, pluginsDir, registry, build, normalizeMetadata, sign, verify}) {
+export async function installPluginFolder(snapshot, {id, mode, pluginsDir, registry, build, normalizeMetadata, sign, verify, replacement}) {
     if (typeof id !== 'string' || id.length > 80 || !/^[a-z0-9]+(?:-[a-z0-9]+)*$/.test(id) || /^(con|prn|aux|nul|com[1-9]|lpt[1-9])$/i.test(id)) throw new Error('Choose a valid plugin ID.');
     const getRegistry = typeof registry === 'function' ? registry : () => registry;
-    if (getRegistry().isInstalled(id)) throw new Error('This plugin ID is already installed. Import with a different ID; existing plugins are never overwritten.');
+    const previous = replacement?.previous;
+    const assertCurrent = () => {
+        if (!previous || previous.id !== id || JSON.stringify(replacement.store.get(id)) !== JSON.stringify(previous))
+            throw new Error('The installation changed. Select the folder again to review the current plugin.');
+        if (previous.gitops || previous.registry) throw new Error('Update managed plugins through their original source.');
+        if (mode === 'bundle' && !snapshot.signed) throw new Error('Choose a signed bundle or build from source to replace an installed plugin.');
+    };
+    if (replacement) assertCurrent();
+    else if (getRegistry().isInstalled(id)) throw new Error('This plugin ID is already installed. Review the replacement or choose another ID.');
     if (!['bundle', 'build'].includes(mode) || mode === 'bundle' && !snapshot.hasCompiled || mode === 'build' && !snapshot.sourceEntry) throw new Error('The selected import mode is unavailable for this folder.');
     if (mode === 'bundle' && snapshot.bundleError) throw new Error(snapshot.bundleError);
     assertPluginCompatibility(mode === 'bundle' ? snapshot.compatibility : snapshot.sourceCompatibility);
@@ -117,6 +125,47 @@ export async function installPluginFolder(snapshot, {id, mode, pluginsDir, regis
         if (mode === 'build' || snapshot.signed) {
             const result = await verify(temporary);
             if (!result.success) throw new Error('Plugin signature verification failed: ' + result.error);
+        }
+        if (replacement) {
+            const {store, runtime} = replacement;
+            const candidate = {...previous, metadata, home: destination, entry};
+            await rename(temporary, destination);
+            assertCurrent();
+            if (runtime.loadingPlugins?.[id] || runtime.drainingPlugins?.[id])
+                throw new Error('The plugin is starting or stopping. Try again in a moment.');
+            const running = !!runtime.getLoadedPlugin(id);
+            const stop = () => runtime.unLoadPlugin(id, {force: true, reason: 'folder_update'});
+            try {
+                if (running) await stop();
+                if (runtime.getLoadedPlugin(id) || runtime.loadingPlugins?.[id]) throw new Error('The plugin restarted during import. Try again.');
+                store.commit(id, previous, candidate);
+                committed = true;
+                if (running) {
+                    const result = await runtime.loadPlugin(id);
+                    if (!result?.success) throw new Error(result?.error || 'Could not start the replacement.');
+                    const deadline = Date.now() + 15000;
+                    while (!runtime.getLoadedPluginReady(id)) {
+                        // loadPlugin resolves before Electron emits spawn and registers the worker.
+                        if ((!runtime.getLoadedPlugin(id) && !runtime.loadingPlugins?.[id]) || Date.now() > deadline) throw new Error('The replacement did not become ready.');
+                        await new Promise(resolve => setTimeout(resolve, 50));
+                    }
+                }
+            } catch (error) {
+                if (committed) {
+                    if (runtime.getLoadedPlugin(id)) await stop();
+                    store.commit(id, candidate, previous);
+                    committed = false;
+                }
+                if (running && !runtime.getLoadedPlugin(id) && JSON.stringify(store.get(id)) === JSON.stringify(previous))
+                    await runtime.loadPlugin(id).catch(() => {});
+                throw error;
+            }
+            // Only retire private installation directories, never the selected source or plugin-data.
+            if (previous.home && previous.home !== snapshot.directory && path.dirname(previous.home) === path.resolve(pluginsDir)
+                && /^[a-f0-9-]{36}$/i.test(path.basename(previous.home))
+                && !store.all().some(plugin => plugin.home === previous.home))
+                await rm(previous.home, {recursive: true, force: true}).catch(() => {});
+            return {success: true, id, entrypoint: entry, built: mode === 'build', replaced: true};
         }
         if (getRegistry().isInstalled(id)) throw new Error('Another import installed this ID. Select a different ID.');
         await rename(temporary, destination);

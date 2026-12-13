@@ -391,6 +391,12 @@ export function resolveAiCodingAgentAction({
     // states. It must not become a selected-code Fix request just because the
     // editor happens to have a cursor selection.
     if (newPluginCreation && !crossesHostAppBoundary) {
+        // A process plugin needs its guide approved before writing the matching
+        // backend, UI and executable acceptance tests. Preserve advisory intent.
+        if (/^(?:please )?(?:create|build|generate|implement|write|make)\b/.test(normalizedPrompt)
+            && /\b(?:sudo|uac|elevated|sstpc|process session|requestscopedprocessstart|long[- ]running (?:process|command))\b/.test(normalizedPrompt)
+            && !isQuestionLikeAiCodingPrompt(prompt) && !pragmaticIntent.verificationOnly
+            && !/\b(?:example prompt|explain only|plan only|do not (?:implement|write|create|change)|no code)\b/.test(normalizedPrompt)) return "plan";
         return "smart";
     }
 

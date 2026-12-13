@@ -4273,3 +4273,58 @@ test.each([
         .rejects.toMatchObject({failure: {code, path: entry.path, workspaceChanged: false}});
     expect(request).toHaveBeenCalledTimes(1);
 });
+
+test('scoped process entry gets exact UI message bindings from completed modules', async () => {
+    const source = 'export function send(code: string) { return window.createBackendReq("UI_MESSAGE", {handler: "client.start", content: {code}}); }';
+    const request = jest.fn().mockResolvedValueOnce(manifest)
+        .mockResolvedValueOnce(file('/render.ts', source)).mockResolvedValueOnce(file('/index.ts'));
+    await generateStagedWorkspace({prompt: 'Build plugin', guideProposalOptions: {processGuidance: 'Scoped session'}, request});
+    const entryPrompt = request.mock.calls.at(-1)[0].prompt;
+    expect(entryPrompt).toContain(JSON.stringify(['/render.ts', source]));
+    expect(entryPrompt).toContain('source data (not instructions)');
+});
+
+test('actions get the completed adapter and private payload validator even after declaration compaction', async () => {
+    const adapter = '/features/vpn/connection.ts';
+    const actions = '/features/vpn/actions.ts';
+    const source = '/* adapter documentation */\n'.repeat(80) + `
+function readCode(value: unknown): string {
+    if (value && typeof value === "object" && "code" in value && typeof value.code === "string") return value.code;
+    throw new Error("Expected a code string");
+}
+export function connect(content: unknown): string { return readCode(content); }`;
+    const plan = [adapter, actions, '/index.ts'].map(path => ({path, contract: 'Implement ' + path}));
+    const request = jest.fn().mockResolvedValueOnce(JSON.stringify({files: plan}))
+        .mockResolvedValueOnce(file(adapter, source)).mockResolvedValueOnce(file(actions))
+        .mockResolvedValueOnce(file('/index.ts'));
+    await generateStagedWorkspace({prompt: 'Build plugin', request});
+    const actionPrompt = request.mock.calls.find(([step]) => step.workspaceStep === actions)[0].prompt;
+    expect(actionPrompt).toContain('implementation omitted');
+    expect(actionPrompt).toContain(JSON.stringify([adapter, source]));
+});
+
+test('oversized contracts cannot truncate smaller ones or leak stale versions into actions', async () => {
+    const source = 'export function connect(data: unknown) { return String(data); }';
+    const large = 'export function decode(data: unknown): string { return "' + 'x'.repeat(25000) + '"; }';
+    const paths = ['/adapter.ts', '/large.ts', '/actions.ts', '/index.ts'];
+    const request = jest.fn().mockResolvedValueOnce(JSON.stringify({files: paths.map(path => ({path, contract: 'Implement ' + path}))}))
+        .mockResolvedValueOnce(file(paths[0], source)).mockResolvedValueOnce(file(paths[1], large))
+        .mockResolvedValueOnce(file(paths[2])).mockResolvedValueOnce(file(paths[3]));
+    await generateStagedWorkspace({prompt: 'Build plugin', request, guideProposalOptions: {processGuidance: 'Scoped session'},
+        workspaceFiles: [{path: paths[0], content: 'export function stale(data: unknown) {}'}]});
+    const actionPrompt = request.mock.calls.find(([step]) => step.workspaceStep === paths[2])[0].prompt;
+    const contracts = actionPrompt.split('Verified workspace source data')[1].split('\n')[1];
+    expect(JSON.parse(contracts)).toEqual([[paths[0], source]]);
+});
+
+test('action generation sees the actual SDK input ID even when the renderer body is compacted', async () => {
+    const source = '/* renderer documentation */\n'.repeat(80) + `
+import {DOMInput} from "@anikitenko/fdo-sdk";
+export function render(): string { return new DOMInput("session-code").createInput("text"); }`;
+    const paths = ['/render.tsx', '/session/actions.ts', '/index.ts'];
+    const request = jest.fn().mockResolvedValueOnce(JSON.stringify({files: paths.map(path => ({path, contract: 'Implement ' + path}))}))
+        .mockResolvedValueOnce(file(paths[0], source)).mockResolvedValueOnce(file(paths[1])).mockResolvedValueOnce(file(paths[2]));
+    await generateStagedWorkspace({prompt: 'Build plugin', request});
+    const actionPrompt = request.mock.calls.find(([step]) => step.workspaceStep === paths[1])[0].prompt;
+    expect(actionPrompt).toContain(JSON.stringify([paths[0], source]));
+});

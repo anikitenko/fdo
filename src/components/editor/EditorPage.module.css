@@ -746,7 +746,7 @@
     min-width: min(250px, calc(100vw - 32px), var(--ai-agent-popover-available-width));
     max-width: 100%;
     padding: 10px 12px;
-    max-height: min(420px, calc(100dvh - 24px), var(--ai-agent-popover-available-height));
+    max-height: min(580px, calc(100dvh - 24px), var(--ai-agent-popover-available-height));
     overflow: hidden;
     overflow-wrap: anywhere;
 }
@@ -814,8 +814,23 @@
     overscroll-behavior-y: contain;
 }
 
+/* Give the timeline its own scroll area even with a long validation report. */
 .ai-agent-status-current {
     padding-right: 22px;
+    flex: 0 0 auto;
+    max-height: min(240px, 40vh);
+    overflow-y: auto;
+    overscroll-behavior: contain;
+}
+
+.ai-agent-status-current p {
+    max-height: 6em;
+    overflow-y: auto;
+}
+
+.ai-agent-status-current ~ ol {
+    min-height: min(210px, 30vh);
+    scrollbar-gutter: stable;
 }
 
 .ai-agent-status-popover p {

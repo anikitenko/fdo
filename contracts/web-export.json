@@ -29,6 +29,7 @@
     "system.host.write": "privileged-base",
     "system.process.exec": "process",
     "system.process.start": "process-sessions",
+    "system.process.start.elevated": "process-sessions",
     "system.clipboard.read": "clipboard",
     "system.clipboard.write": "clipboard",
     "system.ai": "ai",

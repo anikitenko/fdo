@@ -67,10 +67,9 @@ results, errors and its current transport.
   Keep Start approval caching separate from Exec and bound to the worker epoch.
   Stop and unsubscribe need ownership, not another approval or still-current
   Start grants. Grant revocation must not prevent host cleanup.
-- Preserve current timeout defaults and `timeoutCeilingMs`, including the
-  existing effective-timeout calculation. Start does not disable the ceiling.
-  A longer connection requires a host-configured scope with a higher limit.
-  Start the execution timer at spawn, not while approval is pending.
+- Omit `timeoutMs` for a session with no runtime deadline. An explicit positive
+  `timeoutMs` starts at spawn and is capped by `timeoutCeilingMs`. Buffered
+  Exec still defaults to the scope ceiling.
 - On Stop, timeout, unload, disable, worker/bridge loss or host shutdown, send
   TERM, then force-kill after one second if needed. Wait at most one further
   second for termination confirmation; otherwise return `PROCESS_STOP_FAILED`.
@@ -198,3 +197,10 @@ results, errors and its current transport.
   OS coverage and unverified paths on both PRs; Core's lint script is a
   placeholder. If a rendered readiness demo is added, capture its state flow
   with computer use and attach visual proof to the PR, never to source control.
+
+## Native elevation (issue #54)
+
+The Start option `{ elevated: true }` additionally requires
+`system.process.start.elevated`. The host checks Start, Exec, and the exact
+executable scope before requesting administrator approval. Hosts without a
+native session supervisor return `HOST_UNSUPPORTED`.

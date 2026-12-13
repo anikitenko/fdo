@@ -252,12 +252,12 @@ test.each([false, true])('workspace progress follows the current file after a pr
     if (popover) {
         expect(activity.mock.lastCall[0].stage).toBe('Checking generated files');
         expect(activity.mock.lastCall[0].latestStatus).toBe('');
-        expect(activity.mock.lastCall[0].generation).toBeNull();
+        expect(activity.mock.lastCall[0].generation).toMatchObject({completed: 1, total: 12});
     } else {
         const progress = screen.getByTestId('ai-coding-request-progress');
         expect(progress).toHaveTextContent('Checking generated files');
         expect(progress).not.toHaveTextContent('no answer text has arrived yet');
-        expect(within(progress).queryByRole('progressbar')).toBeNull();
+        expect(within(progress).getByRole('progressbar')).toHaveAttribute('value', '1');
     }
     if (popover) {
         await act(async () => {

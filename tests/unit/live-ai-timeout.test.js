@@ -101,3 +101,30 @@ test.each([true, false])('live guide retry is bounded and only approves a valid 
         expect(approvals).toBe(succeeds ? 1 : 0);
     } finally { document.body.innerHTML = ''; }
 });
+
+test('developer dialogs pause the shared deadline once and preserve progress and request limits', async () => {
+    jest.resetModules();
+    jest.useFakeTimers().setSystemTime(1000);
+    try {
+        const {reserveLiveAiTestRequest: reserve, recordLiveAiTestValidatedFile: record,
+            waitForLiveAiDeveloperInput: wait, getLiveAiTestBudget: state} = require('../../src/utils/ai/testing/liveAiTestBudget');
+        const env = {FDO_E2E:'1', FDO_E2E_LIVE_AI:'1', FDO_TEST_AI_MAX_REQUESTS:'2'};
+        reserve(env);
+        const initial = state(env).deadline;
+        const testInfo = {timeout:600000, setTimeout(ms) { this.timeout = ms; }};
+        const monitor = createLiveAiTimeoutMonitor({testInfo, readBudget: async () => state(env), initialTimeout:600000, startedAt:1000});
+        await wait(async () => {
+            await expect(wait(async () => {
+                jest.advanceTimersByTime(900000);
+                expect(await monitor()).toBe(600000);
+                throw new Error('cancel');
+            }, env)).rejects.toThrow('cancel');
+            jest.advanceTimersByTime(1000);
+        }, env);
+        expect(state(env)).toMatchObject({developerWaitMs:901000, deadline:initial+901000, used:1});
+        record('/index.ts', env);
+        expect(state(env).deadline).toBe(initial+901000+120000);
+        reserve(env);
+        expect(() => reserve(env)).toThrow('limit reached');
+    } finally { jest.useRealTimers(); }
+});

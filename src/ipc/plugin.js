@@ -1,3 +1,4 @@
+import {createRegistryInstallStore} from '../utils/plugins/importing/registryInstallStore';
 import {buildWorkspace} from '../utils/plugins/runtime/buildWorkspace';
 import {inspectPluginFolder, installPluginFolder} from '../utils/plugins/importing/pluginFolderImport';
 import {registerPluginExportHandlers} from './pluginExport';
@@ -868,7 +869,8 @@ export function registerPluginHandlers() {
             const snapshot = await inspectPluginFolder(directory);
             if (event.sender.isDestroyed()) return {success: false, error: 'The importing window was closed.'};
             const token = uuidv4();
-            folderPreviews.set(owner, {token, snapshot, expires: Date.now() + 10 * 60 * 1000});
+            const installations = new Map(createRegistryInstallStore(PLUGINS_REGISTRY_FILE).all().map(plugin => [plugin.id, plugin]));
+            folderPreviews.set(owner, {token, snapshot, installations, expires: Date.now() + 10 * 60 * 1000});
             let metadataError = snapshot.bundleError || '', sourceMetadataError = '';
             try {normalizeAndValidatePluginMetadata(snapshot.metadata);} catch (error) {metadataError = error.message;}
             if (snapshot.sourceMetadata) try {normalizeAndValidatePluginMetadata(snapshot.sourceMetadata);} catch (error) {sourceMetadataError = error.message;}
@@ -887,13 +889,17 @@ export function registerPluginHandlers() {
         if (importingIds.has(data.id)) return {success: false, error: 'An import for this ID is already in progress.'};
         importingIds.add(data.id);
         try {
+            const previous = pending.installations.get(data.id);
+            if (data.replace && (!previous || data.replace.id !== data.id || data.replace.home !== previous.home || data.replace.mode !== data.mode))
+                return {success: false, error: 'The installation changed. Select the folder again.'};
             const result = await installPluginFolder(pending.snapshot, {id: data.id, mode: data.mode,
+                replacement: data.replace ? {previous, store: createRegistryInstallStore(PLUGINS_REGISTRY_FILE), runtime: PluginManager} : undefined,
                 pluginsDir: PLUGINS_DIR, registry: () => new PluginORM(PLUGINS_REGISTRY_FILE), build: buildUsingEsbuild,
                 normalizeMetadata: normalizeAndValidatePluginMetadata, sign: (home, label) => Certs.signPlugin(home, label), verify: home => Certs.verifyPlugin(home)});
             folderPreviews.delete(event.sender.id);
             PluginManager.sendToMainWindow(PluginChannels.on_off.DEPLOY_FROM_EDITOR, result.id);
-            NotificationCenter.addNotification({source: 'plugins', type: 'success', title: `${pending.snapshot.metadata.name}: imported`,
-                message: 'The plugin was installed inactive with no granted capabilities. Review it in Manage Plugins before activation.', actions: [{kind: 'manage-plugin', pluginId: result.id}]});
+            NotificationCenter.addNotification({source: 'plugins', type: 'success', title: `${pending.snapshot.metadata.name}: ${result.replaced ? 'replaced' : 'imported'}`,
+                message: result.replaced ? 'Settings, saved credentials and existing permissions were kept.' : 'The plugin was installed inactive with no granted capabilities. Review it in Manage Plugins before activation.', actions: [{kind: 'manage-plugin', pluginId: result.id}]});
             return result;
         } catch (error) {return {success: false, error: error.message};}
         finally {importingIds.delete(data.id);}

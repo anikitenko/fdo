@@ -650,8 +650,8 @@ const virtualFS = {
                 if (model) {
                     model.dispose()
                 }
-                this.parent.files[key].model.dispose()
-                if (key.endsWith(".ts") || key.endsWith(".tsx")) {
+                if (this.parent.files[key].model !== model) this.parent.files[key].model?.dispose?.()
+                if (model && (key.endsWith(".ts") || key.endsWith(".tsx"))) {
                     monaco.editor.setModelMarkers(model, "typescript", [])
                 }
                 delete this.parent.files[key]
@@ -1314,6 +1314,7 @@ const virtualFS = {
         return null;
     },
     getFileContent(fileName) {
+        if (!this.files[fileName]?.model) return this.files[fileName]?.content;
         const model = this.__ensureLiveModel(fileName);
         if (model) {
             const entry = this.__rememberModelState(fileName, model);
@@ -1333,6 +1334,7 @@ const virtualFS = {
     getLatestContent() {
         return Object.fromEntries(
             Object.keys(this.files).map((key) => {
+                if (!this.files[key].model) return [key, this.files[key].content ?? ""];
                 const model = this.__ensureLiveModel(key);
                 if (model) {
                     const entry = this.__rememberModelState(key, model);
@@ -1517,7 +1519,11 @@ const virtualFS = {
             suppressDefaultSelection = false,
             suppressCompilerRefresh = false
         } = options;
-        this.updateModel(fileName, model)
+        if (!model && typeof options.deferredContent === 'string') {
+            this.files[fileName] = {content: options.deferredContent, language: options.deferredLanguage, state: {}};
+        } else {
+            this.updateModel(fileName, model);
+        }
         if (this.__createTreeObjectItem(fileName, false, { suppressDefaultSelection }))
             if (!suppressTreeUpdate) {
                 this.notifications.addToQueue("treeUpdate", this.getTreeObjectSortedAsc())
@@ -1689,7 +1695,7 @@ const virtualFS = {
     },
 
     listModels() {
-        return Object.keys(this.files).map(key => this.files[key].model)
+        return Object.keys(this.files).map(key => this.files[key].model).filter(Boolean)
     },
 
     getDirectories() {

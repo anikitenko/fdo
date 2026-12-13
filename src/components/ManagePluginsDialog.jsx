@@ -1490,15 +1490,15 @@ const SelectPluginPanel = ({
         return [...entries.values()];
     }, [sharedLogicServices, capabilitiesDraft, plugin?.id]);
     const scopeCapabilities = useMemo(() => buildScopeCapabilities(scopePolicies), [scopePolicies]);
-    const processCapabilityChildren = useMemo(() => [{
-        id: 'system.process.start', capability: 'system.process.start',
-        title: getCapabilityPresentation('system.process.start').title,
-        description: getCapabilityPresentation('system.process.start').description,
+    const processCapabilityChildren = useMemo(() => ['system.process.start', 'system.process.start.elevated'].map(capability => ({
+        id: capability, capability,
+        title: getCapabilityPresentation(capability).title,
+        description: getCapabilityPresentation(capability).description,
         kind: 'capability', category: 'Process sessions', baseCapability: 'system.process.exec',
         fallback: false, userDefined: false, allowedRoots: [], allowedCwdRoots: [],
         allowedOperationTypes: [], allowedExecutables: [], allowedEnvKeys: [],
         timeoutCeilingMs: null, requireConfirmation: null,
-    }], []);
+    })), []);
     const availableScopeCapabilityIds = useMemo(
         () => new Set(scopeCapabilities.map((item) => item.capability)),
         [scopeCapabilities]
@@ -3246,7 +3246,7 @@ const SelectPluginPanel = ({
                         </Card>
                     ) : null}
                     <div style={{display: "grid", gridTemplateColumns: "minmax(220px, 1fr)", gap: "10px", alignItems: "start"}}>
-                        <FormGroup label="Timeout ceiling (ms)">
+                        <FormGroup label="Timeout ceiling (ms)" helperText="Applies to Exec and explicit session timeouts. Sessions without a timeout run until stopped or the process exits.">
                             <InputGroup
                                 type="number"
                                 value={customScopeDraft.timeoutCeilingMs}
@@ -3791,7 +3791,7 @@ const SelectPluginPanel = ({
                                                         {sharedAccessRequestButton(scopeItem.capability)}
                                                         <Checkbox
                                                             checked={hasCapability(scopeItem.capability)}
-                                                            disabled={!baseEnabled}
+                                                            disabled={!baseEnabled || (scopeItem.capability === 'system.process.start.elevated' && !hasCapability('system.process.start'))}
                                                             label={presentation.title}
                                                             onChange={(event) => setCapability(scopeItem.capability, event.target.checked)}
                                                         />

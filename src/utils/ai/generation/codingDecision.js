@@ -1,0 +1,83 @@
+// A decision suspends the current provider step before its output reaches any
+// file parser, repair loop, or automatic apply handler.
+export const DECISION_RULES = [
+    'DEVELOPER DECISIONS — applies before any output format or file generation.',
+    'Check supplied SDK declarations, completed source, tests and prior answers first. Facts established there are not developer choices. Use them directly. Never ask the developer to transcribe available APIs or generated code.',
+    'If you have a question, recommendation, uncertainty, missing requirement, or a choice the developer has not resolved, STOP. Never select an answer or proceed on an assumption.',
+    'Group all currently known questions together. Return only {"developerDecisions":[{"question":"...","options":["best choice","alternative","other alternative"]}]}. Provide three distinct, concrete answers, recommended first. Include the reason and tradeoff in the question or options. Do not request secrets.',
+    'If constrained to a different JSON schema, place FDO_ASK: followed by the JSON decision object in a free text field, such as a contract or the first source line. The host discards the entire draft.',
+    'Use the normal requested format only when no decisions remain. Follow every explicit developer answer throughout this task, including custom answers. Ask again if an answer conflicts with constraints or cannot be implemented. Never silently substitute another choice.',
+].join('\n');
+
+function findDecision(value) {
+    if (typeof value === 'string' && value.trimStart().startsWith('FDO_ASK:')) {
+        const parsed = JSON.parse(value.trimStart().slice('FDO_ASK:'.length));
+        return parsed.developerDecisions || parsed.developerDecision || parsed || {};
+    }
+    if (!value || typeof value !== 'object') return null;
+    if (Object.hasOwn(value, 'developerDecisions')) return value.developerDecisions || {};
+    if (Object.hasOwn(value, 'developerDecision')) return value.developerDecision || {};
+    for (const field of Object.values(value)) {
+        const decision = findDecision(field);
+        if (decision) return decision;
+    }
+    return null;
+}
+
+export function readCodingDecisions(content) {
+    const text = content.trim();
+    const json = text.replace(/^\x60{3}(?:json)?\s*([\s\S]*?)\s*\x60{3}$/i, '$1');
+    let decision;
+    if (text.includes('developerDecision') || text.includes('FDO_ASK:')) {
+        try {
+            decision = findDecision(json.startsWith('FDO_ASK:') ? json : JSON.parse(json));
+        } catch {
+            if (json.includes("FDO_ASK:") || /"developerDecisions?"\s*:/.test(json)) decision = {};
+        }
+    }
+    if (decision) {
+        const questions = Array.isArray(decision) ? decision : [decision];
+        if (!questions.length || questions.length > 20) throw new Error('Expected 1–20 developer questions.');
+        return questions.map(validateQuestion);
+    }
+    return proseDecisions(text);
+}
+
+function validateQuestion(decision) {
+    const {question, options} = decision || {};
+    if (typeof question !== 'string' || !question.trim() || question.length > 2000 ||
+        !Array.isArray(options) || options.length !== 3 ||
+        options.some(option => typeof option !== 'string' || !option.trim() || option.length > 1000) ||
+        new Set(options.map(option => option.trim().toLowerCase())).size !== 3) {
+        throw new Error('The assistant returned an incomplete decision. Ask for three distinct choices before continuing.');
+    }
+    return {question: question.trim(), options: options.map(option => option.trim())};
+}
+
+function proseDecisions(text) {
+    // Some providers reply with a prose question despite the structured contract.
+    const prose = text.split(/^### File:|^<<< SEARCH|^SOLUTION\b/m)[0].replace(/\x60{3}[\s\S]*?\x60{3}/g, '');
+    const lines = prose.split('\n').map(part => part.trim()).filter(part =>
+        /^(?:I (?:recommend|suggest)\b|Recommendation:|(?:Would you|Should (?:I|we)|Do you (?:want|prefer)|Which |What |How |Can you |Could you |Is it |Are you ).*\?$)/i.test(part));
+    if (!lines.length) return null;
+    return lines.map(line => ({
+        question: line.slice(0, 2000),
+        options: [
+            'Explain the tradeoffs before I decide',
+            'Show me three concrete approaches',
+            'Leave this part out of the current change',
+        ],
+    }));
+}
+
+export async function runWithDeveloperDecisions({prompt, answers, run, ask}) {
+    for (;;) {
+        const context = answers.length ? '\nBinding developer answers for this task, in order:\n' + JSON.stringify(answers) : '';
+        const result = await run(prompt + '\n\n' + DECISION_RULES + context);
+        if (!result.success || typeof result.content !== 'string') return result;
+        const questions = readCodingDecisions(result.content);
+        if (!questions) return result;
+        const submitted = await ask(questions);
+        questions.forEach(({question}, index) => answers.push({question, answer: submitted[index]}));
+    }
+}

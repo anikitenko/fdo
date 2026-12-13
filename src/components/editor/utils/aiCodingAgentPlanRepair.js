@@ -73,6 +73,7 @@ export function buildValidationRepairPlanPrompt({
     validationErrors = [],
     repairPaths = [],
     protectTests = false,
+    generatedTestRetry = false,
 } = {}) {
     const trimmedInvalidResponse = String(invalidResponse || "").trim();
     const invalidPreview = trimmedInvalidResponse.length > 4000
@@ -104,6 +105,8 @@ ${repairPaths.length ? 'Follow the response format supplied by the host for this
 
 Hard requirements:
 - Do not import FDO host/editor implementation files (components/editor/*, components/plugin/*, ipc/*, VirtualFS.js, PluginContainer.jsx, PluginPage.jsx, pluginTestRunner.js, validateGeneratedPluginFiles.js).
+${generatedTestRetry ? `- Only the new test failed without an identified implementation owner. Trace the failure against the actual implementation. Correct only a demonstrable fixture, selector or input setup defect. Preserve all test names, assertions in order and exact expected arguments. Never skip a test, substitute constants for measured values or weaken checks. If the implementation is wrong or uncertain, stop for review.
+- DOM textContent concatenates adjacent elements without separators. For boundary-sensitive checks read the specific element or individual text nodes. Keep the original expected pattern.` : ''}
 ${protectTests ? `- The failing tests, fixtures, snapshots and acceptance criteria are read-only evidence. Trace each failure through the real inputs and the original requirements. Correct the underlying implementation and preserve its public contract across inputs.
 - If several tests stop in the same click helper, compare its selector and event with the candidate's renderOnLoad bindings, then trace the handler through createBackendReq to the registered backend operation. Identify the first missing step. A passing status action establishes only its own binding.
 - Never hard-code a test result, skip a check or move expected behavior into a test-only code path. If the assertion contradicts the documented behavior, or the runner itself failed, stop and identify the discrepancy for review instead of proposing edits.` : `- When the diagnostic identifies an invalid test import, incompatible API call or missing setup, repair that specific defect and preserve the asserted behavior. Use the documented contract and literal inputs to establish expected values.

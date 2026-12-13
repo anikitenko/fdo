@@ -165,6 +165,7 @@ contextBridge.exposeInMainWorld('electron', {
         planCode: (data) => ipcRenderer.invoke(AiCodingAgentChannels.PLAN_CODE, data),
         getGenerationCheckpoint: data => ipcRenderer.invoke(AiCodingAgentChannels.GET_GENERATION_CHECKPOINT, data),
         discardGenerationCheckpoint: data => ipcRenderer.invoke(AiCodingAgentChannels.DISCARD_GENERATION_CHECKPOINT, data),
+        answerDecision: data => ipcRenderer.invoke(AiCodingAgentChannels.ANSWER_DECISION, data),
         reviewSkill: (data) => ipcRenderer.invoke(AiCodingAgentChannels.REVIEW_SKILL, data),
         cancelRequest: (data) => ipcRenderer.invoke(AiCodingAgentChannels.CANCEL_REQUEST, data),
         recordLifecycle: (data) => ipcRenderer.invoke(AiCodingAgentChannels.RECORD_LIFECYCLE, data),

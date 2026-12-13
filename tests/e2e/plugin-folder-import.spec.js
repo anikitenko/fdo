@@ -95,3 +95,66 @@ export function inspect() {return createProcessExecActionRequest({scope:'git',co
         await fs.rm(root, {recursive:true,force:true});
     }
 });
+
+test('folder replacement requires review and keeps credentials and permissions', async () => {
+    test.setTimeout(90000);
+    const root = await fs.mkdtemp(path.join(os.tmpdir(), 'fdo-replace-'));
+    let app;
+    try {
+        app = await launchElectronApp(electron, {isolatedUserDataDir:true});
+        const page = await app.firstWindow();
+        await page.waitForFunction(() => !!window.electron?.plugin?.inspectFolder);
+        await ensureRootCertificate(page);
+        const writeVersion = async version => {
+            const metadata = {name:'SSTP VPN', version, author:'Test fixture', description:'Folder replacement test', icon:'shield'};
+            await fs.writeFile(path.join(root,'package.json'), JSON.stringify({...metadata,name:'sstp-vpn',source:'index.ts',fdo:{displayName:metadata.name}}));
+            await fs.writeFile(path.join(root,'index.ts'), `const {FDO_SDK} = require('@anikitenko/fdo-sdk');
+                class Fixture extends FDO_SDK {
+                    get metadata() {return ${JSON.stringify(metadata)};}
+                    init() {} render() {return '<p>Test</p>';}
+                }
+                new Fixture();`);
+        };
+        await writeVersion('1.0.0');
+        const initial = await page.evaluate(async directory => {
+            const preview = await window.electron.plugin.inspectFolder(directory);
+            return window.electron.plugin.installFolder({token:preview.token,id:'sstp-vpn',mode:'build'});
+        },root);
+        expect(initial.success).toBe(true);
+        const installed = () => page.evaluate(async () => (await window.electron.plugin.getAll()).plugins.filter(p => p.id === 'sstp-vpn'));
+        const [before] = await installed();
+        await page.evaluate(async () => {
+            await window.electron.plugin.setCapabilities('sstp-vpn',['secrets.use','secrets.get']);
+            await window.electron.credentialSettings.saveSecret('sstp-vpn','sstpc.password','synthetic-test-only');
+        });
+        const entries = () => page.evaluate(async () => (await window.electron.credentialSettings.state('sstp-vpn')).entries);
+        const saved = await entries();
+        expect(saved).toContainEqual(expect.objectContaining({key:'sstpc.password'}));
+        await writeVersion('1.1.0');
+        await app.evaluate(({dialog}, directory) => {dialog.showOpenDialog = async () => ({canceled:false,filePaths:[directory]});}, root);
+        await page.getByPlaceholder('Search...', {exact:true}).click();
+        await page.getByPlaceholder('Search commands...').fill('Create Plugin');
+        await page.getByRole('menuitem', {name:/^Create Plugin/}).click();
+        const button = name => page.getByRole('button',{name,exact:true});
+        await button('Select folder').click();
+        await button('Review replacement').click();
+        await expect(page.getByText('Settings and credentials stay in place')).toBeVisible();
+        await button('Cancel').click();
+        expect((await installed())[0].home).toBe(before.home);
+        await button('Review replacement').click();
+        await page.evaluate(() => document.querySelectorAll('.bp6-toast button[aria-label="Close"]').forEach(button => button.click()));
+        await expect(page.locator('.bp6-toast:visible')).toHaveCount(0,{timeout:15000});
+        await page.locator('.bp6-dialog:visible').last().screenshot({path:test.info().outputPath('review.png'),animations:'disabled'});
+        await button('Replace plugin').click();
+        await expect.poll(() => page.locator('.bp6-dialog:visible').allTextContents(), {timeout:22000}).toEqual([]);
+        const after = await installed();
+        expect(after).toHaveLength(1);
+        expect(after[0].metadata.version).toBe('1.1.0');
+        expect(after[0].home).not.toBe(before.home);
+        expect(after[0].capabilities).toEqual(expect.arrayContaining(['secrets.use','secrets.get']));
+        expect(await entries()).toEqual(saved);
+    } finally {
+        if (app) await closeElectronApp(app);
+        await fs.rm(root,{recursive:true,force:true});
+    }
+});

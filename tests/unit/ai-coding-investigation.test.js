@@ -197,3 +197,24 @@ test('a large multibyte observation cannot consume the final-report reserve or o
     expect(result.observations[0].result).toContain('truncated');
     expect(result.budget.tokens).toBeGreaterThanOrEqual(4000);
 });
+
+test('developer review time does not exhaust the investigation budget', async () => {
+    jest.useFakeTimers();
+    try {
+        let wait;
+        const result = await runCodingInvestigation({
+            prompt:'Review', files, budget, initialActions:[],
+            onWaitControl: control => {wait = control;},
+            ask: async () => {
+                wait(true);
+                jest.advanceTimersByTime(budget.durationMs * 3);
+                wait(false);
+                return success(report());
+            },
+        });
+        expect(result.status).toBe('completed');
+        expect(wait).toBeNull();
+    } finally {
+        jest.useRealTimers();
+    }
+});

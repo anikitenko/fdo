@@ -191,11 +191,38 @@ test('foreground process guidance requires installed public exports and identifi
     const {dirname, resolve} = require('node:path');
     const types = dirname(require.resolve('@anikitenko/fdo-sdk'));
     const content = readFileSync(resolve(types, '@types/index.d.ts'), 'utf8');
-    const index = buildFdoSdkKnowledgeIndex([{path: 'index.d.ts', content}]);
+    const index = buildFdoSdkKnowledgeIndex([{path: 'index.d.ts', content},
+        {path: 'DOM.d.ts', content: readFileSync(resolve(types, '@types/DOM.d.ts'), 'utf8')},
+        {path: 'DOMInput.d.ts', content: readFileSync(resolve(types, '@types/DOMInput.d.ts'), 'utf8')},
+        {path: 'utils/scopedProcesses.d.ts', content: readFileSync(resolve(types, '@types/utils/scopedProcesses.d.ts'), 'utf8')}]);
     const guidance = scopedProcessGuidance(index, 'Run a foreground process using sudo');
-    for (const term of ['requestScopedProcessStart', 'requestScopedProcessStop', 'cannot grant OS elevation', 'absolute command path', 'stdin', 'sessionId', 'this.secrets.get(key)', 'fresh one-time code', 'second password prompt']) {
+    for (const term of ['requestScopedProcessStart', 'requestScopedProcessStop', 'system.process.start.elevated', 'elevated: true', 'elevationMessage', 'omit timeoutMs', 'requestScopedProcessStop(session.sessionId)', 'absolute command path', 'stdin', 'sessionId', 'this.secrets.get(key)', 'fresh one-time code', 'second password prompt']) {
         expect(guidance).toContain(term);
     }
+    expect(scopedProcessGuidance(index, 'Start an elevated VPN')).toContain('system.process.start.elevated');
+    const renderer = buildCodingEvidence(index, {targetPath: '/render.tsx', prompt: 'Build a styled login screen'});
+    for (const term of ['class DOMInput extends DOM', 'constructor(id?: string, styleOptions?: Partial<DOMOptions>',
+        'createInput(type: string): string', 'interface DOMOptions', 'style: DOMStyleMap', 'interface DOMStyleMap']) {
+        expect(renderer).toContain(term);
+        expect(guidance).toContain(term);
+    }
+    for (const term of ['ScopedProcessGap', 'droppedBytes', 'fromSequence', 'resolveRenderOnLoadSource', 'process.parentPort', 'PluginRegistry.registerPlugin']) {
+        expect(guidance).toContain(term);
+    }
+    expect(guidance).toContain('fresh session with its own ID, pending exited promise and event iterator');
+    expect(scopedProcessGuidance(index, 'Use UAC')).toContain('elevationMessage');
     expect(scopedProcessGuidance(index, 'Change the dashboard colors')).toBe('');
     expect(scopedProcessGuidance([{path: 'private/index.d.ts', content}], 'VPN')).toContain('does not establish');
+});
+
+test('process working directories are selected from referenced custom policies only', () => {
+    const {processDirectoryGuidance} = require('../../src/utils/ai/generation/codingEvidence');
+    const lookup = scope => ({userDefined: scope !== 'git', allowedCwdRoots: ['/' + scope], allowedEnvKeys: ['PRIVATE']});
+    const files = [{content: 'declareCapabilities() { return ["system.process.scope.sstpc", "system.process.scope.git"]; }'}];
+    const result = processDirectoryGuidance('Update VPN', files, lookup);
+    expect(result).toContain('"/sstpc"');
+    expect(result).toContain('payload.cwd');
+    expect(result).not.toMatch(/git|PRIVATE/);
+    expect(processDirectoryGuidance('requestScopedProcessStart("client", payload)', [], lookup)).toContain('"/client"');
+    expect(processDirectoryGuidance('unrelated', [], lookup)).toBe('');
 });

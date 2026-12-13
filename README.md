@@ -370,7 +370,11 @@ for the native CLI regression suite.
 
 Open a `.md` or `.markdown` file in the built-in IDE to switch between **Code**, **Preview**, and **Split** views. Markdown previews follow unsaved edits; switching views preserves Monaco's cursor and undo history.
 
-Create Plugin → **Select folder** inspects local source projects and extracted FDO exports. A compiled export can be installed with its existing signature, or rebuilt from its included source. Source projects use FDO's compiler and default `root` signing certificate; install/build scripts are not executed. Imports preserve source and binary assets, stay inactive with no grants, and never overwrite installed IDs. Fix missing dependencies or metadata in the source folder and select it again if inspection/build fails. URL import is no longer offered here.
+Create Plugin → **Select folder** inspects local source projects and extracted FDO exports. A compiled export can be installed with its existing signature, or rebuilt from its included source. Source projects use FDO's compiler and default `root` signing certificate. FDO skips package install and build scripts. New imports preserve source and binary assets and start inactive with no grants.
+
+When the ID matches an installed local plugin, choose **Review replacement** to compare versions and inspect permissions. Choose **Replace plugin** only if you trust the selected code with the existing permissions and saved credentials. FDO verifies the signed bundle or locally signed build, keeps settings and custom scopes, and restarts a running plugin. To keep both copies, enter a different ID. Update GitOps and registry installations through their original source.
+
+Fix missing dependencies or metadata in the source folder and select it again if inspection/build fails. URL import is no longer offered here.
 
 If an undeployed saved workspace occupies an ID, **Safe release ID** archives the draft before releasing it. Close its editor first. Expand **Archived drafts** under that ID to restore it when no current draft or installed plugin uses the ID.
 

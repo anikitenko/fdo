@@ -760,7 +760,16 @@ const PluginManager = {
                 getGrants: () => resolveHostGrantedCapabilities({
                     pluginCapabilities: new PluginORM(this.pluginConfigFile).getPlugin(id)?.capabilities || [],
                 }),
-                audit: event => this.tracePluginEvent(id, `process.${event.event}`, event),
+                audit: event => {
+                    this.tracePluginEvent(id, `process.${event.event}`, event);
+                    // SDK 1.11 normalizes broker errors to their public code.
+                    if (event.reason === 'CWD_OUTSIDE_ALLOWED_ROOTS') {
+                        void Promise.resolve(NotificationCenter.addNotification({...notificationContext, type: 'warning',
+                            groupKey: `process-cwd:${id}:${event.scopeId}`,
+                            title: `${displayName} could not start a process`, message: event.message,
+                        })).catch(() => {});
+                    }
+                },
                 confirm: async preview => {
                     const result = await dialog.showMessageBox({
                         type: 'warning', ...preview, buttons: ['Cancel', 'Start'],

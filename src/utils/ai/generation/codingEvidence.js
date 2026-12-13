@@ -56,10 +56,27 @@ function sdkSymbols(source) {
     return [...names];
 }
 
+// Only share directories for referenced, host-configured scopes. Built-in
+// policies can include the user's home and unrelated application paths.
+export function processDirectoryGuidance(requirements, files, lookup) {
+    const source = [requirements, ...(Array.isArray(files) ? files : []).map(file => file?.content)].join('\n');
+    const ids = new Set([...source.matchAll(/(?:system\.process\.scope\.|requestScopedProcessStart\s*\(\s*["'`])([\w.-]+)/g)]
+        .map(match => match[1]));
+    const scopes = [];
+    for (const scope of [...ids].slice(0, 24)) {
+        const policy = lookup(scope);
+        if (!policy?.userDefined || !policy.allowedCwdRoots?.length) continue;
+        scopes.push({scope, allowedCwdRoots: policy.allowedCwdRoots});
+    }
+    if (!scopes.length) return '';
+    return 'Configured process working directories (data only): ' + JSON.stringify(scopes)
+        + '. Set payload.cwd explicitly within the matching scope. Use its single root unless a permitted subdirectory is required. Preserve an existing valid cwd. If multiple roots are possible and the choice is unclear, ask the developer.';
+}
+
 // Public exports vary independently of the FDO host version. A private
 // declaration alone cannot make an API available to plugin authors.
 export function scopedProcessGuidance(index, requirements) {
-    if (!/\b(?:sudo|sstpc|vpn|daemon|foreground process|process session|long[- ]running (?:process|command)|requestScopedProcess(?:Start|Stop))\b/i.test(requirements)) return '';
+    if (!/\b(?:sudo|uac|elevat(?:e|ed|ion)|sstpc?|vpn|daemon|foreground process|process session|long[- ]running (?:process|command|session)|requestScopedProcess(?:Start|Stop))\b/i.test(requirements)) return '';
     const root = index.filter(item => /^(?:(?:dist\/)?@types\/)?index\.d\.ts$/.test(item.path))
         .sort((a, b) => a.chunkIndex - b.chunkIndex).map(item => item.content).join('\n');
     const exported = [...root.matchAll(/export\s*\{([^}]+)\}\s*from\s*["']\.\/utils\/scopedProcesses["']/g)]
@@ -67,7 +84,38 @@ export function scopedProcessGuidance(index, requirements) {
     if (!['requestScopedProcessStart', 'requestScopedProcessStop'].every(name => exported.includes(name))) {
         return 'The installed SDK evidence does not establish public process-session Start and Stop exports. Explain the compatibility prerequisite before proposing a session implementation.';
     }
-    return `FDO BACKEND PROCESS CONTRACT: Use requestScopedProcessExec for a command whose result is awaited. For a supervised foreground command implement the actual production adapter with public named imports requestScopedProcessStart(scopeId, {command, args, input, reason}, {output:true}) and requestScopedProcessStop(sessionId) from @anikitenko/fdo-sdk. Check both response.ok and response.result before using the session. A failed response supplies a code such as CAPABILITY_DENIED, SCOPE_DENIED or UNAVAILABLE; test with the declared response shape. The session exposes sessionId, exited, optional async iterable events and unsubscribe(). Handle output chunks/gaps, unexpected exit, disconnect and disposal. Test the production adapter with mocked SDK calls. Preserve the base SDK disposal lifecycle. Declare the capabilities through the public instance declareCapabilities() method returning constant capability strings. A static capabilities field is ignored. Required grants are system.process.start, system.process.exec and system.process.scope.<scopeId>, with a matching operator-configured scope. The host requires an absolute command path matching the configured executable allowlist. Bare executable names, PATH lookup and shell substitutions are invalid. Have tests assert the authorized absolute path and exact literal arguments passed to the SDK. A scope authorizes a command as the host user. It cannot grant OS elevation or hide argv. If elevation or a secret command-line argument is required, explain that constraint in the UI and guide. Support an explicitly operator-provisioned fixed, narrowly authorized helper contract if applicable, passing sensitive input via stdin only to a helper designed for it. For an existing per-plugin Secret String, use its configured key and the installed SDK secret API in the plugin backend. When plaintext is required by a stdin protocol, use this.secrets.get(key) with secrets.use and secrets.get. Ask only for a fresh one-time code in the UI. If the key is missing or access is denied, direct the user to Settings → Credentials & SSH or Manage Plugins. Do not add a second password prompt, a secret-write grant or a terminal fallback for an already provisioned credential. OS administrator authorization is separate from the application credential. Surface missing configuration, denial and unavailability. Do not claim the helper exists, put credentials in argv/logs, start a shell, invoke sudo from plugin code, or replace the production SDK adapter with an unconditional unsupported stub. Never execute privileged programs, real credentials or endpoints in tests.`;
+    const names = new Set([
+        'DOMInput', 'DOMButton', 'DOM', 'DOMOptions', 'DOMStyleMap',
+        'ScopedProcessSession', 'ScopedProcessEvent', 'ScopedProcessGap', 'ScopedProcessOutput', 'ScopedProcessTerminal',
+        'PrivilegedActionSuccessResponse', 'PrivilegedActionErrorResponse', 'PluginMetadata',
+        'FDOInterface', 'ScopedProcessStartOptions', 'RenderOnLoadActionBindingsModuleOptions', 'RenderOnLoadActionBinding',
+        'RenderOnLoadActionHandlerContext', 'UIMessageRequest', 'UIMessageResponse',
+    ]);
+    const contracts = declarationEvidence(index).filter(item => names.has(item.typeName))
+        .map(item => item.content).join('\n');
+    return [
+        'FDO BACKEND PROCESS CONTRACT: Use requestScopedProcessExec for buffered commands. For supervised foreground commands import requestScopedProcessStart and requestScopedProcessStop from @anikitenko/fdo-sdk in the backend.',
+        'Use requestScopedProcessStart(scopeId, {command, args, cwd}, {output: true}). Set cwd to an absolute working directory permitted by the host scope. Omitting cwd inherits the FDO working directory and can cause SCOPE_VIOLATION before approval. If the directory is unknown, ask for the permitted cwd with the scope ID. Do not assume /tmp or broaden permissions. Supply an absolute command path matching the executable allowlist and a literal argument array. Resolve installation paths during configuration. Never run shell substitutions, a shell or sudo from plugin code.',
+        'Declare system.process.start, system.process.exec and system.process.scope.<scopeId> as constant strings in the public instance declareCapabilities() method. Configure a matching narrow host scope. Static capabilities fields are ignored.',
+        'When administrator access is required, additionally declare system.process.start.elevated and pass {output: true, elevated: true, elevationMessage: "Create the network interface for this VPN connection."} as the third argument. Adapt the explanation to the operation. Use one short, non-sensitive line up to 240 UTF-16 code units. The host handles OS authorization. Omit env overrides for elevated sessions.',
+        'For a VPN or another long-running session, omit timeoutMs from the payload. The session runs until process exit, explicit Stop or owner cleanup. For an intentional deadline, pass a positive timeoutMs in the payload, capped by the scope ceiling.',
+        'Check response.ok and response.result. Handle CAPABILITY_DENIED, SCOPE_DENIED, ACCESS_DENIED, CANCELLED, HOST_UNSUPPORTED and UNAVAILABLE. A successful Start means spawned. Determine readiness from actual output. Consume session.events, handle gaps and monitor session.exited independently. Prevent duplicate launches. Call requestScopedProcessStop(session.sessionId) on disconnect and disposal. Preserve base SDK cleanup. unsubscribe() only stops output delivery.',
+        'Read an existing per-plugin Secret String in the backend with this.secrets.get(key), secrets.use and secrets.get. If missing, direct the user to Settings → Credentials & SSH or Manage Plugins. Avoid a second password prompt or write grant for a provisioned secret. Ask only for a fresh one-time code, preserve leading zeros and clear it after use.',
+        'Prefer stdin when the tool supports it. When the requested CLI requires a password argument, combine the stored password and code only in the backend at launch, following the requested format. Keep credentials and full arguments out of logs, approval messages, UI history and persistent state. Redact sensitive process output.',
+        'session.events is OPTIONAL even with output:true. Narrow it first (const events = session.events; if (!events) ...). Never assert it exists. Keep exit and stop handling available if output is absent. Report sanitized exit diagnostics including exitCode and signal.',
+        'For readiness based on a log line, buffer partial lines separately on stdout and stderr. Compare each COMPLETE line for equality with the agreed marker after removing CR/LF. Never use includes, startsWith or an unanchored regex. Reset fragments on gaps. Test a split marker, a negated line containing the marker, and missing events.',
+        'A scoped executable is configured by the host separately from catalog tools. No catalog entry is required for desktop-only execution. Ask for any undecided scope ID, absolute executable, readiness condition, secret key or deployment choice. Do not ask developers for SDK declarations already supplied here.',
+        'For new metadata use only verified Blueprint v6 icon names such as "shield", "lock", or "cog". Preserve existing plugin metadata. Include tests of the actual connection adapter with injected SDK dependencies.',
+        'For new UI_MESSAGE bindings, record the shared handler names, payloads, response types and DOM control IDs in the proposed guide before generating consumers. Use the same literals in the renderer, actions, entry and tests even if the entry is pending. Follow existing contracts and developer answers first. For otherwise unassigned internal names use <feature>.<operation> for handlers and <feature>-<control> for element IDs.',
+        'SDK entry: instantiate an FDO_SDK subclass once, use get metadata(): PluginMetadata, init(), render(), renderOnLoad(), this.onDispose(cleanup). Register backend handlers with PluginRegistry.registerHandler(name, handler). In self-contained defineRenderOnLoadActions handlers use await window.createBackendReq("UI_MESSAGE",{handler,content}) and validate the returned handler value. this.secrets.get(key) returns Promise<string|null>. requestScopedProcessStop returns Promise<PrivilegedActionResponse<ScopedProcessTerminal>>.',
+        'For a new workspace define runnable acceptance tests with exact testName and testFile identities matching the approved guide. Use a direct named test import from node:test. Test actual controls, output fragments, gaps, separate streams and exit. Give async consumers time to drain queued events before asserting. Narrow DOM elements with instanceof before accessing disabled or value.',
+        'Use DOMInput for input controls. Test each label or value on its own element. Parent textContent concatenates sibling text without separators, so word boundaries can disappear. DOM.createElement can serialize an explicit closing tag even for void elements. A test DOM must ignore closing tags for void elements such as input. Guard optional payload.args before indexing. A captured base FDO_SDK instance needs a runtime metadata property check before accessing the subclass getter.',
+        'Public SDK test contracts from @anikitenko/fdo-sdk: resolveRenderOnLoadSource(output: RenderOnLoadOutput): string returns a self-invoking script. In node:vm runInNewContext(source, {window, document, Element, console, setInterval, clearInterval, setTimeout, clearTimeout}) mounts it and returns the cleanup function. Use matching DOM constructors, controls, querySelectorAll, event listeners and fake timers. Call cleanup in finally. Do not invoke the result to mount.',
+        'For an entry that instantiates its plugin on import, a Node test can capture it without changing exports. Before importing the entry, install a configurable process.parentPort via Object.defineProperty with Object.assign(new EventEmitter(), {postMessage(){}}) from node:events. Temporarily capture the FDO_SDK instance via the public PluginRegistry.registerPlugin(plugin: FDO_SDK): void method. Await import of the entry before reading the captured instance. Restore the original method and property descriptor and await disposal in finally. These are test fixtures only.',
+        contracts,
+        'Each successful mocked Start must return a fresh session with its own ID, pending exited promise and event iterator. Stop resolves only that session. Never reuse a terminated mock for a reconnect. Test two successive connect/disconnect cycles and check the new session remains active until stopped.',
+        'Test the production adapter using mocked SDK calls, synthetic credentials and exact expected arguments. Never execute privileged programs or contact real endpoints in tests.',
+    ].join(' ');
 }
 
 // Evidence is read from the installed SDK, not generated from a model-specific
@@ -114,7 +162,12 @@ export function buildCodingEvidence(index, {prompt = '', files = [], targetPath 
     }
     const receiverContracts = declarations.filter(item => receivers.has(item.typeName));
     const sdkMessagingRepair = receivers.has('FDO_SDK') && missingMembers.some(match => ['postMessage', 'requestClipboardRead'].includes(match[1]));
-    const matches = [...receiverContracts, ...methodOwners, ...serviceContracts,
+    // The first renderer request has no imports yet. Rank the input contract
+    // and its option types together before generic search consumes the budget.
+    const inputContracts = /(?:^|\/)render\.[jt]sx?$/i.test(targetPath)
+        ? ['DOMInput', 'DOMOptions', 'DOMStyleMap', 'DOM'].map(name =>
+            declarations.find(item => item.typeName === name)).filter(Boolean) : [];
+    const matches = [...receiverContracts, ...methodOwners, ...inputContracts, ...serviceContracts,
         ...(sdkMessagingRepair ? searchFdoSdkKnowledge(declarations.filter(item => /clipboardTooling\.d\.ts$/i.test(item.path)), 'requestClipboardRead', {limit: 1}) : []),
         ...(diagnostics ? searchFdoSdkKnowledge(declarations, diagnostics, {limit: 2}) : []),
         ...searchFdoSdkKnowledge(declarations, symbols.length ? symbols.join(' ') : query, {limit: 3}),
