@@ -1,4 +1,4 @@
-import {workspaceMetadataContract} from '../../src/utils/ai/generation/workspaceMetadata';
+import {workspaceIconIssues, workspaceMetadataContract} from '../../src/utils/ai/generation/workspaceMetadata';
 import {createPluginTemplateFiles} from '../../src/components/editor/utils/virtualTemplates';
 
 const baseline = Object.entries(createPluginTemplateFiles({name: 'sstpc-connect'})).map(([path, content]) => ({path, content}));
@@ -35,4 +35,14 @@ test('staged generation supplies the entry source and rejects a candidate that d
         .rejects.toThrow(/metadata/);
     expect(request.mock.calls[0][0].prompt).toContain('sstpc-connect');
     expect(request.mock.calls[1][0].prompt).toContain(entry.content);
+});
+
+test('checks Blueprint icons returned from a separate metadata module without executing the plugin', () => {
+    const candidate = {
+        '/index.ts': 'import {metadata} from "./metadata"; class Plugin {get metadata() {return metadata;}}',
+        '/metadata.ts': 'export const metadata = {name:"VPN", version:"1.0.0", author:"Example", description:"VPN", icon:"shield-halved"};',
+    };
+    expect(workspaceIconIssues(candidate)).toEqual([expect.stringContaining('Invalid metadata.icon')]);
+    candidate['/metadata.ts'] = candidate['/metadata.ts'].replace('shield-halved', 'shield');
+    expect(workspaceIconIssues(candidate)).toEqual([]);
 });

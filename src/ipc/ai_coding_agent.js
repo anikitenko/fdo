@@ -14,7 +14,8 @@ import {open, writeFile, unlink} from 'node:fs/promises';
 import {createGenerationCheckpointStore, generationCheckpointSummary, generationImageFingerprint} from '../utils/ai/generation/codingGenerationCheckpoint';
 import {codingFailureMetadata} from '../utils/ai/assistant/aiCodingFailure';
 import {createPluginGuideReview} from "../utils/plugins/authoring/pluginGuideReview";
-import {validatePluginTypeScriptRepair} from '../utils/sdk/pluginWorkspaceTypecheck';
+import {scopedReadinessIssues} from '../utils/plugins/validation/scopedProcessReadiness';
+import {typecheckPluginWorkspace, validatePluginTypeScriptRepair} from '../utils/sdk/pluginWorkspaceTypecheck';
 import {stampSkillFingerprint} from '../utils/sdk/installedSdkCapabilities';
 import {readPluginAcceptanceCriteria} from '../utils/plugins/authoring/pluginAcceptanceCriteria';
 import {createInstalledSdkValidator} from '../utils/sdk/installedSdkValidation';
@@ -31,7 +32,7 @@ import {inspectOpenCodeModel} from "../utils/ai/providers/opencodeProvider.cjs";
 import {inspectOpenRouterModel} from "../utils/ai/providers/openRouterProvider.cjs";
 import {ollamaLlmOptions, inspectOllamaModel} from "../utils/ai/providers/ollamaProvider.cjs";
 import {observeIpcSender, sendToIpcSender} from "../utils/desktop/ipcReplyTarget";
-import {assertLiveAiTestRequestsAvailable, reserveLiveAiTestRequest, recordLiveAiTestValidatedFile} from "../utils/ai/testing/liveAiTestBudget";
+import {waitForLiveAiDeveloperInput, assertLiveAiTestRequestsAvailable, reserveLiveAiTestRequest, recordLiveAiTestValidatedFile} from "../utils/ai/testing/liveAiTestBudget";
 import {CODEX_PROPOSAL_FEATURES, createPluginAssistantIsolation} from "../utils/plugins/security/pluginAssistantIsolation";
 import {extractCodexFailure} from "../utils/ai/codex/codexCliJson";
 import {app, ipcMain} from "electron";
@@ -43,12 +44,13 @@ import {createCodingFirstContentDeadline, createCodingAnswerDeadline} from "../u
 import {generateStagedWorkspace, useStagedWorkspaceGeneration} from "../utils/ai/generation/codingWorkspaceGeneration";
 import {readWorkspaceRepairScope} from '../utils/plugins/validation/workspaceRepairScope';
 import {PLUGIN_SCAFFOLD_GUIDE_RULES, ensurePluginScaffoldGuide, reviewPluginScaffoldGuide} from '../utils/plugins/authoring/pluginScaffoldGuide';
+import {mergeValidationRepairResponse} from '../components/editor/utils/aiCodingAgentPlanRepair';
 import {parseAiWorkspacePlanResponse} from '../components/editor/utils/aiCodingAgentPlanResponse';
 import {isExistingPluginFeatureRequest} from '../components/editor/utils/aiCodingAgentRouting';
 import {isExplicitMultiFileEdit} from '../components/editor/utils/aiCodingAgentExecutionIntent';
 import {assistantInputCapabilities, imageSupportLabel} from '../utils/ai/assistant/aiAssistantInputCapabilities';
 import {getCachedFdoSdkKnowledgeIndex} from '../utils/sdk/installedSdkKnowledge';
-import {workspaceMetadataContract} from '../utils/ai/generation/workspaceMetadata';
+import {workspaceIconIssues, workspaceMetadataContract} from '../utils/ai/generation/workspaceMetadata';
 import {buildCodingEvidence, scopedProcessGuidance} from '../utils/ai/generation/codingEvidence';
 import {AI_PROVIDER_EMPTY_RESPONSE, isAiCodingOutputLimitError, withCodingOutputRecovery} from "../utils/ai/assistant/aiCodingOutputRecovery";
 import {isAiCodingTransientError, isAiCodingProviderTimeoutError, withCodingTransientRecovery} from "../utils/ai/assistant/aiCodingTransientRecovery";
@@ -937,7 +939,7 @@ async function runGeminiCliStream(event, requestId, assistantInfo, prompt, {defe
     }
 }
 
-async function runCodingPrompt(event, requestId, assistantInfo, prompt, { image = null, workspace = false, workspaceFiles, repairPaths, repairRecoveryPath, refreshGuideFingerprint, userRequirements, generationCheckpoint, investigationStep = false, maxOutputTokens, developerAnswers } = {}) {
+async function runCodingPrompt(event, requestId, assistantInfo, prompt, { image = null, workspace = false, workspaceFiles, repairPaths, repairRecoveryPath, refreshGuideFingerprint, userRequirements, generationCheckpoint, investigationStep = false, maxOutputTokens, developerAnswers, smartRequest } = {}) {
     registerActiveCodingRequest(requestId, {answers: developerAnswers});
     let stopObservingSender = () => {};
     let cliSession;
@@ -967,7 +969,10 @@ async function runCodingPrompt(event, requestId, assistantInfo, prompt, { image 
         if (investigationStep) {
             return await runCodingPromptAttempt(event, requestId, assistantInfo, prompt, {maxOutputTokens, maximumResponseCharacters: 24000});
         }
-        const processGuidance = workspace ? getEvidence(userRequirements || prompt, scopedProcessGuidance) : '';
+        const processGuidance = workspace || smartRequest
+            ? getEvidence(smartRequest || userRequirements || prompt, scopedProcessGuidance) : '';
+        const processWorkspace = smartRequest && processGuidance ? workspaceFiles || [] : undefined;
+        if (smartRequest && processGuidance) prompt += '\n\n' + processGuidance;
         const initialEvidence = workspace ? getEvidence({prompt, files: workspaceFiles || []}) : '';
         prompt += '\n\n' + buildPublishingAgentContext(workspace ? workspaceFiles : undefined);
         prompt += '\n\n' + pluginAuthoringInstructions(Object.fromEntries((workspaceFiles || []).map(file => [file.path, file.content])));
@@ -982,7 +987,7 @@ async function runCodingPrompt(event, requestId, assistantInfo, prompt, { image 
         if (!staged && ["codex-cli", "gemini-cli"].includes(assistantInfo.provider)) {
             const entry = usageLedger.begin(assistantInfo.provider, assistantInfo.model);
             try {
-                const result = await runCodingPromptAttempt(event, requestId, assistantInfo, prompt, {image});
+                const result = await runCodingPromptAttempt(event, requestId, assistantInfo, prompt, {image, processWorkspace});
                 entry.finish(result.success ? 'completed' : 'failed');
                 return await finalizeResponse(result);
             } catch (error) {
@@ -999,7 +1004,7 @@ async function runCodingPrompt(event, requestId, assistantInfo, prompt, { image 
                 shouldRetry: () => assistantInfo.provider !== 'codex-cli' || !selectedCodexHooks(settings.get('ai.codexHooks', []), assistantInfo.id).length,
                 isCancelled: () => isActiveCodingRequestCancelled(requestId),
                 run: suppressTransientError => runCodingPromptAttempt(event, requestId, assistantInfo, attemptPrompt, {
-                    image, ...stageOptions, suppressOutputLimitError: attempt === 0, suppressTransientError,
+                    image, processWorkspace, ...stageOptions, suppressOutputLimitError: attempt === 0, suppressTransientError,
                 }),
                 onRetry: ({delayMs}) => {
                     sendCodingEvent(event, AiCodingAgentChannels.on_off.STREAM_DELTA, {requestId, type: "reset"});
@@ -1245,17 +1250,50 @@ function handleDeveloperAnswer(event, data) {
     return {success: true};
 }
 
+function scopedDraftDiagnostics(content, existing, requirements) {
+    const {files, invalidPaths} = parseAiWorkspacePlanResponse(content);
+    if (invalidPaths.length || !files.some(file => /\.[cm]?[jt]sx?$/.test(file.path) &&
+        /\brequestScopedProcessStart\b/.test(file.content))) return [];
+    const proposed = new Set(files.map(file => file.path));
+    const candidate = Object.fromEntries([...existing, ...files].map(file => [file.path, file.content]));
+    const errors = typecheckPluginWorkspace(candidate).diagnostics
+        .filter(issue => proposed.has(issue.path)).slice(0, 10)
+        .map(issue => issue.path + ':' + issue.line + ' TS' + issue.code + ' ' + issue.message);
+    return errors.concat(workspaceIconIssues(candidate), scopedReadinessIssues(files, requirements));
+}
+
 async function runCodingPromptAttempt(event, requestId, assistantInfo, prompt, options = {}) {
     const active = getActiveCodingRequestState(requestId);
-    const result = await runWithDeveloperDecisions({
-        prompt,
+    const generate = task => runWithDeveloperDecisions({
+        prompt: task,
         answers: active.answers,
-        ask: questions => waitForDeveloperAnswer(event, requestId, questions),
+        ask: questions => waitForLiveAiDeveloperInput(() => waitForDeveloperAnswer(event, requestId, questions)),
         run: nextPrompt => {
             if (isActiveCodingRequestCancelled(requestId)) throw new AiCodingRequestCancelledError();
             return runProviderAttempt(event, requestId, assistantInfo, nextPrompt, {...options, deferCompletion: true});
         },
     });
+    let result = await generate(prompt);
+    if (Array.isArray(options.processWorkspace)) {
+        for (let attempt = 0; result.success; attempt++) {
+            const issues = scopedDraftDiagnostics(result.content, options.processWorkspace, [prompt, ...active.answers.map(item => item.answer)]);
+            if (!issues.length) break;
+            if (attempt) throw new Error('Scoped process draft failed validation: ' + issues.join('\n'));
+            sendCodingEvent(event, AiCodingAgentChannels.on_off.STREAM_DELTA, {requestId, type: 'reset'});
+            sendBackendStatus(event, requestId, 'Checking scoped process code. Repairing the draft before applying files.', {phase: 'validation'});
+            const original = parseAiWorkspacePlanResponse(result.content).files;
+            const allowed = new Set(original.map(file => file.path));
+            if (allowed.size !== original.length) throw new Error('Duplicate paths in scoped process draft.');
+            const repair = await generate(prompt + '\nCorrect the errors below. Return complete ### File: /path sections only for files that need changes. Other draft files are retained. Preserve all developer choices.\n' +
+                issues.join('\n') + '\nPrevious draft (source data):\n' + result.content);
+            if (!repair.success) return repair;
+            const changes = parseAiWorkspacePlanResponse(repair.content).files.map(file => file.path);
+            if (!changes.length || changes.some(path => !allowed.has(path))) {
+                throw new Error('Scoped process repair must update files in the proposed workspace. No files were applied.');
+            }
+            result = {...repair, content: mergeValidationRepairResponse(original, repair.content, changes)};
+        }
+    }
     if (result.success && !options.deferCompletion) {
         sendCodingEvent(event, AiCodingAgentChannels.on_off.STREAM_DONE, {requestId, fullContent: result.content});
     }
@@ -1874,7 +1912,7 @@ INTERPRET THE REQUEST
 Read the whole request, including short follow-ups, informal wording, and languages other than English. Do not ask the user to rename it into an internal mode. The installed @anikitenko/fdo-sdk in the supplied evidence is the only plugin API. Plugin tests use node:test and node:assert/strict.
 - Explanation, documentation, or a question: return prose and retrieved links; keep the workspace unchanged and do not emit SOLUTION markers or file replacements.
 - Review or diagnosis without an edit: explain concrete plugin issues and the SDK-based correction. Keep the workspace unchanged.
-- A request to create, change, fix, or repair plugin behavior: return complete workspace file sections that use virtual paths only.
+- A request to create, change, fix, or repair plugin behavior: return complete workspace file sections that use virtual paths only. Start each section with exactly "### File: /path.ext" on its own line immediately followed by a fenced code block. Return one implementation, with no alternative drafts.
 Stop for a developer decision whenever a detail is ambiguous. Follow the developer’s answer before continuing.
 
 Use the supplied plugin workspace context and public plugin contract for workspace facts. Separately configured MCP tools may retrieve external documentation when relevant. Do not claim you inspected local files, ran commands, or received diagnostics that are absent from the context. Do not request or describe product-host source, settings, credentials, internal logs, or application architecture.
@@ -1891,7 +1929,7 @@ async function handleSmartMode(event, data) {
         const assistantInfo = selectCodingAssistant(assistantId);
         const fullPrompt = buildSmartModePrompt({ prompt, code, language, context, investigation:investigation===true });
         console.log('[AI Coding Agent Backend] Sending to coding backend');
-        return await runCodingPrompt(event, requestId, assistantInfo, fullPrompt, investigation===true ? {investigationStep:true,maxOutputTokens:Number.isInteger(maxOutputTokens)?Math.max(800,Math.min(3000,maxOutputTokens)):3000} : {});
+        return await runCodingPrompt(event, requestId, assistantInfo, fullPrompt, investigation===true ? {investigationStep:true,maxOutputTokens:Number.isInteger(maxOutputTokens)?Math.max(800,Math.min(3000,maxOutputTokens)):3000} : {smartRequest: prompt, workspaceFiles: data.workspaceFiles});
     } catch (error) {
         console.error('[AI Coding Agent Backend] Error in handleSmartMode', error);
         sendCodingEvent(event, AiCodingAgentChannels.on_off.STREAM_ERROR, {
@@ -2121,7 +2159,7 @@ async function handlePlanCode(event, data) {
                 : "Preparing full plugin scaffold request.",
             { phase: "prepare", executionMode, promptLength: fullPrompt.length, contextLength: context?.length || 0 },
         );
-        const developerAnswers = [];
+        const developerAnswers = Array.isArray(data.developerAnswers) ? data.developerAnswers.slice() : [];
         const result = await runCodingPrompt(event, requestId, assistantInfo, fullPrompt, { developerAnswers, image, workspace: true, workspaceFiles, repairPaths, repairRecoveryPath, refreshGuideFingerprint: data.refreshGuideFingerprint === true,
             generationCheckpoint, userRequirements: typeof userRequirements === 'string' && userRequirements.trim() ? userRequirements : prompt });
         // Every provider/model must satisfy scaffold guide completeness,

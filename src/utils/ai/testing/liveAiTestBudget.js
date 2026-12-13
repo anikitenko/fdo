@@ -6,6 +6,9 @@ let allocated = 0;
 let startedAt;
 let deadline;
 let timeoutPolicy;
+let waitingSince;
+let waitingCount = 0;
+let developerWaitMs = 0;
 const validatedPaths = new Set();
 
 function effectivePolicy(env) {
@@ -22,13 +25,14 @@ function policyAt(env) {
         timeoutPolicy = liveAiTimeoutPolicy(env);
         deadline = startedAt + liveAiTimeoutDuration(timeoutPolicy);
     }
-    if (Date.now() >= deadline) throw new Error('Live AI run deadline reached. No further requests were sent.');
+    if ((waitingSince ?? Date.now()) >= deadline) throw new Error('Live AI run deadline reached. No further requests were sent.');
     return policy;
 }
 function snapshot(policy) {
     const state = {mode: policy.mode, used: requests, allocated: policy.mode === 'fixed' ? policy.limit : allocated,
         ceiling: policy.limit, baseCeiling: policy.baseLimit, maximumCeiling: policy.maximumLimit,
         validatedFiles: validatedPaths.size, progressAllowance: policy.progressAllowance, startedAt, deadline,
+        waitingSince, developerWaitMs,
         timeoutPolicy, timeoutExtensionMs: timeoutPolicy ? liveAiTimeoutDuration(timeoutPolicy, validatedPaths.size) - timeoutPolicy.initialMs : 0};
     globalThis.__FDO_E2E_LIVE_AI_BUDGET__ = state;
     return state;
@@ -36,6 +40,26 @@ function snapshot(policy) {
 export function getLiveAiTestBudget(env = process.env) {
     if (!enabled(env)) return null;
     return snapshot(effectivePolicy(env));
+}
+
+// Count overlapping dialogs once. A cancelled request releases its wait in
+// exactly the same way as a submitted answer. Request limits are unchanged.
+export async function waitForLiveAiDeveloperInput(ask, env = process.env) {
+    if (!enabled(env) || startedAt === undefined) return ask();
+    const policy = policyAt(env);
+    if (waitingCount++ === 0) waitingSince = Date.now();
+    snapshot(policy);
+    try {
+        return await ask();
+    } finally {
+        if (--waitingCount === 0) {
+            const elapsed = Math.max(0, Date.now() - waitingSince);
+            developerWaitMs += elapsed;
+            deadline += elapsed;
+            waitingSince = undefined;
+            snapshot(effectivePolicy(env));
+        }
+    }
 }
 
 // Called by the host only after complete source and dependency validation.
@@ -49,7 +73,7 @@ export function recordLiveAiTestValidatedFile(path, env = process.env) {
     if (validatedPaths.has(path.toLowerCase())) return;
     if (validatedPaths.size >= requests) throw new Error('Validated progress requires a dispatched file request.');
     validatedPaths.add(path.toLowerCase());
-    deadline = startedAt + liveAiTimeoutDuration(timeoutPolicy, validatedPaths.size);
+    deadline = startedAt + developerWaitMs + liveAiTimeoutDuration(timeoutPolicy, validatedPaths.size);
     snapshot(effectivePolicy(env));
 }
 

@@ -1,4 +1,18 @@
 import {extractFdoMetadata} from '../../plugins/publishing/registryPolicy/fdo-metadata';
+import {resolveBlueprintIcon} from '../../presentation/blueprintIcons';
+
+// A metadata getter may return a value imported from another workspace file.
+export function workspaceIconIssues(candidate) {
+    const entry = Object.keys(candidate).find(name => /^\/index\.tsx?$/.test(name));
+    if (!entry) return [];
+    const sources = new Map(Object.entries(candidate).map(([name, content]) => [name.slice(1), content]));
+    let metadata;
+    try { metadata = extractFdoMetadata(sources, entry.slice(1), {}); }
+    catch { return []; } // Partial edits may not contain statically resolvable metadata.
+    return resolveBlueprintIcon(metadata.icon).usedFallback
+        ? [entry + ': Invalid metadata.icon. Use a verified Blueprint v6 icon such as "shield" or "cog" in the metadata module.']
+        : [];
+}
 
 // Use the registry's static resolver. Never import or execute the plugin to
 // discover its identity, and never substitute package defaults for a lost getter.

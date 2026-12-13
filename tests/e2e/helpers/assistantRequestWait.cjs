@@ -68,7 +68,8 @@ function createLiveAiTimeoutMonitor({testInfo, readBudget, initialTimeout, start
   return async () => {
     const budget = await readBudget();
     const extension = Math.max(0, budget?.timeoutExtensionMs || 0);
-    const duration = initialTimeout + extension;
+    const pending = budget?.waitingSince == null ? 0 : Math.max(0, now() - budget.waitingSince);
+    const duration = initialTimeout + extension + (budget?.developerWaitMs || 0) + pending;
     if (duration > testInfo.timeout) {
       testInfo.setTimeout(duration);
       console.log(`Live AI timeout extended to ${duration}ms (${budget.validatedFiles} validated files).`);

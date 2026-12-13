@@ -6,7 +6,7 @@ import {registerAiCodingAgentHandlers} from '../../src/ipc/ai_coding_agent';
 import {sendCodingLlmRequest} from '../../src/utils/ai/generation/codingLlmRequest';
 import {readCodingDecisions, runWithDeveloperDecisions} from '../../src/utils/ai/generation/codingDecision';
 
-jest.mock('electron', () => ({ipcMain: {handle: jest.fn()}, app: {isPackaged: false}}));
+jest.mock('electron', () => ({ipcMain: {handle: jest.fn()}, app: {isPackaged: false, getAppPath: () => process.cwd()}}));
 jest.mock('electron-log/main', () => ({warn: jest.fn()}));
 jest.mock('../../src/utils/persistence/store', () => ({settings: {get: (key, fallback) =>
     key === 'ai.coding' ? [{id:'test',provider:'openai',model:'fixture',apiKey:'fixture'}] : fallback}}));
@@ -67,4 +67,26 @@ test.each(['answer','cancel'])('IPC suspends completion until an authorized %s',
         for (const answer of payload.answers) expect(sendCodingLlmRequest.mock.calls[1][1]).toContain(answer);
     }
     expect(answer(payload).success).toBe(false);
+});
+
+test('Smart Mode supplies installed process types and repairs optional event iteration before completion', async () => {
+    registerAiCodingAgentHandlers();
+    const smart = ipcMain.handle.mock.calls.find(([id]) => id === channels.SMART_MODE)[1];
+    const sender = Object.assign(new EventEmitter(), {isDestroyed:()=>false});
+    const event = {sender, senderFrame:{isDestroyed:()=>false, detached:false, send:jest.fn()}};
+    const draft = '### /index.ts\n\n```ts\nimport {requestScopedProcessStart, type ScopedProcessSession} from "@anikitenko/fdo-sdk";\nexport async function observe(session: ScopedProcessSession) { for await (const item of session.events) void item; }\n```';
+    const retained = '\n\n### File: /adapter.ts\n```ts\nexport const retained = true;\n```';
+    const repaired = draft.replace('for await', 'if (!session.events) return; for await');
+    sendCodingLlmRequest.mockReset().mockResolvedValueOnce(response(draft + retained)).mockResolvedValueOnce(response(repaired));
+    const result = await smart(event,{requestId:'smart-scoped',assistantId:'test',prompt:'Create a sudo VPN plugin',workspaceFiles:[]});
+    expect(result.error).toBeUndefined();
+    const prompt = sendCodingLlmRequest.mock.calls[0][1];
+    for (const text of ['system.process.start.elevated','events?: AsyncIterable','RenderOnLoadActionBindingsModuleOptions','COMPLETE line','secrets.get']) {
+        expect(prompt).toContain(text);
+    }
+    expect(sendCodingLlmRequest.mock.calls[1][1]).toContain('TS18048');
+    const expected = repaired.replace('### /index.ts\n\n', '### File: /index.ts\n') + retained;
+    expect(result.content).toBe(expected);
+    const done = event.senderFrame.send.mock.calls.filter(([id])=>id===channels.on_off.STREAM_DONE);
+    expect(done.map(([,value])=>value.fullContent)).toEqual([expected]);
 });

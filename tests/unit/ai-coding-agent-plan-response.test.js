@@ -91,3 +91,12 @@ test('preserves inline backticks in the FILE-comment fallback', () => {
         {path: '/actions.ts', language: '', content: source},
     ]);
 });
+
+test('Codex file headings without a label or with blank lines retain path checks', () => {
+    const draft = ['### /index.ts', '', '```typescript', 'export const hello = 1;', '```',
+        '### File: /metadata.ts', '  ', '```ts', 'export const version = 1;', '```',
+        '### /Users/dev/file.ts', '', '```ts', 'unsafe', '```'].join('\r\n');
+    const {files, invalidPaths} = parseAiWorkspacePlanResponse(draft);
+    expect(files.map(file => file.path)).toEqual(['/index.ts', '/metadata.ts']);
+    expect(invalidPaths).toEqual(['/Users/dev/file.ts']);
+});

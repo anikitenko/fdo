@@ -2125,7 +2125,11 @@ export default function AiCodingAgentPanel({ codeEditor, response, setResponse, 
     const requestWorkspacePlan = async payload => {
         const workspace = virtualFS.sandboxName;
         const revision = virtualFS.fs.snapshotSwitchRevision || 0;
-        const result = await window.electron.aiCodingAgent.planCode(payload);
+        // Automatic validation and editor repairs get a fresh IPC request ID.
+        // Retain decisions from the originating task only.
+        const developerAnswers = currentRequestRef.current?.developerAnswers;
+        const result = await window.electron.aiCodingAgent.planCode(developerAnswers?.length
+            ? {...payload, developerAnswers} : payload);
         const failure = normalizeScopedRepairFailure(result?.failure);
         if (result?.success || result?.cancelled
             || !panelMountedRef.current || cancelledRequestIdsRef.current.has(payload.requestId)
@@ -3199,8 +3203,10 @@ Rules:
         }
         if (pendingDecision.current !== decision || streamingRequestIdRef.current !== requestId) return;
         if (!result?.success) throw new Error(result?.error || 'Could not submit your answer.');
+        const submitted = decision.questions.map(({question}, i) => ({question, answer: answers[i]}));
+        currentRequestRef.current?.developerAnswers?.push(...submitted);
         if (investigationWait.current) {
-            investigationAnswers.current.push(...decision.questions.map(({question}, i) => ({question, answer: answers[i]})));
+            investigationAnswers.current.push(...submitted);
             investigationWait.current(false);
         }
         pendingDecision.current = null;
@@ -4226,6 +4232,7 @@ ${problemsContext}`);
                 targetBaseline: ['generate', 'edit', 'fix'].includes(requestAction) ? fileTarget.content : undefined,
                 originalSelection,
                 userPrompt: requestPrompt,
+                developerAnswers: [],
                 prompt: finalPrompt,
                 repairPaths: requestedRepairPaths || (['generate', 'edit', 'fix'].includes(requestAction) && fileTarget.path ? [fileTarget.path] : undefined),
                 explicitRepairPaths: requestedRepairPaths || [],
@@ -4315,6 +4322,7 @@ ${problemsContext}`);
                 case "smart":
                     result = await window.electron.aiCodingAgent.smartMode({
                         requestId,
+                        workspaceFiles: refreshedProjectFiles,
                         prompt: finalPrompt,
                         code: effectiveSelectedCode,
                         language,

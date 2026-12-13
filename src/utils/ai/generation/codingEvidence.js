@@ -67,6 +67,14 @@ export function scopedProcessGuidance(index, requirements) {
     if (!['requestScopedProcessStart', 'requestScopedProcessStop'].every(name => exported.includes(name))) {
         return 'The installed SDK evidence does not establish public process-session Start and Stop exports. Explain the compatibility prerequisite before proposing a session implementation.';
     }
+    const names = new Set([
+        'ScopedProcessSession', 'ScopedProcessEvent', 'ScopedProcessOutput', 'ScopedProcessTerminal',
+        'PrivilegedActionSuccessResponse', 'PrivilegedActionErrorResponse', 'PluginMetadata',
+        'FDOInterface', 'RenderOnLoadActionBindingsModuleOptions', 'RenderOnLoadActionBinding',
+        'RenderOnLoadActionHandlerContext', 'UIMessageRequest', 'UIMessageResponse',
+    ]);
+    const contracts = declarationEvidence(index).filter(item => names.has(item.typeName))
+        .map(item => item.content).join('\n');
     return [
         'FDO BACKEND PROCESS CONTRACT: Use requestScopedProcessExec for buffered commands. For supervised foreground commands import requestScopedProcessStart and requestScopedProcessStop from @anikitenko/fdo-sdk in the backend.',
         'Use requestScopedProcessStart(scopeId, {command, args}, {output: true}). Supply an absolute command path matching the executable allowlist and a literal argument array. Resolve installation paths during configuration. Never run shell substitutions, a shell or sudo from plugin code.',
@@ -76,6 +84,12 @@ export function scopedProcessGuidance(index, requirements) {
         'Check response.ok and response.result. Handle CAPABILITY_DENIED, SCOPE_DENIED, ACCESS_DENIED, CANCELLED, HOST_UNSUPPORTED and UNAVAILABLE. A successful Start means spawned. Determine readiness from actual output. Consume session.events, handle gaps and monitor session.exited independently. Prevent duplicate launches. Call requestScopedProcessStop(session.sessionId) on disconnect and disposal. Preserve base SDK cleanup. unsubscribe() only stops output delivery.',
         'Read an existing per-plugin Secret String in the backend with this.secrets.get(key), secrets.use and secrets.get. If missing, direct the user to Settings → Credentials & SSH or Manage Plugins. Avoid a second password prompt or write grant for a provisioned secret. Ask only for a fresh one-time code, preserve leading zeros and clear it after use.',
         'Prefer stdin when the tool supports it. When the requested CLI requires a password argument, combine the stored password and code only in the backend at launch, following the requested format. Keep credentials and full arguments out of logs, approval messages, UI history and persistent state. Redact sensitive process output.',
+        'session.events is OPTIONAL even with output:true. Narrow it first (const events = session.events; if (!events) ...). Never assert it exists. Keep exit and stop handling available if output is absent. Report sanitized exit diagnostics including exitCode and signal.',
+        'For readiness based on a log line, buffer partial lines separately on stdout and stderr. Compare each COMPLETE line for equality with the agreed marker after removing CR/LF. Never use includes, startsWith or an unanchored regex. Reset fragments on gaps. Test a split marker, a negated line containing the marker, and missing events.',
+        'A scoped executable is configured by the host separately from catalog tools. No catalog entry is required for desktop-only execution. Ask for any undecided scope ID, absolute executable, readiness condition, secret key or deployment choice. Do not ask developers for SDK declarations already supplied here.',
+        'For new metadata use only verified Blueprint v6 icon names such as "shield", "lock", or "cog". Preserve existing plugin metadata. Include tests of the actual connection adapter with injected SDK dependencies.',
+        'SDK entry: instantiate an FDO_SDK subclass once, use get metadata(): PluginMetadata, init(), render(), renderOnLoad(), this.onDispose(cleanup). Register backend handlers with PluginRegistry.registerHandler(name, handler). In self-contained defineRenderOnLoadActions handlers use await window.createBackendReq("UI_MESSAGE",{handler,content}) and validate the returned handler value. this.secrets.get(key) returns Promise<string|null>. requestScopedProcessStop returns Promise<PrivilegedActionResponse<ScopedProcessTerminal>>.',
+        contracts,
         'Test the production adapter using mocked SDK calls, synthetic credentials and exact expected arguments. Never execute privileged programs or contact real endpoints in tests.',
     ].join(' ');
 }
