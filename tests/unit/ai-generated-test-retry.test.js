@@ -41,3 +41,10 @@ test('cannot replace an operation with its expected result', () => {
     const before = 'import assert from "node:assert/strict"; assert.equal(await connect(), expected);';
     expect(() => assertGeneratedTestExpectations(before, before.replace('await connect()', 'expected'))).toThrow('changed assertions');
 });
+
+test('a cloned message may change error text but never the condition checked by ok', () => {
+    const before = 'import {ok} from "node:assert/strict"; ok(handler, `Unexpected handler ${request.handler}`);';
+    const after = before.replace('request.handler', 'message.handler');
+    expect(() => assertGeneratedTestExpectations(before, after)).not.toThrow();
+    expect(() => assertGeneratedTestExpectations(before, after.replace('ok(handler,', 'ok(true,'))).toThrow('changed assertions');
+});

@@ -42,7 +42,11 @@ function expectations(source) {
         const selector = method === 'match' && expected[0]?.type === 'RegExpLiteral'
             && (value?.type === 'MemberExpression' || value?.type === 'OptionalMemberExpression')
             && !value.computed && value.property.name === 'textContent';
-        checks.push([method, selector, ...(selector ? expected : node.arguments).map(arg => source.slice(arg.start, arg.end))]);
+        // The optional message on assert(value, message) and ok(value, message)
+        // is diagnostic text. Only the first argument determines the outcome.
+        const args = method === 'ok' || method === 'assert' ? node.arguments.slice(0, 1)
+            : selector ? expected : node.arguments;
+        checks.push([method, selector, ...args.map(arg => source.slice(arg.start, arg.end))]);
     });
     return checks;
 }
