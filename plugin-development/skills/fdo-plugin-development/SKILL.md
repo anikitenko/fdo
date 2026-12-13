@@ -4,7 +4,7 @@ description: Scaffold, modify, test and release FDO plugins with the official wo
 metadata:
   version: "1.0.0"
   cli: "1.0.7"
-  sdk: "1.10.0"
+  sdk: "1.11.0"
 ---
 
 Read the plugin's package.json and workspace SKILL.md. Identify the user action, expected result, data leaving the device, credentials, failure states and intended deployment target. On an existing workspace inspect the diff and preserve unrelated changes.
