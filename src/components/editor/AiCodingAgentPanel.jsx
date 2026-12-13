@@ -12,6 +12,7 @@ import {formatElapsedDuration} from '../../utils/presentation/formatElapsedDurat
 import {isClassificationOnly} from '../../utils/ai/assistant/aiCodingClassification';
 import {pluginTestsVerificationCheck} from '../../utils/ai/assistant/aiCodingVerification';
 import {assistantInputCapabilities, imageSupportLabel, imageSupportOptionSuffix} from '../../utils/ai/assistant/aiAssistantInputCapabilities';
+import {assertGeneratedTestExpectations, generatedTestRetryPaths} from './utils/aiGeneratedTestRetry';
 import {hasStrictTestRepairProgress} from './utils/aiTestRepairProgress';
 import {stagePendingFiles, startPendingFiles, updatePendingFiles} from './utils/aiPendingFiles';
 import {diagnoseValidationRepair} from './utils/aiValidationDiagnosis';
@@ -3499,7 +3500,9 @@ Rules:
             }
             updateValidationRecovery(retainedProposal);
             if (retainedProposal?.fixtureExplanation) throw new Error(retainedProposal.fixtureExplanation);
-            if (retainedProposal && !retainedProposal.paths.length) {
+            const testPaths = candidateTestsFailed && allowTestRetry && selectedAssistant?.id
+                ? generatedTestRetryPaths(retainedProposal, candidateTestResults) : [];
+            if (retainedProposal && !retainedProposal.paths.length && !testPaths.length) {
                 const nextAction = retainedProposal.needsDiagnosis
                     ? 'Select Repair failed validation to let the assistant trace the cause.'
                     : 'Review the saved failure and its available repair actions.';
@@ -3511,7 +3514,8 @@ Rules:
                 if (!retainedProposal) {
                     throw new Error(`Automatic repair stopped: validation errors could not be mapped to specific candidate workspace files. No additional AI request was sent and no generated files were applied. Review these diagnostics before requesting a broader change: ${pluginValidation.errors.join(' ; ')}`);
                 }
-                const {candidate: candidateFiles, paths: validationRepairPaths} = retainedProposal;
+                const {candidate: candidateFiles} = retainedProposal;
+                const validationRepairPaths = testPaths.length ? testPaths : retainedProposal.paths;
                 if (repairScope && validationRepairPaths.some(path => !repairScope.includes(path))) {
                     throw new Error(`Automatic repair stopped: validation requires changes outside your explicit repair scope (${validationRepairPaths.filter(path => !repairScope.includes(path)).join(', ')}). No additional AI request was sent and no generated files were applied. ${pluginValidation.errors.join(' ; ')}`);
                 }
@@ -3525,7 +3529,8 @@ Rules:
                     invalidResponse: planResponse,
                     validationErrors: pluginValidation.errors,
                     repairPaths: validationRepairPaths,
-                    protectTests: retainedProposal.protectTests,
+                    protectTests: retainedProposal.protectTests && !testPaths.length,
+                    generatedTestRetry: !!testPaths.length,
                 });
                 const retryRequestId = `${Date.now()}-${Math.random().toString(36).slice(2, 11)}`;
                 beginStreamingRequest(retryRequestId);
@@ -3557,11 +3562,20 @@ Rules:
                     assistantId: selectedAssistant.id,
                 });
                 if (retryResult?.success && retryResult?.content) {
-                    return await executePlanResponse(mergeValidationRepairResponse(files, retryResult.content, validationRepairPaths), {
+                    const merged = mergeValidationRepairResponse(files, retryResult.content, validationRepairPaths);
+                    if (testPaths.length) {
+                        const repaired = parseAiWorkspacePlanResponse(merged).files;
+                        for (const path of testPaths) {
+                            assertGeneratedTestExpectations(files.find(file => file.path === path).content,
+                                repaired.find(file => file.path === path).content);
+                        }
+                    }
+                    return await executePlanResponse(merged, {
                         createSnapshot: false,
                         allowValidationRetry: candidateTestsFailed ? allowValidationRetry : false,
                         allowTestRetry: candidateTestsFailed ? false : allowTestRetry,
                         protectTests: retainedProposal.protectTests,
+                        requiredTestRuns: testPaths.length ? [...requiredTestRuns, ...retainedProposal.observedTests] : requiredTestRuns,
                         previousTestResults: candidateTestsFailed ? candidateTestResults : previousTestResults,
                         allowProgressTestRetry: progressRetry ? false : allowProgressTestRetry,
                         allowProblemsRetry,
