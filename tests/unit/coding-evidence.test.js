@@ -202,6 +202,7 @@ test('foreground process guidance requires installed public exports and identifi
     for (const term of ['class DOMInput extends DOM', 'createInput(type: string): string', 'ScopedProcessGap', 'droppedBytes', 'fromSequence', 'resolveRenderOnLoadSource', 'process.parentPort', 'PluginRegistry.registerPlugin']) {
         expect(guidance).toContain(term);
     }
+    expect(guidance).toContain('fresh session with its own ID, pending exited promise and event iterator');
     expect(scopedProcessGuidance(index, 'Use UAC')).toContain('elevationMessage');
     expect(scopedProcessGuidance(index, 'Change the dashboard colors')).toBe('');
     expect(scopedProcessGuidance([{path: 'private/index.d.ts', content}], 'VPN')).toContain('does not establish');
