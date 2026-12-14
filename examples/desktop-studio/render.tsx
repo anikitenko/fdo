@@ -102,6 +102,30 @@ export function renderStudio() {
             gridTemplateColumns: 'repeat(auto-fit,minmax(min(100%,210px),1fr))',
             gap: '12px',
         },
+        '& #target-field': { position: 'relative', minWidth: 0 },
+        '& #app-matches': {
+            position: 'absolute',
+            left: 0,
+            right: 0,
+            top: '100%',
+            zIndex: 3,
+            margin: '4px 0 0',
+            padding: '5px',
+            border: '1px solid #535a78',
+            borderRadius: '10px',
+            background: '#202437',
+            boxShadow: '0 8px 22px #090b1970',
+            maxHeight: '180px',
+            overflowY: 'auto',
+        },
+        '& #app-matches [role=option]': {
+            cursor: 'pointer',
+            padding: '8px 10px',
+            borderRadius: '6px',
+            overflowWrap: 'anywhere',
+        },
+        '& #app-matches [role=option]:hover': { background: '#31364e' },
+        '& #app-matches [aria-selected=true]': { background: '#493c70', color: '#fff' },
         '& #templates small': { fontSize: '12px', color: '#bbc2da', fontWeight: 400 },
         '& #templates [aria-pressed=true]': { background: '#302a49', borderColor: '#af93ec' },
         '& #setup .line label': { marginBottom: 0, marginRight: 'auto' },
@@ -174,18 +198,31 @@ export function renderStudio() {
     const muted = css('muted'),
         stack = css('stack');
     const apps = [
+        'Adobe Acrobat',
         'Calculator',
         'Calendar',
+        'Files',
         'Finder',
+        'Firefox',
+        'Google Chrome',
+        'LibreOffice Calc',
+        'LibreOffice Writer',
+        'Microsoft Edge',
         'Microsoft Excel',
         'Microsoft PowerPoint',
+        'Microsoft Teams',
+        'Microsoft Word',
+        'Notepad',
         'Notes',
+        'Paint',
         'Preview',
         'Safari',
+        'Slack',
         'System Settings',
         'Terminal',
         'TextEdit',
         'Visual Studio Code',
+        'Windows Terminal',
     ];
     return dom.renderHTML(`<main class="${shell}">
         <header><span class="mark">${icon('desktop')}</span><div><h1>Desktop Studio</h1><p class="${muted}">Application sessions</p></div>
@@ -204,7 +241,10 @@ export function renderStudio() {
             </div>
             <div id="apps">
               <div><label for="app-list">Application</label><select id="app-list"><option value="">Custom app</option>${apps.map((name) => '<option>' + name + '</option>').join('')}</select></div>
-              <div><label for="target">App name or window title</label><input id="target" maxlength="64" placeholder="Enter an exact name"/></div>
+              <div id="target-field"><label for="target">App name or window title</label>
+                <input id="target" role="combobox" aria-autocomplete="list" aria-expanded="false" aria-controls="app-matches" autocomplete="off" maxlength="64" placeholder="Type an app or window title"/>
+                <div id="app-matches" role="listbox" aria-label="Matching applications" hidden="hidden"></div>
+              </div>
             </div>
             <div><div class="line"><label for="choice">Codex assistant and desktop server</label><button id="refresh">${icon('sync')} Refresh</button></div>
             <select id="choice"></select><p class="${muted}" id="help"></p></div>

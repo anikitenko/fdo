@@ -19,3 +19,11 @@ test('full screen images start off and cancellation is available', () => {
     assert.match(html, /id="cancel"/);
     assert.match(html, /aria-live="polite"/);
 });
+
+test('target autocomplete uses an accessible list and still supports custom names', () => {
+    const html = renderStudio();
+    assert.match(html, /id="target"[^>]*role="combobox"[^>]*aria-controls="app-matches"/);
+    assert.match(html, /id="app-matches"[^>]*role="listbox"/);
+    for (const name of ['Microsoft Excel', 'Notepad', 'LibreOffice Writer', 'TextEdit', 'Custom app'])
+        assert.ok(html.includes(name));
+});

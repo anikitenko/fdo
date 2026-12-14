@@ -15,12 +15,13 @@ button{color:inherit;border:1px solid #515970;border-radius:9px;background:#2229
 <footer><button id="cancel">Cancel</button><button id="allow">Allow once</button></footer></html>`;
 
 // A modal native alert can activate FDO and dismiss the target app's menus
-// or sheets. Keep coordinate approvals separate from the plugin and off the
+// or sheets. Keep input approvals separate from the plugin and off the
 // keyboard focus path. Destroy the panel before the bridge rechecks the target.
 async function confirmDesktopAction(options, tool) {
     const { signal, message, detail } = options;
     if (signal.aborted) return false;
-    if (tool !== 'Click' && tool !== 'Type') return (await dialog.showMessageBox(options)).response === 1;
+    if (!['Click', 'Type', 'invoke_element_action', 'set_element_value'].includes(tool))
+        return (await dialog.showMessageBox(options)).response === 1;
     const panel = new BrowserWindow({
         width: 510,
         height: 510,

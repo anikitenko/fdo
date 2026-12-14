@@ -4,6 +4,9 @@ import { desktopToolNames, openDesktopTools } from '../../src/utils/plugins/runt
 import { applyCapabilityToggle } from '../../src/utils/plugins/security/pluginCapabilitySelection';
 import { AIHostError, createPluginAiEndpoint } from '../../src/utils/plugins/runtime/pluginAiOperations';
 
+import { foregroundOwner } from '../../src/utils/plugins/runtime/desktopWindowsFocus';
+jest.mock('../../src/utils/plugins/runtime/desktopWindowsFocus', () => ({ foregroundOwner: jest.fn() }));
+
 const tick = () => new Promise((resolve) => setImmediate(resolve));
 function endpoint() {
     const selection = {
@@ -209,6 +212,8 @@ test('tree access needs a unique window and fresh element references', async () 
         responses: [
             'editor  [toolkit=gtk]\n    [e1] frame: Scratch\n    [e2] frame: Other',
             '[e3] frame "Scratch"\n  [e4] text "Note" (editable)',
+            'editor  [toolkit=gtk]\n    [e5] frame: Scratch\n    [e6] frame: Other',
+            '[e7] text "Note" (editable)',
             'Done',
         ],
     });
@@ -216,7 +221,7 @@ test('tree access needs a unique window and fresh element references', async () 
     await call('describe_ui', { element_ref: 'e1' });
     await call('set_element_value', { element_ref: 'e4', new_value: 'Hello' });
     await expect(call('get_element_text', { element_ref: 'e4' })).rejects.toThrow('TARGET_CHANGED');
-    expect(calls()).toHaveLength(3);
+    expect(calls()).toHaveLength(5);
 });
 
 test('ordinary AI and browser grants never authorize desktop sessions', () => {
@@ -676,4 +681,156 @@ test.each([
         'TARGET_CHANGED',
     );
     expect(calls().map((c) => c.name)).toEqual(['Snapshot', 'App', 'Snapshot']);
+});
+
+const dialogButton = { loc: [64, 23], clicks: 2 };
+test('a custom macOS application can double-click a dialog control once', async () => {
+    const dialog = [
+        'Focused Window:',
+        'Untitled (org.example.paper) - Active - dialog: "Export"',
+        '',
+        'Open Applications:',
+        'Paper (org.example.paper) - Active - dialog: "Export"',
+        '',
+        'List of Interactive Elements:',
+        '1|Paper|AXButton|Folder|(64,23)|{}',
+    ].join('\n');
+    const { call, calls, context } = await tools({
+        target: 'Paper',
+        responses: [dialog, 'Switched', dialog, 'ok'],
+    });
+    await call('Snapshot');
+    await call('Click', dialogButton);
+    expect(context.approve).toHaveBeenCalledTimes(1);
+    expect(calls().filter((item) => item.name === 'Click')).toEqual([{ name: 'Click', arguments: dialogButton }]);
+});
+
+const windowsDialog = [
+    'Focused Window:',
+    'Name   Depth    Status    Width    Height    Handle',
+    '-----  -------  --------  -------  --------  --------',
+    'Save As  0  Normal  500  450  222',
+    '',
+    'Opened Windows:',
+    'Name   Depth    Status    Width    Height    Handle',
+    '-----  -------  --------  -------  --------  --------',
+    'Sketch  01 — Canvas  1  Normal  1200  700  111',
+    'Inbox - Mail  2  Normal  1000  800  333',
+    '',
+    'UI Tree:',
+    'desktop',
+    '├── window "Save As"',
+    '│   └── [#9] (64,23) button "Folder"  [action: click]',
+    '└── window "Inbox - Mail"',
+    '    └── [#4] (22,33) button "Send"  [action: click]',
+].join('\n');
+test('Windows generic dialog checks real owner handles before and after approval', async () => {
+    foregroundOwner
+        .mockResolvedValueOnce({ active: '222', owner: '111' })
+        .mockResolvedValueOnce({ active: '222', owner: '111' });
+    const { call, calls, context } = await tools({
+        target: 'Canvas',
+        responses: [windowsDialog, windowsDialog, 'done'],
+    });
+    const result = await call('Snapshot');
+    expect(result.content[0].text).toContain('Folder');
+    expect(result.content[0].text).not.toContain('Inbox');
+    await call('Click', dialogButton);
+    expect(context.approve).toHaveBeenCalledTimes(1);
+    expect(calls().at(-1)).toEqual({ name: 'Click', arguments: dialogButton });
+});
+
+test.each([null, { active: '222', owner: '333' }, { active: '444', owner: '111' }])(
+    'Windows refuses a dialog whose owner or foreground cannot be reverified (%p)',
+    async (handles) => {
+        foregroundOwner.mockResolvedValueOnce({ active: '222', owner: '111' }).mockResolvedValueOnce(handles);
+        const { call, calls } = await tools({
+            target: 'Canvas',
+            enabledTools: ['Snapshot', 'Click'],
+            responses: [windowsDialog, windowsDialog],
+        });
+        await call('Snapshot');
+        await expect(call('Click', dialogButton)).rejects.toThrow('TARGET_CHANGED');
+        expect(calls().map((item) => item.name)).toEqual(['Snapshot', 'Snapshot']);
+    },
+);
+
+const linuxTools = ['list_windows', 'describe_ui', 'invoke_element_action'];
+const linuxWindows =
+    'Paper  [toolkit=gtk]\n    [e1] frame: Document\n    [e2] dialog: Export\nMail  [toolkit=gtk]\n    [e3] dialog: Export';
+const folder = 'list item "Folder" actions=click|double-click';
+test('Linux selects the app dialog and invokes one advertised double-click after rechecking', async () => {
+    const { call, calls, context } = await tools({
+        target: 'Paper',
+        enabledTools: linuxTools,
+        responses: [
+            linuxWindows,
+            '[e4] dialog "Export"\n  [e5] ' + folder,
+            linuxWindows.replace('e2', 'e7'),
+            '[e8] ' + folder,
+            'done',
+        ],
+    });
+    expect((await call('list_windows')).content[0].text).toContain('[e2] dialog');
+    await call('describe_ui', { element_ref: 'e2' });
+    const action = { element_ref: 'e5', action_name: 'double-click' };
+    await call('invoke_element_action', action);
+    expect(context.approve).toHaveBeenCalledTimes(1);
+    expect(calls().filter((item) => item.name === 'invoke_element_action')).toEqual([
+        { name: 'invoke_element_action', arguments: action },
+    ]);
+});
+
+test('Linux double-click cannot be simulated with two clicks on a control without that action', async () => {
+    const { call, calls, context } = await tools({
+        target: 'Paper',
+        enabledTools: linuxTools,
+        responses: [linuxWindows, '[e5] list item "Folder" actions=click'],
+    });
+    await call('list_windows');
+    await call('describe_ui', { element_ref: 'e2' });
+    await expect(
+        call('invoke_element_action', { element_ref: 'e5', action_name: 'double-click' }),
+    ).rejects.toThrow('ACCESS_DENIED');
+    expect(context.approve).not.toHaveBeenCalled();
+    expect(calls()).toHaveLength(2);
+});
+
+test('an ambiguous or changed Linux dialog blocks input', async () => {
+    const changed = linuxWindows.replace('[e2] dialog: Export', '[e2] dialog: Export\n    [e9] dialog: Cancel');
+    const { call, calls } = await tools({
+        target: 'Paper',
+        enabledTools: linuxTools,
+        responses: [linuxWindows, '[e5] ' + folder, changed],
+    });
+    await call('list_windows');
+    await call('describe_ui', { element_ref: 'e2' });
+    await expect(
+        call('invoke_element_action', { element_ref: 'e5', action_name: 'double-click' }),
+    ).rejects.toThrow('TARGET_CHANGED');
+    expect(calls().at(-1).name).toBe('list_windows');
+});
+
+test('an exact Linux document title follows a single sibling dialog but rejects ambiguous parents', async () => {
+    const { call } = await tools({
+        target: 'Document',
+        enabledTools: linuxTools,
+        responses: [linuxWindows, linuxWindows.replace('[e2] dialog', '[e6] frame: Other\n    [e2] dialog')],
+    });
+    expect((await call('list_windows')).content[0].text).toContain('[e2] dialog: Export');
+    expect((await call('list_windows')).content[0].text).toContain('No unique window');
+});
+
+test('Linux blocks input if the live control changes during approval', async () => {
+    const { call, calls } = await tools({
+        target: 'Paper',
+        enabledTools: linuxTools,
+        responses: [linuxWindows, '[e5] ' + folder, linuxWindows, '[e6] ' + folder.replace('Folder', 'Other')],
+    });
+    await call('list_windows');
+    await call('describe_ui', { element_ref: 'e2' });
+    await expect(
+        call('invoke_element_action', { element_ref: 'e5', action_name: 'double-click' }),
+    ).rejects.toThrow('TARGET_CHANGED');
+    expect(calls().at(-1)).toEqual({ name: 'describe_ui', arguments: { element_ref: 'e5' } });
 });

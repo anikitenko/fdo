@@ -294,8 +294,17 @@ export function desktopActions() {
                 excel: 'Microsoft Excel',
                 powerpoint: 'Microsoft PowerPoint',
             };
+            const matches = el('app-matches');
+            let active = -1;
+            function dismissMatches() {
+                active = -1;
+                matches.hidden = true;
+                target.setAttribute('aria-expanded', 'false');
+                target.removeAttribute('aria-activedescendant');
+            }
             function selectTarget(name: string) {
-                target.value = name;
+                dismissMatches();
+                if (target.value !== name) target.value = name;
                 apps.value = name;
                 if (apps.selectedIndex < 0) apps.selectedIndex = 0;
                 for (const [id, app] of Object.entries(templates))
@@ -312,7 +321,69 @@ export function desktopActions() {
                 selectTarget(apps.value);
                 if (!apps.value) target.focus();
             });
-            on('target', 'input', () => selectTarget(target.value));
+            function suggest() {
+                const query = target.value.trim().toLowerCase();
+                const names = [...Array.from(apps.options, (o) => o.value), ...sessions.map((s) => s.target)];
+                const found = names.filter(
+                    (name, i) =>
+                        name &&
+                        name.toLowerCase().includes(query) &&
+                        names.findIndex((item) => item.toLowerCase() === name.toLowerCase()) === i,
+                );
+                found.sort(
+                    (a, b) =>
+                        Number(b.toLowerCase().startsWith(query)) - Number(a.toLowerCase().startsWith(query)),
+                );
+                matches.replaceChildren();
+                dismissMatches();
+                if (!found.length || (found.length === 1 && found[0] === target.value)) return;
+                for (const name of found) {
+                    const row = document.createElement('div');
+                    row.setAttribute('role', 'option');
+                    row.setAttribute('aria-selected', 'false');
+                    row.id = 'app-match-' + matches.childElementCount;
+                    row.textContent = name;
+                    row.onmousedown = (e) => e.preventDefault();
+                    row.onclick = () => selectTarget(name);
+                    matches.append(row);
+                }
+                matches.hidden = false;
+                target.setAttribute('aria-expanded', 'true');
+            }
+            on('target', 'input', () => {
+                selectTarget(target.value);
+                if (target.value.trim()) suggest();
+            });
+            on('target', 'blur', dismissMatches);
+            target.addEventListener(
+                'keydown',
+                (e) => {
+                    if (e.isComposing) return;
+                    if (e.key === 'ArrowDown' || e.key === 'ArrowUp') {
+                        if (matches.hidden) suggest();
+                        if (matches.hidden) return;
+                        e.preventDefault();
+                        const size = matches.childElementCount;
+                        if (active >= 0) matches.children[active].setAttribute('aria-selected', 'false');
+                        active = e.key === 'ArrowDown' ? (active + 1) % size : active <= 0 ? size - 1 : active - 1;
+                        const row = matches.children[active];
+                        row.setAttribute('aria-selected', 'true');
+                        target.setAttribute('aria-activedescendant', row.id);
+                        row.scrollIntoView({ block: 'nearest' });
+                    } else if (!matches.hidden && e.key === 'Escape') {
+                        e.preventDefault();
+                        dismissMatches();
+                    } else if (
+                        !matches.hidden &&
+                        (e.key === 'Enter' ||
+                            (e.key === 'Tab' && !e.shiftKey && (active >= 0 || matches.childElementCount === 1)))
+                    ) {
+                        if (e.key === 'Enter') e.preventDefault();
+                        selectTarget(matches.children[Math.max(0, active)].textContent || target.value);
+                    }
+                },
+                { signal: events.signal },
+            );
             on('choice', 'change', describe);
             on('refresh', 'click', refresh);
             on('new', 'click', () => {

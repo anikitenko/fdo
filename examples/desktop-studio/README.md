@@ -11,12 +11,14 @@ Use a separate conversation for each application. For example, keep a Terminal i
 
 | Server | Enabled tools | Limits |
 | --- | --- | --- |
-| CursorTouch | `Snapshot` for inspection, `App` to open or switch, `Click` for a single or double left click, `Type` for text with optional Enter. Allow `ControlStatus` on Windows for release. | Requires a recognizable focused window and a control with coordinates in the text snapshot. On macOS, Desktop Studio checks the focused window against the application's bundle identifier and looks up its localized name. On Windows the window title or app suffix must match. |
+| CursorTouch | `Snapshot` for inspection, `App` to open or switch, `Click` for a single or double left click, `Type` for text with optional Enter. Allow `ControlStatus` on Windows for release. | Requires a recognizable focused window and a control with coordinates in the text snapshot. On macOS, Desktop Studio checks the focused window against the application's bundle identifier and looks up its localized name. On Windows the focused title, app suffix or verified dialog owner must match. |
 | linux-desktop-mcp | `list_windows` and `describe_ui` for inspection. Optionally allow `get_element_text`, `set_element_value` and `invoke_element_action`. | Open the app yourself and enter a unique accessible title. AT-SPI can replace editable values and invoke supported controls. It cannot launch apps or reliably type into terminal emulators. |
 
 ## Choose an application
 
-Terminal, Microsoft Excel and Microsoft PowerPoint have quick picks. The list also includes Calculator, Calendar, Finder, Notes, Preview, Safari, System Settings, TextEdit and Visual Studio Code. These are suggestions. The list does not check what is installed. Use **Custom app** for a different application or exact window title.
+Type part of a name in **App name or window title**. Suggestions come from the application list and open sessions. For example, type “writer” to find LibreOffice Writer. Use the arrow keys and Enter, click a result, or press Tab to accept a single match. Escape dismisses suggestions and keeps your text. You can enter a custom app or window title. Suggestions do not require a desktop connection or a scan of installed applications.
+
+Terminal, Microsoft Excel and Microsoft PowerPoint have quick picks. The same dialog and double-click rules apply to every target.
 
 For PowerPoint, open a presentation and try **Review slide**. **Draft a prompt** asks Codex to enter a request in Copilot and leave it unsent.
 
@@ -26,9 +28,17 @@ For PowerPoint, open a presentation and try **Review slide**. **Draft a prompt**
 - **Excel**. Choose **New session**, enter Microsoft Excel or the matching title and open a disposable workbook. Ask “Find and click Copilot.” Then “Enter this prompt in Copilot without submitting it: Summarize the visible rows.” Review the typed text and leave Enter off. The Copilot button depends on the installation and account. Sending content to Copilot is a separate disclosure.
 - Return to Terminal in **Sessions**. Ask “What did we learn?” The host sends up to eight recent turns from that session, including up to 4,000 characters of each answer. If an approved request fails, a follow-up like “спробуй ще раз” can refer to the original request. The assistant receives the failure code and activity counts. A request declined before sharing stays out of this history. Commands, paths and results can appear in that context. The UI retains the last 32 messages. Close a session to discard it. There are at most 12 sessions per plugin instance.
 
+## Dialogs and double-clicks
+
+Ask to open a folder in a file picker, or to double-click a named control in any app. The server must expose the control. Review the target and action before choosing **Allow once**.
+
+- **macOS** checks the focused application, window and attached dialog against the MCP snapshot.
+- **Windows** checks the window title and handle. For a dialog such as “Save As” without an application name, FDO uses a fixed read-only Windows PowerShell query for the foreground and owner window handles. FDO matches the owner to the session app before and after approval. If the check is unavailable or ambiguous, input stops.
+- **Linux** selects a unique AT-SPI dialog in the chosen application and rechecks the window and element after approval. A literal double-click requires the element to expose that action. When the goal is simply to open an item, an advertised Activate action can do that in one request. FDO never simulates a double-click with two separate clicks.
+
 ## Follow a request
 
-The progress bar above the conversation shows the current step, time spent on that step and total elapsed time including approvals. Expand it to see each step and its duration. The sequence depends on the request. Codex can inspect a window several times before and after input. For clicks and typing, **Allow once** appears in a separate panel that leaves keyboard focus with the target. The panel closes before FDO checks the window and control again. Moving the pointer to the panel does not change the approved coordinates. A double-click uses one approval and one server request.
+The progress bar above the conversation shows the current step, time spent on that step and total elapsed time including approvals. Expand it to see each step and its duration. The sequence depends on the request. Codex can inspect a window several times before and after input. For clicks and typing, **Allow once** appears in a separate panel that leaves keyboard focus with the target. The panel closes before FDO checks the window and control again. Moving the pointer to the panel does not change the approved coordinates. A double-click uses one approval and one input request, in addition to the read-only checks.
 
 Each session keeps the step history for its latest request in memory until you start another request or close the session. A stopped request shows the last step reached. Check the app before retrying because an action might already have taken effect.
 

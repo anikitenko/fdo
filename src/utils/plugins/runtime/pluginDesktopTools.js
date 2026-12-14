@@ -1,3 +1,4 @@
+import { focusedTitle, windowsFocus, treeWindow } from './desktopWindowSelection';
 import { CallToolResultSchema } from '@modelcontextprotocol/sdk/types.js';
 import { openMcpConnection } from '../../ai/mcp/mcpConnections';
 import { AIHostError } from './pluginAiOperations';
@@ -39,6 +40,8 @@ function schema(name, description, properties = {}, required = Object.keys(prope
 }
 // Narrow the advertised schemas too. No server-defined prompts, resources, arbitrary
 // executable paths, screenshot files, shell tools or key combinations.
+const doubleClickActions = ['double-click', 'double click', 'doubleclick', 'double_click'];
+const treeActions = ['activate', 'click', 'press', ...doubleClickActions];
 const catalog = [
     schema(
         'Snapshot',
@@ -64,10 +67,14 @@ const catalog = [
     schema('describe_ui', 'Inspect the session window and its elements.', { element_ref: ref }),
     schema('get_element_text', 'Read a field in the inspected tree.', { element_ref: ref }),
     schema('set_element_value', 'Request replacing an editable field.', { element_ref: ref, new_value: string }),
-    schema('invoke_element_action', 'Request clicking a named control.', {
-        element_ref: ref,
-        action_name: { type: 'string', enum: ['activate', 'click', 'press'] },
-    }),
+    schema(
+        'invoke_element_action',
+        'Request one action on the inspected control. For a double-click use its advertised double-click action, or activate if that is the intended operation. Never send two clicks.',
+        {
+            element_ref: ref,
+            action_name: { type: 'string', enum: treeActions },
+        },
+    ),
 ];
 
 // MacOS-MCP identifies the focused *window* by its title, but labels controls
@@ -116,7 +123,7 @@ function snapshotText(raw) {
     } catch {}
     deny('INVALID_RESPONSE');
 }
-function focus(body, target) {
+async function focus(body, target, signal) {
     const block = /^\s*Focused Window:\s*\n([\s\S]+?)\n\s*\n/m.exec(body)?.[1]?.trim();
     if (!block) return '';
     const wanted = target.toLowerCase();
@@ -127,12 +134,7 @@ function focus(body, target) {
         if (!app || (bundle && mac[2] !== bundle)) return '';
         return bundle || [app, mac[1], mac[2]].some((name) => name.toLowerCase() === wanted) ? block : '';
     }
-    const lines = block.split(/\r?\n/);
-    const title =
-        lines.length === 3 && /^Name\s+Depth\s+Status/.test(lines[0]) ? lines[2].trim().split(/\s{2,}/)[0] : '';
-    const match = title.toLowerCase();
-    const suffix = wanted.replace(/^microsoft (excel|powerpoint)$/, '$1');
-    return match === wanted || match === suffix || match.endsWith(' - ' + suffix) ? block : '';
+    return windowsFocus(body, block, wanted, signal);
 }
 
 // Snapshot may include controls for the taskbar, other windows and desktop.
@@ -149,11 +151,7 @@ function project(body, block) {
             .filter((line) => /^\s*\d+\|/.test(line) && line.split('|')[1] === app);
         return [block, 'id|window|control_type|name|coords|metadata', ...fields].join('\n');
     }
-    const title = block
-        .split(/\r?\n/)
-        .at(-1)
-        .trim()
-        .split(/\s{2,}/)[0];
+    const title = focusedTitle(block);
     let keep = false,
         hits = 0;
     const rows = [];
@@ -190,7 +188,7 @@ function actionDescription(name, args) {
         case 'Type':
             return args.press_enter ? 'type and press Enter' : 'type text';
         case 'invoke_element_action':
-            return 'activate a control';
+            return doubleClickActions.includes(args.action_name) ? 'double-click a control' : 'activate a control';
         case 'set_element_value':
             return 'edit a field';
     }
@@ -208,7 +206,7 @@ export async function openDesktopTools(server, context, connect = openMcpConnect
         budget = 32,
         previous = '',
         lastBody = '',
-        root = '';
+        root;
     const refs = new Map();
     const bundle = bundles.get(target.toLowerCase());
     let localizedName = context.getLocalizedName?.();
@@ -277,7 +275,12 @@ export async function openDesktopTools(server, context, connect = openMcpConnect
         const inspect = async (images, afterSwitch) => {
             const input = { use_vision: images };
             const result = await invoke('Snapshot', input);
-            if (afterSwitch && context.acquire && process.platform === 'darwin' && !focus(result.body, target)) {
+            if (
+                afterSwitch &&
+                context.acquire &&
+                process.platform === 'darwin' &&
+                !(await focus(result.body, target, cancelled))
+            ) {
                 guard();
                 connection = await context.acquire(connect, true);
                 return invoke('Snapshot', input);
@@ -305,9 +308,16 @@ export async function openDesktopTools(server, context, connect = openMcpConnect
             snapshot();
             // Prefer the observed localized display name. MacOS-MCP otherwise
             // queries every app for its AX title before trying a bundle ID.
-            const matches = bundle && listedApps(body, bundle);
-            localizedName = matches?.length === 1 && plain(matches[0][1]) ? matches[0][1] : undefined;
-            previous = focus(body, target);
+            previous = await focus(body, target, cancelled);
+            guard();
+            const observedBundle = macWindow.exec(previous)?.[2];
+            const matches = observedBundle && listedApps(body, observedBundle);
+            localizedName =
+                matches?.length === 1 &&
+                plain(matches[0][1]) &&
+                (bundle || matches[0][1].toLowerCase() === target.toLowerCase())
+                    ? matches[0][1]
+                    : undefined;
             if (!previous)
                 return text(
                     prefix +
@@ -378,32 +388,23 @@ export async function openDesktopTools(server, context, connect = openMcpConnect
                 connection = await context.acquire(connect, true);
             }
             let fresh = (await inspect(false, restore)).body;
-            if (!restore && !focus(fresh, target) && refocus) {
+            let checked = await focus(fresh, target, cancelled);
+            if (!restore && !checked && refocus) {
                 await switchTo(mac?.[2] || target);
                 fresh = (await inspect(false, !!mac)).body;
+                checked = await focus(fresh, target, cancelled);
             }
-            if (focus(fresh, target) !== previous || control(project(fresh, previous), input.loc) !== row)
+            if (checked !== previous || control(project(fresh, previous), input.loc) !== row)
                 deny('TARGET_CHANGED');
         } else if (name === 'list_windows') {
             const { body } = await invoke(name, {});
-            root = '';
+            root = treeWindow(body, target);
             refs.clear();
             snapshot();
-            let app = '';
-            const hits = [];
-            for (const line of body.split(/\r?\n/)) {
-                const heading = /^(.+?)\s+\[toolkit=/.exec(line);
-                if (heading) app = heading[1];
-                const window = /^\s+\[(e\d+)\] [^:]+: (.+)$/.exec(line);
-                if (window && [app, window[2]].some((s) => s.toLowerCase() === target.toLowerCase()))
-                    hits.push(window);
-            }
-            if (hits.length !== 1) return text('No unique window. Ask the user for one exact window title.');
-            root = hits[0][1];
-            return text(hits[0][0]);
+            return text(root ? root.line : 'No unique window. Ask the user for one exact window title.');
         } else {
             const key = args.element_ref;
-            if (!root || typeof key !== 'string' || (key !== root && !refs.has(key))) deny('TARGET_CHANGED');
+            if (!root || typeof key !== 'string' || (key !== root.ref && !refs.has(key))) deny('TARGET_CHANGED');
             if (name === 'describe_ui') {
                 const { body } = await invoke(name, input);
                 for (const match of body.matchAll(/^ *\[(e\d+)\] (.+)$/gm)) refs.set(match[1], match[2]);
@@ -417,11 +418,24 @@ export async function openDesktopTools(server, context, connect = openMcpConnect
                 return text(body);
             }
             if (name === 'set_element_value' && !plain(args.new_value)) deny();
-            if (name === 'invoke_element_action' && !['press', 'click', 'activate'].includes(args.action_name))
-                deny();
-            await review(input, refs.get(key).slice(0, 180));
+            const row = refs.get(key);
+            if (name === 'invoke_element_action') {
+                const action = args.action_name;
+                if (!treeActions.includes(action)) deny();
+                const actions = / actions=([^\r\n]+)$/.exec(row)?.[1].toLowerCase().split('|') || [];
+                if (doubleClickActions.includes(action) && !actions.includes(action)) deny();
+            }
+            await review(input, root.app + ' · ' + root.title + '\n' + row.slice(0, 180));
+            // The server issues new reference IDs on every read. Recheck the
+            // chosen window and inspect the original live element by reference.
+            const current = treeWindow((await invoke('list_windows', {})).body, target);
+            if (!current || current.app !== root.app || current.role !== root.role || current.title !== root.title)
+                deny('TARGET_CHANGED');
+            const live = await invoke('describe_ui', { element_ref: key });
+            if (/^\[e\d+\] (.+)$/m.exec(live.body)?.[1] !== row) deny('TARGET_CHANGED');
         }
         previous = '';
+        root = undefined;
         refs.clear();
         const { body } = await invoke(name, input);
         acted();
