@@ -760,8 +760,8 @@ describe("Home capability denied flow", () => {
         fireEvent.click(screen.getByRole("button", {name: "trigger-policy-rejection"}));
 
         await waitFor(() => {
-            expect(screen.getByText("Blocked By Scope Policy")).toBeInTheDocument();
-            expect(screen.getByText(/outside the selected host scope policy/i)).toBeInTheDocument();
+            expect(screen.getByText("Executable Blocked")).toBeInTheDocument();
+            expect(screen.getByText(/executable path does not match an allowed command/i)).toBeInTheDocument();
             expect(screen.queryByRole("button", {name: "Open Capabilities"})).not.toBeInTheDocument();
             expect(screen.queryByRole("button", {name: "Allow This Directory"})).not.toBeInTheDocument();
             expect(screen.queryByRole("button", {name: "Allow This Argument"})).not.toBeInTheDocument();
@@ -781,14 +781,14 @@ describe("Home capability denied flow", () => {
         fireEvent.click(screen.getByRole("button", {name: "trigger-policy-cwd-rejection"}));
 
         await waitFor(() => {
-            expect(screen.getByText("Blocked By Scope Policy")).toBeInTheDocument();
+            expect(screen.getByText("Working Directory Blocked")).toBeInTheDocument();
         });
 
         fireEvent.click(screen.getByRole("button", {name: "Allow This Directory"}));
 
         await waitFor(() => {
             expect(window.electron.plugin.allowPluginProcessScopeCwdRoot).toHaveBeenCalledWith("plugin-1", "terraform", "/tmp/project");
-            expect(screen.queryByText("Blocked By Scope Policy")).not.toBeInTheDocument();
+            expect(screen.queryByText("Working Directory Blocked")).not.toBeInTheDocument();
         });
     });
 

@@ -1,10 +1,17 @@
-import { randomUUID } from 'node:crypto';
 import { AIHostError } from './pluginAiOperations';
 
-export const DESKTOP_STUDIO = 'fdo.desktop.session.v1';
 // All plugin workers share the same keyboard and pointer.
 let owner;
-const failed = (code) => ({ phase: 'failed', code });
+const denied = (code) => ({ ok: false, code });
+const fields = {
+    'desktop.list': [],
+    'desktop.open': ['desktopSessionId', 'assistantId', 'serverId', 'target'],
+    'desktop.send': ['desktopSessionId', 'prompt', 'vision'],
+    'desktop.status': ['desktopSessionId'],
+    'desktop.cancel': ['desktopSessionId'],
+    'desktop.close': ['desktopSessionId'],
+};
+const validId = (id) => typeof id === 'string' && /^[a-zA-Z0-9_.:-]{1,128}$/.test(id);
 const errorCode = (e) => (e instanceof AIHostError ? e.code : 'PROVIDER_FAILED');
 const validText = (value, limit) =>
     typeof value === 'string' &&
@@ -51,7 +58,7 @@ export function createDesktopSessions({ pluginId, authorized, inventory, confirm
         disconnect(session);
         const job = session.job;
         if (!job || job.signal.aborted) return;
-        Object.assign(session.state, code === 'CANCELLED' ? { phase: 'cancelled' } : failed(code), {
+        Object.assign(session.state, code === 'CANCELLED' ? { phase: 'cancelled' } : { phase: 'failed', code }, {
             endedAt: Date.now(),
         });
         job.abort();
@@ -99,13 +106,13 @@ export function createDesktopSessions({ pluginId, authorized, inventory, confirm
         monitor.unref?.();
     }
     function start(session, selection, prompt, vision) {
-        if (owner) return failed('RATE_LIMITED');
+        if (owner) return denied('RATE_LIMITED');
         if (
             !validText(prompt, 1200) ||
             typeof vision !== 'boolean' ||
             (vision && !selection.tools.includes('Snapshot'))
         )
-            return failed('INVALID_REQUEST');
+            return denied('INVALID_REQUEST');
         const job = new AbortController();
         owner = session.job = job;
         const { signal } = job;
@@ -241,29 +248,40 @@ export function createDesktopSessions({ pluginId, authorized, inventory, confirm
                 if (owner === job) owner = undefined;
             }
         });
-        return { ...state, steps: state.steps.slice() };
+        return { ok: true, desktopSessionId: session.id, ...state, steps: state.steps.slice() };
     }
     function request(value) {
         try {
             if (!authorized()) {
                 close();
-                return failed('ACCESS_DENIED');
+                return denied('ACCESS_DENIED');
             }
-            if (!value || typeof value !== 'object' || Array.isArray(value)) return failed('INVALID_REQUEST');
-            const { action, id, target, assistantId, serverId } = value;
-            if (action === 'list') return { choices: inventory().map(publicChoice) };
-            if (action === 'open') {
-                if (sessions.size >= 12) return failed('SESSION_LIMIT');
+            if (!value || typeof value !== 'object' || Array.isArray(value)) return denied('INVALID_REQUEST');
+            const { action, desktopSessionId: id, target, assistantId, serverId } = value;
+            if (
+                typeof action !== 'string' ||
+                !Object.hasOwn(fields, action) ||
+                Object.keys(value).length !== fields[action].length + 1 ||
+                !fields[action].every((key) => Object.hasOwn(value, key))
+            )
+                return denied('INVALID_REQUEST');
+            if (action === 'desktop.list') return { ok: true, choices: inventory().map(publicChoice) };
+            if (!validId(id)) return denied('INVALID_REQUEST');
+            const receipt = { ok: true, desktopSessionId: id };
+            if (action === 'desktop.open') {
+                if (sessions.has(id) || !validId(assistantId) || !validId(serverId))
+                    return denied('INVALID_REQUEST');
+                if (sessions.size >= 12) return denied('SESSION_LIMIT');
                 if (
                     !validText(target, 64) ||
                     !/^[\p{L}\p{N}][\p{L}\p{N} ._()+-]*$/u.test(target) ||
                     target.trim() !== target
                 )
-                    return failed('INVALID_REQUEST');
+                    return denied('INVALID_REQUEST');
                 const selection = selected(value);
-                if (!selection) return failed('MCP_UNAVAILABLE');
-                const key = randomUUID();
-                sessions.set(key, {
+                if (!selection) return denied('MCP_UNAVAILABLE');
+                sessions.set(id, {
+                    id,
                     assistantId,
                     serverId,
                     target,
@@ -272,26 +290,27 @@ export function createDesktopSessions({ pluginId, authorized, inventory, confirm
                     history: [],
                     state: { phase: 'idle' },
                 });
-                return { id: key, phase: 'idle' };
+                return receipt;
             }
             const session = sessions.get(id);
-            if (!session) return failed('SESSION_CLOSED');
-            if (action === 'close' || action === 'cancel') {
+            if (!session) return action === 'desktop.close' ? receipt : denied('SESSION_CLOSED');
+            if (action === 'desktop.close' || action === 'desktop.cancel') {
                 stop(session, 'CANCELLED');
-                if (action === 'close') sessions.delete(id);
-                return { phase: action === 'close' ? 'closed' : session.state.phase };
+                if (action === 'desktop.close') sessions.delete(id);
+                return receipt;
             }
             const selection = selected(session);
             if (session.expired || !selection || selection.fingerprint !== session.fingerprint) {
                 stop(session, 'ASSISTANT_STALE');
                 sessions.delete(id);
-                return failed('ASSISTANT_STALE');
+                return denied('ASSISTANT_STALE');
             }
-            if (action === 'send') return start(session, selection, value.prompt, value.vision);
-            if (action === 'status') return { ...session.state, steps: session.state.steps?.slice() };
-            return failed('INVALID_REQUEST');
+            if (action === 'desktop.send') return start(session, selection, value.prompt, value.vision);
+            if (action === 'desktop.status')
+                return { ...receipt, ...session.state, steps: session.state.steps?.slice() };
+            return denied('INVALID_REQUEST');
         } catch {
-            return failed('HOST_UNAVAILABLE');
+            return denied('HOST_UNAVAILABLE');
         }
     }
     return { request, close };

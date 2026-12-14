@@ -144,7 +144,7 @@
   },
   "license": "MIT",
   "dependencies": {
-    "@anikitenko/fdo-sdk": "1.14.0",
+    "@anikitenko/fdo-sdk": "1.15.0",
     "@anthropic-ai/sdk": "0.134.0",
     "@babel/generator": "^8.0.6",
     "@babel/parser": "^8.0.7",

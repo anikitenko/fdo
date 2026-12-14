@@ -22,9 +22,18 @@ function endpoint() {
         confirm,
         run,
     });
-    const open = (target) => host.request({ action: 'open', target, assistantId: 'work', serverId: 'one' }).id;
-    const send = (id, prompt) => host.request({ action: 'send', id, prompt, vision: false });
-    const status = (id) => host.request({ action: 'status', id });
+    let nextId = 0;
+    const open = (target) =>
+        host.request({
+            action: 'desktop.open',
+            desktopSessionId: String(++nextId),
+            target,
+            assistantId: 'work',
+            serverId: 'one',
+        }).desktopSessionId;
+    const send = (id, prompt) =>
+        host.request({ action: 'desktop.send', desktopSessionId: id, prompt, vision: false });
+    const status = (id) => host.request({ action: 'desktop.status', desktopSessionId: id });
     return { host, open, send, status, selection, confirm, run, authorized };
 }
 test('desktop approval is separate from browser grants and removed with its prerequisites', () => {
@@ -40,12 +49,12 @@ test('desktop approval is separate from browser grants and removed with its prer
 });
 test('host pins target, server and recent context per session without exposing configuration', async () => {
     const { host, open, send, status, run, selection } = endpoint();
-    expect(JSON.stringify(host.request({ action: 'list' }))).not.toContain('private');
+    expect(JSON.stringify(host.request({ action: 'desktop.list' }))).not.toContain('private');
     expect(open('')).toBeUndefined();
     const t = open('Terminal'),
         x = open('Microsoft Excel');
     send(t, 'Open Terminal');
-    expect(send(x, 'Competing request')).toEqual({ phase: 'failed', code: 'RATE_LIMITED' });
+    expect(send(x, 'Competing request')).toEqual({ ok: false, code: 'RATE_LIMITED' });
     await tick();
     expect(status(t).phase).toBe('completed');
     send(x, 'Select Copilot');
@@ -79,7 +88,7 @@ test('denial, cancellation and revocation never dispatch an approved late contin
     );
     send(id, 'Run ls');
     await tick();
-    host.request({ action: 'cancel', id });
+    host.request({ action: 'desktop.cancel', desktopSessionId: id });
     release(true);
     await tick();
     expect(status(id).phase).toBe('cancelled');
@@ -389,7 +398,7 @@ test('a session reuses the server but never a bridge, desktop approval or previo
     ]);
     expect(original.close).toHaveBeenCalledTimes(1);
     expect(connections[1].close).not.toHaveBeenCalled();
-    host.request({ action: 'close', id: second });
+    host.request({ action: 'desktop.close', desktopSessionId: second });
     expect(connections[1].close).toHaveBeenCalledTimes(1);
     host.close();
 });
@@ -517,4 +526,33 @@ test('late server startup cannot reattach after the session is closed', async ()
     release({ client: {}, close });
     await tick();
     expect(close).toHaveBeenCalledTimes(1);
+});
+
+test('SDK receipts stay with the originating handle and requests cannot add an approval or replace an open session', async () => {
+    const { host, open, confirm } = endpoint();
+    const desktopSessionId = open('Terminal');
+    const request = (action, data = {}) =>
+        host.request({ action: 'desktop.' + action, desktopSessionId, ...data });
+    const bad = { ok: false, code: 'INVALID_REQUEST' };
+    expect(request('open', { assistantId: 'work', serverId: 'one', target: 'Excel' })).toEqual(bad);
+    expect(request('send', { prompt: 'type', vision: false, approved: true })).toEqual(bad);
+    expect(request('send', { prompt: 'type', vision: false, desktopSessionId: 'other' }).code).toBe(
+        'SESSION_CLOSED',
+    );
+    expect(confirm).not.toHaveBeenCalled();
+    expect(request('send', { prompt: 'describe', vision: false })).toMatchObject({
+        ok: true,
+        desktopSessionId,
+        phase: 'awaiting-approval',
+    });
+    await tick();
+    expect(request('status')).toMatchObject({
+        ok: true,
+        desktopSessionId,
+        phase: 'completed',
+        answer: 'Only this session',
+    });
+    expect(request('close')).toEqual({ ok: true, desktopSessionId });
+    expect(request('close')).toEqual({ ok: true, desktopSessionId });
+    host.close();
 });

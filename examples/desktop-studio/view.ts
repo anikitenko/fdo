@@ -62,7 +62,7 @@ export function desktopActions() {
             };
             async function call(action: string, data: Record<string, unknown> = {}) {
                 const reply = await window.createBackendReq('UI_MESSAGE', {
-                    handler: 'fdo.desktop.session.v1',
+                    handler: 'desktop.session',
                     content: { action, ...data },
                 });
                 const result = reply?.result ?? reply?.data?.result ?? reply;

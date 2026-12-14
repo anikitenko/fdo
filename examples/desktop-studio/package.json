@@ -5,15 +5,15 @@
     "source": "index.ts",
     "author": "AleXvWaN",
     "description": "Keep separate assistant conversations for your desktop apps.",
-    "dependencies": {"@anikitenko/fdo-sdk": "1.14.0"},
+    "dependencies": {"@anikitenko/fdo-sdk": "1.15.0"},
     "fdo": {
         "displayName": "Desktop Studio",
         "icon": "desktop",
         "compatibility": {
             "fdo": ">=1.0.7 <2.0.0",
-            "sdk": ">=1.14.0 <2.0.0",
-            "api": "^1.1.0",
-            "features": []
+            "sdk": ">=1.15.0 <2.0.0",
+            "api": "^1.2.0",
+            "features": ["aiDesktopSessions"]
         }
     }
 }

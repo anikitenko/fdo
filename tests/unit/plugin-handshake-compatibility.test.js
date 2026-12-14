@@ -17,7 +17,7 @@ describe("plugin handshake compatibility", () => {
     ])('released and unknown handshake versions %s / %s have explicit policy', (contractVersion, apiVersion, status) => {
         __setOptionalSdkHandshakeModuleForTests({});
         const report = evaluatePluginHandshakeCompatibility({handshake: {contractVersion, apiVersion,
-            sdkVersion: '1.5.2', capabilitySchemaVersion: '1.0.0', featureFlags: {pluginDoctorReport: true}}});
+            sdkVersion: '1.15.0', capabilitySchemaVersion: '1.1.0', featureFlags: {pluginDoctorReport: true}}});
         expect(report.status).toBe(status);
     });
     test('an SDK helper cannot relax invalid host protocol versions', () => {
@@ -26,7 +26,7 @@ describe("plugin handshake compatibility", () => {
         expect(evaluatePluginHandshakeCompatibility({handshake}).status).toBe('incompatible');
         expect(isPluginHandshakeCompatible({handshake})).toBe(false);
     });
-    test.each([['1.1.0', 'needs-attention'], ['1', 'needs-attention'], ['2.0.0', 'incompatible'], ['bad', 'incompatible']])(
+    test.each([['1.1.0', 'compatible'], ['1.2.0', 'needs-attention'], ['1', 'needs-attention'], ['2.0.0', 'incompatible'], ['bad', 'incompatible']])(
         'capability schema %s keeps additive differences distinct from incompatible formats', (capabilitySchemaVersion, status) => {
             __setOptionalSdkHandshakeModuleForTests({});
             const report = evaluatePluginHandshakeCompatibility({handshake: {contractVersion: '1.0.0', apiVersion: '1.0.0',
@@ -119,16 +119,18 @@ describe("plugin handshake compatibility", () => {
             requiredFeatureFlags: expect.any(Array),
         }));
         expect(expectations.expectedContractVersion).toBe("1.0.0");
-        expect(expectations.expectedCapabilitySchemaVersion).toBe("1.0.0");
+        expect(expectations.expectedCapabilitySchemaVersion).toBe("1.1.0");
     });
 
-    test("accepts the full semantic versions reported by SDK 1.5.2", () => {
+    test("SDK 1.5.2 remains boot-compatible with an older schema warning", () => {
         __setOptionalSdkHandshakeModuleForTests({});
         const result = evaluatePluginHandshakeCompatibility({handshake: {
             contractVersion: '1.0.0', sdkVersion: '1.5.2', apiVersion: '1.0.0',
             capabilitySchemaVersion: '1.0.0', featureFlags: {pluginDoctorReport: true},
         }});
-        expect(result.status).toBe('compatible');
-        expect(result.findings).toEqual([]);
+        expect(result.status).toBe('needs-attention');
+        expect(result.findings).toEqual([expect.objectContaining({
+            code: 'HANDSHAKE_CAPABILITY_SCHEMA_MISMATCH', severity: 'warning',
+        })]);
     });
 });

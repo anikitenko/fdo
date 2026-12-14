@@ -826,7 +826,6 @@ const PluginManager = {
                 run: context => runPluginAI({...context, hostPaths}),
                 confirm: async options => (await dialog.showMessageBox(options)).response === 1,
             });
-            child.__desktopSession = desktop.request;
             child.__closeDesktop = desktop.close;
             const picker = createTabPicker({
                 authorize: ai.authorized, inventory: pluginAiInventory,
@@ -888,7 +887,10 @@ const PluginManager = {
                     return hostEndpoint.request(value, requestId);
                 },
                 operation(operation, value, requestId) {
-                    if (operation === 'ai.operation.v1') return ai.request(value);
+                    if (operation === 'ai.operation.v1') {
+                        return typeof value?.action === 'string' && value.action.startsWith('desktop.')
+                            ? desktop.request(value) : ai.request(value);
+                    }
                     return operation.startsWith('process.')
                         ? processEndpoint.operation(operation, value)
                         : hostEndpoint.operation(operation, value, requestId);

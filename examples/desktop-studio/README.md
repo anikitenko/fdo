@@ -4,7 +4,7 @@ Use a separate conversation for each application. For example, keep a Terminal i
 
 ## Set up
 
-1. Use an FDO build containing the [issue #61 desktop bridge](https://github.com/anikitenko/fdo/issues/61) and a signed-in native Codex **coding** assistant with its matching code-mode helper.
+1. Use an FDO build containing the [issue #61 desktop bridge](https://github.com/anikitenko/fdo/issues/61) with SDK 1.15.0 or later, host API 1.2 and the `aiDesktopSessions` feature. Use a signed-in native Codex **coding** assistant with its matching code-mode helper.
 2. Follow the [desktop server guide](../../docs/CODEX_MCP_TOOLS.md#external-desktop-servers) to install a trusted server. Select only the tools needed below. Assign the assistant, enable the server and save MCP permissions. On Windows, also update the server's `--tools` argument if it filters these tools. For the Terminal and Excel examples use the single argument `Snapshot,App,Click,Type,ControlStatus` after `--tools`.
 3. Choose **Create a plugin**, import this folder and review its permissions. In **Manage plugins**, grant **Control desktop apps**. This includes Host AI access, assistant listing and AI requests. No plugin shell, network, clipboard, file or storage grant is needed.
 4. Open Desktop Studio and select **Refresh**. Choose an app or enter its exact name, then check the assistant, model, server and allowed tools. **Start session** creates an empty conversation. It does not launch an application.

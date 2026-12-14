@@ -144,7 +144,7 @@ test('Desktop Studio keeps drafts separate and requires host approval before run
             let cancelled = false;
             window.createBackendReq = async (type, payload) => {
                 const action = payload?.content?.action;
-                if (payload?.handler === 'fdo.desktop.session.v1') {
+                if (payload?.handler === 'desktop.session') {
                     if (action === 'send') return { phase: 'awaiting-approval', steps: steps.slice(0, 1) };
                     if (action === 'cancel') {
                         cancelled = true;
