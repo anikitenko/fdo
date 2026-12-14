@@ -36,13 +36,15 @@ Ask to open a folder in a file picker, or to double-click a named control in any
 - **Windows** checks the window title and handle. For a dialog such as “Save As” without an application name, FDO uses a fixed read-only Windows PowerShell query for the foreground and owner window handles. FDO matches the owner to the session app before and after approval. If the check is unavailable or ambiguous, input stops.
 - **Linux** selects a unique AT-SPI dialog in the chosen application and rechecks the window and element after approval. A literal double-click requires the element to expose that action. When the goal is simply to open an item, an advertised Activate action can do that in one request. FDO never simulates a double-click with two separate clicks.
 
-## Approve a menu command
+## Approve an action with the keyboard
+
+The initial **Continue** dialog asks to share desktop context. After that, each **Allow once** panel supports keyboard approval, including app launch and switch requests. Press the displayed shortcut instead of clicking the button.
 
 For an open menu, keep the pointer where it is and review the exact action in the FDO panel. Use the keyboard shortcut **shown in that panel**. The first choice is **⌘ Shift Y** on macOS or **Ctrl + Shift + Y** on Windows and Linux. If that shortcut is busy, FDO tries K instead of Y. The shortcut is active only while the panel is visible and approves one action. FDO checks the menu item again without switching apps. If it disappeared or changed, input stops. Some desktops block global shortcuts. Clicking the panel can dismiss a menu, so check the result before retrying.
 
 ## Follow a request
 
-The progress bar above the conversation shows the current step, time spent on that step and total elapsed time including approvals. Expand it to see each step and its duration. The sequence depends on the request. Codex can inspect a window several times before and after input. For clicks and typing, **Allow once** appears in a separate panel that leaves keyboard focus with the target. The panel closes before FDO checks the window and control again. Moving the pointer to the panel does not change the approved coordinates. A double-click uses one approval and one input request, in addition to the read-only checks.
+The progress bar above the conversation shows the current step, time spent on that step and total elapsed time including approvals. Expand it to see each step and its duration. The sequence depends on the request. Codex can inspect a window several times before and after input. For each action, **Allow once** appears in a separate panel that leaves keyboard focus with the target. The panel closes before FDO checks the window and control again. Moving the pointer to the panel does not change the approved coordinates. A double-click uses one approval and one input request, in addition to the read-only checks.
 
 Each session keeps the step history for its latest request in memory until you start another request or close the session. A stopped request shows the last step reached. Check the app before retrying because an action might already have taken effect.
 

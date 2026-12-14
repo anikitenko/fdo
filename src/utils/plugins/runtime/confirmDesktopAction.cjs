@@ -20,8 +20,9 @@ button{color:inherit;border:1px solid #515970;border-radius:9px;background:#2229
 async function confirmDesktopAction(options, tool) {
     const { signal, message, detail } = options;
     if (signal.aborted) return false;
-    if (!['Click', 'Type', 'invoke_element_action', 'set_element_value'].includes(tool))
-        return (await dialog.showMessageBox(options)).response === 1;
+    // The initial Continue prompt shares context. Every subsequent Allow once
+    // prompt, including an App launch or switch, uses the same shortcut panel.
+    if (!tool) return (await dialog.showMessageBox(options)).response === 1;
     const panel = new BrowserWindow({
         width: 510,
         height: 555,
@@ -85,7 +86,7 @@ async function confirmDesktopAction(options, tool) {
                 ) {
                     accelerator = candidate;
                     const chord = (process.platform === 'darwin' ? '⌘ Shift ' : 'Ctrl + Shift + ') + key;
-                    hint = 'Keep menus open. Press ' + chord + ' to allow once without moving the pointer.';
+                    hint = 'Press ' + chord + ' to allow once without moving the pointer.';
                     break;
                 }
             } catch {
