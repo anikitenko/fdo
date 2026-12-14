@@ -31,6 +31,94 @@ export function renderStudio() {
         '& #state[data-kind=busy]': { color: '#c6b6ff' },
         '& #state[data-kind=error], & #status[data-kind=error]': { color: '#ffb1ab' },
         '& #compose': { padding: '18px', gap: '12px' },
+        '& #task-switch': {
+            display: 'flex',
+            padding: '4px',
+            gap: '4px',
+            border: '1px solid #39394f',
+            background: '#11131d',
+            borderRadius: '13px',
+        },
+        '& #task-switch button': { background: 'transparent', borderColor: 'transparent', color: '#b8b9d2' },
+        '& #task-switch button[aria-pressed=true]': { background: '#383053', borderColor: '#75629c', color: '#efeaff' },
+        '& #investigation': { flex: '3 1 440px', minWidth: 0 },
+        '& #report-bar': { padding: '16px 20px', borderBottom: '1px solid #33364b', gap: '10px' },
+        '& #report-bar h2': { marginRight: 'auto' },
+        '& #report-origin': { color: '#91e1d2', overflowWrap: 'anywhere', fontSize: '13px' },
+        '& #briefs': { padding: 'clamp(18px, 3vw, 38px)', display: 'grid', gap: '14px' },
+        '& #briefs h3': { margin: '0', fontSize: '24px', fontWeight: '600', letterSpacing: '-0.8px' },
+        '& #briefs p': { margin: '0 0 8px', color: '#c0c2d9', lineHeight: '1.6' },
+        '& #briefs button': {
+            display: 'grid',
+            gridTemplateColumns: '36px 1fr 18px',
+            alignItems: 'center',
+            padding: '18px',
+            gap: '14px',
+            textAlign: 'left',
+            whiteSpace: 'normal',
+            height: 'auto',
+            borderRadius: '14px',
+            background: '#202333',
+            borderColor: '#393e55',
+        },
+        '& #briefs button:hover': { background: '#292944', borderColor: '#9988d8' },
+        '& #briefs button i': { color: '#ad9bf5', fontSize: '18px', textAlign: 'center' },
+        '& #briefs button strong': { display: 'block', fontSize: '15px', marginBottom: '4px' },
+        '& #briefs button span': { fontSize: '13px', fontWeight: '400', color: '#bdc3da' },
+        '& #briefs button[data-active=yes]': { borderColor: '#8874d1', background: '#2b2642' },
+        '& #report': {
+            padding: '20px 24px',
+            maxHeight: '75vh',
+            overflow: 'auto',
+            overflowWrap: 'anywhere',
+            lineHeight: '1.65',
+        },
+        '& #report h3': { fontSize: '18px', margin: '22px 0 8px', color: '#e2daff', letterSpacing: '-0.3px' },
+        '& #report h3:first-child': { marginTop: 0 },
+        '& #report p': { whiteSpace: 'pre-wrap', margin: '0 0 10px', color: '#d7daed' },
+        '& #report-meta': {
+            padding: '12px 20px',
+            color: '#afaeca',
+            borderBottom: '1px solid #343648',
+            fontSize: '13px',
+        },
+        '& #report-actions': { padding: '12px 20px', borderTop: '1px solid #343648' },
+        '& #experiment': {
+            padding: '16px 20px',
+            display: 'grid',
+            gap: '10px',
+            borderBottom: '1px solid #343648',
+            background: '#191c2a',
+        },
+        '& #experiment label': { display: 'flex', alignItems: 'center', gap: '8px', margin: 0 },
+        '& #experiment input': { width: '16px', height: '16px', accentColor: '#ad95ff' },
+        '& #shots': {
+            display: 'grid',
+            gridTemplateColumns: 'repeat(auto-fit,minmax(min(220px,100%),1fr))',
+            gap: '12px',
+        },
+        '& #shots figure': { margin: 0, minWidth: 0 },
+        '& #shots figcaption': { color: '#d6cdfa', fontWeight: 600, marginBottom: '6px' },
+        '& #shots button': {
+            width: '100%',
+            padding: 0,
+            display: 'block',
+            border: 0,
+            height: 'auto',
+            cursor: 'zoom-in',
+        },
+        '& #shots button[aria-pressed=true]': { cursor: 'zoom-out' },
+        '& #shots img': { width: '100%', borderRadius: '9px', display: 'block' },
+        '& #proposal-preview': { padding: '16px 20px', borderBottom: '1px solid #393e55' },
+        '& #change-diff': {
+            whiteSpace: 'pre-wrap',
+            overflowWrap: 'anywhere',
+            maxHeight: '340px',
+            overflow: 'auto',
+            color: '#bce5dc',
+            background: '#121521',
+            padding: '12px',
+        },
         '& #review': { flex: '3 1 440px' },
         '& #toolbar': { padding: '12px 14px', borderBottom: '1px solid #303346' },
         '& #filename': { marginRight: 'auto', fontSize: '13px' },
@@ -124,6 +212,50 @@ export function renderStudio() {
         },
         '& #choose-tab': { background: '#393154', borderColor: '#746499', color: '#f2eeff', flex: '1' },
         '& #choose-tab:enabled:hover': { background: '#514675' },
+        '& #lab': { margin: '18px auto', maxWidth: '1620px', padding: '20px', gap: '16px' },
+        '& #lab h2': { marginRight: 'auto' },
+        '& #lab label': { display: 'inline-flex', alignItems: 'center', gap: '8px', margin: 0, cursor: 'pointer' },
+        '& #lab input[type=checkbox]': { width: '16px', height: '16px', margin: 0, accentColor: '#a995ff' },
+        '& #lab-options label': { padding: '9px 12px', border: '1px solid #45495e', borderRadius: '10px' },
+        '& #lab-options label:has(:checked)': { background: '#322b51', borderColor: '#9383df' },
+        '& #lab-options label:has(:disabled)': { opacity: '.62' },
+        '& #lab-selector, & #lab-click': {
+            padding: '10px',
+            background: '#10121e',
+            border: '1px solid #404358',
+            borderRadius: '9px',
+            color: 'inherit',
+            flex: '1 1 180px',
+        },
+        '& #lab-results': {
+            display: 'grid',
+            gridTemplateColumns: 'repeat(auto-fit,minmax(min(100%,260px),1fr))',
+            gap: '12px',
+        },
+        '& #lab article': {
+            minWidth: 0,
+            background: '#10121e',
+            padding: '14px',
+            borderRadius: '12px',
+            border: '1px solid #383c53',
+        },
+        '& #lab article[data-large=yes]': { gridColumn: '1 / -1' },
+        '& #lab article strong': { display: 'block', marginBottom: '10px' },
+        '& #lab article img': { width: '100%', display: 'block', borderRadius: '6px', marginBottom: '8px' },
+        '& #lab article p': { fontSize: '13px', margin: '8px 0', color: '#c3c5db' },
+        '& #lab article span': { color: '#ffc89d' },
+        '& #lab article[data-status=passed] span': { color: '#87e5c8' },
+        '& #lab-status': { color: '#cdc4ff', flex: '1 1 200px' },
+        '& #run-lab': { background: '#b5a5ff', color: '#17142b' },
+        '& #proposal pre': {
+            whiteSpace: 'pre-wrap',
+            overflowWrap: 'anywhere',
+            maxHeight: '320px',
+            overflow: 'auto',
+            padding: '12px',
+            background: '#11131d',
+            color: '#d1d8ed',
+        },
         '& #explain': { marginTop: '6px' },
         '& #empty-actions': { justifyContent: 'center' },
         '& #compose h2': { display: 'flex', alignItems: 'center', gap: '9px' },
@@ -141,13 +273,26 @@ export function renderStudio() {
     <main class="${shell}">
         <header class="${row}">
             <span class="${css('mark')}" aria-hidden="true">&lt;/&gt;</span>
-            <div><h1>Userscript Studio</h1><p class="${hint}">Tampermonkey workspace</p></div>
+            <div><h1>Userscript Studio</h1><p class="${hint}">Investigate, prototype and test</p></div>
+            <div id="task-switch" role="group" aria-label="Workspace">
+                ${button('investigate-mode', 'Investigate', 'search')}${button('script-mode', 'Userscript', 'code')}
+            </div>
+            ${button('open-lab', 'Compare browsers', 'columns')}
             <span id="state">New draft</span>
         </header>
-        <div class="${css('workspace')}">
+        <div id="workspace" class="${css('workspace')}">
             <section class="${panel}" id="compose" aria-label="Assistant">
                 <div class="${row}"><h2><span aria-hidden="true">✦</span>Compose</h2>${button('refresh', 'Refresh', 'sync')}</div>
                 <div><label for="assistant">Assistant and model</label><select id="assistant"></select></div>
+                <div id="browser-source" hidden="hidden">
+                    <label for="engine">Browser session</label>
+                    <select id="engine" aria-describedby="engine-help">
+                        <option value="">Existing tab · Chrome, Edge or Chromium</option>
+                        <option value="firefox" disabled="disabled">Firefox · Isolated</option>
+                        <option value="webkit" disabled="disabled">WebKit · Isolated</option>
+                    </select>
+                    <p id="engine-help" class="${hint}" aria-live="polite"></p>
+                </div>
                 <div>
                     <label for="access">Page access</label>
                     <select id="access" aria-describedby="explain">
@@ -167,14 +312,49 @@ export function renderStudio() {
                 </div>
                 <div id="log" role="log" aria-label="Conversation"></div>
                 <div>
-                    <div class="${row}" id="label-row"><label for="prompt">What should change?</label><span id="shortcut"></span></div>
+                    <div class="${row}" id="label-row"><label id="prompt-label" for="prompt">What should change?</label><span id="shortcut"></span></div>
                     <textarea rows="4" id="prompt" maxlength="4000" aria-describedby="privacy" placeholder="Add a search box above the table and highlight matching rows."></textarea>
                 </div>
                 <div class="${row}">${button('generate', 'Generate script')}${button('cancel', 'Cancel')}</div>
                 <div id="status" role="status" aria-live="polite"></div>
                 <p class="${hint}" id="privacy">${icon('lock')} Your prompt and current draft go to the assistant. Remove secrets before sending.</p>
             </section>
-            <section class="${panel}" id="review" aria-label="Script review">
+            <section class="${panel}" id="investigation" aria-label="Investigation">
+                <div id="report-bar" class="${row}">
+                    <h2 id="report-heading">Website investigation</h2>
+                    <span id="report-origin"></span>
+                </div>
+                <div id="experiment">
+                    <div class="${row}">
+                        <label id="draft-opt"><input id="include-draft" type="checkbox"/>Include draft in AI review</label>
+                        ${button('edit-draft', 'Add userscript', 'code')}${button('compare-live', 'Preview on copy', 'columns')}
+                    </div>
+                    <p class="${hint}" id="preview-note"></p>
+                    <div id="shots" hidden="hidden"></div>
+                    <div class="${row}" id="preview-results" hidden="hidden">
+                        <span id="preview-metrics" class="${hint}"></span>${button('handoff', 'Move to source')}
+                    </div>
+                </div>
+                <div id="proposal-preview" hidden="hidden">
+                    <h2>Proposed userscript changes</h2>
+                    <pre id="change-diff"></pre>
+                    <div class="${row}">${button('apply-change', 'Apply to draft')}${button('discard-change', 'Discard')}</div>
+                </div>
+                <div id="briefs">
+                    <h3>What should we look into?</h3>
+                    <p>Start with a brief or describe your own goal. Connect a live page for evidence and recommendations.</p>
+                    <button type="button" id="design">${icon('code')}<span><strong>Prototype a UI change</strong>Explore a layout improvement before changing the codebase.</span>↗</button>
+                    <button type="button" id="seo">${icon('search')}<span><strong>SEO review</strong>Review headings, metadata and discoverability.</span>↗</button>
+                    <button type="button" id="accessibility">${icon('universal-access')}<span><strong>Accessibility review</strong>Look for gaps in navigation and controls.</span>↗</button>
+                    <button type="button" id="journey">${icon('route')}<span><strong>User journey</strong>Find friction and prioritize improvements.</span>↗</button>
+                </div>
+                <div id="report-meta" hidden="hidden"></div>
+                <div id="report" tabindex="0" aria-label="Recommendations" hidden="hidden"></div>
+                <div id="report-actions" class="${row}" hidden="hidden">
+                    <span id="report-hint" class="${hint}"></span>${button('propose', 'Propose script')}${button('new-report', 'New investigation')}${button('copy-report', 'Copy report', 'copy')}
+                </div>
+            </section>
+            <section class="${panel}" id="review" hidden="hidden" aria-label="Script review">
                 <div class="${row}" id="toolbar">
                     <span id="language" aria-hidden="true">JS</span><strong id="filename">draft.user.js</strong>
                     <input type="file" id="file" accept=".js" hidden="hidden" />
@@ -209,5 +389,32 @@ export function renderStudio() {
                 </div>
             </section>
         </div>
+        <section id="lab" class="${panel}" hidden="hidden" aria-label="Cross-browser tests">
+            <div class="${row}"><h2>Compare browsers</h2>${button('close-lab', 'Back to draft')}</div>
+            <p class="${hint}">Run the current draft on the same offline page in fresh browsers. No shared tabs, external scripts or Tampermonkey APIs.</p>
+            <div id="lab-options" class="${row}">
+                <label><input type="checkbox" id="check-chromium" disabled="disabled"/>Chromium</label>
+                <label><input type="checkbox" id="check-firefox" disabled="disabled"/>Firefox</label>
+                <label><input type="checkbox" id="check-webkit" disabled="disabled"/>WebKit</label>
+            </div>
+            <p id="lab-help" class="${hint}"></p>
+            <div class="${row}">
+                <input type="file" accept=".html,.htm" hidden="hidden" id="fixture-file"/>
+                ${button('fixture-choose', 'Load HTML', 'file-import')}${button('fixture-reset', 'Use sample')}
+                <span id="fixture-name">Sample table</span>
+                <input id="lab-click" type="text" maxlength="200" placeholder="Click once · CSS selector (optional)" aria-label="Click once on CSS selector"/>
+                <input id="lab-selector" type="text" maxlength="200" placeholder="Expected visible CSS selector (optional)" aria-label="Expected visible CSS selector"/>
+            </div>
+            <label><input type="checkbox" id="lab-ai" checked="checked"/><span id="lab-ai-label"></span></label>
+            <p class="${hint}">AI review shares the draft and test metrics only. Screenshots and HTML stay local. Review changes before applying.</p>
+            <div class="${row}"><span id="lab-status" role="status"></span>${button('stop-lab', 'Cancel')}${button('run-lab', 'Review and run', 'play')}</div>
+            <strong id="lab-summary" hidden="hidden"></strong><div id="lab-results"></div>
+            <div id="proposal" hidden="hidden">
+                <h2>Suggested changes</h2>
+                <pre id="proposal-diff"></pre>
+                <details><summary>Review complete proposal</summary><pre id="proposal-source"></pre></details>
+                <div class="${row}">${button('apply-proposal', 'Apply to draft')}${button('dismiss-proposal', 'Discard')}</div>
+            </div>
+        </section>
     </main>`);
 }

@@ -12,7 +12,7 @@ import {
     NETWORK_WEBSOCKET_CAPABILITY,
     SYSTEM_AI_ASSISTANTS_LIST_CAPABILITY,
     SYSTEM_AI_CAPABILITY,
-    SYSTEM_AI_REQUEST_CAPABILITY, AI_INSPECT, AI_INTERACT,
+    SYSTEM_AI_REQUEST_CAPABILITY, AI_INSPECT, AI_INTERACT, AI_LAUNCH,
     STORAGE_CAPABILITY,
     STORAGE_JSON_CAPABILITY,
     toCanonicalCapabilityId
@@ -135,6 +135,11 @@ export const CAPABILITY_PRESENTATION = Object.freeze({
         id: AI_INSPECT, title: "Inspect a browser tab",
         description: "Share selected page structure and control labels with the assistant after approval. Includes AI requests.",
         risk: CAPABILITY_RISK_LEVELS.high, dependsOn: Object.freeze([SYSTEM_AI_REQUEST_CAPABILITY]), category: "system",
+    }),
+    [AI_LAUNCH]: Object.freeze({
+        id: AI_LAUNCH, title: "Launch isolated browser",
+        description: "Open a temporary Firefox or WebKit window. You choose and approve the page in FDO.",
+        risk: CAPABILITY_RISK_LEVELS.high, dependsOn: Object.freeze([AI_INSPECT]), category: "system",
     }),
     [AI_INTERACT]: Object.freeze({
         id: AI_INTERACT, title: "Interact with a browser tab",

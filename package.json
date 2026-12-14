@@ -144,7 +144,7 @@
   },
   "license": "MIT",
   "dependencies": {
-    "@anikitenko/fdo-sdk": "1.13.0",
+    "@anikitenko/fdo-sdk": "1.14.0",
     "@anthropic-ai/sdk": "0.134.0",
     "@babel/generator": "^8.0.6",
     "@babel/parser": "^8.0.7",
@@ -200,6 +200,7 @@
     "openai": "7.34.0",
     "parse5": "8.1.1",
     "pify": "^6.1.0",
+    "playwright-core": "1.64.1",
     "postcss": "8.5.30",
     "postcss-safe-parser": "^7.1.0",
     "prettier": "^3.9.10",
@@ -273,6 +274,7 @@
     },
     "asarUnpack": [
       "dist/main/export-runtime/**/*",
+      "dist/main/node_modules/playwright-core/**/*",
       "dist/main/node_modules/typescript/**/*",
       "dist/main/node_modules/@types/node/**/*",
       "dist/main/node_modules/undici-types/**/*",

@@ -1,5 +1,8 @@
 import {watchRegistryPlugin} from '../security/registryVerificationWatch';
 import {createSharedLogicBroker} from './sharedLogicBroker.cjs';
+import {createScriptComparison} from './userscriptComparison';
+import {createBrowserSessions} from './pluginBrowserSessions';
+import {approveBrowserPage} from './approveBrowserPage';
 import {createTabPicker} from './pluginTabPicker';
 import {createPluginAiEndpoint} from './pluginAiOperations';
 import {pluginAiInventory, runPluginAI} from './pluginAiProviders';
@@ -156,6 +159,7 @@ const PluginManager = {
         const release = () => {
             for (const plugin of Object.values(this.loadedPlugins || {})) {
                 plugin.instance?.__pickBrowserTab?.({action:'clear'});
+                plugin.instance?.__disconnectBrowser?.();
             }
         };
         const navigation = (_event, _url, inPlace, mainFrame) => {
@@ -789,10 +793,10 @@ const PluginManager = {
                     type: 'warning', title: 'Plugin browser access', signal: context.signal,
                     message: click ? `Click “${click.label}” on ${click.origin}?` : 'Analyze a browser tab with this assistant?',
                     detail: [
-                        `Plugin: ${id}`, `Assistant: ${assistant.name} (${assistant.model})`, `MCP: ${server.name}`,
+                        `Plugin: ${id}`, `Assistant: ${assistant.name} (${assistant.model})`, context.pickedTab?.read ? 'Isolated Playwright browser' : `MCP: ${server.name}`,
                         !click && `Browser: ${browserName(server.browserChannel)} · Profile: ${profileOf(server)}`,
                         click ? 'This action can change the page or submit data. Only approve a button you recognize.'
-                            : 'Choose one tab in the selected browser. FDO checks the page and shows its origin to the plugin. Generation shares its origin, structure and control labels with the assistant. Avoid sensitive tabs.',
+                            : 'Choose one tab in the selected browser. FDO checks the page and shows its origin to the plugin. Analysis shares its origin, structure, page metrics and control labels with the assistant. Avoid sensitive tabs.',
                         persistent && 'This plugin can request fresh snapshots from the selected tab on the same site until you disconnect or close the plugin.',
                         !click && (context.access === 'interact' ? 'Each requested click needs approval.' : 'Read-only access.'),
                     ].filter(Boolean).join('\n'),
@@ -802,6 +806,9 @@ const PluginManager = {
             };
             const ai = createPluginAiEndpoint({
                 current, grants, inventory: pluginAiInventory,
+                createBrowsers: options => createBrowserSessions({
+                    ...options, approve: context => approveBrowserPage(id, context),
+                }),
                 declared: () => {
                     const info = this.pluginDiagnosticsByPlugin?.[id];
                     return info?.runtimeSessionId === sessionId ? info.capabilities.declaration.declared : [];
@@ -826,6 +833,12 @@ const PluginManager = {
                     }).catch(() => {});
                 },
             });
+            const comparison = createScriptComparison({
+                testTarget: ai.testTarget,
+                pluginId: id, current: () => ai.authorized('inspect') && ai.authorized('launch'),
+            });
+            child.__compareScript = comparison.request;
+            child.__disconnectBrowser = () => { comparison.close(); ai.disconnectBrowser(); };
             child.__pickBrowserTab = data => data?.action === 'choose' && ai.busy()
                 ? {phase:'failed', code:'RATE_LIMITED'}
                 : picker.request(data || {});
@@ -870,7 +883,7 @@ const PluginManager = {
                         ? processEndpoint.operation(operation, value)
                         : hostEndpoint.operation(operation, value, requestId);
                 },
-                close() { picker.close(); ai.close(); processEndpoint.close(); sharedEndpoint.close(); hostEndpoint.close(); },
+                close() { comparison.close(); picker.close(); ai.close(); processEndpoint.close(); sharedEndpoint.close(); hostEndpoint.close(); },
             });
             child.__closeHostServices = () => {invalidateHostServices(id); closeHostBridge();};
 

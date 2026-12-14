@@ -47,9 +47,23 @@ export function parseTabSnapshot(result) {
         reject('TAB_CLOSED');
     }
     if (!['https:', 'http:'].includes(page.protocol) || page.username || page.password) reject('TAB_CLOSED');
+    // The extension supplies an accessibility tree, not the document head.
+    const title = /^- Page Title: ([^\r\n]*)/m.exec(text.split('### Snapshot')[0]);
+    return {
+        url: page.href,
+        origin: page.origin,
+        ...projectControls(bodies[0][1]),
+        ...(title ? { pageSignals: { titleLength: title[1].trim().length } } : {}),
+    };
+}
+
+// Managed browsers expose an accessibility tree without extension references.
+// Only the host resolves numbered buttons back to an exact, unique accessible name.
+export function projectControls(tree, managed = false) {
+    if (typeof tree !== 'string' || tree.length > 500000) reject('INSPECTION_FAILED');
     const elements = [],
         buttons = new Map();
-    for (const line of bodies[0][1].split('\n')) {
+    for (const line of tree.split('\n')) {
         const match =
             /^( *)- (button|link|textbox|searchbox|combobox|checkbox|heading|navigation|main|dialog|list|listitem|table|row|columnheader|cell|menu|menuitem|tab|region|form|banner|slider|switch|radio)\b(?: "([^"\r\n]{1,80})")?/.exec(
                 line,
@@ -57,6 +71,10 @@ export function parseTabSnapshot(result) {
         if (!match) continue;
         const [, indent, role, label] = match;
         const item = { role, depth: Math.min(50, Math.floor(indent.length / 2)) };
+        if (role === 'heading') {
+            const level = /^ \[level=([1-6])\]/.exec(line.slice(match[0].length));
+            if (level) item.level = Number(level[1]);
+        }
         if (
             label &&
             /^(button|link|tab|columnheader|menuitem)$/.test(role) &&
@@ -65,7 +83,7 @@ export function parseTabSnapshot(result) {
         ) {
             item.label = label;
         }
-        const ref = /^ \[ref=(e\d+)\]/.exec(line.slice(match[0].length))?.[1];
+        const ref = managed ? 'e' + (elements.length + 1) : /^ \[ref=(e\d+)\]/.exec(line.slice(match[0].length))?.[1];
         if (role === 'button' && item.label && ref && !line.includes('[disabled]')) {
             if (buttons.has(ref)) reject('INSPECTION_FAILED');
             buttons.set(ref, item.label);
@@ -75,7 +93,7 @@ export function parseTabSnapshot(result) {
         if (elements.length === 350) break;
     }
     if (!elements.length) reject('INSPECTION_FAILED');
-    return { url: page.href, origin: page.origin, elements, buttons };
+    return { elements, buttons };
 }
 
 // Project the assigned Playwright connection into a fresh MCP client. No raw tool list,
@@ -150,7 +168,11 @@ export async function openBrowserTools(server, context, connect = connectTab) {
     };
     async function read(options) {
         progress(previous || context.pickedTab ? 'inspecting' : 'awaiting-tab');
-        const page = parseTabSnapshot(await invoke('browser_snapshot', {}, options));
+        allowed();
+        const page = connection.read
+            ? await connection.read()
+            : parseTabSnapshot(await invoke('browser_snapshot', {}, options));
+        allowed();
         // A site can update history, search parameters and fragments in-place.
         // Recheck the approved origin on each read and the exact page before a click.
         const origin = context.pickedTab?.origin ?? previous?.origin;
@@ -169,18 +191,37 @@ export async function openBrowserTools(server, context, connect = connectTab) {
             previous.buttons.has(args.ref)
         ) {
             const label = previous.buttons.get(args.ref);
-            progress('awaiting-approval');
-            if (!(await confirm({ origin: previous.origin, label }))) reject('APPROVAL_DENIED');
-            allowed();
-            const fresh = await read(options);
-            if (fresh.url !== previous.url || fresh.buttons.get(args.ref) !== label) reject('TAB_CLOSED');
-            await invoke('browser_click', { target: args.ref, element: label }, options);
+            const approveAndRecheck = async () => {
+                allowed();
+                progress('awaiting-approval');
+                if (!(await confirm({ origin: previous.origin, label }))) reject('APPROVAL_DENIED');
+                allowed();
+                const fresh = await read(options);
+                if (fresh.url !== previous.url || fresh.buttons.get(args.ref) !== label) reject('TAB_CLOSED');
+            };
+            // Isolated browsers must hold the original node across the approval dialog.
+            if (connection.click) await connection.click(label, previous.url, signal, approveAndRecheck);
+            else {
+                await approveAndRecheck();
+                await invoke('browser_click', { target: args.ref, element: label }, options);
+            }
         } else if (params.name !== 'browser_snapshot' || Object.keys(args).length) reject('ACCESS_DENIED');
         const page = await read(options);
         allowed();
         previous = page;
         snapshot();
-        return { content: [{ type: 'text', text: JSON.stringify({ origin: page.origin, elements: page.elements }) }] };
+        return {
+            content: [
+                {
+                    type: 'text',
+                    text: JSON.stringify({
+                        origin: page.origin,
+                        elements: page.elements,
+                        pageSignals: page.pageSignals,
+                    }),
+                },
+            ],
+        };
     }
     return {
         close,
@@ -194,8 +235,9 @@ export async function openBrowserTools(server, context, connect = connectTab) {
                 try {
                     return await call(message.params, options);
                 } catch (error) {
-                    context.fail(error instanceof AIHostError ? error.code : 'INSPECTION_FAILED');
-                    throw error;
+                    const safeError = error instanceof AIHostError ? error : new AIHostError('INSPECTION_FAILED');
+                    context.fail(safeError.code);
+                    throw safeError;
                 } finally {
                     pending = false;
                 }

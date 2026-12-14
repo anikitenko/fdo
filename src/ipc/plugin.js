@@ -1,4 +1,5 @@
 import {folderReplacement} from '../utils/plugins/importing/folderReplacement';
+import {COMPARE_SCRIPT} from '../utils/plugins/runtime/userscriptComparison';
 import {PICK_TAB} from '../utils/plugins/runtime/pluginTabPicker';
 import {reviewUserscript, TEST_SCRIPT, SAVE_SCRIPT} from '../utils/plugins/runtime/userscriptReview';
 import {randomUUID} from 'node:crypto';
@@ -2192,6 +2193,11 @@ export function registerPluginHandlers() {
         const declaredCapabilities = Array.isArray(diagnostics?.capabilities?.declaration?.declared)
             ? diagnostics.capabilities.declaration.declared
             : [];
+        if (content?.handler === COMPARE_SCRIPT) {
+            if (PluginManager.getLoadedPlugin(id) !== plugin || !plugin.instance?.__compareScript)
+                return {phase:'failed',code:'HOST_UNAVAILABLE'};
+            return plugin.instance.__compareScript(content.content);
+        }
         if (content?.handler === PICK_TAB) {
             if (PluginManager.getLoadedPlugin(id) !== plugin || !plugin.instance?.__pickBrowserTab)
                 return {phase:'failed',code:'HOST_UNAVAILABLE'};

@@ -52,7 +52,7 @@ afterEach(() => {
     PluginRegistry.configureAIOperations(null);
     PluginRegistry.configureCapabilities({ granted: [] });
 });
-test('SDK 1.13.0 discovery, receipt and verified completion across a bound endpoint', async () => {
+test('SDK 1.14.0 discovery, receipt and verified completion across a bound endpoint', async () => {
     const endpoint = fixture();
     PluginRegistry.configureCapabilities({ granted: grants });
     PluginRegistry.configureAIOperations({ requestV1: async (req) => endpoint.request(req) });
