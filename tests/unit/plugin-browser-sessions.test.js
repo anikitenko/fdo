@@ -179,6 +179,27 @@ test('worker shutdown and stale assistants release the session', async () => {
     }
 });
 
+test('preview uses only a matching active inspection and closes with that session', async () => {
+    const { endpoint } = fixture({
+        open: async ({ signal, target }) => ({ origin: target.origin, signal, testTarget: () => target.href }),
+    });
+    const browser = await launchAIBrowserSession(options);
+    const args = { assistantId: 'codex', origin: 'https://example.org', engines: ['webkit'] };
+    try {
+        expect(() => endpoint.testTarget(args)).toThrow();
+        await tick();
+        const bound = endpoint.testTarget(args);
+        expect(bound.href).toBe(target);
+        for (const mismatch of [{ assistantId: 'other' }, { origin: 'https://other.org' }, { engines: ['firefox'] }])
+            expect(() => endpoint.testTarget({ ...args, ...mismatch })).toThrow();
+        await browser.disconnect();
+        expect(bound.signal.aborted).toBe(true);
+        expect(() => endpoint.testTarget(args)).toThrow();
+    } finally {
+        endpoint.close();
+    }
+});
+
 const live = process.env.FDO_TEST_MANAGED_BROWSERS === '1' ? test : test.skip;
 live.each(['firefox', 'webkit'])(
     'real %s runs in a clean profile and closes on origin change',
@@ -220,6 +241,7 @@ live.each(['firefox', 'webkit'])(
                         });
                     const data = (await call('browser_snapshot')).content[0].text;
                     expect(data).not.toContain('private');
+                    expect(JSON.parse(data).pageSignals).toMatchObject({ titleLength: 0, images: 0, links: 0 });
                     const buttons = JSON.parse(data).elements.filter((item) => item.role === 'button');
                     expect(buttons.map((item) => item.label)).toEqual(['Expand', 'Leave']);
                     if (interactive) {

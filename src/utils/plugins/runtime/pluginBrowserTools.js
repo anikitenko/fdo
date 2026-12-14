@@ -47,7 +47,14 @@ export function parseTabSnapshot(result) {
         reject('TAB_CLOSED');
     }
     if (!['https:', 'http:'].includes(page.protocol) || page.username || page.password) reject('TAB_CLOSED');
-    return { url: page.href, origin: page.origin, ...projectControls(bodies[0][1]) };
+    // The extension supplies an accessibility tree, not the document head.
+    const title = /^- Page Title: ([^\r\n]*)/m.exec(text.split('### Snapshot')[0]);
+    return {
+        url: page.href,
+        origin: page.origin,
+        ...projectControls(bodies[0][1]),
+        ...(title ? { pageSignals: { titleLength: title[1].trim().length } } : {}),
+    };
 }
 
 // Managed browsers expose an accessibility tree without extension references.
@@ -64,6 +71,10 @@ export function projectControls(tree, managed = false) {
         if (!match) continue;
         const [, indent, role, label] = match;
         const item = { role, depth: Math.min(50, Math.floor(indent.length / 2)) };
+        if (role === 'heading') {
+            const level = /^ \[level=([1-6])\]/.exec(line.slice(match[0].length));
+            if (level) item.level = Number(level[1]);
+        }
         if (
             label &&
             /^(button|link|tab|columnheader|menuitem)$/.test(role) &&
@@ -158,7 +169,9 @@ export async function openBrowserTools(server, context, connect = connectTab) {
     async function read(options) {
         progress(previous || context.pickedTab ? 'inspecting' : 'awaiting-tab');
         allowed();
-        const page = connection.read ? await connection.read() : parseTabSnapshot(await invoke('browser_snapshot', {}, options));
+        const page = connection.read
+            ? await connection.read()
+            : parseTabSnapshot(await invoke('browser_snapshot', {}, options));
         allowed();
         // A site can update history, search parameters and fragments in-place.
         // Recheck the approved origin on each read and the exact page before a click.
@@ -190,7 +203,18 @@ export async function openBrowserTools(server, context, connect = connectTab) {
         allowed();
         previous = page;
         snapshot();
-        return { content: [{ type: 'text', text: JSON.stringify({ origin: page.origin, elements: page.elements }) }] };
+        return {
+            content: [
+                {
+                    type: 'text',
+                    text: JSON.stringify({
+                        origin: page.origin,
+                        elements: page.elements,
+                        pageSignals: page.pageSignals,
+                    }),
+                },
+            ],
+        };
     }
     return {
         close,

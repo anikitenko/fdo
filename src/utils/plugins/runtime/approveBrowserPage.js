@@ -11,7 +11,7 @@ h1{font-size:22px;margin:4px 0 12px}p{color:#c3c9da}small{color:#8ce5cf;font-wei
 input,button{color:inherit;border:1px solid #515970;border-radius:9px;background:#22293a;padding:11px 14px;font:inherit}
 input{width:100%;margin:6px 0}label,button{font-weight:600}button{cursor:pointer}button[type=submit]{background:#a7eddd;color:#132828}
 :focus-visible{outline:2px solid #9cafff;outline-offset:3px}footer{display:flex;justify-content:flex-end;gap:10px;margin-top:18px}
-#origin{color:#a7eddd;overflow-wrap:anywhere}#who{overflow-wrap:anywhere}
+#origin{color:#a7eddd;overflow-wrap:anywhere}#who,#details{overflow-wrap:anywhere}
 </style><small>FDO · TEMPORARY SESSION</small><h1 id="title"></h1><div id="who"></div>
 <p id="details"></p>
 <form autocomplete="off"><label for="target">Page to open</label>
@@ -26,27 +26,32 @@ export async function approveBrowserPage(pluginId, { selection, access, engine, 
         who: pluginId + ' · ' + selection.assistant.name + ' · ' + selection.assistant.model,
         details:
             (engine === 'webkit' ? 'WebKit is separate from Safari. ' : '') +
-            'This window starts with a fresh profile. The plugin sees the site origin. Generation shares the origin, page structure and control labels with the assistant until you disconnect. ' +
+            'This window starts with a fresh profile. The plugin sees the site origin. Analysis shares the origin, page structure, page metrics and control labels with the assistant until you disconnect. ' +
             (access === 'interact' ? 'Each requested click needs approval.' : 'Read-only access.'),
     };
     const value = await promptBrowser(data, signal);
     return targetPage(value)?.href ?? null;
 }
 
-export function approveScriptTest(pluginId, { engines, source, html, selector, click }, signal) {
+export function approveScriptTest(pluginId, { engines, source, html, selector, click, href }, signal) {
     return promptBrowser(
         {
-            title: 'Run this draft in temporary browsers?',
+            title: href ? 'Preview this draft on a fresh copy?' : 'Run this draft in temporary browsers?',
             who:
                 pluginId +
                 ' · ' +
                 engines.map((name) => (name === 'chromium' ? 'Chromium' : engineName(name))).join(', '),
-            details:
-                'FDO will run this script once per engine on ' +
-                (html ? 'your local HTML' : 'the sample page') +
-                '. Screenshots and test results return to the plugin. No installation or shared tabs.' +
-                (click ? ' Click once on ' + click + '.' : '') +
-                (selector ? ' Check for a visible element matching ' + selector + '.' : ''),
+            details: href
+                ? 'Load ' +
+                  href +
+                  ' in a fresh profile without your login, then go offline and run the draft below once. Before and after screenshots and counts return to ' +
+                  pluginId +
+                  '. The original window stays unchanged.'
+                : 'FDO will run this script once per engine on ' +
+                  (html ? 'your local HTML' : 'the sample page') +
+                  '. Screenshots and test results return to the plugin. No installation or shared tabs.' +
+                  (click ? ' Click once on ' + click + '.' : '') +
+                  (selector ? ' Check for a visible element matching ' + selector + '.' : ''),
             source,
         },
         signal,

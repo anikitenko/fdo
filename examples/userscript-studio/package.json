@@ -4,7 +4,7 @@
     "main": "dist/index.cjs",
     "source": "index.ts",
     "author": "AleXvWaN",
-    "description": "Draft, review and test Tampermonkey scripts with an FDO assistant.",
+    "description": "Investigate websites, preview userscript changes and plan source updates.",
     "dependencies": {
         "@anikitenko/fdo-sdk": "1.14.0"
     },

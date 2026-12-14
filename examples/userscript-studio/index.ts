@@ -20,7 +20,7 @@ class UserscriptStudio extends FDO_SDK {
             version: '1.0.0',
             author: 'AleXvWaN',
             icon: 'code',
-            description: 'Create and review Tampermonkey userscripts with an FDO assistant.',
+            description: 'Investigate websites, preview userscript changes and plan source updates.',
         };
     }
     declareCapabilities(): PluginCapability[] {

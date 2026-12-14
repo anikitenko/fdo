@@ -18,7 +18,15 @@ export class AIHostError extends Error {
     }
 }
 
-export function createPluginAiEndpoint({ current, grants, declared, inventory, run, createBrowsers, timeoutMs = 300000 }) {
+export function createPluginAiEndpoint({
+    current,
+    grants,
+    declared,
+    inventory,
+    run,
+    createBrowsers,
+    timeoutMs = 300000,
+}) {
     const records = new Map();
     let disposed = false;
     let active;
@@ -167,6 +175,7 @@ export function createPluginAiEndpoint({ current, grants, declared, inventory, r
     }
     return {
         busy: () => !!active,
+        testTarget: (value) => browsers?.testTarget(value),
         disconnectBrowser: () => browsers?.close(),
         authorized,
         request(value) {

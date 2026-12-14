@@ -138,5 +138,19 @@ export function createBrowserSessions({
         if (!session.tab) fail('BROWSER_NOT_READY');
         return session.tab;
     }
-    return { request, borrow, close: () => end(session) };
+    // Keep the full address in Core. Bind a preview to this exact read-only session.
+    function testTarget({ assistantId, origin, engines: requested }) {
+        if (
+            !session ||
+            session.identity.assistantId !== assistantId ||
+            session.identity.access !== 'inspect' ||
+            requested?.length !== 1 ||
+            requested[0] !== session.identity.engine
+        )
+            fail('ACCESS_DENIED');
+        guard(session);
+        if (!session.tab || session.tab.origin !== origin) fail('BROWSER_NOT_READY');
+        return { href: session.tab.testTarget(), signal: session.controller.signal };
+    }
+    return { request, borrow, testTarget, close: () => end(session) };
 }

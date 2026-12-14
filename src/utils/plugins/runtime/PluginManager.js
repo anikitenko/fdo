@@ -796,7 +796,7 @@ const PluginManager = {
                         `Plugin: ${id}`, `Assistant: ${assistant.name} (${assistant.model})`, context.pickedTab?.read ? 'Isolated Playwright browser' : `MCP: ${server.name}`,
                         !click && `Browser: ${browserName(server.browserChannel)} · Profile: ${profileOf(server)}`,
                         click ? 'This action can change the page or submit data. Only approve a button you recognize.'
-                            : 'Choose one tab in the selected browser. FDO checks the page and shows its origin to the plugin. Generation shares its origin, structure and control labels with the assistant. Avoid sensitive tabs.',
+                            : 'Choose one tab in the selected browser. FDO checks the page and shows its origin to the plugin. Analysis shares its origin, structure, page metrics and control labels with the assistant. Avoid sensitive tabs.',
                         persistent && 'This plugin can request fresh snapshots from the selected tab on the same site until you disconnect or close the plugin.',
                         !click && (context.access === 'interact' ? 'Each requested click needs approval.' : 'Read-only access.'),
                     ].filter(Boolean).join('\n'),
@@ -834,6 +834,7 @@ const PluginManager = {
                 },
             });
             const comparison = createScriptComparison({
+                testTarget: ai.testTarget,
                 pluginId: id, current: () => ai.authorized('inspect') && ai.authorized('launch'),
             });
             child.__compareScript = comparison.request;

@@ -55,7 +55,14 @@ test('Userscript Studio generates, reviews, restores and exports in an isolated 
         res.end(
             JSON.stringify({
                 model: 'studio',
-                message: { role: 'assistant', content: requests.length === 1 ? draft : working.replace('1.0', '1.1') },
+                message: {
+                    role: 'assistant',
+                    content: body.includes('website investigation report')
+                        ? '## Summary\nReview <script>untrusted</script> safely.'
+                        : requests.length === 1
+                          ? draft
+                          : working.replace('1.0', body.includes('reversible prototype') ? '1.2' : '1.1'),
+                },
                 done: true,
                 done_reason: 'stop',
             }),
@@ -96,6 +103,7 @@ test('Userscript Studio generates, reviews, restores and exports in an isolated 
         const el = (id) => frame.locator('#' + id);
         await expect(el('assistant')).toContainText('Test assistant', { timeout: 10000 });
         await el('assistant').selectOption({ index: 1 });
+        await el('script-mode').click();
         await expect(el('access')).toHaveValue('text');
         await expect(el('tab-picker')).toBeHidden();
         await el('blank').click();
@@ -195,7 +203,27 @@ test('Userscript Studio generates, reviews, restores and exports in an isolated 
             await expect(el('proposal')).toBeHidden();
             await page.screenshot({ path: testInfo.outputPath('fixed.png'), scale: 'css' });
             expect(requests).toHaveLength(2);
+            await el('close-lab').click();
         }
+        await el('investigate-mode').click();
+        await el('design').click();
+        await el('generate').click();
+        await expect(el('status')).toContainText('Report ready', { timeout: 12000 });
+        expect(requests.at(-1)).not.toContain('Highlight table headers');
+        await expect(el('report')).toContainText('<script>untrusted</script>');
+        await expect(el('report').locator('script')).toHaveCount(0);
+        await expect(el('propose')).toBeDisabled();
+        await el('include-draft').check();
+        await el('generate').click();
+        await expect(el('propose')).toBeEnabled({ timeout: 12000 });
+        expect(requests.at(-1)).toContain('Highlight table headers');
+        await el('propose').click();
+        await expect(el('change-diff')).toContainText('1.2', { timeout: 12000 });
+        await el('apply-change').click();
+        await expect(el('studio-editor')).toContainText('1.2');
+        await el('investigate-mode').click();
+        await expect(el('report')).toContainText('Summary');
+        await expect(el('include-draft')).not.toBeChecked();
         expect(errors).toEqual([]);
     } finally {
         server.closeAllConnections();
@@ -268,6 +296,7 @@ test('Codex and Playwright MCP select a synthetic Chrome tab before generation',
         const el = (id) => frame.locator('#' + id);
         await expect(el('assistant')).toContainText('Codex');
         await el('assistant').selectOption({ index: 1 });
+        await el('script-mode').click();
         await expect(el('access')).toHaveValue('inspect');
         await el('prompt').fill(
             'Make the visible button mint green. Match its exact accessible name and target only this site. Keep the script short.',
@@ -355,14 +384,21 @@ test('Codex and Playwright MCP select a synthetic Chrome tab before generation',
 
 test('Studio launches approved temporary browsers without an extension', async ({}, testInfo) => {
     test.skip(process.env.FDO_TEST_MANAGED_BROWSERS !== '1', 'Requires the Playwright Firefox and WebKit binaries.');
-    test.setTimeout(160000);
+    const live = process.env.FDO_LIVE_INVESTIGATION === '1';
+    test.setTimeout(live ? 480000 : 160000);
     const dir = testInfo.outputPath('studio');
     fs.cpSync('examples/userscript-studio', dir, { recursive: true, filter: (file) => path.basename(file) !== 'dist' });
     execFileSync(require('electron'), ['.', '--cli', 'compile', dir, '--json'], { timeout: 40000 });
-    const app = await launchElectronApp(_electron, { isolatedUserDataDir: true });
+    const app = await launchElectronApp(_electron, {
+        isolatedUserDataDir: true,
+        ...(live ? { env: { FDO_E2E_LIVE_AI: '1', FDO_TEST_AI_MAX_REQUESTS: '1' } } : {}),
+    });
     const server = http.createServer((_request, response) => {
         response.setHeader('Content-Type', 'text/html');
-        response.end('<main><button>Expand</button></main>');
+        response.end(`<!doctype html><html lang="en"><title>Orbit releases</title>
+        <style>body{background:#eef1f7;font:20px system-ui;color:#233048;padding:30px}main{padding:32px;background:white;border-radius:20px}h1{margin-top:0}table{width:100%;border-collapse:collapse;text-align:left}td,th{border-bottom:1px solid #ddd;padding:16px}button{float:right;border:0;padding:12px 20px;background:#33295b;color:white;border-radius:8px}</style>
+        <main><button>Expand</button><h1>Release dashboard</h1><img width="1" height="1" src="data:image/gif;base64,R0lGODlhAQABAAAAACw="><h3>Upcoming changes</h3></main>
+        <script>setTimeout(()=>document.querySelector('main').insertAdjacentHTML('beforeend','<table><tr><th>Name</th><th>Status</th><th>Team</th></tr><tr><td>Dashboard</td><td>In review</td><td>Design</td></tr><tr><td>Search</td><td>Ready</td><td>Platform</td></tr></table>'),150)</script></html>`);
     });
     try {
         await new Promise((resolve) => server.listen(0, '127.0.0.1', resolve));
@@ -418,6 +454,58 @@ test('Studio launches approved temporary browsers without an extension', async (
             await expect(el('engine')).toBeDisabled();
             await expect(el('state')).toContainText('connected');
             await page.screenshot({ path: testInfo.outputPath(engine + '-studio.png'), scale: 'css' });
+            if (engine === 'firefox' && live) {
+                await el('seo').click();
+                await expect(el('include-draft')).not.toBeChecked();
+                await el('generate').click();
+                await expect(el('state')).toHaveText(/Report ready|Needs attention/, { timeout: 315000 });
+                await el('assistant').evaluate((node) => node.closest('main').scrollIntoView());
+                console.log(
+                    'Investigation',
+                    await el('status').textContent(),
+                    'requests',
+                    await app.evaluate(() => globalThis.__FDO_E2E_LIVE_AI_BUDGET__?.used),
+                );
+                await page.screenshot({ path: testInfo.outputPath('report.png'), scale: 'css' });
+                expect(await app.evaluate(() => globalThis.__FDO_E2E_LIVE_AI_BUDGET__?.used)).toBe(1);
+                await expect(el('report')).toBeVisible();
+                await expect(el('report-meta')).toContainText('verified snapshot');
+                fs.writeFileSync(testInfo.outputPath('report.txt'), await el('report').innerText());
+                await el('new-report').click();
+            }
+            if (engine === 'webkit') {
+                await el('script-mode').click();
+                await el('blank').click();
+                await el('studio-editor').evaluate(
+                    (node, value) => window.ace.edit(node).setValue(value, -1),
+                    source.replace('https://example.org', origin),
+                );
+                await el('investigate-mode').click();
+                await el('include-draft').check();
+                const confirmation = app.waitForEvent('window', { timeout: 12000 });
+                await el('compare-live').click();
+                const preview = await confirmation;
+                await expect(preview.locator('#details')).toContainText(origin);
+                await preview.screenshot({ path: testInfo.outputPath('draft-approval.png'), scale: 'css' });
+                await preview.locator('#approve').click();
+                await expect(el('state')).toHaveText('Preview ready', { timeout: 30000 });
+                await expect(el('preview-metrics')).toContainText('Visual change');
+                await expect
+                    .poll(() =>
+                        el('shots')
+                            .locator('img')
+                            .evaluateAll((items) => items.filter((img) => img.naturalWidth === 960).length),
+                    )
+                    .toBe(2);
+                const enlarge = el('shots').locator('button').first();
+                await enlarge.click();
+                await expect(enlarge).toHaveAttribute('aria-pressed', 'true');
+                await enlarge.click();
+                await el('handoff').click();
+                await expect(el('prompt')).toHaveValue(/source implementation plan/);
+                await el('experiment').evaluate((node) => node.scrollIntoView({ block: 'center' }));
+                await page.screenshot({ path: testInfo.outputPath('preview.png'), scale: 'css' });
+            }
             await el('clear-tab').click();
             await expect(el('engine')).toBeEnabled();
             await expect(el('tab-site')).toHaveText('No tab selected');

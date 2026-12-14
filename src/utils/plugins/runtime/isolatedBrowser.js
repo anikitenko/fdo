@@ -127,13 +127,59 @@ export async function openIsolatedBrowser({ engine, target, signal, end }, headl
             origin,
             signal,
             close,
+            testTarget() {
+                check();
+                return page.url();
+            },
             async read() {
                 check();
                 const url = page.url();
                 const tree = await page.locator('body').ariaSnapshot({ timeout: 5000 });
+                // Only bounded counts leave Core. No markup, metadata strings or destination URLs.
+                const signals = await page.evaluate(() => {
+                    const count = (selector) => document.querySelectorAll(selector).length;
+                    return [
+                        document.title.trim().length,
+                        document.querySelector('head meta[name="description" i]')?.content?.trim().length ?? 0,
+                        count('head link[rel~="canonical" i]'),
+                        count('head meta[name="viewport" i]'),
+                        count('head script[type="application/ld+json" i]'),
+                        count('html[lang]:not([lang=""])'),
+                        count('img'),
+                        count('img:not([alt])'),
+                        count('img[alt=""]'),
+                        count('a[href]'),
+                        ...[1, 2, 3, 4, 5, 6].map((level) => count('h' + level)),
+                    ];
+                });
+                const fields = [
+                    'titleLength',
+                    'descriptionLength',
+                    'canonicalLinks',
+                    'viewportTags',
+                    'jsonLdBlocks',
+                    'htmlLangPresent',
+                    'images',
+                    'imagesMissingAlt',
+                    'imagesEmptyAlt',
+                    'links',
+                    'h1',
+                    'h2',
+                    'h3',
+                    'h4',
+                    'h5',
+                    'h6',
+                ];
+                if (
+                    !Array.isArray(signals) ||
+                    signals.length !== fields.length ||
+                    fields.some((_, i) => !Number.isSafeInteger(signals[i]) || signals[i] < 0)
+                )
+                    throw new AIHostError('INSPECTION_FAILED');
+                const pageSignals = Object.fromEntries(fields.map((key, i) => [key, Math.min(signals[i], 1000000)]));
                 check();
                 if (page.url() !== url) throw new AIHostError('TAB_CLOSED');
-                return { url, origin, ...projectControls(tree, true) };
+                return { url, origin, pageSignals, ...projectControls(tree, true) };
             },
             async click(label, url, operation) {
                 check();

@@ -41,8 +41,8 @@ function valid({ engines, source, html, selector, click = '' }) {
     );
 }
 
-// Only the fixture is fulfilled. No profile, existing tab, assistant tools or FDO bridge.
-async function probe(browser, { source, html, selector, click }, signal) {
+// A live preview loads a fresh copy. Both paths go offline before evaluating the draft.
+async function probe(browser, { source, html, selector, click, href }, signal) {
     const context = await browser.newContext({
         viewport: { width: 960, height: 540 },
         acceptDownloads: false,
@@ -50,7 +50,8 @@ async function probe(browser, { source, html, selector, click }, signal) {
         permissions: [],
         reducedMotion: 'reduce',
     });
-    const url = 'https://example.org/';
+    const url = href || 'https://example.org/';
+    let online = !!href;
     const page = await context.newPage();
     let loaded = false,
         blocked = 0,
@@ -67,7 +68,18 @@ async function probe(browser, { source, html, selector, click }, signal) {
         void extra.close().catch(() => {});
     });
     await context.route('**/*', (route) => {
-        if (!loaded && route.request().url() === url && route.request().isNavigationRequest()) {
+        const request = route.request();
+        if (
+            online &&
+            !signal.aborted &&
+            ['GET', 'HEAD'].includes(request.method()) &&
+            /^https?:/.test(request.url()) &&
+            (!request.isNavigationRequest() || (!loaded && request.url() === url.split('#')[0]))
+        ) {
+            if (request.isNavigationRequest()) loaded = true;
+            return route.continue().catch(() => {});
+        }
+        if (!href && !loaded && route.request().url() === url && route.request().isNavigationRequest()) {
             loaded = true;
             return route.fulfill({
                 contentType: 'text/html; charset=utf-8',
@@ -101,11 +113,18 @@ async function probe(browser, { source, html, selector, click }, signal) {
         blocked++;
         void dialog.dismiss().catch(() => {});
     });
-    await page.goto(url, { waitUntil: 'domcontentloaded' });
+    const response = await page.goto(url, { waitUntil: 'domcontentloaded' });
+    if (href) {
+        if (!response?.ok() || page.url() !== href) throw Error('navigation');
+        // Allow client-side rendering, without waiting forever on background polling.
+        await page.waitForLoadState('networkidle', { timeout: 3500 }).catch(() => {});
+        await page.waitForTimeout(700);
+    }
+    online = false;
     await context.setOffline(true);
     const capture = async () => {
         signal.throwIfAborted();
-        if (page.url().split('#')[0] !== url) throw Error('navigation');
+        if (href ? page.url() !== href : page.url().split('#')[0] !== url) throw Error('navigation');
         const shot = await page.screenshot({ type: 'jpeg', quality: 66, timeout: 3500 });
         return shot.length <= 220000 ? shot.toString('base64') : '';
     };
@@ -217,6 +236,7 @@ export async function runBrowserCheck(engine, input, signal) {
 export function createScriptComparison({
     pluginId,
     current,
+    testTarget,
     approve = approveScriptTest,
     check = runBrowserCheck,
     availability = available,
@@ -228,6 +248,7 @@ export function createScriptComparison({
         job = undefined;
         clearInterval(previous.guard);
         clearTimeout(previous.expiry);
+        previous.target?.signal.removeEventListener('abort', close);
         previous.controller.abort();
     }
     function active(entry) {
@@ -247,6 +268,11 @@ export function createScriptComparison({
             if (!approved) {
                 entry.phase = 'cancelled';
                 return;
+            }
+            if (entry.target) {
+                const target = testTarget(entry.binding);
+                if (target.signal !== entry.target.signal || target.href !== input.href || target.signal.aborted)
+                    throw Error('stale preview');
             }
             entry.phase = 'running';
             for (const name of input.engines) {
@@ -287,11 +313,34 @@ export function createScriptComparison({
         if (job && !job.expiry) return { phase: 'failed', code: 'RATE_LIMITED' };
         close();
         const entry = { id: randomUUID(), phase: 'awaiting-approval', results: [], controller: new AbortController() };
+        if (value.live === true) {
+            const { assistantId, origin, engines } = value;
+            if (
+                value.html ||
+                value.selector ||
+                value.click ||
+                value.href ||
+                value.url ||
+                engines.length !== 1 ||
+                !['firefox', 'webkit'].includes(engines[0])
+            )
+                return { phase: 'failed', code: 'INVALID_REQUEST' };
+            entry.binding = { assistantId, origin, engines: [...engines] };
+            try {
+                entry.target = testTarget(entry.binding);
+                if (!entry.target.href || entry.target.signal.aborted) throw Error('closed');
+                entry.target.signal.addEventListener('abort', close, { once: true });
+            } catch {
+                return { phase: 'failed', code: 'ACCESS_DENIED' };
+            }
+        }
         job = entry;
         entry.guard = setInterval(() => active(entry), 500);
         entry.guard.unref?.();
         const { engines, source, html, selector, click } = value;
-        setImmediate(() => void run(entry, { engines: [...engines], source, html, selector, click }));
+        setImmediate(
+            () => void run(entry, { engines: [...engines], source, html, selector, click, href: entry.target?.href }),
+        );
         return { id: entry.id, phase: entry.phase };
     }
     return { request, close };

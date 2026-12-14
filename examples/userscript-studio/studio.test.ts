@@ -1,7 +1,7 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import type { AIOperation } from '@anikitenko/fdo-sdk';
-import { buildTask, createSession, maxSize, normalizeScript, review } from './studio';
+import { buildTask, investigationTask, createSession, maxSize, normalizeScript, review } from './studio';
 
 const script = [
     '// ==UserScript==',
@@ -42,6 +42,33 @@ test('preserves the chosen assistant, evidence and script across polling', async
     await assert.rejects(session.generate(input), /RATE_LIMITED/);
     assert.deepEqual(await session.status(), { phase: 'completed', source: script, snapshots: 1 });
     assert.deepEqual(await session.status(), { phase: 'idle' });
+});
+test('investigation keeps page evidence separate from the userscript and requires a snapshot', async () => {
+    let snapshots = 1;
+    const session = createSession(async ({ prompt }) => {
+        assert.match(prompt, /read-only/);
+        assert.ok(prompt.includes(JSON.stringify(script)));
+        assert.ok(prompt.includes('DOM elements 10 → 12'));
+        return {
+            ...id,
+            cancel: async () => {},
+            status: async () => ({ ...id, phase: 'completed', text: '## Observations', snapshots, revision: 2 }),
+        };
+    });
+    const review = { ...input, task: 'investigate' as const, metrics: 'DOM elements 10 → 12' };
+    await session.generate(review);
+    assert.deepEqual(await session.status(), { phase: 'completed', report: '## Observations', snapshots: 1 });
+    snapshots = 0;
+    await session.generate(review);
+    await assert.rejects(session.status(), /INSPECTION_FAILED/);
+});
+test('brief-only analysis needs no draft and never allows interaction or orphan metrics', () => {
+    const prompt = investigationTask('text', 'Check the journey');
+    assert.ok(prompt.includes('No page was inspected'));
+    assert.ok(!prompt.includes(JSON.stringify(script)));
+    assert.throws(() => investigationTask('interact', 'Click'));
+    assert.throws(() => investigationTask('text', 'Compare', '', 'old metrics'));
+    assert.throws(() => investigationTask('inspect', 'Compare', script, 'x'.repeat(2001)));
 });
 test('cancellation during startup reaches the eventual handle', async () => {
     let ready!: (op: AIOperation) => void,
