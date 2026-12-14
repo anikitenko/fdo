@@ -158,3 +158,61 @@ test('folder replacement requires review and keeps credentials and permissions',
         await fs.rm(root,{recursive:true,force:true});
     }
 });
+
+test('a paused GitOps installation accepts a Userscript Studio folder and retains its scoped identity', async () => {
+    test.setTimeout(90000);
+    const root = await fs.mkdtemp(path.join(os.tmpdir(), 'fdo-paused-studio-'));
+    const userData = path.join(root,'profile');
+    const directory = path.join(root,'studio');
+    const declaredId = 'userscript-studio';
+    const gitops = {sourceId:'fixture-source',declaredId,paused:true,commit:'a'.repeat(40),
+        repository:'https://example.org/plugins',targetRevision:'main',path:'/userscript-studio'};
+    const id = 'gitops_' + gitops.sourceId + '_' + declaredId;
+    let app;
+    try {
+        await fs.mkdir(userData);
+        await fs.cp('examples/userscript-studio', directory, {recursive:true,filter:file => path.basename(file) !== 'dist'});
+        app = await launchElectronApp(electron, {isolatedUserDataDir:true,env:{FDO_E2E_USER_DATA_DIR:userData}});
+        const page = await app.firstWindow();
+        await page.waitForFunction(() => !!window.electron?.plugin?.inspectFolder);
+        await ensureRootCertificate(page);
+        const initial = await page.evaluate(async dir => {
+            const preview = await window.electron.plugin.inspectFolder(dir);
+            return window.electron.plugin.installFolder({token:preview.token,id:preview.proposedId,mode:'build'});
+        }, directory);
+        expect(initial).toMatchObject({success:true,id:declaredId});
+        // Reproduce a paused source in the disposable registry without talking to GitHub.
+        const file = path.join(userData,'plugins.json');
+        const registry = JSON.parse(await fs.readFile(file,'utf8'));
+        const current = registry.plugins.find(item => item.id === declaredId);
+        const previousHome = current.home;
+        Object.assign(current,{id,gitops,capabilities:['system.ai','system.ai.request']});
+        await fs.writeFile(file,JSON.stringify(registry));
+        const entries = () => page.evaluate(async key => (await window.electron.credentialSettings.state(key)).entries,id);
+        await page.evaluate(key => window.electron.credentialSettings.saveSecret(key,'fixture.key','synthetic-only'),id);
+        const saved = await entries();
+        expect(saved).toContainEqual(expect.objectContaining({key:'fixture.key'}));
+        await app.evaluate(({dialog},dir) => {dialog.showOpenDialog = async () => ({canceled:false,filePaths:[dir]});},directory);
+        await page.getByPlaceholder('Search...', {exact:true}).click();
+        await page.getByPlaceholder('Search commands...').fill('Create Plugin');
+        await page.getByRole('menuitem', {name:/^Create Plugin/}).click();
+        const button = name => page.getByRole('button',{name,exact:true});
+        await button('Select folder').click();
+        await expect(page.getByLabel('Plugin ID',{exact:true})).toHaveValue(declaredId);
+        await button('Review replacement').click();
+        await expect(page.getByText('GitOps sync stays paused')).toBeVisible();
+        await expect(page.locator('.bp6-toast:visible')).toHaveCount(0,{timeout:15000});
+        await page.locator('.bp6-dialog:visible').last().screenshot({path:test.info().outputPath('paused-review.png'),animations:'disabled'});
+        await button('Replace plugin').click();
+        await expect(page.locator('.bp6-dialog:visible')).toHaveCount(0,{timeout:22000});
+        const after = await page.evaluate(async () => (await window.electron.plugin.getAll()).plugins);
+        const matches = after.filter(item => item.id === id || item.id === declaredId);
+        expect(matches).toHaveLength(1);
+        expect(matches[0]).toMatchObject({id,gitops:{...gitops,localOverride:true},capabilities:current.capabilities});
+        expect(matches[0].home).not.toBe(previousHome);
+        expect(await entries()).toEqual(saved);
+    } finally {
+        if (app) await closeElectronApp(app);
+        await fs.rm(root,{recursive:true,force:true});
+    }
+});

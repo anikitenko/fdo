@@ -1,3 +1,4 @@
+import {managedPluginId} from './managedPluginId';
 import {readFileSync,mkdirSync,writeFileSync,renameSync,rmSync} from 'node:fs';
 import {inspectGitOpsCapabilities} from './inspectCapabilities';
 import {normalizeCapabilityList} from '../plugins/security/pluginCapabilities';
@@ -24,7 +25,7 @@ async function assertCandidateCompatibility(candidate) {
 
 const BUILD_PIPELINE_VERSION = 4;
 
-export const managedPluginId = (sourceId, name) => `gitops_${sourceId}_${name}`;
+export {managedPluginId};
 
 async function registry(file) {
     let text;

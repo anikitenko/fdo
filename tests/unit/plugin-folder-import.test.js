@@ -175,3 +175,62 @@ test('waits for Electron spawn before checking readiness of a running replacemen
     expect(await installPluginFolder(snapshot,config)).toMatchObject({replaced:true});
     expect(runtime.loadPlugin).toHaveBeenCalledTimes(1);
 });
+
+const paused = {sourceId:'source',declaredId:'folder-tools',paused:true,commit:'test-base'};
+const managedId = 'gitops_source_folder-tools';
+async function managedFixture(gitops = paused) {
+    const fixture = await replacementFixture();
+    const {store,config,previous} = fixture;
+    const installed = {...previous, id:managedId, gitops};
+    store.commit(previous.id, previous, null);
+    store.commit(managedId, null, installed);
+    config.replacement.previous = installed;
+    return {...fixture,previous:installed};
+}
+
+test('uses the reviewed scoped ID for a paused replacement, including runtime restart and scopes', async () => {
+    const {config, snapshot, store, runtime, previous} = await managedFixture();
+    runtime.getLoadedPlugin.mockReturnValueOnce({ready:true});
+    runtime.loadPlugin.mockResolvedValue({success:true});
+    runtime.getLoadedPluginReady = jest.fn(() => true);
+    expect(await installPluginFolder(snapshot,config)).toMatchObject({replaced:true,id:managedId});
+    expect(runtime.unLoadPlugin).toHaveBeenCalledWith(managedId,expect.anything());
+    expect(runtime.loadPlugin).toHaveBeenCalledWith(managedId);
+    expect(store.get(managedId)).toMatchObject({...previous,metadata:snapshot.sourceMetadata,home:expect.any(String),entry:'dist/index.cjs',gitops:{...paused,localOverride:true}});
+    expect(store.get(config.id)).toBeNull();
+});
+test.each([{...paused,paused:false},{...paused,pendingUpdate:{}},{...paused,sourceId:'other'}])(
+    'blocks active, pending or mismatched GitOps targets before building', async source => {
+        const {config, snapshot} = await managedFixture(source);
+        await expect(installPluginFolder(snapshot,config)).rejects.toThrow(/Pause GitOps|pending GitOps|installation changed/);
+        expect(config.build).not.toHaveBeenCalled();
+    });
+test('a resume during build invalidates the approval before stopping the worker', async () => {
+    const {config, snapshot, store, runtime, previous} = await managedFixture();
+    config.build.mockImplementationOnce(async () => {
+        store.commit(managedId,previous,{...previous,gitops:{...paused,paused:false}});
+        return {outputFiles:[{path:'/index.cjs',text:'replacement'}]};
+    });
+    await expect(installPluginFolder(snapshot,config)).rejects.toThrow('installation changed');
+    expect(store.get(managedId).home).toBe(previous.home);
+    expect(runtime.unLoadPlugin).not.toHaveBeenCalled();
+});
+test('two repositories declaring the same plugin do not silently pick a replacement', async () => {
+    const {config, snapshot, store, previous} = await managedFixture();
+    const id = 'gitops_second_folder-tools';
+    store.commit(id,null,{...previous,id,gitops:{...paused,sourceId:'second'}});
+    await expect(installPluginFolder(snapshot,config)).rejects.toThrow('Multiple installations');
+    expect(config.build).not.toHaveBeenCalled();
+});
+
+test('registry-managed plugins remain protected from folder replacement', async () => {
+    const {config, snapshot} = await replacementFixture({registry:{pluginId:'folder-tools'}});
+    await expect(installPluginFolder(snapshot,config)).rejects.toThrow('through its registry');
+    expect(config.build).not.toHaveBeenCalled();
+});
+test('the short folder ID must match the GitOps declaration even if the display name matches', async () => {
+    const {config, snapshot, store, previous} = await managedFixture();
+    await expect(installPluginFolder(snapshot,{...config,id:'different-id'})).rejects.toThrow('installation changed');
+    expect(store.get(previous.id)).toEqual(previous);
+    expect(config.build).not.toHaveBeenCalled();
+});

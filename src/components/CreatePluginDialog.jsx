@@ -1,3 +1,4 @@
+import {folderReplacement} from '../utils/plugins/importing/folderReplacement';
 import {
     Button,
     Dialog,
@@ -43,11 +44,10 @@ export const CreatePluginDialog = ({show, close}) => {
     const previewRef = useRef(null);
     const hasSavedWorkspace = id => localStorage.getItem(`sandbox_${id}`) !== null;
     const validation = validateNewPluginName(pluginName, {plugins: nameInventory.plugins, hasSavedWorkspace});
-    const existing = importPreview && validation.code === 'plugin_exists'
-        ? nameInventory.plugins.find(plugin => plugin.id === validation.id) : null;
-    const blocked = existing && (existing.gitops || existing.registry
-        ? 'This plugin is managed externally. Update it through its original source or choose another ID.'
-        : importMode === 'bundle' && !importPreview.signed ? 'Choose a signed bundle or build from source to replace this plugin.' : '');
+    const target = importPreview ? folderReplacement(nameInventory.plugins, validation.id) : {};
+    const existing = ['available', 'plugin_exists', 'workspace_exists'].includes(validation.code) ? target.existing : null;
+    const blocked = target.blocked || (existing && importMode === 'bundle' && !importPreview.signed
+        ? 'Choose a signed bundle or build from source to replace this plugin.' : '');
     const pluginMetadata = importMode === 'build' ? importPreview?.sourceMetadata || importPreview?.metadata : importPreview?.metadata;
     const importCompatibility = importMode === 'build' ? importPreview?.sourceCompatibility : importPreview?.compatibility;
     const importMetadataError = (importMode === 'build' ? importPreview?.sourceMetadataError : importPreview?.metadataError)
@@ -183,7 +183,8 @@ export const CreatePluginDialog = ({show, close}) => {
             if (inventoryEpoch.current !== epoch) return;
             setImportPreview(preview);
             setPluginName(preview.proposedId);
-            setImportMode(preview.hasCompiled ? 'bundle' : 'build');
+            const replacing = folderReplacement(plugins, preview.proposedId).existing;
+            setImportMode(preview.hasCompiled && !(replacing && preview.hasSource && !preview.signed) ? 'bundle' : 'build');
             setNameTouched(true);
             setUpdateInitial(false);
             setNameInventory({status: 'ready', plugins});
@@ -198,12 +199,18 @@ export const CreatePluginDialog = ({show, close}) => {
             const latest = validateNewPluginName(pluginName, {plugins, hasSavedWorkspace});
             setNameInventory({status: 'ready', plugins});
             if (review) {
-                const current = plugins.find(plugin => plugin.id === review.id);
-                if (latest.id !== review.id || !current || current.home !== review.home) {
-                    setImportError('The installation changed. Select the folder again.');
+                const {existing: current, blocked: reason} = folderReplacement(plugins, latest.id);
+                if (reason || current?.id !== review.id || current.home !== review.home) {
+                    setImportError(reason || 'The installation changed. Select the folder again.');
                     return;
                 }
-            } else if (!latest.valid) {setImportError(latest.message); return;}
+            } else {
+                const match = folderReplacement(plugins, latest.id);
+                if (match.blocked || match.existing || !latest.valid) {
+                    setImportError(match.blocked || (match.existing ? 'The installation changed. Review the replacement.' : latest.message));
+                    return;
+                }
+            }
             const result = await window.electron.plugin.installFolder({token: importPreview.token, id: latest.id, mode: importMode,
                 replace: review ? {id: review.id, home: review.home, mode: importMode} : undefined});
             if (!result?.success) {setImportError(result?.error || 'The plugin was not imported.'); return;}
@@ -230,6 +237,9 @@ export const CreatePluginDialog = ({show, close}) => {
                     <div><strong>Settings and credentials stay in place</strong>
                         <p>FDO keeps the ID <code>{review.id}</code>, saved data and existing permissions. A running plugin will restart.</p></div>
                 </div>
+                {review.gitops && <Callout intent="primary" title="GitOps sync stays paused">
+                    This folder becomes the local version of <strong>{review.gitops.declaredId}</strong>. Resuming sync can replace it with the repository version.
+                </Callout>}
                 <Callout intent="warning" title="Only replace with code you trust">
                     The new code can use existing permissions, including access to saved credentials where allowed.
                     {review.capabilities?.length > 0 && <details><summary>Review permissions ({review.capabilities.length})</summary>
@@ -318,7 +328,7 @@ export const CreatePluginDialog = ({show, close}) => {
                         <Tag>{pluginMetadata?.version || 'Version missing'}</Tag>
                     </div>
                     <PluginCompatibilityNotice report={importCompatibility}/>
-                    <FormGroup label="Plugin ID" labelFor="import-plugin-id" helperText={existing ? <span role="status">{blocked || 'Already installed. Review the replacement or choose another ID to keep both.'}</span> : <>{validation.message}{draftControls}</>} intent={existing ? 'warning' : !validation.valid ? 'danger' : 'none'} style={{marginTop: 16}}>
+                    <FormGroup label="Plugin ID" labelFor="import-plugin-id" helperText={existing || blocked ? <span role="status">{blocked || (existing?.gitops ? 'GitOps sync is paused. Review the local replacement.' : 'Already installed. Review the replacement or choose another ID to keep both.')}</span> : <>{validation.message}{draftControls}</>} intent={existing ? 'warning' : !validation.valid ? 'danger' : 'none'} style={{marginTop: 16}}>
                         <InputGroup id="import-plugin-id" value={pluginName} disabled={createLoading || draftBusy} onValueChange={setPluginName}/>
                     </FormGroup>
                     <p className="bp6-text-muted">{importPreview.hasSource ? `Source: ${importPreview.sourceEntry}. ` : ''}{importPreview.hasCompiled ? `Runtime: ${importPreview.entryPoint}.` : 'A runtime bundle will be built locally.'}</p>

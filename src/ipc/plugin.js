@@ -1,3 +1,4 @@
+import {folderReplacement} from '../utils/plugins/importing/folderReplacement';
 import {PICK_TAB} from '../utils/plugins/runtime/pluginTabPicker';
 import {reviewUserscript, TEST_SCRIPT, SAVE_SCRIPT} from '../utils/plugins/runtime/userscriptReview';
 import {randomUUID} from 'node:crypto';
@@ -902,8 +903,10 @@ export function registerPluginHandlers() {
         if (importingIds.has(data.id)) return {success: false, error: 'An import for this ID is already in progress.'};
         importingIds.add(data.id);
         try {
-            const previous = pending.installations.get(data.id);
-            if (data.replace && (!previous || data.replace.id !== data.id || data.replace.home !== previous.home || data.replace.mode !== data.mode))
+            const {existing: previous, blocked} = folderReplacement([...pending.installations.values()], data.id);
+            if (blocked) return {success: false, error: blocked};
+            if (previous && !data.replace) return {success: false, error: 'Review the installed plugin before replacing it.'};
+            if (data.replace && (!previous || data.replace.id !== previous.id || data.replace.home !== previous.home || data.replace.mode !== data.mode))
                 return {success: false, error: 'The installation changed. Select the folder again.'};
             const result = await installPluginFolder(pending.snapshot, {id: data.id, mode: data.mode,
                 replacement: data.replace ? {previous, store: createRegistryInstallStore(PLUGINS_REGISTRY_FILE), runtime: PluginManager} : undefined,
