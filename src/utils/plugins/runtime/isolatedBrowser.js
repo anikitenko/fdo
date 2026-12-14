@@ -181,16 +181,24 @@ export async function openIsolatedBrowser({ engine, target, signal, end }, headl
                 if (page.url() !== url) throw new AIHostError('TAB_CLOSED');
                 return { url, origin, pageSignals, ...projectControls(tree, true) };
             },
-            async click(label, url, operation) {
+            async click(label, url, operation, approveAndRecheck) {
                 check();
                 const button = page.getByRole('button', { name: label, exact: true });
                 if ((await button.count()) !== 1) throw new AIHostError('INSPECTION_FAILED');
                 check();
-                // Bind to this node. A replacement with the same name cannot inherit a pending click.
                 const node = await button.elementHandle({ timeout: 1500 });
                 try {
                     check();
                     if (operation.aborted || page.url() !== url) throw new AIHostError('CANCELLED');
+                    await approveAndRecheck();
+                    // A generated snapshot reference can survive a DOM replacement or a label swap.
+                    const sameButton = await button.evaluateAll(
+                        (matches, original) => original.isConnected && matches.length === 1 && matches[0] === original,
+                        node,
+                    );
+                    check();
+                    if (operation.aborted) throw new AIHostError('CANCELLED');
+                    if (!sameButton || page.url() !== url) throw new AIHostError('TAB_CLOSED');
                     await node.click({ timeout: 1500 });
                 } finally {
                     await node.dispose().catch(() => {});

@@ -200,6 +200,73 @@ test('preview uses only a matching active inspection and closes with that sessio
     }
 });
 
+test.each([
+    ['replaced', 'TAB_CLOSED'],
+    ['detached', 'TAB_CLOSED'],
+    ['denied', 'APPROVAL_DENIED'],
+    ['cancelled', 'CANCELLED'],
+])('isolated click releases its original handle when %s during approval', async (change, code) => {
+    const original = { isConnected: true, click: jest.fn(), dispose: jest.fn(async () => {}) };
+    const replacement = { ...original, click: jest.fn(), dispose: jest.fn(async () => {}) };
+    let matches = [original];
+    const url = new URL(target);
+    const page = {
+        once: jest.fn(),
+        on: jest.fn(),
+        goto: jest.fn(),
+        isClosed: () => false,
+        url: () => url.href,
+        // Even a fresh accessibility snapshot can have exactly the same generated reference.
+        locator: () => ({ ariaSnapshot: async () => '- button "Expand"' }),
+        evaluate: async () => Array(16).fill(0),
+        getByRole: () => ({
+            count: async () => matches.length,
+            elementHandle: async () => matches[0],
+            evaluateAll: async (fn, handle) => fn(matches, handle),
+        }),
+    };
+    const launch = jest.spyOn(require('playwright-core').webkit, 'launch').mockResolvedValue({
+        once: jest.fn(),
+        close: async () => {},
+        newContext: async () => ({ newPage: async () => page, on: jest.fn(), route: jest.fn() }),
+    });
+    const operation = new AbortController();
+    let tab, tools;
+    try {
+        tab = await openIsolatedBrowser({ engine: 'webkit', target: url, signal: new AbortController().signal });
+        const confirm = jest.fn(async () => {
+            if (change === 'replaced') matches = [replacement];
+            if (change === 'detached') original.isConnected = false;
+            if (change === 'cancelled') operation.abort();
+            return change !== 'denied';
+        });
+        tools = await openBrowserTools(null, {
+            pickedTab: tab,
+            access: 'interact',
+            signal: operation.signal,
+            confirm,
+            progress: jest.fn(),
+            check: jest.fn(),
+            snapshot: jest.fn(),
+            fail: jest.fn(),
+        });
+        const call = (name, args = {}) =>
+            tools.client.request({ method: 'tools/call', params: { name, arguments: args } }, null, {
+                signal: operation.signal,
+            });
+        await call('browser_snapshot');
+        await expect(call('browser_click', { ref: 'e1' })).rejects.toThrow(code);
+        expect(confirm).toHaveBeenCalledTimes(1);
+        expect(original.click).not.toHaveBeenCalled();
+        expect(replacement.click).not.toHaveBeenCalled();
+        expect(original.dispose).toHaveBeenCalledTimes(1);
+    } finally {
+        launch.mockRestore();
+        await tools?.close();
+        await tab?.close();
+    }
+});
+
 const live = process.env.FDO_TEST_MANAGED_BROWSERS === '1' ? test : test.skip;
 live.each(['firefox', 'webkit'])(
     'real %s runs in a clean profile and closes on origin change',
@@ -220,6 +287,7 @@ live.each(['firefox', 'webkit'])(
             for (const interactive of [false, true]) {
                 const lifetime = new AbortController();
                 const end = jest.fn((code) => lifetime.abort(code));
+                const launcher = jest.spyOn(require('playwright-core')[engine], 'launch');
                 let tab;
                 try {
                     tab = await openIsolatedBrowser({ engine, signal: lifetime.signal, target: url, end }, true);
@@ -247,8 +315,21 @@ live.each(['firefox', 'webkit'])(
                     if (interactive) {
                         await call('browser_click', { ref: buttons[0].ref });
                         expect((await tab.read()).url).toContain('#ok');
+                        const browser = await launcher.mock.results[0].value;
+                        const page = browser.contexts()[0].pages()[0];
+                        confirm.mockImplementationOnce(async () => {
+                            await page.evaluate(() => {
+                                const original = document.querySelector('button');
+                                const clone = original.cloneNode(true);
+                                clone.onclick = () => (location.hash = 'replacement');
+                                original.replaceWith(clone);
+                            });
+                            return true;
+                        });
+                        await expect(call('browser_click', { ref: buttons[0].ref })).rejects.toThrow('TAB_CLOSED');
+                        expect(page.url()).toBe(url.href + '#ok');
                         await call('browser_click', { ref: buttons[1].ref }).catch(() => {});
-                        expect(confirm).toHaveBeenCalledTimes(2);
+                        expect(confirm).toHaveBeenCalledTimes(3);
                         expect(end).toHaveBeenCalledWith('ORIGIN_CHANGED');
                     } else {
                         await expect(call('browser_click', { ref: buttons[0].ref })).rejects.toThrow('ACCESS_DENIED');
@@ -256,6 +337,7 @@ live.each(['firefox', 'webkit'])(
                     }
                     await tools.close();
                 } finally {
+                    launcher.mockRestore();
                     lifetime.abort();
                     await tab?.close();
                 }

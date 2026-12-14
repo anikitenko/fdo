@@ -191,13 +191,20 @@ export async function openBrowserTools(server, context, connect = connectTab) {
             previous.buttons.has(args.ref)
         ) {
             const label = previous.buttons.get(args.ref);
-            progress('awaiting-approval');
-            if (!(await confirm({ origin: previous.origin, label }))) reject('APPROVAL_DENIED');
-            allowed();
-            const fresh = await read(options);
-            if (fresh.url !== previous.url || fresh.buttons.get(args.ref) !== label) reject('TAB_CLOSED');
-            if (connection.click) await connection.click(label, fresh.url, signal);
-            else await invoke('browser_click', { target: args.ref, element: label }, options);
+            const approveAndRecheck = async () => {
+                allowed();
+                progress('awaiting-approval');
+                if (!(await confirm({ origin: previous.origin, label }))) reject('APPROVAL_DENIED');
+                allowed();
+                const fresh = await read(options);
+                if (fresh.url !== previous.url || fresh.buttons.get(args.ref) !== label) reject('TAB_CLOSED');
+            };
+            // Isolated browsers must hold the original node across the approval dialog.
+            if (connection.click) await connection.click(label, previous.url, signal, approveAndRecheck);
+            else {
+                await approveAndRecheck();
+                await invoke('browser_click', { target: args.ref, element: label }, options);
+            }
         } else if (params.name !== 'browser_snapshot' || Object.keys(args).length) reject('ACCESS_DENIED');
         const page = await read(options);
         allowed();
