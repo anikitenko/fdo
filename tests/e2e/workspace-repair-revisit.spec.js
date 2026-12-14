@@ -1,0 +1,51 @@
+const {test, expect, _electron: electron} = require('@playwright/test');
+const {launchElectronApp, closeElectronApp} = require('./helpers/electronApp');
+
+test('a late calculator finding can reopen multiple approved files through native workspace IPC', async () => {
+    test.setTimeout(120000);
+    const paths = ['/features/calculator/actions.ts', '/render.tsx', '/tests/acceptance.test.ts', '/features/calculator/render.ts'];
+    const replies = [
+        "export const matches = (key: string) => key === '=';",
+        "export const rootId = 'calculator';",
+        "import {test} from 'node:test';\nimport assert from 'node:assert/strict';\nimport {matches} from '../features/calculator/actions';\ntest('Equals', () => assert.ok(matches('=')));",
+        'FDO_REVISIT: ' + JSON.stringify({paths: paths.slice(0, 3), reason: 'Wire Equals and Enter to the same action.'}),
+        "export const matches = (key: string) => key === '=' || key === 'Enter';",
+        "import {matches} from './features/calculator/actions';\nexport const rootId = 'calculator';\nexport const onKey = matches;",
+        "import {test} from 'node:test';\nimport assert from 'node:assert/strict';\nimport {onKey} from '../render';\ntest('Equals', () => { assert.ok(onKey('=')); assert.ok(onKey('Enter')); });",
+        "export const label = 'Equals';",
+    ];
+    const app = await launchElectronApp(electron, {reviewedWorkspaceFixture: true, isolatedUserDataDir: true,
+        env: {FDO_E2E_LIVE_AI: '1', FDO_TEST_AI_MAX_REQUESTS: String(replies.length)}});
+    try {
+        const page = await app.firstWindow();
+        await app.evaluate((_electron, queue) => {
+            globalThis.fetch = async (url, init = {}) => {
+                const address = String(url);
+                if (address === 'http://127.0.0.1:11434/api/tags') return Response.json({models: [{name: 'test-model'}]});
+                if (address === 'http://127.0.0.1:11434/api/show') return Response.json({capabilities: ['completion', 'vision']});
+                if (address !== 'http://127.0.0.1:11434/api/chat' || !queue.length) throw Error('Unexpected provider request');
+                const content = queue.shift();
+                if (content.startsWith('FDO_REVISIT:') && !init.body.includes('FDO_REVISIT:')) throw Error('Missing repair instructions');
+                return new Response(JSON.stringify({message: {role: 'assistant', content}, done: true, done_reason: 'stop',
+                    prompt_eval_count: 1000, eval_count: 100}) + '\n', {headers: {'content-type': 'application/x-ndjson'}});
+            };
+        }, replies);
+        const result = await page.evaluate(async repairPaths => {
+            const settings = window.electron.settings.ai;
+            await settings.addAssistant({name: 'Revisit', provider: 'ollama', model: 'test-model', purpose: 'coding',
+                baseUrl: 'http://127.0.0.1:11434', apiKey: '', contextLength: 32768, defaultThinkingMode: 'off'});
+            const assistant = (await settings.getAssistants()).find(item => item.name === 'Revisit');
+            return window.electron.aiCodingAgent.planCode(window.__withReviewedWorkspace({
+                requestId: 'calculator-repair', assistantId: assistant.id, repairPaths,
+                prompt: 'EXECUTION MODE: WORKSPACE TASK IMPLEMENTATION\nRepair Equals and Enter together.',
+                workspaceFiles: repairPaths.map(path => ({path, content: 'export const initial = true;'})),
+            }));
+        }, paths);
+        expect(result.success, result.error).toBe(true);
+        expect([...result.content.matchAll(/^### File: (.+)$/gm)].map(match => match[1])).toEqual(paths);
+        expect(result.content).toContain("key === 'Enter'");
+        expect(result.content).toContain("assert.ok(onKey('Enter'))");
+        expect(result.content).not.toContain('FDO_REVISIT');
+        expect(await app.evaluate(() => globalThis.__FDO_E2E_LIVE_AI_BUDGET__.used)).toBe(replies.length);
+    } finally { await closeElectronApp(app); }
+});
