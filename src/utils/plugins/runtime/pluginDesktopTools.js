@@ -42,12 +42,17 @@ function schema(name, description, properties = {}, required = Object.keys(prope
 const catalog = [
     schema(
         'Snapshot',
-        'Inspect desktop and focused window. Only use exact control coordinates from the text. Never infer locations from pixels.',
+        'Inspect desktop and focused window. Take a new Snapshot after each click or typing action before sending more input. Only use exact control coordinates from the text. Never infer locations from pixels.',
     ),
     schema('App', 'Launch or switch to the session application and return a fresh Snapshot of it.', {
         mode: { type: 'string', enum: ['launch', 'switch'] },
     }),
-    schema('Click', 'Request one left click at the last observed screen coordinates.', { loc }),
+    schema(
+        'Click',
+        'Request a left click at the last observed control coordinates. Use clicks=2 for a requested double-click in one action.',
+        { loc, clicks: { type: 'integer', enum: [1, 2] } },
+        ['loc'],
+    ),
     schema(
         'Type',
         'Request typing at these coordinates. Only press Enter if the user requested execution or submission.',
@@ -81,13 +86,15 @@ const bundles = new Map([
     ['system settings', 'com.apple.systempreferences'],
     ['visual studio code', 'com.microsoft.VSCode'],
 ]);
-const macWindow = /^(.+) \(([\w.-]+)\) - (?:Active|Fullscreen)$/;
+// Keep reachable sheets in the window identity so a Save dialog cannot
+// be confused with the workbook behind it or a different modal.
+const macWindow = /^(.*?) \(([\w.-]+)\) - (?:Active|Fullscreen)(?: - dialog: "[^"\r\n]*")?$/;
 function listedApps(body, bundle) {
     const apps = /^\s*Open Applications:\s*\n([\s\S]+?)\n\s*\n/m.exec(body)?.[1];
     return (
         apps
             ?.split(/\r?\n/)
-            .map((line) => /^(.+) \(([\w.-]+)\) - (\w+)$/.exec(line.trim()))
+            .map((line) => /^(.+?) \(([\w.-]+)\) - (\w+)(?: - dialog: "[^"\r\n]*")?$/.exec(line.trim()))
             .filter((item) => item && item[2] === bundle) || []
     );
 }
@@ -179,7 +186,7 @@ function actionDescription(name, args) {
         case 'App':
             return args.mode === 'launch' ? 'open the app' : 'switch to the app';
         case 'Click':
-            return 'click a control';
+            return args.clicks === 2 ? 'double-click a control' : 'click a control';
         case 'Type':
             return args.press_enter ? 'type and press Enter' : 'type text';
         case 'invoke_element_action':
@@ -333,11 +340,14 @@ export async function openDesktopTools(server, context, connect = openMcpConnect
                 !args.loc.every(Number.isSafeInteger)
             )
                 deny('TARGET_CHANGED');
+            if (name === 'Click' && 'clicks' in args && ![1, 2].includes(args.clicks)) deny();
+            // Capture the approved coordinates independently of the pointer and caller.
+            input = { ...args, loc: [...args.loc] };
             if (name === 'Type') {
                 if (!plain(args.text) || ('press_enter' in args && typeof args.press_enter !== 'boolean')) deny();
-                input = { ...args, press_enter: args.press_enter === true };
+                input.press_enter = args.press_enter === true;
             }
-            const row = control(lastBody, args.loc);
+            const row = control(lastBody, input.loc);
             if (!row) deny('TARGET_CHANGED');
             const mac = macWindow.exec(previous);
             const refocus = names.includes('App');
@@ -353,7 +363,7 @@ export async function openDesktopTools(server, context, connect = openMcpConnect
                           ? '\nMay refocus this app after approval.'
                           : ''),
             );
-            // Restore focus after native approval and always read the current
+            // Restore focus after approval and always read the current
             // window and control again, even on a reused transport.
             const switchTo = async (name) => {
                 const { body } = await invoke('App', { mode: 'switch', name });
@@ -372,7 +382,7 @@ export async function openDesktopTools(server, context, connect = openMcpConnect
                 await switchTo(mac?.[2] || target);
                 fresh = (await inspect(false, !!mac)).body;
             }
-            if (focus(fresh, target) !== previous || control(project(fresh, previous), args.loc) !== row)
+            if (focus(fresh, target) !== previous || control(project(fresh, previous), input.loc) !== row)
                 deny('TARGET_CHANGED');
         } else if (name === 'list_windows') {
             const { body } = await invoke(name, {});

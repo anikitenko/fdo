@@ -1,5 +1,6 @@
 import {watchRegistryPlugin} from '../security/registryVerificationWatch';
 import {createSharedLogicBroker} from './sharedLogicBroker.cjs';
+import {confirmDesktopAction} from './confirmDesktopAction.cjs';
 import {createDesktopSessions} from './pluginDesktopSessions';
 import {createScriptComparison} from './userscriptComparison';
 import {createBrowserSessions} from './pluginBrowserSessions';
@@ -824,7 +825,7 @@ const PluginManager = {
             const desktop = createDesktopSessions({
                 pluginId: id, authorized: () => ai.authorized('desktop'), inventory: desktopInventory,
                 run: context => runPluginAI({...context, hostPaths}),
-                confirm: async options => (await dialog.showMessageBox(options)).response === 1,
+                confirm: confirmDesktopAction,
             });
             child.__closeDesktop = desktop.close;
             const picker = createTabPicker({

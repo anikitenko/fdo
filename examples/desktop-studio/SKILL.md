@@ -1,7 +1,7 @@
 # Desktop Studio development guide
 
 ## Purpose and user flow
-Choose one configured Codex coding assistant and assigned desktop MCP server, start an application session, and send requests. Keep the quick picks and application list in sync with the editable target and the Terminal, Excel and PowerPoint starters. Keep interaction opt-in. Preserve independent drafts, cancellation and disclosure before sharing images.
+Choose one configured Codex coding assistant and assigned desktop MCP server, start an application session, and send requests. Keep the quick picks and application list in sync with the editable target and the Terminal, Excel and PowerPoint starters. Keep interaction opt-in. Core retains approved failed requests for same-session retries. Never replay input from the conversation. Leave coordinate approval and target verification to Core. Preserve independent drafts, cancellation and disclosure before sharing images.
 
 ## Modules and contracts
 - /index.ts declares the AI and desktop grants, instantiates the SDK plugin and binds /render.tsx to /view.ts.

@@ -397,7 +397,10 @@ export function desktopActions() {
                         s.progress = { steps: result.steps, endedAt: result.endedAt, phase: result.phase };
                         renderProgress(s);
                     }
-                    if (result.phase === 'failed') throw Error(result.code);
+                    if (result.phase === 'failed') {
+                        finish(s, problem(Error(result.code)));
+                        return;
+                    }
                     const counts =
                         result.snapshots +
                         (result.snapshots === 1 ? ' inspection' : ' inspections') +

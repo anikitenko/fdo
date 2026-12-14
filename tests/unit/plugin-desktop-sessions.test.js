@@ -556,3 +556,124 @@ test('SDK receipts stay with the originating handle and requests cannot add an a
     expect(request('close')).toEqual({ ok: true, desktopSessionId });
     host.close();
 });
+
+test('a Ukrainian retry recalls a failed Excel task only in that session and keeps the original failure', async () => {
+    const { open, send, host, status, run, confirm } = endpoint();
+    const excel = open('Microsoft Excel');
+    const other = open('Microsoft Excel');
+    const request =
+        'Створи документ "тестова автоматизація", збережи в Downloads і відкрий Copilot подвійним кліком.';
+    run.mockImplementationOnce(async (turn) => {
+        turn.snapshot();
+        turn.acted();
+        turn.fail('TARGET_CHANGED');
+        throw Error('private provider text');
+    });
+    send(excel, request);
+    await tick();
+    expect(status(excel)).toMatchObject({ phase: 'failed', code: 'TARGET_CHANGED' });
+    send(other, 'спробуй ще раз');
+    await tick();
+    expect(run.mock.calls[1][0].prompt).not.toContain(request);
+    send(excel, 'спробуй ще раз');
+    await tick();
+    const retry = run.mock.calls[2][0].prompt;
+    expect(retry).toContain(
+        JSON.stringify({ request, phase: 'failed', code: 'TARGET_CHANGED', actions: 1, snapshots: 1 }),
+    );
+    expect(retry).toContain('Current user request:\nспробуй ще раз');
+    expect(retry).not.toContain('private provider text');
+    expect(confirm).toHaveBeenCalledTimes(3);
+    expect(status(excel)).toMatchObject({ phase: 'completed', actions: 0 });
+    host.close();
+});
+
+test('unshared requests never enter history and failed turns count towards its eight-turn limit', async () => {
+    const { open, send, host, run, confirm } = endpoint();
+    const id = open('Microsoft Excel');
+    confirm.mockResolvedValueOnce(false);
+    send(id, 'private denied message');
+    await tick();
+    run.mockRejectedValue(new AIHostError('TARGET_CHANGED'));
+    for (let n = 0; n < 10; n++) {
+        send(id, 'task-' + n);
+        await tick();
+    }
+    expect(run.mock.calls[0][0].prompt).not.toContain('private denied message');
+    const last = run.mock.calls.at(-1)[0].prompt;
+    expect(last).not.toContain('task-0');
+    expect(last).toContain('task-1');
+    expect(last).toContain('task-8');
+    host.close();
+});
+
+const excel = [
+    'Focused Window:',
+    'Книга1 (com.microsoft.Excel) - Active',
+    '',
+    'Open Applications:',
+    'Microsoft Excel (com.microsoft.Excel) - Active',
+    '',
+    'List of Interactive Elements:',
+    '2|Microsoft Excel|AXButton|Copilot|(940,61)|{}',
+].join('\n');
+
+test('one approved double click uses the inspected Excel coordinates after focus restoration', async () => {
+    const args = { loc: [940, 61], clicks: 2 };
+    const approve = jest.fn(async () => {
+        // The pointer moved to the approval button during review.
+        args.loc[0] = 300;
+        args.loc[1] = 400;
+    });
+    const { call, calls } = await tools({
+        target: 'Microsoft Excel',
+        approve,
+        responses: [excel, 'Switched to Microsoft Excel.', excel.replace('2|', '7|'), 'Double clicked.'],
+    });
+    await call('Snapshot');
+    await call('Click', args);
+    expect(approve).toHaveBeenCalledTimes(1);
+    expect(approve).toHaveBeenCalledWith(
+        expect.objectContaining({
+            description: 'double-click a control',
+            args: { loc: [940, 61], clicks: 2 },
+        }),
+    );
+    expect(calls().map((c) => c.name)).toEqual(['Snapshot', 'App', 'Snapshot', 'Click']);
+    expect(calls().at(-1).arguments).toEqual({ loc: [940, 61], clicks: 2 });
+});
+
+test.each([0, 3, '2', null, 1.5])('blocks unsupported click count %p before approval', async (clicks) => {
+    const { call, calls, context } = await tools();
+    await call('Snapshot');
+    await expect(call('Click', { loc: [120, 60], clicks })).rejects.toThrow('ACCESS_DENIED');
+    expect(context.approve).not.toHaveBeenCalled();
+    expect(calls()).toHaveLength(1);
+});
+
+const saveDialog = excel
+    .replaceAll(' - Active', ' - Active - dialog: "Зберегти як"')
+    .replace('AXButton|Copilot', 'AXTextField|Назва');
+test('an Excel Save dialog keeps its own identity during approval', async () => {
+    const { call, calls } = await tools({
+        target: 'Microsoft Excel',
+        responses: [saveDialog, 'Switched', saveDialog],
+    });
+    expect((await call('Snapshot')).content[0].text).toContain('AXTextField|Назва');
+    await call('Type', { loc: [940, 61], text: 'тестова автоматизація' });
+    expect(calls().at(-1).name).toBe('Type');
+});
+
+test.each([
+    saveDialog.replaceAll('Зберегти як', 'Інший діалог'),
+    saveDialog.replaceAll(' - dialog: "Зберегти як"', ''),
+    saveDialog.replace('Книга1', 'Книга2'),
+    saveDialog.replace('(940,61)', '(940,62)'),
+])('a changed Excel dialog, workbook or field blocks the reviewed input', async (fresh) => {
+    const { call, calls } = await tools({ target: 'Microsoft Excel', responses: [saveDialog, 'Switched', fresh] });
+    await call('Snapshot');
+    await expect(call('Type', { loc: [940, 61], text: 'тестова автоматизація' })).rejects.toThrow(
+        'TARGET_CHANGED',
+    );
+    expect(calls().map((c) => c.name)).toEqual(['Snapshot', 'App', 'Snapshot']);
+});

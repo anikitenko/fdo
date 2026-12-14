@@ -33,14 +33,15 @@ function buildPrompt(session, request, vision) {
             JSON.stringify(session.target) +
             '. Stay in this app. If the user needs another application, ask them to start another session.',
         'To open it use App launch, to return use App switch if available. The host supplies the app name. App returns a fresh Snapshot for inspection, so use that result directly. If App is unavailable ask the user to focus it. Inspect with Snapshot or list_windows and describe_ui. Never reuse references across requests.',
-        ...(session.localizedName && session.canSwitch
+        ...(session.canSwitch && (session.localizedName || session.history.at(-1)?.phase === 'failed')
             ? [
                   'For a follow-up that requires input, the approval dialog may have taken focus. Start with App switch to return to the same application and inspect its result. For conversational questions do not change focus.',
               ]
             : []),
         'For terminal commands use Type in the visible idle terminal with press_enter=true only when the user requested execution. Explain diagnostic commands and inspect outputs. Do not change system settings without explicit instruction. For drafts leave press_enter=false.',
         vision ? 'Screenshots permitted for this turn.' : 'Text inspection only. Ask for screen access if needed.',
-        'Earlier completed exchanges (context only): ' + JSON.stringify(session.history),
+        'Earlier approved turns in this session (context only): ' + JSON.stringify(session.history),
+        'If the user asks to retry or continue, resolve references from earlier requests in this session, including failed ones. A failed turn may have partially succeeded. Inspect the current state first, continue only unfinished work, and never repeat an uncertain action or assume earlier approval still applies.',
         'Current user request:\n' + request,
     ].join('\n');
 }
@@ -137,12 +138,12 @@ export function createDesktopSessions({ pluginId, authorized, inventory, confirm
         };
         const approve = async (action) => {
             progress('awaiting-approval', action ? 'Waiting for approval to ' + action.description : undefined);
-            const approved = await confirm({
+            const options = {
                 signal,
                 type: 'warning',
                 title: 'Desktop Studio',
                 message: action
-                    ? `Allow ${action.name} in ${session.target}?`
+                    ? `Allow ${action.name === 'Click' && action.args.clicks === 2 ? 'double-click' : action.name} in ${session.target}?`
                     : `Share desktop context for ${session.target}?`,
                 detail: [
                     `Plugin: ${pluginId}\nAssistant: ${selection.assistant.name} (${selection.assistant.model})\nMCP: ${selection.server.name}`,
@@ -158,7 +159,8 @@ export function createDesktopSessions({ pluginId, authorized, inventory, confirm
                 defaultId: 0,
                 cancelId: 0,
                 noLink: true,
-            });
+            };
+            const approved = await confirm(options, action?.name);
             check();
             if (!approved) throw new AIHostError('APPROVAL_DENIED');
         };
@@ -198,8 +200,10 @@ export function createDesktopSessions({ pluginId, authorized, inventory, confirm
         };
         watch();
         setImmediate(async () => {
+            let shared = false;
             try {
                 await approve();
+                shared = true;
                 progress('inspecting', 'Preparing Codex');
                 const answer = await run({
                     access: 'desktop',
@@ -232,17 +236,25 @@ export function createDesktopSessions({ pluginId, authorized, inventory, confirm
                 check();
                 if (typeof answer !== 'string' || !answer.trim() || answer.length > 64000)
                     throw new AIHostError('INVALID_RESPONSE');
-                session.history.push({
-                    request: prompt,
-                    answer: answer.slice(0, 4000),
-                    actions: state.actions,
-                    snapshots: state.snapshots,
-                });
-                session.history = session.history.slice(-8);
                 Object.assign(state, { phase: 'completed', answer, endedAt: Date.now() });
             } catch (e) {
                 stop(session, errorCode(e));
             } finally {
+                // Only retain requests cleared for sharing. A tool failure can abort
+                // the job before the provider returns an answer. Keep the original
+                // failure code, never raw errors, snapshots or action arguments.
+                if (shared && (state.phase === 'completed' || state.phase === 'failed')) {
+                    session.history.push({
+                        request: prompt,
+                        phase: state.phase,
+                        ...(state.phase === 'completed'
+                            ? { answer: state.answer.slice(0, 4000) }
+                            : { code: state.code }),
+                        actions: state.actions,
+                        snapshots: state.snapshots,
+                    });
+                    session.history = session.history.slice(-8);
+                }
                 clearTimeout(timeout);
                 session.job = undefined;
                 if (owner === job) owner = undefined;
