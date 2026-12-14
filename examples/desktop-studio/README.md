@@ -26,6 +26,12 @@ For PowerPoint, open a presentation and try **Review slide**. **Draft a prompt**
 - **Excel**. Choose **New session**, enter Microsoft Excel or the matching title and open a disposable workbook. Ask “Find and click Copilot.” Then “Enter this prompt in Copilot without submitting it: Summarize the visible rows.” Review the typed text and leave Enter off. The Copilot button depends on the installation and account. Sending content to Copilot is a separate disclosure.
 - Return to Terminal in **Sessions**. Ask “What did we learn?” Only completed turns from that session are included. The host sends up to eight prior exchanges, each with up to 4,000 characters of the answer. Commands, paths and results can appear in that context. The UI retains the last 32 messages. Close a session to discard it. There are at most 12 sessions per plugin instance.
 
+## Follow a request
+
+The progress bar above the conversation shows the current step, time spent on that step and total elapsed time including approvals. Expand it to see each step and its duration. The sequence depends on the request. Codex can inspect a window several times before and after input. After approval, FDO may restore focus, refresh the connection and check that the same control is still present before typing.
+
+Each session keeps the step history for its latest request in memory until you start another request or close the session. A stopped request shows the last step reached. Check the app before retrying because an action might already have taken effect.
+
 ## Privacy and limitations
 
 Each request requires a host confirmation before the server starts or the provider receives data. Desktop text can include other window titles or private fields. Only opt into full-screen images when the entire display is safe to share and the model accepts images. Tool output and screenshots go to the assistant. The plugin receives the answer and activity counts. Keep private data and credentials out of requests. Provider retention policies apply.

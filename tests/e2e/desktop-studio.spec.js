@@ -102,19 +102,87 @@ test('Desktop Studio keeps drafts separate and requires host approval before run
                     detail: options.detail,
                     defaultId: options.defaultId,
                 };
-                return { response: 0 };
+                return new Promise((resolve) => {
+                    globalThis.declineDesktop = () => resolve({ response: 0 });
+                });
             };
         });
         await el('prompt').press('Control+Enter');
+        await expect(el('step-label')).toContainText('Waiting for permission');
+        await expect(el('step-number')).toHaveText('Step 1');
+        await expect(el('step-time')).toHaveText(/[1-9]s on step/);
+        await el('progress-toggle').click();
+        await expect(el('steps').locator('li')).toHaveCount(1);
+        await expect(el('steps')).not.toContainText('command ls');
+        await expect(el('cancel')).toBeVisible();
+        await expect.poll(() => app.evaluate(() => typeof globalThis.declineDesktop)).toBe('function');
+        await page.screenshot({ path: testInfo.outputPath('progress.png') });
+        await app.evaluate(() => globalThis.declineDesktop());
         await expect(el('activity')).toContainText('Declined', { timeout: 10000 });
+        await expect(el('step-label')).toContainText('Stopped');
+        await expect(el('step-time')).not.toContainText('on step');
+        await expect(el('cancel')).toBeHidden();
         const review = await app.evaluate(() => globalThis.desktopReview);
         expect(review.message).toContain('Terminal');
         expect(review.detail).toContain('command ls');
         expect(review.detail).not.toContain('Copilot');
         expect(review.defaultId).toBe(0);
         expect(fs.existsSync(marker)).toBe(false);
+        // Replay a status change faster than the poll interval. No live model,
+        // approval or desktop server is used for this UI-only sequence.
+        await el('prompt').evaluate(() => {
+            const original = window.createBackendReq;
+            const at = Date.now() - 24000;
+            const steps = [
+                { label: 'Waiting for permission to share desktop context', at },
+                { label: 'Preparing Codex', at: at + 2000 },
+                { label: 'Connecting to the desktop server', at: at + 3000 },
+                { label: 'Waiting for Codex', at: at + 6000 },
+                { label: 'Inspecting the active window', at: at + 14000 },
+                { label: 'Waiting for Codex', at: at + 19000 },
+            ];
+            let cancelled = false;
+            window.createBackendReq = async (type, payload) => {
+                const action = payload?.content?.action;
+                if (payload?.handler === 'fdo.desktop.session.v1') {
+                    if (action === 'send') return { phase: 'awaiting-approval', steps: steps.slice(0, 1) };
+                    if (action === 'cancel') {
+                        cancelled = true;
+                        return { phase: 'cancelled' };
+                    }
+                    if (action === 'status') {
+                        if (cancelled) {
+                            window.createBackendReq = original;
+                            return { phase: 'cancelled', steps, endedAt: Date.now() };
+                        }
+                        return { phase: 'generating', steps, actions: 0, snapshots: 1 };
+                    }
+                }
+                return original(type, payload);
+            };
+        });
+        await el('tips').getByText('Inspect').click();
+        await el('send').click();
+        await expect(el('step-number')).toHaveText('Step 6');
+        await expect(el('step-label')).toHaveText('Waiting for Codex');
+        await el('progress-toggle').click();
+        await expect(el('steps').locator('li')).toHaveCount(6);
+        await expect(el('steps').locator('li').nth(4)).toContainText('Inspecting the active window');
+        await expect(el('steps').locator('li small').nth(4)).toHaveText('5s');
+        await expect(el('cancel')).toBeInViewport();
+        await expect(el('prompt')).toBeHidden();
+        await page.screenshot({ path: testInfo.outputPath('step-history.png') });
+        await el('cancel').click();
+        await expect(el('step-label')).toHaveText('Request cancelled');
+        await expect(el('step-time')).not.toContainText('on step');
+        await el('sessions').getByText('Microsoft Excel').click();
+        await expect(el('progress')).toBeHidden();
+        await el('sessions').getByText('Terminal').click();
+        await expect(el('step-label')).toHaveText('Request cancelled');
+        expect(fs.existsSync(marker)).toBe(false);
         await el('close').click();
         await expect(el('name')).toHaveText('Microsoft Excel');
+        await expect(el('progress')).toBeHidden();
         await expect(el('prompt')).toHaveValue(/Copilot/);
         await expect(el('thread')).not.toContainText('command ls');
     } finally {

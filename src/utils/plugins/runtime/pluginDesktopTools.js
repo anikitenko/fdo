@@ -174,11 +174,27 @@ function control(body, [x, y]) {
     return matches.length === 1 ? matches[0].trim().replace(/^\d+\|/, '') : '';
 }
 
+function actionDescription(name, args) {
+    switch (name) {
+        case 'App':
+            return args.mode === 'launch' ? 'open the app' : 'switch to the app';
+        case 'Click':
+            return 'click a control';
+        case 'Type':
+            return args.press_enter ? 'type and press Enter' : 'type text';
+        case 'invoke_element_action':
+            return 'activate a control';
+        case 'set_element_value':
+            return 'edit a field';
+    }
+}
 export async function openDesktopTools(server, context, connect = openMcpConnection) {
     const { check, signal, target, vision, approve, snapshot, acted } = context;
     const names = desktopToolNames(server);
     const tools = catalog.filter((tool) => names.includes(tool.name));
     check();
+    const report = (label) => context.progress?.('inspecting', label);
+    report('Connecting to the desktop server');
     let connection = await connect(server);
     let closing,
         busy = false,
@@ -221,6 +237,7 @@ export async function openDesktopTools(server, context, connect = openMcpConnect
         const refreshFocus = async () => {
             if (process.platform !== 'darwin') return;
             guard();
+            report('Refreshing the desktop connection');
             const fresh = await connect(server);
             if (closing || cancelled.aborted) {
                 await fresh.close();
@@ -234,6 +251,14 @@ export async function openDesktopTools(server, context, connect = openMcpConnect
         const invoke = async (tool, input) => {
             guard();
             if (!names.includes(tool)) deny();
+            if (tool === 'Snapshot')
+                report(name === 'Snapshot' ? 'Inspecting the active window' : 'Rechecking the window and control');
+            else if (tool === 'App' && name !== 'App') report('Restoring focus after approval');
+            else if (tool === 'list_windows') report('Finding the application window');
+            else if (tool === 'describe_ui') report('Inspecting window controls');
+            else if (tool === 'get_element_text') report('Reading the selected field');
+            else if (tool === 'ControlStatus') report('Releasing desktop control');
+            else report('Asking the server to ' + actionDescription(tool, input));
             const result = await connection.client.request(
                 { method: 'tools/call', params: { name: tool, arguments: input } },
                 CallToolResultSchema,
@@ -249,7 +274,7 @@ export async function openDesktopTools(server, context, connect = openMcpConnect
             return { body: tool === 'Snapshot' ? snapshotText(body) : body, result };
         };
         const review = async (input, detail) => {
-            await approve({ name, args: input, detail });
+            await approve({ name, args: input, detail, description: actionDescription(name, input) });
             guard();
         };
         if (name === 'Snapshot') {
@@ -274,7 +299,11 @@ export async function openDesktopTools(server, context, connect = openMcpConnect
                 );
             return out;
         }
-        if (name === 'ControlStatus') return text((await invoke(name, { release: true })).body);
+        if (name === 'ControlStatus') {
+            const result = await invoke(name, { release: true });
+            context.progress?.('generating', 'Waiting for Codex');
+            return text(result.body);
+        }
         let input = args;
         if (name === 'App') {
             if (!['launch', 'switch'].includes(args.mode)) deny();
@@ -361,8 +390,8 @@ export async function openDesktopTools(server, context, connect = openMcpConnect
         previous = '';
         refs.clear();
         const { body } = await invoke(name, input);
-        acted();
         if (name === 'App') await refreshFocus();
+        acted();
         return text(body);
     }
     return {

@@ -15,7 +15,10 @@ export function desktopActions() {
                 model: string;
                 tools: string[];
             };
+            type Step = { label: string; at: number };
+            type Progress = { steps: Step[]; endedAt?: number; phase: string };
             type Session = {
+                progress?: Progress;
                 id: string;
                 target: string;
                 choice: Choice;
@@ -36,7 +39,8 @@ export function desktopActions() {
                 current: Session | undefined,
                 running: Session | undefined;
             let loading = false,
-                timer = 0;
+                timer = 0,
+                clock = 0;
             const messages: Record<string, string> = {
                 ACCESS_DENIED: 'Grant Control desktop apps in Manage plugins, then refresh.',
                 ASSISTANT_STALE: 'Assistant or MCP permissions changed. Close this session and create a new one.',
@@ -62,7 +66,7 @@ export function desktopActions() {
                     content: { action, ...data },
                 });
                 const result = reply?.result ?? reply?.data?.result ?? reply;
-                if (!result || result.success === false || result.phase === 'failed')
+                if (!result || result.success === false || (action !== 'status' && result.phase === 'failed'))
                     throw Error(result?.code || 'HOST_UNAVAILABLE');
                 return result;
             }
@@ -92,12 +96,65 @@ export function desktopActions() {
                 btn('send').disabled = busy || !input.value.trim();
                 input.disabled = busy;
                 vision.disabled = busy || !current?.choice.tools.includes('Snapshot');
+                for (const id of ['prompt-field', 'vision-label', 'send']) el(id).hidden = !!running;
+                el('composer').dataset.running = el('chat').dataset.running = running ? 'yes' : 'no';
                 btn('cancel').hidden = !running;
+                if (!running) btn('cancel').disabled = false;
                 el('tips').hidden = busy;
                 el('sessions')
                     .querySelectorAll('button')
                     .forEach((b) => (b.disabled = busy));
             }
+            function duration(ms: number) {
+                const seconds = Math.max(0, Math.floor(ms / 1000));
+                return seconds < 60 ? seconds + 's' : Math.floor(seconds / 60) + 'm ' + (seconds % 60) + 's';
+            }
+            function elapsed() {
+                const progress = current?.progress;
+                if (!progress?.steps.length) return;
+                const { steps, endedAt } = progress;
+                const now = endedAt ?? Date.now();
+                const stepTime = duration(now - steps[steps.length - 1].at);
+                el('step-time').textContent =
+                    (endedAt ? '' : stepTime + ' on step · ') + duration(now - steps[0].at) + ' total';
+                const last = el('steps').lastElementChild?.querySelector('small');
+                if (last && !endedAt) last.textContent = stepTime;
+            }
+            function renderProgress(s: Session) {
+                const progress = s.progress;
+                el('progress').hidden = !progress?.steps.length;
+                const list = el('steps');
+                list.replaceChildren();
+                if (!progress?.steps.length) return;
+                const { steps, phase, endedAt } = progress;
+                el('progress').dataset.state = phase;
+                el('step-number').textContent = endedAt
+                    ? steps.length + (steps.length === 1 ? ' step' : ' steps')
+                    : 'Step ' + steps.length;
+                el('step-label').textContent =
+                    phase === 'completed'
+                        ? 'Request complete'
+                        : phase === 'cancelled'
+                          ? 'Request cancelled'
+                          : (endedAt ? 'Stopped · ' : '') + steps[steps.length - 1].label;
+                steps.forEach((step, index) => {
+                    const row = document.createElement('li');
+                    const timing = document.createElement('small');
+                    const end = steps[index + 1]?.at ?? endedAt;
+                    if (end) timing.textContent = end - step.at < 1000 ? '<1s' : duration(end - step.at);
+                    else row.setAttribute('aria-current', 'step');
+                    row.append(timing, document.createTextNode(step.label));
+                    list.append(row);
+                });
+                elapsed();
+                list.scrollTop = list.scrollHeight;
+            }
+            function expandSteps(open: boolean) {
+                el('steps').hidden = !open;
+                btn('progress-toggle').setAttribute('aria-expanded', String(open));
+                if (open) el('steps').scrollTop = el('steps').scrollHeight;
+            }
+            on('progress-toggle', 'click', () => expandSteps(el('steps').hidden));
             function list() {
                 el('sessions').replaceChildren();
                 if (!sessions.length) el('sessions').textContent = 'No sessions yet';
@@ -134,12 +191,14 @@ export function desktopActions() {
                 }
                 thread.scrollTop = thread.scrollHeight;
                 el('activity').textContent = s.note;
+                renderProgress(s);
             }
             function show(s?: Session) {
                 if (current) current.draft = input.value;
                 current = s;
                 el('setup').hidden = !!s;
                 el('chat').hidden = !s;
+                expandSteps(false);
                 vision.checked = false;
                 input.value = s?.draft || '';
                 list();
@@ -311,8 +370,16 @@ export function desktopActions() {
                 }
             });
             function finish(s: Session, note: string) {
+                window.clearInterval(clock);
+                if (s.progress && !s.progress.endedAt) {
+                    s.progress.endedAt = Date.now();
+                    s.progress.phase = 'failed';
+                }
                 running = undefined;
                 s.note = note;
+                if (s.messages[s.messages.length - 1]?.role === 'You') {
+                    s.messages.push({ role: 'Desktop Studio', text: note });
+                }
                 s.messages = s.messages.slice(-32);
                 log(s);
                 buttons();
@@ -323,26 +390,32 @@ export function desktopActions() {
                 try {
                     const result = await call('status', { id: s.id });
                     if (events.signal.aborted || running !== s) return;
+                    if (
+                        result.steps?.length &&
+                        (result.endedAt || result.steps.length !== s.progress?.steps.length)
+                    ) {
+                        s.progress = { steps: result.steps, endedAt: result.endedAt, phase: result.phase };
+                        renderProgress(s);
+                    }
+                    if (result.phase === 'failed') throw Error(result.code);
+                    const counts =
+                        result.snapshots +
+                        (result.snapshots === 1 ? ' inspection' : ' inspections') +
+                        ' · ' +
+                        result.actions +
+                        (result.actions === 1 ? ' action' : ' actions');
                     if (result.phase === 'completed') {
                         s.messages.push({ role: 'Codex', text: result.answer });
                         status('Ready');
-                        finish(
-                            s,
-                            result.snapshots + ' inspections · ' + result.actions + ' actions reported by MCP',
-                        );
+                        finish(s, counts + ' reported by MCP');
                     } else if (result.phase === 'cancelled') {
                         status('Cancelled');
                         finish(s, 'Stopped. Completed actions cannot be undone.');
                     } else {
                         const label =
-                            result.phase === 'awaiting-approval'
-                                ? 'Waiting for your approval'
-                                : result.phase === 'inspecting'
-                                  ? 'Connecting to desktop…'
-                                  : 'Working…';
-                        status(label);
-                        el('activity').textContent =
-                            label + ' · ' + result.snapshots + ' inspections · ' + result.actions + ' actions';
+                            result.phase === 'awaiting-approval' ? 'Approval needed' : 'Request in progress';
+                        if (el('status').textContent !== label && !btn('cancel').disabled) status(label);
+                        if (el('activity').textContent !== counts) el('activity').textContent = counts;
                         timer = window.setTimeout(() => void poll(s), 550);
                     }
                 } catch (error) {
@@ -358,9 +431,18 @@ export function desktopActions() {
                 if (!s || !prompt || loading || running) return;
                 running = s;
                 buttons();
+                expandSteps(false);
+                s.progress = {
+                    steps: [{ label: 'Waiting for permission to share desktop context', at: Date.now() }],
+                    phase: 'awaiting-approval',
+                };
+                renderProgress(s);
+                clock = window.setInterval(elapsed, 1000);
+                el('activity').textContent = 'Waiting for the FDO confirmation dialog';
                 status('Requesting approval…');
                 try {
-                    await call('send', { id: s.id, prompt, vision: vision.checked });
+                    const initial = await call('send', { id: s.id, prompt, vision: vision.checked });
+                    if (initial.steps?.length) s.progress = { steps: initial.steps, phase: initial.phase };
                     if (events.signal.aborted) return;
                     s.messages.push({ role: 'You', text: prompt });
                     s.draft = input.value = '';
@@ -385,8 +467,14 @@ export function desktopActions() {
             );
             on('cancel', 'click', async () => {
                 if (running) {
+                    btn('cancel').disabled = true;
                     status('Cancelling…');
-                    await call('cancel', { id: running.id });
+                    try {
+                        await call('cancel', { id: running.id });
+                    } catch (error) {
+                        btn('cancel').disabled = false;
+                        throw error;
+                    }
                 }
             });
             list();
@@ -394,6 +482,7 @@ export function desktopActions() {
             return () => {
                 events.abort();
                 window.clearTimeout(timer);
+                window.clearInterval(clock);
                 for (const s of sessions) void call('close', { id: s.id }).catch(() => {});
             };
         },

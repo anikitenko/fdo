@@ -38,7 +38,9 @@ export function createDesktopSessions({ pluginId, authorized, inventory, confirm
     function stop(session, code) {
         const job = session.job;
         if (!job || job.signal.aborted) return;
-        session.state = code === 'CANCELLED' ? { phase: 'cancelled' } : failed(code);
+        Object.assign(session.state, code === 'CANCELLED' ? { phase: 'cancelled' } : failed(code), {
+            endedAt: Date.now(),
+        });
         job.abort();
     }
     function close() {
@@ -59,19 +61,27 @@ export function createDesktopSessions({ pluginId, authorized, inventory, confirm
         const job = new AbortController();
         owner = session.job = job;
         const { signal } = job;
-        const state = { phase: 'awaiting-approval', actions: 0, snapshots: 0 };
+        const state = {
+            phase: 'awaiting-approval',
+            actions: 0,
+            snapshots: 0,
+            steps: [{ label: 'Waiting for permission to share desktop context', at: Date.now() }],
+        };
         session.state = state;
         const check = () => {
             if (signal.aborted || session.job !== job) throw new AIHostError('CANCELLED');
             if (!authorized()) throw new AIHostError('ACCESS_DENIED');
             if (selected(session)?.fingerprint !== session.fingerprint) throw new AIHostError('ASSISTANT_STALE');
         };
-        const progress = (phase) => {
+        // Only host-authored descriptions cross the plugin boundary. Never include
+        // tool arguments, private window titles, raw output or server messages.
+        const progress = (phase, label) => {
             check();
             state.phase = phase;
+            if (label && label !== state.steps.at(-1).label) state.steps.push({ label, at: Date.now() });
         };
         const approve = async (action) => {
-            progress('awaiting-approval');
+            progress('awaiting-approval', action ? 'Waiting for approval to ' + action.description : undefined);
             const approved = await confirm({
                 signal,
                 type: 'warning',
@@ -108,7 +118,7 @@ export function createDesktopSessions({ pluginId, authorized, inventory, confirm
         setImmediate(async () => {
             try {
                 await approve();
-                progress('inspecting');
+                progress('inspecting', 'Preparing Codex');
                 const answer = await run({
                     access: 'desktop',
                     selection,
@@ -120,14 +130,12 @@ export function createDesktopSessions({ pluginId, authorized, inventory, confirm
                     vision,
                     prompt: buildPrompt(session, prompt, vision),
                     snapshot() {
-                        check();
                         state.snapshots++;
-                        state.phase = 'generating';
+                        progress('generating', 'Waiting for Codex');
                     },
                     acted() {
-                        check();
                         state.actions++;
-                        state.phase = 'generating';
+                        progress('generating', 'Waiting for Codex');
                     },
                     fail: (code) => stop(session, code),
                 });
@@ -141,7 +149,7 @@ export function createDesktopSessions({ pluginId, authorized, inventory, confirm
                     snapshots: state.snapshots,
                 });
                 session.history = session.history.slice(-8);
-                Object.assign(state, { phase: 'completed', answer });
+                Object.assign(state, { phase: 'completed', answer, endedAt: Date.now() });
             } catch (e) {
                 stop(session, errorCode(e));
             } finally {
@@ -151,7 +159,7 @@ export function createDesktopSessions({ pluginId, authorized, inventory, confirm
                 if (owner === job) owner = undefined;
             }
         });
-        return { ...state };
+        return { ...state, steps: state.steps.slice() };
     }
     function request(value) {
         try {
@@ -197,7 +205,7 @@ export function createDesktopSessions({ pluginId, authorized, inventory, confirm
                 return failed('ASSISTANT_STALE');
             }
             if (action === 'send') return start(session, selection, value.prompt, value.vision);
-            if (action === 'status') return { ...session.state };
+            if (action === 'status') return { ...session.state, steps: session.state.steps?.slice() };
             return failed('INVALID_REQUEST');
         } catch {
             return failed('HOST_UNAVAILABLE');

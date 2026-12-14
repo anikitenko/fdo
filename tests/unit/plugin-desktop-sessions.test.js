@@ -271,3 +271,56 @@ test('localized app names and window titles are joined by bundle ID before typin
     expect(JSON.stringify(await wrong.call('Snapshot'))).not.toContain('AXTextArea');
     await expect(wrong.call('Click', { loc: [120, 60] })).rejects.toThrow('TARGET_CHANGED');
 });
+
+test('each turn tracks host steps, including short waits between polls, without private content', async () => {
+    const { run, send, open, status, host } = endpoint();
+    const id = open('Terminal');
+    run.mockImplementationOnce(async (context) => {
+        const connection = {
+            close: async () => {},
+            client: { request: async () => ({ content: [{ type: 'text', text: terminal }] }) },
+        };
+        const proxy = await openDesktopTools(
+            { transport: 'stdio', enabledTools: ['Snapshot', 'Type'] },
+            context,
+            async () => connection,
+        );
+        try {
+            const request = (name, args = {}) =>
+                proxy.client.request({ method: 'tools/call', params: { name, arguments: args } });
+            context.progress('generating', 'Waiting for Codex');
+            await request('Snapshot');
+            await request('Type', { loc: [120, 60], text: 'private input', press_enter: true });
+            await request('Snapshot');
+            return 'done';
+        } finally {
+            await proxy.close();
+        }
+    });
+    const started = send(id, 'private request');
+    await tick();
+    const result = status(id);
+    expect(started.steps).toHaveLength(1);
+    expect(result).toMatchObject({ phase: 'completed', snapshots: 2, actions: 1 });
+    expect(result.steps.map((s) => s.label)).toEqual([
+        'Waiting for permission to share desktop context',
+        'Preparing Codex',
+        'Connecting to the desktop server',
+        'Waiting for Codex',
+        'Inspecting the active window',
+        'Waiting for Codex',
+        'Waiting for approval to type and press Enter',
+        ...(process.platform === 'darwin' ? ['Refreshing the desktop connection'] : []),
+        'Rechecking the window and control',
+        'Asking the server to type and press Enter',
+        'Waiting for Codex',
+        'Inspecting the active window',
+        'Waiting for Codex',
+    ]);
+    expect(JSON.stringify(result.steps)).not.toMatch(/private|Shell|120,60/);
+    expect(result.endedAt).toBeGreaterThanOrEqual(result.steps.at(-1).at);
+    send(id, 'next');
+    expect(status(id).steps).toHaveLength(1);
+    await tick();
+    host.close();
+});

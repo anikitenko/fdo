@@ -115,11 +115,11 @@ For CursorTouch, add `App` for launching or switching and `Click` for individual
 
 ### Desktop verification record
 
-For [issue #61](https://github.com/anikitenko/fdo/issues/61), the Electron Settings test uses an inert stdio fixture. It checks disabled defaults, selecting one tool and one assistant, saving and disabling again without a tool call. The Desktop Studio Electron test switches between Terminal and Excel, restores a draft and declines an approval. It verifies that the server never started. The following checks used separate test profiles on macOS. No live model provider was involved.
+For [issue #61](https://github.com/anikitenko/fdo/issues/61), the Electron Settings test uses an inert stdio fixture. It checks disabled defaults, selecting one tool and one assistant, saving and disabling again without a tool call. The Desktop Studio Electron test switches between Terminal and Excel, restores a draft and declines an approval. It verifies that the server never started. The following checks used separate test profiles on macOS. Only the Terminal session used a live model.
 
 | Server version | Verified | Still to verify |
 | --- | --- | --- |
-| MacOS-MCP 0.4.7 | macOS 27.2.1 arm64, Python 3.13. FDO discovered 12 tools, assigned only `Snapshot` and disabled the server. | Live window inspection, input and readback. |
+| MacOS-MCP 0.4.7 | macOS 27.2.1 arm64, Python 3.13. FDO discovered 12 tools, assigned only `Snapshot` and disabled the server. In a separate live test with `App`, `Snapshot` and `Type`, Desktop Studio opened a localized Terminal and confirmed a fresh zsh prompt. The next request in the same session ran `ls` once and read back the output and returned prompt. Screenshots stayed off. | Other applications, including Excel and PowerPoint. |
 | Windows-MCP 0.9.1 | Resolved Windows x64 / Python 3.14 dependencies. The wheel’s tool filter retained only the three requested names in a FastMCP test registry on macOS. | Launch, discovery, permissions and scratch test on Windows. |
 | linux-desktop-mcp 18519f5 | Debian 13 arm64, GTK 3, MCP SDK 2.3.0. FDO discovered 10 tools over container stdio, assigned only `list_windows` and disabled the server. Native Codex with scripted local responses used FDO's bridge to find a GTK window, inspect an empty field, write `FDO-61 OK` and read it back on both Xvfb (X11) and Weston (Wayland). The same exercise passed through Desktop Studio’s tool filter with scripted approval for that field and value. | Native Linux FDO session and non-GTK apps. |
 

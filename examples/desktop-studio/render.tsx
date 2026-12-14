@@ -121,12 +121,48 @@ export function renderStudio() {
         },
         '& #thread strong': { display: 'block', color: '#9ce1cf', fontSize: '12px', marginBottom: '4px' },
         '& #thread article[data-role=You] strong': { color: '#cebaff' },
+        '& #progress': { background: '#202437', borderBottom: '1px solid #373c52' },
+        '& #progress-toggle': {
+            display: 'flex',
+            alignItems: 'center',
+            gap: '10px',
+            width: '100%',
+            textAlign: 'left',
+            padding: '12px 20px',
+            border: 0,
+            background: 'transparent',
+            flexWrap: 'wrap',
+        },
+        '& #progress-toggle:hover': { background: '#292e45' },
+        '& #step-label': { flex: '1 1 200px', color: '#f1ecff', fontSize: '13px' },
+        '& #step-time, & #steps small': { color: '#bcc5e1', fontVariantNumeric: 'tabular-nums', fontSize: '12px' },
+        '& #step-number': { color: '#a2ebd6', fontSize: '12px', fontWeight: 650 },
+        '& #progress[data-state=failed] #step-number': { color: '#ffb4ad' },
+        '& #progress-toggle[aria-expanded=true] i': { transform: 'rotate(180deg)' },
+        '& #steps': {
+            padding: '0 22px 10px 45px',
+            margin: 0,
+            overflowY: 'auto',
+            maxHeight: '202px',
+            fontSize: '13px',
+            color: '#cbd0e4',
+        },
+        '& #steps li': { padding: '5px 0 5px 4px', borderTop: '1px solid #35394e' },
+        '& #steps small': { float: 'right', marginLeft: '8px' },
+        '& #steps [aria-current=step]': { color: '#a2ebd6' },
         '& #composer': { borderTop: '1px solid #373c52', gap: '10px' },
         '& #tips': { display: 'flex', gap: '8px', flexWrap: 'wrap' },
         '& #tips button': { fontSize: '12px', borderRadius: '18px' },
         '& #composer .line label': { marginRight: 'auto', fontSize: '13px', color: '#d2d4e3', marginBottom: 0 },
         '& #vision': { accentColor: '#bfaaff' },
-        '& #cancel': { color: '#ffb4ad' },
+        '& #cancel': { color: '#ffb4ad', marginLeft: 'auto' },
+        '& #composer[data-running=yes]': {
+            display: 'flex',
+            flexDirection: 'row-reverse',
+            alignItems: 'center',
+            justifyContent: 'space-between',
+        },
+        '& #chat[data-running=yes] #thread': { flexBasis: '150px' },
         '@media (max-width: 760px)': {
             '& #layout': { gridTemplateColumns: 'minmax(0,1fr)' },
             '& #sessions': { display: 'flex', flexWrap: 'wrap' },
@@ -177,11 +213,17 @@ export function renderStudio() {
           </section>
           <section class="${stack}" id="chat" hidden="hidden">
             <div id="chat-top" class="line"><div><h2 id="name"></h2><p id="connection" class="${muted}"></p></div><button id="close">Close session</button></div>
+            <div id="progress" hidden="hidden">
+              <button id="progress-toggle" aria-controls="steps" aria-expanded="false" title="Show or hide step history">
+                <span id="step-number"></span><span id="step-label" aria-live="polite"></span><span id="step-time" role="timer"></span>${icon('chevron-down')}
+              </button>
+              <ol id="steps" aria-label="Request steps" hidden="hidden"></ol>
+            </div>
             <div id="thread" role="log" aria-live="polite"></div>
             <div id="composer" class="${stack}">
               <div id="tips"></div>
-              <div><label id="prompt-label" for="prompt">Your request</label><textarea id="prompt" class="${css('editor')}" maxlength="1200" placeholder="Ask about this application…"></textarea></div>
-              <div class="line"><label><input id="vision" type="checkbox"/> Allow full-screen images for this request</label>
+              <div id="prompt-field"><label id="prompt-label" for="prompt">Your request</label><textarea id="prompt" class="${css('editor')}" maxlength="1200" placeholder="Ask about this application…"></textarea></div>
+              <div class="line"><label id="vision-label"><input id="vision" type="checkbox"/> Allow full-screen images for this request</label>
                 <button id="cancel" hidden="hidden">Cancel</button><button class="primary" id="send">Send ${icon('arrow-up')}</button></div>
               <p id="activity" class="${muted}" role="status"></p>
             </div>
