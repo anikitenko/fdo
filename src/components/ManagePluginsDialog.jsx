@@ -1722,7 +1722,7 @@ const SelectPluginPanel = ({
         },
         ...[AI_INSPECT, AI_INTERACT].map(capability => ({
             id: capability, capability, baseCapability: SYSTEM_AI_CAPABILITY,
-            title: capability === AI_INSPECT ? "Inspect a Chrome tab" : "Interact with a Chrome tab",
+            title: capability === AI_INSPECT ? "Inspect a browser tab" : "Interact with a browser tab",
             description: capability === AI_INSPECT
                 ? "Share a selected tab’s page structure and control labels with an assistant after approval. Includes AI requests."
                 : "Allow requests to click buttons in the selected tab. Each click needs approval. Includes inspection.",

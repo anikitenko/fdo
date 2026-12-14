@@ -160,7 +160,7 @@ export function renderStudio() {
                 <div id="tab-picker" hidden="hidden">
                     <strong id="tab-site" aria-live="polite">No tab selected</strong>
                     <div class="${row}">
-                        ${button('choose-tab', 'Choose Chrome tab', 'window-restore')}
+                        ${button('choose-tab', 'Choose tab', 'window-restore')}
                         ${button('clear-tab', 'Disconnect')}
                     </div>
                     <p id="connected-hint" class="${hint}" hidden="hidden">Connected until you disconnect or close Studio. Disconnect to change assistant or access.</p>

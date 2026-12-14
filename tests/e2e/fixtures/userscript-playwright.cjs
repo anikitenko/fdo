@@ -6,7 +6,7 @@ const { StdioServerTransport } = require('@modelcontextprotocol/sdk/server/stdio
 
 async function main() {
     if (process.env.PLAYWRIGHT_MCP_EXTENSION_TOKEN) throw Error('Unexpected auto-connect token in the manual picker');
-    if (process.argv.includes('--cdp-endpoint=extension://chrome/Profile%202') === false &&
+    if (!process.argv.some(arg => arg.startsWith('--cdp-endpoint=extension://msedge/Profile%202')) &&
         !process.argv.includes('--extension')) throw Error('Unexpected extension endpoint');
     let browser;
     const out = process.argv.indexOf('--output-dir');

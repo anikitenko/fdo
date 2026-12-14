@@ -181,8 +181,8 @@ test('a denied Chrome scan recovers through the system folder picker and recomme
         await page.getByLabel('Transport',{exact:true}).selectOption('stdio');
         await page.getByRole('button',{name:'Add argument',exact:true}).click();
         await page.getByLabel('Argument 1',{exact:true}).fill('--extension');
-        await expect(page.getByText('Chrome profile access blocked')).toBeVisible();
-        await expect(page.getByLabel('Chrome profile',{exact:true})).toHaveCount(0);
+        await expect(page.getByText('Google Chrome profile access blocked')).toBeVisible();
+        await expect(page.getByLabel('Browser profile',{exact:true})).toHaveCount(0);
         await app.evaluate(({dialog}, expected) => {
             dialog.showOpenDialog = async (...args) => {
                 const options = args.at(-1);
@@ -191,9 +191,9 @@ test('a denied Chrome scan recovers through the system folder picker and recomme
             };
         }, root);
         fs.chmodSync(root, 0o700);
-        await page.getByRole('button',{name:'Allow Chrome profile access'}).click();
+        await page.getByRole('button',{name:'Allow browser profile access'}).click();
         await page.getByRole('button',{name:'Use Profile 2 · Playwright installed'}).click();
-        await expect(page.getByLabel('Chrome profile',{exact:true})).toHaveValue('Profile 2');
+        await expect(page.getByLabel('Browser profile',{exact:true})).toHaveValue('Profile 2');
     } finally {
         fs.chmodSync(root, 0o700);
         if (app) await closeElectronApp(app);

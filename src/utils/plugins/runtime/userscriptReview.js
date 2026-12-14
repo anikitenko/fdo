@@ -103,7 +103,7 @@ export async function reviewUserscript({ pluginId, handler, source, current }) {
         const choice = await dialog.showMessageBox({
             type: 'warning',
             message: 'Run this userscript on a disposable sample page?',
-            detail: `Plugin: ${pluginId}\nReview the code before running it. The sample page has no Chrome login or Tampermonkey APIs. No script is installed.`,
+            detail: `Plugin: ${pluginId}\nReview the code before running it. The sample page has no browser login or Tampermonkey APIs. No script is installed.`,
             buttons: ['Cancel', 'Run isolated test'],
             defaultId: 0,
             cancelId: 0,

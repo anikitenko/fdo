@@ -1,4 +1,4 @@
-import {extensionArgs} from './playwrightExtension';
+import {browserLaunchArgs} from './browserProfiles';
 import os from 'node:os';
 import path from 'node:path';
 import {Client} from '@modelcontextprotocol/sdk/client/index.js';
@@ -12,7 +12,7 @@ export async function openMcpConnection(server, {timeoutMs = 20000, fetchImpl = 
     const headers = {...server.headers};
     if (server.bearerToken) headers.Authorization = `Bearer ${server.bearerToken}`;
     const transport = server.transport === 'stdio'
-        ? new StdioClientTransport({command: server.command, args: extensionArgs(server), cwd: server.cwd || os.homedir(),
+        ? new StdioClientTransport({command: server.command, args: browserLaunchArgs(server), cwd: server.cwd || os.homedir(),
             env: {PATH: [...new Set([process.env.PATH || '', ...(process.platform === 'win32' ? [path.join(process.env.APPDATA || '', 'npm'), path.join(process.env.ProgramFiles || 'C:\\Program Files', 'nodejs')] : ['/opt/homebrew/bin', '/usr/local/bin', path.join(os.homedir(), '.local/bin')])])].join(path.delimiter), ...server.environment}, stderr: 'pipe', maxBufferSize: 1024 * 1024})
         : new StreamableHTTPClientTransport(new URL(server.url), {requestInit: {headers, redirect: 'error'},
             ...(server.authMode === 'oauth' ? {authProvider: mcpOAuthProvider(server)} : {}),

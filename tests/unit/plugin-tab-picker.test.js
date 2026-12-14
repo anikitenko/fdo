@@ -243,6 +243,6 @@ test.each([
     expect(status()).toEqual({phase:'failed',code});
     expect(close).toHaveBeenCalledTimes(1);
     if (['EXTENSION_MISSING','EXTENSION_TIMEOUT'].includes(code)) {
-        expect(onExtensionError).toHaveBeenCalledWith(code, 'Profile 2');
+        expect(onExtensionError).toHaveBeenCalledWith(code, 'Profile 2', 'Google Chrome');
     } else expect(onExtensionError).not.toHaveBeenCalled();
 });

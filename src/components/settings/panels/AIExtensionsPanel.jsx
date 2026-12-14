@@ -75,11 +75,6 @@ export default function AIExtensionsPanel({onOpenAssistants}) {
         } catch (error) {if (mounted.current && request === sequence.current) setError(error.message);}
         finally {operationRef.current = false; if (mounted.current) setBusy(false);}
     };
-    const allowChromeProfiles = () => run(async () => {
-        const result = await api.allowChromeProfiles();
-        if (result.canceled) return {...inventory, canceled: true};
-        return {...inventory, ...result, canceled: false};
-    }, 'Chrome profiles refreshed.');
     const skills = <div>
         <p>Import reusable instructions and assign each skill to one or more saved Codex coding assistants. The assistant initially sees names and descriptions. Full instructions load only for an explicit $skill-name mention or when requested for the current step.</p>
         <Callout title="Instruction-only skills" className={styles.info}>
@@ -124,7 +119,7 @@ export default function AIExtensionsPanel({onOpenAssistants}) {
         {loading ? <Spinner aria-label="Loading AI extensions"/> : <Tabs id="ai-extension-providers" selectedTabId="codex" renderActiveTabPanelOnly>
             <Tab id="codex" title="Codex" panel={<Tabs id="codex-extension-types" selectedTabId={tab} onChange={setTab} renderActiveTabPanelOnly>
                 <Tab id="skills" title="Skills" panel={skills}/>
-                <Tab id="mcp" title="MCP Tools" panel={<CodexMcpPanel allowChromeProfiles={allowChromeProfiles} inventory={inventory} busy={busy} run={run} api={api}/>}/>
+                <Tab id="mcp" title="MCP Tools" panel={<CodexMcpPanel inventory={inventory} busy={busy} run={run} api={api}/>}/>
                 <Tab id="hooks" title="Hooks" panel={<CodexHooksPanel inventory={inventory} busy={busy} run={run} api={api}/>}/>
             </Tabs>}/>
         </Tabs>}

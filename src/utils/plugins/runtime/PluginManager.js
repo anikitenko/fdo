@@ -23,6 +23,7 @@ const allowPluginRestart = createPluginRestartLimiter();
 const restartingPlugins = new Map();
 import UserORM from "../../persistence/UserORM";
 import {pluginTray, PLUGIN_TRAY_HANDLER} from './pluginTray';
+import {browserName, profileOf} from '../../ai/mcp/playwrightExtension';
 import {app, dialog, shell, utilityProcess} from "electron";
 import PluginORM from "../../persistence/PluginORM";
 import {PluginChannels} from "../../../ipc/channels";
@@ -786,12 +787,12 @@ const PluginManager = {
                 const {assistant, server} = context.selection;
                 const result = await dialog.showMessageBox({
                     type: 'warning', title: 'Plugin browser access', signal: context.signal,
-                    message: click ? `Click “${click.label}” on ${click.origin}?` : 'Analyze a Chrome tab with this assistant?',
+                    message: click ? `Click “${click.label}” on ${click.origin}?` : 'Analyze a browser tab with this assistant?',
                     detail: [
                         `Plugin: ${id}`, `Assistant: ${assistant.name} (${assistant.model})`, `MCP: ${server.name}`,
-                        !click && `Chrome profile: ${server.chromeProfile || 'Default'}`,
+                        !click && `Browser: ${browserName(server.browserChannel)} · Profile: ${profileOf(server)}`,
                         click ? 'This action can change the page or submit data. Only approve a button you recognize.'
-                            : 'Choose one tab in Chrome. FDO checks the page and shows its origin to the plugin. Generation shares its origin, structure and control labels with the assistant. Avoid sensitive tabs.',
+                            : 'Choose one tab in the selected browser. FDO checks the page and shows its origin to the plugin. Generation shares its origin, structure and control labels with the assistant. Avoid sensitive tabs.',
                         persistent && 'This plugin can request fresh snapshots from the selected tab on the same site until you disconnect or close the plugin.',
                         !click && (context.access === 'interact' ? 'Each requested click needs approval.' : 'Read-only access.'),
                     ].filter(Boolean).join('\n'),
@@ -813,14 +814,14 @@ const PluginManager = {
             const picker = createTabPicker({
                 authorize: ai.authorized, inventory: pluginAiInventory,
                 confirm: context => confirmBrowser(context, null, true),
-                onExtensionError: (code, profile) => {
+                onExtensionError: (code, profile, browser) => {
                     if (!current()) return;
                     void dialog.showMessageBox({
                         type: 'warning', title: 'Playwright connection',
                         message: code === 'EXTENSION_MISSING'
-                            ? `Playwright could not find its extension in Chrome profile “${profile}”.`
-                            : `The Playwright extension in “${profile}” did not respond.`,
-                        detail: 'Open AI Extensions → MCP Tools → Tools and settings. Select the Chrome profile with Playwright installed, save MCP permissions, then retry Choose Chrome tab. Check that the extension is enabled in that profile.',
+                            ? `Playwright could not find its extension in ${browser} profile “${profile}”.`
+                            : `The Playwright extension in ${browser} profile “${profile}” did not respond.`,
+                        detail: 'Open AI Extensions → MCP Tools → Tools and settings. Select the browser and profile with Playwright installed, save MCP permissions, then retry Choose tab. Check that the extension is enabled in that profile.',
                         buttons: ['OK'],
                     }).catch(() => {});
                 },

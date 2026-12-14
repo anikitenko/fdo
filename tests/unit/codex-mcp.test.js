@@ -67,9 +67,9 @@ describe('Playwright profile routing', () => {
     });
     test.each(['..','Profile 2?executablePath=x','Profile 1/sub','Profile%202','Default#test','http://example.org',''])(
         'rejects invalid directory %s', chromeProfile => {
-            expect(() => validateMcpTransport({...configured, chromeProfile})).toThrow(/Chrome profile/);
+            expect(() => validateMcpTransport({...configured, chromeProfile})).toThrow(/browser profile/);
         });
     test('rejects extra endpoint flags', () => {
-        expect(() => extensionArgs({...configured, args:[...configured.args,'--cdp-endpoint=http://localhost']})).toThrow(/Chrome profile/);
+        expect(() => extensionArgs({...configured, args:[...configured.args,'--cdp-endpoint=http://localhost']})).toThrow(/browser profile/);
     });
 });

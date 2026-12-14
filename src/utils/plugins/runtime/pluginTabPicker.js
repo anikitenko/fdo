@@ -1,3 +1,4 @@
+import { browserName, profileOf } from '../../ai/mcp/playwrightExtension';
 import { CallToolResultSchema } from '@modelcontextprotocol/sdk/types.js';
 import { AIHostError } from './pluginAiOperations';
 import { connectTab, parseTabSnapshot } from './pluginBrowserTools';
@@ -12,7 +13,7 @@ function pickerError(text) {
     return 'EXTENSION_FAILED';
 }
 
-// Belongs to one authenticated worker. The extension presents Chrome's list.
+// Belongs to one authenticated worker. The extension presents the browser’s list.
 // Only the selected origin crosses into the iframe. The connection and approved origin
 // stay in the host for the lifetime of the selection, across AI operations.
 export function createTabPicker({ authorize, inventory, confirm, onExtensionError, connect = connectTab }) {
@@ -61,7 +62,7 @@ export function createTabPicker({ authorize, inventory, confirm, onExtensionErro
                 { method: 'tools/call', params: { name: 'browser_snapshot', arguments: {} } },
                 CallToolResultSchema,
                 // MCP requires a finite RPC timeout. Use the maximum Node timer
-                // while Chrome waits for a choice. Selected tabs have no deadline.
+                // while the browser waits for a choice. Selected tabs have no deadline.
                 { timeout: 0x7fffffff, signal },
             );
             verify(entry);
@@ -77,7 +78,7 @@ export function createTabPicker({ authorize, inventory, confirm, onExtensionErro
                 ? new AIHostError(pickerError(error?.message)) : error;
             fail(entry, failure);
             if (failure?.code === 'EXTENSION_MISSING' || failure?.code === 'EXTENSION_TIMEOUT')
-                onExtensionError?.(failure.code, entry.profile);
+                onExtensionError?.(failure.code, entry.profile, entry.browser);
         }
     }
     function request({ action, assistantId, access } = {}) {
@@ -102,7 +103,7 @@ export function createTabPicker({ authorize, inventory, confirm, onExtensionErro
         if (!selection?.server || !selection.assistant.modes.includes(access))
             return { phase: 'failed', code: 'MCP_UNAVAILABLE' };
         release();
-        const entry = { assistantId, access, profile: selection.server.chromeProfile || 'Default', fingerprint: selection.fingerprint, controller: new AbortController() };
+        const entry = { assistantId, access, profile: profileOf(selection.server), browser: browserName(selection.server.browserChannel), fingerprint: selection.fingerprint, controller: new AbortController() };
         pending = entry;
         last = { phase: 'awaiting-approval' };
         entry.guard = setInterval(() => {

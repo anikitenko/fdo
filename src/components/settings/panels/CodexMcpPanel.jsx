@@ -4,15 +4,17 @@ import {ArgumentFields, PairFields, connectionPairs} from './McpConnectionFields
 import * as styles from './AIExtensionsPanel.module.css';
 
 import PlaywrightFields from './PlaywrightFields';
-import {EXTENSION_TOKEN, usesExtension} from '../../../utils/ai/mcp/playwrightExtension';
+import {EXTENSION_TOKEN, usesExtension, profileOf} from '../../../utils/ai/mcp/playwrightExtension';
 
-function ServerCard({server, assistants, busy, run, api, profileDiscovery}) {
+function ServerCard({server, assistants, busy, run, api}) {
     const extension = usesExtension(server);
-    const original = server.chromeProfile || 'Default';
+    const original = profileOf(server);
+    const originalChannel = server.browserChannel || 'chrome';
+    const [channel, setChannel] = useState(originalChannel);
     const [profile, setProfile] = useState(original);
     const [token, setToken] = useState('');
-    useEffect(() => {setProfile(original); setToken('');}, [original, server.id]);
-    const profileChanged = profile !== original;
+    useEffect(() => {setChannel(originalChannel); setProfile(original); setToken('');}, [original, originalChannel, server.id]);
+    const profileChanged = channel !== originalChannel || profile !== original;
     const extensionChanged = extension && (profileChanged || token !== '');
     const [expanded, setExpanded] = useState(false);
     const [enabled, setEnabled] = useState(server.enabled);
@@ -28,7 +30,8 @@ function ServerCard({server, assistants, busy, run, api, profileDiscovery}) {
         <Switch label={`Enable ${server.name}`} checked={enabled} disabled={busy} onChange={e => setEnabled(e.target.checked)}/>
         <Button className={styles.disclosureButton} minimal icon={expanded ? 'chevron-down' : 'chevron-right'} text="Tools and settings" aria-label={`Tools and settings for ${server.name}`} aria-expanded={expanded} aria-controls={`mcp-settings-${server.id}`} onClick={() => setExpanded(value => !value)}/>
         <div id={`mcp-settings-${server.id}`} hidden={!expanded}>
-            {extension && <PlaywrightFields id={server.id} {...profileDiscovery} profile={profile}
+             {extension && expanded && <PlaywrightFields key={channel} id={server.id} api={api} refresh={server}
+                channel={channel} onChannel={value => {setChannel(value); setProfile(value === originalChannel ? original : 'Default'); setToken('');}} profile={profile}
                 onProfile={value => {setProfile(value); setToken('');}} token={token} onToken={setToken}
                 saved={!profileChanged && server.environmentKeys?.includes(EXTENSION_TOKEN)} disabled={busy}/>}
             {!!server.headerNames?.length && <p className={styles.note}>Custom headers: {server.headerNames.join(', ')} (values hidden)</p>}
@@ -56,7 +59,7 @@ function ServerCard({server, assistants, busy, run, api, profileDiscovery}) {
         </div>
         {changed && <div className={styles.actions}>
             <Button text="Save MCP permissions" intent="primary" disabled={busy || !changed} onClick={() => run(async () => {
-                const update = extensionChanged ? {chromeProfile: profile, extensionToken: token === null ? '' : token || undefined} : {};
+                const update = extensionChanged ? {browserChannel: channel, browserProfile: profile, extensionToken: token === null ? '' : token || undefined} : {};
                 const result = await api.updateCodexMcp({id: server.id, enabled, assistantIds: assigned, enabledTools: tools, ...update});
                 setToken('');
                 return result;
@@ -66,8 +69,8 @@ function ServerCard({server, assistants, busy, run, api, profileDiscovery}) {
     </Card>;
 }
 
-export default function CodexMcpPanel({inventory, busy, run, api, allowChromeProfiles}) {
-    const profileDiscovery = {profiles: inventory.chromeProfiles, scan: inventory.chromeProfileScan, allowChromeProfiles};
+export default function CodexMcpPanel({inventory, busy, run, api}) {
+    const [channel, setChannel] = useState('chrome');
     const [name, setName] = useState(''); const [url, setUrl] = useState(''); const [token, setToken] = useState('');
     const [transport, setTransport] = useState('http'); const [authMode, setAuthMode] = useState('bearer');
     const [command, setCommand] = useState(''); const [args, setArgs] = useState([]); const [cwd, setCwd] = useState('');
@@ -102,7 +105,8 @@ export default function CodexMcpPanel({inventory, busy, run, api, allowChromePro
                 <FormGroup label="Installed command or executable path" labelFor="mcp-command" helperText="For example node, npx, uvx, or an absolute executable path. FDO does not install server dependencies."><InputGroup id="mcp-command" value={command} disabled={busy} onChange={e => setCommand(e.target.value)} placeholder="npx"/></FormGroup>
                 <ArgumentFields rows={args} onChange={setArgs} disabled={busy}/>
                 <FormGroup label="Working directory (optional)" labelFor="mcp-cwd" helperText="Absolute path. Blank starts the server in your home directory."><InputGroup id="mcp-cwd" value={cwd} disabled={busy} onChange={e => setCwd(e.target.value)}/></FormGroup>
-                {extension && <PlaywrightFields id="new-mcp" {...profileDiscovery} profile={profile}
+                {extension && <PlaywrightFields key={channel} id="new-mcp" api={api} refresh={inventory} channel={channel}
+                    onChannel={value => {setChannel(value); setProfile('Default'); setExtensionToken('');}} profile={profile}
                     onProfile={setProfile} token={extensionToken} onToken={setExtensionToken} disabled={busy}/>}
                 <PairFields kind="environment" rows={environment} onChange={setEnvironment} disabled={busy}/>
             </>}
@@ -110,19 +114,19 @@ export default function CodexMcpPanel({inventory, busy, run, api, allowChromePro
             <div className={styles.actions}>
                 <Button intent="primary" text={busy ? 'Working…' : transport === 'http' && authMode === 'oauth' ? 'Add server and sign in' : 'Test and add server'} loading={busy} disabled={busy || !name.trim() || !(transport === 'stdio' ? command.trim() : url.trim()) || !api.checkCodexMcp} onClick={() => run(async () => {
                     let result = await api.checkCodexMcp({
-                        ...(extension ? {chromeProfile: profile, extensionToken: extensionToken || undefined} : {}),
+                        ...(extension ? {browserChannel: channel, browserProfile: profile, extensionToken: extensionToken || undefined} : {}),
                         name: name.trim(), transport, url: transport === 'http' ? url.trim() : '',
                         bearerToken: transport === 'http' && authMode === 'bearer' ? token : '', authMode: transport === 'stdio' ? 'none' : authMode,
                         headers: transport === 'http' ? connectionPairs(headers, 'Custom headers') : {}, command: transport === 'stdio' ? command.trim() : '',
                         args: transport === 'stdio' ? args.map(row => row.value) : [], cwd: transport === 'stdio' ? cwd.trim() : '', environment: transport === 'stdio' ? connectionPairs(environment, 'Environment variables') : {},
                         oauthClientId: clientId.trim(), oauthScopes: scopes.trim(), oauthCallbackPort: Number(callbackPort)});
                     if (transport === 'http' && authMode === 'oauth') {const added = result.mcpServers.find(s => s.name === name.trim()); result = await api.signInMcp(added.id);}
-                    setProfile('Default'); setExtensionToken(''); setName(''); setUrl(''); setToken(''); setHeaders([]); setEnvironment([]); return result;
+                    setChannel('chrome'); setProfile('Default'); setExtensionToken(''); setName(''); setUrl(''); setToken(''); setHeaders([]); setEnvironment([]); return result;
                 }, transport === 'http' && authMode === 'oauth' ? 'Complete sign-in in your browser, then check the connection.' : 'MCP connection succeeded. Choose tools and assistants, enable the server, then save permissions.')}/>
                 <Button text="Use OpenAI Docs example" minimal disabled={busy} onClick={() => {setTransport('http'); setAuthMode('none'); setName('OpenAI Docs'); setUrl('https://developers.openai.com/mcp'); setToken(''); setHeaders([]);}}/>
             </div>
         </Card></details>
         {!(inventory.mcpServers || []).length && <NonIdealState className={styles.emptyState} icon="data-connection" title="No MCP servers connected yet" description="Add an MCP server above to connect tools to your Codex assistants."/>}
-        {(inventory.mcpServers || []).map(server => <ServerCard profileDiscovery={profileDiscovery} key={server.id} server={server} assistants={inventory.assistants} busy={busy} api={api} run={run}/>)}
+        {(inventory.mcpServers || []).map(server => <ServerCard key={server.id} server={server} assistants={inventory.assistants} busy={busy} api={api} run={run}/>)}
     </div>;
 }

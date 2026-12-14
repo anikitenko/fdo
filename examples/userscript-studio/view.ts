@@ -27,10 +27,10 @@ export function studioActions() {
                 MCP_UNAVAILABLE: 'Check the Playwright assignment and enabled tools in AI Extensions.',
                 APPROVAL_DENIED: 'Approval declined. Your draft is unchanged.',
                 TAB_CLOSED: 'No supported page is connected. Choose a fully loaded HTTP or HTTPS tab.',
-                EXTENSION_MISSING: 'In AI Extensions, choose the Chrome profile with Playwright installed and save MCP permissions.',
-                EXTENSION_TIMEOUT: 'Playwright did not respond. Check that the extension is enabled in the selected Chrome profile.',
-                EXTENSION_FAILED: 'Playwright could not connect. Check the Chrome profile, update Playwright MCP and retry.',
-                MULTIPLE_TABS: 'Select exactly one Chrome tab. Avoid selecting a group or multiple tabs.',
+                EXTENSION_MISSING: 'In AI Extensions, choose the browser profile with Playwright installed and save MCP permissions.',
+                EXTENSION_TIMEOUT: 'Playwright did not respond. Check that the extension is enabled in the selected browser profile.',
+                EXTENSION_FAILED: 'Playwright could not connect. Check the browser profile, update Playwright MCP and retry.',
+                MULTIPLE_TABS: 'Select exactly one browser tab. Avoid selecting a group or multiple tabs.',
                 INSPECTION_FAILED: 'Open a fully loaded page with visible controls, close any browser dialogs and select the tab again.',
                 TIMEOUT: 'The request timed out. Check the selected assistant and tab.',
                 RATE_LIMITED: 'Another operation is still running. Try again shortly.',
@@ -158,7 +158,7 @@ export function studioActions() {
                 byId('connected-hint').hidden = !site;
                 text('clear-tab', choosing ? 'Cancel' : 'Disconnect');
                 text('tab-site', site || (choosing ? 'Waiting for selection…' : 'No tab selected'));
-                text('choose-tab', site ? 'Change tab' : 'Choose Chrome tab');
+                text('choose-tab', site ? 'Change tab' : 'Choose tab');
                 assistant.disabled = access.disabled = choosing || busy || !!site;
                 input.disabled = busy;
                 editor?.setReadOnly(busy);
@@ -192,7 +192,7 @@ export function studioActions() {
                 byId('diagnostics').dataset.kind = 'idle';
                 text(
                     'test-result',
-                    'Tests use a disposable sample page without your Chrome login or Tampermonkey APIs.',
+                    'Tests use a disposable sample page without your browser login or Tampermonkey APIs.',
                 );
                 const n = ++revision;
                 window.clearTimeout(checking);
@@ -244,10 +244,10 @@ export function studioActions() {
                           : access.value === 'text' &&
                               selected.modes.includes('inspect') &&
                               !granted.includes('system.ai.browser.inspect')
-                            ? 'Enable Inspect a Chrome tab in Manage plugins to analyze a page.'
+                            ? 'Enable Inspect a browser tab in Manage plugins to analyze a page.'
                             : access.value === 'text'
                               ? 'Include the site in your prompt. For tab access, assign Playwright MCP with --extension and browser_snapshot to Codex.'
-                              : 'Choose from Playwright’s list in Chrome. Generation shares the site, layout and control labels. ' +
+                              : 'Choose from Playwright’s list in the selected browser. Generation shares the site, layout and control labels. ' +
                                 (access.value === 'interact'
                                     ? 'Approve each button click separately.'
                                     : 'No clicks allowed.'),
@@ -291,7 +291,7 @@ export function studioActions() {
                 site = '';
                 controls();
                 stage('awaiting-approval', 'Awaiting approval');
-                text('status', 'Approve in FDO to open the list in Chrome.');
+                text('status', 'Approve in FDO to open the list in the selected browser.');
                 async function checkTab(action: string) {
                     try {
                         const state = await picker(action);
@@ -307,7 +307,7 @@ export function studioActions() {
                             }
                         } else if (state.phase === 'awaiting-tab') {
                             stage('awaiting-tab', 'Choose a tab');
-                            text('status', 'Select a tab in the Playwright window in Chrome.');
+                            text('status', 'Select a tab in the Playwright window in the selected browser.');
                         } else if (state.phase !== 'awaiting-approval') throw Error('TAB_CLOSED');
                         tabTimer = window.setTimeout(() => void checkTab('status'), choosing ? 500 : 4000);
                     } catch (error) {

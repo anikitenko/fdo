@@ -132,12 +132,12 @@ export const CAPABILITY_PRESENTATION = Object.freeze({
         category: "system",
     }),
     [AI_INSPECT]: Object.freeze({
-        id: AI_INSPECT, title: "Inspect a Chrome tab",
+        id: AI_INSPECT, title: "Inspect a browser tab",
         description: "Share selected page structure and control labels with the assistant after approval. Includes AI requests.",
         risk: CAPABILITY_RISK_LEVELS.high, dependsOn: Object.freeze([SYSTEM_AI_REQUEST_CAPABILITY]), category: "system",
     }),
     [AI_INTERACT]: Object.freeze({
-        id: AI_INTERACT, title: "Interact with a Chrome tab",
+        id: AI_INTERACT, title: "Interact with a browser tab",
         description: "Allow the assistant to request individual button clicks. Each click needs approval. Includes inspection.",
         risk: CAPABILITY_RISK_LEVELS.high, dependsOn: Object.freeze([AI_INSPECT]), category: "system",
     }),

@@ -165,7 +165,8 @@ test('Codex and Playwright MCP select a synthetic Chrome tab before generation',
                     enabled: true,
                     assistantIds: [assistant.id],
                     enabledTools: ['browser_snapshot'],
-                    chromeProfile: 'Profile 2',
+                    browserChannel: 'msedge',
+                    browserProfile: 'Profile 2',
                     extensionToken: 'synthetic-picker-token',
                 });
             },
@@ -201,7 +202,7 @@ test('Codex and Playwright MCP select a synthetic Chrome tab before generation',
                     options.title === 'Plugin browser access' &&
                     options.buttons?.[1] === 'Choose tab' &&
                     options.detail.includes('Playwright fixture') &&
-                    options.detail.includes('Chrome profile: Profile 2')
+                    options.detail.includes('Browser: Microsoft Edge · Profile: Profile 2')
                 ) {
                     globalThis.studioPrompts++;
                     return { response: 1 };
