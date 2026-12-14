@@ -52,3 +52,24 @@ test('validates command arguments and header boundaries without shell interpreta
     expect(JSON.stringify(visible)).not.toMatch(/HEADER_SECRET|ENV_SECRET|BEARER_SECRET/);
     expect(visible.headerNames).toEqual(['X-Token']); expect(visible.environmentKeys).toEqual(['TOKEN']);
 });
+
+describe('Playwright profile routing', () => {
+    const {extensionArgs, withoutExtensionToken} = require('../../src/utils/ai/mcp/playwrightExtension');
+    const configured = {
+        transport: 'stdio', command: 'npx', args: ['-y','@playwright/mcp','--extension'], chromeProfile: 'Profile 2',
+        environment: {PLAYWRIGHT_MCP_EXTENSION_TOKEN:'test-only', OTHER:'kept'},
+    };
+    test('only generates a profile-specific extension URL and keeps existing defaults compatible', () => {
+        expect(extensionArgs(configured)).toEqual(['-y','@playwright/mcp','--cdp-endpoint=extension://chrome/Profile%202']);
+        expect(extensionArgs({...configured, chromeProfile:undefined})).toEqual(configured.args);
+        expect(withoutExtensionToken(configured).environment).toEqual({OTHER:'kept'});
+        expect(configured.environment.PLAYWRIGHT_MCP_EXTENSION_TOKEN).toBe('test-only');
+    });
+    test.each(['..','Profile 2?executablePath=x','Profile 1/sub','Profile%202','Default#test','http://example.org',''])(
+        'rejects invalid directory %s', chromeProfile => {
+            expect(() => validateMcpTransport({...configured, chromeProfile})).toThrow(/browser profile/);
+        });
+    test('rejects extra endpoint flags', () => {
+        expect(() => extensionArgs({...configured, args:[...configured.args,'--cdp-endpoint=http://localhost']})).toThrow(/browser profile/);
+    });
+});

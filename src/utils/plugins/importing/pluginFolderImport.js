@@ -1,3 +1,4 @@
+import {folderReplacement} from './folderReplacement';
 import {randomUUID} from 'node:crypto';
 import {mkdir, readdir, readFile, lstat, writeFile, rm, rename} from 'node:fs/promises';
 import path from 'node:path';
@@ -79,14 +80,19 @@ export async function inspectPluginFolder(directory) {
         proposedId: generatePluginName([metadata.name, pkg.name, path.basename(directory)].find(value => typeof value === 'string' && value) || 'imported-plugin')};
 }
 
-export async function installPluginFolder(snapshot, {id, mode, pluginsDir, registry, build, normalizeMetadata, sign, verify, replacement}) {
-    if (typeof id !== 'string' || id.length > 80 || !/^[a-z0-9]+(?:-[a-z0-9]+)*$/.test(id) || /^(con|prn|aux|nul|com[1-9]|lpt[1-9])$/i.test(id)) throw new Error('Choose a valid plugin ID.');
+export async function installPluginFolder(snapshot, {id: requestedId, mode, pluginsDir, registry, build, normalizeMetadata, sign, verify, replacement}) {
+    if (typeof requestedId !== 'string' || requestedId.length > 80 || !/^[a-z0-9]+(?:-[a-z0-9]+)*$/.test(requestedId) || /^(con|prn|aux|nul|com[1-9]|lpt[1-9])$/i.test(requestedId)) throw new Error('Choose a valid plugin ID.');
     const getRegistry = typeof registry === 'function' ? registry : () => registry;
     const previous = replacement?.previous;
+    // Resolve only through the installation captured at preview time. Keep the
+    // short ID validation for new installs and the stored ID for all data and runtime calls.
+    const id = previous?.id ?? requestedId;
     const assertCurrent = () => {
-        if (!previous || previous.id !== id || JSON.stringify(replacement.store.get(id)) !== JSON.stringify(previous))
+        if (!previous || JSON.stringify(replacement.store.get(id)) !== JSON.stringify(previous))
             throw new Error('The installation changed. Select the folder again to review the current plugin.');
-        if (previous.gitops || previous.registry) throw new Error('Update managed plugins through their original source.');
+        const {existing, blocked} = folderReplacement(replacement.store.all(), requestedId);
+        if (blocked) throw new Error(blocked);
+        if (existing?.id !== previous.id) throw new Error('The installation changed. Select the folder again.');
         if (mode === 'bundle' && !snapshot.signed) throw new Error('Choose a signed bundle or build from source to replace an installed plugin.');
     };
     if (replacement) assertCurrent();
@@ -129,6 +135,7 @@ export async function installPluginFolder(snapshot, {id, mode, pluginsDir, regis
         if (replacement) {
             const {store, runtime} = replacement;
             const candidate = {...previous, metadata, home: destination, entry};
+            if (previous.gitops) candidate.gitops = {...previous.gitops, localOverride: true};
             await rename(temporary, destination);
             assertCurrent();
             if (runtime.loadingPlugins?.[id] || runtime.drainingPlugins?.[id])
@@ -161,8 +168,11 @@ export async function installPluginFolder(snapshot, {id, mode, pluginsDir, regis
                 throw error;
             }
             // Only retire private installation directories, never the selected source or plugin-data.
+            const directoryName = path.basename(previous.home || '');
+            const privateName = previous.gitops && directoryName.startsWith(id + '_')
+                ? directoryName.slice(id.length + 1) : directoryName;
             if (previous.home && previous.home !== snapshot.directory && path.dirname(previous.home) === path.resolve(pluginsDir)
-                && /^[a-f0-9-]{36}$/i.test(path.basename(previous.home))
+                && /^[a-f0-9-]{36}$/i.test(privateName)
                 && !store.all().some(plugin => plugin.home === previous.home))
                 await rm(previous.home, {recursive: true, force: true}).catch(() => {});
             return {success: true, id, entrypoint: entry, built: mode === 'build', replaced: true};

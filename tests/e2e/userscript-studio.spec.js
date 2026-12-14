@@ -1,0 +1,277 @@
+const { test, expect, _electron } = require('@playwright/test');
+const fs = require('node:fs');
+const path = require('node:path');
+const http = require('node:http');
+const { execFileSync } = require('node:child_process');
+const { launchElectronApp, closeElectronApp, dismissBlueprintOverlays } = require('./helpers/electronApp');
+const { deploySdkExample, openPluginFromHome, waitForPluginUiRendered } = require('./helpers/sdkExamples');
+
+const source = `// ==UserScript==
+// @name         Highlight table headers
+// @version      1.0
+// @match        https://example.org/*
+// @grant        none
+// ==/UserScript==
+
+(() => {
+    for (const cell of document.querySelectorAll('th')) {
+        cell.style.background = '#a7f3d0';
+    }
+})();`;
+
+test('Userscript Studio generates, reviews, restores and exports in an isolated profile', async ({}, testInfo) => {
+    test.setTimeout(100000);
+    const dir = testInfo.outputPath('studio');
+    fs.cpSync('examples/userscript-studio', dir, { recursive: true, filter: (file) => path.basename(file) !== 'dist' });
+    execFileSync(require('electron'), ['.', '--cli', 'compile', dir, '--json'], { timeout: 40000 });
+    const requests = [];
+    const server = http.createServer(async (req, res) => {
+        let body = '';
+        for await (const chunk of req) body += chunk;
+        res.setHeader('Content-Type', 'application/json');
+        if (req.url === '/api/show')
+            return res.end(
+                JSON.stringify({ capabilities: ['completion'], model_info: { 'llama.context_length': 32768 } }),
+            );
+        if (req.url !== '/api/chat') {
+            res.writeHead(404);
+            return res.end();
+        }
+        requests.push(body);
+        res.end(
+            JSON.stringify({
+                model: 'studio',
+                message: { role: 'assistant', content: source },
+                done: true,
+                done_reason: 'stop',
+            }),
+        );
+    });
+    await new Promise((resolve) => server.listen(0, '127.0.0.1', resolve));
+    let app;
+    try {
+        app = await launchElectronApp(_electron, { isolatedUserDataDir: true });
+        const page = await app.firstWindow();
+        const errors = [];
+        page.on('pageerror', (error) => errors.push(error.message));
+        await dismissBlueprintOverlays(page);
+        await page.evaluate(
+            (baseUrl) =>
+                window.electron.settings.ai.addAssistant({
+                    purpose: 'chat',
+                    name: 'Test assistant',
+                    provider: 'ollama',
+                    model: 'studio',
+                    baseUrl,
+                    apiKey: '',
+                    ollamaOpenAICompatible: false,
+                }),
+            'http://127.0.0.1:' + server.address().port,
+        );
+        const pluginName = 'userscript-studio';
+        const capabilities = ['system.ai', 'system.ai.assistants.list', 'system.ai.request', 'storage', 'storage.json'];
+        await deploySdkExample(
+            page,
+            { relativePath: 'Userscript Studio' },
+            { pluginName, capabilities, compiledContent: fs.readFileSync(path.join(dir, 'dist/index.cjs'), 'utf8') },
+        );
+        await openPluginFromHome(page, pluginName);
+        await waitForPluginUiRendered(page, pluginName);
+        const frame = page.frameLocator('iframe[data-plugin-id="userscript-studio"]:not([aria-hidden="true"])');
+        const el = (id) => frame.locator('#' + id);
+        await expect(el('assistant')).toContainText('Test assistant', { timeout: 10000 });
+        await el('assistant').selectOption({ index: 1 });
+        await expect(el('access')).toHaveValue('text');
+        await expect(el('tab-picker')).toBeHidden();
+        await el('blank').click();
+        await expect(el('empty')).toBeHidden();
+        await expect(el('studio-editor')).toBeVisible();
+        await el('prompt').fill('Highlight table headers on https://example.org in mint green.');
+        await el('prompt').press('Control+Enter');
+        await expect(el('status')).toContainText('Ready for review', { timeout: 12000 });
+        expect(requests).toHaveLength(1);
+        await expect(el('diagnostics')).toContainText('Metadata checks passed');
+        await el('record').click();
+        await expect(el('status')).toContainText('Version saved');
+        const dest = testInfo.outputPath('draft.user.js');
+        await app.evaluate(({ dialog }, filePath) => {
+            dialog.showMessageBox = async (options) => ({
+                response: options.buttons?.[1] === 'Run isolated test' ? 1 : 0,
+            });
+            dialog.showSaveDialog = async () => ({ canceled: false, filePath });
+        }, dest);
+        await el('test').click();
+        await expect(el('test-result')).toContainText('Smoke test finished', { timeout: 9000 });
+        await dismissBlueprintOverlays(page);
+        await el('assistant').evaluate((node) => node.closest('main').scrollIntoView());
+        await page.screenshot({ path: testInfo.outputPath('studio.png'), scale: 'css' });
+        await el('file').setInputFiles({
+            name: 'updated.user.js',
+            mimeType: 'text/javascript',
+            buffer: Buffer.from(source.replace('1.0', '2.0')),
+        });
+        await el('accept').click();
+        await frame.locator('summary').click();
+        await expect(el('preview')).toContainText('2.0');
+        await el('restore').click();
+        await el('accept').click();
+        await expect(el('preview')).toContainText('Identical');
+        await el('save').click();
+        await expect(el('status')).toContainText('exported');
+        expect(fs.readFileSync(dest, 'utf8')).toBe(source);
+        expect(errors).toEqual([]);
+    } finally {
+        server.closeAllConnections();
+        server.close();
+        if (app) await closeElectronApp(app);
+    }
+});
+
+test('Codex and Playwright MCP select a synthetic Chrome tab before generation', async ({}, testInfo) => {
+    const pickerOnly = process.env.FDO_STUDIO_PICKER_TEST === '1';
+    test.skip(
+        !pickerOnly && process.env.FDO_LIVE_STUDIO !== '1',
+        'Requires explicit consent for one live request and disposable Chrome.',
+    );
+    test.setTimeout(345000);
+    const dir = testInfo.outputPath('studio');
+    fs.cpSync('examples/userscript-studio', dir, { recursive: true, filter: (file) => path.basename(file) !== 'dist' });
+    execFileSync(require('electron'), ['.', '--cli', 'compile', dir, '--json'], { timeout: 40000 });
+    const app = await launchElectronApp(_electron, {
+        isolatedUserDataDir: true,
+        env: { FDO_E2E_LIVE_AI: '1', FDO_TEST_AI_MAX_REQUESTS: '1' },
+    });
+    try {
+        const page = await app.firstWindow();
+        const errors = [];
+        page.on('pageerror', (err) => errors.push(err.message));
+        await dismissBlueprintOverlays(page);
+        await page.evaluate(
+            async ({ command, fixture }) => {
+                const api = window.electron.settings.ai;
+                const model = (await api.getAvailableModels('codex-cli', ''))[0]?.value;
+                if (!model) throw Error('No available Codex model.');
+                await api.addAssistant({ name: 'Codex', provider: 'codex-cli', model, purpose: 'coding' });
+                const assistant = (await api.getAssistants()).find((item) => item.name === 'Codex');
+                const result = await api.checkCodexMcp({
+                    name: 'Playwright fixture',
+                    transport: 'stdio',
+                    command,
+                    args: [fixture, '--extension'],
+                });
+                const server = result.mcpServers.find((item) => item.name === 'Playwright fixture');
+                await api.updateCodexMcp({
+                    id: server.id,
+                    enabled: true,
+                    assistantIds: [assistant.id],
+                    enabledTools: ['browser_snapshot'],
+                    browserChannel: 'msedge',
+                    browserProfile: 'Profile 2',
+                    extensionToken: 'synthetic-picker-token',
+                });
+            },
+            { command: process.execPath, fixture: require.resolve('./fixtures/userscript-playwright.cjs') },
+        );
+        const pluginName = 'userscript-studio';
+        const capabilities = [
+            'system.ai',
+            'system.ai.assistants.list',
+            'system.ai.request',
+            'system.ai.browser.inspect',
+        ];
+        await deploySdkExample(
+            page,
+            { relativePath: 'Userscript Studio' },
+            { pluginName, capabilities, compiledContent: fs.readFileSync(path.join(dir, 'dist/index.cjs'), 'utf8') },
+        );
+        await openPluginFromHome(page, pluginName);
+        await waitForPluginUiRendered(page, pluginName);
+        await dismissBlueprintOverlays(page);
+        const frame = page.frameLocator('iframe[data-plugin-id="userscript-studio"]:not([aria-hidden="true"])');
+        const el = (id) => frame.locator('#' + id);
+        await expect(el('assistant')).toContainText('Codex');
+        await el('assistant').selectOption({ index: 1 });
+        await expect(el('access')).toHaveValue('inspect');
+        await el('prompt').fill(
+            'Make the visible button mint green. Match its exact accessible name and target only this site. Keep the script short.',
+        );
+        await app.evaluate(({ dialog }) => {
+            globalThis.studioPrompts = 0;
+            dialog.showMessageBox = async (options) => {
+                if (
+                    options.title === 'Plugin browser access' &&
+                    options.buttons?.[1] === 'Choose tab' &&
+                    options.detail.includes('Playwright fixture') &&
+                    options.detail.includes('Browser: Microsoft Edge · Profile: Profile 2')
+                ) {
+                    globalThis.studioPrompts++;
+                    return { response: 1 };
+                }
+                return { response: 0 };
+            };
+        });
+        await expect(el('generate')).toBeDisabled();
+        await el('choose-tab').click();
+        await expect(el('tab-site')).toHaveText('https://example.org', { timeout: 20000 });
+        await expect(el('generate')).toBeEnabled();
+        expect(await app.evaluate(() => globalThis.__FDO_E2E_LIVE_AI_BUDGET__?.used || 0)).toBe(0);
+        await page
+            .locator('.bp6-toast:visible')
+            .first()
+            .waitFor({ state: 'hidden', timeout: 10000 })
+            .catch(() => {});
+        await el('assistant').evaluate((node) => node.closest('main').scrollIntoView());
+        await page.screenshot({ path: testInfo.outputPath('selected-tab.png'), scale: 'css' });
+        await expect(el('connected-hint')).toContainText('until you disconnect');
+        if (pickerOnly) {
+            await expect(el('assistant')).toBeDisabled();
+            await el('clear-tab').click();
+            await expect(el('tab-site')).toHaveText('No tab selected');
+            await expect(el('generate')).toBeDisabled();
+            await expect(el('assistant')).toBeEnabled();
+            await el('choose-tab').click();
+            await expect(el('tab-site')).toHaveText('https://example.org', { timeout: 20000 });
+            expect(await app.evaluate(() => globalThis.studioPrompts)).toBe(2);
+            const stopped = await page.evaluate((id) => window.electron.plugin.deactivate(id), pluginName);
+            expect(stopped.success).toBe(true);
+            await expect
+                .poll(async () =>
+                    page.evaluate(
+                        async (id) =>
+                            (await window.electron.plugin.getRuntimeStatus([id])).statuses?.[0]?.loaded === true,
+                        pluginName,
+                    ),
+                )
+                .toBe(false);
+            expect(errors).toEqual([]);
+            return;
+        }
+        await el('generate').click();
+        await expect(el('status')).toContainText(
+            /Ready for review|failed|Check |unavailable|declined|could not|timed out|changed|empty/i,
+            { timeout: 307000 },
+        );
+        console.log(
+            'Live status',
+            await el('status').textContent(),
+            'requests',
+            await app.evaluate(() => globalThis.__FDO_E2E_LIVE_AI_BUDGET__?.used),
+        );
+        await expect(el('status')).toContainText('Ready for review');
+        await expect(el('log')).toContainText('verified snapshot');
+        await expect(el('tab-site')).toHaveText('https://example.org');
+        await expect(el('clear-tab')).toBeVisible();
+        await expect(el('diagnostics')).toContainText('Metadata checks passed');
+        expect(await app.evaluate(() => globalThis.studioPrompts)).toBe(1);
+        expect(await app.evaluate(() => globalThis.__FDO_E2E_LIVE_AI_BUDGET__?.used)).toBe(1);
+        const script = await el('studio-editor').evaluate((node) => window.ace.edit(node).getValue());
+        expect(script).toContain('https://example.org/');
+        expect(script).toContain('Expand');
+        expect(script).not.toMatch(/fixture-only|private=|browser_snapshot/);
+        await el('assistant').evaluate((node) => node.closest('main').scrollIntoView());
+        await page.screenshot({ path: testInfo.outputPath('live-studio.png'), scale: 'css' });
+        expect(errors).toEqual([]);
+    } finally {
+        await closeElectronApp(app);
+    }
+});

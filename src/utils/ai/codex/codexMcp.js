@@ -1,4 +1,6 @@
 
+import {extensionArgs, withoutExtensionToken} from '../mcp/playwrightExtension';
+
 export function validateMcpEndpoint(value) {
     if (typeof value !== 'string') throw new Error('Enter a complete HTTP or HTTPS MCP endpoint URL.');
     let url; try {url = new URL(value);} catch {throw new Error('Enter a complete HTTP or HTTPS MCP endpoint URL.');}
@@ -22,6 +24,7 @@ export function validateMcpMap(map = {}, kind = 'header') {
 }
 
 export function validateMcpTransport(server) {
+    extensionArgs(server);
     const transport = server.transport || 'http';
     if (!['http', 'stdio'].includes(transport)) throw new Error('Choose HTTP or command (stdio) transport.');
     if (transport === 'http') validateMcpEndpoint(server.url);
@@ -86,7 +89,7 @@ export async function discoverMcpTools(server, {fetchImpl = globalThis.fetch, ti
     validateMcpTransport(server);
     if (server.transport === 'stdio' || server.authMode === 'oauth') {
         const {openMcpConnection, discoverConnectedTools} = await import('../mcp/mcpConnections');
-        const connection = await openMcpConnection(server, {fetchImpl, timeoutMs});
+        const connection = await openMcpConnection(withoutExtensionToken(server), {fetchImpl, timeoutMs});
         try {return await discoverConnectedTools(connection);} finally {await connection.close();}
     }
     let {url, bearerToken = ''} = server;

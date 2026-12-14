@@ -1,3 +1,6 @@
+import {folderReplacement} from '../utils/plugins/importing/folderReplacement';
+import {PICK_TAB} from '../utils/plugins/runtime/pluginTabPicker';
+import {reviewUserscript, TEST_SCRIPT, SAVE_SCRIPT} from '../utils/plugins/runtime/userscriptReview';
 import {randomUUID} from 'node:crypto';
 import {createRegistryInstallStore} from '../utils/plugins/importing/registryInstallStore';
 import {buildWorkspace} from '../utils/plugins/runtime/buildWorkspace';
@@ -900,8 +903,10 @@ export function registerPluginHandlers() {
         if (importingIds.has(data.id)) return {success: false, error: 'An import for this ID is already in progress.'};
         importingIds.add(data.id);
         try {
-            const previous = pending.installations.get(data.id);
-            if (data.replace && (!previous || data.replace.id !== data.id || data.replace.home !== previous.home || data.replace.mode !== data.mode))
+            const {existing: previous, blocked} = folderReplacement([...pending.installations.values()], data.id);
+            if (blocked) return {success: false, error: blocked};
+            if (previous && !data.replace) return {success: false, error: 'Review the installed plugin before replacing it.'};
+            if (data.replace && (!previous || data.replace.id !== previous.id || data.replace.home !== previous.home || data.replace.mode !== data.mode))
                 return {success: false, error: 'The installation changed. Select the folder again.'};
             const result = await installPluginFolder(pending.snapshot, {id: data.id, mode: data.mode,
                 replacement: data.replace ? {previous, store: createRegistryInstallStore(PLUGINS_REGISTRY_FILE), runtime: PluginManager} : undefined,
@@ -2187,6 +2192,19 @@ export function registerPluginHandlers() {
         const declaredCapabilities = Array.isArray(diagnostics?.capabilities?.declaration?.declared)
             ? diagnostics.capabilities.declaration.declared
             : [];
+        if (content?.handler === PICK_TAB) {
+            if (PluginManager.getLoadedPlugin(id) !== plugin || !plugin.instance?.__pickBrowserTab)
+                return {phase:'failed',code:'HOST_UNAVAILABLE'};
+            return plugin.instance.__pickBrowserTab(content.content);
+        }
+        if (content?.handler === TEST_SCRIPT || content?.handler === SAVE_SCRIPT) {
+            return reviewUserscript({pluginId:id, handler:content.handler, source:content.content?.source,
+                current: () => PluginManager.getLoadedPlugin(id) === plugin && plugin.ready &&
+                    getPluginRuntimeSessionId(id, plugin) === sessionId &&
+                    ['system.ai','system.ai.request'].every(grant =>
+                        declaredCapabilities.includes(grant) && plugin.grantedCapabilities?.includes(grant)),
+            });
+        }
         if (content?.handler === FDO_AI_LIST_ASSISTANTS_HANDLER_ID) {
             return await handleHostAiAssistantsListRequest(content?.content || {}, {
                 pluginId: id,

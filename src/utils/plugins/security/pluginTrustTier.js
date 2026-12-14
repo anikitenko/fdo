@@ -39,6 +39,8 @@ export function getPluginTrustTier(capabilities = []) {
         || capabilitySet.has("system.clipboard.read")
         || capabilitySet.has("system.clipboard.write");
     const hasHighTrustSignals = capabilitySet.has("sudo.prompt")
+        || capabilitySet.has("system.ai.browser.inspect")
+        || capabilitySet.has("system.ai.browser.interact")
         || capabilitySet.has("system.process.start.elevated")
         || capabilitySet.has("system.process.session.elevated")
         || hasCapability(normalized, HOST_WRITE_CAPABILITY)

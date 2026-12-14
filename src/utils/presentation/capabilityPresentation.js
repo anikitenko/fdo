@@ -12,7 +12,7 @@ import {
     NETWORK_WEBSOCKET_CAPABILITY,
     SYSTEM_AI_ASSISTANTS_LIST_CAPABILITY,
     SYSTEM_AI_CAPABILITY,
-    SYSTEM_AI_REQUEST_CAPABILITY,
+    SYSTEM_AI_REQUEST_CAPABILITY, AI_INSPECT, AI_INTERACT,
     STORAGE_CAPABILITY,
     STORAGE_JSON_CAPABILITY,
     toCanonicalCapabilityId
@@ -130,6 +130,16 @@ export const CAPABILITY_PRESENTATION = Object.freeze({
         risk: CAPABILITY_RISK_LEVELS.medium,
         dependsOn: Object.freeze([SYSTEM_AI_CAPABILITY]),
         category: "system",
+    }),
+    [AI_INSPECT]: Object.freeze({
+        id: AI_INSPECT, title: "Inspect a browser tab",
+        description: "Share selected page structure and control labels with the assistant after approval. Includes AI requests.",
+        risk: CAPABILITY_RISK_LEVELS.high, dependsOn: Object.freeze([SYSTEM_AI_REQUEST_CAPABILITY]), category: "system",
+    }),
+    [AI_INTERACT]: Object.freeze({
+        id: AI_INTERACT, title: "Interact with a browser tab",
+        description: "Allow the assistant to request individual button clicks. Each click needs approval. Includes inspection.",
+        risk: CAPABILITY_RISK_LEVELS.high, dependsOn: Object.freeze([AI_INSPECT]), category: "system",
     }),
     "system.process.exec": Object.freeze({
         id: "system.process.exec",

@@ -127,3 +127,28 @@ test('inspects a source folder and awaits successful build/import instead of sub
     expect(await screen.findByRole('alert')).toHaveTextContent('Build dependency missing');
     expect(close).not.toHaveBeenCalled();
 });
+
+test.each([true,false])('folder replacement checks GitOps paused state (%s) against the declared ID', async paused => {
+    const plugin = {id:'gitops_source_userscript-studio',home:'/installed',metadata:{name:'Userscript Studio',version:'1.0.0'},
+        gitops:{sourceId:'source',declaredId:'userscript-studio',paused}};
+    window.electron.plugin.getAll.mockResolvedValue({plugins:[plugin]});
+    window.electron.system.openFileDialog = jest.fn(async () => '/studio');
+    window.electron.plugin.inspectFolder = jest.fn(async () => ({success:true,token:'studio-preview',proposedId:'userscript-studio',
+        metadata:{name:'Userscript Studio'},hasSource:true,hasCompiled:true,signed:false,sourceEntry:'index.ts',fileCount:5}));
+    window.electron.plugin.installFolder = jest.fn();
+    render(<CreatePluginDialog show close={jest.fn()}/>);
+    fireEvent.click(screen.getByRole('button',{name:'Select folder'}));
+    const review = await screen.findByRole('button',{name:'Review replacement'});
+    if (!paused) {
+        expect(review).toBeDisabled();
+        expect(screen.getByText(/Pause GitOps sync for this plugin/)).toBeVisible();
+        return;
+    }
+    expect(review).toBeEnabled();
+    fireEvent.click(review);
+    expect(await screen.findByText('GitOps sync stays paused')).toBeVisible();
+    window.electron.plugin.getAll.mockResolvedValue({plugins:[{...plugin,gitops:{...plugin.gitops,paused:false}}]});
+    fireEvent.click(screen.getByRole('button',{name:'Replace plugin'}));
+    expect(await screen.findByText(/Pause GitOps sync for this plugin/)).toBeVisible();
+    expect(window.electron.plugin.installFolder).not.toHaveBeenCalled();
+});

@@ -190,7 +190,7 @@ function sendHostServiceMessage(body) {
     if (hostServicesClosed || hostServicePending.size >= ((body.request?.action === 'plugins.shared' && ['cancel','unregister'].includes(body.request?.payload?.op)) ? 48 : ['terminal.close','terminal.cancel','terminal.eof','process.stop','process.unsubscribe','process.ack','process.operation.v1'].includes(body.operation)?48:24)) return Promise.reject(hostServiceError('UNAVAILABLE'));
     return new Promise((resolve, reject) => {
         const requestId = require('node:crypto').randomUUID();
-        const timer = setTimeout(() => {hostServicePending.delete(requestId); reject(hostServiceError('TIMEOUT'));}, body.operation==='process.operation.v1'?5000:body.operation==='terminal.open'?50000:body.operation==='terminal.result'?3700000:body.operation==='terminal.next'?310000:body.operation?.startsWith('terminal.')?25000:140000);
+        const timer = setTimeout(() => {hostServicePending.delete(requestId); reject(hostServiceError('TIMEOUT'));}, ['process.operation.v1','ai.operation.v1'].includes(body.operation)?5000:body.operation==='terminal.open'?50000:body.operation==='terminal.result'?3700000:body.operation==='terminal.next'?310000:body.operation?.startsWith('terminal.')?25000:140000);
         hostServicePending.set(requestId, {resolve, reject, timer, operation: body.operation});
         try {parentPort.postMessage({type:'HOST_SERVICE_REQUEST_V1', requestId, ...body});}
         catch {clearTimeout(timer); hostServicePending.delete(requestId); reject(hostServiceError('UNAVAILABLE'));}
@@ -1280,6 +1280,9 @@ Module._load = function patchedLoad(request, parent, isMain) {
                     try { parentPort.postMessage({type: 'HOST_SHARED_REPLY_V1', callId: invocation.callId, registrationId: invocation.registrationId, error: 'SERVICE_ERROR'}); } catch {}
                 });
             });
+        }
+        if (typeof registry.configureAIOperations === 'function') {
+            registry.configureAIOperations({requestV1: request => requestHostOperation('ai.operation.v1', request)});
         }
         if (typeof registry.configureScopedProcesses === 'function') {
             registry.configureScopedProcesses({

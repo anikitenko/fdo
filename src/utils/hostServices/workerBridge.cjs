@@ -19,7 +19,7 @@ function attachHostServiceBridge(child, endpoint) {
         let response;
         try {
             if(message.operation!==undefined) {
-                ensure(message.request===undefined && ['watch','start','next','return','result','cancel','terminal.open','terminal.next','terminal.write','terminal.resize','terminal.eof','terminal.result','terminal.cancel','terminal.close','process.start','process.next','process.exited','process.unsubscribe','process.ack','process.stop','process.operation.v1'].includes(message.operation) && typeof endpoint.operation==='function');
+                ensure(message.request===undefined && ['watch','start','next','return','result','cancel','terminal.open','terminal.next','terminal.write','terminal.resize','terminal.eof','terminal.result','terminal.cancel','terminal.close','process.start','process.next','process.exited','process.unsubscribe','process.ack','process.stop','process.operation.v1','ai.operation.v1'].includes(message.operation) && typeof endpoint.operation==='function');
                 response = endpoint.operation(message.operation,message.payload,id);
             } else {
                 ensure(message.payload===undefined);

@@ -164,3 +164,73 @@ test('local import previews skills and saves only the checked selection', async 
     fireEvent.click(screen.getByRole('button',{name:'Import selected skills'}));
     await waitFor(() => expect(api.importLocalCodexSkills).toHaveBeenCalledWith(['helper']));
 });
+
+test('selects a Playwright profile and removes an encrypted token without displaying its value', async () => {
+    api.getBrowserProfiles = jest.fn(async () => ({scan:'ready', profiles:[{id:'Default',installed:false},{id:'Profile 2',installed:true}]}));
+    const server = {id:'pw', name:'Playwright',transport:'stdio',command:'npx',args:['-y','@playwright/mcp','--extension'],
+        environmentKeys:['PLAYWRIGHT_MCP_EXTENSION_TOKEN'],enabled:true,assistantIds:['one'],enabledTools:['browser_snapshot'],
+        tools:[{name:'browser_snapshot',description:'read'}]};
+    inventory.mcpServers = [server];
+    api.updateCodexMcp = jest.fn(async patch => ({...inventory, mcpServers:[{...server,browserProfile:patch.browserProfile}]}));
+    render(<AIExtensionsPanel/>);
+    await screen.findByText('Instruction-only skills');
+    fireEvent.click(screen.getByRole('tab',{name:'MCP Tools'}));
+    fireEvent.click(screen.getByRole('button',{name:'Tools and settings for Playwright'}));
+    const field = screen.getByLabelText('Playwright extension token (optional)');
+    expect(field).toHaveAttribute('type','password');
+    expect(field).toHaveValue('');
+    fireEvent.click(screen.getByText('Remove saved token'));
+    expect(field).toBeDisabled();
+    fireEvent.click(screen.getByText('Keep saved token'));
+    fireEvent.change(await screen.findByLabelText('Browser profile'),{target:{value:'Profile 2'}});
+    expect(screen.getByText('Profile 2 · Playwright installed')).toBeInTheDocument();
+    fireEvent.change(field,{target:{value:'test-only-token'}});
+    fireEvent.click(screen.getByText('Save MCP permissions'));
+    await waitFor(() => expect(api.updateCodexMcp).toHaveBeenCalledWith({
+        id:'pw',enabled:true,assistantIds:['one'],enabledTools:['browser_snapshot'],browserChannel:'chrome',browserProfile:'Profile 2',extensionToken:'test-only-token'
+    }));
+    await waitFor(() => expect(field).toHaveValue(''));
+});
+
+test('blocked Chrome discovery offers access and recommends the detected profile without typing', async () => {
+    api.getBrowserProfiles = jest.fn(async () => ({scan:'denied', profiles:[]}));
+    inventory.mcpServers = [{id:'browser',name:'Browser',transport:'stdio',command:'npx',args:['-y','@playwright/mcp','--extension'],
+        enabled:true,assistantIds:['one'],enabledTools:['browser_snapshot'],tools:[{name:'browser_snapshot', description:'read'}]}];
+    api.allowBrowserProfiles = jest.fn().mockResolvedValueOnce({canceled:true}).mockResolvedValueOnce({
+        scan:'ready',profiles:[{id:'Default', installed:false},{id:'Profile 2', installed:true}]
+    });
+    render(<AIExtensionsPanel/>);
+    await screen.findByText('Instruction-only skills');
+    fireEvent.click(screen.getByRole('tab',{name:'MCP Tools'}));
+    fireEvent.click(screen.getByRole('button',{name:'Tools and settings for Browser'}));
+    expect(screen.queryByLabelText('Browser profile')).not.toBeInTheDocument();
+    const access = await screen.findByText('Allow browser profile access');
+    fireEvent.click(access);
+    await waitFor(() => expect(screen.getByRole('button',{name:'Allow browser profile access'})).toBeEnabled());
+    fireEvent.click(screen.getByText('Allow browser profile access'));
+    fireEvent.click(await screen.findByText('Use Profile 2 · Playwright installed'));
+    expect(screen.getByLabelText('Browser profile')).toHaveValue('Profile 2');
+    expect(screen.getByText('Save MCP permissions')).toBeVisible();
+});
+
+test('changing browsers loads the selected inventory only and resets the token and profile', async () => {
+    inventory.mcpServers = [{id:'pw',name:'Playwright',transport:'stdio',command:'npx',args:['--extension'],
+        chromeProfile:'Profile 2',enabled:false,assistantIds:[],enabledTools:[],tools:[]}];
+    api.getBrowserProfiles = jest.fn(async channel => ({scan:'ready',profiles:[{id:channel === 'chrome' ? 'Profile 2' : 'Default',installed:true}]}));
+    api.updateCodexMcp = jest.fn(async patch => ({...inventory,mcpServers:[{...inventory.mcpServers[0],...patch}]}));
+    render(<AIExtensionsPanel/>);
+    await screen.findByText('Instruction-only skills');
+    fireEvent.click(screen.getByRole('tab',{name:'MCP Tools'}));
+    expect(api.getBrowserProfiles).not.toHaveBeenCalled();
+    fireEvent.click(screen.getByRole('button',{name:'Tools and settings for Playwright'}));
+    expect(await screen.findByLabelText('Browser profile')).toHaveValue('Profile 2');
+    fireEvent.change(screen.getByLabelText('Playwright extension token (optional)'),{target:{value:'test-only'}});
+    fireEvent.change(screen.getByLabelText('Browser'),{target:{value:'msedge'}});
+    expect(await screen.findByLabelText('Browser profile')).toHaveValue('Default');
+    expect(screen.getByLabelText('Playwright extension token (optional)')).toHaveValue('');
+    expect(api.getBrowserProfiles.mock.calls).toEqual([['chrome'],['msedge']]);
+    fireEvent.click(screen.getByText('Save MCP permissions'));
+    await waitFor(() => expect(api.updateCodexMcp).toHaveBeenCalledWith(expect.objectContaining({
+        browserChannel:'msedge',browserProfile:'Default',extensionToken:undefined
+    })));
+});

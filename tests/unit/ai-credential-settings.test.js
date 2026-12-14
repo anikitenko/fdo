@@ -133,3 +133,11 @@ test('array-path aliases cannot bypass protected writes and ambiguous AI paths a
     expect(() => settings.set('a\\i.chat.0.apiKey','unsafe')).toThrow('canonical dotted');
     expect(JSON.stringify(raw.store)).not.toContain('bulk-alias-secret');
 });
+
+test('Playwright extension token is sealed on disk and readable by the main process', () => {
+    const {raw, settings} = fixture();
+    const environment = {PLAYWRIGHT_MCP_EXTENSION_TOKEN:'test-only-secret'};
+    settings.set('ai.codexMcpServers',[{environment,chromeProfile:'Profile 2'}]);
+    expect(JSON.stringify(raw.store)).not.toContain('test-only-secret');
+    expect(settings.get('ai.codexMcpServers')[0].environment).toEqual(environment);
+});

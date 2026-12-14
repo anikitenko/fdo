@@ -1,5 +1,8 @@
 import {watchRegistryPlugin} from '../security/registryVerificationWatch';
 import {createSharedLogicBroker} from './sharedLogicBroker.cjs';
+import {createTabPicker} from './pluginTabPicker';
+import {createPluginAiEndpoint} from './pluginAiOperations';
+import {pluginAiInventory, runPluginAI} from './pluginAiProviders';
 import {createScopedProcessBroker} from '../security/scopedProcessSessions';
 import {configureSharedLogicAuthoringCatalog} from '../../sdk/sharedLogicAuthoringCatalog';
 import {sharedLogicAuthoringCatalog} from '../../sdk/sharedLogicAuthoring';
@@ -20,6 +23,7 @@ const allowPluginRestart = createPluginRestartLimiter();
 const restartingPlugins = new Map();
 import UserORM from "../../persistence/UserORM";
 import {pluginTray, PLUGIN_TRAY_HANDLER} from './pluginTray';
+import {browserName, profileOf} from '../../ai/mcp/playwrightExtension';
 import {app, dialog, shell, utilityProcess} from "electron";
 import PluginORM from "../../persistence/PluginORM";
 import {PluginChannels} from "../../../ipc/channels";
@@ -144,7 +148,27 @@ const PluginManager = {
     privilegedApprovalSessionByPlugin: {},
     pluginDiagnosticsByPlugin: {},
     setMainWindow(mainWindow) {
+        if (mainWindow === this.mainWindow) return;
+        this.detachTabCleanup?.();
         this.mainWindow = mainWindow;
+        const contents = mainWindow?.webContents;
+        if (!contents?.on) return;
+        const release = () => {
+            for (const plugin of Object.values(this.loadedPlugins || {})) {
+                plugin.instance?.__pickBrowserTab?.({action:'clear'});
+            }
+        };
+        const navigation = (_event, _url, inPlace, mainFrame) => {
+            if (mainFrame && !inPlace) release();
+        };
+        contents.on('render-process-gone', release);
+        contents.on('did-start-navigation', navigation);
+        this.detachTabCleanup = () => {
+            contents.removeListener('render-process-gone', release);
+            contents.removeListener('did-start-navigation', navigation);
+            this.detachTabCleanup = null;
+            release();
+        };
     },
     setUserConfigFile(userConfigFile) {
         this.userConfigFile = userConfigFile;
@@ -755,12 +779,59 @@ const PluginManager = {
             child.__drainStorage = () => drainWorkerStorage(child);
             const hostEndpoint = createHostServiceEndpoint(id);
             const sharedEndpoint = getSharedLogicBroker().bind(id, child, sessionId);
+            const current = () => this.loadedPlugins[id]?.instance === child && this.pluginProcessEpoch[id] === epoch;
+            const grants = () => resolveHostGrantedCapabilities({
+                pluginCapabilities: new PluginORM(this.pluginConfigFile).getPlugin(id)?.capabilities || [],
+            });
+            const confirmBrowser = async (context, click, persistent = false) => {
+                const {assistant, server} = context.selection;
+                const result = await dialog.showMessageBox({
+                    type: 'warning', title: 'Plugin browser access', signal: context.signal,
+                    message: click ? `Click “${click.label}” on ${click.origin}?` : 'Analyze a browser tab with this assistant?',
+                    detail: [
+                        `Plugin: ${id}`, `Assistant: ${assistant.name} (${assistant.model})`, `MCP: ${server.name}`,
+                        !click && `Browser: ${browserName(server.browserChannel)} · Profile: ${profileOf(server)}`,
+                        click ? 'This action can change the page or submit data. Only approve a button you recognize.'
+                            : 'Choose one tab in the selected browser. FDO checks the page and shows its origin to the plugin. Generation shares its origin, structure and control labels with the assistant. Avoid sensitive tabs.',
+                        persistent && 'This plugin can request fresh snapshots from the selected tab on the same site until you disconnect or close the plugin.',
+                        !click && (context.access === 'interact' ? 'Each requested click needs approval.' : 'Read-only access.'),
+                    ].filter(Boolean).join('\n'),
+                    buttons: ['Cancel', click ? 'Click once' : 'Choose tab'], defaultId: 0, cancelId: 0, noLink: true,
+                });
+                return result.response === 1;
+            };
+            const ai = createPluginAiEndpoint({
+                current, grants, inventory: pluginAiInventory,
+                declared: () => {
+                    const info = this.pluginDiagnosticsByPlugin?.[id];
+                    return info?.runtimeSessionId === sessionId ? info.capabilities.declaration.declared : [];
+                },
+                run: context => runPluginAI({
+                    ...context, hostPaths: [app.getAppPath(), app.getPath('userData'), process.resourcesPath, process.execPath],
+                    picker, confirm: click => confirmBrowser(context, click),
+                }),
+            });
+            const picker = createTabPicker({
+                authorize: ai.authorized, inventory: pluginAiInventory,
+                confirm: context => confirmBrowser(context, null, true),
+                onExtensionError: (code, profile, browser) => {
+                    if (!current()) return;
+                    void dialog.showMessageBox({
+                        type: 'warning', title: 'Playwright connection',
+                        message: code === 'EXTENSION_MISSING'
+                            ? `Playwright could not find its extension in ${browser} profile “${profile}”.`
+                            : `The Playwright extension in ${browser} profile “${profile}” did not respond.`,
+                        detail: 'Open AI Extensions → MCP Tools → Tools and settings. Select the browser and profile with Playwright installed, save MCP permissions, then retry Choose tab. Check that the extension is enabled in that profile.',
+                        buttons: ['OK'],
+                    }).catch(() => {});
+                },
+            });
+            child.__pickBrowserTab = data => data?.action === 'choose' && ai.busy()
+                ? {phase:'failed', code:'RATE_LIMITED'}
+                : picker.request(data || {});
             const processEndpoint = scopedProcessBroker.bind({
                 pluginId: id, installation: plugin.home, sessionId,
-                isCurrent: () => this.loadedPlugins[id]?.instance === child && this.pluginProcessEpoch[id] === epoch,
-                getGrants: () => resolveHostGrantedCapabilities({
-                    pluginCapabilities: new PluginORM(this.pluginConfigFile).getPlugin(id)?.capabilities || [],
-                }),
+                isCurrent: current, getGrants: grants,
                 audit: event => {
                     this.tracePluginEvent(id, `process.${event.event}`, event);
                     // Keep actionable diagnostics for workers with a legacy SDK.
@@ -794,11 +865,12 @@ const PluginManager = {
                     return hostEndpoint.request(value, requestId);
                 },
                 operation(operation, value, requestId) {
+                    if (operation === 'ai.operation.v1') return ai.request(value);
                     return operation.startsWith('process.')
                         ? processEndpoint.operation(operation, value)
                         : hostEndpoint.operation(operation, value, requestId);
                 },
-                close() { processEndpoint.close(); sharedEndpoint.close(); hostEndpoint.close(); },
+                close() { picker.close(); ai.close(); processEndpoint.close(); sharedEndpoint.close(); hostEndpoint.close(); },
             });
             child.__closeHostServices = () => {invalidateHostServices(id); closeHostBridge();};
 

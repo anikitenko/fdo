@@ -1,3 +1,5 @@
+import {browserProfileRoot, browserProfiles} from '../utils/ai/mcp/browserProfiles';
+import {browserName, configureExtension} from '../utils/ai/mcp/playwrightExtension';
 import {localCodexSkills} from '../utils/ai/codex/localCodexSkills';
 import {validateCodexHook, publicCodexHook} from '../utils/ai/codex/codexHooks';
 import {assistantRecords} from '../utils/persistence/aiCredentialSettings.cjs';
@@ -86,11 +88,11 @@ export function registerAiExtensionsHandlers({ipcMain, dialog, BrowserWindow, se
         const servers = storedServers();
         const previous = input.id ? servers.find(s => s.id === input.id) : undefined;
         if (input.id && !previous) throw new Error('This MCP server no longer exists. Refresh AI Extensions.');
-        const server = previous ? {...previous} : {id: randomUUID(), name: input.name, url: input.url || '',
+        const server = previous ? {...previous} : configureExtension({id: randomUUID(), name: input.name, url: input.url || '',
             transport: input.transport || 'http', authMode: input.authMode || (input.bearerToken ? 'bearer' : 'none'),
             command: input.command || '', args: input.args || [], cwd: input.cwd || '', environment: input.environment || {}, headers: input.headers || {},
             oauthClientId: input.oauthClientId || '', oauthScopes: input.oauthScopes || '', oauthCallbackPort: input.oauthCallbackPort || 0, authRevision: randomUUID(),
-            bearerToken: input.bearerToken || '', enabled: false, assistantIds: [], enabledTools: [], tools: [], checkedAt: ''};
+            bearerToken: input.bearerToken || '', enabled: false, assistantIds: [], enabledTools: [], tools: [], checkedAt: ''}, input, true);
         validateMcpServer(server, assistantRecords(settings, 'coding'));
         if (!previous && servers.some(s => s.name === server.name)) throw new Error('Choose a unique MCP server name.');
         if (!previous && server.authMode === 'oauth') return saveServers([...servers, server]);
@@ -106,10 +108,11 @@ export function registerAiExtensionsHandlers({ipcMain, dialog, BrowserWindow, se
             return saveServers(previous ? current.map(s => s.id === server.id ? updated : s) : [...current, updated]);
         } finally {checking = false;}
     });
-    ipcMain.handle(channels.UPDATE_CODEX_MCP, (_event, {id, enabled, assistantIds, enabledTools}) => {
+    ipcMain.handle(channels.UPDATE_CODEX_MCP, (_event, input) => {
+        const {id, enabled, assistantIds, enabledTools} = input;
         const servers = storedServers();
         if (!servers.some(s => s.id === id)) throw new Error('This MCP server no longer exists. Refresh AI Extensions.');
-        return saveServers(servers.map(s => s.id === id ? {...s, enabled, assistantIds, enabledTools} : s));
+        return saveServers(servers.map(s => s.id === id ? configureExtension({...s, enabled, assistantIds, enabledTools}, input) : s));
     });
     ipcMain.handle(channels.MCP_SIGN_IN, async (_event, {id}) => {
         const server = storedServers().find(s => s.id === id);
@@ -137,6 +140,25 @@ export function registerAiExtensionsHandlers({ipcMain, dialog, BrowserWindow, se
         return saveServers(storedServers().filter(s => s.id !== id));
     });
     ipcMain.handle(channels.GET_EXTENSIONS, () => inventory());
+    ipcMain.handle(channels.GET_BROWSER_PROFILES, (_event, channel) => browserProfiles(channel));
+    ipcMain.handle(channels.ALLOW_BROWSER_PROFILES, async (event, channel) => {
+        const name = browserName(channel);
+        const root = browserProfileRoot(channel);
+        const options = {
+            title: `Allow ${name} profile discovery`, defaultPath: root, buttonLabel: 'Allow access',
+            message: `Choose the ${name} data folder. FDO checks profile folder names and Playwright extension presence.`,
+            properties: ['openDirectory'],
+        };
+        const owner = BrowserWindow.fromWebContents(event.sender);
+        const result = await (owner ? dialog.showOpenDialog(owner, options) : dialog.showOpenDialog(options));
+        if (result.canceled) return {canceled: true};
+        // Only rescan the platform default. Never accept a renderer-supplied path.
+        if (result.filePaths.length !== 1 || path.resolve(result.filePaths[0]) !== path.resolve(root))
+            throw new Error('Select the browser data folder shown by FDO, without opening a profile subfolder.');
+        const {profiles, scan} = browserProfiles(channel);
+        if (scan === 'denied') throw new Error('The OS still blocks browser data. Check privacy permissions for FDO or the app that launched it, then restart FDO.');
+        return {profiles, scan};
+    });
     ipcMain.handle(channels.LOCAL_CODEX_SKILLS, discoverSkills);
     ipcMain.handle(channels.IMPORT_LOCAL_CODEX_SKILLS, async (_event, keys) => {
         if (!Array.isArray(keys) || !keys.length || keys.length > MAX_CODEX_SKILLS) throw new Error('Select up to 50 skills.');

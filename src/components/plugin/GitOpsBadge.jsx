@@ -70,7 +70,7 @@ export default function GitOpsBadge({plugin, verification}) {
                     ['Repository', <RepositoryLink url={gitops.repository}/>],
                     ['Target revision', gitops.targetRevision],
                     ['Plugin path', gitops.path],
-                    ['Installed commit', <code>{gitops.commit || 'Not recorded'}</code>],
+                    [gitops.localOverride ? 'Last synced commit' : 'Installed commit', <code>{gitops.commit || 'Not recorded'}</code>],
                 ]}/>
                 <h4>Signing</h4>
                 <Details rows={[

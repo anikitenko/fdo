@@ -3,9 +3,9 @@ import {randomBytes} from 'node:crypto';
 import {openMcpConnection} from './mcpConnections';
 import {CallToolResultSchema, ReadResourceResultSchema, ListResourcesResultSchema, ListResourceTemplatesResultSchema, SUPPORTED_PROTOCOL_VERSIONS, LATEST_PROTOCOL_VERSION} from '@modelcontextprotocol/sdk/types.js';
 
-export async function prepareMcpBridges(servers) {
+export async function prepareMcpBridges(servers, {connect = openMcpConnection} = {}) {
     const bridges = await Promise.allSettled(servers.map(async server => {
-        const connection = await openMcpConnection(server);
+        const connection = await connect(server);
         const token = randomBytes(32).toString('hex');
         const allowed = new Set(server.enabledTools);
         const host = http.createServer(async (request, response) => {
