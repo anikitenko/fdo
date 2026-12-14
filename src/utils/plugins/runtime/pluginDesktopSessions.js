@@ -25,7 +25,12 @@ function buildPrompt(session, request, vision) {
         'Application for this session: ' +
             JSON.stringify(session.target) +
             '. Stay in this app. If the user needs another application, ask them to start another session.',
-        'To open it use App launch, to return use App switch if available. The host supplies the app name. If App is unavailable ask the user to focus it. Inspect with Snapshot or list_windows and describe_ui. Never reuse references across requests.',
+        'To open it use App launch, to return use App switch if available. The host supplies the app name. App returns a fresh Snapshot for inspection, so use that result directly. If App is unavailable ask the user to focus it. Inspect with Snapshot or list_windows and describe_ui. Never reuse references across requests.',
+        ...(session.localizedName && session.canSwitch
+            ? [
+                  'For a follow-up that requires input, the approval dialog may have taken focus. Start with App switch to return to the same application and inspect its result. For conversational questions do not change focus.',
+              ]
+            : []),
         'For terminal commands use Type in the visible idle terminal with press_enter=true only when the user requested execution. Explain diagnostic commands and inspect outputs. Do not change system settings without explicit instruction. For drafts leave press_enter=false.',
         vision ? 'Screenshots permitted for this turn.' : 'Text inspection only. Ask for screen access if needed.',
         'Earlier completed exchanges (context only): ' + JSON.stringify(session.history),
@@ -35,7 +40,15 @@ function buildPrompt(session, request, vision) {
 
 export function createDesktopSessions({ pluginId, authorized, inventory, confirm, run, timeoutMs = 300000 }) {
     const sessions = new Map();
+    let monitor;
+    function disconnect(session) {
+        const connection = session.connection;
+        session.connection = undefined;
+        session.localizedName = undefined;
+        if (connection) void connection.close().catch(() => {});
+    }
     function stop(session, code) {
+        disconnect(session);
         const job = session.job;
         if (!job || job.signal.aborted) return;
         Object.assign(session.state, code === 'CANCELLED' ? { phase: 'cancelled' } : failed(code), {
@@ -44,11 +57,46 @@ export function createDesktopSessions({ pluginId, authorized, inventory, confirm
         job.abort();
     }
     function close() {
+        clearInterval(monitor);
+        monitor = undefined;
         for (const s of sessions.values()) stop(s, 'CANCELLED');
         sessions.clear();
     }
     function selected({ assistantId, serverId }) {
         return inventory().find((item) => item.assistant.id === assistantId && item.server.id === serverId);
+    }
+    // One watcher for this plugin, including idle sessions with a live process.
+    // No background window reads or keepalive requests.
+    function watch() {
+        if (monitor) return;
+        monitor = setInterval(() => {
+            const live = [...sessions.values()].filter((s) => s.connection || s.job);
+            if (!live.length) {
+                clearInterval(monitor);
+                monitor = undefined;
+                return;
+            }
+            try {
+                if (!authorized()) return close();
+                const choices = inventory();
+                for (const s of live) {
+                    if (
+                        !choices.some(
+                            (item) =>
+                                item.assistant.id === s.assistantId &&
+                                item.server.id === s.serverId &&
+                                item.fingerprint === s.fingerprint,
+                        )
+                    ) {
+                        stop(s, 'ASSISTANT_STALE');
+                        s.expired = true;
+                    }
+                }
+            } catch {
+                for (const s of live) stop(s, 'HOST_UNAVAILABLE');
+            }
+        }, 1000);
+        monitor.unref?.();
     }
     function start(session, selection, prompt, vision) {
         if (owner) return failed('RATE_LIMITED');
@@ -95,7 +143,7 @@ export function createDesktopSessions({ pluginId, authorized, inventory, confirm
                         ? 'Review the exact arguments. Clicking or typing can run commands, send data or modify files. Focus and coordinates can change. Check the intended window.'
                         : 'The server can see other apps. Codex receives this request, recent turns and desktop text' +
                           (vision ? ' and screenshots of the entire display' : '') +
-                          '. The plugin receives the answer. Each action needs approval.',
+                          '. The plugin receives the answer. The server can stay connected until you close this session. Each action needs approval.',
                     action?.detail || '',
                     action ? JSON.stringify(action.args, null, 2) : prompt,
                 ].join('\n\n'),
@@ -108,13 +156,40 @@ export function createDesktopSessions({ pluginId, authorized, inventory, confirm
             if (!approved) throw new AIHostError('APPROVAL_DENIED');
         };
         const timeout = setTimeout(() => stop(session, 'TIMEOUT'), timeoutMs);
-        const monitor = setInterval(() => {
+        // Only the session owns the stdio transport. Each approved request
+        // gets a new bridge, bearer token, tool budget and empty control state.
+        const acquire = async (connect, replace = false) => {
+            const cached = session.connection;
+            if (cached && !replace) {
+                progress('inspecting', 'Reusing the desktop connection');
+                try {
+                    await cached.client.ping({ signal, timeout: 1500 });
+                } catch {
+                    check();
+                    disconnect(session);
+                }
+                check();
+                if (session.connection === cached) return cached;
+            }
+            if (replace) {
+                check();
+                disconnect(session);
+            }
+            progress(
+                'inspecting',
+                cached ? 'Reconnecting to the desktop server' : 'Connecting to the desktop server',
+            );
+            const connection = await connect(selection.server);
             try {
                 check();
-            } catch (e) {
-                stop(session, errorCode(e));
+                session.connection = connection;
+                return connection;
+            } catch (error) {
+                await connection.close().catch(() => {});
+                throw error;
             }
-        }, 1000);
+        };
+        watch();
         setImmediate(async () => {
             try {
                 await approve();
@@ -126,6 +201,12 @@ export function createDesktopSessions({ pluginId, authorized, inventory, confirm
                     check,
                     progress,
                     approve,
+                    acquire,
+                    getLocalizedName: () => session.localizedName,
+                    rememberLocalizedName(name) {
+                        check();
+                        session.localizedName = name;
+                    },
                     target: session.target,
                     vision,
                     prompt: buildPrompt(session, prompt, vision),
@@ -137,7 +218,9 @@ export function createDesktopSessions({ pluginId, authorized, inventory, confirm
                         state.actions++;
                         progress('generating', 'Waiting for Codex');
                     },
-                    fail: (code) => stop(session, code),
+                    fail: (code) => {
+                        if (session.job === job) stop(session, code);
+                    },
                 });
                 check();
                 if (typeof answer !== 'string' || !answer.trim() || answer.length > 64000)
@@ -153,7 +236,6 @@ export function createDesktopSessions({ pluginId, authorized, inventory, confirm
             } catch (e) {
                 stop(session, errorCode(e));
             } finally {
-                clearInterval(monitor);
                 clearTimeout(timeout);
                 session.job = undefined;
                 if (owner === job) owner = undefined;
@@ -186,6 +268,7 @@ export function createDesktopSessions({ pluginId, authorized, inventory, confirm
                     serverId,
                     target,
                     fingerprint: selection.fingerprint,
+                    canSwitch: selection.tools.includes('App'),
                     history: [],
                     state: { phase: 'idle' },
                 });
@@ -199,7 +282,7 @@ export function createDesktopSessions({ pluginId, authorized, inventory, confirm
                 return { phase: action === 'close' ? 'closed' : session.state.phase };
             }
             const selection = selected(session);
-            if (!selection || selection.fingerprint !== session.fingerprint) {
+            if (session.expired || !selection || selection.fingerprint !== session.fingerprint) {
                 stop(session, 'ASSISTANT_STALE');
                 sessions.delete(id);
                 return failed('ASSISTANT_STALE');

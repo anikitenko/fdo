@@ -28,13 +28,17 @@ For PowerPoint, open a presentation and try **Review slide**. **Draft a prompt**
 
 ## Follow a request
 
-The progress bar above the conversation shows the current step, time spent on that step and total elapsed time including approvals. Expand it to see each step and its duration. The sequence depends on the request. Codex can inspect a window several times before and after input. After approval, FDO may restore focus, refresh the connection and check that the same control is still present before typing.
+The progress bar above the conversation shows the current step, time spent on that step and total elapsed time including approvals. Expand it to see each step and its duration. The sequence depends on the request. Codex can inspect a window several times before and after input. After approval, FDO may restore focus and check that the same control is still present before typing.
 
 Each session keeps the step history for its latest request in memory until you start another request or close the session. A stopped request shows the last step reached. Check the app before retrying because an action might already have taken effect.
 
 ## Privacy and limitations
 
-Each request requires a host confirmation before the server starts or the provider receives data. Desktop text can include other window titles or private fields. Only opt into full-screen images when the entire display is safe to share and the model accepts images. Tool output and screenshots go to the assistant. The plugin receives the answer and activity counts. Keep private data and credentials out of requests. Provider retention policies apply.
+FDO starts the MCP server after the first approved request and keeps its connection open for that session. Later requests still need approval. Each gets a separate Codex process, temporary bridge and fresh window or element checks. A connection is never shared between sessions. When Codex launches or switches to an app, FDO returns the fresh window inspection with that action so Codex can skip a separate request. The server process can retain its own state while idle. **Close session** disconnects it.
+
+FDO checks the connection before reuse. If it has dropped, FDO reconnects before sending any tool calls. On macOS, FDO reconnects to verify focus if a switch leaves the wrong window in front or the app cannot be explicitly refocused after approval. FDO does not automatically replay clicks, commands or typing. Cancelling or failing a request, closing the plugin or losing access disconnects the server.
+
+Each request requires a host confirmation before the provider receives data. Desktop text can include other window titles or private fields. Only opt into full-screen images when the entire display is safe to share and the model accepts images. Tool output and screenshots go to the assistant. The plugin receives the answer and activity counts. Keep private data and credentials out of requests. Provider retention policies apply.
 
 FDO limits the tools offered to this plugin's requests. Regular Codex requests outside this plugin still have their saved MCP permissions. Never grant a server broader access than you trust. Each launch, switch, click, edit or typing action needs review. After approval the server can refocus the named app if permitted. A focus and control check reduces mistakes but does not lock a window or guarantee the identity of the document. Close other windows of the same app, especially when switching terminals or workbooks. Avoid touching the desktop during execution. A changed target, missing text coordinates, an inaccessible editor or a conflicting app title can prevent interaction. Images alone do not authorize arbitrary clicks.
 

@@ -130,9 +130,10 @@ test('only explicitly assigned desktop tools are forwarded and each mutation is 
         'Click',
         'Type',
     ]);
-    await call('App', { mode: 'launch' });
+    const view = await call('App', { mode: 'launch' });
     expect(calls()[0].arguments).toEqual({ mode: 'launch', name: 'Terminal' });
-    expect((await call('Snapshot')).content).toHaveLength(1);
+    expect(view.content).toHaveLength(1);
+    expect(view.content[0].text).toContain('id|window|control_type');
     const args = { loc: [120, 60], text: 'ls', press_enter: true };
     await call('Type', args);
     expect(context.approve).toHaveBeenCalledTimes(2);
@@ -241,22 +242,24 @@ test('unrelated window controls cannot be read or clicked through the focused ap
     expect(calls()).toHaveLength(1);
 });
 
+const localizedTerminal = [
+    'Focused Window:',
+    'scratch — zsh (com.apple.Terminal) - Active',
+    '',
+    'Open Applications:',
+    'Термінал (com.apple.Terminal) - Active',
+    'Mail (com.apple.mail) - Visible',
+    '',
+    'List of Interactive Elements:',
+    '1|Термінал|AXTextArea|Shell|(120,60)|{}',
+    '2|Mail|AXButton|Send|(5,5)|{}',
+    '',
+    'List of Scrollable Elements:',
+    '3|Термінал|AXScrollArea|Shell|(120,60)|{}',
+].join('\n');
+
 test('localized app names and window titles are joined by bundle ID before typing', async () => {
-    const body = [
-        'Focused Window:',
-        'scratch — zsh (com.apple.Terminal) - Active',
-        '',
-        'Open Applications:',
-        'Термінал (com.apple.Terminal) - Active',
-        'Mail (com.apple.mail) - Visible',
-        '',
-        'List of Interactive Elements:',
-        '1|Термінал|AXTextArea|Shell|(120,60)|{}',
-        '2|Mail|AXButton|Send|(5,5)|{}',
-        '',
-        'List of Scrollable Elements:',
-        '3|Термінал|AXScrollArea|Shell|(120,60)|{}',
-    ].join('\n');
+    const body = localizedTerminal;
     const other = body.replace('scratch — zsh (com.apple.Terminal)', 'Terminal (com.apple.mail)');
     const { call, calls } = await tools({
         responses: [JSON.stringify([body]), 'Switched', JSON.stringify([body])],
@@ -310,7 +313,7 @@ test('each turn tracks host steps, including short waits between polls, without 
         'Inspecting the active window',
         'Waiting for Codex',
         'Waiting for approval to type and press Enter',
-        ...(process.platform === 'darwin' ? ['Refreshing the desktop connection'] : []),
+        ...(process.platform === 'darwin' ? ['Reconnecting to the desktop server'] : []),
         'Rechecking the window and control',
         'Asking the server to type and press Enter',
         'Waiting for Codex',
@@ -323,4 +326,195 @@ test('each turn tracks host steps, including short waits between polls, without 
     expect(status(id).steps).toHaveLength(1);
     await tick();
     host.close();
+});
+
+function connectedSession(snapshot = terminal) {
+    const api = endpoint();
+    Object.assign(api.selection.server, { transport: 'stdio', enabledTools: ['Snapshot', 'App', 'Type'] });
+    api.selection.tools = api.selection.server.enabledTools;
+    const connections = [];
+    const connect = jest.fn(async () => {
+        const connection = {
+            client: {
+                ping: jest.fn(async () => ({})),
+                request: jest.fn(async () => ({ content: [{ type: 'text', text: snapshot }] })),
+            },
+            close: jest.fn(async () => {}),
+        };
+        connections.push(connection);
+        return connection;
+    });
+    const bridges = [];
+    const turn = async (id, commands = [['Snapshot']]) => {
+        api.run.mockImplementationOnce(async (context) => {
+            const bridge = await openDesktopTools(context.selection.server, context, connect);
+            bridges.push(bridge);
+            try {
+                for (const [name, args = {}] of commands) {
+                    await bridge.client.request({ method: 'tools/call', params: { name, arguments: args } });
+                }
+                return 'done';
+            } finally {
+                await bridge.close();
+            }
+        });
+        api.send(id, 'request');
+        await tick();
+        return api.status(id);
+    };
+    return { ...api, connections, connect, bridges, turn };
+}
+
+test('a session reuses the server but never a bridge, desktop approval or previous coordinates', async () => {
+    const { open, host, turn, connections, bridges, confirm } = connectedSession();
+    const first = open('Terminal'),
+        second = open('Terminal');
+    expect(connections).toHaveLength(0);
+    expect((await turn(first, [['App', { mode: 'launch' }]])).phase).toBe('completed');
+    const original = connections[0];
+    expect(original.close).not.toHaveBeenCalled();
+    await expect(bridges[0].client.listTools()).rejects.toThrow('CANCELLED');
+    expect((await turn(first)).steps.map((s) => s.label)).toContain('Reusing the desktop connection');
+    expect(original.client.ping).toHaveBeenCalledTimes(1);
+    expect(confirm).toHaveBeenCalledTimes(3);
+    expect(connections).toHaveLength(1);
+    await turn(second);
+    expect(connections).toHaveLength(2);
+    const denied = await turn(first, [['Type', { loc: [120, 60], text: 'ls', press_enter: true }]]);
+    expect(denied.code).toBe('TARGET_CHANGED');
+    expect(original.client.request.mock.calls.map(([r]) => r.params.name)).toEqual([
+        'App',
+        'Snapshot',
+        'Snapshot',
+    ]);
+    expect(original.close).toHaveBeenCalledTimes(1);
+    expect(connections[1].close).not.toHaveBeenCalled();
+    host.request({ action: 'close', id: second });
+    expect(connections[1].close).toHaveBeenCalledTimes(1);
+    host.close();
+});
+
+test('a warm Terminal turn uses the localized name and checks the control again before typing once', async () => {
+    const { open, turn, host, connections, confirm } = connectedSession(JSON.stringify([localizedTerminal]));
+    const id = open('Terminal');
+    await turn(id, [['App', { mode: 'launch' }]]);
+    const result = await turn(id, [
+        ['App', { mode: 'switch' }],
+        ['Type', { loc: [120, 60], text: 'ls', press_enter: true }],
+        ['Snapshot'],
+    ]);
+    expect(result.phase).toBe('completed');
+    expect(connections).toHaveLength(1);
+    const { client, close } = connections[0];
+    expect(client.ping).toHaveBeenCalledTimes(1);
+    const calls = client.request.mock.calls.map(([r]) => r.params);
+    expect(calls.map((c) => c.name)).toEqual([
+        'App',
+        'Snapshot',
+        'App',
+        'Snapshot',
+        'App',
+        'Snapshot',
+        'Type',
+        'Snapshot',
+    ]);
+    for (const i of [2, 4]) expect(calls[i].arguments).toEqual({ mode: 'switch', name: 'Термінал' });
+    expect(confirm).toHaveBeenCalledTimes(5);
+    expect(confirm.mock.invocationCallOrder[4]).toBeLessThan(client.request.mock.invocationCallOrder[4]);
+    host.close();
+    expect(close).toHaveBeenCalledTimes(1);
+});
+
+test('stale focus after switching can only retry a read, never the app action', async () => {
+    const { open, turn, host, connections } = connectedSession();
+    const id = open('Terminal');
+    await turn(id);
+    const first = connections[0];
+    first.client.request
+        .mockResolvedValueOnce({ content: [{ type: 'text', text: 'Switched' }] })
+        .mockResolvedValueOnce({
+            content: [{ type: 'text', text: terminal.replace('com.apple.Terminal', 'com.apple.mail') }],
+        });
+    const result = await turn(id, [['App', { mode: 'switch' }]]);
+    expect(result.phase).toBe('completed');
+    expect(first.client.request.mock.calls.map(([r]) => r.params.name)).toEqual(['Snapshot', 'App', 'Snapshot']);
+    if (process.platform === 'darwin') {
+        expect(first.close).toHaveBeenCalledTimes(1);
+        expect(connections[1].client.request.mock.calls.map(([r]) => r.params.name)).toEqual(['Snapshot']);
+    } else expect(connections).toHaveLength(1);
+    host.close();
+});
+
+test('a failed MacOS-MCP refocus blocks input even when the cached window still matches', async () => {
+    const { call, calls } = await tools({
+        responses: [localizedTerminal, "Application 'Термінал' not found.", localizedTerminal],
+    });
+    await call('Snapshot');
+    await expect(call('Type', { loc: [120, 60], text: 'ls' })).rejects.toThrow('TARGET_CHANGED');
+    expect(calls().map((c) => c.name)).toEqual(['Snapshot', 'App']);
+});
+
+test('dead connections are replaced before use, and failed input is never replayed', async () => {
+    const { open, host, turn, connections } = connectedSession();
+    const id = open('Terminal');
+    await turn(id);
+    connections[0].client.ping.mockRejectedValueOnce(Error('transport gone'));
+    expect((await turn(id)).phase).toBe('completed');
+    expect(connections[0].close).toHaveBeenCalledTimes(1);
+    expect(connections).toHaveLength(2);
+    const client = connections[1].client;
+    client.request.mockImplementation(async ({ params }) => {
+        if (params.name === 'Type') throw Error('lost response');
+        return { content: [{ type: 'text', text: localizedTerminal }] };
+    });
+    const failed = await turn(id, [['Snapshot'], ['Type', { loc: [120, 60], text: 'ls' }]]);
+    expect(failed.code).toBe('INSPECTION_FAILED');
+    expect(client.request.mock.calls.filter(([r]) => r.params.name === 'Type')).toHaveLength(1);
+    expect(connections).toHaveLength(2);
+    expect(connections[1].close).toHaveBeenCalledTimes(1);
+    host.close();
+});
+
+test.each(['grants', 'assignment'])('idle connections close on changed %s without a new turn', async (change) => {
+    jest.useFakeTimers({ doNotFake: ['setImmediate'] });
+    const { open, turn, selection, authorized, connections, host } = connectedSession();
+    try {
+        const id = open('Terminal');
+        await turn(id);
+        if (change === 'grants') authorized.mockReturnValue(false);
+        else selection.fingerprint = 'changed';
+        jest.advanceTimersByTime(1100);
+        expect(connections[0].close).toHaveBeenCalledTimes(1);
+    } finally {
+        host.close();
+        jest.useRealTimers();
+    }
+});
+
+test('a declined turn disconnects an idle process before pinging it', async () => {
+    const { open, host, turn, connections, confirm } = connectedSession();
+    const id = open('Terminal');
+    await turn(id);
+    confirm.mockResolvedValueOnce(false);
+    expect((await turn(id)).code).toBe('APPROVAL_DENIED');
+    expect(connections[0].client.ping).not.toHaveBeenCalled();
+    expect(connections[0].close).toHaveBeenCalledTimes(1);
+    host.close();
+});
+
+test('late server startup cannot reattach after the session is closed', async () => {
+    const { open, host, connect, turn } = connectedSession();
+    let release;
+    connect.mockImplementationOnce(
+        () =>
+            new Promise((resolve) => {
+                release = resolve;
+            }),
+    );
+    await turn(open('Terminal'));
+    host.close();
+    const close = jest.fn(async () => {});
+    release({ client: {}, close });
+    await tick();
+    expect(close).toHaveBeenCalledTimes(1);
 });

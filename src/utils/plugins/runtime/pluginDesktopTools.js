@@ -44,7 +44,7 @@ const catalog = [
         'Snapshot',
         'Inspect desktop and focused window. Only use exact control coordinates from the text. Never infer locations from pixels.',
     ),
-    schema('App', 'Launch or switch to the session application only.', {
+    schema('App', 'Launch or switch to the session application and return a fresh Snapshot of it.', {
         mode: { type: 'string', enum: ['launch', 'switch'] },
     }),
     schema('Click', 'Request one left click at the last observed screen coordinates.', { loc }),
@@ -194,8 +194,8 @@ export async function openDesktopTools(server, context, connect = openMcpConnect
     const tools = catalog.filter((tool) => names.includes(tool.name));
     check();
     const report = (label) => context.progress?.('inspecting', label);
-    report('Connecting to the desktop server');
-    let connection = await connect(server);
+    if (!context.acquire) report('Connecting to the desktop server');
+    let connection = context.acquire ? await context.acquire(connect) : await connect(server);
     let closing,
         busy = false,
         budget = 32,
@@ -204,10 +204,14 @@ export async function openDesktopTools(server, context, connect = openMcpConnect
         root = '';
     const refs = new Map();
     const bundle = bundles.get(target.toLowerCase());
-    let localizedName;
+    let localizedName = context.getLocalizedName?.();
     const close = () => {
+        if (closing) return closing;
         signal.removeEventListener('abort', disconnect);
-        return (closing ??= connection.close());
+        // A turn must never hand an in-flight call to the next bridge.
+        closing = context.acquire ? Promise.resolve() : connection.close();
+        if (context.acquire && busy && !signal.aborted) context.fail('CANCELLED');
+        return closing;
     };
     const disconnect = () => void close().catch(() => {});
     signal.addEventListener('abort', disconnect, { once: true });
@@ -232,27 +236,15 @@ export async function openDesktopTools(server, context, connect = openMcpConnect
             check();
             if (closing || cancelled.aborted) deny('CANCELLED');
         };
-        // A long-lived MacOS-MCP worker can retain the previous frontmost
-        // application after launching an app or displaying a native prompt.
-        const refreshFocus = async () => {
-            if (process.platform !== 'darwin') return;
-            guard();
-            report('Refreshing the desktop connection');
-            const fresh = await connect(server);
-            if (closing || cancelled.aborted) {
-                await fresh.close();
-                deny('CANCELLED');
-            }
-            const old = connection;
-            connection = fresh;
-            if (old !== fresh) await old.close();
-            guard();
-        };
         const invoke = async (tool, input) => {
             guard();
             if (!names.includes(tool)) deny();
             if (tool === 'Snapshot')
-                report(name === 'Snapshot' ? 'Inspecting the active window' : 'Rechecking the window and control');
+                report(
+                    name === 'Snapshot' || name === 'App'
+                        ? 'Inspecting the active window'
+                        : 'Rechecking the window and control',
+                );
             else if (tool === 'App' && name !== 'App') report('Restoring focus after approval');
             else if (tool === 'list_windows') report('Finding the application window');
             else if (tool === 'describe_ui') report('Inspecting window controls');
@@ -273,12 +265,36 @@ export async function openDesktopTools(server, context, connect = openMcpConnect
             if (body.length > 200000) deny('INVALID_RESPONSE');
             return { body: tool === 'Snapshot' ? snapshotText(body) : body, result };
         };
+        // Some macOS workers keep stale focus after a launch or switch.
+        // Only repeat a read, never a click, launch or keystroke.
+        const inspect = async (images, afterSwitch) => {
+            const input = { use_vision: images };
+            const result = await invoke('Snapshot', input);
+            if (afterSwitch && context.acquire && process.platform === 'darwin' && !focus(result.body, target)) {
+                guard();
+                connection = await context.acquire(connect, true);
+                return invoke('Snapshot', input);
+            }
+            return result;
+        };
         const review = async (input, detail) => {
             await approve({ name, args: input, detail, description: actionDescription(name, input) });
             guard();
         };
-        if (name === 'Snapshot') {
-            const { body, result } = await invoke(name, { use_vision: vision });
+        // Return the inspection with the app result so Codex can use the
+        // freshly checked controls without another model round trip.
+        if (name === 'Snapshot' || name === 'App') {
+            let prefix = '';
+            if (name === 'App') {
+                if (!['launch', 'switch'].includes(args.mode) || --budget < 0) deny();
+                const switchName = localizedName || (process.platform === 'darwin' && bundle) || target;
+                const input = { mode: args.mode, name: args.mode === 'switch' ? switchName : target };
+                await review(input);
+                previous = '';
+                prefix = (await invoke(name, input)).body + '\n\n';
+                acted();
+            }
+            const { body, result } = await inspect(vision, name === 'App');
             snapshot();
             // Prefer the observed localized display name. MacOS-MCP otherwise
             // queries every app for its AX title before trying a bundle ID.
@@ -287,10 +303,14 @@ export async function openDesktopTools(server, context, connect = openMcpConnect
             previous = focus(body, target);
             if (!previous)
                 return text(
-                    'Target is not confirmed in front. Switch to the session app or ask the user to bring it forward. Inspect again before input.',
+                    prefix +
+                        'Target is not confirmed in front. Switch to the session app or ask the user to bring it forward. Inspect again before input.',
                 );
+            // Cache only a confirmed bundle's localized display name, never
+            // coordinates, window titles, element IDs or previous snapshots.
+            if (bundle) context.rememberLocalizedName?.(localizedName);
             lastBody = project(body, previous);
-            const out = text(lastBody);
+            const out = text(prefix + lastBody);
             if (vision)
                 out.content.push(
                     ...result.content
@@ -305,12 +325,7 @@ export async function openDesktopTools(server, context, connect = openMcpConnect
             return text(result.body);
         }
         let input = args;
-        if (name === 'App') {
-            if (!['launch', 'switch'].includes(args.mode)) deny();
-            const switchName = localizedName || (process.platform === 'darwin' && bundle) || target;
-            input = { mode: args.mode, name: args.mode === 'switch' ? switchName : target };
-            await review(input);
-        } else if (name === 'Click' || name === 'Type') {
+        if (name === 'Click' || name === 'Type') {
             if (
                 !previous ||
                 !Array.isArray(args.loc) ||
@@ -338,15 +353,24 @@ export async function openDesktopTools(server, context, connect = openMcpConnect
                           ? '\nMay refocus this app after approval.'
                           : ''),
             );
-            // Native review takes focus. On macOS restore the verified app
-            // first, then use a fresh server to validate the window and row.
-            if (restore) await invoke('App', { mode: 'switch', name: localizedName });
-            if (mac) await refreshFocus();
-            let fresh = (await invoke('Snapshot', { use_vision: false })).body;
+            // Restore focus after native approval and always read the current
+            // window and control again, even on a reused transport.
+            const switchTo = async (name) => {
+                const { body } = await invoke('App', { mode: 'switch', name });
+                // MacOS-MCP can report a failed switch as a successful text response.
+                if (mac && /^(?:Application .+ not found\.|Failed to switch)/i.test(body.trim()))
+                    deny('TARGET_CHANGED');
+            };
+            if (restore) await switchTo(localizedName);
+            else if (mac && context.acquire && process.platform === 'darwin') {
+                // Without a verified way to restore focus, don't trust the
+                // worker's cached foreground app after the approval dialog.
+                connection = await context.acquire(connect, true);
+            }
+            let fresh = (await inspect(false, restore)).body;
             if (!restore && !focus(fresh, target) && refocus) {
-                await invoke('App', { mode: 'switch', name: mac?.[2] || target });
-                if (mac) await refreshFocus();
-                fresh = (await invoke('Snapshot', { use_vision: false })).body;
+                await switchTo(mac?.[2] || target);
+                fresh = (await inspect(false, !!mac)).body;
             }
             if (focus(fresh, target) !== previous || control(project(fresh, previous), args.loc) !== row)
                 deny('TARGET_CHANGED');
@@ -390,7 +414,6 @@ export async function openDesktopTools(server, context, connect = openMcpConnect
         previous = '';
         refs.clear();
         const { body } = await invoke(name, input);
-        if (name === 'App') await refreshFocus();
         acted();
         return text(body);
     }
@@ -399,10 +422,12 @@ export async function openDesktopTools(server, context, connect = openMcpConnect
         client: {
             getServerCapabilities: () => ({ tools: {} }),
             listTools: async () => {
+                if (closing) deny('CANCELLED');
                 check();
                 return { tools };
             },
             async request(message, _schema, options = {}) {
+                if (closing) deny('CANCELLED');
                 if (busy || message.method !== 'tools/call' || --budget < 0) deny();
                 busy = true;
                 try {
