@@ -57,3 +57,30 @@ export function assertGeneratedTestExpectations(before, after) {
         throw new Error('Generated test repair changed assertions or expected values. Review the saved failure. No files were applied.');
     }
 }
+
+// A repair explicitly extended to a test may fix its fixture, but must
+// retain the original named cases and measured assertions.
+export function assertApprovedFixtureRepair(before, after) {
+    if (before === after) return;
+    function names(source) {
+        const ast = parse(source, {sourceType:'module', plugins:['typescript','jsx']});
+        const bindings = new Set();
+        for (const node of ast.program.body) {
+            if (node.type !== 'ImportDeclaration' || node.source.value !== 'node:test') continue;
+            for (const spec of node.specifiers) {
+                if (spec.type === 'ImportDefaultSpecifier' || ['it', 'test'].includes(spec.imported?.name)) bindings.add(spec.local.name);
+            }
+        }
+        const cases = [];
+        traverseFast(ast, node => {
+            if (node.type !== 'CallExpression' || !bindings.has(node.callee.name)) return;
+            const [title, config] = node.arguments;
+            if (title?.type === 'StringLiteral') cases.push([title.value, config?.type === 'ObjectExpression' ? source.slice(config.start, config.end) : '']);
+        });
+        return cases;
+    }
+    const original = names(before);
+    if (!original.length || JSON.stringify(original) !== JSON.stringify(names(after)))
+        throw new Error('The repair changed named tests or their options. No files were applied.');
+    assertGeneratedTestExpectations(before, after);
+}

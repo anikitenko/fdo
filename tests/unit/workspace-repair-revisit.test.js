@@ -111,3 +111,48 @@ test('a late developer answer stays binding while revisiting and resuming', asyn
     expect(result).toContain('both = true');
     expect(result).toContain('wired = both');
 });
+
+const fixtureSource = "import {test} from 'node:test';\nimport assert from 'node:assert/strict';\nconst evaluations = 1;\ntest('Enter and Equals', () => assert.equal(evaluations, 1));";
+const fixtureRepair = fixtureSource.replace('const evaluations', 'const evaluations: number');
+const scopeOption = 'Reissue the repair with /tests/acceptance.test.ts included alongside the renderer, bindings and render entry. Preserve every named test and assertion.';
+const scopeQuestion = {question: 'The guide is approved. The current repair order still omits /tests/acceptance.test.ts. Which scope should the editor issue?',
+    options: [scopeOption, 'Keep the current order', 'Stop here']};
+
+async function changeOrder({answer = scopeOption, question = scopeQuestion, extra = spec, source = fixtureRepair} = {}) {
+    const answers = [];
+    const ask = jest.fn(async () => [answer]);
+    const responses = [
+        file(actions, 'export const usesEnter = true;'),
+        file(view, 'FDO_ASK:' + JSON.stringify(question)),
+        file(view, 'export const wired = true;'),
+        file(extra, source),
+    ];
+    const additions = [];
+    const calls = [];
+    const result = await run(async ({prompt, repairOrder, workspaceStep}) => {
+        calls.push({prompt, workspaceStep});
+        return (await runWithDeveloperDecisions({prompt, answers, ask, repairOrder,
+            run: async () => ({success:true,content:responses.shift()})})).content;
+    }, {repairPaths:[actions,view], workspaceFiles:original.map(f => f.path === spec ? {...f,content:fixtureSource} : f),
+        onRepairPathsAdded: paths => additions.push(...paths)});
+    expect(ask).toHaveBeenCalledTimes(1);
+    expect(calls.map(item => item.workspaceStep)).toEqual([actions,view,view,extra]);
+    expect(calls[2].prompt).toContain('UPDATED HOST REPAIR ORDER');
+    expect(additions).toEqual([extra]);
+    expect(result).toContain('### File: ' + extra);
+}
+
+test('the selected answer extends a running repair without replaying completed files', async () => {
+    await changeOrder();
+});
+test('a custom answer can change an implementation order without a test-specific keyword', async () => {
+    await changeOrder({answer:'Wire the keyboard handler in /render.tsx too.', extra:root, source:'export const root = true;'});
+});
+test('structured choices work when the answer does not name a path', async () => {
+    const options = ['Use both files', 'Leave it', 'Stop'];
+    await changeOrder({question:{question:'Which implementation?', options, repairPathsByOption:[[root],[],[]]},
+        answer: options[0], extra:root, source:'export const root = true;'});
+});
+test.each([['Enter and Equals','different test'],['evaluations, 1','evaluations, 2']])('a changed %s blocks a fixture repair', async (from,to) => {
+    await expect(changeOrder({source:fixtureRepair.replace(from,to)})).rejects.toThrow(/named tests|changed assertions/);
+});

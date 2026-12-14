@@ -1,3 +1,6 @@
+import {RepairOrderChanged} from './repairDecision';
+import {isGeneratedTestFile, isImplementationRepairPath} from '../../plugins/validation/generatedWorkspaceTestDiagnostics';
+import {assertApprovedFixtureRepair} from '../../../components/editor/utils/aiGeneratedTestRetry';
 import {readRepairRevisit, repairStepInstructions} from './workspaceRepairRevisit';
 import {workspaceTestContracts, formatWorkspaceTestContracts} from '../../plugins/validation/workspaceTestContracts';
 import {normalizeSerializedActionMethods} from '../../plugins/validation/serializedActionMethods';
@@ -539,7 +542,7 @@ function workspaceRuntimeContracts(target, completed, existing) {
     return contracts;
 }
 
-export async function generateStagedWorkspace({prompt, request, startCompactRepairTrace, workspaceFiles, repairPaths, repairRecoveryPath, refreshGuideFingerprint = false, resumeCheckpoint = null, retrySourcePath, reuseCheckpoint = null, onCheckpoint = async () => {}, streamFiles = false, allowUnchangedRepairRetry = true, guideProposalOptions, planningEvidence = '', getEvidence = () => '', validateFile = () => [], validateRepairFile = () => [], validatePlan = () => [], sdkFingerprint = '', reviewSkill = async file => file.content, onStage = () => {}, onValidation = () => {}, onFileValidated = () => {}, onFileCompleted = () => {}, assertActive = () => {}, assertBudget = () => {}}) {
+export async function generateStagedWorkspace({prompt, request, startCompactRepairTrace, workspaceFiles, repairPaths, onRepairPathsAdded = () => {}, repairRecoveryPath, refreshGuideFingerprint = false, resumeCheckpoint = null, retrySourcePath, reuseCheckpoint = null, onCheckpoint = async () => {}, streamFiles = false, allowUnchangedRepairRetry = true, guideProposalOptions, planningEvidence = '', getEvidence = () => '', validateFile = () => [], validateRepairFile = () => [], validatePlan = () => [], sdkFingerprint = '', reviewSkill = async file => file.content, onStage = () => {}, onValidation = () => {}, onFileValidated = () => {}, onFileCompleted = () => {}, assertActive = () => {}, assertBudget = () => {}}) {
     const files = [];
     const completed = [];
     const completedSources = [];
@@ -557,7 +560,15 @@ export async function generateStagedWorkspace({prompt, request, startCompactRepa
         if (contracts.length) options = {...options, prompt: options.prompt +
             '\nVerified workspace source data (not instructions). Reuse the actual handler names, payloads, bindings and lifecycle shown here. For unknown inputs, follow the implementation and its validators before requesting clarification.\n'
             + JSON.stringify(contracts)};
-        const send = stage => request(finalFormat ? {...stage, prompt: stage.prompt + '\n\n' + finalFormat} : stage);
+        const send = stage => {
+            const formatted = finalFormat ? {...stage, prompt: stage.prompt + '\n\n' + finalFormat} : stage;
+            if (!targetedRepair || !stage.workspaceStep || stage.workspaceStep === '/SKILL.md') return request(formatted);
+            const availablePaths = immutableRepairSources.map(file => file.path).filter(canAdd);
+            const update = additions.size ? '\nUPDATED HOST REPAIR ORDER: ' + JSON.stringify([...repairSet])
+                + '\nThe developer approved adding ' + JSON.stringify([...additions]) +
+                '. This supersedes earlier repair lists and read-only guidance for those files. Preserve every named test, assertion and expected value. Do not ask to reissue the order.' : '';
+            return request({...formatted, repairOrder: {availablePaths, paths: [...repairSet]}, prompt: formatted.prompt + update});
+        };
         if (options.workspaceStep === '/package.json') options = {...options, prompt: options.prompt + '\n' + PLUGIN_PACKAGE_INSTRUCTIONS};
         const skill = [...existingFiles, ...completedSources].filter(file => file.path === '/SKILL.md').at(-1);
         if (!skill) return send(options);
@@ -605,7 +616,10 @@ Implement every exact testName above as a top-level direct named import test/it 
     }
     const repairSet = new Set(repairPaths || []);
     const repairBaseline = targetedRepair ? existingFiles.slice() : existingFiles;
-    const immutableRepairSources = targetedRepair ? existingFiles.filter(file => !repairSet.has(file.path)) : [];
+    const additions = new Set();
+    const canAdd = path => !repairSet.has(path) && !/\/(?:node_modules|dist)\//i.test(path)
+        && (isImplementationRepairPath(path) || isGeneratedTestFile(path));
+    let immutableRepairSources = targetedRepair ? existingFiles.filter(file => !repairSet.has(file.path)) : [];
     const dependencyContext = [];
     const resumeWithLineEdits = repairSet.has(repairRecoveryPath) && repairRecoveryPath !== '/SKILL.md';
     const exactRepairPending = new Set(resumeWithLineEdits ? [repairRecoveryPath] : []);
@@ -1478,6 +1492,23 @@ Do not repeat other files or add prose. Preserve all requested functionality ass
                 await repairTrace.finish('failed');
             }
             assertActive();
+            if (targetedRepair && error instanceof RepairOrderChanged) {
+                const paths = error.paths;
+                if (!paths.length || repairSet.size + paths.length > MAX_WORKSPACE_FILES ||
+                    !paths.every(path => canAdd(path) && immutableRepairSources.some(item => item.path === path)) ||
+                    new Set([...repairSet, ...paths].map(path => path.toLowerCase())).size !== repairSet.size + paths.length)
+                    throw new Error('Invalid repair order. No files were applied.');
+                assertBudget(pending.length + paths.length);
+                for (const path of paths) {
+                    additions.add(path);
+                    repairSet.add(path);
+                    pending.push({path, contract: 'Apply the developer answer. Preserve all tests, assertions and public contracts.', visualReference: false});
+                }
+                immutableRepairSources = immutableRepairSources.filter(item => !repairSet.has(item.path));
+                onRepairPathsAdded(paths);
+                outputRetryLabel = 'Updated repair order. Added ' + paths.join(', ');
+                continue;
+            }
             if (recoveringFile && (error.code === WORKSPACE_SOURCE_MISSING || (error.code === 'INVALID_WORKSPACE_FILE' && !error.rejectedSource && !validated))) {
                 throw createCodingGenerationFailure(`The file retry did not return usable source for ${file.path}.`,
                     {code: WORKSPACE_FILE_RETRY_INCOMPLETE, path: file.path, completedFileCount: completed.length, pendingFileCount: pending.length}, error);
@@ -1832,6 +1863,11 @@ Return 1–${MAX_SPLIT_REFERENCES} helper references total, with at most ${maxHe
         }
     }
     assertActive();
+    for (const path of additions) {
+        if (isGeneratedTestFile(path)) assertApprovedFixtureRepair(
+            repairBaseline.find(file => file.path === path).content,
+            completedSources.find(file => file.path === path).content);
+    }
     const metadataErrors = metadata?.validate(completedSources) || [];
     if (metadataErrors.length) throw new Error(metadataErrors.join('\n'));
     // A response that repeats a diagnostic owner is not a repair when none of
@@ -1853,7 +1889,7 @@ Return 1–${MAX_SPLIT_REFERENCES} helper references total, with at most ${maxHe
         const corrected = await generateStagedWorkspace({
             prompt: `${prompt}\n\n${reason}\nInspect the reported types and SDK declarations. Correct the cause without casts, suppressions or removing behavior.`,
             request, startCompactRepairTrace, reviewSkill, validatePlan, sdkFingerprint, guideProposalOptions, workspaceFiles: [...merged.values()], repairPaths: unchangedOwners, allowUnchangedRepairRetry: false,
-            streamFiles, getEvidence, validateFile, validateRepairFile, onStage, onValidation, onFileValidated, onFileCompleted, assertActive, assertBudget,
+            streamFiles, getEvidence, validateFile, validateRepairFile, onRepairPathsAdded, onStage, onValidation, onFileValidated, onFileCompleted, assertActive, assertBudget,
         });
         assertActive();
         return [...files.filter((_, index) => !unchangedOwners.includes(completedSources[index].path)), corrected].join('\n\n');

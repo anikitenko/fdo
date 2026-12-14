@@ -18,18 +18,7 @@ test('a late calculator finding can reopen multiple approved files through nativ
         env: {FDO_E2E_LIVE_AI: '1', FDO_TEST_AI_MAX_REQUESTS: String(replies.length)}});
     try {
         const page = await app.firstWindow();
-        await app.evaluate((_electron, queue) => {
-            globalThis.fetch = async (url, init = {}) => {
-                const address = String(url);
-                if (address === 'http://127.0.0.1:11434/api/tags') return Response.json({models: [{name: 'test-model'}]});
-                if (address === 'http://127.0.0.1:11434/api/show') return Response.json({capabilities: ['completion', 'vision']});
-                if (address !== 'http://127.0.0.1:11434/api/chat' || !queue.length) throw Error('Unexpected provider request');
-                const content = queue.shift();
-                if (content.startsWith('FDO_REVISIT:') && !init.body.includes('FDO_REVISIT:')) throw Error('Missing repair instructions');
-                return new Response(JSON.stringify({message: {role: 'assistant', content}, done: true, done_reason: 'stop',
-                    prompt_eval_count: 1000, eval_count: 100}) + '\n', {headers: {'content-type': 'application/x-ndjson'}});
-            };
-        }, replies);
+        await scriptProvider(app, replies);
         const result = await page.evaluate(async repairPaths => {
             const settings = window.electron.settings.ai;
             await settings.addAssistant({name: 'Revisit', provider: 'ollama', model: 'test-model', purpose: 'coding',
@@ -47,5 +36,57 @@ test('a late calculator finding can reopen multiple approved files through nativ
         expect(result.content).toContain("assert.ok(onKey('Enter'))");
         expect(result.content).not.toContain('FDO_REVISIT');
         expect(await app.evaluate(() => globalThis.__FDO_E2E_LIVE_AI_BUDGET__.used)).toBe(replies.length);
+    } finally { await closeElectronApp(app); }
+});
+
+async function scriptProvider(app, replies) {
+        await app.evaluate((_electron, queue) => {
+            globalThis.fetch = async (url, init = {}) => {
+                const address = String(url);
+                if (address === 'http://127.0.0.1:11434/api/tags') return Response.json({models: [{name: 'test-model'}]});
+                if (address === 'http://127.0.0.1:11434/api/show') return Response.json({capabilities: ['completion', 'vision']});
+                if (address !== 'http://127.0.0.1:11434/api/chat' || !queue.length) throw Error('Unexpected provider request');
+                const content = queue.shift();
+                if (content.startsWith('FDO_REVISIT:') && !init.body.includes('FDO_REVISIT:')) throw Error('Missing repair instructions');
+                return new Response(JSON.stringify({message: {role: 'assistant', content}, done: true, done_reason: 'stop',
+                    prompt_eval_count: 1000, eval_count: 100}) + '\n', {headers: {'content-type': 'application/x-ndjson'}});
+            };
+        }, replies);
+}
+
+test('a developer answer adds a previously omitted test to the actual IPC repair order', async () => {
+    const answer = 'Reissue the repair with /tests/acceptance.test.ts included alongside the renderer. Preserve every named test and assertion.';
+    const question = {question: 'Which scope should the editor issue?', options:[answer, 'Keep it', 'Stop']};
+    const source = "import {test} from 'node:test';\nimport assert from 'node:assert/strict';\nconst count = 1;\ntest('Equals', () => assert.equal(count, 1));";
+    const replies = ['FDO_ASK:' + JSON.stringify(question), 'export const wired = true;', source.replace('const count','const count: number')];
+    const app = await launchElectronApp(electron, {reviewedWorkspaceFixture:true,isolatedUserDataDir:true,
+        env:{FDO_E2E_LIVE_AI:'1',FDO_TEST_AI_MAX_REQUESTS:String(replies.length)}});
+    try {
+        const page = await app.firstWindow();
+        await scriptProvider(app,replies);
+        const result = await page.evaluate(async ({source,answer}) => {
+            const settings = window.electron.settings.ai;
+            await settings.addAssistant({name:'Order',provider:'ollama',model:'test-model',purpose:'coding',
+                baseUrl:'http://127.0.0.1:11434', apiKey:'',contextLength:32768,defaultThinkingMode:'off'});
+            const assistant = (await settings.getAssistants()).find(item => item.name === 'Order');
+            const api = window.electron.aiCodingAgent;
+            const batches = [];
+            api.on.streamDelta(({type,requestId,decisionId,questions}) => {
+                if (type !== 'developer-decision') return;
+                batches.push(questions);
+                void api.answerDecision({requestId,decisionId,answers:[answer]});
+            });
+            const response = await api.planCode(window.__withReviewedWorkspace({
+                requestId:'extend-scope',assistantId:assistant.id,repairPaths:['/render.tsx'],
+                prompt:'EXECUTION MODE: WORKSPACE TASK IMPLEMENTATION\nRepair the keyboard bindings.',
+                workspaceFiles:[{path:'/render.tsx',content:'export const wired = false;'},
+                    {path:'/tests/acceptance.test.ts',content:source}],
+            }));
+            return {response,batches};
+        },{source,answer});
+        expect(result.response.success,result.response.error).toBe(true);
+        expect(result.batches).toHaveLength(1);
+        expect(result.response.addedRepairPaths).toEqual(['/tests/acceptance.test.ts']);
+        expect(result.response.content).toContain('const count: number');
     } finally { await closeElectronApp(app); }
 });

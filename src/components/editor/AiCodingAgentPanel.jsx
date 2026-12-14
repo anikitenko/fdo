@@ -1,3 +1,4 @@
+import {answerPaths} from '../../utils/ai/generation/repairDecision';
 import {validateAiPackageChanges} from '../../utils/sdk/pluginAuthoringContract';
 import CodexSetup from '../settings/panels/CodexSetup';
 import {liveUiWorkspacePayload} from '../../utils/plugins/authoring/liveUi/workspaceState';
@@ -12,7 +13,7 @@ import {formatElapsedDuration} from '../../utils/presentation/formatElapsedDurat
 import {isClassificationOnly} from '../../utils/ai/assistant/aiCodingClassification';
 import {pluginTestsVerificationCheck} from '../../utils/ai/assistant/aiCodingVerification';
 import {assistantInputCapabilities, imageSupportLabel, imageSupportOptionSuffix} from '../../utils/ai/assistant/aiAssistantInputCapabilities';
-import {assertGeneratedTestExpectations, generatedTestRetryPaths} from './utils/aiGeneratedTestRetry';
+import {assertApprovedFixtureRepair, assertGeneratedTestExpectations, generatedTestRetryPaths} from './utils/aiGeneratedTestRetry';
 import {hasStrictTestRepairProgress} from './utils/aiTestRepairProgress';
 import {stagePendingFiles, startPendingFiles, updatePendingFiles} from './utils/aiPendingFiles';
 import {diagnoseValidationRepair} from './utils/aiValidationDiagnosis';
@@ -91,7 +92,7 @@ import {findWorkspaceStyleIssues, normalizeReservedHostBindingMarkers, validateG
 import {normalizeGeneratedModuleExports} from "../../utils/plugins/validation/generatedModuleExports";
 import {repairWorkspaceSdkDom} from '../../utils/plugins/validation/workspaceSdkDomRepair';
 import {parseAiWorkspacePlanResponse, shouldApplyAiResponseToWorkspace} from "./utils/aiCodingAgentPlanResponse.js";
-import {isImplementationRepairPath, generatedWorkspaceTestDiagnostics, isMissingTestSdk} from '../../utils/plugins/validation/generatedWorkspaceTestDiagnostics';
+import {isGeneratedTestFile, isImplementationRepairPath, generatedWorkspaceTestDiagnostics, isMissingTestSdk} from '../../utils/plugins/validation/generatedWorkspaceTestDiagnostics';
 import {buildExecutablePlanRetryPrompt, buildProblemsRepairPlanPrompt, buildValidationRepairPlanPrompt, getProblemsRepairPaths, mergeValidationRepairResponse, formatPlanFiles} from "./utils/aiCodingAgentPlanRepair.js";
 import {buildAiCodingProblemsContext} from "./utils/aiCodingAgentProblems.js";
 import {buildAiCodingBuildOutputContext} from "./utils/aiCodingAgentBuildOutput.js";
@@ -2164,9 +2165,30 @@ export default function AiCodingAgentPanel({ codeEditor, response, setResponse, 
         const revision = virtualFS.fs.snapshotSwitchRevision || 0;
         // Automatic validation and editor repairs get a fresh IPC request ID.
         // Retain decisions from the originating task only.
-        const developerAnswers = currentRequestRef.current?.developerAnswers;
+        const task = currentRequestRef.current;
+        const developerAnswers = task?.developerAnswers;
+        const carried = payload.repairPaths ? (task?.decisionPaths || []).filter(path =>
+            payload.workspaceFiles?.some(file => file.path === path) && !payload.repairPaths.includes(path)) : [];
         const result = await window.electron.aiCodingAgent.planCode({...payload, pluginId: getCurrentPluginId(),
+            ...(carried.length ? {repairPaths: [...payload.repairPaths, ...carried]} : {}),
             ...(developerAnswers?.length ? {developerAnswers} : {})});
+        if (result?.success && payload.repairPaths && (carried.length || result.addedRepairPaths?.length)) {
+            const added = [...new Set([...carried, ...(result.addedRepairPaths || [])])];
+            const repaired = parseAiWorkspacePlanResponse(result.content).files;
+            for (const path of added) {
+                const before = payload.workspaceFiles.find(file => file.path === path);
+                const after = repaired.find(file => file.path === path);
+                if (!before || !after) throw new Error('An approved repair file is missing from the workspace or response.');
+                if (isGeneratedTestFile(path)) assertApprovedFixtureRepair(before.content, after.content);
+            }
+            if (task === currentRequestRef.current && task && panelMountedRef.current &&
+                !cancelledRequestIdsRef.current.has(payload.requestId) && !timedOutRequestIdsRef.current.has(payload.requestId) &&
+                workspace === virtualFS.sandboxName && revision === (virtualFS.fs.snapshotSwitchRevision || 0)) {
+                task.decisionPaths = [...new Set([...(task.decisionPaths || []), ...added])];
+                if (task.repairPaths) task.repairPaths = [...new Set([...task.repairPaths, ...added])];
+            }
+            return {...result, effectiveRepairPaths: [...payload.repairPaths, ...added]};
+        }
         const failure = normalizeScopedRepairFailure(result?.failure);
         if (result?.success || result?.cancelled
             || !panelMountedRef.current || cancelledRequestIdsRef.current.has(payload.requestId)
@@ -3229,8 +3251,19 @@ Rules:
         if (decision !== pendingDecision.current || decision.requestId !== streamingRequestIdRef.current) return;
         assertSnapshotUnchanged();
         const {requestId, decisionId} = decision;
+        const task = currentRequestRef.current;
         const result = await window.electron.aiCodingAgent.answerDecision({requestId, decisionId, answers});
         if (result?.success && panelMountedRef.current && !cancelledRequestIdsRef.current.has(requestId)) {
+            // Remember the accepted batch even if the next question arrived
+            // before this IPC acknowledgement. Never attach it to a different task.
+            if (task && task === currentRequestRef.current) {
+                task.developerAnswers ??= [];
+                decision.questions.forEach((item, index) => {
+                    task.developerAnswers.push({question: item.question, answer: answers[index]});
+                    const paths = answerPaths(item, answers[index]);
+                    if (paths.length) task.decisionPaths = [...new Set([...(task.decisionPaths || []), ...paths])];
+                });
+            }
             // The provider may already have sent the next batch or finished streaming.
             setActivityEntries(entries => entries.map(entry => {
                 const {phase, requestId: owner, decisionId: batch, index} = entry.metadata;
@@ -3247,7 +3280,6 @@ Rules:
         if (pendingDecision.current !== decision || streamingRequestIdRef.current !== requestId) return;
         if (!result?.success) throw new Error(result?.error || 'Could not submit your answer.');
         const submitted = decision.questions.map(({question}, i) => ({question, answer: answers[i]}));
-        currentRequestRef.current?.developerAnswers?.push(...submitted);
         if (investigationWait.current) {
             investigationAnswers.current.push(...submitted);
             investigationWait.current(false);
@@ -3562,7 +3594,7 @@ Rules:
                     assistantId: selectedAssistant.id,
                 });
                 if (retryResult?.success && retryResult?.content) {
-                    const merged = mergeValidationRepairResponse(files, retryResult.content, validationRepairPaths);
+                    const merged = mergeValidationRepairResponse(files, retryResult.content, retryResult.effectiveRepairPaths || validationRepairPaths);
                     if (testPaths.length) {
                         const repaired = parseAiWorkspacePlanResponse(merged).files;
                         for (const path of testPaths) {
@@ -3677,7 +3709,7 @@ ${problemsContext}`);
                 });
                 if (retryResult?.success && retryResult?.content) {
                     const repaired = mergeValidationRepairResponse(
-                        repairWorkspace.filter(file => repairPaths.includes(file.path)), retryResult.content, repairPaths);
+                        repairWorkspace.filter(file => repairPaths.includes(file.path)), retryResult.content, retryResult.effectiveRepairPaths || repairPaths);
                     return await executePlanResponse(repaired, {
                         createSnapshot: false,
                         allowValidationRetry: false,
@@ -3818,7 +3850,7 @@ ${problemsContext}`);
                 if (cancelledRequestIdsRef.current.has(requestId) || result?.cancelled) return;
                 assertValidationRecoveryCurrent(retained, {files: getAllProjectFiles(), workspace: virtualFS.sandboxName, revision: virtualFS.fs.snapshotSwitchRevision || 0});
                 if (!result?.success || !result.content) throw new Error(result?.error || 'The assistant returned no corrected files.');
-                merged = mergeValidationRepairResponse(retained.files, result.content, repairPaths);
+                merged = mergeValidationRepairResponse(retained.files, result.content, result.effectiveRepairPaths || repairPaths);
                 if (retained.reviewTestSetup) {
                     if (validationRecoveryRef.current !== retained) throw new Error('The saved test proposal changed during generation.');
                     const name = retained.paths[0];
@@ -4604,7 +4636,7 @@ ${problemsContext}`);
                             throw Object.assign(new Error(repaired?.error || "The workspace repair could not complete."), {guideRecovery: pluginGuideRecoveryMetadata(repaired)});
                         }
                         const scopedRepair = mergeValidationRepairResponse(
-                            getAllProjectFiles().filter(file => repairPaths.includes(file.path)), repaired.content, repairPaths);
+                            getAllProjectFiles().filter(file => repairPaths.includes(file.path)), repaired.content, repaired.effectiveRepairPaths || repairPaths);
                         const execution = await executePlanResponse(scopedRepair, {allowProblemsRetry: true,onApplied:()=>{reviewChangesApplied=true;}});
                         reviewChangesApplied = reviewChangesApplied || execution.successCount > 0;
                         if (reviewChangesApplied) {
