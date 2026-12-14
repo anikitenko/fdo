@@ -1,3 +1,4 @@
+import { EXTENSION_TOKEN, withoutExtensionToken } from '../../ai/mcp/playwrightExtension';
 import { createHash } from 'node:crypto';
 import { reserveLiveAiTestRequest } from '../../ai/testing/liveAiTestBudget';
 import { spawn } from 'node:child_process';
@@ -18,17 +19,17 @@ const label = (value) =>
     typeof value === 'string' && value.trim() && value.length <= 256 && !/[\x00-\x1f\x7f]/.test(value);
 
 // A single assigned extension connection avoids guessing among trusted servers.
-// The user must select a tab each time. A saved auto-connect token is ineligible.
+// Studio always opens an interactive picker, even for a token-enabled server.
 function browserServer(id) {
     const servers = selectedCodexMcpServers(settings.get('ai.codexMcpServers', []), id).filter(
         (s) =>
             s.transport === 'stdio' &&
             s.args?.includes('--extension') &&
             s.enabledTools.includes('browser_snapshot') &&
-            !Object.keys(s.environment || {}).some((key) => /^PLAYWRIGHT_/i.test(key)) &&
+            !Object.keys(s.environment || {}).some((key) => /^PLAYWRIGHT_/i.test(key) && key !== EXTENSION_TOKEN) &&
             s.args.every((arg) => !arg.startsWith('-') || ['-y', '--yes', '--extension'].includes(arg)),
     );
-    return servers.length === 1 ? servers[0] : null;
+    return servers.length === 1 ? withoutExtensionToken(servers[0]) : null;
 }
 
 export function pluginAiInventory() {

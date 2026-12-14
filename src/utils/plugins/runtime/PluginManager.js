@@ -789,6 +789,7 @@ const PluginManager = {
                     message: click ? `Click “${click.label}” on ${click.origin}?` : 'Analyze a Chrome tab with this assistant?',
                     detail: [
                         `Plugin: ${id}`, `Assistant: ${assistant.name} (${assistant.model})`, `MCP: ${server.name}`,
+                        !click && `Chrome profile: ${server.chromeProfile || 'Default'}`,
                         click ? 'This action can change the page or submit data. Only approve a button you recognize.'
                             : 'Choose one tab in Chrome. FDO checks the page and shows its origin to the plugin. Generation shares its origin, structure and control labels with the assistant. Avoid sensitive tabs.',
                         persistent && 'This plugin can request fresh snapshots from the selected tab on the same site until you disconnect or close the plugin.',
@@ -809,7 +810,21 @@ const PluginManager = {
                     picker, confirm: click => confirmBrowser(context, click),
                 }),
             });
-            const picker = createTabPicker({authorize:ai.authorized, inventory:pluginAiInventory, confirm:context => confirmBrowser(context, null, true)});
+            const picker = createTabPicker({
+                authorize: ai.authorized, inventory: pluginAiInventory,
+                confirm: context => confirmBrowser(context, null, true),
+                onExtensionError: (code, profile) => {
+                    if (!current()) return;
+                    void dialog.showMessageBox({
+                        type: 'warning', title: 'Playwright connection',
+                        message: code === 'EXTENSION_MISSING'
+                            ? `Playwright could not find its extension in Chrome profile “${profile}”.`
+                            : `The Playwright extension in “${profile}” did not respond.`,
+                        detail: 'Open AI Extensions → MCP Tools → Tools and settings. Select the Chrome profile with Playwright installed, save MCP permissions, then retry Choose Chrome tab. Check that the extension is enabled in that profile.',
+                        buttons: ['OK'],
+                    }).catch(() => {});
+                },
+            });
             child.__pickBrowserTab = data => data?.action === 'choose' && ai.busy()
                 ? {phase:'failed', code:'RATE_LIMITED'}
                 : picker.request(data || {});

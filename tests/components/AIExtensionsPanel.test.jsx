@@ -164,3 +164,30 @@ test('local import previews skills and saves only the checked selection', async 
     fireEvent.click(screen.getByRole('button',{name:'Import selected skills'}));
     await waitFor(() => expect(api.importLocalCodexSkills).toHaveBeenCalledWith(['helper']));
 });
+
+test('selects a Playwright profile and removes an encrypted token without displaying its value', async () => {
+    inventory.chromeProfiles = [{id:'Default',installed:false},{id:'Profile 2',installed:true}];
+    const server = {id:'pw', name:'Playwright',transport:'stdio',command:'npx',args:['-y','@playwright/mcp','--extension'],
+        environmentKeys:['PLAYWRIGHT_MCP_EXTENSION_TOKEN'],enabled:true,assistantIds:['one'],enabledTools:['browser_snapshot'],
+        tools:[{name:'browser_snapshot',description:'read'}]};
+    inventory.mcpServers = [server];
+    api.updateCodexMcp = jest.fn(async patch => ({...inventory, mcpServers:[{...server,chromeProfile:patch.chromeProfile}]}));
+    render(<AIExtensionsPanel/>);
+    await screen.findByText('Instruction-only skills');
+    fireEvent.click(screen.getByRole('tab',{name:'MCP Tools'}));
+    fireEvent.click(screen.getByRole('button',{name:'Tools and settings for Playwright'}));
+    const field = screen.getByLabelText('Playwright extension token (optional)');
+    expect(field).toHaveAttribute('type','password');
+    expect(field).toHaveValue('');
+    fireEvent.click(screen.getByText('Remove saved token'));
+    expect(field).toBeDisabled();
+    fireEvent.click(screen.getByText('Keep saved token'));
+    fireEvent.change(screen.getByLabelText('Chrome profile'),{target:{value:'Profile 2'}});
+    expect(screen.getByText('Profile 2 · Playwright installed')).toBeInTheDocument();
+    fireEvent.change(field,{target:{value:'test-only-token'}});
+    fireEvent.click(screen.getByText('Save MCP permissions'));
+    await waitFor(() => expect(api.updateCodexMcp).toHaveBeenCalledWith({
+        id:'pw',enabled:true,assistantIds:['one'],enabledTools:['browser_snapshot'],chromeProfile:'Profile 2',extensionToken:'test-only-token'
+    }));
+    await waitFor(() => expect(field).toHaveValue(''));
+});

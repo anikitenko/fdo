@@ -48,7 +48,7 @@ test.each([
     [{ ...server, assistantIds: [] }],
     [{ ...server, enabled: false }],
     [{ ...server, transport: 'http' }],
-    [{ ...server, environment: { PLAYWRIGHT_MCP_EXTENSION_TOKEN: 'private' } }],
+    [{ ...server, environment: { PLAYWRIGHT_MCP_CONFIG: 'private' } }],
     [{ ...server, args: ['--extension', '--config=private'] }],
     [{ ...server, enabledTools: ['browser_click'] }],
 ])('ambiguous or ineligible browser assignments are text only', (...servers) => {
@@ -82,4 +82,14 @@ test('direct requests are cancellable, use the exact model and never invoke brow
     );
     expect(abort).toHaveBeenCalledTimes(1);
     expect(chat).toHaveBeenCalledWith('revise');
+});
+
+test('token-enabled Playwright remains selectable without auto-connecting Studio', () => {
+    const configured = {...server, chromeProfile:'Profile 2', environment:{PLAYWRIGHT_MCP_EXTENSION_TOKEN:'private-value'}};
+    const [selected] = inventory([configured]);
+    expect(selected.assistant.modes).toEqual(['text','inspect','interact']);
+    expect(selected.server.chromeProfile).toBe('Profile 2');
+    expect(JSON.stringify(selected)).not.toContain('private-value');
+    expect(configured.environment.PLAYWRIGHT_MCP_EXTENSION_TOKEN).toBe('private-value');
+    expect(inventory([{...configured, chromeProfile:'Default'}])[0].fingerprint).not.toBe(selected.fingerprint);
 });

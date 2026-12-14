@@ -1,3 +1,5 @@
+import {chromeProfiles} from '../utils/ai/mcp/chromeProfiles';
+import {configureExtension} from '../utils/ai/mcp/playwrightExtension';
 import {localCodexSkills} from '../utils/ai/codex/localCodexSkills';
 import {validateCodexHook, publicCodexHook} from '../utils/ai/codex/codexHooks';
 import {assistantRecords} from '../utils/persistence/aiCredentialSettings.cjs';
@@ -27,7 +29,7 @@ export function registerAiExtensionsHandlers({ipcMain, dialog, BrowserWindow, se
     const inventory = () => {
         const assistants = codexAssistantChoices(assistantRecords(settings, 'coding'));
         const allowed = new Set(assistants.map(assistant => assistant.id));
-        return {bundledMcp, hooks: settings.get('ai.codexHooks', []).map(hook => publicCodexHook({...hook,assistantIds:hook.assistantIds.filter(id=>allowed.has(id))})), mcpServers: storedServers().map(server => ({...publicMcpServer({...server, assistantIds: server.assistantIds.filter(id => allowed.has(id))}), oauthStatus: (signIns.get(server.id)?.status !== 'authorized' ? signIns.get(server.id)?.status : undefined) || (hasMcpOAuthCredentials(server.id) ? 'authorized' : 'signed_out'), oauthMessage: signIns.get(server.id)?.message || ''})), skills: settings.get('ai.codexSkills', []).map(skill => ({...skill, assistantIds: skill.assistantIds.filter(id => allowed.has(id))})), assistants};
+        return {bundledMcp, chromeProfiles: chromeProfiles(), hooks: settings.get('ai.codexHooks', []).map(hook => publicCodexHook({...hook,assistantIds:hook.assistantIds.filter(id=>allowed.has(id))})), mcpServers: storedServers().map(server => ({...publicMcpServer({...server, assistantIds: server.assistantIds.filter(id => allowed.has(id))}), oauthStatus: (signIns.get(server.id)?.status !== 'authorized' ? signIns.get(server.id)?.status : undefined) || (hasMcpOAuthCredentials(server.id) ? 'authorized' : 'signed_out'), oauthMessage: signIns.get(server.id)?.message || ''})), skills: settings.get('ai.codexSkills', []).map(skill => ({...skill, assistantIds: skill.assistantIds.filter(id => allowed.has(id))})), assistants};
     };
     const save = skills => {
         validateCodexSkillAssignments(skills, assistantRecords(settings, 'coding'));
@@ -86,11 +88,11 @@ export function registerAiExtensionsHandlers({ipcMain, dialog, BrowserWindow, se
         const servers = storedServers();
         const previous = input.id ? servers.find(s => s.id === input.id) : undefined;
         if (input.id && !previous) throw new Error('This MCP server no longer exists. Refresh AI Extensions.');
-        const server = previous ? {...previous} : {id: randomUUID(), name: input.name, url: input.url || '',
+        const server = previous ? {...previous} : configureExtension({id: randomUUID(), name: input.name, url: input.url || '',
             transport: input.transport || 'http', authMode: input.authMode || (input.bearerToken ? 'bearer' : 'none'),
             command: input.command || '', args: input.args || [], cwd: input.cwd || '', environment: input.environment || {}, headers: input.headers || {},
             oauthClientId: input.oauthClientId || '', oauthScopes: input.oauthScopes || '', oauthCallbackPort: input.oauthCallbackPort || 0, authRevision: randomUUID(),
-            bearerToken: input.bearerToken || '', enabled: false, assistantIds: [], enabledTools: [], tools: [], checkedAt: ''};
+            bearerToken: input.bearerToken || '', enabled: false, assistantIds: [], enabledTools: [], tools: [], checkedAt: ''}, input, true);
         validateMcpServer(server, assistantRecords(settings, 'coding'));
         if (!previous && servers.some(s => s.name === server.name)) throw new Error('Choose a unique MCP server name.');
         if (!previous && server.authMode === 'oauth') return saveServers([...servers, server]);
@@ -106,10 +108,11 @@ export function registerAiExtensionsHandlers({ipcMain, dialog, BrowserWindow, se
             return saveServers(previous ? current.map(s => s.id === server.id ? updated : s) : [...current, updated]);
         } finally {checking = false;}
     });
-    ipcMain.handle(channels.UPDATE_CODEX_MCP, (_event, {id, enabled, assistantIds, enabledTools}) => {
+    ipcMain.handle(channels.UPDATE_CODEX_MCP, (_event, input) => {
+        const {id, enabled, assistantIds, enabledTools} = input;
         const servers = storedServers();
         if (!servers.some(s => s.id === id)) throw new Error('This MCP server no longer exists. Refresh AI Extensions.');
-        return saveServers(servers.map(s => s.id === id ? {...s, enabled, assistantIds, enabledTools} : s));
+        return saveServers(servers.map(s => s.id === id ? configureExtension({...s, enabled, assistantIds, enabledTools}, input) : s));
     });
     ipcMain.handle(channels.MCP_SIGN_IN, async (_event, {id}) => {
         const server = storedServers().find(s => s.id === id);

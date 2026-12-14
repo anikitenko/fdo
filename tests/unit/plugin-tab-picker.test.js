@@ -225,3 +225,24 @@ test('cannot reuse a tab with another assistant or broader permissions', async (
     },
     40000,
 );
+
+test.each([
+    ['### Error\nError: Playwright Extension not found in "/private/path/Profile 2"', 'EXTENSION_MISSING'],
+    ['### Error\nPlaywright extension did not connect within 30s', 'EXTENSION_TIMEOUT'],
+    ['### Error\nInvalid token provided', 'EXTENSION_FAILED'],
+    ['### Error\nConnection refused by user', 'APPROVAL_DENIED'],
+    ['### Open tabs\nprivate pages', 'MULTIPLE_TABS'],
+])('maps picker failures to safe status codes without forwarding diagnostics (%s)', async (text, code) => {
+    const onExtensionError = jest.fn();
+    const {picker, request, status, close} = fixture({
+        inventory: () => [{...selected, server:{chromeProfile:'Profile 2'}}], onExtensionError,
+    });
+    request.mockResolvedValueOnce({isError:text.startsWith('### Error'), content:[{type:'text',text}]});
+    picker.request(choose);
+    await tick();
+    expect(status()).toEqual({phase:'failed',code});
+    expect(close).toHaveBeenCalledTimes(1);
+    if (['EXTENSION_MISSING','EXTENSION_TIMEOUT'].includes(code)) {
+        expect(onExtensionError).toHaveBeenCalledWith(code, 'Profile 2');
+    } else expect(onExtensionError).not.toHaveBeenCalled();
+});

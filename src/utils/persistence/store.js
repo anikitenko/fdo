@@ -85,6 +85,7 @@ const rawSettings = new Store({
                             command: {type: 'string', maxLength: 2048}, args: {type: 'array', maxItems: 64, items: {type: 'string', maxLength: 8192}}, cwd: {type: 'string', maxLength: 2048},
                             headers: {type: 'object', maxProperties: 32, additionalProperties: {type: 'string', maxLength: 65536}},
                             environment: {type: 'object', maxProperties: 32, additionalProperties: {type: 'string', maxLength: 65536}},
+                            chromeProfile: {type: 'string', pattern: '^(Default|Profile [1-9][0-9]{0,8})$'},
                             oauthClientId: {type: 'string', maxLength: 1024}, oauthScopes: {type: 'string', maxLength: 1024}, oauthCallbackPort: {type: 'integer', minimum: 0, maximum: 65535}, authRevision: {type: 'string'},
                             id: {type: 'string'}, name: {type: 'string', maxLength: 64}, url: {type: 'string', maxLength: 2048},
                             bearerToken: {type: 'string', maxLength: 65536}, enabled: {type: 'boolean'}, checkedAt: {type: 'string'},

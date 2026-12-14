@@ -111,3 +111,26 @@ test('local import previews instructions and rejects changed files before saving
         await fs.rm(root,{recursive:true,force:true});
     }
 });
+
+test('Playwright profile and credential updates preserve grants, hide and remove secrets', async () => {
+    discoverMcpTools.mockResolvedValueOnce([{name:'browser_snapshot',description:'Snapshot'}]);
+    const created = await call('CHECK_CODEX_MCP', {name:'Playwright', transport:'stdio', command:'npx',
+        args:['-y','@playwright/mcp','--extension'], chromeProfile:'Profile 2', extensionToken:'fixture-secret'});
+    const [server] = created.mcpServers;
+    expect(server.chromeProfile).toBe('Profile 2');
+    expect(server.environmentKeys).toContain('PLAYWRIGHT_MCP_EXTENSION_TOKEN');
+    expect(JSON.stringify(created)).not.toContain('fixture-secret');
+    const update = {id:server.id,enabled:true,assistantIds:['one'],enabledTools:['browser_snapshot']};
+    const token = () => data['ai.codexMcpServers'][0].environment.PLAYWRIGHT_MCP_EXTENSION_TOKEN;
+    call('UPDATE_CODEX_MCP', update);
+    expect(token()).toBe('fixture-secret');
+    expect(() => call('UPDATE_CODEX_MCP', {...update, chromeProfile:'../Profile 2'})).toThrow(/profile/);
+    expect(token()).toBe('fixture-secret');
+    call('UPDATE_CODEX_MCP', {...update, chromeProfile:'Default'});
+    expect(token()).toBeUndefined();
+    call('UPDATE_CODEX_MCP', {...update, extensionToken:'replacement'});
+    expect(token()).toBe('replacement');
+    const cleared = call('UPDATE_CODEX_MCP', {...update, extensionToken:''});
+    expect(token()).toBeUndefined();
+    expect(cleared.mcpServers[0]).toMatchObject(update);
+});

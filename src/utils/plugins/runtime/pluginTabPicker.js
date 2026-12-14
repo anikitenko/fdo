@@ -4,10 +4,18 @@ import { connectTab, parseTabSnapshot } from './pluginBrowserTools';
 
 export const PICK_TAB = 'fdo.ai.browser.pick.v1';
 
+// Only return fixed codes. MCP diagnostics can contain local paths, tokens and page content.
+function pickerError(text) {
+    if (/Playwright Extension not found in/i.test(text)) return 'EXTENSION_MISSING';
+    if (/extension did not connect|extension connection timed out/i.test(text)) return 'EXTENSION_TIMEOUT';
+    if (/refused|denied|cancelled|canceled|rejected/i.test(text)) return 'APPROVAL_DENIED';
+    return 'EXTENSION_FAILED';
+}
+
 // Belongs to one authenticated worker. The extension presents Chrome's list.
 // Only the selected origin crosses into the iframe. The connection and approved origin
 // stay in the host for the lifetime of the selection, across AI operations.
-export function createTabPicker({ authorize, inventory, confirm, connect = connectTab }) {
+export function createTabPicker({ authorize, inventory, confirm, onExtensionError, connect = connectTab }) {
     let pending,
         last = { phase: 'idle' };
     function release(code) {
@@ -33,6 +41,7 @@ export function createTabPicker({ authorize, inventory, confirm, connect = conne
     }
     async function pick(entry) {
         const signal = entry.controller.signal;
+        let selecting = false;
         try {
             const selection = verify(entry);
             if (!(await confirm({ selection, access: entry.access, signal }))) throw new AIHostError('APPROVAL_DENIED');
@@ -47,6 +56,7 @@ export function createTabPicker({ authorize, inventory, confirm, connect = conne
                 entry.previousClose?.();
             };
             verify(entry);
+            selecting = true;
             const result = await connection.client.request(
                 { method: 'tools/call', params: { name: 'browser_snapshot', arguments: {} } },
                 CallToolResultSchema,
@@ -55,11 +65,19 @@ export function createTabPicker({ authorize, inventory, confirm, connect = conne
                 { timeout: 0x7fffffff, signal },
             );
             verify(entry);
+            const text = result?.content?.[0]?.text;
+            if (result?.isError || /^### Error/m.test(text)) throw new AIHostError(pickerError(text));
+            if (/^### Open tabs/m.test(text)) throw new AIHostError('MULTIPLE_TABS');
             const page = parseTabSnapshot(result);
             entry.origin = page.origin;
             last = { phase: 'selected', origin: page.origin };
         } catch (error) {
-            fail(entry, error);
+            if (pending !== entry) return;
+            const failure = selecting && !(error instanceof AIHostError)
+                ? new AIHostError(pickerError(error?.message)) : error;
+            fail(entry, failure);
+            if (failure?.code === 'EXTENSION_MISSING' || failure?.code === 'EXTENSION_TIMEOUT')
+                onExtensionError?.(failure.code, entry.profile);
         }
     }
     function request({ action, assistantId, access } = {}) {
@@ -84,7 +102,7 @@ export function createTabPicker({ authorize, inventory, confirm, connect = conne
         if (!selection?.server || !selection.assistant.modes.includes(access))
             return { phase: 'failed', code: 'MCP_UNAVAILABLE' };
         release();
-        const entry = { assistantId, access, fingerprint: selection.fingerprint, controller: new AbortController() };
+        const entry = { assistantId, access, profile: selection.server.chromeProfile || 'Default', fingerprint: selection.fingerprint, controller: new AbortController() };
         pending = entry;
         last = { phase: 'awaiting-approval' };
         entry.guard = setInterval(() => {

@@ -165,6 +165,8 @@ test('Codex and Playwright MCP select a synthetic Chrome tab before generation',
                     enabled: true,
                     assistantIds: [assistant.id],
                     enabledTools: ['browser_snapshot'],
+                    chromeProfile: 'Profile 2',
+                    extensionToken: 'synthetic-picker-token',
                 });
             },
             { command: process.execPath, fixture: require.resolve('./fixtures/userscript-playwright.cjs') },
@@ -198,7 +200,8 @@ test('Codex and Playwright MCP select a synthetic Chrome tab before generation',
                 if (
                     options.title === 'Plugin browser access' &&
                     options.buttons?.[1] === 'Choose tab' &&
-                    options.detail.includes('Playwright fixture')
+                    options.detail.includes('Playwright fixture') &&
+                    options.detail.includes('Chrome profile: Profile 2')
                 ) {
                     globalThis.studioPrompts++;
                     return { response: 1 };
