@@ -228,7 +228,18 @@ test('Desktop Studio keeps drafts separate and requires host approval before run
                             endedAt: Date.now(),
                             actions: 2,
                             snapshots: 1,
-                            answer: 'Done',
+                            answer: [
+                                '## Результат',
+                                'Заповнив **A7:A25** формулою `=DATE(2024;SEQUENCE(19)+6;5)`.',
+                                '- *Перевірено*',
+                                '| Клітинка | Дата |',
+                                '| --- | --- |',
+                                '| A7 | 05.07.2024 |',
+                                '```javascript',
+                                'const count = 19;',
+                                '```',
+                                '<img src="https://example.invalid" onerror="alert(1)">',
+                            ].join('\n'),
                         };
                     if (action === 'cancel') {
                         window.createBackendReq = original;
@@ -241,6 +252,18 @@ test('Desktop Studio keeps drafts separate and requires host approval before run
         await el('prompt').fill('Another request');
         await el('send').click();
         await expect(el('approval-state')).toHaveText('Session approval active');
+        const reply = el('thread').locator('article[data-role="Codex"]').last();
+        await expect(reply.getByRole('heading')).toHaveText('Результат');
+        await expect(reply.locator('p strong')).toHaveText('A7:A25');
+        await expect(reply.locator('p code')).toHaveText('=DATE(2024;SEQUENCE(19)+6;5)');
+        await expect(reply.getByRole('columnheader').last()).toHaveText('Дата');
+        await expect(reply.getByRole('cell').last()).toHaveText('05.07.2024');
+        await expect(reply.locator('li em')).toHaveText('Перевірено');
+        await expect(reply.locator('pre code')).toHaveText('const count = 19;');
+        await expect(reply.locator('pre .hljs-keyword')).toHaveText('const');
+        await expect(reply.locator('img')).toHaveCount(0);
+        await expect(reply).toContainText('<img src=');
+        await expect(reply).toContainText('No screenshot returned');
         await el('reset-approval').click();
         await expect(el('status')).toHaveText('Approval reset');
         await expect(el('reset-approval')).toBeHidden();

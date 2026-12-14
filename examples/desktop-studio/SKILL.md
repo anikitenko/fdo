@@ -5,7 +5,7 @@ Choose one configured Codex coding assistant and assigned desktop MCP server, st
 
 ## Modules and contracts
 - /index.ts declares the AI and desktop grants, instantiates the SDK plugin and binds /render.tsx to /view.ts.
-- /render.tsx and /styles.css define the layout. /view.ts runs inside the iframe. Render untrusted replies with textContent and clean up polling and sessions on disposal.
+- /render.tsx and /styles.css define the layout. /view.ts runs inside the iframe. Render assistant Markdown with text nodes and fixed elements, highlight fenced code with host Highlight.js, keep HTML and external content inert and clean up polling and sessions on disposal.
 - The iframe calls the plugin handler desktop.session. The backend uses SDK 1.15 listAIDesktopChoices and openAIDesktopSession and retains one handle per conversation until close or disposal. Operations are list, open, send, status, cancel and close. Only Core can select a server, authorize a turn, dispatch a tool or provide activity counts. Core owns one stdio connection per session after approval. Keep bridges, tool budgets, element references, and snapshots scoped to a single turn. The status response includes host step labels, start timestamps and an end timestamp when finished. Keep command text, window contents and tool arguments out of the step history. Clear timers on completion and disposal. Never persist prompts or pass credentials through this API.
 - /studio.test.ts checks the rendered controls. Core tests cover authorization, action review, context isolation and a real iframe deployment. See README.md for server prerequisites.
 - /package.json declares index.ts as source and dist/index.cjs as the deployment artifact. Never replace source with compiled code.

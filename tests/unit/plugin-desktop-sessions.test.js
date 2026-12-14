@@ -108,12 +108,14 @@ async function tools({
     target = 'Terminal',
     enabledTools = ['Snapshot', 'App', 'Type', 'Click', 'Shell'],
     responses = [],
+    vision = false,
+    imageData = 'hidden',
     approve = jest.fn(async () => {}),
 } = {}) {
     const request = jest.fn(async () => ({
         content: [
             { type: 'text', text: responses.shift() || terminal },
-            { type: 'image', mimeType: 'image/png', data: 'hidden' },
+            { type: 'image', mimeType: 'image/png', data: imageData },
         ],
     }));
     const controller = new AbortController();
@@ -125,7 +127,7 @@ async function tools({
         acted: jest.fn(),
         snapshot: jest.fn(),
         fail: jest.fn(),
-        vision: false,
+        vision,
     };
     const close = jest.fn(async () => {});
     const connection = { client: { request }, close };
@@ -1036,4 +1038,32 @@ test('Excel formula alert is visible to the agent and its OK coordinates expire 
     expect((await call('Snapshot')).content[0].text).not.toContain('problem with this formula');
     await expect(call('Click', { loc: [392, 889] })).rejects.toThrow('TARGET_CHANGED');
     expect(calls().map(c => c.name)).toEqual(['Snapshot', 'Snapshot', 'Click', 'Snapshot']);
+});
+
+test('warns about the remaining budget before the hard stop', async () => {
+    const { call } = await tools();
+    for (let i = 0; i < 26; i++) await call('Snapshot');
+    expect((await call('Snapshot')).content.at(-1).text).toContain('calls remaining: 5');
+    for (let i = 0; i < 4; i++) await call('Snapshot');
+    expect((await call('Snapshot')).content.at(-1).text).toContain('Make no more calls');
+});
+
+test('spreadsheet guidance distinguishes actual displayed dates from a spill formula', async () => {
+    const { open, send, run, host } = endpoint();
+    send(open('Microsoft Excel'), 'Заповни дати та зроби скріншот');
+    await tick();
+    const { prompt } = run.mock.calls[0][0];
+    expect(prompt).toContain('inclusive count');
+    expect(prompt).toContain('first, an interior and the last displayed values');
+    expect(prompt).toContain('Never claim to have captured a screenshot');
+    host.close();
+});
+
+test.each([[false, true], [true, false], [true, true]])('image evidence requires both permission %s and an actual image %s', async (vision, returned) => {
+    const { call, context } = await tools({ vision, imageData: returned ? 'aW1hZ2U=' : '' });
+    context.progress = jest.fn();
+    const result = await call('Snapshot');
+    expect(result.content.some(c => c.type === 'image')).toBe(vision && returned);
+    expect(context.progress.mock.calls.some(([, label]) => label === 'Screenshot returned for inspection')).toBe(vision && returned);
+    if (vision && !returned) expect(result.content.at(-1).text).toContain('No screenshot');
 });

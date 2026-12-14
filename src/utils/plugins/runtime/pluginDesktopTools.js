@@ -346,12 +346,17 @@ export async function openDesktopTools(server, context, connect = openMcpConnect
             if (bundle) context.rememberLocalizedName?.(localizedName);
             lastBody = project(body, previous);
             const out = text(prefix + lastBody);
-            if (vision)
-                out.content.push(
-                    ...result.content
-                        .filter((c) => c.type === 'image' && ['image/png', 'image/jpeg'].includes(c.mimeType))
-                        .slice(0, 1),
+            if (vision) {
+                const image = result.content.find(
+                    (c) => c.type === 'image' && c.data && ['image/png', 'image/jpeg'].includes(c.mimeType),
                 );
+                if (image) {
+                    out.content.push(image);
+                    context.progress?.('generating', 'Screenshot returned for inspection');
+                } else {
+                    out.content.push({ type: 'text', text: 'Text inspection only. No screenshot was returned.' });
+                }
+            }
             return out;
         }
         if (name === 'ControlStatus') {
@@ -489,7 +494,16 @@ export async function openDesktopTools(server, context, connect = openMcpConnect
                 }
                 busy = true;
                 try {
-                    return await call(message.params, options);
+                    const result = await call(message.params, options);
+                    if (budget <= 5) {
+                        result.content.push({
+                            type: 'text',
+                            text: budget === 0
+                                ? 'FDO tool limit reached. Make no more calls. Report verified progress and unfinished steps.'
+                                : 'FDO desktop calls remaining: ' + budget + '. Reserve time to verify and report any unfinished steps.',
+                        });
+                    }
+                    return result;
                 } catch (error) {
                     const code = error instanceof AIHostError ? error.code : 'INSPECTION_FAILED';
                     context.fail(code);

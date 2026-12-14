@@ -24,7 +24,7 @@ export function desktopActions() {
                 target: string;
                 choice: Choice;
                 draft: string;
-                messages: { role: string; text: string }[];
+                messages: { role: string; text: string; evidence?: string }[];
                 note: string;
             };
             const events = new AbortController();
@@ -48,7 +48,7 @@ export function desktopActions() {
                 SESSION_CLOSED: 'Session expired. Start a new session.',
                 SESSION_LIMIT: 'Close a session before adding another.',
                 APPROVAL_DENIED: 'Declined. No further actions will run.',
-                RATE_LIMITED: 'A desktop request is busy or reached its tool limit. Wait for it to finish, then continue with a smaller step.',
+                RATE_LIMITED: 'A desktop request is still running. Wait for it to finish before sending another.',
                 TARGET_CHANGED: 'Could not verify the target. Check the active app and window before retrying.',
                 INSPECTION_FAILED: 'Desktop tool failed. Check server permissions and the target window.',
                 INVALID_REQUEST: 'Check the app name, request length and supported desktop actions.',
@@ -178,6 +178,107 @@ export function desktopActions() {
                     el('sessions').append(b);
                 });
             }
+            // Build a small set of trusted elements. Raw HTML, images and URLs
+            // stay inert, even when an answer quotes text from the desktop.
+            function markdown(parent: HTMLElement, source: string) {
+                const body = document.createElement('div');
+                body.className = 'reply';
+                parent.append(body);
+                function inline(node: HTMLElement, line: string) {
+                    const tokens = /\x60([^\x60\n]+)\x60|\*\*([^*\n]+)\*\*|__([^_\n]+)__|\*([^*\n]+)\*|~~([^~\n]+)~~/g;
+                    let offset = 0;
+                    for (const match of line.matchAll(tokens)) {
+                        node.append(document.createTextNode(line.slice(offset, match.index)));
+                        const part = document.createElement(match[1] ? 'code' : match[4] ? 'em' : match[5] ? 'del' : 'strong');
+                        part.textContent = match[1] || match[2] || match[3] || match[4] || match[5];
+                        node.append(part);
+                        offset = match.index! + match[0].length;
+                    }
+                    node.append(document.createTextNode(line.slice(offset)));
+                }
+                const lines = source.replace(/\r\n?/g, '\n').split('\n');
+                const cells = (row: string) => row.trim().replace(/^\||\|$/g, '').split('|').map(cell => cell.trim());
+                let group: HTMLElement | undefined;
+                for (let i = 0; i < lines.length; i++) {
+                    const line = lines[i];
+                    const fence = /^\s*(\x60{3}|~~~)\s*([\w+-]*)/.exec(line);
+                    if (fence) {
+                        const rows = [];
+                        while (++i < lines.length && lines[i].trim() !== fence[1]) rows.push(lines[i]);
+                        const pre = document.createElement('pre');
+                        const code = document.createElement('code');
+                        code.textContent = rows.join('\n');
+                        pre.append(code);
+                        body.append(pre);
+                        const language = fence[2].toLowerCase();
+                        const hl = (window as any).hljs;
+                        if (language && code.textContent.length < 16000 && hl?.getLanguage?.(language)) {
+                            code.className = 'language-' + language;
+                            try {
+                                hl.highlightElement(code);
+                            } catch {
+                                code.textContent = rows.join('\n');
+                            }
+                        }
+                        group = undefined;
+                        continue;
+                    }
+                    if (!line.trim()) {
+                        group = undefined;
+                        continue;
+                    }
+                    if (line.includes('|') && lines[i + 1]?.includes('|')) {
+                        const headers = cells(line);
+                        const separators = cells(lines[i + 1]);
+                        if (headers.length === separators.length && separators.every(cell => /^:?-{3,}:?$/.test(cell))) {
+                            const table = document.createElement('table');
+                            const header = table.createTHead().insertRow();
+                            for (const label of headers) {
+                                const th = document.createElement('th');
+                                inline(th, label);
+                                header.append(th);
+                            }
+                            const rows = table.createTBody();
+                            i++;
+                            while (lines[i + 1]?.includes('|')) {
+                                const values = cells(lines[i + 1]);
+                                if (values.length !== headers.length) break;
+                                i++;
+                                const row = rows.insertRow();
+                                for (const value of values) inline(row.insertCell(), value);
+                            }
+                            body.append(table);
+                            group = undefined;
+                            continue;
+                        }
+                    }
+                    const title = /^(#{1,6})\s+(.+)/.exec(line);
+                    const item = /^\s*(?:[-+*]|(\d{1,6})[.)])\s+(.+)/.exec(line);
+                    if (title) {
+                        const h = document.createElement('h' + Math.min(6, title[1].length + 2));
+                        inline(h, title[2]);
+                        body.append(h);
+                        group = undefined;
+                    } else if (item) {
+                        const tag = item[1] ? 'ol' : 'ul';
+                        if (group?.localName !== tag) {
+                            group = document.createElement(tag);
+                            if (item[1]) group.setAttribute('start', item[1]);
+                            body.append(group);
+                        }
+                        const li = document.createElement('li');
+                        inline(li, item[2]);
+                        group.append(li);
+                    } else {
+                        const tag = line.startsWith('> ') ? 'blockquote' : 'p';
+                        if (group?.localName !== tag) {
+                            group = document.createElement(tag);
+                            body.append(group);
+                        } else group.append(document.createElement('br'));
+                        inline(group, tag === 'p' ? line : line.slice(2));
+                    }
+                }
+            }
             function log(s: Session) {
                 const thread = el('thread');
                 thread.replaceChildren();
@@ -191,7 +292,16 @@ export function desktopActions() {
                     block.dataset.role = message.role;
                     const heading = document.createElement('strong');
                     heading.textContent = message.role;
-                    block.append(heading, document.createTextNode(message.text));
+                    heading.className = 'speaker';
+                    block.append(heading);
+                    if (message.role === 'Codex') markdown(block, message.text);
+                    else block.append(document.createTextNode(message.text));
+                    if (message.evidence) {
+                        const info = document.createElement('small');
+                        info.className = 'evidence';
+                        info.textContent = message.evidence;
+                        block.append(info);
+                    }
                     thread.append(block);
                 }
                 thread.scrollTop = thread.scrollHeight;
@@ -497,7 +607,12 @@ export function desktopActions() {
                     s.approval = ['failed', 'cancelled'].includes(result.phase) ? undefined : approval?.label;
                     buttons();
                     if (result.phase === 'failed') {
-                        finish(s, problem(Error(result.code)));
+                        if (result.code === 'RATE_LIMITED') {
+                            const note = 'Tool limit reached after ' + result.actions + ' actions and ' + result.snapshots +
+                                ' inspections. Check the app, then ask to continue from the last verified step.';
+                            status('Tool limit reached', true);
+                            finish(s, note);
+                        } else finish(s, problem(Error(result.code)));
                         return;
                     }
                     const counts =
@@ -507,7 +622,9 @@ export function desktopActions() {
                         result.actions +
                         (result.actions === 1 ? ' action' : ' actions');
                     if (result.phase === 'completed') {
-                        s.messages.push({ role: 'Codex', text: result.answer });
+                        const images = result.steps.filter((step: Step) => step.label === 'Screenshot returned for inspection').length;
+                        const evidence = counts + ' · ' + (images ? images + (images === 1 ? ' screenshot' : ' screenshots') + ' for inspection only' : 'No screenshot returned');
+                        s.messages.push({ role: 'Codex', text: result.answer, evidence });
                         status('Ready');
                         finish(s, counts + ' reported by MCP');
                     } else if (result.phase === 'cancelled') {
