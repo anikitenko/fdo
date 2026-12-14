@@ -23,12 +23,14 @@ export function resolveHostGrantedCapabilities(options = {}) {
     return normalizeCapabilityList(envRequested.length > 0 ? envRequested : pluginRequested);
 }
 
+// SDK 1.x validates a closed init list. These grants are enforced by FDO
+// and merged into the registry policy only after SDK initialization.
+const hostOnlyCapabilities = ['system.tray', 'system.ai.desktop'];
+
 export function buildPluginInitPayload(grantedCapabilities = resolveHostGrantedCapabilities()) {
     return {
         apiVersion: HOST_PLUGIN_API_VERSION,
-        // SDK 1.x validates a closed capability list. Host-only tray access is
-        // enforced in the host and merged into SDK policy by our bootstrap.
-        capabilities: grantedCapabilities.filter(capability => capability !== 'system.tray'),
+        capabilities: grantedCapabilities.filter(capability => !hostOnlyCapabilities.includes(capability)),
     };
 }
 
@@ -1252,10 +1254,11 @@ Module._load = function patchedLoad(request, parent, isMain) {
             });
         });
         const configure = registry.configureCapabilities.bind(registry);
-        const trayGranted = String(process.env.FDO_PLUGIN_CAPABILITIES || "").split(",").includes("system.tray");
+        const hostGrants = String(process.env.FDO_PLUGIN_CAPABILITIES || "").split(",")
+            .filter(name => ${JSON.stringify(hostOnlyCapabilities)}.includes(name));
         registry.configureCapabilities = function(configuration) {
             const granted = Array.isArray(configuration?.granted) ? configuration.granted : [];
-            return configure({...configuration, granted: trayGranted ? [...new Set([...granted, "system.tray"])] : granted});
+            return configure({...configuration, granted: [...new Set([...granted, ...hostGrants])]});
         };
         Object.defineProperty(registry, "__fdoTrayPolicyConfigured", {value: true});
         if (typeof registry.configureSharedLogic === 'function') {

@@ -1,0 +1,25 @@
+# Desktop Studio development guide
+
+## Purpose and user flow
+Choose one configured Codex coding assistant and assigned desktop MCP server, start an application session, and send requests. Keep interaction opt-in. Preserve independent drafts, cancellation and disclosure before sharing images.
+
+## Modules and contracts
+- /index.ts declares the AI and desktop grants, instantiates the SDK plugin and binds /render.tsx to /view.ts.
+- /render.tsx and /styles.css define the layout. /view.ts runs inside the iframe. Render untrusted replies with textContent and clean up polling and sessions on disposal.
+- Core handles UI_MESSAGE with handler fdo.desktop.session.v1. Operations are list, open, send, status, cancel and close. Only Core can select a server, authorize a turn, dispatch a tool or provide activity counts. Never persist prompts or pass credentials through this API.
+- /studio.test.ts checks the rendered controls. Core tests cover authorization, action review, context isolation and a real iframe deployment. See README.md for server prerequisites.
+- /package.json declares index.ts as source and dist/index.cjs as the deployment artifact. Never replace source with compiled code.
+
+## Plugin package.json
+Plugin /package.json is the source manifest. Edit only fields required by the task. Preserve unrelated metadata and existing local tooling. A SKILL.md fingerprint update alone requires no package edit.
+For a new plugin use the FDO scaffold: name, source (index.ts), main (dist/index.cjs), and fdo.compatibility from the installed host. Keep entry paths inside the plugin. Preserve existing entries unless changing the entry is requested. Optional version must match plugin metadata. Keep author, description, fdo.displayName, fdo.icon and fdo.category consistent with the plugin.
+Preserve declared FDO/SDK/API ranges and required features. Declare necessary deployment tools under fdo.deployment using the host catalog. Use fdo.publishing.omitPackageFields only for supported export cleanup. Declare plugin capabilities in source and obtain grants through the host.
+Only declare needed host-provided packages in dependencies, devDependencies, peerDependencies: @anikitenko/fdo-sdk, react, react-dom. Use a numeric x.y.z version, optionally with a prerelease and ^ or ~. Do not add third-party packages, latest, wildcards, Git/URL/file/workspace references or npm aliases. Use the injected frontend libraries without npm dependencies.
+Never introduce or rewrite these fields in an AI plugin edit: scripts, bin, exports, optionalDependencies, bundledDependencies, bundleDependencies, overrides, resolutions. This includes npm start, build, test, preinstall and postinstall scripts. Use FDO compile/test tooling. Do not add credentials, grants or SDK fingerprints to the manifest. Leave host, installed SDK and generated export manifests outside the plugin edit.
+
+## SDK conventions
+Use supported @anikitenko/fdo-sdk APIs. DOM builders return HTML strings, not browser elements. Backend handlers receive unknown input: validate it before use. renderOnLoad bindings run in the iframe, so callbacks must not rely on backend closure variables. Preserve all CSS style entries and register them through DOM.createClassFromStyle.
+
+## Extending and validating
+Run FDO CLI validate, test and compile. Also run tests/unit/plugin-desktop-sessions.test.js and tests/e2e/desktop-studio.spec.js in Core when changing the protocol or permissions.
+Keep tests meaningful when changing behavior and preserve unrelated functionality.

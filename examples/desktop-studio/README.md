@@ -1,0 +1,29 @@
+# Desktop Studio
+
+Use a separate conversation for each application. For example, keep a Terminal investigation open while you draft a prompt for Copilot in Excel. Switching conversations restores the draft and history. It does not switch OS focus. The server works on the real desktop.
+
+## Set up
+
+1. Use an FDO build containing the [issue #61 desktop bridge](https://github.com/anikitenko/fdo/issues/61) and a signed-in native Codex **coding** assistant with its matching code-mode helper.
+2. Follow the [desktop server guide](../../docs/CODEX_MCP_TOOLS.md#external-desktop-servers) to install a trusted server. Select only the tools needed below. Assign the assistant, enable the server and save MCP permissions. On Windows, also update the server's `--tools` argument if it filters these tools. For the Terminal and Excel examples use the single argument `Snapshot,App,Click,Type,ControlStatus` after `--tools`.
+3. Choose **Create a plugin**, import this folder and review its permissions. In **Manage plugins**, grant **Control desktop apps**. This includes Host AI access, assistant listing and AI requests. No plugin shell, network, clipboard, file or storage grant is needed.
+4. Open Desktop Studio and select **Refresh**. Choose an app or enter its exact name, then check the assistant, model, server and allowed tools. **Start session** creates an empty conversation. It does not launch an application.
+
+| Server | Enabled tools | Limits |
+| --- | --- | --- |
+| CursorTouch | `Snapshot` for inspection, `App` to open or switch, `Click` for a single left click, `Type` for text with optional Enter. Allow `ControlStatus` on Windows for release. | Requires a recognizable focused window and a control with coordinates in the text snapshot. The app name on macOS or the window title or app suffix on Windows must match. |
+| linux-desktop-mcp | `list_windows` and `describe_ui` for inspection. Optionally allow `get_element_text`, `set_element_value` and `invoke_element_action`. | Open the app yourself and enter a unique accessible title. AT-SPI can replace editable values and invoke supported controls. It cannot launch apps or reliably type into terminal emulators. |
+
+## Try two sessions
+
+- **Terminal**. Select the name your server reports, such as Terminal or iTerm2. Send “Open Terminal and confirm it is ready.” Then send “Run the command ls here.” Check the active window, click location, text and Enter flag before approving. Next try “Debug my DNS using read-only diagnostics. Explain each result before proposing a change.” Commands run with the terminal's current privileges. Use a disposable, non-elevated shell with a clear prompt.
+- **Excel**. Choose **New session**, enter Microsoft Excel or the matching title and open a disposable workbook. Ask “Find and click Copilot.” Then “Enter this prompt in Copilot without submitting it: Summarize the visible rows.” Review the typed text and leave Enter off. The Copilot button depends on the installation and account. Sending content to Copilot is a separate disclosure.
+- Return to Terminal in **Sessions**. Ask “What did we learn?” Only completed turns from that session are included. The host sends up to eight prior exchanges, each with up to 4,000 characters of the answer. Commands, paths and results can appear in that context. The UI retains the last 32 messages. Close a session to discard it. There are at most 12 sessions per plugin instance.
+
+## Privacy and limitations
+
+Each request requires a host confirmation before the server starts or the provider receives data. Desktop text can include other window titles or private fields. Only opt into full-screen images when the entire display is safe to share and the model accepts images. Tool output and screenshots go to the assistant. The plugin receives the answer and activity counts. Keep private data and credentials out of requests. Provider retention policies apply.
+
+FDO limits the tools offered to this plugin's requests. Regular Codex requests outside this plugin still have their saved MCP permissions. Never grant a server broader access than you trust. Each launch, switch, click, edit or typing action needs review. After approval the server can refocus the named app if permitted. A focus and control check reduces mistakes but does not lock a window or guarantee the identity of the document. Close other windows of the same app, especially when switching terminals or workbooks. Avoid touching the desktop during execution. A changed target, missing text coordinates, an inaccessible editor or a conflicting app title can prevent interaction. Images alone do not authorize arbitrary clicks.
+
+One Desktop Studio request runs at a time. **Cancel** stops further work, without rolling back actions. Inspect the app before retrying. If you change the assistant, connection or grants, start a fresh session. Disable the server in **AI Extensions** or revoke the plugin permission to stop future use. Closing a session does not close the application.

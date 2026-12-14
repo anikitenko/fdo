@@ -22,7 +22,7 @@ describe("plugin runtime security", () => {
         expect(resolveHostGrantedCapabilities(undefined)).toEqual([]);
         expect(resolveHostGrantedCapabilities({pluginCapabilities: ["storage.json"]})).toEqual(["storage.json"]);
         expect(resolveHostGrantedCapabilities({envCapabilities: "storage.json,unknown"})).toEqual(["storage.json"]);
-        expect(buildPluginInitPayload(["storage.json", "system.tray"])).toEqual({
+        expect(buildPluginInitPayload(["storage.json", "system.tray", "system.ai.desktop"])).toEqual({
             apiVersion: HOST_PLUGIN_API_VERSION,
             capabilities: ["storage.json"],
         });

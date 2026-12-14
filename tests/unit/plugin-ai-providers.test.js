@@ -4,7 +4,7 @@ jest.mock('../../src/utils/ai/providers/aiProviderClient', () => jest.fn());
 jest.mock('../../src/utils/ai/codex/codexCli', () => ({ resolveCodexCliInvocation: jest.fn() }));
 jest.mock('../../src/utils/ai/testing/liveAiTestBudget', () => ({ reserveLiveAiTestRequest: jest.fn() }));
 import { settings } from '../../src/utils/persistence/store';
-import { pluginAiInventory, runPluginAI } from '../../src/utils/plugins/runtime/pluginAiProviders';
+import { pluginAiInventory, desktopInventory, runPluginAI } from '../../src/utils/plugins/runtime/pluginAiProviders';
 import { resolveCodexCliInvocation } from '../../src/utils/ai/codex/codexCli';
 import AiProviderClient from '../../src/utils/ai/providers/aiProviderClient';
 
@@ -92,4 +92,17 @@ test('token-enabled Playwright remains selectable without auto-connecting Studio
     expect(JSON.stringify(selected)).not.toContain('private-value');
     expect(configured.environment.PLAYWRIGHT_MCP_EXTENSION_TOKEN).toBe('private-value');
     expect(inventory([{...configured, chromeProfile:'Default'}])[0].fingerprint).not.toBe(selected.fingerprint);
+});
+
+test('desktop inventory keeps servers separate and excludes disabled or unrelated assignments', () => {
+    const desktop = {...server, id: 'mac', enabledTools: ['App', 'Shell', 'Snapshot', 'Type']};
+    inventory([server, desktop, {...desktop, id: 'other', assistantIds: ['direct']},
+        {...desktop, id: 'disabled', enabled: false}, {...desktop, id: 'remote', transport: 'http'}]);
+    expect(desktopInventory().map(({server, tools}) => [server.id, tools])).toEqual([
+        ['mac', ['Snapshot', 'App', 'Type']],
+    ]);
+    expect(pluginAiInventory()[0].assistant.modes).toEqual(['text', 'inspect', 'interact']);
+    const previous = desktopInventory()[0].fingerprint;
+    inventory([{...desktop, enabledTools: ['Snapshot']}]);
+    expect(desktopInventory()[0].fingerprint).not.toBe(previous);
 });

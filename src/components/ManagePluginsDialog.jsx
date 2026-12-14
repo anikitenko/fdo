@@ -59,7 +59,7 @@ import {
     STORAGE_JSON_CAPABILITY,
     SYSTEM_AI_ASSISTANTS_LIST_CAPABILITY,
     SYSTEM_AI_CAPABILITY,
-    SYSTEM_AI_REQUEST_CAPABILITY, AI_INSPECT, AI_INTERACT, AI_LAUNCH,
+    SYSTEM_AI_REQUEST_CAPABILITY, AI_INSPECT, AI_INTERACT, AI_LAUNCH, AI_DESKTOP,
 } from "../utils/plugins/security/pluginCapabilities";
 import {getPluginTrustTier} from "../utils/plugins/security/pluginTrustTier";
 import {buildCapabilityDeclarationSummary} from "../utils/plugins/security/pluginCapabilityDeclaration";
@@ -1720,10 +1720,10 @@ const SelectPluginPanel = ({
             timeoutCeilingMs: null,
             requireConfirmation: null,
         },
-        ...[AI_INSPECT, AI_LAUNCH, AI_INTERACT].map(capability => ({
+        ...[AI_INSPECT, AI_LAUNCH, AI_INTERACT, AI_DESKTOP].map(capability => ({
             id: capability, capability, baseCapability: SYSTEM_AI_CAPABILITY,
-            title: capability === AI_LAUNCH ? "Launch isolated browser" : capability === AI_INSPECT ? "Inspect a browser tab" : "Interact with a browser tab",
-            description: capability === AI_LAUNCH
+            title: capability === AI_DESKTOP ? "Control desktop apps" : capability === AI_LAUNCH ? "Launch isolated browser" : capability === AI_INSPECT ? "Inspect a browser tab" : "Interact with a browser tab",
+            description: capability === AI_DESKTOP ? "Share desktop content with Codex through an assigned MCP server. Each request and each action requires approval." : capability === AI_LAUNCH
                 ? "Request a temporary Firefox or WebKit window. You choose and approve the page in FDO. Includes inspection."
                 : capability === AI_INSPECT
                 ? "Share a selected tab’s page structure and control labels with an assistant after approval. Includes AI requests."

@@ -1,0 +1,301 @@
+import { CallToolResultSchema } from '@modelcontextprotocol/sdk/types.js';
+import { openMcpConnection } from '../../ai/mcp/mcpConnections';
+import { AIHostError } from './pluginAiOperations';
+
+const cursorTools = ['Snapshot', 'App', 'Click', 'Type', 'ControlStatus'];
+const treeTools = [
+    'list_windows',
+    'describe_ui',
+    'get_element_text',
+    'set_element_value',
+    'invoke_element_action',
+];
+export function desktopToolNames(server) {
+    if (server.transport !== 'stdio') return [];
+    const tools = server.enabledTools;
+    if (tools.includes('Snapshot')) return cursorTools.filter((name) => tools.includes(name));
+    if (tools.includes('list_windows') && tools.includes('describe_ui'))
+        return treeTools.filter((name) => tools.includes(name));
+    return [];
+}
+const deny = (code = 'ACCESS_DENIED') => {
+    throw new AIHostError(code);
+};
+const text = (value) => ({ content: [{ type: 'text', text: value }] });
+const plain = (value) =>
+    typeof value === 'string' &&
+    value.length > 0 &&
+    value.length <= 1000 &&
+    !/[\x00-\x1f\x7f\u2028-\u202e\u2066-\u2069]/u.test(value);
+const ref = { type: 'string', pattern: '^e[0-9]+$' };
+const string = { type: 'string', maxLength: 1000 };
+const loc = { type: 'array', items: { type: 'integer' }, minItems: 2, maxItems: 2 };
+function schema(name, description, properties = {}, required = Object.keys(properties)) {
+    return {
+        name,
+        description,
+        inputSchema: { type: 'object', properties, required, additionalProperties: false },
+    };
+}
+// Narrow the advertised schemas too. No server-defined prompts, resources, arbitrary
+// executable paths, screenshot files, shell tools or key combinations.
+const catalog = [
+    schema(
+        'Snapshot',
+        'Inspect desktop and focused window. Only use exact control coordinates from the text. Never infer locations from pixels.',
+    ),
+    schema('App', 'Launch or switch to the session application only.', {
+        mode: { type: 'string', enum: ['launch', 'switch'] },
+    }),
+    schema('Click', 'Request one left click at the last observed screen coordinates.', { loc }),
+    schema(
+        'Type',
+        'Request typing at these coordinates. Only press Enter if the user requested execution or submission.',
+        { loc, text: string, press_enter: { type: 'boolean' } },
+        ['loc', 'text'],
+    ),
+    schema('ControlStatus', 'Release desktop control after an action.'),
+    schema('list_windows', 'Locate the session window.'),
+    schema('describe_ui', 'Inspect the session window and its elements.', { element_ref: ref }),
+    schema('get_element_text', 'Read a field in the inspected tree.', { element_ref: ref }),
+    schema('set_element_value', 'Request replacing an editable field.', { element_ref: ref, new_value: string }),
+    schema('invoke_element_action', 'Request clicking a named control.', {
+        element_ref: ref,
+        action_name: { type: 'string', enum: ['activate', 'click', 'press'] },
+    }),
+];
+
+function focus(body, target) {
+    const block = /^\s*Focused Window:\s*\n([\s\S]+?)\n\s*\n/m.exec(body)?.[1]?.trim();
+    if (!block) return '';
+    const lines = block.split(/\r?\n/);
+    const app = /^(.+?) \([^)]+\) - (?:Active|Fullscreen)$/.exec(block)?.[1];
+    const title =
+        lines.length === 3 && /^Name\s+Depth\s+Status/.test(lines[0]) ? lines[2].trim().split(/\s{2,}/)[0] : '';
+    const match = (app || title).toLowerCase();
+    const wanted = target.toLowerCase();
+    const suffix = wanted === 'microsoft excel' ? 'excel' : wanted;
+    return match === wanted || (!app && (match === suffix || match.endsWith(' - ' + suffix))) ? block : '';
+}
+
+// Snapshot may include controls for the taskbar, other windows and desktop.
+// Keep the focused app's rows. Opt-in images, unlike text, still span the display.
+function project(body, block) {
+    const lines = body.split(/\r?\n/);
+    const app = /^(.+?) \([^)]+\) - (?:Active|Fullscreen)$/.exec(block)?.[1];
+    if (app) {
+        const fields = lines.filter((line) => /^\s*\d+\|/.test(line) && line.split('|')[1] === app);
+        return [block, 'id|window|control_type|name|coords|metadata', ...fields].join('\n');
+    }
+    const title = block
+        .split(/\r?\n/)
+        .at(-1)
+        .trim()
+        .split(/\s{2,}/)[0];
+    let keep = false,
+        hits = 0;
+    const rows = [];
+    for (const line of lines) {
+        const window = /^[│\s├└─]*window "(.*)"\s*$/.exec(line);
+        if (window) {
+            keep = window[1] === title;
+            if (keep) hits++;
+        }
+        if (keep) rows.push(line);
+    }
+    return hits === 1 ? [block, ...rows].join('\n') : block;
+}
+
+// Only accept a unique coordinate published in a control row. Bind the same row
+// across the approval prompt so a moved or replaced control invalidates the action.
+function control(body, [x, y]) {
+    const point = '(' + x + ',' + y + ')';
+    const matches = body.split(/\r?\n/).filter((line) => {
+        if (/^\s*\d+\|/.test(line)) return line.split('|')[4] === point;
+        const row = /^[│\s├└─]*(?:\[#\d+\] )?(\(-?\d+,-?\d+\)) .+  \[action:/.exec(line);
+        return row?.[1] === point;
+    });
+    return matches.length === 1 ? matches[0].trim() : '';
+}
+
+export async function openDesktopTools(server, context, connect = openMcpConnection) {
+    const { check, signal, target, vision, approve, snapshot, acted } = context;
+    const names = desktopToolNames(server);
+    const tools = catalog.filter((tool) => names.includes(tool.name));
+    check();
+    const connection = await connect(server);
+    let closing,
+        busy = false,
+        budget = 32,
+        previous = '',
+        lastBody = '',
+        root = '';
+    const refs = new Map();
+    const close = () => {
+        signal.removeEventListener('abort', disconnect);
+        return (closing ??= connection.close());
+    };
+    const disconnect = () => void close().catch(() => {});
+    signal.addEventListener('abort', disconnect, { once: true });
+    if (signal.aborted) {
+        await close();
+        deny('CANCELLED');
+    }
+    async function call(params, options) {
+        const { name, arguments: args = {} } = params;
+        const shape = tools.find((tool) => tool.name === name)?.inputSchema;
+        if (
+            !shape ||
+            !args ||
+            typeof args !== 'object' ||
+            Array.isArray(args) ||
+            Object.keys(args).some((k) => !Object.hasOwn(shape.properties, k)) ||
+            shape.required.some((k) => !Object.hasOwn(args, k))
+        )
+            deny();
+        const cancelled = options.signal ? AbortSignal.any([signal, options.signal]) : signal;
+        const guard = () => {
+            check();
+            if (closing || cancelled.aborted) deny('CANCELLED');
+        };
+        const invoke = async (tool, input) => {
+            guard();
+            if (!names.includes(tool)) deny();
+            const result = await connection.client.request(
+                { method: 'tools/call', params: { name: tool, arguments: input } },
+                CallToolResultSchema,
+                { ...options, signal: cancelled },
+            );
+            guard();
+            if (result.isError) deny('INSPECTION_FAILED');
+            const body = result.content
+                .filter((c) => c.type === 'text')
+                .map((c) => c.text)
+                .join('\n');
+            if (body.length > 200000) deny('INVALID_RESPONSE');
+            return { body, result };
+        };
+        const review = async (input, detail) => {
+            await approve({ name, args: input, detail });
+            guard();
+        };
+        if (name === 'Snapshot') {
+            const { body, result } = await invoke(name, { use_vision: vision });
+            snapshot();
+            previous = focus(body, target);
+            if (!previous)
+                return text(
+                    'Target is not confirmed in front. Switch to the session app or ask the user to bring it forward. Inspect again before input.',
+                );
+            lastBody = project(body, previous);
+            const out = text(lastBody);
+            if (vision)
+                out.content.push(
+                    ...result.content
+                        .filter((c) => c.type === 'image' && ['image/png', 'image/jpeg'].includes(c.mimeType))
+                        .slice(0, 1),
+                );
+            return out;
+        }
+        if (name === 'ControlStatus') return text((await invoke(name, { release: true })).body);
+        let input = args;
+        if (name === 'App') {
+            if (!['launch', 'switch'].includes(args.mode)) deny();
+            input = { mode: args.mode, name: target };
+            await review(input);
+        } else if (name === 'Click' || name === 'Type') {
+            if (
+                !previous ||
+                !Array.isArray(args.loc) ||
+                args.loc.length !== 2 ||
+                !args.loc.every(Number.isSafeInteger)
+            )
+                deny('TARGET_CHANGED');
+            if (name === 'Type') {
+                if (!plain(args.text) || ('press_enter' in args && typeof args.press_enter !== 'boolean')) deny();
+                input = { ...args, press_enter: args.press_enter === true };
+            }
+            const row = control(lastBody, args.loc);
+            if (!row) deny('TARGET_CHANGED');
+            await review(
+                input,
+                previous +
+                    '\n' +
+                    row.slice(0, 180) +
+                    (names.includes('App') ? '\nMay refocus this app after approval.' : ''),
+            );
+            let fresh = (await invoke('Snapshot', { use_vision: false })).body;
+            // A native approval dialog can take focus. Only the assigned server can restore it.
+            if (!focus(fresh, target) && names.includes('App')) {
+                await invoke('App', { mode: 'switch', name: target });
+                fresh = (await invoke('Snapshot', { use_vision: false })).body;
+            }
+            if (focus(fresh, target) !== previous || control(project(fresh, previous), args.loc) !== row)
+                deny('TARGET_CHANGED');
+        } else if (name === 'list_windows') {
+            const { body } = await invoke(name, {});
+            root = '';
+            refs.clear();
+            snapshot();
+            let app = '';
+            const hits = [];
+            for (const line of body.split(/\r?\n/)) {
+                const heading = /^(.+?)\s+\[toolkit=/.exec(line);
+                if (heading) app = heading[1];
+                const window = /^\s+\[(e\d+)\] [^:]+: (.+)$/.exec(line);
+                if (window && [app, window[2]].some((s) => s.toLowerCase() === target.toLowerCase()))
+                    hits.push(window);
+            }
+            if (hits.length !== 1) return text('No unique window. Ask the user for one exact window title.');
+            root = hits[0][1];
+            return text(hits[0][0]);
+        } else {
+            const key = args.element_ref;
+            if (!root || typeof key !== 'string' || (key !== root && !refs.has(key))) deny('TARGET_CHANGED');
+            if (name === 'describe_ui') {
+                const { body } = await invoke(name, input);
+                for (const match of body.matchAll(/^ *\[(e\d+)\] (.+)$/gm)) refs.set(match[1], match[2]);
+                snapshot();
+                return text(body);
+            }
+            if (!refs.has(key)) deny();
+            if (name === 'get_element_text') {
+                const { body } = await invoke(name, input);
+                snapshot();
+                return text(body);
+            }
+            if (name === 'set_element_value' && !plain(args.new_value)) deny();
+            if (name === 'invoke_element_action' && !['press', 'click', 'activate'].includes(args.action_name))
+                deny();
+            await review(input, refs.get(key).slice(0, 180));
+        }
+        previous = '';
+        refs.clear();
+        const { body } = await invoke(name, input);
+        acted();
+        return text(body);
+    }
+    return {
+        close,
+        client: {
+            getServerCapabilities: () => ({ tools: {} }),
+            listTools: async () => {
+                check();
+                return { tools };
+            },
+            async request(message, _schema, options = {}) {
+                if (busy || message.method !== 'tools/call' || --budget < 0) deny();
+                busy = true;
+                try {
+                    return await call(message.params, options);
+                } catch (error) {
+                    const code = error instanceof AIHostError ? error.code : 'INSPECTION_FAILED';
+                    context.fail(code);
+                    deny(code);
+                } finally {
+                    busy = false;
+                }
+            },
+        },
+    };
+}

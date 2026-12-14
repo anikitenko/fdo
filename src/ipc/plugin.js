@@ -1,4 +1,5 @@
 import {folderReplacement} from '../utils/plugins/importing/folderReplacement';
+import {DESKTOP_STUDIO} from '../utils/plugins/runtime/pluginDesktopSessions';
 import {COMPARE_SCRIPT} from '../utils/plugins/runtime/userscriptComparison';
 import {PICK_TAB} from '../utils/plugins/runtime/pluginTabPicker';
 import {reviewUserscript, TEST_SCRIPT, SAVE_SCRIPT} from '../utils/plugins/runtime/userscriptReview';
@@ -2193,6 +2194,11 @@ export function registerPluginHandlers() {
         const declaredCapabilities = Array.isArray(diagnostics?.capabilities?.declaration?.declared)
             ? diagnostics.capabilities.declaration.declared
             : [];
+        if (content?.handler === DESKTOP_STUDIO) {
+            if (PluginManager.getLoadedPlugin(id) !== plugin || !plugin.instance?.__desktopSession)
+                return {phase:'failed', code:'HOST_UNAVAILABLE'};
+            return plugin.instance.__desktopSession(content.content);
+        }
         if (content?.handler === COMPARE_SCRIPT) {
             if (PluginManager.getLoadedPlugin(id) !== plugin || !plugin.instance?.__compareScript)
                 return {phase:'failed',code:'HOST_UNAVAILABLE'};

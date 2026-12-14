@@ -1,0 +1,168 @@
+import { DOM } from '@anikitenko/fdo-sdk';
+import styles from './styles.css';
+
+export function renderStudio() {
+    const dom = new DOM();
+    const css = (key: string) => dom.createClassFromStyle(styles[key]);
+    const shell = dom.createClassFromStyle({
+        ...styles.shell,
+        '& *': { boxSizing: 'border-box' },
+        '& [hidden]': { display: 'none !important' },
+        '& header, & .line': { display: 'flex', alignItems: 'center', gap: '12px', flexWrap: 'wrap' },
+        '& header': { maxWidth: '1370px', margin: '0 auto 20px' },
+        '& h1, & h2, & p': { margin: 0 },
+        '& h1': { fontSize: '21px', letterSpacing: '-0.6px' },
+        '& h2': { fontSize: 'clamp(21px,3vw,29px)', letterSpacing: '-0.8px', lineHeight: '1.25' },
+        '& .mark': {
+            background: '#332a50',
+            color: '#c6aeff',
+            display: 'grid',
+            placeItems: 'center',
+            width: '42px',
+            height: '42px',
+            borderRadius: '13px',
+            fontSize: '19px',
+        },
+        '& .overline': {
+            fontSize: '11px',
+            color: '#bbb1df',
+            textTransform: 'uppercase',
+            letterSpacing: '1.4px',
+            fontWeight: 700,
+        },
+        '& #status': { marginLeft: 'auto', fontSize: '13px', color: '#91e4ce', overflowWrap: 'anywhere' },
+        '& #status[data-error=yes]': { color: '#ffb4ad' },
+        '& button, & input, & select, & textarea': { font: 'inherit' },
+        '& button': {
+            cursor: 'pointer',
+            padding: '9px 13px',
+            background: '#262a3c',
+            color: '#e7e6f8',
+            border: '1px solid #424860',
+            borderRadius: '10px',
+            fontWeight: 550,
+        },
+        '& button.primary': { ...styles.button },
+        '& button:hover:not(:disabled)': { borderColor: '#c4aeff', filter: 'brightness(1.1)' },
+        '& button:disabled': { opacity: 0.5, cursor: 'not-allowed' },
+        '& :focus-visible': { outline: '2px solid #90e3cc', outlineOffset: '3px' },
+        '& input:not([type=checkbox]), & select': {
+            background: '#111421',
+            border: '1px solid #4b506b',
+            borderRadius: '10px',
+            padding: '11px',
+            color: '#eeebfd',
+            width: '100%',
+            minWidth: 0,
+        },
+        '& label': { display: 'block', fontWeight: 550, marginBottom: '6px' },
+        '& aside': { background: '#151724', padding: '18px', borderRight: '1px solid #35394e' },
+        '& #sessions': { display: 'grid', gap: '7px' },
+        '& #sessions button': {
+            display: 'flex',
+            alignItems: 'center',
+            gap: '10px',
+            textAlign: 'left',
+            overflowWrap: 'anywhere',
+            background: 'transparent',
+            borderColor: 'transparent',
+            padding: '10px',
+            minWidth: 0,
+        },
+        '& #sessions button[aria-current=true]': { background: '#322b4a', borderColor: '#705c9d' },
+        '& #sessions small': { display: 'block', fontSize: '12px', color: '#b8bfd6', marginTop: '3px' },
+        '& aside p:last-child': { marginTop: 'auto' },
+        '& #setup': {
+            padding: 'clamp(20px,4vw,60px)',
+            alignSelf: 'center',
+            maxWidth: '800px',
+            width: '100%',
+            margin: 'auto',
+            gap: '20px',
+        },
+        '& #templates': {
+            display: 'grid',
+            gridTemplateColumns: 'repeat(auto-fit,minmax(min(100%,145px),1fr))',
+            gap: '12px',
+        },
+        '& #templates button': {
+            textAlign: 'left',
+            display: 'grid',
+            gap: '6px',
+            alignContent: 'start',
+            minHeight: '124px',
+            padding: '16px',
+            background: '#212536',
+        },
+        '& #templates i': { fontSize: '20px', color: '#bba5ff', marginBottom: '6px' },
+        '& #templates #excel i': { color: '#8ce3bd' },
+        '& #templates small': { fontSize: '12px', color: '#bbc2da', fontWeight: 400 },
+        '& #templates [aria-pressed=true]': { background: '#302a49', borderColor: '#af93ec' },
+        '& #setup .line label': { marginBottom: 0, marginRight: 'auto' },
+        '& #setup select': { marginTop: '6px' },
+        '& #chat': { gap: 0, minHeight: 'min(700px,84vh)' },
+        '& #chat-top, & #composer': { padding: '18px 22px', background: '#1d2030' },
+        '& #chat-top': { borderBottom: '1px solid #373c52' },
+        '& #chat-top div': { marginRight: 'auto', overflowWrap: 'anywhere', minWidth: 0 },
+        '& #chat-top h2': { fontSize: '20px' },
+        '& #thread': { padding: '24px', flex: '1 1 240px', overflowY: 'auto' },
+        '& #thread article': { ...styles.result, marginBottom: '18px', maxWidth: '90%' },
+        '& #thread article[data-role=You]': {
+            background: '#352d50',
+            borderRadius: '14px 14px 4px 14px',
+            padding: '12px 16px',
+            marginLeft: 'auto',
+        },
+        '& #thread strong': { display: 'block', color: '#9ce1cf', fontSize: '12px', marginBottom: '4px' },
+        '& #thread article[data-role=You] strong': { color: '#cebaff' },
+        '& #composer': { borderTop: '1px solid #373c52', gap: '10px' },
+        '& #tips': { display: 'flex', gap: '8px', flexWrap: 'wrap' },
+        '& #tips button': { fontSize: '12px', borderRadius: '18px' },
+        '& #composer .line label': { marginRight: 'auto', fontSize: '13px', color: '#d2d4e3', marginBottom: 0 },
+        '& #vision': { accentColor: '#bfaaff' },
+        '& #cancel': { color: '#ffb4ad' },
+        '@media (max-width: 760px)': {
+            '& #layout': { gridTemplateColumns: 'minmax(0,1fr)' },
+            '& #sessions': { display: 'flex', flexWrap: 'wrap' },
+            '& aside': { borderRight: 0, borderBottom: '1px solid #35394e' },
+            '& #status': { marginLeft: 0 },
+        },
+    });
+    const icon = (name: string) => dom.createElement('i', { class: 'fas fa-' + name, 'aria-hidden': 'true' }, '');
+    const muted = css('muted'),
+        stack = css('stack');
+    return dom.renderHTML(`<main class="${shell}">
+        <header><span class="mark">${icon('desktop')}</span><div><h1>Desktop Studio</h1><p class="${muted}">Application sessions</p></div>
+        <span role="status" aria-live="polite" id="status">Checking connections…</span></header>
+        <div id="layout" class="${css('grid')} ${css('panel')}">
+          <aside class="${stack}"><button id="new" class="primary">${icon('plus')} New session</button>
+            <span class="overline">Sessions</span><nav id="sessions" aria-label="Sessions"></nav>
+            <p class="${muted}">Sessions share your desktop. One request runs at a time. History stays in memory until closed.</p>
+          </aside>
+          <section id="setup" class="${stack}">
+            <div><p class="overline">New session</p><h2>Which app are you working in?</h2></div>
+            <div id="templates">
+              <button id="terminal">${icon('terminal')} Terminal<small>Run a command or investigate DNS</small></button>
+              <button id="excel">${icon('table')} Excel<small>Find Copilot and draft a prompt</small></button>
+              <button id="custom">${icon('window-restore')} Other app<small>Choose a name or window title</small></button>
+            </div>
+            <div><label for="target">Application or exact window title</label><input id="target" maxlength="64" placeholder="e.g. Terminal, Microsoft Excel or TextEdit"/></div>
+            <div><div class="line"><label for="choice">Codex assistant and desktop server</label><button id="refresh">${icon('sync')} Refresh</button></div>
+            <select id="choice"></select><p class="${muted}" id="help"></p></div>
+            <p class="${muted}">Starting a session only sets the context. FDO asks before sharing desktop content with Codex and before each action.</p>
+            <button class="primary" id="start" disabled="disabled">Start session</button>
+          </section>
+          <section class="${stack}" id="chat" hidden="hidden">
+            <div id="chat-top" class="line"><div><h2 id="name"></h2><p id="connection" class="${muted}"></p></div><button id="close">Close session</button></div>
+            <div id="thread" role="log" aria-live="polite"></div>
+            <div id="composer" class="${stack}">
+              <div id="tips"></div>
+              <div><label id="prompt-label" for="prompt">Your request</label><textarea id="prompt" class="${css('editor')}" maxlength="1200" placeholder="Ask about this application…"></textarea></div>
+              <div class="line"><label><input id="vision" type="checkbox"/> Allow full-screen images for this request</label>
+                <button id="cancel" hidden="hidden">Cancel</button><button class="primary" id="send">Send ${icon('arrow-up')}</button></div>
+              <p id="activity" class="${muted}" role="status"></p>
+            </div>
+          </section>
+        </div>
+    </main>`);
+}

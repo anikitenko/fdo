@@ -92,6 +92,10 @@ export function applyCapabilityToggle(previousCapabilities = [], {
     if (!checked && ["system.process.exec", "system.process.start", "system.process.start.elevated"].includes(normalizedCapability)) {
         next = next.filter(item => item !== "system.process.session.elevated");
     }
+    const desktop = "system.ai.desktop";
+    const prerequisites = ["system.ai", "system.ai.assistants.list", "system.ai.request"];
+    if (checked && normalizedCapability === desktop) next = [...new Set([...next, ...prerequisites])];
+    if (!checked && prerequisites.includes(normalizedCapability)) next = next.filter(item => item !== desktop);
     const browser = ["system.ai", "system.ai.request", "system.ai.browser.inspect", "system.ai.browser.interact"];
     const launch = "system.ai.browser.launch";
     if (checked && normalizedCapability === launch) next = [...new Set([...next, ...browser.slice(0, 3)])];

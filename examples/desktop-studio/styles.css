@@ -1,0 +1,8 @@
+.shell { color: #f1f1fa; background: #10121c; font-family: system-ui, sans-serif; font-size: 14px; line-height: 1.5; padding: clamp(12px, 2.4vw, 34px); min-height: 100vh; }
+.panel { background: #191c2a; border: 1px solid #34384b; border-radius: 18px; overflow: hidden; }
+.grid { display: grid; grid-template-columns: 238px minmax(0, 1fr); min-height: min(700px, 84vh); max-width: 1370px; margin: 0 auto; }
+.stack { display: flex; flex-direction: column; gap: 16px; min-width: 0; }
+.editor { display: block; width: 100%; min-height: 86px; padding: 14px; background: #111421; color: #f4f3ff; border: 1px solid #4b506b; border-radius: 12px; resize: vertical; }
+.button { background: #bfaaff; border: 1px solid #d2bfff; border-radius: 10px; color: #1c1532; padding: 10px 16px; font-weight: 650; cursor: pointer; }
+.result { white-space: pre-wrap; overflow-wrap: anywhere; line-height: 1.6; }
+.muted { color: #b8bfd6; font-size: 13px; }
