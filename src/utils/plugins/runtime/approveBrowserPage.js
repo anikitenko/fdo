@@ -21,11 +21,44 @@ input{width:100%;margin:6px 0}label,button{font-weight:600}button{cursor:pointer
 
 // No plugin IPC, preload or external content. Only the host receives the full address.
 export async function approveBrowserPage(pluginId, { selection, access, engine, signal }) {
+    const data = {
+        title: 'Open a page in isolated ' + engineName(engine) + '?',
+        who: pluginId + ' · ' + selection.assistant.name + ' · ' + selection.assistant.model,
+        details:
+            (engine === 'webkit' ? 'WebKit is separate from Safari. ' : '') +
+            'This window starts with a fresh profile. The plugin sees the site origin. Generation shares the origin, page structure and control labels with the assistant until you disconnect. ' +
+            (access === 'interact' ? 'Each requested click needs approval.' : 'Read-only access.'),
+    };
+    const value = await promptBrowser(data, signal);
+    return targetPage(value)?.href ?? null;
+}
+
+export function approveScriptTest(pluginId, { engines, source, html, selector, click }, signal) {
+    return promptBrowser(
+        {
+            title: 'Run this draft in temporary browsers?',
+            who:
+                pluginId +
+                ' · ' +
+                engines.map((name) => (name === 'chromium' ? 'Chromium' : engineName(name))).join(', '),
+            details:
+                'FDO will run this script once per engine on ' +
+                (html ? 'your local HTML' : 'the sample page') +
+                '. Screenshots and test results return to the plugin. No installation or shared tabs.' +
+                (click ? ' Click once on ' + click + '.' : '') +
+                (selector ? ' Check for a visible element matching ' + selector + '.' : ''),
+            source,
+        },
+        signal,
+    );
+}
+
+async function promptBrowser(data, signal) {
     if (signal.aborted) return null;
     const parent = BrowserWindow.getFocusedWindow();
     const view = new BrowserWindow({
         width: 570,
-        height: 490,
+        height: data.source ? 630 : 490,
         minWidth: 480,
         minHeight: 420,
         show: false,
@@ -52,17 +85,22 @@ export async function approveBrowserPage(pluginId, { selection, access, engine, 
         wc.on('will-navigate', (event) => event.preventDefault());
         const closed = new Promise((resolve) => view.once('closed', () => resolve(null)));
         await view.loadURL('data:text/html;charset=utf-8,' + encodeURIComponent(form));
-        const data = {
-            title: 'Open a page in isolated ' + engineName(engine) + '?',
-            who: pluginId + ' · ' + selection.assistant.name + ' · ' + selection.assistant.model,
-            details:
-                (engine === 'webkit' ? 'WebKit is separate from Safari. ' : '') +
-                'This window starts with a fresh profile. The plugin sees the site origin. Generation shares the origin, page structure and control labels with the assistant until you disconnect. ' +
-                (access === 'interact' ? 'Each requested click needs approval.' : 'Read-only access.'),
-        };
         const submitted = wc.executeJavaScript(`new Promise(resolve => {
             const fields = ${JSON.stringify(data)};
-            for (const [key, value] of Object.entries(fields)) document.getElementById(key).textContent = value;
+            for (const key of ['title', 'who', 'details']) document.getElementById(key).textContent = fields[key];
+            document.getElementById('cancel').onclick = () => resolve(null);
+            document.addEventListener('keydown', e => { if (e.key === 'Escape') resolve(null); });
+            if (fields.source) {
+                const code = document.createElement('pre');
+                code.style.cssText = 'height:240px;overflow:auto;padding:12px;background:#0b101b;border-radius:8px;white-space:pre-wrap;overflow-wrap:anywhere';
+                code.textContent = fields.source;
+                const form = document.querySelector('form');
+                form.replaceChildren(code, form.querySelector('footer'));
+                document.getElementById('approve').textContent = 'Run tests';
+                form.onsubmit = event => {event.preventDefault(); resolve(true);};
+                document.getElementById('cancel').focus();
+                return;
+            }
             const input = document.getElementById('target');
             const hint = document.getElementById('origin');
             const invalid = hint.textContent;
@@ -79,13 +117,11 @@ export async function approveBrowserPage(pluginId, { selection, access, engine, 
                 validate();
                 if (input.reportValidity()) resolve(input.value);
             };
-            document.getElementById('cancel').onclick = () => resolve(null);
-            document.addEventListener('keydown', e => { if (e.key === 'Escape') resolve(null); });
             input.focus();
         })`);
         view.show();
         const value = await Promise.race([submitted, closed]);
-        return signal.aborted ? null : (targetPage(value)?.href ?? null);
+        return signal.aborted ? null : value;
     } finally {
         signal.removeEventListener('abort', close);
         close();

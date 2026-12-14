@@ -124,6 +124,50 @@ export function renderStudio() {
         },
         '& #choose-tab': { background: '#393154', borderColor: '#746499', color: '#f2eeff', flex: '1' },
         '& #choose-tab:enabled:hover': { background: '#514675' },
+        '& #lab': { margin: '18px auto', maxWidth: '1620px', padding: '20px', gap: '16px' },
+        '& #lab h2': { marginRight: 'auto' },
+        '& #lab label': { display: 'inline-flex', alignItems: 'center', gap: '8px', margin: 0, cursor: 'pointer' },
+        '& #lab input[type=checkbox]': { width: '16px', height: '16px', margin: 0, accentColor: '#a995ff' },
+        '& #lab-options label': { padding: '9px 12px', border: '1px solid #45495e', borderRadius: '10px' },
+        '& #lab-options label:has(:checked)': { background: '#322b51', borderColor: '#9383df' },
+        '& #lab-options label:has(:disabled)': { opacity: '.62' },
+        '& #lab-selector, & #lab-click': {
+            padding: '10px',
+            background: '#10121e',
+            border: '1px solid #404358',
+            borderRadius: '9px',
+            color: 'inherit',
+            flex: '1 1 180px',
+        },
+        '& #lab-results': {
+            display: 'grid',
+            gridTemplateColumns: 'repeat(auto-fit,minmax(min(100%,260px),1fr))',
+            gap: '12px',
+        },
+        '& #lab article': {
+            minWidth: 0,
+            background: '#10121e',
+            padding: '14px',
+            borderRadius: '12px',
+            border: '1px solid #383c53',
+        },
+        '& #lab article[data-large=yes]': { gridColumn: '1 / -1' },
+        '& #lab article strong': { display: 'block', marginBottom: '10px' },
+        '& #lab article img': { width: '100%', display: 'block', borderRadius: '6px', marginBottom: '8px' },
+        '& #lab article p': { fontSize: '13px', margin: '8px 0', color: '#c3c5db' },
+        '& #lab article span': { color: '#ffc89d' },
+        '& #lab article[data-status=passed] span': { color: '#87e5c8' },
+        '& #lab-status': { color: '#cdc4ff', flex: '1 1 200px' },
+        '& #run-lab': { background: '#b5a5ff', color: '#17142b' },
+        '& #proposal pre': {
+            whiteSpace: 'pre-wrap',
+            overflowWrap: 'anywhere',
+            maxHeight: '320px',
+            overflow: 'auto',
+            padding: '12px',
+            background: '#11131d',
+            color: '#d1d8ed',
+        },
         '& #explain': { marginTop: '6px' },
         '& #empty-actions': { justifyContent: 'center' },
         '& #compose h2': { display: 'flex', alignItems: 'center', gap: '9px' },
@@ -142,9 +186,10 @@ export function renderStudio() {
         <header class="${row}">
             <span class="${css('mark')}" aria-hidden="true">&lt;/&gt;</span>
             <div><h1>Userscript Studio</h1><p class="${hint}">Tampermonkey workspace</p></div>
+            ${button('open-lab', 'Compare browsers', 'columns')}
             <span id="state">New draft</span>
         </header>
-        <div class="${css('workspace')}">
+        <div id="workspace" class="${css('workspace')}">
             <section class="${panel}" id="compose" aria-label="Assistant">
                 <div class="${row}"><h2><span aria-hidden="true">✦</span>Compose</h2>${button('refresh', 'Refresh', 'sync')}</div>
                 <div><label for="assistant">Assistant and model</label><select id="assistant"></select></div>
@@ -218,5 +263,32 @@ export function renderStudio() {
                 </div>
             </section>
         </div>
+        <section id="lab" class="${panel}" hidden="hidden" aria-label="Cross-browser tests">
+            <div class="${row}"><h2>Compare browsers</h2>${button('close-lab', 'Back to draft')}</div>
+            <p class="${hint}">Run the current draft on the same offline page in fresh browsers. No shared tabs, external scripts or Tampermonkey APIs.</p>
+            <div id="lab-options" class="${row}">
+                <label><input type="checkbox" id="check-chromium" disabled="disabled"/>Chromium</label>
+                <label><input type="checkbox" id="check-firefox" disabled="disabled"/>Firefox</label>
+                <label><input type="checkbox" id="check-webkit" disabled="disabled"/>WebKit</label>
+            </div>
+            <p id="lab-help" class="${hint}"></p>
+            <div class="${row}">
+                <input type="file" accept=".html,.htm" hidden="hidden" id="fixture-file"/>
+                ${button('fixture-choose', 'Load HTML', 'file-import')}${button('fixture-reset', 'Use sample')}
+                <span id="fixture-name">Sample table</span>
+                <input id="lab-click" type="text" maxlength="200" placeholder="Click once · CSS selector (optional)" aria-label="Click once on CSS selector"/>
+                <input id="lab-selector" type="text" maxlength="200" placeholder="Expected visible CSS selector (optional)" aria-label="Expected visible CSS selector"/>
+            </div>
+            <label><input type="checkbox" id="lab-ai" checked="checked"/><span id="lab-ai-label"></span></label>
+            <p class="${hint}">AI review shares the draft and test metrics only. Screenshots and HTML stay local. Review changes before applying.</p>
+            <div class="${row}"><span id="lab-status" role="status"></span>${button('stop-lab', 'Cancel')}${button('run-lab', 'Review and run', 'play')}</div>
+            <strong id="lab-summary" hidden="hidden"></strong><div id="lab-results"></div>
+            <div id="proposal" hidden="hidden">
+                <h2>Suggested changes</h2>
+                <pre id="proposal-diff"></pre>
+                <details><summary>Review complete proposal</summary><pre id="proposal-source"></pre></details>
+                <div class="${row}">${button('apply-proposal', 'Apply to draft')}${button('dismiss-proposal', 'Discard')}</div>
+            </div>
+        </section>
     </main>`);
 }

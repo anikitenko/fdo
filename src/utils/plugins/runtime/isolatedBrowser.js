@@ -38,10 +38,9 @@ function browserEnvironment() {
     return Object.fromEntries(Object.entries(process.env).filter(([key]) => allowed.test(key)));
 }
 
-export async function openIsolatedBrowser({ engine, target, signal, end }, headless = false) {
-    let browser, page, home, cleanup;
-    let failure = 'BROWSER_LAUNCH_FAILED';
-    const origin = target.origin;
+// Browser tests also use Chromium. Keep the interactive SDK engine allowlist unchanged.
+export async function temporaryBrowser(engine, signal, headless = true) {
+    let browser, home, cleanup;
     const close = () => {
         signal.removeEventListener('abort', close);
         cleanup ??= (async () => {
@@ -51,15 +50,8 @@ export async function openIsolatedBrowser({ engine, target, signal, end }, headl
         void cleanup.catch(() => console.warn('Could not remove temporary Playwright data.'));
         return cleanup;
     };
-    const check = () => {
-        if (signal.aborted || page?.isClosed()) throw new AIHostError('BROWSER_CLOSED');
-        if (page && targetPage(page.url())?.origin !== origin) {
-            end('ORIGIN_CHANGED');
-            throw new AIHostError('ORIGIN_CHANGED');
-        }
-    };
     try {
-        if (signal.aborted || !engines.includes(engine)) throw new AIHostError('BROWSER_UNAVAILABLE');
+        if (!['chromium', ...engines].includes(engine)) throw new AIHostError('BROWSER_UNAVAILABLE');
         const env = browserEnvironment();
         if (process.platform === 'darwin' && engine === 'firefox') {
             // Firefox on macOS can require the profile root even with Playwright's temporary profile.
@@ -70,10 +62,42 @@ export async function openIsolatedBrowser({ engine, target, signal, end }, headl
             env.HOME = env.CFFIXED_USER_HOME = home;
         }
         if (signal.aborted) throw new AIHostError('BROWSER_CLOSED');
-        browser = await require('playwright-core')[engine].launch({ headless, env });
+        browser = await require('playwright-core')[engine].launch({
+            headless,
+            env,
+            timeout: 15000,
+            ...(engine === 'chromium' ? { channel: 'chromium', chromiumSandbox: true } : {}),
+        });
         signal.addEventListener('abort', close, { once: true });
-        check();
+        if (signal.aborted) throw new AIHostError('BROWSER_CLOSED');
         missingDependencies.delete(engine);
+        return { browser, close };
+    } catch (error) {
+        await close();
+        if (/missing dependencies|error while loading shared libraries|install-deps/i.test(error.message)) {
+            missingDependencies.add(engine);
+            throw new AIHostError('BROWSER_UNAVAILABLE');
+        }
+        throw new AIHostError('BROWSER_LAUNCH_FAILED');
+    }
+}
+
+export async function openIsolatedBrowser({ engine, target, signal, end }, headless = false) {
+    let page, lease;
+    let failure = 'BROWSER_LAUNCH_FAILED';
+    const origin = target.origin;
+    const check = () => {
+        if (signal.aborted || page?.isClosed()) throw new AIHostError('BROWSER_CLOSED');
+        if (page && targetPage(page.url())?.origin !== origin) {
+            end('ORIGIN_CHANGED');
+            throw new AIHostError('ORIGIN_CHANGED');
+        }
+    };
+    try {
+        if (signal.aborted || !engines.includes(engine)) throw new AIHostError('BROWSER_UNAVAILABLE');
+        lease = await temporaryBrowser(engine, signal, headless);
+        const { browser, close } = lease;
+        check();
         browser.once('disconnected', () => end());
         const context = await browser.newContext({ acceptDownloads: false, serviceWorkers: 'block', permissions: [] });
         page = await context.newPage();
@@ -128,12 +152,8 @@ export async function openIsolatedBrowser({ engine, target, signal, end }, headl
             },
         };
     } catch (error) {
-        close();
+        await lease?.close();
         if (error instanceof AIHostError) throw error;
-        if (/missing dependencies|error while loading shared libraries|install-deps/i.test(error.message)) {
-            missingDependencies.add(engine);
-            throw new AIHostError('BROWSER_UNAVAILABLE');
-        }
         throw new AIHostError(failure);
     }
 }

@@ -1,5 +1,6 @@
 import {watchRegistryPlugin} from '../security/registryVerificationWatch';
 import {createSharedLogicBroker} from './sharedLogicBroker.cjs';
+import {createScriptComparison} from './userscriptComparison';
 import {createBrowserSessions} from './pluginBrowserSessions';
 import {approveBrowserPage} from './approveBrowserPage';
 import {createTabPicker} from './pluginTabPicker';
@@ -832,7 +833,11 @@ const PluginManager = {
                     }).catch(() => {});
                 },
             });
-            child.__disconnectBrowser = ai.disconnectBrowser;
+            const comparison = createScriptComparison({
+                pluginId: id, current: () => ai.authorized('inspect') && ai.authorized('launch'),
+            });
+            child.__compareScript = comparison.request;
+            child.__disconnectBrowser = () => { comparison.close(); ai.disconnectBrowser(); };
             child.__pickBrowserTab = data => data?.action === 'choose' && ai.busy()
                 ? {phase:'failed', code:'RATE_LIMITED'}
                 : picker.request(data || {});
@@ -877,7 +882,7 @@ const PluginManager = {
                         ? processEndpoint.operation(operation, value)
                         : hostEndpoint.operation(operation, value, requestId);
                 },
-                close() { picker.close(); ai.close(); processEndpoint.close(); sharedEndpoint.close(); hostEndpoint.close(); },
+                close() { comparison.close(); picker.close(); ai.close(); processEndpoint.close(); sharedEndpoint.close(); hostEndpoint.close(); },
             });
             child.__closeHostServices = () => {invalidateHostServices(id); closeHostBridge();};
 

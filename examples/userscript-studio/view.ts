@@ -28,15 +28,20 @@ export function studioActions() {
                 MCP_UNAVAILABLE: 'Check the Playwright assignment and enabled tools in AI Extensions.',
                 APPROVAL_DENIED: 'Approval declined. Your draft is unchanged.',
                 TAB_CLOSED: 'No supported page is connected. Choose a fully loaded HTTP or HTTPS tab.',
-                EXTENSION_MISSING: 'In AI Extensions, choose the browser profile with Playwright installed and save MCP permissions.',
-                EXTENSION_TIMEOUT: 'Playwright did not respond. Check that the extension is enabled in the selected browser profile.',
-                EXTENSION_FAILED: 'Playwright could not connect. Check the browser profile, update Playwright MCP and retry.',
+                EXTENSION_MISSING:
+                    'In AI Extensions, choose the browser profile with Playwright installed and save MCP permissions.',
+                EXTENSION_TIMEOUT:
+                    'Playwright did not respond. Check that the extension is enabled in the selected browser profile.',
+                EXTENSION_FAILED:
+                    'Playwright could not connect. Check the browser profile, update Playwright MCP and retry.',
                 MULTIPLE_TABS: 'Select exactly one browser tab. Avoid selecting a group or multiple tabs.',
-                INSPECTION_FAILED: 'Open a fully loaded page with visible controls, close any browser dialogs and select the tab again.',
+                INSPECTION_FAILED:
+                    'Open a fully loaded page with visible controls, close any browser dialogs and select the tab again.',
                 BROWSER_UNAVAILABLE: 'Browser unavailable. Refresh the assistant list for setup details.',
                 BROWSER_CLOSED: 'The temporary browser closed. Launch a new session to continue.',
                 BROWSER_NOT_READY: 'Wait for the approved page to finish opening.',
-                BROWSER_LAUNCH_FAILED: 'The browser could not start. Check the Playwright installation and desktop session.',
+                BROWSER_LAUNCH_FAILED:
+                    'The browser could not start. Check the Playwright installation and desktop session.',
                 NAVIGATION_FAILED: 'The page could not load. Check the address and try again.',
                 ORIGIN_CHANGED: 'The page left the approved site. The temporary browser has closed.',
                 TIMEOUT: 'The request timed out. Check the selected assistant and tab.',
@@ -124,8 +129,11 @@ export function studioActions() {
                 const selected = history[versions.selectedIndex];
                 button('clear').disabled = button('restore').disabled = busy || !selected;
                 if (!selected) return text('preview', 'No saved versions.');
-                const before = selected.source.split('\n'),
-                    after = source().split('\n');
+                text('preview', difference(selected.source, source()) || 'Identical to the draft.');
+            }
+            function difference(original: string, replacement: string) {
+                const before = original.split('\n'),
+                    after = replacement.split('\n');
                 let start = 0,
                     end = 0;
                 while (start < before.length && before[start] === after[start]) start++;
@@ -139,10 +147,7 @@ export function studioActions() {
                     .map((line) => '- ' + line)
                     .concat(after.slice(start, after.length - end).map((line) => '+ ' + line))
                     .join('\n');
-                text(
-                    'preview',
-                    diff ? 'From line ' + (start + 1) + ' · − saved / + draft\n' + diff : 'Identical to the draft.',
-                );
+                return diff ? 'From line ' + (start + 1) + ' · − original / + proposed\n' + diff : '';
             }
             let choosing = false,
                 site = '',
@@ -150,7 +155,12 @@ export function studioActions() {
                 tabTimer = 0;
             const picker = (action: string) =>
                 engine.value
-                    ? call('studio.browser', { action, assistantId: assistant.value, access: access.value, engine: engine.value })
+                    ? call('studio.browser', {
+                          action,
+                          assistantId: assistant.value,
+                          access: access.value,
+                          engine: engine.value,
+                      })
                     : call('fdo.ai.browser.pick.v1', { action, assistantId: assistant.value, access: access.value });
             function releaseTab() {
                 tabEpoch++;
@@ -163,7 +173,8 @@ export function studioActions() {
                 const browser = access.value !== 'text';
                 byId('tab-picker').hidden = !browser;
                 button('choose-tab').hidden = !!engine.value && !!site;
-                button('choose-tab').disabled = choosing || busy || !!(engine.value && engine.selectedOptions[0].disabled);
+                button('choose-tab').disabled =
+                    choosing || busy || !!(engine.value && engine.selectedOptions[0].disabled);
                 button('clear-tab').hidden = !(site || choosing);
                 byId('connected-hint').hidden = !site;
                 text('clear-tab', choosing ? 'Cancel' : 'Disconnect');
@@ -186,6 +197,7 @@ export function studioActions() {
                     button('import').disabled =
                         busy;
                 button('refresh').disabled = busy || choosing || !!site;
+                button('open-lab').disabled = busy || choosing || running;
                 button('generate').hidden = busy;
                 button('cancel').disabled = false;
                 emptyState();
@@ -231,7 +243,7 @@ export function studioActions() {
                     changed();
                 }
             }
-            const engineLabel = () => engine.value === 'firefox' ? 'Firefox' : 'WebKit';
+            const engineLabel = () => (engine.value === 'firefox' ? 'Firefox' : 'WebKit');
             let inventoryEpoch = 0;
             async function browsers() {
                 const ticket = ++inventoryEpoch;
@@ -246,7 +258,8 @@ export function studioActions() {
                     return;
                 }
                 const result = await call('studio.engines', {
-                    assistantId: assistant.value, access: access.value === 'interact' ? 'interact' : 'inspect',
+                    assistantId: assistant.value,
+                    access: access.value === 'interact' ? 'interact' : 'inspect',
                 });
                 if (ticket !== inventoryEpoch) return;
                 const notes: string[] = [];
@@ -254,17 +267,29 @@ export function studioActions() {
                     const state = result.engines.find((e: { engine: string }) => e.engine === item.value)?.status;
                     item.disabled = state !== 'available';
                     const name = item.value === 'firefox' ? 'Firefox' : 'WebKit';
-                    item.text = name + ' · ' + (item.disabled ? String(state || 'unavailable').replace(/-/g, ' ') : 'Isolated');
+                    item.text =
+                        name + ' · ' + (item.disabled ? String(state || 'unavailable').replace(/-/g, ' ') : 'Isolated');
                     if (state === 'not-installed' || state === 'missing-dependencies') {
                         const linux = /Linux/i.test(navigator.platform);
                         const command = 'npx playwright@1.64.1 install ' + (linux ? '--with-deps ' : '') + item.value;
-                        notes.push(name + ' setup in ' + (/Win/i.test(navigator.platform) ? 'PowerShell' : 'Terminal') + ' · ' + command +
-                            (state === 'missing-dependencies' ? ' · Restart FDO after installing dependencies.' : ''));
+                        notes.push(
+                            name +
+                                ' setup in ' +
+                                (/Win/i.test(navigator.platform) ? 'PowerShell' : 'Terminal') +
+                                ' · ' +
+                                command +
+                                (state === 'missing-dependencies'
+                                    ? ' · Restart FDO after installing dependencies.'
+                                    : ''),
+                        );
                     }
                 }
-                if (engine.value) notes.unshift(engine.value === 'webkit'
-                    ? 'Temporary WebKit window, separate from Safari. No personal profile or extension.'
-                    : 'Temporary Firefox window. No personal profile or extension.');
+                if (engine.value)
+                    notes.unshift(
+                        engine.value === 'webkit'
+                            ? 'Temporary WebKit window, separate from Safari. No personal profile or extension.'
+                            : 'Temporary Firefox window. No personal profile or extension.',
+                    );
                 text('engine-help', notes.join(' · '));
                 controls();
             }
@@ -276,12 +301,15 @@ export function studioActions() {
                 void browsers().catch(failure);
                 for (const option of Array.from(access.options))
                     option.disabled =
-                        (engine.value ? option.value === 'text' : !selected?.modes.some((mode) => mode === option.value)) ||
+                        (engine.value
+                            ? option.value === 'text'
+                            : !selected?.modes.some((mode) => mode === option.value)) ||
                         (option.value !== 'text' && !granted.includes('system.ai.browser.inspect')) ||
                         (option.value === 'interact' && !granted.includes('system.ai.browser.interact'));
                 if (reset || access.selectedOptions[0]?.disabled)
                     access.value =
-                        (engine.value || selected?.modes.includes('inspect')) && granted.includes('system.ai.browser.inspect')
+                        (engine.value || selected?.modes.includes('inspect')) &&
+                        granted.includes('system.ai.browser.inspect')
                             ? 'inspect'
                             : 'text';
                 text(
@@ -345,7 +373,12 @@ export function studioActions() {
                 site = '';
                 controls();
                 stage('awaiting-approval', 'Awaiting approval');
-                text('status', engine.value ? 'Enter and approve the page in FDO.' : 'Approve in FDO to open the list in the selected browser.');
+                text(
+                    'status',
+                    engine.value
+                        ? 'Enter and approve the page in FDO.'
+                        : 'Approve in FDO to open the list in the selected browser.',
+                );
                 async function checkTab(action: string) {
                     try {
                         const state = await picker(action);
@@ -514,6 +547,338 @@ export function studioActions() {
                     const result = await call('fdo.userscript.' + id + '.v1', { source: source() });
                     if (n === revision) text(id === 'test' ? 'test-result' : 'status', result.message);
                 });
+            const lab = byId('lab');
+            const names: Record<string, string> = { chromium: 'Chromium', firefox: 'Firefox', webkit: 'WebKit' };
+            const field = (id: string) => byId(id) as HTMLInputElement;
+            const checks = Object.keys(names).map((name) => field('check-' + name));
+            const compareHost = (action: string, data: Record<string, unknown> = {}) =>
+                call('fdo.userscript.compare.v1', { action, ...data });
+            let html = '',
+                job = '',
+                proposal = '',
+                tested = '',
+                epoch = 0,
+                reviewing = false,
+                running = false;
+            let available: string[] = [];
+            const selectedEngines = () =>
+                Object.keys(names).filter((name, i) => available.includes(name) && checks[i].checked);
+            function labControls() {
+                const canReview =
+                    !!assistant.value && !!agents.find((a) => a.id === assistant.value)?.modes.includes('text');
+                text(
+                    'lab-ai-label',
+                    canReview
+                        ? 'Automatically propose fixes with ' + assistant.selectedOptions[0].text
+                        : 'Select an assistant in Compose to propose fixes',
+                );
+                field('lab-ai').disabled = running || !canReview;
+                field('lab-click').disabled = field('lab-selector').disabled = running;
+                for (const id of ['fixture-choose', 'fixture-reset']) button(id).disabled = running;
+                checks.forEach((item, i) => (item.disabled = running || !available.includes(Object.keys(names)[i])));
+                button('run-lab').disabled = running || !selectedEngines().length || !source().trim();
+                button('stop-lab').hidden = !running;
+                button('close-lab').disabled = running;
+                button('open-lab').hidden = !lab.hidden;
+                button('open-lab').disabled = running || busy || choosing;
+            }
+            function clearProposal() {
+                proposal = '';
+                byId('proposal').hidden = true;
+                text('proposal-diff', '');
+                text('proposal-source', '');
+            }
+            function resetResults() {
+                clearProposal();
+                byId('lab-results').replaceChildren();
+                byId('lab-summary').hidden = true;
+                tested = '';
+                text('lab-status', source().trim() ? 'Ready for review' : 'Generate or import a draft first.');
+                labControls();
+            }
+            function backToDraft() {
+                lab.hidden = true;
+                button('open-lab').hidden = false;
+                controls();
+                byId('workspace').hidden = false;
+                editor?.resize();
+                button('open-lab').focus();
+            }
+            click('close-lab', backToDraft);
+            click('open-lab', async () => {
+                if (busy || choosing || running || !lab.hidden) return;
+                lab.hidden = false;
+                byId('workspace').hidden = true;
+                if (tested !== source()) resetResults();
+                labControls();
+                if (!granted.includes('system.ai.browser.launch')) {
+                    text(
+                        'lab-help',
+                        'Enable Launch isolated browser for Userscript Studio in Manage plugins, then refresh.',
+                    );
+                    return;
+                }
+                const response = await compareHost('list');
+                const missing: string[] = [];
+                const previous = available;
+                available = [];
+                for (const item of response.engines) {
+                    const check = field('check-' + item.engine);
+                    if (item.status === 'available') {
+                        available.push(item.engine);
+                        if (!previous.includes(item.engine)) check.checked = true;
+                    } else {
+                        check.checked = false;
+                        missing.push(item.engine);
+                    }
+                }
+                text(
+                    'lab-help',
+                    missing.length
+                        ? 'Install missing browsers and reopen this view · npx playwright@1.64.1 install ' +
+                              (/Linux/i.test(navigator.platform) ? '--with-deps ' : '') +
+                              missing.join(' ')
+                        : '960 × 540 viewport · 600 ms observation · Optional check for a visible element after the script runs.',
+                );
+                labControls();
+                lab.closest('main')?.scrollIntoView({ block: 'start' });
+            });
+            for (const name of Object.keys(names)) on('check-' + name, 'change', resetResults);
+            on('lab-selector', 'input', resetResults);
+            on('lab-click', 'input', resetResults);
+            click('fixture-choose', () => field('fixture-file').click());
+            on('fixture-file', 'change', async () => {
+                const picker = field('fixture-file');
+                const file = picker.files?.[0];
+                picker.value = '';
+                if (!file) return;
+                if (!file.size || file.size > 200000 || !/\.html?$/i.test(file.name))
+                    return text('lab-status', 'Choose a nonempty HTML file up to 200 KB.');
+                const content = await file.text();
+                if (running) return;
+                html = content;
+                text('fixture-name', file.name);
+                resetResults();
+            });
+            click('fixture-reset', () => {
+                html = '';
+                text('fixture-name', 'Sample table');
+                resetResults();
+            });
+            type Report = {
+                engine: string;
+                clicked?: boolean | null;
+                errorType?: string;
+                status: string;
+                before?: string;
+                after?: string;
+                changed?: boolean;
+                initial?: number;
+                count?: number;
+                errors?: number;
+                blocked?: number;
+                visible?: boolean | null;
+            };
+            function present(results: Report[]) {
+                const grid = byId('lab-results');
+                grid.replaceChildren();
+                for (const item of results) {
+                    const card = document.createElement('article');
+                    card.dataset.status = item.status;
+                    const heading = document.createElement('strong');
+                    heading.textContent = names[item.engine];
+                    card.append(heading);
+                    const outcome = document.createElement('span');
+                    outcome.textContent =
+                        item.status.replace(/-/g, ' ') +
+                        (item.errorType ? ' · ' + item.errorType : '') +
+                        (item.clicked ? ' · clicked' : '') +
+                        (item.visible === true
+                            ? ' · selector visible'
+                            : item.visible === false
+                              ? ' · selector missing'
+                              : '');
+                    card.append(outcome);
+                    const metrics = document.createElement('p');
+                    metrics.textContent =
+                        item.count === undefined
+                            ? 'No measurements recorded.'
+                            : 'Elements ' +
+                              item.initial +
+                              ' → ' +
+                              item.count +
+                              ' · ' +
+                              item.errors +
+                              ' errors · ' +
+                              item.blocked +
+                              ' blocked';
+                    card.append(metrics);
+                    if (item.before && item.after) {
+                        const img = document.createElement('img');
+                        const toggle = document.createElement('button');
+                        toggle.type = 'button';
+                        let after = true;
+                        const show = () => {
+                            img.src = 'data:image/jpeg;base64,' + (after ? item.after : item.before);
+                            img.alt = names[item.engine] + (after ? ' after' : ' before') + ' execution';
+                            toggle.textContent = after ? 'Show before' : 'Show after';
+                        };
+                        toggle.onclick = () => {
+                            after = !after;
+                            show();
+                        };
+                        show();
+                        const zoom = document.createElement('button');
+                        zoom.type = 'button';
+                        zoom.textContent = 'Enlarge';
+                        zoom.onclick = () => {
+                            const large = card.dataset.large !== 'yes';
+                            card.dataset.large = large ? 'yes' : 'no';
+                            zoom.textContent = large ? 'Shrink' : 'Enlarge';
+                            card.scrollIntoView({ block: 'nearest' });
+                        };
+                        const actions = document.createElement('div');
+                        actions.append(toggle, zoom);
+                        card.append(img, actions);
+                        const caption = document.createElement('p');
+                        caption.textContent = item.changed ? 'Viewport changed' : 'No visible change';
+                        card.append(caption);
+                    }
+                    grid.append(card);
+                }
+            }
+            async function suggest(results: Report[], ticket: number) {
+                const metrics = results.map(
+                    ({ engine, status, initial, count, errors, blocked, changed, visible, clicked, errorType }) => ({
+                        engine,
+                        status,
+                        initial,
+                        count,
+                        errors,
+                        blocked,
+                        changed,
+                        visible,
+                        clicked,
+                        errorType,
+                    }),
+                );
+                reviewing = true;
+                text('lab-status', 'Checking compatibility with the selected assistant…');
+                await call('studio.compatibility', {
+                    assistantId: assistant.value,
+                    source: tested,
+                    metrics: JSON.stringify(metrics),
+                });
+                while (ticket === epoch) {
+                    const state = await call('studio.compatibilityStatus');
+                    if (ticket !== epoch) return;
+                    if (state.phase === 'completed') {
+                        if (state.source.trim() === tested.trim())
+                            return text('lab-status', 'No changes proposed. Review the results below.');
+                        if (
+                            !state.source.startsWith('// ==UserScript==') ||
+                            !state.source.includes('// ==/UserScript==') ||
+                            state.source.length > 120000
+                        )
+                            return text(
+                                'lab-status',
+                                'The assistant did not return a complete proposal. The draft is unchanged.',
+                            );
+                        proposal = state.source;
+                        text('proposal-diff', difference(tested, proposal));
+                        text('proposal-source', proposal);
+                        byId('proposal').hidden = false;
+                        text('lab-status', 'Compatibility proposal ready. Review the changes below.');
+                        return;
+                    }
+                    if (['idle', 'cancelled'].includes(state.phase)) return text('lab-status', 'AI review stopped.');
+                    await new Promise((resolve) => window.setTimeout(resolve, 600));
+                }
+            }
+            function stopLab() {
+                epoch++;
+                if (job) void compareHost('cancel', { id: job }).catch(() => {});
+                if (reviewing) void call('studio.cancelCompatibility').catch(() => {});
+                job = '';
+                running = reviewing = false;
+                labControls();
+            }
+            click('stop-lab', () => {
+                stopLab();
+                text('lab-status', 'Stopped. The draft is unchanged.');
+            });
+            click('run-lab', async () => {
+                if (running || busy || !selectedEngines().length) return;
+                const engines = selectedEngines();
+                const ticket = ++epoch;
+                const auto = field('lab-ai').checked && !field('lab-ai').disabled;
+                running = true;
+                resetResults();
+                tested = source();
+                text('lab-status', 'Review the exact draft in FDO to approve this run.');
+                try {
+                    const receipt = await compareHost('start', {
+                        engines,
+                        source: tested,
+                        html,
+                        click: field('lab-click').value.trim(),
+                        selector: field('lab-selector').value.trim(),
+                    });
+                    if (ticket !== epoch) {
+                        await compareHost('cancel', { id: receipt.id });
+                        return;
+                    }
+                    job = receipt.id;
+                    while (ticket === epoch) {
+                        const state = await compareHost('status', { id: job });
+                        if (ticket !== epoch) return;
+                        if (state.phase === 'completed') {
+                            const results: Report[] = state.results;
+                            present(results);
+                            const passed = results.filter((r) => r.status === 'passed').length;
+                            byId('lab-summary').hidden = false;
+                            text('lab-summary', passed + ' of ' + results.length + ' checks passed');
+                            text('lab-status', 'Tests complete. Compare the before and after views.');
+                            if (job) void compareHost('cancel', { id: job }).catch(() => {});
+                            job = '';
+                            if (auto && results.some((r) => r.count !== undefined)) await suggest(results, ticket);
+                            return;
+                        }
+                        if (state.phase === 'cancelled') return text('lab-status', 'Approval cancelled. No draft ran.');
+                        if (state.phase === 'error')
+                            return text('lab-status', 'Could not complete the test. Check browser installation.');
+                        if (state.phase === 'running')
+                            text(
+                                'lab-status',
+                                state.done + ' of ' + engines.length + ' complete · Testing ' + names[state.engine],
+                            );
+                        await new Promise((resolve) => window.setTimeout(resolve, 450));
+                    }
+                } catch (error) {
+                    if (ticket === epoch)
+                        text(
+                            'lab-status',
+                            reviewing
+                                ? 'AI review failed. Test results are still available.'
+                                : messages[(error as Error).message] ||
+                                      'Could not run the tests. Check the metadata and permissions.',
+                        );
+                } finally {
+                    if (ticket === epoch) stopLab();
+                }
+            });
+            click('dismiss-proposal', () => {
+                clearProposal();
+                text('lab-status', 'Proposal discarded.');
+            });
+            click('apply-proposal', () => {
+                if (!proposal || tested !== source()) return resetResults();
+                const replacement = proposal;
+                clearProposal();
+                backToDraft();
+                write(replacement);
+                text('status', 'Changes applied to the draft. Rerun tests when ready.');
+            });
             async function loadHistory(params: Record<string, unknown> = {}) {
                 try {
                     history = (await call('studio.history', params)).versions;
@@ -568,6 +933,7 @@ export function studioActions() {
             changed();
             void refresh().catch(failure);
             return () => {
+                stopLab();
                 releaseTab();
                 events.abort();
                 window.clearTimeout(checking);

@@ -60,6 +60,17 @@ Linux system dependency installation may prompt for administrator approval. Refr
 
 Test each engine with a disposable site. Check the missing engine state before installing. Cancel approval and verify no window opens. Approve, verify same-origin navigation, and request a cross-origin navigation to confirm the session ends. In read-only mode verify clicks are unavailable. In interaction mode deny one button request and approve another. Check that disconnect, revoking launch and closing Studio all close the window. Relaunch and verify cookies and local storage from the previous session are absent. Check that an existing shared tab is unaffected.
 
+## Compare browsers
+
+1. Generate a draft, import a userscript or write one in the editor. Enable **Launch isolated browser** for Studio. The comparison runner uses separate Playwright installations, independently of any tab or browser selected in Compose.
+2. Install the test engines you need with `npx playwright@1.64.1 install chromium firefox webkit` in Terminal on macOS or PowerShell on Windows. On desktop Linux use `npx playwright@1.64.1 install --with-deps chromium firefox webkit`. Reopen **Compare browsers** after installing. Unavailable engines are disabled.
+3. Choose one or more installed engines. Use the built-in sample table or **Load HTML** to supply a representative local file up to 200 KB. The sample has a button, a heading and table headers. Try a script that adds an event listener to the button and reveals a new element. Set the click selector to `button` and the expected visible selector to the new element, for example `#details`.
+4. Check the name of the assistant for automatic compatibility review. Turn the checkbox off to run entirely local checks. **Review and run** opens FDO's confirmation window with the exact source, engines and optional click. Cancelling leaves the draft unchanged.
+5. Compare the cards for execution status, error category, detected blocks, element counts and visibility. Toggle **Show before** or **Show after** and enlarge a screenshot to inspect details. Each engine starts clean. A failed check in one engine does not prevent later tests.
+6. When enabled, AI review sends the source and per-engine measurements through a separate text request. Screenshots, fixture contents, selectors and raw browser errors are excluded from that request. Compare the suggested changes and review the complete proposal before applying. Discard it or apply it to the editor. Applying never installs or runs code. Select **Review and run** again to verify the proposed change.
+
+The test page uses an intercepted example.org address at 960 × 540. Fixture JavaScript, external resources and network access are blocked. No signed-in profile or existing tab is used. The runner executes the draft directly after the page loads, without implementing Tampermonkey grants, URL matching or injection timing. A click requires one matching element. The check observes the page for 600 ms after execution or the optional click. A pass means the observed checks succeeded. Verify longer workflows and extension-specific behavior separately. Screenshots over 220 KB are omitted.
+
 ## Review a script
 
 - Import a JavaScript file or edit the draft directly. Follow-up requests include the current script. Save a version before generating a revision if you want to keep the previous draft.
@@ -68,6 +79,8 @@ Test each engine with a disposable site. Check the missing engine state before i
 - Choose **Copy** or **Export .user.js**. Installation and testing on the target site are manual.
 
 ## Verification
+
+Set `FDO_TEST_COMPARISON=1` for the Electron suite to exercise generation, approval denial, a three-engine test with a Firefox-specific failure, local assistant review, applying a proposal and a fresh successful run. Use `FDO_TEST_MANAGED_BROWSERS=1` with `npm run test:unit -- --runInBand tests/unit/userscript-comparison.test.js` for real-engine checks.
 
 Set `FDO_TEST_MANAGED_BROWSERS=1` when running `npm run test:unit -- --runInBand tests/unit/plugin-browser-sessions.test.js` and the Electron suite below to test installed Firefox and WebKit against local fixtures. Neither test sends a live AI request.
 
