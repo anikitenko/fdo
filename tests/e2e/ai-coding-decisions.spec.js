@@ -96,7 +96,11 @@ test('developer questions wait for explicit submission and support editing and c
         if (!(await activity.isVisible())) await trigger.click();
         const meter = activity.getByRole('progressbar', {name:'File generation progress'});
         await expect(meter).toHaveAttribute('aria-valuetext','1 of 2 files complete, 1 remaining');
-        await activity.locator('summary').filter({hasText:'When should'}).click();
+        // React remounts effects in development. A leaked stream listener
+        // would record every question a second time in the activity panel.
+        const firstQuestion = activity.locator('summary').filter({hasText:'When should'});
+        await expect(firstQuestion).toHaveCount(1);
+        await firstQuestion.click();
         await expect(activity.locator('details[open]').filter({hasText:'On demand'})).toBeVisible();
         await expect(activity.getByText(/On demand/)).toBeInViewport({ratio:0.95});
         await activity.screenshot({path:testInfo.outputPath('live-progress.png'),animations:'disabled'});

@@ -1269,17 +1269,7 @@ export default function AiCodingAgentPanel({ codeEditor, response, setResponse, 
     const history = useMemo(() => activityEntries.filter(entry => !entry.metadata.operation), [activityEntries]);
     const hasActivity = activityEntries.length > 0;
 
-    // Store handlers in refs to ensure proper cleanup and prevent duplicates
-    const handlersRef = useRef({
-        delta: null,
-        done: null,
-        error: null
-    });
-
-    const listenersRegistered = useRef(false);
     useEffect(() => {
-        if (listenersRegistered.current) return; // Prevent double-registration
-        listenersRegistered.current = true;
         panelMountedRef.current = true;
         // Create handler functions
         const handleStreamDelta = (data) => {
@@ -1504,19 +1494,15 @@ export default function AiCodingAgentPanel({ codeEditor, response, setResponse, 
             scopeRetryInFlightRef.current = false;
         };
 
-        // Store handlers in ref for cleanup
-        handlersRef.current = {
-            delta: handleStreamDelta,
-            done: handleStreamDone,
-            error: handleStreamError,
-            cancelled: handleStreamCancelled,
-        };
-
-        // Register event handlers
-        window.electron.aiCodingAgent.on.streamDelta(handleStreamDelta);
-        window.electron.aiCodingAgent.on.streamDone(handleStreamDone);
-        window.electron.aiCodingAgent.on.streamError(handleStreamError);
-        window.electron.aiCodingAgent.on.streamCancelled?.(handleStreamCancelled);
+        // Each disposer owns the exact IPC wrapper registered by preload.
+        // Renderer callbacks can be proxied again when sent across the bridge.
+        const {on} = window.electron.aiCodingAgent;
+        const subscriptions = [
+            on.streamDelta(handleStreamDelta),
+            on.streamDone(handleStreamDone),
+            on.streamError(handleStreamError),
+            on.streamCancelled?.(handleStreamCancelled),
+        ];
 
         console.log('[AI Coding Agent] Event handlers registered');
 
@@ -1535,20 +1521,7 @@ export default function AiCodingAgentPanel({ codeEditor, response, setResponse, 
                 streamContentFlushTimerRef.current = null;
             }
             streamContentBufferRef.current = "";
-            // Use stored refs for cleanup to ensure we remove the exact same handlers
-            if (handlersRef.current.delta) {
-                window.electron.aiCodingAgent.off.streamDelta(handlersRef.current.delta);
-            }
-            if (handlersRef.current.done) {
-                window.electron.aiCodingAgent.off.streamDone(handlersRef.current.done);
-            }
-            if (handlersRef.current.error) {
-                window.electron.aiCodingAgent.off.streamError(handlersRef.current.error);
-            }
-            if (handlersRef.current.cancelled) {
-                window.electron.aiCodingAgent.off.streamCancelled?.(handlersRef.current.cancelled);
-            }
-            listenersRegistered.current = false;
+            for (const unsubscribe of subscriptions) unsubscribe?.();
             console.log('[AI Coding Agent] Event handlers cleaned up');
         };
     }, []); // Empty dependency array - only register once
