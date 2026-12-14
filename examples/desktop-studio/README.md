@@ -7,7 +7,7 @@ Use a separate conversation for each application. For example, keep a Terminal i
 1. Use an FDO build containing the [issue #61 desktop bridge](https://github.com/anikitenko/fdo/issues/61) with SDK 1.15.0 or later, host API 1.2 and the `aiDesktopSessions` feature. Use a signed-in native Codex **coding** assistant with its matching code-mode helper.
 2. Follow the [desktop server guide](../../docs/CODEX_MCP_TOOLS.md#external-desktop-servers) to install a trusted server. Select only the tools needed below. Assign the assistant, enable the server and save MCP permissions. On Windows, also update the server's `--tools` argument if it filters these tools. For the Terminal and Excel examples use the single argument `Snapshot,App,Click,Type,ControlStatus` after `--tools`.
 3. Choose **Create a plugin**, import this folder and review its permissions. In **Manage plugins**, grant **Control desktop apps**. This includes Host AI access, assistant listing and AI requests. No plugin shell, network, clipboard, file or storage grant is needed.
-4. Open Desktop Studio and select **Refresh**. Choose an app or enter its exact name, then check the assistant, model, server and allowed tools. **Start session** creates an empty conversation. It does not launch an application.
+4. Open Desktop Studio and select **Refresh**. Choose an app or enter its exact name, then check the assistant, model, server and allowed tools. **Start session** creates an empty conversation. It does not launch an application. Type your full request, including multiple numbered steps, and press Send. Starter buttons are optional drafts.
 
 | Server | Enabled tools | Limits |
 | --- | --- | --- |
@@ -35,6 +35,10 @@ Ask to open a folder in a file picker, or to double-click a named control in any
 - **macOS** checks the focused application, window and attached dialog against the MCP snapshot.
 - **Windows** checks the window title and handle. For a dialog such as “Save As” without an application name, FDO uses a fixed read-only Windows PowerShell query for the foreground and owner window handles. FDO matches the owner to the session app before and after approval. If the check is unavailable or ambiguous, input stops.
 - **Linux** selects a unique AT-SPI dialog in the chosen application and rechecks the window and element after approval. A literal double-click requires the element to expose that action. When the goal is simply to open an item, an advertised Activate action can do that in one request. FDO never simulates a double-click with two separate clicks.
+
+## Approve a menu command
+
+For an open menu, keep the pointer where it is and review the exact action in the FDO panel. Use the keyboard shortcut **shown in that panel**. The first choice is **⌘ Shift Y** on macOS or **Ctrl + Shift + Y** on Windows and Linux. If that shortcut is busy, FDO tries K instead of Y. The shortcut is active only while the panel is visible and approves one action. FDO checks the menu item again without switching apps. If it disappeared or changed, input stops. Some desktops block global shortcuts. Clicking the panel can dismiss a menu, so check the result before retrying.
 
 ## Follow a request
 

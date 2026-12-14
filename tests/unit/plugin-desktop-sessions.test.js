@@ -834,3 +834,36 @@ test('Linux blocks input if the live control changes during approval', async () 
     ).rejects.toThrow('TARGET_CHANGED');
     expect(calls().at(-1)).toEqual({ name: 'describe_ui', arguments: { element_ref: 'e5' } });
 });
+
+test('keyboard approval inspects an open menu without activating the app or replaying the click', async () => {
+    const menu = excel.replace('AXButton|Copilot', 'AXMenuItem|Save As');
+    const { call, calls } = await tools({
+        target: 'Microsoft Excel',
+        responses: [menu, menu, 'clicked'],
+        approve: async () => 'shortcut',
+    });
+    await call('Snapshot');
+    await call('Click', { loc: [940, 61] });
+    expect(calls().map((c) => c.name)).toEqual(['Snapshot', 'Snapshot', 'Click']);
+});
+test('keyboard approval fails closed if the menu disappears', async () => {
+    const menu = excel.replace('AXButton|Copilot', 'AXMenuItem|Save As');
+    const { call, calls } = await tools({
+        target: 'Microsoft Excel',
+        responses: [menu, excel],
+        approve: async () => 'shortcut',
+    });
+    await call('Snapshot');
+    await expect(call('Click', { loc: [940, 61] })).rejects.toThrow('TARGET_CHANGED');
+    expect(calls().map((c) => c.name)).toEqual(['Snapshot', 'Snapshot']);
+});
+test('a multiline task goes to the assistant intact without using any starter', async () => {
+    const { open, send, run, host } = endpoint();
+    const message =
+        '1. відкрий Excel\n\n2. створи новий документ "тестова автоматизація"\n3. заповни дати\n4. відкрий Copilot подвійним кліком';
+    send(open('Microsoft Excel'), message);
+    await tick();
+    expect(run.mock.calls[0][0].prompt).toContain('Current user request:\n' + message);
+    expect(run.mock.calls[0][0].prompt).toContain('Perform the current request directly');
+    host.close();
+});

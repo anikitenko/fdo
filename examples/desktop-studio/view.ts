@@ -178,9 +178,9 @@ export function desktopActions() {
                 thread.replaceChildren();
                 if (!s.messages.length)
                     thread.textContent =
-                        'Ask to open ' +
+                        'Describe what you want to do in ' +
                         s.target +
-                        ' or inspect an existing window. Use a starter below to draft your first request.';
+                        '. You can send several steps in one request.';
                 for (const message of s.messages) {
                     const block = document.createElement('article');
                     block.dataset.role = message.role;
@@ -514,11 +514,12 @@ export function desktopActions() {
                 clock = window.setInterval(elapsed, 1000);
                 el('activity').textContent = 'Waiting for the FDO confirmation dialog';
                 status('Requesting approval…');
+                s.messages.push({ role: 'You', text: prompt });
+                log(s);
                 try {
                     const initial = await call('send', { id: s.id, prompt, vision: vision.checked });
                     if (initial.steps?.length) s.progress = { steps: initial.steps, phase: initial.phase };
                     if (events.signal.aborted) return;
-                    s.messages.push({ role: 'You', text: prompt });
                     s.draft = input.value = '';
                     vision.checked = false;
                     log(s);

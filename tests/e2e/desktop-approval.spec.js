@@ -7,7 +7,19 @@ test('allowing desktop input leaves the target focused and removes the panel bef
         const target = await app.firstWindow();
         await target.bringToFront();
         const fixture = require.resolve('../../src/utils/plugins/runtime/confirmDesktopAction.cjs');
-        for (const action of ['allow', 'cancel', 'abort']) {
+        // Capture the registered callback in the isolated process. Avoid
+        // reserving a real system shortcut or sending global input during CI.
+        await app.evaluate(({ globalShortcut }) => {
+            const keys = new Map();
+            globalShortcut.register = (name, cb) => {
+                keys.set(name, cb);
+                return true;
+            };
+            globalShortcut.isRegistered = (name) => keys.has(name);
+            globalShortcut.unregister = (name) => keys.delete(name);
+            globalThis.approvalKeys = keys;
+        });
+        for (const action of ['allow', 'cancel', 'shortcut', 'abort']) {
             const opened = app.waitForEvent('window');
             await app.evaluate(({ BrowserWindow }, filename) => {
                 const { confirmDesktopAction } = process.mainModule.require(filename);
@@ -42,14 +54,18 @@ test('allowing desktop input leaves the target focused and removes the panel bef
             const panel = await opened;
             await expect(panel.locator('pre')).toHaveText('Copilot <button>test</button> (321,45)');
             await expect(panel.locator('button')).toHaveCount(2);
-            if (action === 'abort') await app.evaluate(() => globalThis.stopApproval());
+            await expect(panel.locator('#keys')).toContainText('without moving the pointer');
+            if (action === 'shortcut')
+                await app.evaluate(() => globalThis.approvalKeys.get('CommandOrControl+Shift+Y')());
+            else if (action === 'abort') await app.evaluate(() => globalThis.stopApproval());
             else await panel.locator('#' + action).click();
             expect(await app.evaluate(() => globalThis.approvalResult)).toEqual({
-                approved: action === 'allow',
+                approved: action === 'shortcut' ? 'shortcut' : action === 'allow',
                 blurred: false,
                 focused: true,
                 closed: true,
             });
+            expect(await app.evaluate(() => globalThis.approvalKeys.size)).toBe(0);
         }
     } finally {
         await closeElectronApp(app);

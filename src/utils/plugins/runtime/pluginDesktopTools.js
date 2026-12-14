@@ -288,8 +288,14 @@ export async function openDesktopTools(server, context, connect = openMcpConnect
             return result;
         };
         const review = async (input, detail) => {
-            await approve({ name, args: input, detail, description: actionDescription(name, input) });
+            const approval = await approve({
+                name,
+                args: input,
+                detail,
+                description: actionDescription(name, input),
+            });
             guard();
+            return approval;
         };
         // Return the inspection with the app result so Codex can use the
         // freshly checked controls without another model round trip.
@@ -362,13 +368,15 @@ export async function openDesktopTools(server, context, connect = openMcpConnect
             const mac = macWindow.exec(previous);
             const refocus = names.includes('App');
             const restore = mac && refocus && localizedName;
-            await review(
+            const approval = await review(
                 input,
                 previous +
                     '\n' +
                     row.slice(0, 180) +
                     (restore
-                        ? '\nWill refocus ' + localizedName + ' and recheck this control.'
+                        ? '\nMouse approval refocuses ' +
+                          localizedName +
+                          '. Keyboard approval keeps the menu in place.'
                         : refocus
                           ? '\nMay refocus this app after approval.'
                           : ''),
@@ -381,15 +389,18 @@ export async function openDesktopTools(server, context, connect = openMcpConnect
                 if (mac && /^(?:Application .+ not found\.|Failed to switch)/i.test(body.trim()))
                     deny('TARGET_CHANGED');
             };
-            if (restore) await switchTo(localizedName);
-            else if (mac && context.acquire && process.platform === 'darwin') {
+            // A switch closes transient menus even when the app is already
+            // frontmost. Keyboard approval requires an exact fresh match.
+            const preserveMenu = approval === 'shortcut';
+            if (restore && !preserveMenu) await switchTo(localizedName);
+            else if (!preserveMenu && mac && context.acquire && process.platform === 'darwin') {
                 // Without a verified way to restore focus, don't trust the
                 // worker's cached foreground app after the approval dialog.
                 connection = await context.acquire(connect, true);
             }
-            let fresh = (await inspect(false, restore)).body;
+            let fresh = (await inspect(false, restore && !preserveMenu)).body;
             let checked = await focus(fresh, target, cancelled);
-            if (!restore && !checked && refocus) {
+            if (!preserveMenu && !restore && !checked && refocus) {
                 await switchTo(mac?.[2] || target);
                 fresh = (await inspect(false, !!mac)).body;
                 checked = await focus(fresh, target, cancelled);

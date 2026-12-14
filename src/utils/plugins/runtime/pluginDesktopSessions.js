@@ -32,6 +32,8 @@ function buildPrompt(session, request, vision) {
         'Application for this session: ' +
             JSON.stringify(session.target) +
             '. Stay in this app. If the user needs another application, ask them to start another session.',
+        'Perform the current request directly, including numbered or multiline instructions. The starter buttons only draft prompts. Never redirect the user to them. For requested app actions use the assigned tools now, in order, and report which steps actually succeeded. If a tool or control is unavailable, explain the exact blocker and what remains. Reply in the user’s language.',
+        'Available desktop tools: ' + JSON.stringify(session.tools),
         'To open it use App launch, to return use App switch if available. The host supplies the app name. App returns a fresh Snapshot for inspection, so use that result directly. If App is unavailable ask the user to focus it. Inspect with Snapshot or list_windows and describe_ui. Never reuse references across requests.',
         ...(session.canSwitch && (session.localizedName || session.history.at(-1)?.phase === 'failed')
             ? [
@@ -163,6 +165,7 @@ export function createDesktopSessions({ pluginId, authorized, inventory, confirm
             const approved = await confirm(options, action?.name);
             check();
             if (!approved) throw new AIHostError('APPROVAL_DENIED');
+            return approved;
         };
         const timeout = setTimeout(() => stop(session, 'TIMEOUT'), timeoutMs);
         // Only the session owns the stdio transport. Each approved request
@@ -298,6 +301,7 @@ export function createDesktopSessions({ pluginId, authorized, inventory, confirm
                     serverId,
                     target,
                     fingerprint: selection.fingerprint,
+                    tools: [...selection.tools],
                     canSwitch: selection.tools.includes('App'),
                     history: [],
                     state: { phase: 'idle' },

@@ -201,6 +201,16 @@ test('Desktop Studio keeps drafts separate and requires host approval before run
         await expect(el('progress')).toBeHidden();
         await expect(el('prompt')).toHaveValue(/Copilot/);
         await expect(el('thread')).not.toContainText('command ls');
+        const task =
+            '1. відкрий Excel\n\n2. створи новий документ "тестова автоматизація"\n3. відкрий Copilot подвійним кліком';
+        await el('prompt').fill(task);
+        await el('send').click();
+        await expect(el('thread')).toContainText('тестова автоматизація');
+        await expect(el('thread')).not.toContainText('Use a starter');
+        await expect.poll(() => app.evaluate(() => globalThis.desktopReview?.detail)).toContain(task);
+        await app.evaluate(() => globalThis.declineDesktop());
+        await expect(el('activity')).toContainText('Declined');
+        expect(fs.existsSync(marker)).toBe(false);
     } finally {
         await closeElectronApp(app);
         fs.rmSync(profile, { recursive: true, force: true });
