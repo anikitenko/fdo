@@ -26,6 +26,7 @@ export function desktopActions() {
             const events = new AbortController();
             const el = (id: string) => document.getElementById(id)!;
             const btn = (id: string) => el(id) as HTMLButtonElement;
+            const apps = el('app-list') as HTMLSelectElement;
             const target = el('target') as HTMLInputElement;
             const choice = el('choice') as HTMLSelectElement;
             const input = el('prompt') as HTMLTextAreaElement;
@@ -84,9 +85,9 @@ export function desktopActions() {
             const label = (c: Choice) => c.assistant + ' · ' + c.model + ' / ' + c.server;
             function buttons() {
                 const busy = !!running || loading;
-                for (const id of ['new', 'close', 'refresh', 'terminal', 'excel', 'custom'])
+                for (const id of ['new', 'close', 'refresh', 'terminal', 'excel', 'powerpoint'])
                     btn(id).disabled = busy;
-                target.disabled = choice.disabled = busy;
+                apps.disabled = target.disabled = choice.disabled = busy;
                 btn('start').disabled = busy || !target.value.trim() || !choices[choice.selectedIndex];
                 btn('send').disabled = busy || !input.value.trim();
                 input.disabled = busy;
@@ -165,6 +166,18 @@ export function desktopActions() {
                             'Debug my DNS using read-only diagnostics in this terminal. Explain findings and ask before changing settings.',
                         ],
                     );
+                } else if (/powerpoint/i.test(s.target)) {
+                    starters.push(
+                        [
+                            'Review slide',
+                            'Review the current slide and suggest clearer wording without editing it.',
+                        ],
+                        ['Find Copilot', 'Find and click Copilot in this presentation.'],
+                        [
+                            'Draft a prompt',
+                            'Enter this prompt in Copilot without submitting it: Suggest a concise title and three key points for the current slide.',
+                        ],
+                    );
                 } else if (/excel/i.test(s.target)) {
                     starters.push(
                         ['Find Copilot', 'Find and click the Copilot icon in this workbook.'],
@@ -217,29 +230,35 @@ export function desktopActions() {
                     describe();
                 }
             }
-            for (const [id, name] of [
-                ['terminal', 'Terminal'],
-                ['excel', 'Microsoft Excel'],
-                ['custom', ''],
-            ]) {
+            const templates = {
+                terminal: 'Terminal',
+                excel: 'Microsoft Excel',
+                powerpoint: 'Microsoft PowerPoint',
+            };
+            function selectTarget(name: string) {
+                target.value = name;
+                apps.value = name;
+                if (apps.selectedIndex < 0) apps.selectedIndex = 0;
+                for (const [id, app] of Object.entries(templates))
+                    btn(id).setAttribute('aria-pressed', String(name === app));
+                buttons();
+            }
+            for (const [id, name] of Object.entries(templates)) {
                 on(id, 'click', () => {
-                    target.value = name;
-                    for (const option of ['terminal', 'excel', 'custom'])
-                        btn(option).setAttribute('aria-pressed', String(option === id));
-                    buttons();
+                    selectTarget(name);
                     target.focus();
                 });
             }
-            on('target', 'input', () => {
-                for (const id of ['terminal', 'excel', 'custom']) btn(id).removeAttribute('aria-pressed');
-                buttons();
+            on('app-list', 'change', () => {
+                selectTarget(apps.value);
+                if (!apps.value) target.focus();
             });
+            on('target', 'input', () => selectTarget(target.value));
             on('choice', 'change', describe);
             on('refresh', 'click', refresh);
             on('new', 'click', () => {
                 show();
-                target.value = '';
-                for (const id of ['terminal', 'excel', 'custom']) btn(id).removeAttribute('aria-pressed');
+                selectTarget('');
                 return refresh();
             });
             on('start', 'click', async () => {

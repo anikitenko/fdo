@@ -116,10 +116,8 @@ async function tools({
         vision: false,
     };
     const close = jest.fn(async () => {});
-    const proxy = await openDesktopTools({ transport: 'stdio', enabledTools }, context, async () => ({
-        client: { request },
-        close,
-    }));
+    const connection = { client: { request }, close };
+    const proxy = await openDesktopTools({ transport: 'stdio', enabledTools }, context, async () => connection);
     const call = (name, args = {}) =>
         proxy.client.request({ method: 'tools/call', params: { name, arguments: args } });
     return { context, call, proxy, close, controller, calls: () => request.mock.calls.map(([r]) => r.params) };
@@ -177,10 +175,11 @@ test('a denied click never reaches the server', async () => {
     await expect(call('Click', { loc: [120, 60] })).rejects.toThrow('APPROVAL_DENIED');
     expect(calls()).toHaveLength(1);
 });
-test('Windows focus and control coordinates support Copilot with a fresh inspection', async () => {
-    const excel =
+test.each(['Excel', 'PowerPoint'])('Windows %s controls support Copilot with a fresh inspection', async (app) => {
+    const snapshot =
         'Focused Window:\n    Name     Depth    Status    Width    Height    Handle\n---------  -----  --------  ------  -------  --------\nBook1 - Excel    0  Normal    1024    768    1234\n\nUI Tree:\ndesktop\n└── window "Book1 - Excel"\n    └── [#3] (12,23) button "Copilot"  [action: click]';
-    const { call, calls } = await tools({ target: 'Microsoft Excel', responses: [excel, excel] });
+    const body = snapshot.replaceAll('Book1 - Excel', 'Document1 - ' + app);
+    const { call, calls } = await tools({ target: 'Microsoft ' + app, responses: [body, body] });
     await call('Snapshot');
     await call('Click', { loc: [12, 23] });
     expect(calls().at(-1)).toEqual({ name: 'Click', arguments: { loc: [12, 23] } });
@@ -240,4 +239,35 @@ test('unrelated window controls cannot be read or clicked through the focused ap
     expect(JSON.stringify(await call('Snapshot'))).not.toContain('Mail');
     await expect(call('Click', { loc: [120, 80] })).rejects.toThrow('TARGET_CHANGED');
     expect(calls()).toHaveLength(1);
+});
+
+test('localized app names and window titles are joined by bundle ID before typing', async () => {
+    const body = [
+        'Focused Window:',
+        'scratch — zsh (com.apple.Terminal) - Active',
+        '',
+        'Open Applications:',
+        'Термінал (com.apple.Terminal) - Active',
+        'Mail (com.apple.mail) - Visible',
+        '',
+        'List of Interactive Elements:',
+        '1|Термінал|AXTextArea|Shell|(120,60)|{}',
+        '2|Mail|AXButton|Send|(5,5)|{}',
+        '',
+        'List of Scrollable Elements:',
+        '3|Термінал|AXScrollArea|Shell|(120,60)|{}',
+    ].join('\n');
+    const other = body.replace('scratch — zsh (com.apple.Terminal)', 'Terminal (com.apple.mail)');
+    const { call, calls } = await tools({
+        responses: [JSON.stringify([body]), 'Switched', JSON.stringify([body])],
+    });
+    const view = JSON.stringify(await call('Snapshot'));
+    expect(view).toContain('AXTextArea');
+    expect(view).not.toContain('Mail');
+    await call('Type', { loc: [120, 60], text: 'ls', press_enter: true });
+    expect(calls()[1]).toEqual({ name: 'App', arguments: { mode: 'switch', name: 'Термінал' } });
+    expect(calls().at(-1).name).toBe('Type');
+    const wrong = await tools({ responses: [other] });
+    expect(JSON.stringify(await wrong.call('Snapshot'))).not.toContain('AXTextArea');
+    await expect(wrong.call('Click', { loc: [120, 60] })).rejects.toThrow('TARGET_CHANGED');
 });

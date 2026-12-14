@@ -65,26 +65,81 @@ const catalog = [
     }),
 ];
 
+// MacOS-MCP identifies the focused *window* by its title, but labels controls
+// with the localized *application* name. Join the two by bundle identifier.
+const bundles = new Map([
+    ['terminal', 'com.apple.Terminal'],
+    ['microsoft excel', 'com.microsoft.Excel'],
+    ['microsoft powerpoint', 'com.microsoft.Powerpoint'],
+    ['finder', 'com.apple.finder'],
+    ['textedit', 'com.apple.TextEdit'],
+    ['calendar', 'com.apple.iCal'],
+    ['notes', 'com.apple.Notes'],
+    ['safari', 'com.apple.Safari'],
+    ['calculator', 'com.apple.calculator'],
+    ['preview', 'com.apple.Preview'],
+    ['system settings', 'com.apple.systempreferences'],
+    ['visual studio code', 'com.microsoft.VSCode'],
+]);
+const macWindow = /^(.+) \(([\w.-]+)\) - (?:Active|Fullscreen)$/;
+function listedApps(body, bundle) {
+    const apps = /^\s*Open Applications:\s*\n([\s\S]+?)\n\s*\n/m.exec(body)?.[1];
+    return (
+        apps
+            ?.split(/\r?\n/)
+            .map((line) => /^(.+) \(([\w.-]+)\) - (\w+)$/.exec(line.trim()))
+            .filter((item) => item && item[2] === bundle) || []
+    );
+}
+function activeApp(body, block) {
+    const focused = macWindow.exec(block);
+    if (!focused) return '';
+    const matches = listedApps(body, focused[2]);
+    if (matches.length > 1) return '';
+    if (!matches.length) return focused[1];
+    return ['Active', 'Fullscreen'].includes(matches[0][3]) ? matches[0][1] : '';
+}
+// FastMCP serializes a text-only list as JSON. A snapshot with an image
+// instead carries a plain text content item alongside the image.
+function snapshotText(raw) {
+    if (!raw.trimStart().startsWith('[')) return raw;
+    try {
+        const items = JSON.parse(raw);
+        if (Array.isArray(items) && items.length === 1 && typeof items[0] === 'string') return items[0];
+    } catch {}
+    deny('INVALID_RESPONSE');
+}
 function focus(body, target) {
     const block = /^\s*Focused Window:\s*\n([\s\S]+?)\n\s*\n/m.exec(body)?.[1]?.trim();
     if (!block) return '';
+    const wanted = target.toLowerCase();
+    const mac = macWindow.exec(block);
+    if (mac) {
+        const app = activeApp(body, block);
+        const bundle = bundles.get(wanted);
+        if (!app || (bundle && mac[2] !== bundle)) return '';
+        return bundle || [app, mac[1], mac[2]].some((name) => name.toLowerCase() === wanted) ? block : '';
+    }
     const lines = block.split(/\r?\n/);
-    const app = /^(.+?) \([^)]+\) - (?:Active|Fullscreen)$/.exec(block)?.[1];
     const title =
         lines.length === 3 && /^Name\s+Depth\s+Status/.test(lines[0]) ? lines[2].trim().split(/\s{2,}/)[0] : '';
-    const match = (app || title).toLowerCase();
-    const wanted = target.toLowerCase();
-    const suffix = wanted === 'microsoft excel' ? 'excel' : wanted;
-    return match === wanted || (!app && (match === suffix || match.endsWith(' - ' + suffix))) ? block : '';
+    const match = title.toLowerCase();
+    const suffix = wanted.replace(/^microsoft (excel|powerpoint)$/, '$1');
+    return match === wanted || match === suffix || match.endsWith(' - ' + suffix) ? block : '';
 }
 
 // Snapshot may include controls for the taskbar, other windows and desktop.
 // Keep the focused app's rows. Opt-in images, unlike text, still span the display.
 function project(body, block) {
     const lines = body.split(/\r?\n/);
-    const app = /^(.+?) \([^)]+\) - (?:Active|Fullscreen)$/.exec(block)?.[1];
+    const app = activeApp(body, block);
     if (app) {
-        const fields = lines.filter((line) => /^\s*\d+\|/.test(line) && line.split('|')[1] === app);
+        // A terminal text area and its containing scroll area share a center.
+        // Only interactive rows are input targets. Scroll containers are not.
+        const fields = body
+            .split(/^\s*List of Scrollable Elements:/m, 1)[0]
+            .split(/\r?\n/)
+            .filter((line) => /^\s*\d+\|/.test(line) && line.split('|')[1] === app);
         return [block, 'id|window|control_type|name|coords|metadata', ...fields].join('\n');
     }
     const title = block
@@ -115,7 +170,8 @@ function control(body, [x, y]) {
         const row = /^[│\s├└─]*(?:\[#\d+\] )?(\(-?\d+,-?\d+\)) .+  \[action:/.exec(line);
         return row?.[1] === point;
     });
-    return matches.length === 1 ? matches[0].trim() : '';
+    // Other applications' menu items can renumber macOS rows when focus changes.
+    return matches.length === 1 ? matches[0].trim().replace(/^\d+\|/, '') : '';
 }
 
 export async function openDesktopTools(server, context, connect = openMcpConnection) {
@@ -123,7 +179,7 @@ export async function openDesktopTools(server, context, connect = openMcpConnect
     const names = desktopToolNames(server);
     const tools = catalog.filter((tool) => names.includes(tool.name));
     check();
-    const connection = await connect(server);
+    let connection = await connect(server);
     let closing,
         busy = false,
         budget = 32,
@@ -131,6 +187,8 @@ export async function openDesktopTools(server, context, connect = openMcpConnect
         lastBody = '',
         root = '';
     const refs = new Map();
+    const bundle = bundles.get(target.toLowerCase());
+    let localizedName;
     const close = () => {
         signal.removeEventListener('abort', disconnect);
         return (closing ??= connection.close());
@@ -158,6 +216,21 @@ export async function openDesktopTools(server, context, connect = openMcpConnect
             check();
             if (closing || cancelled.aborted) deny('CANCELLED');
         };
+        // A long-lived MacOS-MCP worker can retain the previous frontmost
+        // application after launching an app or displaying a native prompt.
+        const refreshFocus = async () => {
+            if (process.platform !== 'darwin') return;
+            guard();
+            const fresh = await connect(server);
+            if (closing || cancelled.aborted) {
+                await fresh.close();
+                deny('CANCELLED');
+            }
+            const old = connection;
+            connection = fresh;
+            if (old !== fresh) await old.close();
+            guard();
+        };
         const invoke = async (tool, input) => {
             guard();
             if (!names.includes(tool)) deny();
@@ -173,7 +246,7 @@ export async function openDesktopTools(server, context, connect = openMcpConnect
                 .map((c) => c.text)
                 .join('\n');
             if (body.length > 200000) deny('INVALID_RESPONSE');
-            return { body, result };
+            return { body: tool === 'Snapshot' ? snapshotText(body) : body, result };
         };
         const review = async (input, detail) => {
             await approve({ name, args: input, detail });
@@ -182,6 +255,10 @@ export async function openDesktopTools(server, context, connect = openMcpConnect
         if (name === 'Snapshot') {
             const { body, result } = await invoke(name, { use_vision: vision });
             snapshot();
+            // Prefer the observed localized display name. MacOS-MCP otherwise
+            // queries every app for its AX title before trying a bundle ID.
+            const matches = bundle && listedApps(body, bundle);
+            localizedName = matches?.length === 1 && plain(matches[0][1]) ? matches[0][1] : undefined;
             previous = focus(body, target);
             if (!previous)
                 return text(
@@ -201,7 +278,8 @@ export async function openDesktopTools(server, context, connect = openMcpConnect
         let input = args;
         if (name === 'App') {
             if (!['launch', 'switch'].includes(args.mode)) deny();
-            input = { mode: args.mode, name: target };
+            const switchName = localizedName || (process.platform === 'darwin' && bundle) || target;
+            input = { mode: args.mode, name: args.mode === 'switch' ? switchName : target };
             await review(input);
         } else if (name === 'Click' || name === 'Type') {
             if (
@@ -217,17 +295,28 @@ export async function openDesktopTools(server, context, connect = openMcpConnect
             }
             const row = control(lastBody, args.loc);
             if (!row) deny('TARGET_CHANGED');
+            const mac = macWindow.exec(previous);
+            const refocus = names.includes('App');
+            const restore = mac && refocus && localizedName;
             await review(
                 input,
                 previous +
                     '\n' +
                     row.slice(0, 180) +
-                    (names.includes('App') ? '\nMay refocus this app after approval.' : ''),
+                    (restore
+                        ? '\nWill refocus ' + localizedName + ' and recheck this control.'
+                        : refocus
+                          ? '\nMay refocus this app after approval.'
+                          : ''),
             );
+            // Native review takes focus. On macOS restore the verified app
+            // first, then use a fresh server to validate the window and row.
+            if (restore) await invoke('App', { mode: 'switch', name: localizedName });
+            if (mac) await refreshFocus();
             let fresh = (await invoke('Snapshot', { use_vision: false })).body;
-            // A native approval dialog can take focus. Only the assigned server can restore it.
-            if (!focus(fresh, target) && names.includes('App')) {
-                await invoke('App', { mode: 'switch', name: target });
+            if (!restore && !focus(fresh, target) && refocus) {
+                await invoke('App', { mode: 'switch', name: mac?.[2] || target });
+                if (mac) await refreshFocus();
                 fresh = (await invoke('Snapshot', { use_vision: false })).body;
             }
             if (focus(fresh, target) !== previous || control(project(fresh, previous), args.loc) !== row)
@@ -273,6 +362,7 @@ export async function openDesktopTools(server, context, connect = openMcpConnect
         refs.clear();
         const { body } = await invoke(name, input);
         acted();
+        if (name === 'App') await refreshFocus();
         return text(body);
     }
     return {

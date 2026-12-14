@@ -96,10 +96,16 @@ export function renderStudio() {
         },
         '& #templates i': { fontSize: '20px', color: '#bba5ff', marginBottom: '6px' },
         '& #templates #excel i': { color: '#8ce3bd' },
+        '& #templates #powerpoint i': { color: '#ffac88' },
+        '& #apps': {
+            display: 'grid',
+            gridTemplateColumns: 'repeat(auto-fit,minmax(min(100%,210px),1fr))',
+            gap: '12px',
+        },
         '& #templates small': { fontSize: '12px', color: '#bbc2da', fontWeight: 400 },
         '& #templates [aria-pressed=true]': { background: '#302a49', borderColor: '#af93ec' },
         '& #setup .line label': { marginBottom: 0, marginRight: 'auto' },
-        '& #setup select': { marginTop: '6px' },
+        '& #setup #choice': { marginTop: '6px' },
         '& #chat': { gap: 0, minHeight: 'min(700px,84vh)' },
         '& #chat-top, & #composer': { padding: '18px 22px', background: '#1d2030' },
         '& #chat-top': { borderBottom: '1px solid #373c52' },
@@ -131,6 +137,20 @@ export function renderStudio() {
     const icon = (name: string) => dom.createElement('i', { class: 'fas fa-' + name, 'aria-hidden': 'true' }, '');
     const muted = css('muted'),
         stack = css('stack');
+    const apps = [
+        'Calculator',
+        'Calendar',
+        'Finder',
+        'Microsoft Excel',
+        'Microsoft PowerPoint',
+        'Notes',
+        'Preview',
+        'Safari',
+        'System Settings',
+        'Terminal',
+        'TextEdit',
+        'Visual Studio Code',
+    ];
     return dom.renderHTML(`<main class="${shell}">
         <header><span class="mark">${icon('desktop')}</span><div><h1>Desktop Studio</h1><p class="${muted}">Application sessions</p></div>
         <span role="status" aria-live="polite" id="status">Checking connections…</span></header>
@@ -143,10 +163,13 @@ export function renderStudio() {
             <div><p class="overline">New session</p><h2>Which app are you working in?</h2></div>
             <div id="templates">
               <button id="terminal">${icon('terminal')} Terminal<small>Run a command or investigate DNS</small></button>
-              <button id="excel">${icon('table')} Excel<small>Find Copilot and draft a prompt</small></button>
-              <button id="custom">${icon('window-restore')} Other app<small>Choose a name or window title</small></button>
+              <button id="excel">${icon('table')} Microsoft Excel<small>Find Copilot and draft a prompt</small></button>
+              <button id="powerpoint">${icon('file-powerpoint')} Microsoft PowerPoint<small>Review slides or draft a Copilot prompt</small></button>
             </div>
-            <div><label for="target">Application or exact window title</label><input id="target" maxlength="64" placeholder="e.g. Terminal, Microsoft Excel or TextEdit"/></div>
+            <div id="apps">
+              <div><label for="app-list">Application</label><select id="app-list"><option value="">Custom app</option>${apps.map((name) => '<option>' + name + '</option>').join('')}</select></div>
+              <div><label for="target">App name or window title</label><input id="target" maxlength="64" placeholder="Enter an exact name"/></div>
+            </div>
             <div><div class="line"><label for="choice">Codex assistant and desktop server</label><button id="refresh">${icon('sync')} Refresh</button></div>
             <select id="choice"></select><p class="${muted}" id="help"></p></div>
             <p class="${muted}">Starting a session only sets the context. FDO asks before sharing desktop content with Codex and before each action.</p>

@@ -11,12 +11,18 @@ Use a separate conversation for each application. For example, keep a Terminal i
 
 | Server | Enabled tools | Limits |
 | --- | --- | --- |
-| CursorTouch | `Snapshot` for inspection, `App` to open or switch, `Click` for a single left click, `Type` for text with optional Enter. Allow `ControlStatus` on Windows for release. | Requires a recognizable focused window and a control with coordinates in the text snapshot. The app name on macOS or the window title or app suffix on Windows must match. |
+| CursorTouch | `Snapshot` for inspection, `App` to open or switch, `Click` for a single left click, `Type` for text with optional Enter. Allow `ControlStatus` on Windows for release. | Requires a recognizable focused window and a control with coordinates in the text snapshot. On macOS, Desktop Studio checks the focused window against the application's bundle identifier and looks up its localized name. On Windows the window title or app suffix must match. |
 | linux-desktop-mcp | `list_windows` and `describe_ui` for inspection. Optionally allow `get_element_text`, `set_element_value` and `invoke_element_action`. | Open the app yourself and enter a unique accessible title. AT-SPI can replace editable values and invoke supported controls. It cannot launch apps or reliably type into terminal emulators. |
+
+## Choose an application
+
+Terminal, Microsoft Excel and Microsoft PowerPoint have quick picks. The list also includes Calculator, Calendar, Finder, Notes, Preview, Safari, System Settings, TextEdit and Visual Studio Code. These are suggestions. The list does not check what is installed. Use **Custom app** for a different application or exact window title.
+
+For PowerPoint, open a presentation and try **Review slide**. **Draft a prompt** asks Codex to enter a request in Copilot and leave it unsent.
 
 ## Try two sessions
 
-- **Terminal**. Select the name your server reports, such as Terminal or iTerm2. Send “Open Terminal and confirm it is ready.” Then send “Run the command ls here.” Check the active window, click location, text and Enter flag before approving. Next try “Debug my DNS using read-only diagnostics. Explain each result before proposing a change.” Commands run with the terminal's current privileges. Use a disposable, non-elevated shell with a clear prompt.
+- **Terminal**. Use the Terminal quick pick even on localized Macs, or enter a different app name such as iTerm2. Send “Open Terminal and confirm it is ready.” Then send “Run the command ls here.” Check the active window, click location, text and Enter flag before approving. Next try “Debug my DNS using read-only diagnostics. Explain each result before proposing a change.” Commands run with the terminal's current privileges. Use a disposable, non-elevated shell with a clear prompt.
 - **Excel**. Choose **New session**, enter Microsoft Excel or the matching title and open a disposable workbook. Ask “Find and click Copilot.” Then “Enter this prompt in Copilot without submitting it: Summarize the visible rows.” Review the typed text and leave Enter off. The Copilot button depends on the installation and account. Sending content to Copilot is a separate disclosure.
 - Return to Terminal in **Sessions**. Ask “What did we learn?” Only completed turns from that session are included. The host sends up to eight prior exchanges, each with up to 4,000 characters of the answer. Commands, paths and results can appear in that context. The UI retains the last 32 messages. Close a session to discard it. There are at most 12 sessions per plugin instance.
 
