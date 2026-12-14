@@ -43,15 +43,15 @@ export function desktopActions() {
                 timer = 0,
                 clock = 0;
             const messages: Record<string, string> = {
-                ACCESS_DENIED: 'Grant Control desktop apps in Manage plugins, then refresh.',
+                ACCESS_DENIED: 'Desktop access is unavailable. Check Control desktop apps in Manage plugins. If already granted, reload the plugin.',
                 ASSISTANT_STALE: 'Assistant or MCP permissions changed. Close this session and create a new one.',
                 SESSION_CLOSED: 'Session expired. Start a new session.',
                 SESSION_LIMIT: 'Close a session before adding another.',
                 APPROVAL_DENIED: 'Declined. No further actions will run.',
-                RATE_LIMITED: 'Another desktop request is running or finishing. Try again shortly.',
+                RATE_LIMITED: 'A desktop request is busy or reached its tool limit. Wait for it to finish, then continue with a smaller step.',
                 TARGET_CHANGED: 'Could not verify the target. Check the active app and window before retrying.',
                 INSPECTION_FAILED: 'Desktop tool failed. Check server permissions and the target window.',
-                INVALID_REQUEST: 'Check the app name and request length.',
+                INVALID_REQUEST: 'Check the app name, request length and supported desktop actions.',
                 MCP_UNAVAILABLE: 'Check your MCP server and its assignment in AI Extensions.',
                 PROVIDER_UNAVAILABLE: 'Check the Codex CLI installation and sign-in.',
                 PROVIDER_FAILED: 'Codex could not complete the request. Check sign-in and model availability.',

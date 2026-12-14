@@ -156,16 +156,16 @@ test('only explicitly assigned desktop tools are forwarded and each mutation is 
     expect(close).toHaveBeenCalledTimes(1);
 });
 test.each([
-    ['Shell', {}],
+
     ['App', { mode: 'launch_executable' }],
     ['App', { mode: 'launch', name: 'Other' }],
     ['Snapshot', { save_path: '/tmp/output' }],
     ['Type', { loc: [120, 60], text: 'ls\n' }],
-    ['Click', { loc: [0, 0] }],
+
 ])('rejects unsupported %s parameters', async (name, args) => {
     const { call, calls } = await tools();
     await call('Snapshot');
-    await expect(call(name, args)).rejects.toThrow();
+    await expect(call(name, args)).resolves.toMatchObject({isError: true});
     expect(calls()).toHaveLength(1);
 });
 test.each([
@@ -652,7 +652,7 @@ test('one approved double click uses the inspected Excel coordinates after focus
 test.each([0, 3, '2', null, 1.5])('blocks unsupported click count %p before approval', async (clicks) => {
     const { call, calls, context } = await tools();
     await call('Snapshot');
-    await expect(call('Click', { loc: [120, 60], clicks })).rejects.toThrow('ACCESS_DENIED');
+    await expect(call('Click', { loc: [120, 60], clicks })).resolves.toMatchObject({isError: true});
     expect(context.approve).not.toHaveBeenCalled();
     expect(calls()).toHaveLength(1);
 });
@@ -792,7 +792,7 @@ test('Linux double-click cannot be simulated with two clicks on a control withou
     await call('describe_ui', { element_ref: 'e2' });
     await expect(
         call('invoke_element_action', { element_ref: 'e5', action_name: 'double-click' }),
-    ).rejects.toThrow('ACCESS_DENIED');
+    ).rejects.toThrow('INVALID_REQUEST');
     expect(context.approve).not.toHaveBeenCalled();
     expect(calls()).toHaveLength(2);
 });
@@ -964,4 +964,45 @@ test('late session grants after cancellation cannot authorize a later request', 
     expect(confirm).toHaveBeenCalledTimes(2);
     expect(run).toHaveBeenCalledTimes(1);
     host.close();
+});
+
+test('an unavailable tool and an unverified location still stop the request', async () => {
+    for (const [name, args, code] of [
+        ['Shell', {}, 'MCP_UNAVAILABLE'],
+        ['Click', { loc: [0, 0] }, 'TARGET_CHANGED'],
+    ]) {
+        const { call, calls, context } = await tools();
+        await call('Snapshot');
+        await expect(call(name, args)).rejects.toThrow(code);
+        expect(context.fail).toHaveBeenCalledWith(code);
+        expect(calls()).toHaveLength(1);
+    }
+});
+
+test('invalid table input can be corrected without losing session approval or dispatching bad text', async () => {
+    const { open, turn, confirm, connections, host } = connectedSession(JSON.stringify([localizedTerminal]));
+    confirm.mockResolvedValueOnce('session');
+    const id = open('Terminal');
+    const loc = [120, 60];
+    const result = await turn(id, [
+        ['Snapshot'],
+        ['Type', { loc, text: 'private\tdata\n' }],
+        ['Type', { loc, text: 'corrected' }],
+    ]);
+    expect(result.phase).toBe('completed');
+    expect(result.steps.map(s => s.label)).toContain('Rejected invalid Type arguments before execution');
+    expect(JSON.stringify(result.steps)).not.toContain('private');
+    const sent = connections[0].client.request.mock.calls.map(([r]) => r.params);
+    expect(sent.filter(c => c.name === 'Type').map(c => c.arguments.text)).toEqual(['corrected']);
+    await turn(id);
+    expect(confirm).toHaveBeenCalledTimes(1);
+    host.close();
+});
+
+test('a request over the tool limit reports a limit, not missing plugin access', async () => {
+    const { call, context, calls } = await tools();
+    for (let i = 0; i < 32; i++) await call('Snapshot');
+    await expect(call('Snapshot')).rejects.toThrow('RATE_LIMITED');
+    expect(context.fail).toHaveBeenCalledWith('RATE_LIMITED');
+    expect(calls()).toHaveLength(32);
 });

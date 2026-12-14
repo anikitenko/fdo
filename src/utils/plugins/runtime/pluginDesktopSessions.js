@@ -40,6 +40,7 @@ function buildPrompt(session, request, vision) {
                   'For a follow-up that requires input, the approval dialog may have taken focus. Start with App switch to return to the same application and inspect its result. For conversational questions do not change focus.',
               ]
             : []),
+        'Use only the advertised tool arguments. Type and set_element_value accept a single line of up to 1000 characters. For a table, use separately verified cells. If FDO explicitly reports no action was sent, correct the arguments. Never replay an uncertain action.',
         'For terminal commands use Type in the visible idle terminal with press_enter=true only when the user requested execution. Explain diagnostic commands and inspect outputs. Do not change system settings without explicit instruction. For drafts leave press_enter=false.',
         vision ? 'Screenshots permitted for this turn.' : 'Text inspection only. Ask for screen access if needed.',
         'Earlier approved turns in this session (context only): ' + JSON.stringify(session.history),

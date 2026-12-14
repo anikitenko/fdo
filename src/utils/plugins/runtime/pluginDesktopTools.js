@@ -19,7 +19,7 @@ export function desktopToolNames(server) {
         return treeTools.filter((name) => tools.includes(name));
     return [];
 }
-const deny = (code = 'ACCESS_DENIED') => {
+const deny = (code) => {
     throw new AIHostError(code);
 };
 const text = (value) => ({ content: [{ type: 'text', text: value }] });
@@ -29,7 +29,12 @@ const plain = (value) =>
     value.length <= 1000 &&
     !/[\x00-\x1f\x7f\u2028-\u202e\u2066-\u2069]/u.test(value);
 const ref = { type: 'string', pattern: '^e[0-9]+$' };
-const string = { type: 'string', maxLength: 1000 };
+const string = {
+    type: 'string',
+    minLength: 1,
+    maxLength: 1000,
+    description: 'One line of text without control characters, tabs or line breaks.',
+};
 const loc = { type: 'array', items: { type: 'integer' }, minItems: 2, maxItems: 2 };
 function schema(name, description, properties = {}, required = Object.keys(properties)) {
     return {
@@ -227,15 +232,22 @@ export async function openDesktopTools(server, context, connect = openMcpConnect
     async function call(params, options) {
         const { name, arguments: args = {} } = params;
         const shape = tools.find((tool) => tool.name === name)?.inputSchema;
+        if (!shape) deny('MCP_UNAVAILABLE');
+        // Only errors detected before dispatch can be corrected in this turn.
+        // Keep the exact request private and never retry an action on the host.
+        const invalid = (hint) => {
+            report('Rejected invalid ' + name + ' arguments before execution');
+            return { isError: true, ...text('No action was sent. ' + hint) };
+        };
         if (
-            !shape ||
             !args ||
             typeof args !== 'object' ||
             Array.isArray(args) ||
             Object.keys(args).some((k) => !Object.hasOwn(shape.properties, k)) ||
             shape.required.some((k) => !Object.hasOwn(args, k))
         )
-            deny();
+            return invalid('Use only the declared arguments for ' + name + '. ' +
+                (Object.keys(shape.properties).join(', ') || 'This tool takes no arguments.'));
         const cancelled = options.signal ? AbortSignal.any([signal, options.signal]) : signal;
         const guard = () => {
             check();
@@ -243,7 +255,7 @@ export async function openDesktopTools(server, context, connect = openMcpConnect
         };
         const invoke = async (tool, input) => {
             guard();
-            if (!names.includes(tool)) deny();
+            if (!names.includes(tool)) deny('MCP_UNAVAILABLE');
             if (tool === 'Snapshot')
                 report(
                     name === 'Snapshot' || name === 'App'
@@ -302,7 +314,7 @@ export async function openDesktopTools(server, context, connect = openMcpConnect
         if (name === 'Snapshot' || name === 'App') {
             let prefix = '';
             if (name === 'App') {
-                if (!['launch', 'switch'].includes(args.mode) || --budget < 0) deny();
+                if (!['launch', 'switch'].includes(args.mode)) return invalid('Use launch or switch.');
                 const switchName = localizedName || (process.platform === 'darwin' && bundle) || target;
                 const input = { mode: args.mode, name: args.mode === 'switch' ? switchName : target };
                 await review(input);
@@ -356,11 +368,15 @@ export async function openDesktopTools(server, context, connect = openMcpConnect
                 !args.loc.every(Number.isSafeInteger)
             )
                 deny('TARGET_CHANGED');
-            if (name === 'Click' && 'clicks' in args && ![1, 2].includes(args.clicks)) deny();
+            if (name === 'Click' && 'clicks' in args && ![1, 2].includes(args.clicks))
+                return invalid('Use the integer 1 or 2 for clicks.');
             // Capture the approved coordinates independently of the pointer and caller.
             input = { ...args, loc: [...args.loc] };
             if (name === 'Type') {
-                if (!plain(args.text) || ('press_enter' in args && typeof args.press_enter !== 'boolean')) deny();
+                if (!plain(args.text))
+                    return invalid('Use 1–1000 characters without tabs, line breaks or control characters. For tables, enter one verified field at a time. Never submit unless requested.');
+                if ('press_enter' in args && typeof args.press_enter !== 'boolean')
+                    return invalid('Use a boolean for press_enter. Only submit when requested.');
                 input.press_enter = args.press_enter === true;
             }
             const row = control(lastBody, input.loc);
@@ -422,19 +438,20 @@ export async function openDesktopTools(server, context, connect = openMcpConnect
                 snapshot();
                 return text(body);
             }
-            if (!refs.has(key)) deny();
+            if (!refs.has(key)) deny('TARGET_CHANGED');
             if (name === 'get_element_text') {
                 const { body } = await invoke(name, input);
                 snapshot();
                 return text(body);
             }
-            if (name === 'set_element_value' && !plain(args.new_value)) deny();
+            if (name === 'set_element_value' && !plain(args.new_value))
+                return invalid('Use 1–1000 characters without tabs, line breaks or control characters.');
             const row = refs.get(key);
             if (name === 'invoke_element_action') {
                 const action = args.action_name;
-                if (!treeActions.includes(action)) deny();
+                if (!treeActions.includes(action)) return invalid('Use an advertised action.');
                 const actions = / actions=([^\r\n]+)$/.exec(row)?.[1].toLowerCase().split('|') || [];
-                if (doubleClickActions.includes(action) && !actions.includes(action)) deny();
+                if (doubleClickActions.includes(action) && !actions.includes(action)) deny('INVALID_REQUEST');
             }
             await review(input, root.app + ' · ' + root.title + '\n' + row.slice(0, 180));
             // The server issues new reference IDs on every read. Recheck the
@@ -463,7 +480,13 @@ export async function openDesktopTools(server, context, connect = openMcpConnect
             },
             async request(message, _schema, options = {}) {
                 if (closing) deny('CANCELLED');
-                if (busy || message.method !== 'tools/call' || --budget < 0) deny();
+                check();
+                if (busy) deny('RATE_LIMITED');
+                if (message.method !== 'tools/call') deny('INVALID_REQUEST');
+                if (--budget < 0) {
+                    context.fail('RATE_LIMITED');
+                    deny('RATE_LIMITED');
+                }
                 busy = true;
                 try {
                     return await call(message.params, options);
