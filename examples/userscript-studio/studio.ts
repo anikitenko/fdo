@@ -52,18 +52,20 @@ export function buildTask(access: AIAccess, request: string, source: string) {
     ].join('\n');
 }
 
-export function createSession(start: (options: AIStartOptions) => Promise<AIOperation>) {
+export function createSession(start: (options: AIStartOptions, engine?: string) => Promise<AIOperation>) {
     let operation: AIOperation | undefined;
     let starting = false,
         cancelled = false;
     return {
         async generate({
             assistantId,
+            engine,
             access,
             request,
             source,
         }: {
             assistantId: string;
+            engine?: string;
             access: AIAccess;
             request: string;
             source: string;
@@ -75,7 +77,7 @@ export function createSession(start: (options: AIStartOptions) => Promise<AIOper
             starting = true;
             cancelled = false;
             try {
-                operation = await start({ assistantId, access, prompt });
+                operation = await start({ assistantId, access, prompt }, engine);
                 if (cancelled) await operation.cancel();
                 return { phase: 'queued', operationId: operation.operationId };
             } finally {

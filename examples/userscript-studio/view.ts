@@ -16,6 +16,7 @@ export function studioActions() {
             const fallback = byId('fallback') as HTMLTextAreaElement;
             const assistant = select('assistant'),
                 access = select('access'),
+                engine = select('engine'),
                 versions = select('versions');
             const text = (id: string, value: string) => {
                 byId(id).textContent = value;
@@ -32,13 +33,19 @@ export function studioActions() {
                 EXTENSION_FAILED: 'Playwright could not connect. Check the browser profile, update Playwright MCP and retry.',
                 MULTIPLE_TABS: 'Select exactly one browser tab. Avoid selecting a group or multiple tabs.',
                 INSPECTION_FAILED: 'Open a fully loaded page with visible controls, close any browser dialogs and select the tab again.',
+                BROWSER_UNAVAILABLE: 'Browser unavailable. Refresh the assistant list for setup details.',
+                BROWSER_CLOSED: 'The temporary browser closed. Launch a new session to continue.',
+                BROWSER_NOT_READY: 'Wait for the approved page to finish opening.',
+                BROWSER_LAUNCH_FAILED: 'The browser could not start. Check the Playwright installation and desktop session.',
+                NAVIGATION_FAILED: 'The page could not load. Check the address and try again.',
+                ORIGIN_CHANGED: 'The page left the approved site. The temporary browser has closed.',
                 TIMEOUT: 'The request timed out. Check the selected assistant and tab.',
                 RATE_LIMITED: 'Another operation is still running. Try again shortly.',
                 INVALID_REQUEST: 'Check the request and shorten the draft.',
                 PROVIDER_FAILED: 'Generation failed. Check the assistant connection and model.',
                 PROVIDER_UNAVAILABLE: 'Check the selected provider and its configuration.',
                 INVALID_RESPONSE: 'The response was empty or too large. Try a smaller change.',
-                HOST_UNSUPPORTED: 'Update FDO to a build with SDK 1.13.0 operation support.',
+                HOST_UNSUPPORTED: 'Update FDO to a build with SDK 1.14.0 operation support.',
                 STORAGE: 'Check JSON storage permissions for version history.',
             };
             function stage(phase: string, label: string, snapshots = 0) {
@@ -142,7 +149,9 @@ export function studioActions() {
                 tabEpoch = 0,
                 tabTimer = 0;
             const picker = (action: string) =>
-                call('fdo.ai.browser.pick.v1', { action, assistantId: assistant.value, access: access.value });
+                engine.value
+                    ? call('studio.browser', { action, assistantId: assistant.value, access: access.value, engine: engine.value })
+                    : call('fdo.ai.browser.pick.v1', { action, assistantId: assistant.value, access: access.value });
             function releaseTab() {
                 tabEpoch++;
                 window.clearTimeout(tabTimer);
@@ -153,13 +162,14 @@ export function studioActions() {
             function controls() {
                 const browser = access.value !== 'text';
                 byId('tab-picker').hidden = !browser;
-                button('choose-tab').disabled = choosing || busy;
+                button('choose-tab').hidden = !!engine.value && !!site;
+                button('choose-tab').disabled = choosing || busy || !!(engine.value && engine.selectedOptions[0].disabled);
                 button('clear-tab').hidden = !(site || choosing);
                 byId('connected-hint').hidden = !site;
                 text('clear-tab', choosing ? 'Cancel' : 'Disconnect');
                 text('tab-site', site || (choosing ? 'Waiting for selection…' : 'No tab selected'));
-                text('choose-tab', site ? 'Change tab' : 'Choose tab');
-                assistant.disabled = access.disabled = choosing || busy || !!site;
+                text('choose-tab', engine.value ? 'Launch ' + engineLabel() : site ? 'Change tab' : 'Choose tab');
+                engine.disabled = assistant.disabled = access.disabled = choosing || busy || !!site;
                 input.disabled = busy;
                 editor?.setReadOnly(busy);
                 fallback.readOnly = busy;
@@ -221,18 +231,57 @@ export function studioActions() {
                     changed();
                 }
             }
+            const engineLabel = () => engine.value === 'firefox' ? 'Firefox' : 'WebKit';
+            let inventoryEpoch = 0;
+            async function browsers() {
+                const ticket = ++inventoryEpoch;
+                const selected = agents.find((a) => a.id === assistant.value);
+                const supported = selected?.provider === 'codex-cli' && selected.purpose === 'coding';
+                byId('browser-source').hidden = !supported;
+                if (!supported) return;
+                const choices = Array.from(engine.options).slice(1);
+                for (const item of choices) item.disabled = true;
+                if (!granted.includes('system.ai.browser.launch')) {
+                    text('engine-help', 'Enable Launch isolated browser in Manage plugins for Firefox and WebKit.');
+                    return;
+                }
+                const result = await call('studio.engines', {
+                    assistantId: assistant.value, access: access.value === 'interact' ? 'interact' : 'inspect',
+                });
+                if (ticket !== inventoryEpoch) return;
+                const notes: string[] = [];
+                for (const item of choices) {
+                    const state = result.engines.find((e: { engine: string }) => e.engine === item.value)?.status;
+                    item.disabled = state !== 'available';
+                    const name = item.value === 'firefox' ? 'Firefox' : 'WebKit';
+                    item.text = name + ' · ' + (item.disabled ? String(state || 'unavailable').replace(/-/g, ' ') : 'Isolated');
+                    if (state === 'not-installed' || state === 'missing-dependencies') {
+                        const linux = /Linux/i.test(navigator.platform);
+                        const command = 'npx playwright@1.64.1 install ' + (linux ? '--with-deps ' : '') + item.value;
+                        notes.push(name + ' setup in ' + (/Win/i.test(navigator.platform) ? 'PowerShell' : 'Terminal') + ' · ' + command +
+                            (state === 'missing-dependencies' ? ' · Restart FDO after installing dependencies.' : ''));
+                    }
+                }
+                if (engine.value) notes.unshift(engine.value === 'webkit'
+                    ? 'Temporary WebKit window, separate from Safari. No personal profile or extension.'
+                    : 'Temporary Firefox window. No personal profile or extension.');
+                text('engine-help', notes.join(' · '));
+                controls();
+            }
             function modes(reset: boolean) {
                 stage('idle', source() ? 'Editing draft' : 'New draft');
                 text('status', '');
                 const selected = agents.find((a) => a.id === assistant.value);
+                if (reset) engine.value = '';
+                void browsers().catch(failure);
                 for (const option of Array.from(access.options))
                     option.disabled =
-                        !selected?.modes.some((mode) => mode === option.value) ||
+                        (engine.value ? option.value === 'text' : !selected?.modes.some((mode) => mode === option.value)) ||
                         (option.value !== 'text' && !granted.includes('system.ai.browser.inspect')) ||
                         (option.value === 'interact' && !granted.includes('system.ai.browser.interact'));
                 if (reset || access.selectedOptions[0]?.disabled)
                     access.value =
-                        selected?.modes.includes('inspect') && granted.includes('system.ai.browser.inspect')
+                        (engine.value || selected?.modes.includes('inspect')) && granted.includes('system.ai.browser.inspect')
                             ? 'inspect'
                             : 'text';
                 text(
@@ -247,7 +296,8 @@ export function studioActions() {
                             ? 'Enable Inspect a browser tab in Manage plugins to analyze a page.'
                             : access.value === 'text'
                               ? 'Include the site in your prompt. For tab access, assign Playwright MCP with --extension and browser_snapshot to Codex.'
-                              : 'Choose from Playwright’s list in the selected browser. Generation shares the site, layout and control labels. ' +
+                              : (engine.value ? 'Choose the page in FDO. ' : 'Choose from Playwright’s tab list. ') +
+                                'Generation shares the site, layout and control labels. ' +
                                 (access.value === 'interact'
                                     ? 'Approve each button click separately.'
                                     : 'No clicks allowed.'),
@@ -273,6 +323,10 @@ export function studioActions() {
                 text('status', agents.length ? '' : 'Add an assistant in AI Extensions and refresh.');
             }
             on('assistant', 'change', () => modes(true));
+            on('engine', 'change', () => {
+                access.value = engine.value ? 'inspect' : 'text';
+                modes(false);
+            });
             on('access', 'change', () => modes(false));
             on('prompt', 'input', controls);
             click('refresh', refresh);
@@ -291,7 +345,7 @@ export function studioActions() {
                 site = '';
                 controls();
                 stage('awaiting-approval', 'Awaiting approval');
-                text('status', 'Approve in FDO to open the list in the selected browser.');
+                text('status', engine.value ? 'Enter and approve the page in FDO.' : 'Approve in FDO to open the list in the selected browser.');
                 async function checkTab(action: string) {
                     try {
                         const state = await picker(action);
@@ -301,10 +355,13 @@ export function studioActions() {
                                 site = state.origin;
                                 choosing = false;
                                 controls();
-                                stage('selected', 'Tab selected');
+                                stage('selected', engine.value ? engineLabel() + ' connected' : 'Tab selected');
                                 text('status', '');
                                 input.focus();
                             }
+                        } else if (state.phase === 'launching') {
+                            stage('launching', 'Opening ' + engineLabel());
+                            text('status', 'Loading the approved page…');
                         } else if (state.phase === 'awaiting-tab') {
                             stage('awaiting-tab', 'Choose a tab');
                             text('status', 'Select a tab in the Playwright window in the selected browser.');
@@ -407,6 +464,7 @@ export function studioActions() {
                     await call('studio.generate', {
                         assistantId: assistant.value,
                         access: access.value,
+                        engine: engine.value,
                         request,
                         source: source(),
                     });

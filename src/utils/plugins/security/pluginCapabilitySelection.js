@@ -93,6 +93,9 @@ export function applyCapabilityToggle(previousCapabilities = [], {
         next = next.filter(item => item !== "system.process.session.elevated");
     }
     const browser = ["system.ai", "system.ai.request", "system.ai.browser.inspect", "system.ai.browser.interact"];
+    const launch = "system.ai.browser.launch";
+    if (checked && normalizedCapability === launch) next = [...new Set([...next, ...browser.slice(0, 3)])];
+    if (!checked && browser.slice(0, 3).includes(normalizedCapability)) next = next.filter(item => item !== launch);
     const index = browser.indexOf(normalizedCapability);
     if (checked && index >= 2) next = [...new Set([...next, ...browser.slice(0, index)])];
     if (!checked && index >= 0) next = next.filter(item => !browser.slice(index + 1).includes(item));

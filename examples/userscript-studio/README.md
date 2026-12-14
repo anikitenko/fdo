@@ -1,6 +1,6 @@
 # Userscript Studio
 
-Draft and revise Tampermonkey scripts using a configured FDO assistant. This plugin needs a Core build with the SDK 1.13.0 AI operation bridge and userscript review handlers from [issue #58](https://github.com/anikitenko/fdo/issues/58).
+Draft and revise Tampermonkey scripts using a configured FDO assistant. This plugin needs a Core build with the SDK 1.14.0 AI operation bridge and userscript review handlers from [issue #58](https://github.com/anikitenko/fdo/issues/58).
 
 ## Set up a workspace
 
@@ -10,7 +10,7 @@ Draft and revise Tampermonkey scripts using a configured FDO assistant. This plu
 
 ## Inspect an existing browser tab
 
-Use **Google Chrome**, **Microsoft Edge** or **Chromium** on macOS, Windows or Linux. Use a standard desktop installation with the [Playwright extension](https://github.com/microsoft/playwright/tree/main/packages/extension) in the profile you want to share. Firefox and WebKit require [separately launched sessions](https://github.com/anikitenko/fdo/issues/60).
+Use **Google Chrome**, **Microsoft Edge** or **Chromium** on macOS, Windows or Linux. Use a standard desktop installation with the [Playwright extension](https://github.com/microsoft/playwright/tree/main/packages/extension) in the profile you want to share. For Firefox or WebKit use the isolated workflow below.
 
 1. Configure a signed-in native Codex coding assistant with its matching code-mode helper.
 2. In **Settings → AI Extensions → MCP Tools**, add a trusted Playwright MCP command using stdio. For example, use `npx` with the separate arguments `-y`, `@playwright/mcp@0.0.87` and `--extension`. Core manages the extension URL and temporary output. Leave other browser flags and Playwright environment overrides empty.
@@ -37,6 +37,29 @@ FDO checks each browser’s standard local data directory. Custom installations 
 
 For Chromium, FDO uses the desktop executable in Applications on macOS, Chromium's Application directory under Local AppData or Program Files on Windows, or `/usr/bin/chromium` or `/usr/bin/chromium-browser` on Linux.
 
+## Launch an isolated browser
+
+Select a Codex coding assistant. Enable **Launch isolated browser** in **Manage plugins**. This includes inspection and AI requests. Enable **Interact with a browser tab** only for separately approved button clicks. Existing tab access alone cannot launch a browser.
+
+Core includes the Playwright runtime. Install the matching browser binaries under the same OS account that runs FDO. The following commands install both engines. Omit either name to install only one.
+
+| System | Shell | Command |
+| --- | --- | --- |
+| macOS | Terminal | `npx playwright@1.64.1 install firefox webkit` |
+| Windows | PowerShell | `npx playwright@1.64.1 install firefox webkit` |
+| Linux | Terminal in a desktop session | `npx playwright@1.64.1 install --with-deps firefox webkit` |
+
+Linux system dependency installation may prompt for administrator approval. Refresh Studio after installing browsers. If an engine reported missing system dependencies, restart FDO after installing them.
+
+1. In **Browser session**, choose **Firefox · Isolated** or **WebKit · Isolated**. Each shows its availability. WebKit runs separately from Safari. Neither engine needs the Playwright extension, an extension token or a personal profile.
+2. Choose the access mode and select **Launch**. Enter the HTTP or HTTPS address in FDO's approval window. Verify the site, assistant and access before approving. Use the final destination for sites that redirect to another origin.
+3. Verify the origin in Studio. Generate a draft only when ready. The assistant can receive the site origin, filtered roles and short control labels. Treat the draft as untrusted code. Generation never executes the draft.
+4. Cancelling generation keeps the browser available. **Disconnect** or close Studio to release it and its temporary data. Changing origin, losing permission or closing the browser ends the session.
+
+### Manual checks on each system
+
+Test each engine with a disposable site. Check the missing engine state before installing. Cancel approval and verify no window opens. Approve, verify same-origin navigation, and request a cross-origin navigation to confirm the session ends. In read-only mode verify clicks are unavailable. In interaction mode deny one button request and approve another. Check that disconnect, revoking launch and closing Studio all close the window. Relaunch and verify cookies and local storage from the previous session are absent. Check that an existing shared tab is unaffected.
+
 ## Review a script
 
 - Import a JavaScript file or edit the draft directly. Follow-up requests include the current script. Save a version before generating a revision if you want to keep the previous draft.
@@ -45,5 +68,7 @@ For Chromium, FDO uses the desktop executable in Applications on macOS, Chromium
 - Choose **Copy** or **Export .user.js**. Installation and testing on the target site are manual.
 
 ## Verification
+
+Set `FDO_TEST_MANAGED_BROWSERS=1` when running `npm run test:unit -- --runInBand tests/unit/plugin-browser-sessions.test.js` and the Electron suite below to test installed Firefox and WebKit against local fixtures. Neither test sends a live AI request.
 
 From a built Core checkout, run the Electron CLI with `--cli validate`, `--cli test` and `--cli compile` against `examples/userscript-studio`. Run `npm run test:e2e -- tests/e2e/userscript-studio.spec.js --workers=1 --retries=0` for the isolated direct-provider flow. Set `FDO_TEST_CHROME=1` for the optional Chrome case in `tests/unit/plugin-ai-operations.test.js`. Set `FDO_STUDIO_PICKER_TEST=1` for the synthetic Chrome tab selection and disconnection test without inference. The separate opt-in Electron case with `FDO_LIVE_STUDIO=1` uses one live Codex request. It substitutes a synthetic tab for the extension picker and a test approval for the native confirmation. It requires installed Google Chrome.

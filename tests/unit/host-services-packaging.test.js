@@ -21,6 +21,10 @@ test.each(['linux', 'win32', 'darwin'])('packaging %s requires every portable SS
         await expect(check(context)).rejects.toThrow('Missing bundled typechecker dependency');
         for(const entry of ['typescript/package.json','typescript/dist/api/sync/api.js','typescript/dist/api/fs.js','@types/node/index.d.ts','undici-types/index.d.ts'])file(path.join(modules,entry));
         for(const name of ['lib.d.ts','lib.es2022.d.ts','lib.dom.d.ts'])file(path.join(modules,`@typescript/typescript-${platform}-x64/lib`,name));
+        for (const entry of ['index.js', 'browsers.json', 'lib/coreBundle.js']) {
+            await expect(check(context)).rejects.toThrow('Missing Playwright runtime file ' + entry);
+            file(path.join(modules, 'playwright-core', entry));
+        }
         for (const asset of ['pluginMcp.cjs','pluginMcpResources.json']) {
             await expect(check(context)).rejects.toThrow('Missing bundled MCP asset ' + asset);
             file(path.join(root, 'dist/main', asset));

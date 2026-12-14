@@ -38,6 +38,7 @@ module.exports = {
         ],
     },
     externals: {
+        "playwright-core": "commonjs playwright-core",
         ssh2: 'commonjs ssh2',
         typescript: "commonjs typescript",
         "registry-typescript": "commonjs registry-typescript",
@@ -118,7 +119,7 @@ module.exports = {
                 ...['zod'].map(name => ({
                     from: path.resolve(__dirname, 'node_modules', name), to: 'node_modules/' + name,
                 })),
-                ...['typescript', 'registry-typescript', '@typescript', '@types/node', 'undici-types'].map(name => ({
+                ...['playwright-core', 'typescript', 'registry-typescript', '@typescript', '@types/node', 'undici-types'].map(name => ({
                     from: path.resolve(__dirname, 'node_modules', name), to: 'node_modules/' + name,
                 })),
                 {

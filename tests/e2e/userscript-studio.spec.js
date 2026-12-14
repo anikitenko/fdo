@@ -275,3 +275,69 @@ test('Codex and Playwright MCP select a synthetic Chrome tab before generation',
         await closeElectronApp(app);
     }
 });
+
+test('Studio launches approved temporary browsers without an extension', async ({}, testInfo) => {
+    test.skip(process.env.FDO_TEST_MANAGED_BROWSERS !== '1', 'Requires the Playwright Firefox and WebKit binaries.');
+    test.setTimeout(160000);
+    const dir = testInfo.outputPath('studio');
+    fs.cpSync('examples/userscript-studio', dir, { recursive: true, filter: file => path.basename(file) !== 'dist' });
+    execFileSync(require('electron'), ['.', '--cli', 'compile', dir, '--json'], { timeout: 40000 });
+    const app = await launchElectronApp(_electron, { isolatedUserDataDir: true });
+    const server = http.createServer((_request, response) => {
+        response.setHeader('Content-Type', 'text/html');
+        response.end('<main><button>Expand</button></main>');
+    });
+    try {
+        await new Promise(resolve => server.listen(0, '127.0.0.1', resolve));
+        const origin = 'http://127.0.0.1:' + server.address().port;
+        const page = await app.firstWindow();
+        const errors = [];
+        page.on('pageerror', error => errors.push(error.message));
+        await dismissBlueprintOverlays(page);
+        await page.evaluate(async () => {
+            const api = window.electron.settings.ai;
+            const model = (await api.getAvailableModels('codex-cli', ''))[0]?.value;
+            await api.addAssistant({ name: 'Codex', provider: 'codex-cli', model, purpose: 'coding' });
+        });
+        const pluginName = 'userscript-studio';
+        const capabilities = ['system.ai', 'system.ai.assistants.list', 'system.ai.request',
+            'system.ai.browser.inspect', 'system.ai.browser.launch'];
+        await deploySdkExample(page, { relativePath: 'Userscript Studio' }, {
+            pluginName, capabilities, compiledContent: fs.readFileSync(path.join(dir, 'dist/index.cjs'), 'utf8'),
+        });
+        await openPluginFromHome(page, pluginName);
+        await waitForPluginUiRendered(page, pluginName);
+        await dismissBlueprintOverlays(page);
+        const frame = page.frameLocator('iframe[data-plugin-id="userscript-studio"]:not([aria-hidden="true"])');
+        const el = id => frame.locator('#' + id);
+        await expect(el('assistant')).toContainText('Codex');
+        await el('assistant').selectOption({ index: 1 });
+        for (const engine of ['firefox', 'webkit']) {
+            await expect(el('engine').locator('option[value="' + engine + '"]')).toBeEnabled();
+            await el('engine').selectOption(engine);
+            await expect(el('access')).toHaveValue('inspect');
+            await expect(el('access').locator('option[value="interact"]')).toBeDisabled();
+            if (engine === 'webkit') await expect(el('engine-help')).toContainText('Safari');
+            const next = app.waitForEvent('window', {timeout: 12000});
+            await el('choose-tab').click();
+            const approval = await next;
+            await approval.locator('#target').fill('file:///tmp/invalid');
+            await expect(approval.locator('#origin')).toContainText('HTTP or HTTPS');
+            await approval.locator('#target').fill(origin + '/?private=hidden');
+            await approval.screenshot({path:testInfo.outputPath(engine + '-approval.png')});
+            await approval.locator('#approve').click();
+            await expect(el('tab-site')).toHaveText(origin, {timeout: 35000});
+            await expect(el('engine')).toBeDisabled();
+            await expect(el('state')).toContainText('connected');
+            await page.screenshot({path:testInfo.outputPath(engine + '-studio.png'),scale:'css'});
+            await el('clear-tab').click();
+            await expect(el('engine')).toBeEnabled();
+            await expect(el('tab-site')).toHaveText('No tab selected');
+        }
+        expect(errors).toEqual([]);
+    } finally {
+        server.closeAllConnections();
+        server.close();
+        await closeElectronApp(app);
+    }
+});

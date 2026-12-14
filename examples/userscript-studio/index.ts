@@ -2,6 +2,9 @@ import {
     FDO_SDK,
     PluginRegistry,
     listAIAssistants,
+    launchAIBrowserSession,
+    listAIBrowserEngines,
+    type AIBrowserSession,
     startAIOperation,
     type PluginCapability,
 } from '@anikitenko/fdo-sdk';
@@ -26,6 +29,7 @@ class UserscriptStudio extends FDO_SDK {
             'system.ai.assistants.list',
             'system.ai.request',
             'system.ai.browser.inspect',
+            'system.ai.browser.launch',
             'system.ai.browser.interact',
             'system.clipboard.write',
             'storage',
@@ -33,9 +37,22 @@ class UserscriptStudio extends FDO_SDK {
         ];
     }
     init() {
-        const session = createSession(startAIOperation);
+        let browser: AIBrowserSession | undefined;
+        let epoch = 0;
+        const disconnect = async () => {
+            ++epoch;
+            const previous = browser;
+            browser = undefined;
+            await previous?.disconnect();
+        };
+        const session = createSession((options, engine) => {
+            if (!engine && !browser) return startAIOperation(options);
+            if (!browser || browser.engine !== engine || browser.assistantId !== options.assistantId ||
+                browser.access !== options.access) throw Error('BROWSER_CLOSED');
+            return browser.start(options.prompt);
+        });
         this.onDispose(async () => {
-            await session.cancel().catch(() => {});
+            await Promise.allSettled([session.cancel(), disconnect()]);
         });
         const register = (action: string, run: (data: any) => unknown) => {
             PluginRegistry.registerHandler('studio.' + action, async (data: unknown) => {
@@ -51,6 +68,32 @@ class UserscriptStudio extends FDO_SDK {
             assistants: await listAIAssistants(),
             granted: PluginRegistry.getDiagnostics().capabilities.permissions.granted,
         }));
+        register('engines', async ({ assistantId, access }) => ({
+            engines: await listAIBrowserEngines(assistantId, access),
+        }));
+        register('browser', async ({ action, assistantId, access, engine }) => {
+            if (action === 'clear') {
+                await disconnect();
+                return { phase: 'idle' };
+            }
+            if (action === 'choose') {
+                if (browser) throw Error('RATE_LIMITED');
+                const ticket = ++epoch;
+                const next = await launchAIBrowserSession({ assistantId, access, engine });
+                if (ticket !== epoch) {
+                    await next.disconnect();
+                    throw Error('CANCELLED');
+                }
+                browser = next;
+                return { phase: 'awaiting-approval' };
+            }
+            if (action !== 'status' || !browser || browser.engine !== engine) throw Error('BROWSER_CLOSED');
+            const state = await browser.status();
+            if (state.phase === 'ready') return { phase: 'selected', origin: state.origin };
+            if (state.phase === 'failed') throw Error(state.code);
+            if (state.phase === 'closed') throw Error('BROWSER_CLOSED');
+            return { phase: state.phase };
+        });
         register('generate', (input) => session.generate(input));
         register('status', () => session.status());
         register('cancel', () => session.cancel());

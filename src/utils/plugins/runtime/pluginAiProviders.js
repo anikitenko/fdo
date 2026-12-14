@@ -161,7 +161,7 @@ export async function runPluginAI(context) {
     const { selection, access, check, progress, prompt, signal } = context;
     const { assistant, record } = selection;
     if (assistant.provider === 'codex-cli') {
-        const pickedTab = access === 'text' ? null : context.picker?.borrow(selection, access);
+        const pickedTab = access === 'text' ? null : context.pickedTab ?? context.picker?.borrow(selection, access);
         const disconnect = () => context.fail('CANCELLED');
         pickedTab?.signal.addEventListener('abort', disconnect, { once: true });
         try {

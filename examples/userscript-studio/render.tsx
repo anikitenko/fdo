@@ -148,6 +148,15 @@ export function renderStudio() {
             <section class="${panel}" id="compose" aria-label="Assistant">
                 <div class="${row}"><h2><span aria-hidden="true">✦</span>Compose</h2>${button('refresh', 'Refresh', 'sync')}</div>
                 <div><label for="assistant">Assistant and model</label><select id="assistant"></select></div>
+                <div id="browser-source" hidden="hidden">
+                    <label for="engine">Browser session</label>
+                    <select id="engine" aria-describedby="engine-help">
+                        <option value="">Existing tab · Chrome, Edge or Chromium</option>
+                        <option value="firefox" disabled="disabled">Firefox · Isolated</option>
+                        <option value="webkit" disabled="disabled">WebKit · Isolated</option>
+                    </select>
+                    <p id="engine-help" class="${hint}" aria-live="polite"></p>
+                </div>
                 <div>
                     <label for="access">Page access</label>
                     <select id="access" aria-describedby="explain">

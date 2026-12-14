@@ -17,6 +17,10 @@ module.exports = async function checkHostRuntime(context) {
         ...['lib.d.ts','lib.es2022.d.ts','lib.dom.d.ts'].map(name=>`@typescript/typescript-${context.electronPlatformName}-${architecture}/lib/${name}`)]) {
         if(!fs.existsSync(path.join(appDir,'dist/main/node_modules',entry)))throw new Error(`Missing bundled typechecker dependency ${entry}. Build the host before packaging.`);
     }
+    for (const file of ['index.js', 'browsers.json', 'lib/coreBundle.js']) {
+        if (!fs.existsSync(path.join(appDir, 'dist/main/node_modules/playwright-core', file)))
+            throw new Error('Missing Playwright runtime file ' + file);
+    }
     for (const asset of ['pluginMcp.cjs','pluginMcpResources.json']) {
         if (!fs.existsSync(path.join(appDir, 'dist/main', asset))) throw new Error('Missing bundled MCP asset ' + asset);
     }

@@ -1,6 +1,7 @@
 // One endpoint per authenticated worker. Only the host can produce progress or snapshot evidence.
 const permissions = {
     list: ['system.ai', 'system.ai.assistants.list'],
+    launch: ['system.ai.browser.launch'],
     text: ['system.ai', 'system.ai.request'],
     inspect: ['system.ai', 'system.ai.request', 'system.ai.browser.inspect'],
     interact: ['system.ai', 'system.ai.request', 'system.ai.browser.inspect', 'system.ai.browser.interact'],
@@ -17,7 +18,7 @@ export class AIHostError extends Error {
     }
 }
 
-export function createPluginAiEndpoint({ current, grants, declared, inventory, run, timeoutMs = 300000 }) {
+export function createPluginAiEndpoint({ current, grants, declared, inventory, run, createBrowsers, timeoutMs = 300000 }) {
     const records = new Map();
     let disposed = false;
     let active;
@@ -27,6 +28,7 @@ export function createPluginAiEndpoint({ current, grants, declared, inventory, r
             wanted = declared();
         return permissions[mode].every((id) => allowed.includes(id) && wanted.includes(id));
     };
+    const browsers = createBrowsers?.({ inventory, authorized });
     function update(entry, changes) {
         if (terminal.has(entry.state.phase)) return;
         entry.state = { ...entry.state, ...changes, revision: entry.state.revision + 1 };
@@ -46,6 +48,7 @@ export function createPluginAiEndpoint({ current, grants, declared, inventory, r
     function check(entry) {
         if (entry.controller.signal.aborted) throw new AIHostError('CANCELLED');
         if (!authorized(entry.state.access)) throw new AIHostError('ACCESS_DENIED');
+        if (entry.state.browserSessionId) browsers.borrow(entry.state);
         const match = inventory().find((item) => item.assistant.id === entry.state.assistantId);
         if (!match || match.fingerprint !== entry.fingerprint) throw new AIHostError('ASSISTANT_STALE');
     }
@@ -62,6 +65,7 @@ export function createPluginAiEndpoint({ current, grants, declared, inventory, r
                 selection,
                 prompt,
                 access,
+                pickedTab: entry.state.browserSessionId ? browsers.borrow(entry.state) : undefined,
                 signal: entry.controller.signal,
                 progress,
                 check: () => check(entry),
@@ -89,10 +93,18 @@ export function createPluginAiEndpoint({ current, grants, declared, inventory, r
             if (!authorized('list')) return denied('ACCESS_DENIED');
             return { ok: true, assistants: inventory().map((item) => item.assistant) };
         }
+        const managed = action === 'browser.start';
+        if (['browser.list', 'browser.launch', 'browser.status', 'browser.disconnect'].includes(action)) {
+            if (!browsers) return denied('HOST_UNSUPPORTED');
+            if (active && action === 'browser.launch') return denied('RATE_LIMITED');
+            return browsers.request(value);
+        }
         if (!validId(operationId)) return denied('INVALID_REQUEST');
-        if (action === 'start') {
+        if (action === 'start' || managed) {
+            const keys = ['action', 'operationId', 'assistantId', 'access', 'prompt'];
+            if (managed) keys.push('browserSessionId');
             if (
-                !exact(value, ['action', 'operationId', 'assistantId', 'access', 'prompt']) ||
+                !exact(value, keys) ||
                 !validId(assistantId) ||
                 !['text', 'inspect', 'interact'].includes(access) ||
                 typeof prompt !== 'string' ||
@@ -106,7 +118,10 @@ export function createPluginAiEndpoint({ current, grants, declared, inventory, r
             if (active) return denied('RATE_LIMITED');
             const selected = inventory().find((item) => item.assistant.id === assistantId);
             if (!selected) return denied('ASSISTANT_STALE');
-            if (!selected.assistant.modes.includes(access))
+            if (managed) {
+                if (!browsers) return denied('HOST_UNSUPPORTED');
+                browsers.borrow(value);
+            } else if (!selected.assistant.modes.includes(access))
                 return denied(access === 'text' ? 'PROVIDER_UNAVAILABLE' : 'MCP_UNAVAILABLE');
             if (records.size >= 8) {
                 const oldest = records.keys().next().value;
@@ -114,6 +129,7 @@ export function createPluginAiEndpoint({ current, grants, declared, inventory, r
                 records.delete(oldest);
             }
             const identity = { operationId, assistantId, access };
+            if (managed) identity.browserSessionId = value.browserSessionId;
             const entry = {
                 controller: new AbortController(),
                 fingerprint: selected.fingerprint,
@@ -145,11 +161,13 @@ export function createPluginAiEndpoint({ current, grants, declared, inventory, r
             abort(entry, 'ACCESS_DENIED');
             return denied('ACCESS_DENIED');
         }
+        if (entry.state.browserSessionId) browsers.borrow(entry.state);
         if (entry.state.phase === 'completed') check(entry);
         return { ok: true, ...entry.state };
     }
     return {
         busy: () => !!active,
+        disconnectBrowser: () => browsers?.close(),
         authorized,
         request(value) {
             try {
@@ -160,6 +178,7 @@ export function createPluginAiEndpoint({ current, grants, declared, inventory, r
         },
         close() {
             disposed = true;
+            browsers?.close();
             for (const entry of records.values()) {
                 abort(entry, 'CANCELLED');
                 clearTimeout(entry.expiry);
