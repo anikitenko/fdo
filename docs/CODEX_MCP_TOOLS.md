@@ -109,7 +109,7 @@ AT-SPI reading and direct edits work on both X11 and Wayland when the app expose
 
 ### Keep conversations separate with Desktop Studio
 
-The optional [Desktop Studio example](../examples/desktop-studio/README.md) keeps a separate target, assistant, server, draft and recent conversation for each application. Use it to switch between a Terminal investigation and an Excel Copilot draft. It needs a separate **Control desktop apps** plugin grant. Each turn and input action requires host confirmation. These additional checks apply to plugin sessions only.
+The optional [Desktop Studio example](../examples/desktop-studio/README.md) keeps a separate target, assistant, server, draft and recent conversation for each application. Use it to switch between a Terminal investigation and an Excel Copilot draft. It needs a separate **Control desktop apps** plugin grant. Approve requests and actions individually or choose **Always allow for this session** in the [action panel](../examples/desktop-studio/README.md#approve-actions-for-one-session). These additional checks apply to plugin sessions only.
 
 For CursorTouch, add `App` for launching or switching and `Click` for single or double clicks on an inspected control. The [dialog and double-click guide](../examples/desktop-studio/README.md#dialogs-and-double-clicks) covers macOS sheets, Windows owner verification and Linux accessibility actions. For the Windows example above, replace argument 3 with `Snapshot,App,Click,Type,ControlStatus` if you need all five tools. Save the corresponding FDO permissions too. No shell tool is required.
 

@@ -390,8 +390,8 @@ export async function openDesktopTools(server, context, connect = openMcpConnect
                     deny('TARGET_CHANGED');
             };
             // A switch closes transient menus even when the app is already
-            // frontmost. Keyboard approval requires an exact fresh match.
-            const preserveMenu = approval === 'shortcut';
+            // frontmost. With no pointer interaction, require an exact fresh match.
+            const preserveMenu = approval === 'shortcut' || approval === 'session-approved';
             if (restore && !preserveMenu) await switchTo(localizedName);
             else if (!preserveMenu && mac && context.acquire && process.platform === 'darwin') {
                 // Without a verified way to restore focus, don't trust the

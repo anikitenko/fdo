@@ -58,12 +58,17 @@ export function createDesktopSessions({ pluginId, authorized, inventory, confirm
         if (connection) void connection.close().catch(() => {});
     }
     function stop(session, code) {
+        session.grant = undefined;
         disconnect(session);
         const job = session.job;
         if (!job || job.signal.aborted) return;
-        Object.assign(session.state, code === 'CANCELLED' ? { phase: 'cancelled' } : { phase: 'failed', code }, {
-            endedAt: Date.now(),
-        });
+        Object.assign(
+            session.state,
+            code === 'CANCELLED' ? { phase: 'cancelled' } : { phase: 'failed', code },
+            {
+                endedAt: Date.now(),
+            },
+        );
         job.abort();
     }
     function close() {
@@ -80,7 +85,7 @@ export function createDesktopSessions({ pluginId, authorized, inventory, confirm
     function watch() {
         if (monitor) return;
         monitor = setInterval(() => {
-            const live = [...sessions.values()].filter((s) => s.connection || s.job);
+            const live = [...sessions.values()].filter((s) => s.connection || s.job || s.grant);
             if (!live.length) {
                 clearInterval(monitor);
                 monitor = undefined;
@@ -119,17 +124,29 @@ export function createDesktopSessions({ pluginId, authorized, inventory, confirm
         const job = new AbortController();
         owner = session.job = job;
         const { signal } = job;
+        const covered = session.grant && (!vision || session.grant.vision);
+        const approvalLabel = () =>
+            session.grant?.vision
+                ? 'Session approval active including requested screenshots'
+                : 'Session approval active';
+        // SDK 1.15 expects an awaiting-approval receipt until the async host check runs.
         const state = {
             phase: 'awaiting-approval',
             actions: 0,
             snapshots: 0,
-            steps: [{ label: 'Waiting for permission to share desktop context', at: Date.now() }],
+            steps: [
+                {
+                    label: covered ? approvalLabel() : 'Waiting for permission to share desktop context',
+                    at: Date.now(),
+                },
+            ],
         };
         session.state = state;
         const check = () => {
             if (signal.aborted || session.job !== job) throw new AIHostError('CANCELLED');
             if (!authorized()) throw new AIHostError('ACCESS_DENIED');
-            if (selected(session)?.fingerprint !== session.fingerprint) throw new AIHostError('ASSISTANT_STALE');
+            if (selected(session)?.fingerprint !== session.fingerprint)
+                throw new AIHostError('ASSISTANT_STALE');
         };
         // Only host-authored descriptions cross the plugin boundary. Never include
         // tool arguments, private window titles, raw output or server messages.
@@ -139,7 +156,23 @@ export function createDesktopSessions({ pluginId, authorized, inventory, confirm
             if (label && label !== state.steps.at(-1).label) state.steps.push({ label, at: Date.now() });
         };
         const approve = async (action) => {
-            progress('awaiting-approval', action ? 'Waiting for approval to ' + action.description : undefined);
+            // The plugin cannot set a grant. Recheck access, session identity and
+            // the pinned configuration even when there is no dialog to await.
+            if (action ? session.grant : covered) {
+                progress(
+                    'inspecting',
+                    action ? 'Session approval to ' + action.description : approvalLabel(),
+                );
+                return 'session-approved';
+            }
+            const scope =
+                'Session approval shares future requests and desktop text' +
+                (vision ? ' and full-screen images when requested' : '') +
+                ' with Codex and allows actions in this app without asking again. Actions can run commands, send data or change files. Cancel or close this session to stop.';
+            progress(
+                'awaiting-approval',
+                action ? 'Waiting for approval to ' + action.description : undefined,
+            );
             const options = {
                 signal,
                 type: 'warning',
@@ -153,11 +186,16 @@ export function createDesktopSessions({ pluginId, authorized, inventory, confirm
                         ? 'Review the exact arguments. Clicking or typing can run commands, send data or modify files. Focus and coordinates can change. Check the intended window.'
                         : 'The server can see other apps. Codex receives this request, recent turns and desktop text' +
                           (vision ? ' and screenshots of the entire display' : '') +
-                          '. The plugin receives the answer. The server can stay connected until you close this session. Each action needs approval.',
+                          '. The plugin receives the answer. The server can stay connected until you close this session.' +
+                          (session.grant
+                              ? ' Session approval is already active for text and actions. Continue shares images for this request only.'
+                              : ''),
+                    ...(!action ? [scope] : []),
                     action?.detail || '',
                     action ? JSON.stringify(action.args, null, 2) : prompt,
                 ].join('\n\n'),
-                buttons: ['Cancel', action ? 'Allow once' : 'Continue'],
+                scope,
+                buttons: ['Cancel', action ? 'Allow once' : 'Continue', 'Always allow for this session'],
                 defaultId: 0,
                 cancelId: 0,
                 noLink: true,
@@ -165,6 +203,8 @@ export function createDesktopSessions({ pluginId, authorized, inventory, confirm
             const approved = await confirm(options, action?.name);
             check();
             if (!approved) throw new AIHostError('APPROVAL_DENIED');
+            if (approved === 'session') session.grant = { vision };
+            if (session.grant) progress('inspecting', approvalLabel());
             return approved;
         };
         const timeout = setTimeout(() => stop(session, 'TIMEOUT'), timeoutMs);

@@ -248,11 +248,11 @@ export function renderStudio() {
             </div>
             <div><div class="line"><label for="choice">Codex assistant and desktop server</label><button id="refresh">${icon('sync')} Refresh</button></div>
             <select id="choice"></select><p class="${muted}" id="help"></p></div>
-            <p class="${muted}">Starting a session only sets the context. FDO asks before sharing desktop content with Codex and before each action.</p>
+            <p class="${muted}">Starting a session only sets the context. Approve requests and actions individually or choose Always allow for this session.</p>
             <button class="primary" id="start" disabled="disabled">Start session</button>
           </section>
           <section class="${stack}" id="chat" hidden="hidden">
-            <div id="chat-top" class="line"><div><h2 id="name"></h2><p id="connection" class="${muted}"></p></div><button id="close">Close session</button></div>
+            <div id="chat-top" class="line"><div><h2 id="name"></h2><p id="connection" class="${muted}"></p><small id="approval-state" hidden="hidden"></small></div><button id="reset-approval" hidden="hidden">Reset approval</button><button id="close">Close session</button></div>
             <div id="progress" hidden="hidden">
               <button id="progress-toggle" aria-controls="steps" aria-expanded="false" title="Show or hide step history">
                 <span id="step-number"></span><span id="step-label" aria-live="polite"></span><span id="step-time" role="timer"></span>${icon('chevron-down')}

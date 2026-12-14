@@ -379,7 +379,7 @@ function connectedSession(snapshot = terminal) {
     return { ...api, connections, connect, bridges, turn };
 }
 
-test('a session reuses the server but never a bridge, desktop approval or previous coordinates', async () => {
+test('by default a session reuses the server but never a bridge, desktop approval or previous coordinates', async () => {
     const { open, host, turn, connections, bridges, confirm } = connectedSession();
     const first = open('Terminal'),
         second = open('Terminal');
@@ -541,6 +541,7 @@ test('SDK receipts stay with the originating handle and requests cannot add an a
     const bad = { ok: false, code: 'INVALID_REQUEST' };
     expect(request('open', { assistantId: 'work', serverId: 'one', target: 'Excel' })).toEqual(bad);
     expect(request('send', { prompt: 'type', vision: false, approved: true })).toEqual(bad);
+    expect(request('send', { prompt: 'type', vision: false, grant: { vision: true } })).toEqual(bad);
     expect(request('send', { prompt: 'type', vision: false, desktopSessionId: 'other' }).code).toBe(
         'SESSION_CLOSED',
     );
@@ -835,23 +836,26 @@ test('Linux blocks input if the live control changes during approval', async () 
     expect(calls().at(-1)).toEqual({ name: 'describe_ui', arguments: { element_ref: 'e5' } });
 });
 
-test('keyboard approval inspects an open menu without activating the app or replaying the click', async () => {
-    const menu = excel.replace('AXButton|Copilot', 'AXMenuItem|Save As');
-    const { call, calls } = await tools({
-        target: 'Microsoft Excel',
-        responses: [menu, menu, 'clicked'],
-        approve: async () => 'shortcut',
-    });
-    await call('Snapshot');
-    await call('Click', { loc: [940, 61] });
-    expect(calls().map((c) => c.name)).toEqual(['Snapshot', 'Snapshot', 'Click']);
-});
-test('keyboard approval fails closed if the menu disappears', async () => {
+test.each(['shortcut', 'session-approved'])(
+    '%s inspects an open menu without activating the app or replaying the click',
+    async (approval) => {
+        const menu = excel.replace('AXButton|Copilot', 'AXMenuItem|Save As');
+        const { call, calls } = await tools({
+            target: 'Microsoft Excel',
+            responses: [menu, menu, 'clicked'],
+            approve: async () => approval,
+        });
+        await call('Snapshot');
+        await call('Click', { loc: [940, 61] });
+        expect(calls().map((c) => c.name)).toEqual(['Snapshot', 'Snapshot', 'Click']);
+    },
+);
+test.each(['shortcut', 'session-approved'])('%s fails closed if the menu disappears', async (approval) => {
     const menu = excel.replace('AXButton|Copilot', 'AXMenuItem|Save As');
     const { call, calls } = await tools({
         target: 'Microsoft Excel',
         responses: [menu, excel],
-        approve: async () => 'shortcut',
+        approve: async () => approval,
     });
     await call('Snapshot');
     await expect(call('Click', { loc: [940, 61] })).rejects.toThrow('TARGET_CHANGED');
@@ -865,5 +869,99 @@ test('a multiline task goes to the assistant intact without using any starter', 
     await tick();
     expect(run.mock.calls[0][0].prompt).toContain('Current user request:\n' + message);
     expect(run.mock.calls[0][0].prompt).toContain('Perform the current request directly');
+    host.close();
+});
+
+test.each(['context', 'action'])(
+    'session approval at %s skips subsequent dialogs only for that handle',
+    async (stage) => {
+        const { open, turn, confirm, connections, host } = connectedSession(
+            JSON.stringify([localizedTerminal]),
+        );
+        const first = open('Terminal'),
+            other = open('Terminal');
+        if (stage === 'action') confirm.mockResolvedValueOnce(true);
+        confirm.mockResolvedValueOnce('session');
+        const start = ['App', { mode: 'launch' }];
+        const type = ['Type', { loc: [120, 60], text: 'ls', press_enter: true }];
+        const result = await turn(first, [start, type]);
+        expect(result.phase).toBe('completed');
+        expect(result.steps.map((step) => step.label)).toContain('Session approval active');
+        expect((await turn(first, [['Snapshot'], type])).phase).toBe('completed');
+        const count = stage === 'action' ? 2 : 1;
+        expect(confirm).toHaveBeenCalledTimes(count);
+        expect(connections[0].client.request.mock.calls.map(([r]) => r.params.name)).toEqual([
+            'App',
+            'Snapshot',
+            'Snapshot',
+            'Type',
+            'Snapshot',
+            'Snapshot',
+            'Type',
+        ]);
+        await turn(other, [start]);
+        expect(confirm).toHaveBeenCalledTimes(count + 2);
+        host.request({ action: 'desktop.cancel', desktopSessionId: first });
+        expect(connections[0].close).toHaveBeenCalledTimes(1);
+        await turn(first, [start]);
+        expect(confirm).toHaveBeenCalledTimes(count + 4);
+        host.close();
+    },
+);
+
+test('a text grant asks again for images, with separate once and session options', async () => {
+    const { host, open, confirm, run, status } = endpoint();
+    const id = open('Terminal');
+    const send = async (vision) => {
+        host.request({ action: 'desktop.send', desktopSessionId: id, prompt: 'describe', vision });
+        await tick();
+        expect(status(id).phase).toBe('completed');
+    };
+    confirm.mockResolvedValueOnce('session').mockResolvedValueOnce(true).mockResolvedValueOnce('session');
+    await send(false);
+    await send(false);
+    await send(true);
+    expect(confirm).toHaveBeenCalledTimes(2);
+    expect(confirm.mock.calls[1][0].detail).toContain('full-screen images');
+    await send(true);
+    await send(true);
+    await send(false);
+    expect(confirm).toHaveBeenCalledTimes(3);
+    expect(run.mock.calls.map(([c]) => c.vision)).toEqual([false, false, true, true, true, false]);
+    host.close();
+});
+
+test('a lost target revokes session approval and a fresh request asks again', async () => {
+    const { host, open, confirm, turn } = connectedSession();
+    const id = open('Terminal');
+    confirm.mockResolvedValueOnce('session');
+    await turn(id);
+    const result = await turn(id, [['Type', { loc: [120, 60], text: 'ls' }]]);
+    expect(result.code).toBe('TARGET_CHANGED');
+    expect(confirm).toHaveBeenCalledTimes(1);
+    await turn(id);
+    expect(confirm).toHaveBeenCalledTimes(2);
+    host.close();
+});
+
+test('late session grants after cancellation cannot authorize a later request', async () => {
+    const { host, open, confirm, run, send } = endpoint();
+    const id = open('Terminal');
+    let release;
+    confirm.mockImplementationOnce(
+        () =>
+            new Promise((resolve) => {
+                release = resolve;
+            }),
+    );
+    send(id, 'first');
+    await tick();
+    host.request({ action: 'desktop.cancel', desktopSessionId: id });
+    release('session');
+    await tick();
+    send(id, 'second');
+    await tick();
+    expect(confirm).toHaveBeenCalledTimes(2);
+    expect(run).toHaveBeenCalledTimes(1);
     host.close();
 });

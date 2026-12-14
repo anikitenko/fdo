@@ -1723,7 +1723,7 @@ const SelectPluginPanel = ({
         ...[AI_INSPECT, AI_LAUNCH, AI_INTERACT, AI_DESKTOP].map(capability => ({
             id: capability, capability, baseCapability: SYSTEM_AI_CAPABILITY,
             title: capability === AI_DESKTOP ? "Control desktop apps" : capability === AI_LAUNCH ? "Launch isolated browser" : capability === AI_INSPECT ? "Inspect a browser tab" : "Interact with a browser tab",
-            description: capability === AI_DESKTOP ? "Share desktop content with Codex through an assigned MCP server. Each request and each action requires approval." : capability === AI_LAUNCH
+            description: capability === AI_DESKTOP ? "Share desktop content with Codex through an assigned MCP server. Approve sharing and actions individually or allow them for one app session." : capability === AI_LAUNCH
                 ? "Request a temporary Firefox or WebKit window. You choose and approve the page in FDO. Includes inspection."
                 : capability === AI_INSPECT
                 ? "Share a selected tab’s page structure and control labels with an assistant after approval. Includes AI requests."

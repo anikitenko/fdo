@@ -19,6 +19,7 @@ export function desktopActions() {
             type Progress = { steps: Step[]; endedAt?: number; phase: string };
             type Session = {
                 progress?: Progress;
+                approval?: string;
                 id: string;
                 target: string;
                 choice: Choice;
@@ -99,6 +100,10 @@ export function desktopActions() {
                 for (const id of ['prompt-field', 'vision-label', 'send']) el(id).hidden = !!running;
                 el('composer').dataset.running = el('chat').dataset.running = running ? 'yes' : 'no';
                 btn('cancel').hidden = !running;
+                el('approval-state').hidden = !current?.approval;
+                el('approval-state').textContent = current?.approval || '';
+                btn('reset-approval').hidden = !current?.approval || !!running;
+                btn('reset-approval').disabled = busy;
                 if (!running) btn('cancel').disabled = false;
                 el('tips').hidden = busy;
                 el('sessions')
@@ -424,6 +429,22 @@ export function desktopActions() {
                     input.focus();
                 }
             });
+            on('reset-approval', 'click', async () => {
+                const s = current;
+                if (!s || running || loading) return;
+                loading = true;
+                buttons();
+                try {
+                    // Cancelling an idle handle clears host approval and disconnects
+                    // its MCP transport while retaining this conversation.
+                    await call('cancel', { id: s.id });
+                    s.approval = undefined;
+                    status('Approval reset');
+                } finally {
+                    loading = false;
+                    buttons();
+                }
+            });
             on('close', 'click', async () => {
                 if (!current || running || loading) return;
                 const s = current;
@@ -468,6 +489,13 @@ export function desktopActions() {
                         s.progress = { steps: result.steps, endedAt: result.endedAt, phase: result.phase };
                         renderProgress(s);
                     }
+                    // Host-authored progress is display-only. The host checks the
+                    // scope on every call, including requests for screenshots.
+                    const approval = result.steps?.find((step: Step) =>
+                        step.label.startsWith('Session approval active'),
+                    );
+                    s.approval = ['failed', 'cancelled'].includes(result.phase) ? undefined : approval?.label;
+                    buttons();
                     if (result.phase === 'failed') {
                         finish(s, problem(Error(result.code)));
                         return;
@@ -507,13 +535,13 @@ export function desktopActions() {
                 buttons();
                 expandSteps(false);
                 s.progress = {
-                    steps: [{ label: 'Waiting for permission to share desktop context', at: Date.now() }],
+                    steps: [{ label: 'Checking session approval', at: Date.now() }],
                     phase: 'awaiting-approval',
                 };
                 renderProgress(s);
                 clock = window.setInterval(elapsed, 1000);
-                el('activity').textContent = 'Waiting for the FDO confirmation dialog';
-                status('Requesting approval…');
+                el('activity').textContent = 'Checking session approval';
+                status('Starting request…');
                 s.messages.push({ role: 'You', text: prompt });
                 log(s);
                 try {

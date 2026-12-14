@@ -117,6 +117,7 @@ test('Desktop Studio keeps drafts separate and requires host approval before run
                     message: options.message,
                     detail: options.detail,
                     defaultId: options.defaultId,
+                    buttons: options.buttons,
                 };
                 return new Promise((resolve) => {
                     globalThis.declineDesktop = () => resolve({ response: 0 });
@@ -143,6 +144,8 @@ test('Desktop Studio keeps drafts separate and requires host approval before run
         expect(review.detail).toContain('command ls');
         expect(review.detail).not.toContain('Copilot');
         expect(review.defaultId).toBe(0);
+        expect(review.buttons).toEqual(['Cancel', 'Continue', 'Always allow for this session']);
+        expect(review.detail).toContain('future requests');
         expect(fs.existsSync(marker)).toBe(false);
         // Replay a status change faster than the poll interval. No live model,
         // approval or desktop server is used for this UI-only sequence.
@@ -210,6 +213,38 @@ test('Desktop Studio keeps drafts separate and requires host approval before run
         await expect.poll(() => app.evaluate(() => globalThis.desktopReview?.detail)).toContain(task);
         await app.evaluate(() => globalThis.declineDesktop());
         await expect(el('activity')).toContainText('Declined');
+        // Replay host status without authorizing any real desktop requests.
+        await el('prompt').evaluate(() => {
+            const original = window.createBackendReq;
+            const steps = [{ label: 'Session approval active', at: Date.now() }];
+            window.createBackendReq = async (type, payload) => {
+                const action = payload?.content?.action;
+                if (payload?.handler === 'desktop.session') {
+                    if (action === 'send') return { phase: 'awaiting-approval', steps };
+                    if (action === 'status')
+                        return {
+                            phase: 'completed',
+                            steps,
+                            endedAt: Date.now(),
+                            actions: 2,
+                            snapshots: 1,
+                            answer: 'Done',
+                        };
+                    if (action === 'cancel') {
+                        window.createBackendReq = original;
+                        return { phase: 'cancelling' };
+                    }
+                }
+                return original(type, payload);
+            };
+        });
+        await el('prompt').fill('Another request');
+        await el('send').click();
+        await expect(el('approval-state')).toHaveText('Session approval active');
+        await el('reset-approval').click();
+        await expect(el('status')).toHaveText('Approval reset');
+        await expect(el('reset-approval')).toBeHidden();
+        await expect(el('thread')).toContainText('Another request');
         expect(fs.existsSync(marker)).toBe(false);
     } finally {
         await closeElectronApp(app);

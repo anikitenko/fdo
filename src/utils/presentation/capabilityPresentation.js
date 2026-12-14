@@ -133,7 +133,7 @@ export const CAPABILITY_PRESENTATION = Object.freeze({
     }),
     [AI_DESKTOP]: Object.freeze({
         id: AI_DESKTOP, title: "Control desktop apps",
-        description: "Share desktop content with Codex through an assigned MCP server. Each request and each action requires approval.",
+        description: "Share desktop content with Codex through an assigned MCP server. Approve sharing and actions individually or allow them for one app session.",
         risk: CAPABILITY_RISK_LEVELS.high, dependsOn: Object.freeze([SYSTEM_AI_ASSISTANTS_LIST_CAPABILITY, SYSTEM_AI_REQUEST_CAPABILITY]), category: "system",
     }),
     [AI_INSPECT]: Object.freeze({
