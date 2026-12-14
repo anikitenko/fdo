@@ -59,7 +59,7 @@ import {
     STORAGE_JSON_CAPABILITY,
     SYSTEM_AI_ASSISTANTS_LIST_CAPABILITY,
     SYSTEM_AI_CAPABILITY,
-    SYSTEM_AI_REQUEST_CAPABILITY
+    SYSTEM_AI_REQUEST_CAPABILITY, AI_INSPECT, AI_INTERACT,
 } from "../utils/plugins/security/pluginCapabilities";
 import {getPluginTrustTier} from "../utils/plugins/security/pluginTrustTier";
 import {buildCapabilityDeclarationSummary} from "../utils/plugins/security/pluginCapabilityDeclaration";
@@ -1720,6 +1720,16 @@ const SelectPluginPanel = ({
             timeoutCeilingMs: null,
             requireConfirmation: null,
         },
+        ...[AI_INSPECT, AI_INTERACT].map(capability => ({
+            id: capability, capability, baseCapability: SYSTEM_AI_CAPABILITY,
+            title: capability === AI_INSPECT ? "Inspect a Chrome tab" : "Interact with a Chrome tab",
+            description: capability === AI_INSPECT
+                ? "Share a selected tab’s page structure and control labels with an assistant after approval. Includes AI requests."
+                : "Allow requests to click buttons in the selected tab. Each click needs approval. Includes inspection.",
+            kind: "capability", category: "AI", fallback: false, userDefined: false,
+            allowedRoots: [], allowedCwdRoots: [], allowedOperationTypes: [], allowedExecutables: [], allowedEnvKeys: [],
+            timeoutCeilingMs: null, requireConfirmation: true,
+        })),
     ]), []);
     const scopeCapabilitiesByBase = useMemo(() => {
         return BASE_PRIVILEGED_CAPABILITIES.reduce((groups, baseCapability) => {

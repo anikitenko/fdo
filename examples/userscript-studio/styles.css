@@ -1,0 +1,114 @@
+.shell {
+    background: radial-gradient(ellipse at 8% 0%, #201d36 0, transparent 46%), #0e1018;
+    min-height: 100vh;
+    padding: clamp(12px, 2vw, 28px);
+    color: #f3f4fa;
+    font:
+        14px/1.45 -apple-system,
+        BlinkMacSystemFont,
+        'Segoe UI',
+        sans-serif;
+    color-scheme: dark;
+}
+.workspace {
+    display: flex;
+    flex-wrap: wrap;
+    gap: 16px;
+    margin: 0 auto;
+    max-width: 1620px;
+}
+.panel {
+    flex: 1 1 304px;
+    min-width: 0;
+    background: #191b28;
+    border: 1px solid #343648;
+    border-radius: 16px;
+    display: flex;
+    flex-direction: column;
+    overflow: hidden;
+    box-shadow: 0 8px 28px #0002;
+}
+.row {
+    display: flex;
+    align-items: center;
+    gap: 8px;
+    flex-wrap: wrap;
+}
+.hint {
+    color: #acb2c8;
+    font-size: 13px;
+    line-height: 1.5;
+    margin: 0;
+}
+.field {
+    width: 100%;
+    min-width: 0;
+    resize: vertical;
+    display: block;
+    font: inherit;
+    color: #f5f5fc;
+    background: #11131e;
+    border: 1px solid #3d4054;
+    border-radius: 10px;
+    padding: 10px;
+}
+.button {
+    display: inline-flex;
+    align-items: center;
+    justify-content: center;
+    gap: 7px;
+    min-height: 34px;
+    padding: 7px 11px;
+    font-size: 13px;
+    line-height: 1.3;
+    font-weight: 550;
+    background: #282b3c;
+    color: #ecedfb;
+    border: 1px solid #414459;
+    border-radius: 9px;
+    cursor: pointer;
+}
+.mark {
+    background: linear-gradient(135deg, #c8b4ff, #9985fb);
+    color: #241644;
+    font:
+        700 19px/1 ui-monospace,
+        monospace;
+    display: grid;
+    place-items: center;
+    border-radius: 11px;
+    width: 40px;
+    height: 40px;
+    letter-spacing: -2px;
+}
+.empty {
+    position: absolute;
+    inset: 0;
+    display: flex;
+    flex-direction: column;
+    justify-content: center;
+    align-items: center;
+    text-align: center;
+    padding: 20px;
+    gap: 12px;
+    background:
+        radial-gradient(ellipse at center, #1d1d3280, #11131efa 78%), radial-gradient(#49415d88 1px, transparent 1px);
+    background-size:
+        auto,
+        18px 18px;
+}
+.art {
+    color: #d6c6ff;
+    font:
+        600 26px/1 ui-monospace,
+        monospace;
+    letter-spacing: -2px;
+    background: linear-gradient(135deg, #423a69, #262143);
+    border: 1px solid #76619b;
+    border-radius: 15px;
+    box-shadow:
+        6px -6px 0 #373155,
+        12px -12px 0 #292641;
+    padding: 16px 18px;
+    margin: 14px 10px 10px 0;
+}

@@ -4,6 +4,7 @@ export const hasSSHOperationSelection = capabilities => capabilities.includes('s
 
 const SCOPE_PREFIX_BY_BASE = Object.freeze({
     'plugins.shared.use': 'plugins.shared.call.',
+    'system.ai': 'system.ai.',
     'secrets.use': 'secrets.',
     'ssh.use': 'ssh.',
     [HOST_WRITE_CAPABILITY]: "system.fs.scope.",
@@ -91,6 +92,10 @@ export function applyCapabilityToggle(previousCapabilities = [], {
     if (!checked && ["system.process.exec", "system.process.start", "system.process.start.elevated"].includes(normalizedCapability)) {
         next = next.filter(item => item !== "system.process.session.elevated");
     }
+    const browser = ["system.ai", "system.ai.request", "system.ai.browser.inspect", "system.ai.browser.interact"];
+    const index = browser.indexOf(normalizedCapability);
+    if (checked && index >= 2) next = [...new Set([...next, ...browser.slice(0, index)])];
+    if (!checked && index >= 0) next = next.filter(item => !browser.slice(index + 1).includes(item));
     return next;
 }
 

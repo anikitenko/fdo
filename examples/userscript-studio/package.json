@@ -1,0 +1,21 @@
+{
+    "name": "userscript-studio",
+    "version": "1.0.0",
+    "main": "dist/index.cjs",
+    "source": "index.ts",
+    "author": "AleXvWaN",
+    "description": "Draft, review and test Tampermonkey scripts with an FDO assistant.",
+    "dependencies": {
+        "@anikitenko/fdo-sdk": "1.13.0"
+    },
+    "fdo": {
+        "displayName": "Userscript Studio",
+        "icon": "code",
+        "compatibility": {
+            "fdo": ">=1.0.7 <2.0.0",
+            "sdk": ">=1.13.0 <2.0.0",
+            "api": "^1.1.0",
+            "features": []
+        }
+    }
+}
