@@ -43,6 +43,35 @@ test('user selection returns only origin, keeps one connection, and releases on 
     expect(tab.signal.aborted).toBe(true);
     expect(close).toHaveBeenCalledTimes(1);
 });
+test('Playwright revision headers work for both selection and subsequent inspection', async () => {
+    const { picker, status, request } = fixture();
+    const revision = (id) => {
+        const result = snapshot();
+        result.content[0].text = result.content[0].text.replace('### Snapshot', '### Snapshot r' + id);
+        return result;
+    };
+    request.mockResolvedValueOnce(revision(1)).mockResolvedValueOnce(revision(27));
+    const signal = new AbortController().signal;
+    const inspected = jest.fn();
+    try {
+        picker.request(choose);
+        await tick();
+        expect(status()).toEqual({ phase: 'selected', origin: 'https://example.org' });
+        const tools = await openBrowserTools({}, {
+            pickedTab: picker.borrow(selected, 'inspect'), signal, access: 'inspect',
+            check: jest.fn(), progress: jest.fn(), snapshot: inspected, fail: jest.fn(),
+        });
+        const result = await tools.client.request({ method: 'tools/call', params: { name: 'browser_snapshot' } }, null, { signal });
+        expect(JSON.parse(result.content[0].text)).toEqual({
+            origin: 'https://example.org', elements: [{ role: 'main', depth: 0 }],
+        });
+        expect(inspected).toHaveBeenCalledTimes(1);
+        await tools.close();
+    } finally {
+        picker.close();
+    }
+});
+
 test('idle time, successful requests and cancellation all keep the same connection', async () => {
     jest.useFakeTimers();
     const { picker, status, request, close, connect } = fixture();

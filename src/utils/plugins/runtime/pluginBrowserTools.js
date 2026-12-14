@@ -37,7 +37,8 @@ export function parseTabSnapshot(result) {
         reject('INSPECTION_FAILED');
     }
     const pages = [...text.matchAll(/^### Page\r?\n- Page URL: (\S+)\r?$/gm)];
-    const bodies = [...text.matchAll(/^### Snapshot\r?\n```yaml\r?\n([\s\S]*?)\r?\n```/gm)];
+    // Playwright MCP can append a revision to full snapshots. Never accept a changes-only section.
+    const bodies = [...text.matchAll(/^### Snapshot(?: r\d+)?\r?\n```yaml\r?\n([\s\S]*?)\r?\n```/gm)];
     if (pages.length !== 1 || bodies.length !== 1) reject('INSPECTION_FAILED');
     let page;
     try {

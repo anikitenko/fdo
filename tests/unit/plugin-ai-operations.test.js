@@ -191,6 +191,18 @@ async function browser(access = 'inspect', approve = true) {
         });
     return { context, invoke, tools, call, controller, connection };
 }
+test('snapshot revisions must be numeric and cannot disambiguate multiple snapshots', () => {
+    const text = page().content[0].text;
+    const body = text.slice(text.indexOf('### Snapshot'));
+    for (const bad of [
+        text.replace('### Snapshot', '### Snapshot rX'),
+        text.replace('### Snapshot', '### Snapshot changes since r1'),
+        text + '\n' + body.replace('### Snapshot', '### Snapshot r2'),
+    ]) {
+        expect(() => parseTabSnapshot({ content: [{ text: bad }] })).toThrow('INSPECTION_FAILED');
+    }
+});
+
 test('browser proxy exposes a minimal snapshot and rejects multi-tab and non-web pages', async () => {
     const { call, tools, context, controller, connection } = await browser();
     expect((await tools.client.listTools()).tools.map((t) => t.name)).toEqual(['browser_snapshot']);
