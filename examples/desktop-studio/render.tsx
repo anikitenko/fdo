@@ -157,6 +157,17 @@ export function renderStudio() {
         '& #thread .reply code': { fontFamily: 'ui-monospace, monospace', fontSize: '13px', padding: '2px 5px', background: '#302c46', color: '#dfd4ff', borderRadius: '4px' },
         '& #thread .reply pre': { whiteSpace: 'pre', overflowX: 'auto', background: '#f6f7fc', borderRadius: '8px' },
         '& #thread .reply pre code': { display: 'block', padding: '12px', background: 'transparent', color: '#21263b' },
+        '& #thread .capture-thumb': { display: 'block', marginTop: '12px', padding: '5px', maxWidth: '100%', width: '320px', background: '#101321', border: '1px solid #4f5976', borderRadius: '12px', cursor: 'zoom-in' },
+        '& .capture-thumb img': { display: 'block', width: '100%', maxHeight: '210px', objectFit: 'contain', borderRadius: '8px' },
+        '& .capture-thumb span': { display: 'block', padding: '8px 6px 3px', textAlign: 'left', color: '#b3ecde', fontSize: '12px' },
+        '& .capture-preview': { width: '94vw', height: '92vh', margin: 'auto', padding: 0, background: '#10121c', color: '#eef0ff', border: '1px solid #4f5976', borderRadius: '14px' },
+        '& .capture-preview[open]': { display: 'flex', flexDirection: 'column' },
+        '& .capture-preview::backdrop': { background: 'rgba(4,6,12,.84)' },
+        '& .capture-preview > div:first-child': { display: 'flex', alignItems: 'center', gap: '10px', padding: '12px', flexWrap: 'wrap' },
+        '& .capture-preview strong': { marginRight: 'auto' },
+        '& .capture-stage': { minHeight: 0, flex: 1, overflow: 'auto' },
+        '& .capture-stage img': { display: 'block', width: '100%', height: '100%', objectFit: 'contain', cursor: 'zoom-in' },
+        '& .capture-stage.full img': { width: 'auto', height: 'auto', maxWidth: 'none', cursor: 'zoom-out' },
         '& #thread .evidence': { display: 'block', marginTop: '10px', color: '#b8bfd6', fontSize: '12px' },
         '& #progress': { background: '#202437', borderBottom: '1px solid #373c52' },
         '& #progress-toggle': {
@@ -276,7 +287,7 @@ export function renderStudio() {
             <div id="composer" class="${stack}">
               <div id="tips"></div>
               <div id="prompt-field"><label id="prompt-label" for="prompt">Your request</label><textarea id="prompt" class="${css('editor')}" maxlength="1200" placeholder="Ask about this application…"></textarea></div>
-              <div class="line"><label id="vision-label"><input id="vision" type="checkbox"/> Allow full-screen images for this request</label>
+              <div class="line"><label id="vision-label"><input id="vision" type="checkbox"/> Share full-screen images and attach the final screenshot</label>
                 <button id="cancel" hidden="hidden">Cancel</button><button class="primary" id="send">Send ${icon('arrow-up')}</button></div>
               <p id="activity" class="${muted}" role="status"></p>
             </div>

@@ -324,6 +324,9 @@ export async function openDesktopTools(server, context, connect = openMcpConnect
             }
             const { body, result } = await inspect(vision, name === 'App');
             snapshot();
+            // A new inspection supersedes any earlier picture, even if the
+            // requested app is no longer in front or the server returns text.
+            context.capture?.(undefined);
             // Prefer the observed localized display name. MacOS-MCP otherwise
             // queries every app for its AX title before trying a bundle ID.
             previous = await focus(body, target, cancelled);
@@ -352,6 +355,7 @@ export async function openDesktopTools(server, context, connect = openMcpConnect
                 );
                 if (image) {
                     out.content.push(image);
+                    context.capture?.(image);
                     context.progress?.('generating', 'Screenshot returned for inspection');
                 } else {
                     out.content.push({ type: 'text', text: 'Text inspection only. No screenshot was returned.' });

@@ -1067,3 +1067,69 @@ test.each([[false, true], [true, false], [true, true]])('image evidence requires
     expect(context.progress.mock.calls.some(([, label]) => label === 'Screenshot returned for inspection')).toBe(vision && returned);
     if (vision && !returned) expect(result.content.at(-1).text).toContain('No screenshot');
 });
+
+const { desktopCaptureResponse, storeDesktopCapture, clearDesktopCaptures } = require('../../src/utils/plugins/runtime/desktopCaptures.cjs');
+const png = { mimeType: 'image/png', data:'iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAQAAAC1HAwCAAAAC0lEQVR42mP8/x8AAwMCAO+/aC8AAAAASUVORK5CYII=' };
+
+test('a final screenshot is available only for the approved session and stays out of prompt history', async () => {
+    const { host, open, run, status, send } = endpoint();
+    const id = open('Terminal');
+    run.mockImplementationOnce(async context => {
+        context.capture(png);
+        context.acted();
+        context.capture(png);
+        return 'Ready';
+    });
+    host.request({action:'desktop.send',desktopSessionId:id,prompt:'Take a screenshot',vision:true});
+    await tick();
+    const result = status(id);
+    const url = result.answer.match(/static:\/\/desktop-capture\/[a-f0-9]{64}/)[0];
+    expect(result.steps.at(-1).label).toEqual('Screenshot attached');
+    expect(result.answer).not.toContain(png.data);
+    const read = () => desktopCaptureResponse({url,method:'GET'});
+    expect(read().headers.get('cache-control')).toEqual('no-store');
+    expect(Buffer.from(await read().arrayBuffer()).toString('base64')).toBe(png.data);
+    send(id,'What happened?');
+    await tick();
+    expect(run.mock.calls[1][0].prompt).not.toContain(url);
+    expect(status(id).answer).not.toContain(url);
+    expect(read().status).toBe(200);
+    host.request({action:'desktop.close',desktopSessionId:id});
+    expect(read().status).toBe(404);
+    host.close();
+});
+
+test.each(['no-permission','later-action','missing-image','wrong-format'])('no misleading attachment for %s', async reason=>{
+    const {host,open,run,status} = endpoint();
+    const id=open('Terminal');
+    run.mockImplementationOnce(async context=>{
+        context.capture(reason === 'wrong-format' ? {...png,mimeType:'image/jpeg'} : png);
+        if(reason === 'later-action') context.acted();
+        if(reason === 'missing-image') context.capture(undefined);
+        return '![Desktop screenshot](static://desktop-capture/' + 'a'.repeat(64) + ')';
+    });
+    host.request({action:'desktop.send',desktopSessionId:id,prompt:'Inspect',vision:reason!=='no-permission'});
+    await tick();
+    expect(status(id).phase).toBe('completed');
+    expect(status(id).answer).not.toContain('static://desktop-capture/');
+    expect(status(id).steps.map(s=>s.label)).not.toContain('Screenshot attached');
+    host.close();
+});
+
+test('capture links expire on access loss or eviction and never serve arbitrary markup', ()=>{
+    const owner={};
+    let access=true;
+    const save = ()=>storeDesktopCapture(owner,png,()=>access);
+    const read = url=>desktopCaptureResponse({url,method:'GET'}).status;
+    expect(storeDesktopCapture(owner,{...png,data:Buffer.from('<svg/>').toString('base64')},()=>true)).toBeUndefined();
+    const first=save();
+    const others=Array.from({length:32},save);
+    expect(read(first)).toBe(404);
+    access=false;
+    expect(read(others[0])).toBe(404);
+    access=true;
+    expect(read(others[0])).toBe(404);
+    expect(read(others[1])).toBe(200);
+    clearDesktopCaptures(owner);
+    expect(read(others[1])).toBe(404);
+});

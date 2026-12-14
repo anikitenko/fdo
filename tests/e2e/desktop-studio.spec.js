@@ -268,6 +268,51 @@ test('Desktop Studio keeps drafts separate and requires host approval before run
         await expect(el('status')).toHaveText('Approval reset');
         await expect(el('reset-approval')).toBeHidden();
         await expect(el('thread')).toContainText('Another request');
+        // Serve only our isolated window fixture through the same capture store.
+        const png = (await page.screenshot()).toString('base64');
+        const url = await app.evaluate((_, data) => globalThis.__FDO_E2E_CAPTURE__(data), png);
+        await el('prompt').evaluate((_, url) => {
+            const original = window.createBackendReq;
+            const steps = [{label:'Screenshot attached',at:Date.now()}];
+            window.createBackendReq = async (type,payload) => {
+                const {action,vision} = payload.content || {};
+                if (action === 'send' && vision) return {phase:'awaiting-approval',steps};
+                if (action === 'status') {
+                    window.createBackendReq = original;
+                    return {phase:'completed',actions:0,snapshots:1,steps,endedAt:Date.now(),
+                        answer:'Готово\n\n![Desktop screenshot](' + url + ')'};
+                }
+                return original(type,payload);
+            };
+        }, url);
+        await el('prompt').fill('Open Excel and take a screenshot');
+        await expect(el('vision')).toBeChecked();
+        await el('vision').uncheck();
+        await el('prompt').press('End');
+        await el('prompt').press('Space');
+        await expect(el('vision')).not.toBeChecked();
+        await el('prompt').fill('');
+        await el('prompt').fill('Відкрий Copilot і зроби скріншот');
+        await expect(el('vision')).toBeChecked();
+        await el('send').click();
+        const thumb = el('thread').getByRole('button', {name:'Enlarge desktop screenshot'});
+        await expect(thumb).toBeVisible();
+        await expect(thumb.locator('img')).toHaveJSProperty('complete', true);
+        expect(await thumb.locator('img').evaluate(img=>img.naturalWidth)).toBeGreaterThan(100);
+        await expect(el('thread')).not.toContainText('static://');
+        await thumb.click();
+        const viewer = frame.getByRole('dialog', { name:'Enlarged desktop screenshot' });
+        await expect(viewer).toBeVisible();
+        await viewer.getByText('Actual size').click();
+        await expect(viewer.getByText('Fit to window')).toBeVisible();
+        await viewer.getByText('Fit to window').click();
+        await page.keyboard.press('Escape');
+        await expect(viewer).toHaveCount(0);
+        await expect(thumb).toBeFocused();
+        await thumb.click();
+        await viewer.getByText('Close').click();
+        await expect(viewer).toHaveCount(0);
+        await expect(el('vision')).not.toBeChecked();
         expect(fs.existsSync(marker)).toBe(false);
     } finally {
         await closeElectronApp(app);

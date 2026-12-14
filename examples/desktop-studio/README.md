@@ -38,7 +38,9 @@ Ask to open a folder in a file picker, or to double-click a named control in any
 
 ## Read the result
 
-Assistant replies support Markdown headings, emphasis, lists, quotes, simple pipe tables, inline code and fenced code blocks. HTML, images and links remain inert. The line below each reply reports what the desktop server returned. A text inspection is not a screenshot. Full-screen images are available to the assistant for inspection only. Desktop Studio cannot save or attach those images.
+Assistant replies support Markdown headings, emphasis, lists, quotes, simple pipe tables, inline code and fenced code blocks. Model-supplied HTML, images and links remain inert. The line below each reply reports what the desktop server returned. A text inspection is not a screenshot. Ask “Take a screenshot” or “Зроби скріншот” to select **Share full-screen images and attach the final screenshot**, or select it manually before sending. Review the checkbox and make sure the entire display is safe to share. The desktop server must support Snapshot with images. Click the attached thumbnail to enlarge it, use **Actual size** to inspect details and press Escape to close. A server may annotate its images.
+
+FDO attaches only the latest confirmed capture after the last action. If the server returned only text or the target changed, no earlier image is substituted. Images are kept in memory until the session closes or an older image is evicted to stay within 32 captures and 64 MiB across sessions. No screenshot file is saved by FDO.
 
 ## When an app rejects input
 
@@ -70,7 +72,7 @@ FDO starts the MCP server after the first approved request and keeps its connect
 
 FDO checks the connection before reuse. If it has dropped, FDO reconnects before sending any tool calls. On macOS, FDO reconnects to verify focus if a switch leaves the wrong window in front or the app cannot be explicitly refocused after approval. FDO does not automatically replay clicks, commands or typing. Cancelling or failing a request, closing the plugin or losing access disconnects the server.
 
-With session approval, later requests can share desktop content automatically. Desktop text can include other window titles or private fields. Only opt into full-screen images when the entire display is safe to share and the model accepts images. Tool output and screenshots go to the assistant. The plugin receives the answer and activity counts. Keep private data and credentials out of requests. Provider retention policies apply.
+With session approval, later requests can share desktop content automatically. Desktop text can include other window titles or private fields. Only opt into full-screen images when the entire display is safe to share and the model accepts images. Tool output and screenshots go to the assistant. The plugin receives the answer, activity counts and an expiring local reference to the final screenshot when enabled. Keep private data and credentials out of requests. Provider retention policies apply.
 
 FDO limits the tools offered to this plugin's requests. Regular Codex requests outside this plugin still have their saved MCP permissions. Never grant a server broader access than you trust. Only choose session approval for a task you trust. After approval the server can refocus the named app if permitted. A focus and control check reduces mistakes but does not lock a window or guarantee the identity of the document. Close other windows of the same app, especially when switching terminals or workbooks. Avoid touching the desktop during execution. A changed target, missing text coordinates, an inaccessible editor or a conflicting app title can prevent interaction. Images alone do not authorize arbitrary clicks.
 

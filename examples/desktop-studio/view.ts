@@ -24,7 +24,7 @@ export function desktopActions() {
                 target: string;
                 choice: Choice;
                 draft: string;
-                messages: { role: string; text: string; evidence?: string }[];
+                messages: { role: string; text: string; evidence?: string; capture?: string }[];
                 note: string;
             };
             const events = new AbortController();
@@ -279,6 +279,63 @@ export function desktopActions() {
                     }
                 }
             }
+            function preview(url: string, trigger: HTMLButtonElement) {
+                const dialog = document.createElement('dialog');
+                dialog.className = 'capture-preview';
+                dialog.setAttribute('aria-label', 'Enlarged desktop screenshot');
+                const bar = document.createElement('div');
+                const title = document.createElement('strong');
+                title.textContent = 'Desktop screenshot';
+                const zoom = document.createElement('button');
+                zoom.textContent = 'Actual size';
+                const close = document.createElement('button');
+                close.textContent = 'Close';
+                const stage = document.createElement('div');
+                stage.className = 'capture-stage';
+                const image = document.createElement('img');
+                image.alt = 'Desktop screenshot';
+                image.onerror = () => {
+                    stage.textContent = 'This screenshot is no longer available.';
+                    zoom.disabled = true;
+                };
+                image.src = url;
+                zoom.onclick = () => {
+                    const full = stage.classList.toggle('full');
+                    zoom.textContent = full ? 'Fit to window' : 'Actual size';
+                };
+                image.onclick = () => zoom.click();
+                close.onclick = () => dialog.close();
+                dialog.onclick = (event) => {
+                    if (event.target === dialog) dialog.close();
+                };
+                dialog.onclose = () => {
+                    dialog.remove();
+                    trigger.focus();
+                };
+                bar.append(title, zoom, close);
+                stage.append(image);
+                dialog.append(bar, stage);
+                el('chat').append(dialog);
+                dialog.showModal();
+                close.focus();
+            }
+            function thumbnail(block: HTMLElement, url: string) {
+                const button = document.createElement('button');
+                button.className = 'capture-thumb';
+                button.setAttribute('aria-label', 'Enlarge desktop screenshot');
+                const image = document.createElement('img');
+                image.alt = 'Desktop screenshot';
+                image.onerror = () => {
+                    button.textContent = 'Screenshot expired';
+                    button.disabled = true;
+                };
+                image.src = url;
+                const caption = document.createElement('span');
+                caption.textContent = 'View screenshot ↗';
+                button.append(image, caption);
+                button.onclick = () => preview(url, button);
+                block.append(button);
+            }
             function log(s: Session) {
                 const thread = el('thread');
                 thread.replaceChildren();
@@ -296,6 +353,7 @@ export function desktopActions() {
                     block.append(heading);
                     if (message.role === 'Codex') markdown(block, message.text);
                     else block.append(document.createTextNode(message.text));
+                    if (message.capture) thumbnail(block, message.capture);
                     if (message.evidence) {
                         const info = document.createElement('small');
                         info.className = 'evidence';
@@ -314,6 +372,7 @@ export function desktopActions() {
                 el('setup').hidden = !!s;
                 el('chat').hidden = !s;
                 expandSteps(false);
+                manualVision = false;
                 vision.checked = false;
                 input.value = s?.draft || '';
                 list();
@@ -366,6 +425,7 @@ export function desktopActions() {
                     b.textContent = title;
                     b.onclick = () => {
                         input.value = request;
+                        suggestCapture();
                         input.focus();
                         buttons();
                     };
@@ -623,8 +683,17 @@ export function desktopActions() {
                         (result.actions === 1 ? ' action' : ' actions');
                     if (result.phase === 'completed') {
                         const images = result.steps.filter((step: Step) => step.label === 'Screenshot returned for inspection').length;
-                        const evidence = counts + ' · ' + (images ? images + (images === 1 ? ' screenshot' : ' screenshots') + ' for inspection only' : 'No screenshot returned');
-                        s.messages.push({ role: 'Codex', text: result.answer, evidence });
+                        // Only a host-issued attachment on this completed turn can
+                        // create an image. Model Markdown and remote URLs stay inert.
+                        const attached = result.steps.some((step: Step) => step.label === 'Screenshot attached');
+                        const match = attached && /\n\n!\[Desktop screenshot\]\((static:\/\/desktop-capture\/[a-f0-9]{64})\)$/.exec(result.answer);
+                        const evidence = counts + ' · ' + (match ? 'Screenshot attached' : images ? 'No final screenshot available' : 'No screenshot returned');
+                        s.messages.push({
+                            role: 'Codex',
+                            text: match ? result.answer.slice(0, match.index) : result.answer,
+                            evidence,
+                            capture: match ? match[1] : undefined,
+                        });
                         status('Ready');
                         finish(s, counts + ' reported by MCP');
                     } else if (result.phase === 'cancelled') {
@@ -667,13 +736,23 @@ export function desktopActions() {
                     if (events.signal.aborted) return;
                     s.draft = input.value = '';
                     vision.checked = false;
+                    manualVision = false;
                     log(s);
                     await poll(s);
                 } catch (error) {
                     finish(s, problem(error));
                 }
             }
-            on('prompt', 'input', buttons);
+            let manualVision = false;
+            on('vision', 'change', () => { manualVision = true; });
+            function suggestCapture() {
+                if (!input.value.trim()) manualVision = false;
+                if (manualVision || vision.disabled) return;
+                const text = input.value.toLowerCase();
+                const request = /(?:take|capture|show|attach|send|make|зроби|зробіть|покажи|надішли|додай)\s+(?:(?:a|the|me|an|мені)\s+)*(?:screen[ -]?shot|screen capture|скр[іи]н(?:шот)?|знімок екрана)/u;
+                vision.checked = request.test(text) && !/(?:do not|don't|never|without|не|без)\s/u.test(text);
+            }
+            on('prompt', 'input', () => { suggestCapture(); buttons(); });
             on('send', 'click', send);
             input.addEventListener(
                 'keydown',

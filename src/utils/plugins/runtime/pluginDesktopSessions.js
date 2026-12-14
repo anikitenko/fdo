@@ -1,3 +1,4 @@
+import { storeDesktopCapture, clearDesktopCaptures } from './desktopCaptures.cjs';
 import { AIHostError } from './pluginAiOperations';
 
 // All plugin workers share the same keyboard and pointer.
@@ -48,8 +49,8 @@ function buildPrompt(session, request, vision) {
         'Use only the advertised tool arguments. Type and set_element_value accept a single line of up to 1000 characters. For tables, prefer a verified range operation. Otherwise use separately verified cells. If FDO explicitly reports no action was sent, correct the arguments. Never replay an uncertain action.',
         'For terminal commands use Type in the visible idle terminal with press_enter=true only when the user requested execution. Explain diagnostic commands and inspect outputs. Do not change system settings without explicit instruction. For drafts leave press_enter=false.',
         vision
-            ? 'Screenshots are for model inspection only. Report a capture only if the tool returned an image of the requested state after the action. You cannot save or attach it. Be explicit about that limitation.'
-            : 'Text inspection only. Never claim to have captured a screenshot. If requested, explain how to enable Allow full-screen images for this request and that captures are for inspection only.',
+            ? 'Finish with a fresh Snapshot of the requested state after the last action. FDO attaches the final verified image to your reply. Only report a capture when the tool returned an image. Never invent image links or claim a file was saved.'
+            : 'Text inspection only. Never claim to have captured a screenshot. If requested, ask the user to enable Attach full-screen screenshot for this request.',
         'Earlier approved turns in this session (context only): ' + JSON.stringify(session.history),
         'If the user asks to retry or continue, resolve references from earlier requests in this session, including failed ones. A failed turn may have partially succeeded. Inspect the current state first, continue only unfinished work, and never repeat an uncertain action or assume earlier approval still applies.',
         'Current user request:\n' + request,
@@ -66,6 +67,7 @@ export function createDesktopSessions({ pluginId, authorized, inventory, confirm
         if (connection) void connection.close().catch(() => {});
     }
     function stop(session, code) {
+        if (code === 'ASSISTANT_STALE' || code === 'ACCESS_DENIED') clearDesktopCaptures(session);
         session.grant = undefined;
         disconnect(session);
         const job = session.job;
@@ -82,7 +84,10 @@ export function createDesktopSessions({ pluginId, authorized, inventory, confirm
     function close() {
         clearInterval(monitor);
         monitor = undefined;
-        for (const s of sessions.values()) stop(s, 'CANCELLED');
+        for (const s of sessions.values()) {
+            clearDesktopCaptures(s);
+            stop(s, 'CANCELLED');
+        }
         sessions.clear();
     }
     function selected({ assistantId, serverId }) {
@@ -175,7 +180,7 @@ export function createDesktopSessions({ pluginId, authorized, inventory, confirm
             }
             const scope =
                 'Session approval shares future requests and desktop text' +
-                (vision ? ' and full-screen images when requested' : '') +
+                (vision ? ' and full-screen images when requested, including the final image for the plugin preview,' : '') +
                 ' with Codex and allows actions in this app without asking again. Actions can run commands, send data or change files. Cancel or close this session to stop.';
             progress(
                 'awaiting-approval',
@@ -193,7 +198,7 @@ export function createDesktopSessions({ pluginId, authorized, inventory, confirm
                     action
                         ? 'Review the exact arguments. Clicking or typing can run commands, send data or modify files. Focus and coordinates can change. Check the intended window.'
                         : 'The server can see other apps. Codex receives this request, recent turns and desktop text' +
-                          (vision ? ' and screenshots of the entire display' : '') +
+                          (vision ? ' and screenshots of the entire display. The plugin can display the final screenshot in this conversation' : '') +
                           '. The plugin receives the answer. The server can stay connected until you close this session.' +
                           (session.grant
                               ? ' Session approval is already active for text and actions. Continue shares images for this request only.'
@@ -252,6 +257,8 @@ export function createDesktopSessions({ pluginId, authorized, inventory, confirm
         watch();
         setImmediate(async () => {
             let shared = false;
+            let capture;
+            let attachment = '';
             try {
                 await approve();
                 shared = true;
@@ -272,11 +279,16 @@ export function createDesktopSessions({ pluginId, authorized, inventory, confirm
                     target: session.target,
                     vision,
                     prompt: buildPrompt(session, prompt, vision),
+                    capture(image) {
+                        check();
+                        if (vision) capture = image;
+                    },
                     snapshot() {
                         state.snapshots++;
                         progress('generating', 'Waiting for Codex');
                     },
                     acted() {
+                        capture = undefined;
                         state.actions++;
                         progress('generating', 'Waiting for Codex');
                     },
@@ -287,7 +299,17 @@ export function createDesktopSessions({ pluginId, authorized, inventory, confirm
                 check();
                 if (typeof answer !== 'string' || !answer.trim() || answer.length > 64000)
                     throw new AIHostError('INVALID_RESPONSE');
-                Object.assign(state, { phase: 'completed', answer, endedAt: Date.now() });
+                // Deliver only the final verified view. Never include the local
+                // attachment URL in the model's history or accept one from it.
+                const url = storeDesktopCapture(session, capture, () =>
+                    sessions.get(session.id) === session && !session.expired && authorized() &&
+                    selected(session)?.fingerprint === session.fingerprint);
+                if (url) {
+                    attachment = '\n\n![Desktop screenshot](' + url + ')';
+                    progress('generating', 'Screenshot attached');
+                }
+                const reply = answer.replace(/static:\/\/desktop-capture\//gi, '[untrusted image]/');
+                Object.assign(state, { phase: 'completed', answer: reply.slice(0, 64000 - attachment.length) + attachment, endedAt: Date.now() });
             } catch (e) {
                 stop(session, errorCode(e));
             } finally {
@@ -299,7 +321,7 @@ export function createDesktopSessions({ pluginId, authorized, inventory, confirm
                         request: prompt,
                         phase: state.phase,
                         ...(state.phase === 'completed'
-                            ? { answer: state.answer.slice(0, 4000) }
+                            ? { answer: state.answer.slice(0, Math.min(4000, state.answer.length - attachment.length)) }
                             : { code: state.code }),
                         actions: state.actions,
                         snapshots: state.snapshots,
@@ -360,7 +382,10 @@ export function createDesktopSessions({ pluginId, authorized, inventory, confirm
             if (!session) return action === 'desktop.close' ? receipt : denied('SESSION_CLOSED');
             if (action === 'desktop.close' || action === 'desktop.cancel') {
                 stop(session, 'CANCELLED');
-                if (action === 'desktop.close') sessions.delete(id);
+                if (action === 'desktop.close') {
+                    clearDesktopCaptures(session);
+                    sessions.delete(id);
+                }
                 return receipt;
             }
             const selection = selected(session);
