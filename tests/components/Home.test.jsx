@@ -388,6 +388,33 @@ describe("Home plugin runtime backfill", () => {
         });
     });
 
+    test("a GitOps poll after editor deployment preserves the mounted frame until another install", async () => {
+        const plugin = {id: "plugin-1", metadata: {name: "Plugin One", icon: "cog"}};
+        const installed = home => ({...plugin, home});
+        window.electron.plugin.getAll.mockResolvedValue({plugins: [installed("/original")]});
+        window.electron.settings.gitops = {onUpdated: jest.fn(() => jest.fn())};
+        render(<Home/>);
+        fireEvent.click(await screen.findByRole("button", {name: "Plugin One"}));
+        const frame = () => screen.getByTestId("plugin-container");
+        const original = frame();
+        const poll = window.electron.settings.gitops.onUpdated.mock.calls.at(-1)[0];
+        await act(async () => poll());
+        window.electron.plugin.getAll.mockResolvedValue({plugins: [installed("/editor")]});
+        window.electron.plugin.get.mockResolvedValue({success: true, plugin: installed("/editor")});
+        await act(async () => window.electron.plugin.on.deployFromEditor.mock.calls.at(-1)[0](plugin.id));
+        await waitFor(() => expect(frame()).not.toBe(original));
+        const deployed = frame();
+        await act(async () => { poll(); poll(); });
+        expect(frame()).toBe(deployed);
+
+        window.electron.plugin.getAll.mockResolvedValue({plugins: [installed("/gitops")]});
+        await act(async () => poll());
+        const updated = frame();
+        expect(updated).not.toBe(deployed);
+        await act(async () => poll());
+        expect(frame()).toBe(updated);
+    });
+
     test("remounts the selected plugin container when deploy-from-editor updates the same plugin", async () => {
         let deployFromEditorHandler = null;
         window.electron.plugin.on.deployFromEditor.mockImplementation((handler) => {

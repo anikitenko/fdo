@@ -688,6 +688,9 @@ export const Home = () => {
     const pluginToastDedupRef = useRef(new Map());
     const pendingDeactivateTimersRef = useRef(new Map());
     const stateRef = useRef(state);
+    // GitOps and the editor both install new plugin directories. A deployment
+    // already remounts its frame, so advance the same baseline for both paths.
+    const knownPluginHomes = useRef(null);
     const searchActionsRef = useRef(searchActions);
     const sideBarActionItemsRef = useRef(sideBarActionItems);
     const showRightSideBarRef = useRef(showRightSideBar);
@@ -1589,16 +1592,16 @@ export const Home = () => {
 
     useEffect(() => {
         let cancelled = false;
-        let knownPlugins;
         let pending = Promise.resolve();
         const unsubscribe = window.electron.settings?.gitops?.onUpdated?.(() => {
             // Serialize status events so one installed version produces one notification and remount.
             pending = pending.then(async () => {
                 if (cancelled) return;
-                const previous = knownPlugins || new Map(stateRef.current.plugins.map(plugin => [plugin.id, plugin.home]));
+                knownPluginHomes.current ??= new Map(stateRef.current.plugins.map(plugin => [plugin.id, plugin.home]));
+                const previous = knownPluginHomes.current;
                 const records = await refreshPluginsState();
                 if (cancelled) return;
-                knownPlugins = new Map(records.map(plugin => [plugin.id, plugin.home]));
+                knownPluginHomes.current = new Map(records.map(plugin => [plugin.id, plugin.home]));
                 const updated = records.filter(plugin => previous.has(plugin.id) && previous.get(plugin.id) !== plugin.home);
                 updated.forEach(plugin => reportPluginUiLifecycle(plugin.id, 'frame-reload', 'gitops_update'));
                 if (updated.length) setPluginRenderEpochs(epochs => {
@@ -1932,6 +1935,7 @@ export const Home = () => {
             if (loadedPlugin) {
                 window.electron.plugin.get(loadedPlugin).then((loadedPlugin) => {
                     const newPlugin = {...loadedPlugin.plugin, ...loadedPlugin.plugin.metadata, loading: true};
+                    knownPluginHomes.current?.set(newPlugin.id, newPlugin.home);
                     reportPluginUiLifecycle(newPlugin.id, 'frame-reload', 'deployment');
                     uiActionEpochs.current.set(newPlugin.id, (uiActionEpochs.current.get(newPlugin.id) || 0) + 1);
                     setSearchActions((prev) => prev.filter((action) => !(action.source === "plugin-init" && action.pluginId === newPlugin.id)));

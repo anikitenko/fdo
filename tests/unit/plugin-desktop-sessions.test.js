@@ -1006,3 +1006,34 @@ test('a request over the tool limit reports a limit, not missing plugin access',
     expect(context.fail).toHaveBeenCalledWith('RATE_LIMITED');
     expect(calls()).toHaveLength(32);
 });
+
+test('desktop instructions cover validation dialogs and preserve intended spreadsheet types', async () => {
+    const { open, send, run, host } = endpoint();
+    send(open('Microsoft Excel'), 'Fill the next row');
+    await tick();
+    const { prompt } = run.mock.calls[0][0];
+    expect(prompt).toContain('verified dismiss button');
+    expect(prompt).toContain('After dismissal inspect again');
+    expect(prompt).toContain('If the same error returns');
+    expect(prompt).toContain('locale-specific separators');
+    expect(prompt).toContain('Never turn an intended formula into text');
+    host.close();
+});
+
+test('Excel formula alert is visible to the agent and its OK coordinates expire after dismissal', async () => {
+    const alert = excel
+        .replaceAll(' - Active', ' - Active - dialog: "There’s a problem with this formula."')
+        .replace('Copilot|(940,61)', 'OK|(392,889)');
+    const { call, calls } = await tools({
+        target: 'Microsoft Excel',
+        responses: [alert, alert, 'dismissed', excel],
+        approve: async () => 'session-approved',
+    });
+    const message = (await call('Snapshot')).content[0].text;
+    expect(message).toContain('problem with this formula');
+    expect(message).toContain('AXButton|OK');
+    await call('Click', { loc: [392, 889] });
+    expect((await call('Snapshot')).content[0].text).not.toContain('problem with this formula');
+    await expect(call('Click', { loc: [392, 889] })).rejects.toThrow('TARGET_CHANGED');
+    expect(calls().map(c => c.name)).toEqual(['Snapshot', 'Snapshot', 'Click', 'Snapshot']);
+});

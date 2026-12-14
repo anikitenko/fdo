@@ -36,6 +36,10 @@ Ask to open a folder in a file picker, or to double-click a named control in any
 - **Windows** checks the window title and handle. For a dialog such as “Save As” without an application name, FDO uses a fixed read-only Windows PowerShell query for the foreground and owner window handles. FDO matches the owner to the session app before and after approval. If the check is unavailable or ambiguous, input stops.
 - **Linux** selects a unique AT-SPI dialog in the chosen application and rechecks the window and element after approval. A literal double-click requires the element to expose that action. When the goal is simply to open an item, an advertised Activate action can do that in one request. FDO never simulates a double-click with two separate clicks.
 
+## When an app rejects input
+
+Desktop Studio asks the agent to inspect the message and acknowledge a clearly informational error only when it can verify the dismiss button. It should then inspect the field again and correct just the rejected entry. If Excel reports a formula error, the agent checks the formula against the workbook’s locale and keeps literal text, formulas, numbers and dates distinct. If the same error returns or the dialog is ambiguous, it should stop and explain what needs attention.
+
 ## Approve actions for one session
 
 Choose **Always allow for this session** on the first sharing prompt or on an action panel. FDO will share later requests and desktop text and run allowed actions without further prompts for this conversation, app, assistant and server. This includes launching, switching, clicking, editing and typing with Enter. These actions can run commands, send data or modify files. Approve the session before opening a menu so later steps can proceed without moving the pointer. FDO still checks the target and control before input.
