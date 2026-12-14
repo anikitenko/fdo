@@ -6,7 +6,7 @@ import * as styles from './AIExtensionsPanel.module.css';
 import PlaywrightFields from './PlaywrightFields';
 import {EXTENSION_TOKEN, usesExtension} from '../../../utils/ai/mcp/playwrightExtension';
 
-function ServerCard({server, assistants, busy, run, api, profiles}) {
+function ServerCard({server, assistants, busy, run, api, profileDiscovery}) {
     const extension = usesExtension(server);
     const original = server.chromeProfile || 'Default';
     const [profile, setProfile] = useState(original);
@@ -28,7 +28,7 @@ function ServerCard({server, assistants, busy, run, api, profiles}) {
         <Switch label={`Enable ${server.name}`} checked={enabled} disabled={busy} onChange={e => setEnabled(e.target.checked)}/>
         <Button className={styles.disclosureButton} minimal icon={expanded ? 'chevron-down' : 'chevron-right'} text="Tools and settings" aria-label={`Tools and settings for ${server.name}`} aria-expanded={expanded} aria-controls={`mcp-settings-${server.id}`} onClick={() => setExpanded(value => !value)}/>
         <div id={`mcp-settings-${server.id}`} hidden={!expanded}>
-            {extension && <PlaywrightFields id={server.id} profiles={profiles} profile={profile}
+            {extension && <PlaywrightFields id={server.id} {...profileDiscovery} profile={profile}
                 onProfile={value => {setProfile(value); setToken('');}} token={token} onToken={setToken}
                 saved={!profileChanged && server.environmentKeys?.includes(EXTENSION_TOKEN)} disabled={busy}/>}
             {!!server.headerNames?.length && <p className={styles.note}>Custom headers: {server.headerNames.join(', ')} (values hidden)</p>}
@@ -66,7 +66,8 @@ function ServerCard({server, assistants, busy, run, api, profiles}) {
     </Card>;
 }
 
-export default function CodexMcpPanel({inventory, busy, run, api}) {
+export default function CodexMcpPanel({inventory, busy, run, api, allowChromeProfiles}) {
+    const profileDiscovery = {profiles: inventory.chromeProfiles, scan: inventory.chromeProfileScan, allowChromeProfiles};
     const [name, setName] = useState(''); const [url, setUrl] = useState(''); const [token, setToken] = useState('');
     const [transport, setTransport] = useState('http'); const [authMode, setAuthMode] = useState('bearer');
     const [command, setCommand] = useState(''); const [args, setArgs] = useState([]); const [cwd, setCwd] = useState('');
@@ -101,7 +102,7 @@ export default function CodexMcpPanel({inventory, busy, run, api}) {
                 <FormGroup label="Installed command or executable path" labelFor="mcp-command" helperText="For example node, npx, uvx, or an absolute executable path. FDO does not install server dependencies."><InputGroup id="mcp-command" value={command} disabled={busy} onChange={e => setCommand(e.target.value)} placeholder="npx"/></FormGroup>
                 <ArgumentFields rows={args} onChange={setArgs} disabled={busy}/>
                 <FormGroup label="Working directory (optional)" labelFor="mcp-cwd" helperText="Absolute path. Blank starts the server in your home directory."><InputGroup id="mcp-cwd" value={cwd} disabled={busy} onChange={e => setCwd(e.target.value)}/></FormGroup>
-                {extension && <PlaywrightFields id="new-mcp" profiles={inventory.chromeProfiles} profile={profile}
+                {extension && <PlaywrightFields id="new-mcp" {...profileDiscovery} profile={profile}
                     onProfile={setProfile} token={extensionToken} onToken={setExtensionToken} disabled={busy}/>}
                 <PairFields kind="environment" rows={environment} onChange={setEnvironment} disabled={busy}/>
             </>}
@@ -122,6 +123,6 @@ export default function CodexMcpPanel({inventory, busy, run, api}) {
             </div>
         </Card></details>
         {!(inventory.mcpServers || []).length && <NonIdealState className={styles.emptyState} icon="data-connection" title="No MCP servers connected yet" description="Add an MCP server above to connect tools to your Codex assistants."/>}
-        {(inventory.mcpServers || []).map(server => <ServerCard profiles={inventory.chromeProfiles} key={server.id} server={server} assistants={inventory.assistants} busy={busy} api={api} run={run}/>)}
+        {(inventory.mcpServers || []).map(server => <ServerCard profileDiscovery={profileDiscovery} key={server.id} server={server} assistants={inventory.assistants} busy={busy} api={api} run={run}/>)}
     </div>;
 }

@@ -1,4 +1,4 @@
-import {chromeProfiles} from '../utils/ai/mcp/chromeProfiles';
+import {chromeProfileRoot, chromeProfiles} from '../utils/ai/mcp/chromeProfiles';
 import {configureExtension} from '../utils/ai/mcp/playwrightExtension';
 import {localCodexSkills} from '../utils/ai/codex/localCodexSkills';
 import {validateCodexHook, publicCodexHook} from '../utils/ai/codex/codexHooks';
@@ -29,7 +29,8 @@ export function registerAiExtensionsHandlers({ipcMain, dialog, BrowserWindow, se
     const inventory = () => {
         const assistants = codexAssistantChoices(assistantRecords(settings, 'coding'));
         const allowed = new Set(assistants.map(assistant => assistant.id));
-        return {bundledMcp, chromeProfiles: chromeProfiles(), hooks: settings.get('ai.codexHooks', []).map(hook => publicCodexHook({...hook,assistantIds:hook.assistantIds.filter(id=>allowed.has(id))})), mcpServers: storedServers().map(server => ({...publicMcpServer({...server, assistantIds: server.assistantIds.filter(id => allowed.has(id))}), oauthStatus: (signIns.get(server.id)?.status !== 'authorized' ? signIns.get(server.id)?.status : undefined) || (hasMcpOAuthCredentials(server.id) ? 'authorized' : 'signed_out'), oauthMessage: signIns.get(server.id)?.message || ''})), skills: settings.get('ai.codexSkills', []).map(skill => ({...skill, assistantIds: skill.assistantIds.filter(id => allowed.has(id))})), assistants};
+        const {profiles, scan} = chromeProfiles();
+        return {bundledMcp, chromeProfiles: profiles, chromeProfileScan: scan, hooks: settings.get('ai.codexHooks', []).map(hook => publicCodexHook({...hook,assistantIds:hook.assistantIds.filter(id=>allowed.has(id))})), mcpServers: storedServers().map(server => ({...publicMcpServer({...server, assistantIds: server.assistantIds.filter(id => allowed.has(id))}), oauthStatus: (signIns.get(server.id)?.status !== 'authorized' ? signIns.get(server.id)?.status : undefined) || (hasMcpOAuthCredentials(server.id) ? 'authorized' : 'signed_out'), oauthMessage: signIns.get(server.id)?.message || ''})), skills: settings.get('ai.codexSkills', []).map(skill => ({...skill, assistantIds: skill.assistantIds.filter(id => allowed.has(id))})), assistants};
     };
     const save = skills => {
         validateCodexSkillAssignments(skills, assistantRecords(settings, 'coding'));
@@ -140,6 +141,23 @@ export function registerAiExtensionsHandlers({ipcMain, dialog, BrowserWindow, se
         return saveServers(storedServers().filter(s => s.id !== id));
     });
     ipcMain.handle(channels.GET_EXTENSIONS, () => inventory());
+    ipcMain.handle(channels.ALLOW_CHROME_PROFILES, async event => {
+        const root = chromeProfileRoot();
+        const options = {
+            title: 'Allow Chrome profile discovery', defaultPath: root, buttonLabel: 'Allow access',
+            message: 'Choose the Chrome data folder. FDO checks profile folder names and Playwright extension presence.',
+            properties: ['openDirectory'],
+        };
+        const owner = BrowserWindow.fromWebContents(event.sender);
+        const result = await (owner ? dialog.showOpenDialog(owner, options) : dialog.showOpenDialog(options));
+        if (result.canceled) return {canceled: true};
+        // Only rescan the platform default. Never accept a renderer-supplied path.
+        if (result.filePaths.length !== 1 || path.resolve(result.filePaths[0]) !== path.resolve(root))
+            throw new Error('Select the Chrome data folder shown by FDO, without opening a profile subfolder.');
+        const {profiles, scan} = chromeProfiles();
+        if (scan === 'denied') throw new Error('The OS still blocks Chrome data. Check privacy permissions for FDO or the app that launched it, then restart FDO.');
+        return {chromeProfiles: profiles, chromeProfileScan: scan};
+    });
     ipcMain.handle(channels.LOCAL_CODEX_SKILLS, discoverSkills);
     ipcMain.handle(channels.IMPORT_LOCAL_CODEX_SKILLS, async (_event, keys) => {
         if (!Array.isArray(keys) || !keys.length || keys.length > MAX_CODEX_SKILLS) throw new Error('Select up to 50 skills.');

@@ -161,3 +161,41 @@ test('bundled FDO server preset discovers feedback without granting tool access'
         expect(saved[0].tools.some(tool => tool.name === 'fdo_prepare_feedback_issue')).toBe(true);
     } finally { await closeElectronApp(app); }
 });
+
+test('a denied Chrome scan recovers through the system folder picker and recommends the installed profile', async ({}, testInfo) => {
+    test.skip(process.platform !== 'darwin', 'Uses macOS Chrome directory layout and permissions');
+    test.setTimeout(90000);
+    const home = testInfo.outputPath('home');
+    const root = path.join(home, 'Library/Application Support/Google/Chrome');
+    fs.mkdirSync(path.join(root, 'Default'), {recursive:true});
+    fs.mkdirSync(path.join(root, 'Profile 2/Extensions/mmlmfjhmonkocbjadbfplnigmagldckm'), {recursive:true});
+    fs.chmodSync(root, 0o000);
+    let app;
+    try {
+        app = await launchElectronApp(electron, {isolatedUserDataDir:true, env:{HOME:home}});
+        const page = await app.firstWindow();
+        await page.getByLabel('Open command search').click();
+        await page.getByRole('menuitem').filter({hasText:'Configure FDO'}).click();
+        await page.getByRole('tab',{name:'AI Extensions',exact:true}).click();
+        await page.getByRole('tab',{name:'MCP Tools',exact:true}).click();
+        await page.getByLabel('Transport',{exact:true}).selectOption('stdio');
+        await page.getByRole('button',{name:'Add argument',exact:true}).click();
+        await page.getByLabel('Argument 1',{exact:true}).fill('--extension');
+        await expect(page.getByText('Chrome profile access blocked')).toBeVisible();
+        await expect(page.getByLabel('Chrome profile',{exact:true})).toHaveCount(0);
+        await app.evaluate(({dialog}, expected) => {
+            dialog.showOpenDialog = async (...args) => {
+                const options = args.at(-1);
+                if (options.defaultPath !== expected) throw Error('Wrong folder');
+                return {canceled:false,filePaths:[options.defaultPath]};
+            };
+        }, root);
+        fs.chmodSync(root, 0o700);
+        await page.getByRole('button',{name:'Allow Chrome profile access'}).click();
+        await page.getByRole('button',{name:'Use Profile 2 · Playwright installed'}).click();
+        await expect(page.getByLabel('Chrome profile',{exact:true})).toHaveValue('Profile 2');
+    } finally {
+        fs.chmodSync(root, 0o700);
+        if (app) await closeElectronApp(app);
+    }
+});

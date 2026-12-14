@@ -191,3 +191,25 @@ test('selects a Playwright profile and removes an encrypted token without displa
     }));
     await waitFor(() => expect(field).toHaveValue(''));
 });
+
+test('blocked Chrome discovery offers access and recommends the detected profile without typing', async () => {
+    inventory.chromeProfileScan = 'denied';
+    inventory.chromeProfiles = [];
+    inventory.mcpServers = [{id:'browser',name:'Browser',transport:'stdio',command:'npx',args:['-y','@playwright/mcp','--extension'],
+        enabled:true,assistantIds:['one'],enabledTools:['browser_snapshot'],tools:[{name:'browser_snapshot', description:'read'}]}];
+    api.allowChromeProfiles = jest.fn().mockResolvedValueOnce({canceled:true}).mockResolvedValueOnce({
+        chromeProfileScan:'ready',chromeProfiles:[{id:'Default', installed:false},{id:'Profile 2', installed:true}]
+    });
+    render(<AIExtensionsPanel/>);
+    await screen.findByText('Instruction-only skills');
+    fireEvent.click(screen.getByRole('tab',{name:'MCP Tools'}));
+    fireEvent.click(screen.getByRole('button',{name:'Tools and settings for Browser'}));
+    expect(screen.queryByLabelText('Chrome profile')).not.toBeInTheDocument();
+    const access = screen.getByText('Allow Chrome profile access');
+    fireEvent.click(access);
+    await waitFor(() => expect(screen.getByRole('button',{name:'Allow Chrome profile access'})).toBeEnabled());
+    fireEvent.click(screen.getByText('Allow Chrome profile access'));
+    fireEvent.click(await screen.findByText('Use Profile 2 · Playwright installed'));
+    expect(screen.getByLabelText('Chrome profile')).toHaveValue('Profile 2');
+    expect(screen.getByText('Save MCP permissions')).toBeVisible();
+});

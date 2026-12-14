@@ -256,6 +256,7 @@ contextBridge.exposeInMainWorld('electron', {
             updateCodexHook: hook => ipcRenderer.invoke(SettingsChannels.ai_assistants.UPDATE_CODEX_HOOK, hook),
             removeCodexHook: id => ipcRenderer.invoke(SettingsChannels.ai_assistants.REMOVE_CODEX_HOOK, {id}),
             testCodexHook: id => ipcRenderer.invoke(SettingsChannels.ai_assistants.TEST_CODEX_HOOK, {id}),
+            allowChromeProfiles: () => ipcRenderer.invoke(SettingsChannels.ai_assistants.ALLOW_CHROME_PROFILES),
             getExtensions: () => ipcRenderer.invoke(SettingsChannels.ai_assistants.GET_EXTENSIONS),
             updateOllamaUrl: (id, baseUrl) => ipcRenderer.invoke(SettingsChannels.ai_assistants.UPDATE_OLLAMA_URL, id, baseUrl),
             updateOllamaMode: (id, enabled) => ipcRenderer.invoke(SettingsChannels.ai_assistants.UPDATE_OLLAMA_MODE, id, enabled),

@@ -4,17 +4,34 @@ import os from 'node:os';
 import {isChromeProfile} from './playwrightExtension';
 
 // Only standard directory IDs and extension presence. No preferences, account names or tab data.
-export function chromeProfiles() {
+export function chromeProfileRoot() {
     const home = os.homedir();
-    const root = process.platform === 'darwin' ? path.join(home, 'Library/Application Support/Google/Chrome')
+    return process.platform === 'darwin' ? path.join(home, 'Library/Application Support/Google/Chrome')
         : process.platform === 'win32' ? path.join(process.env.LOCALAPPDATA || path.join(home, 'AppData/Local'), 'Google/Chrome/User Data')
         : path.join(process.env.XDG_CONFIG_HOME || path.join(home, '.config'), 'google-chrome');
+}
+
+export function chromeProfiles() {
+    const root = chromeProfileRoot();
+    let names;
     try {
-        const names = fs.readdirSync(root, {withFileTypes: true})
-            .filter(entry => entry.isDirectory() && isChromeProfile(entry.name)).map(entry => entry.name);
-        return [...new Set(['Default', ...names])].sort((a,b) => a.localeCompare(b, 'en', {numeric:true}))
-            .map(id => ({id, installed: fs.existsSync(path.join(root, id, 'Extensions/mmlmfjhmonkocbjadbfplnigmagldckm'))}));
-    } catch {
-        return [{id:'Default', installed:false}];
+        // Do not stat unrelated entries. A single inaccessible entry must not
+        // discard all the other profiles in the Chrome data directory.
+        names = fs.readdirSync(root).filter(isChromeProfile);
+    } catch (error) {
+        const scan = ['EACCES', 'EPERM'].includes(error.code) ? 'denied'
+            : error.code === 'ENOENT' ? 'missing' : 'unavailable';
+        return {profiles: [], scan};
     }
+    const profiles = names.sort((a,b) => a.localeCompare(b, 'en', {numeric:true}))
+        .map(id => {
+            let installed;
+            try {
+                installed = fs.statSync(path.join(root, id, 'Extensions/mmlmfjhmonkocbjadbfplnigmagldckm')).isDirectory();
+            } catch (error) {
+                installed = error.code === 'ENOENT' ? false : null;
+            }
+            return {id, installed};
+        });
+    return {profiles, scan: profiles.length ? 'ready' : 'missing'};
 }

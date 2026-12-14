@@ -134,3 +134,22 @@ test('Playwright profile and credential updates preserve grants, hide and remove
     expect(token()).toBeUndefined();
     expect(cleared.mcpServers[0]).toMatchObject(update);
 });
+
+test('profile access prompts only for the standard Chrome root and never scans a user-supplied path', async () => {
+    const {chromeProfileRoot} = require('../../src/utils/ai/mcp/chromeProfiles');
+    dialog.showOpenDialog.mockResolvedValueOnce({canceled:true});
+    expect(await call('ALLOW_CHROME_PROFILES')).toEqual({canceled:true});
+    expect(dialog.showOpenDialog).toHaveBeenCalledWith(expect.objectContaining({
+        defaultPath:chromeProfileRoot(),properties:['openDirectory']
+    }));
+    dialog.showOpenDialog.mockResolvedValueOnce({canceled:false,filePaths:[os.homedir()]});
+    await expect(call('ALLOW_CHROME_PROFILES')).rejects.toThrow('Select the Chrome data folder');
+    dialog.showOpenDialog.mockResolvedValueOnce({canceled:false,filePaths:[chromeProfileRoot()]});
+    const fsSync = require('node:fs');
+    const scan = jest.spyOn(fsSync,'readdirSync').mockImplementationOnce(() => {
+        throw Object.assign(Error('private path'),{code:'EPERM'});
+    });
+    try {
+        await expect(call('ALLOW_CHROME_PROFILES')).rejects.toThrow('OS still blocks Chrome data');
+    } finally {scan.mockRestore();}
+});

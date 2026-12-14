@@ -73,6 +73,7 @@ export const SettingsChannels = withPrefix('settings', {
         REMOVE_CODEX_HOOK: 'remove-codex-hook',
         TEST_CODEX_HOOK: 'test-codex-hook',
         GET_EXTENSIONS: 'get-ai-extensions',
+        ALLOW_CHROME_PROFILES: 'allow-chrome-profiles',
         CHOOSE_CODEX_EXECUTABLE: 'choose-codex-executable',
         UPDATE_OLLAMA_URL: 'update-ollama-url',
         UPDATE_OLLAMA_MODE: 'update-ollama-mode',
