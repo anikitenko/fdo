@@ -8,6 +8,12 @@ export function createStaticResolver(files, entry, subject, resolveCall) {
     const root = '/archive/';
     const sources = new Map([...files].filter(([name]) => /\.(?:tsx?|json)$/.test(name)).map(([name, text]) => [root + name, text]));
     const options = { noLib: true, jsx: ts.JsxEmit.Preserve, target: ts.ScriptTarget.Latest, module: ts.ModuleKind.ESNext, resolveJsonModule: true, allowSyntheticDefaultImports: true, moduleResolution: ts.ModuleResolutionKind.Bundler };
+    function resolveLocal(name, importer) {
+        if (!name.startsWith('.'))
+            return undefined;
+        const base = path.posix.resolve(path.posix.dirname(importer), name);
+        return [base, `${base}.ts`, `${base}.tsx`, `${base}/index.ts`, `${base}/index.tsx`, base.replace(/\.js$/, '.ts')].find((candidate) => sources.has(candidate));
+    }
     const host = {
         getSourceFile: (name, version) => {
             const text = sources.get(name);
@@ -17,10 +23,7 @@ export function createStaticResolver(files, entry, subject, resolveCall) {
         getDirectories: () => [], fileExists: (name) => sources.has(name), readFile: (name) => sources.get(name),
         getCanonicalFileName: (name) => name, useCaseSensitiveFileNames: () => true, getNewLine: () => '\n',
         resolveModuleNames: (names, importer) => names.map((name) => {
-            if (!name.startsWith('.'))
-                return undefined;
-            const base = path.posix.resolve(path.posix.dirname(importer), name);
-            const resolved = [base, `${base}.ts`, `${base}.tsx`, `${base}/index.ts`, `${base}/index.tsx`, base.replace(/\.js$/, '.ts')].find((candidate) => sources.has(candidate));
+            const resolved = resolveLocal(name, importer);
             return resolved ? { resolvedFileName: resolved, extension: resolved.endsWith('.json') ? ts.Extension.Json : resolved.endsWith('.tsx') ? ts.Extension.Tsx : ts.Extension.Ts } : undefined;
         }),
     };
@@ -214,7 +217,11 @@ export function createStaticResolver(files, entry, subject, resolveCall) {
             resolving.delete(node);
         }
     };
-    return { program, checker, parsed, evaluate, declarationValue, fail, object, boundedString };
+    function resolveSource(name, importer) {
+        const filename = resolveLocal(name, importer.fileName);
+        return filename ? program.getSourceFile(filename) : undefined;
+    }
+    return { resolveSource, checker, parsed, evaluate, declarationValue, fail, object, boundedString };
 }
 export function extractFdoMetadata(files, entry, pkg) {
     const { checker, parsed, evaluate, declarationValue, fail, object, boundedString } = createStaticResolver(files, entry, 'metadata');

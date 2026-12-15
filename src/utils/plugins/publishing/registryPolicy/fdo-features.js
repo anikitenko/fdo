@@ -18,6 +18,34 @@ export const SDK_FEATURES = {
 function literal(node) {
     return node && ts.isStringLiteralLike(node) ? node.text : undefined;
 }
+// The type checker also loads erased dependencies. Only follow edges that
+// can load a module at runtime, including side effects and mixed bindings.
+function runtimeDependency(node) {
+    if (ts.isImportDeclaration(node)) {
+        const clause = node.importClause;
+        if (clause?.isTypeOnly)
+            return;
+        const bindings = clause?.namedBindings;
+        if (!clause?.name && bindings && ts.isNamedImports(bindings) && bindings.elements.length &&
+            bindings.elements.every(item => item.isTypeOnly))
+            return;
+        return literal(node.moduleSpecifier);
+    }
+    if (ts.isExportDeclaration(node)) {
+        if (node.isTypeOnly)
+            return;
+        const bindings = node.exportClause;
+        if (bindings && ts.isNamedExports(bindings) && bindings.elements.length &&
+            bindings.elements.every(item => item.isTypeOnly))
+            return;
+        return literal(node.moduleSpecifier);
+    }
+    if (ts.isImportEqualsDeclaration(node) && !node.isTypeOnly && ts.isExternalModuleReference(node.moduleReference))
+        return literal(node.moduleReference.expression);
+    if (ts.isCallExpression(node) && node.expression.kind === ts.SyntaxKind.ImportKeyword)
+        return literal(node.arguments[0]);
+    return;
+}
 function property(object, name) {
     if (!object || !ts.isObjectLiteralExpression(object))
         return;
@@ -117,12 +145,18 @@ export function checkFdoFeatures(files, entry, fdo, installHostFeatures) {
                     JSON.stringify(unknown).slice(0, 256) + '. Supported names: ' + HOST_FEATURES.join(', ') + '.');
         }
     }
-    // The resolver reads only in-memory modules reachable from the source
-    // entry. Ignore type-only SDK bindings and unrelated test files.
-    const { program, checker } = createStaticResolver(files, entry, 'features');
+    const { parsed, checker, resolveSource } = createStaticResolver(files, entry, 'features');
+    // Iterating a Set visits newly added files once, even through cycles.
+    const runtimeFiles = new Set([parsed]);
     const required = new Map();
     const optional = new Set();
     function visit(node) {
+        const dependency = runtimeDependency(node);
+        if (dependency) {
+            const source = resolveSource(dependency, node.getSourceFile());
+            if (source)
+                runtimeFiles.add(source);
+        }
         if (ts.isCallExpression(node)) {
             const feature = callFeature(node, checker);
             if (feature && !required.has(feature)) {
@@ -137,7 +171,7 @@ export function checkFdoFeatures(files, entry, fdo, installHostFeatures) {
         }
         ts.forEachChild(node, visit);
     }
-    for (const file of program.getSourceFiles()) {
+    for (const file of runtimeFiles) {
         if (!file.isDeclarationFile && /\.tsx?$/.test(file.fileName))
             visit(file);
     }

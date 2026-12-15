@@ -135,3 +135,17 @@ test('missing host features do not mask unsafe runtime references', () => {
     const report = checkPublishingWorkspace(Object.entries(files).map(([path, content]) => ({path, content})));
     expect(report.errors).toEqual([expect.stringContaining('MISSING_FEATURE'), expect.stringContaining('DANGEROUS_RUNTIME_API')]);
 });
+
+test('a type-only dependency does not require its SDK features and still gets a source security scan', () => {
+    const files = publishingFixture();
+    files['index.ts'] += "\nimport type {Settings} from './settings'; export type Config = Settings;";
+    files['settings.ts'] = "import {openAIDesktopSession} from '@anikitenko/fdo-sdk';\n" +
+        "export type Settings = {enabled: boolean}; export function open() { return openAIDesktopSession(); }";
+    const check = () => checkPublishingWorkspace(Object.entries(files).map(([path, content]) => ({path, content})));
+    expect(check().errors).toEqual([]);
+    expect(requirePublishingFiles(files).valid).toBe(true);
+    files['settings.ts'] += '\nnavigator.platform;';
+    expect(check().errors).toEqual([expect.stringContaining('DANGEROUS_RUNTIME_API: settings.ts')]);
+    files['index.ts'] += "\nimport {open} from './settings'; open();";
+    expect(check().errors).toContainEqual(expect.stringMatching(/MISSING_FEATURE.*aiDesktopSessions.*settings\.ts:2:/));
+});

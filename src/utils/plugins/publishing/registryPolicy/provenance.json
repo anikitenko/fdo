@@ -3,9 +3,9 @@
   "files": {
     "src/contexts/release-processing/infrastructure/scanners/archive-common.ts": "80cecf6384511c8bafdcfddc847b21d5bafd411c135acd903ed8528b9f391b41",
     "src/contexts/release-processing/infrastructure/scanners/archive-path.ts": "90c438249fb0ebfe1bb4f1aa1d21b59b201eb67db0c06b0c299d0d067a4d4427",
-    "src/contexts/release-processing/infrastructure/scanners/fdo-metadata.ts": "1cf54cc2492d3fcf8e2818823c9980d78a745b7c9a19d06c077e31b0b72cba6d",
+    "src/contexts/release-processing/infrastructure/scanners/fdo-metadata.ts": "dde4fd1b88db497587e7de59381e125bf49f9aa6a04a80c745cd8b311bf3e3c5",
     "src/contexts/release-processing/infrastructure/scanners/fdo-host-features.ts": "e32663db2a01d1f229e248d9308f4a21a937f22fdada478b49f05a80efebac07",
-    "src/contexts/release-processing/infrastructure/scanners/fdo-features.ts": "5c53e02e5c1761aad49db76760ab62b762d0c0b38c90d2ec96033c84973bf12c",
+    "src/contexts/release-processing/infrastructure/scanners/fdo-features.ts": "815417bdc683de9598afb3dae0102a6880ce2ba0273a79f1635b771be036b56b",
     "src/contexts/release-processing/infrastructure/scanners/fdo-capabilities.ts": "c2ca558e9fc2f285b9ede646b3b9a09336530262e8c7687945acfff7828dca0a",
     "src/contexts/release-processing/infrastructure/scanners/fdo-shared-functions.ts": "ec32f20a8c67fe754168da6f4ab6ab10e4b11b30e155dfa5831d44e183075728",
     "src/contexts/release-processing/infrastructure/scanners/fdo-source-package.ts": "1c10522ee04adf384ada8154062ca3eaaae207d5ceb3c2a9911a3c8b2dce4f65",
