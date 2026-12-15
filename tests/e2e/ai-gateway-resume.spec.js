@@ -8,10 +8,13 @@ for (const pause of ['decision', 'validation']) test(`editor reload at ${pause} 
         const page = await app.firstWindow();
         await app.evaluate(() => {
             globalThis.repairCalls = 0;
+            globalThis.maskSeen = false;
             globalThis.fetch = async (url, init) => {
                 if (String(url).endsWith('/api/show')) return Response.json({capabilities: ['completion']});
                 if (String(url).endsWith('/api/tags')) return Response.json({models: [{name: 'test-model'}]});
                 if (String(url) !== 'http://127.0.0.1:11434/api/chat') throw new Error('Unexpected network request');
+                if (init.body.includes('sensitive-fixture')) throw new Error('Prompt secret reached the provider');
+                if (init.body.includes('[FDO_REDACTED]')) globalThis.maskSeen = true;
                 const content = JSON.stringify(++globalThis.repairCalls === 1
                     ? {developerDecision: {question: 'Which comment should I add?', options: ['Reviewed', 'Checked']}}
                     : {path: '/index.ts', content: globalThis.repairSource});
@@ -35,7 +38,7 @@ for (const pause of ['decision', 'validation']) test(`editor reload at ${pause} 
         const source = await read();
         await app.evaluate((_, source) => {globalThis.repairSource = '// Reviewed\n' + source;}, source);
         await page.locator('#ai-change-mode').selectOption(pause === 'decision' ? 'apply' : 'review');
-        await page.locator('#prompt-input').fill('WORKSPACE_REPAIR_PATHS: ["/index.ts"]\nAdd the selected comment.');
+        await page.locator('#prompt-input').fill('WORKSPACE_REPAIR_PATHS: ["/index.ts"]\nAdd the selected comment. apiKey=sensitive-fixture');
         await page.getByRole('button', {name: 'Submit', exact: true}).click();
         const dialog = page.getByRole('dialog', {name: 'Developer input', exact: true})
             .filter({hasText: 'Which comment should I add?'});
@@ -71,5 +74,6 @@ for (const pause of ['decision', 'validation']) test(`editor reload at ${pause} 
         await expect(saved).toHaveCount(0);
         expect((await read()).match(/\/\/ Reviewed/g)).toHaveLength(1);
         expect(await app.evaluate(() => globalThis.repairCalls)).toBe(2);
+        expect(await app.evaluate(() => globalThis.maskSeen)).toBe(true);
     } finally { await closeElectronApp(app); }
 });

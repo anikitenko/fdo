@@ -1,3 +1,4 @@
+import {maskPromptSecrets} from '../utils/ai/gateway/promptSecrets';
 import {gatewayTasks} from '../utils/ai/gateway/aiGateway';
 import {openRepair, repairCommand} from '../utils/ai/gateway/repairTasks';
 import {startCompactRepairTrace} from './ai/observability';
@@ -727,7 +728,7 @@ async function runCodexCliTransport(event, requestId, assistantInfo, prompt, {de
                     reject(error);
                 }
             });
-            child.stdin.end(mcpGuidance + prompt);
+            child.stdin.end(maskPromptSecrets(mcpGuidance + prompt));
 
             child.on("close", (code) => {
                 responseDeadline.clear();
@@ -961,7 +962,7 @@ async function runGeminiCliStream(event, requestId, assistantInfo, prompt, {defe
                 if (!deferCompletion) sendCodingEvent(event, AiCodingAgentChannels.on_off.STREAM_DONE, {requestId, fullContent: content});
                 resolve({success: true, requestId, content});
             });
-            child.stdin.end(prompt);
+            child.stdin.end(maskPromptSecrets(prompt));
         });
     } finally {
         if (cliSession) await stopCliChild(child);
@@ -1324,10 +1325,11 @@ function handleDeveloperAnswer(event, data) {
             !data.answers[index].trim() || data.answers[index].length > 4000)) {
         return {success: false, error: 'Choose an option or enter an answer of up to 4,000 characters.'};
     }
-    try { active.repairTask?.accept(data.answers.map(answer => answer.trim())); }
+    const answers = data.answers.map(answer => maskPromptSecrets(answer.trim()));
+    try { active.repairTask?.accept(answers); }
     catch (error) { return {success: false, error: error.message}; }
     updateActiveCodingRequest(data.requestId, {decision: null, cancel: () => {}});
-    pending.resolve(data.answers.map(answer => answer.trim()));
+    pending.resolve(answers);
     return {success: true};
 }
 
@@ -1471,7 +1473,7 @@ async function runProviderAttempt(event, requestId, assistantInfo, prompt, {imag
         const providerPrompt = isCliProvider
             ? `${buildPluginCodingPrompt(prompt)}${providerInstructions}`
             : prompt;
-        const scopedPrompt = `${PLUGIN_WORKSPACE_ONLY_PROMPT}\n\n${providerPrompt}`;
+        const scopedPrompt = maskPromptSecrets(`${PLUGIN_WORKSPACE_ONLY_PROMPT}\n\n${providerPrompt}`, {apiKey: assistantInfo.apiKey});
         if (isCliProvider) {
             const entry = workspaceStep ? usageLedger.begin(assistantInfo.provider, assistantInfo.model) : null;
             try {
@@ -2187,7 +2189,7 @@ async function handleRouteJudge(_event, data = {}) {
         });
 
         reserveLiveAiTestRequest();
-        const resp = await routerLlm.chat(routerPrompt, assistantInfo.provider === "ollama"
+        const resp = await routerLlm.chat(maskPromptSecrets(routerPrompt, {apiKey: assistantInfo.apiKey}), assistantInfo.provider === "ollama"
             ? {options: ollamaLlmOptions(assistantInfo).options} : {});
         const raw = typeof resp === "string" ? resp : (resp?.content || "");
         const jsonText = extractJsonObject(raw);
@@ -2463,13 +2465,27 @@ export function registerAiCodingAgentHandlers() {
     });
     ipcMain.handle(AiCodingAgentChannels.ANSWER_DECISION, handleDeveloperAnswer);
     ipcMain.handle(AiCodingAgentChannels.REVIEW_SKILL, handleSkillReview);
-    ipcMain.handle(AiCodingAgentChannels.ROUTE_JUDGE, withUsageContext(handleRouteJudge, "coding"));
-    ipcMain.handle(AiCodingAgentChannels.GENERATE_CODE, withUsageContext(handleGenerateCode, "coding"));
-    ipcMain.handle(AiCodingAgentChannels.EDIT_CODE, withUsageContext(handleEditCode, "coding"));
-    ipcMain.handle(AiCodingAgentChannels.EXPLAIN_CODE, withUsageContext(handleExplainCode, "coding"));
-    ipcMain.handle(AiCodingAgentChannels.FIX_CODE, withUsageContext(handleFixCode, "coding"));
-    ipcMain.handle(AiCodingAgentChannels.SMART_MODE, withUsageContext(handleSmartMode, "coding"));
-    ipcMain.handle(AiCodingAgentChannels.PLAN_CODE, withUsageContext(handlePlanCode, "coding"));
+    // Filter before checkpoint creation, routing, decisions and telemetry.
+    // Preserve the real workspace and selection for exact edits and hashing.
+    const coding = handler => withUsageContext((event, input = {}) => {
+        const data = {...input};
+        for (const key of ['prompt', 'error', 'instruction', 'userRequirements', 'previousResponse', 'context']) {
+            if (typeof data[key] === 'string') data[key] = maskPromptSecrets(data[key]);
+        }
+        if (data.repairTask) data.repairTask = {...data.repairTask,
+            request: maskPromptSecrets(data.repairTask.request),
+            findings: data.repairTask.findings?.map(value => maskPromptSecrets(value))};
+        if (Array.isArray(data.developerAnswers)) data.developerAnswers = data.developerAnswers.map(item =>
+            ({...item, question: maskPromptSecrets(item.question), answer: maskPromptSecrets(item.answer)}));
+        return handler(event, data);
+    }, "coding");
+    ipcMain.handle(AiCodingAgentChannels.ROUTE_JUDGE, coding(handleRouteJudge));
+    ipcMain.handle(AiCodingAgentChannels.GENERATE_CODE, coding(handleGenerateCode));
+    ipcMain.handle(AiCodingAgentChannels.EDIT_CODE, coding(handleEditCode));
+    ipcMain.handle(AiCodingAgentChannels.EXPLAIN_CODE, coding(handleExplainCode));
+    ipcMain.handle(AiCodingAgentChannels.FIX_CODE, coding(handleFixCode));
+    ipcMain.handle(AiCodingAgentChannels.SMART_MODE, coding(handleSmartMode));
+    ipcMain.handle(AiCodingAgentChannels.PLAN_CODE, coding(handlePlanCode));
     ipcMain.handle(AiCodingAgentChannels.CANCEL_REQUEST, handleCancelRequest);
     ipcMain.handle(AiCodingAgentChannels.RECORD_LIFECYCLE, handleRecordLifecycle);
 }

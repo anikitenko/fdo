@@ -1,3 +1,4 @@
+import {maskPromptSecrets} from '../../ai/gateway/promptSecrets';
 import { EXTENSION_TOKEN, withoutExtensionToken } from '../../ai/mcp/playwrightExtension';
 import { createHash } from 'node:crypto';
 import { reserveLiveAiTestRequest } from '../../ai/testing/liveAiTestBudget';
@@ -95,7 +96,7 @@ function codexChild(isolation, args, input, signal) {
             if (code === 0 && !signal.aborted) resolve();
             else reject(new AIHostError(signal.aborted ? 'CANCELLED' : 'PROVIDER_FAILED'));
         });
-        child.stdin.end(input);
+        child.stdin.end(maskPromptSecrets(input));
     });
 }
 

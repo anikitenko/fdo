@@ -116,7 +116,7 @@ export default class AiProviderClient {
             reasoningCharacters: 0, responseMode: options.stream ? 'streaming' : 'buffered'};
         const attachments = [...(request.attachments || [])];
         if (request.image) attachments.push(Attachment.fromDataUrl(request.image));
-        const events = providers[this.service](this.clientConfig(), conversation(this.messages, prompt, attachments), options, this.controller.signal);
+        const events = providers[this.service](this.clientConfig(), conversation(this.messages, prompt, attachments, this.apiKey), options, this.controller.signal);
         let complete, finished = false;
         const self = this;
         const stream = (async function* () {

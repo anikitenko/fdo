@@ -269,9 +269,13 @@ test.each([channels.FIX_CODE, channels.EDIT_CODE])('%s corrects a truncated edit
     sendCodingLlmRequest.mockReset().mockResolvedValueOnce(response('{"edits":[{"before":"private-reply'))
         .mockResolvedValueOnce(response('{"edits":[{"before":"false","after":"true"}]}'));
     const result = await handler(event, {requestId: 'direct-' + channel, assistantId: 'test', targetFilePath: '/view.ts',
-        instruction: 'Enable wiring', error: 'Enable wiring', code: 'const wired = false;', language: 'typescript'});
+        instruction: 'Enable wiring apiKey=private-instruction', error: 'Enable wiring password=private-error', code: 'const wired = false;', language: 'typescript'});
     expect(result.error).toBeUndefined();
     expect(result.content).toContain('const wired = true;');
+    for (const [, prompt] of sendCodingLlmRequest.mock.calls) {
+        expect(prompt).not.toMatch(/private-instruction|private-error/);
+    }
+    expect(sendCodingLlmRequest.mock.calls[0][1]).toContain('[FDO_REDACTED]');
     expect(sendCodingLlmRequest.mock.calls[1][1]).toContain('EDIT CORRECTION ONLY');
     expect(sendCodingLlmRequest.mock.calls[1][1]).not.toContain('private-reply');
     expect(event.senderFrame.send.mock.calls.filter(([id]) => id === channels.on_off.STREAM_DONE)).toHaveLength(1);
@@ -306,7 +310,7 @@ test('cancel at a decision, reopen from disk, accept once and resume only the pe
         const handler = key => ipcMain.handle.mock.calls.find(([id]) => id === key)[1];
         const event = {sender: Object.assign(new EventEmitter(), {isDestroyed: () => false}),
             senderFrame: {isDestroyed: () => false, detached: false, send: jest.fn()}};
-        const input = {workspaceId: 'workspace', snapshot: 'snapshot', assistantId: 'test', prompt: 'Correct both constants',
+        const input = {workspaceId: 'workspace', snapshot: 'snapshot', assistantId: 'test', prompt: 'Correct both constants api_key=do-not-keep',
             workspaceFiles: ['a','b'].map(name => ({path: '/' + name + '.ts', content: 'export const ' + name + ' = 0;'})),
             repairPaths: ['/a.ts', '/b.ts']};
         const inspect = async () => (await handler(channels.GATEWAY_TASK)(event, {...input, op: 'inspect'})).value;
@@ -329,19 +333,21 @@ test('cancel at a decision, reopen from disk, accept once and resume only the pe
         await handler(channels.CANCEL_REQUEST)(event, {requestId: 'first'});
         expect((await first).cancelled).toBe(true);
         const paused = await inspect();
+        expect(paused.request).toBe('Correct both constants api_key=[FDO_REDACTED]');
         expect(paused.steps).toEqual(['/a.ts']);
         expect(paused.pending).toEqual(['/b.ts']);
         const again = start('again', paused);
         const restored = await question(again, 'again');
         expect(sendCodingLlmRequest).toHaveBeenCalledTimes(2);
-        expect(handler(channels.ANSWER_DECISION)(event, {...restored, answers: ['Local']}).success).toBe(true);
+        expect(handler(channels.ANSWER_DECISION)(event, {...restored, answers: ['Local password=hidden-answer']}).success).toBe(true);
         const result = await again;
         expect(result.error).toBeUndefined();
         expect(result.content).toContain('export const a = 1;');
         expect(result.content).toContain('export const b = 1;');
         expect(sendCodingLlmRequest).toHaveBeenCalledTimes(3);
         expect(sendCodingLlmRequest.mock.calls[2][1]).toContain('Local');
-        expect((await inspect()).answers).toEqual([{question: decision.question, answer: 'Local'}]);
+        expect((await inspect()).answers).toEqual([{question: decision.question, answer: 'Local password=[FDO_REDACTED]'}]);
+        expect(sendCodingLlmRequest.mock.calls.map(call => call[1]).join('')).not.toMatch(/do-not-keep|hidden-answer/);
         expect((await start('stale', paused)).success).toBe(false);
         expect(sendCodingLlmRequest).toHaveBeenCalledTimes(3);
         const direct = {...input, workspaceId: 'whole-file', requestId: 'fix-one', error: 'Correct the constant',

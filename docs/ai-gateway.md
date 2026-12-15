@@ -17,7 +17,15 @@ This covers scoped workspace repairs, including the provider repair step in Revi
 
 Version 1 records live in the desktop user data directory under `core-gateway/tasks`. Keys are hashed per caller. The host writes a private temporary file, flushes it and atomically replaces the previous record. A checksum detects corruption. Expired records are rejected after seven days without updates and removed on access or when the store next opens. Each record is limited to 8 MiB. Complete editor proposals are removed after their workspace snapshot is saved.
 
-Records contain the original task text, source hashes, findings, decisions, approved paths, replacement content for proposed files, progress and recovery reservations. They exclude assistant configuration, credentials from provider settings, raw streams and unrelated source files. Common credential formats are rejected. Local files can contain sensitive source and user text. Do not paste secrets. Recovery dispatches are reserved before sending, so interruption or switching provider does not replenish the retry budget.
+Records contain the filtered task text, source hashes, findings, decisions, approved paths, replacement content for proposed files, progress and recovery reservations. They exclude assistant configuration, credentials from provider settings, raw streams and unrelated source files. Common credential formats are rejected. Local files can contain sensitive source and user text. Do not paste secrets. Recovery dispatches are reserved before sending, so interruption or switching provider does not replenish the retry budget.
+
+## Prompt privacy
+
+FDO replaces recognized credentials with `[FDO_REDACTED]` on the desktop before a prompt reaches an AI provider. The filter covers common API keys, authorization headers, password assignments, private keys, signed tokens and credentials in URLs. It also checks text assembled from history, source context, developer answers and retries. It runs for direct API calls, Codex CLI and Gemini CLI. Transport authentication is separate.
+
+New Chat messages and saved task requests retain the filtered text. Recovering a request does not restore masked values. The editor keeps the original workspace for exact matching and rejects proposed replacements containing the mask. Reference credentials through the SDK secret store.
+
+Detection is pattern-based. Unlabeled secrets, custom formats, images, binary attachments and data accessed independently by tools may contain information the filter cannot detect. Review sensitive input before sharing it. Existing local history is not rewritten.
 
 ## Internal API for Chat and plugins
 

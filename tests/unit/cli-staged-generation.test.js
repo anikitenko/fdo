@@ -87,7 +87,7 @@ test.each(['codex-cli', 'gemini-cli'].flatMap(provider => [undefined, 'smaller-s
             expect(options.prompt).toContain('Smaller-scope generation request');
             expect(options.prompt).toContain('/large-module.ts');
         }
-        await options.request({prompt: 'Return ONLY compact JSON inventory.', workspaceStep: 'Planning workspace files', maxOutputTokens: 2048, maximumResponseCharacters: 2048, minimumRequests: 1});
+        await options.request({prompt: 'Return ONLY compact JSON inventory. password=cli-credential', workspaceStep: 'Planning workspace files', maxOutputTokens: 2048, maximumResponseCharacters: 2048, minimumRequests: 1});
         await options.onCheckpoint({completed: [], pending: [{path: '/a.ts', contract: 'Export a'}], plan: [{path: '/a.ts', contract: 'Export a'}]});
         const source = await options.request({prompt: 'Return ONLY one complete fenced source file.', workspaceStep: '/a.ts', maxOutputTokens: 4096, maximumResponseCharacters: 4096, minimumRequests: 1});
         expect(source).toContain('export const a = 1');
@@ -102,6 +102,8 @@ test.each(['codex-cli', 'gemini-cli'].flatMap(provider => [undefined, 'smaller-s
         expect(result.success).toBe(true);
         expect(prompts).toHaveLength(2);
         expect(prompts[0]).toContain('Return ONLY compact JSON inventory');
+        expect(prompts[0]).toContain('password=[FDO_REDACTED]');
+        expect(prompts.join('')).not.toContain('cli-credential');
         expect(prompts[1]).toContain('Return ONLY one complete fenced source file');
         expect(prompts[1]).not.toContain('SOLUTION READY TO APPLY');
         if (provider === 'codex-cli') {

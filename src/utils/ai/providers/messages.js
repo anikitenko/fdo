@@ -1,10 +1,26 @@
+import {maskPromptSecrets} from '../gateway/promptSecrets';
 export const incompleteStream = message => Object.assign(new Error(message), {code: "stream_incomplete"});
 
+// Gemini can replay native turns directly, bypassing message.content.
+function maskNativeText(value, mask) {
+    if (Array.isArray(value)) return value.map(item => maskNativeText(item, mask));
+    if (!value || typeof value !== 'object') return mask(value);
+    return Object.fromEntries(Object.entries(value).map(([key, item]) =>
+        [key, key === 'data' || key === 'signature' ? item : maskNativeText(item, mask)]));
+}
+
 // Only FDO's message/attachment boundary is shared. Wire formats stay native.
-export function conversation(messages, prompt, attachments) {
+export function conversation(messages, prompt, attachments, apiKey) {
+    // Apply at dispatch too. History, summaries and tool results can predate
+    // input filtering. Keep native binary attachments and auth config intact.
+    const mask = value => maskPromptSecrets(value, {apiKey});
+    messages = messages.map(message => ({
+        ...message, content: mask(message.content),
+        ...(message.native ? {native: maskNativeText(message.native, mask)} : {}),
+    }));
     return {
         system: messages.filter(message => message.role === 'system').map(message => message.content).join('\n\n'),
-        messages: [...messages.filter(message => message.role !== 'system'), {role: 'user', content: prompt, attachments}],
+        messages: [...messages.filter(message => message.role !== 'system'), {role: 'user', content: mask(prompt), attachments}],
     };
 }
 export const outputLimit = options => options.max_output_tokens ?? options.max_completion_tokens ?? options.max_tokens ?? 8192;

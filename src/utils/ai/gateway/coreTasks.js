@@ -1,3 +1,4 @@
+import {maskPromptSecrets, MASKED_SECRET} from './promptSecrets';
 import fs from 'node:fs';
 import path from 'node:path';
 import {createHash, randomUUID} from 'node:crypto';
@@ -40,21 +41,6 @@ export const workspaceRevision = files => digest(files.map(({path, content}) => 
 export const sourceReferences = files => files.map(({path, content}) => ({path, hash: digest(content)}));
 export const proposalRevision = (files, requirements) => digest([workspaceRevision(files), requirements]);
 
-const credentialMarker = /-----BEGIN [\w ]*PRIVATE KEY-----|\b(?:bearer\s+(?!\$\{)\S{6,}|sk-[\w-]{12,}|gh[pousr]_[\w-]{12,}|github_pat_\w+|AKIA[A-Z0-9]{16})|https?:\/\/[^/\s:@]+:[^/\s@]+@/i;
-const credentialAssignment = /([?&]?)(password|api[_-]?key|access[_-]?token|client[_-]?secret|authorization|private[_-]?key)["']?\s*[:=]\s*(["'`]?)([^\s"'`$,;}{]{5,})/gi;
-
-function containsCredential(value, source) {
-    if (credentialMarker.test(value)) return true;
-    // In JS/TS a bare right-hand side can be a reference, call or await
-    // expression. In free text and .env files, it can be the password itself.
-    for (const [, query, field, quote, token] of value.matchAll(credentialAssignment)) {
-        // A dynamic Authorization header may contain only the literal scheme.
-        if (/^authorization$/i.test(field) && /^bearer$/i.test(token)) continue;
-        if (quote || query || !source || /^\d+$/.test(token)) return true;
-    }
-    return false;
-}
-
 // Refuse credential-bearing checkpoints rather than redacting executable text
 // and subsequently treating the altered proposal as approved source.
 function validate(record) {
@@ -64,7 +50,8 @@ function validate(record) {
     if (Buffer.byteLength(serialized) > limit) throw new Error('Task is too large to save. Reduce the repair scope.');
     JSON.parse(serialized, function (key, value) {
         const source = key === 'content' && /\.[cm]?[jt]sx?$/i.test(this.path);
-        if (typeof value === 'string' && containsCredential(value, source)) {
+        if (typeof value === 'string' && (maskPromptSecrets(value, {source}) !== value ||
+            (key === 'content' && value.includes(MASKED_SECRET)))) {
             throw new Error('Remove credentials before saving an AI task.');
         }
         return value;
@@ -149,7 +136,8 @@ export function callAIGateway(store, owner, data) {
     if (op === 'inspect') return current;
     if (op === 'create') {
         if (current) throw new Error('Finish or discard the existing task first.');
-        return store.save(owner, newTask({workspace: owner[1], request, revision, findings, pending}));
+        return store.save(owner, newTask({workspace: owner[1], request: maskPromptSecrets(request),
+            revision, findings: findings?.map(item => maskPromptSecrets(item)), pending}));
     }
     assertTask(current, data);
     if (current.revision !== revision) throw new Error('Source revision changed. Start a new task.');
@@ -160,5 +148,6 @@ export function callAIGateway(store, owner, data) {
     }
     if (op !== 'checkpoint' || !step || step !== current.pending[0]) throw new Error('Expected the next unfinished step.');
     return store.save(owner, {...current, pending: current.pending.slice(1), steps: [...current.steps, step],
-        answers: answer ? [...current.answers, answer] : current.answers}, current);
+        answers: answer ? [...current.answers, {...answer, question: maskPromptSecrets(answer.question),
+            answer: maskPromptSecrets(answer.answer)}] : current.answers}, current);
 }

@@ -133,6 +133,17 @@ test('corruption, unknown schema and expiration fail closed, and unreadable reco
     expect(fs.readdirSync(dir)).toEqual([]);
 });
 
+test.each(['plugin', 'chat'])('%s stores only masked prompts, findings and answers', kind => {
+    const client = [kind, 'client'];
+    const task = callAIGateway(store, client, {op: 'create', request: 'Review apiKey=hidden-1',
+        findings: ['password=hidden-2'], pending: ['choose'], revision: 'a'});
+    callAIGateway(store, client, {...task, op: 'checkpoint', step: 'choose',
+        answer: {question: 'Which key?', answer: 'token=hidden-3'}});
+    const saved = restart().inspect(client);
+    expect(JSON.stringify(saved)).not.toContain('hidden-');
+    expect(saved.answers[0].answer).toBe('token=[FDO_REDACTED]');
+});
+
 test('AI Gateway requires current declared and granted permissions and cannot target another caller', () => {
     const read = ['system.ai', 'system.ai.gateway.history'];
     const grants = applyCapabilityToggle([], {capability: 'system.ai.gateway.tasks', checked: true});

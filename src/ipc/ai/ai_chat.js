@@ -98,7 +98,7 @@ export function registerAiChatHandlers() {
         return next;
     })
 
-    ipcMain.handle(AiChatChannels.SEND_MESSAGE, withUsageContext(async (event, { sessionId, content, think, stream, provider, model, assistantId, temperature, uiLanguage, attachments, replyTo }) => {
+    ipcMain.handle(AiChatChannels.SEND_MESSAGE, withUsageContext(async (event, { sessionId, content: rawContent, think, stream, provider, model, assistantId, temperature, uiLanguage, attachments, replyTo }) => {
         return await withSessionLock(sessionId, async () => {
             if (uiLanguage) {
                 const previous = settings.get("ai.options.chatDialog", {}) || {};
@@ -107,7 +107,8 @@ export function registerAiChatHandlers() {
                     uiLanguage,
                 });
             }
-            const { session, sessions, idx, currentReplyContext } = await prepareSessionMessage(sessionId, content, attachments, replyTo);
+            const { session, sessions, idx, currentReplyContext, currentUserContent: content } =
+                await prepareSessionMessage(sessionId, rawContent, attachments, replyTo);
             const trace = createAiObservabilityTrace({
                 name: "ai-chat-turn",
                 sessionId,
