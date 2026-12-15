@@ -77,7 +77,11 @@ function decodeFiles(reply, target, readSource, mode) {
     }
     if (/^(?:\{|\[)/.test(text)) {
         let value;
-        try { value = JSON.parse(text); } catch { check(false, 'Expected complete JSON'); }
+        try { value = JSON.parse(text); } catch {
+            throw Object.assign(new Error('Expected complete JSON. No changes were applied.'), {
+                code: 'INVALID_WORKSPACE_FILE', invalidJson: true, reason: 'Incomplete JSON envelope',
+            });
+        }
         rejectDuplicateKeys(text);
         if (Array.isArray(value)) return [{path: target, edits: value}];
         if (Object.hasOwn(value, 'files')) {

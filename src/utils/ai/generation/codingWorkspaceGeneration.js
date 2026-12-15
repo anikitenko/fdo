@@ -1,3 +1,4 @@
+import {RecoveryLimitError} from '../gateway/recoveryBudget';
 import {CodingDecisionError} from './codingDecision';
 import {RepairOrderChanged} from './repairDecision';
 import {isGeneratedTestFile, isImplementationRepairPath} from '../../plugins/validation/generatedWorkspaceTestDiagnostics';
@@ -1078,6 +1079,11 @@ Return only the line-range edits JSON within ${maxOutputTokens} output tokens.`;
                     let rejection;
                     // One format correction can follow either compact protocol, including a resumed repair.
                     let retriedJson = false;
+                    let isolated = false;
+                    // A small, self-contained file can be repaired as one
+                    // range. Never split dependent work or apply a prefix.
+                    const canIsolate = repairSet.size === 1 && originalRepairSource.length <= 8000
+                        && !directDependencies.size && !inboundImports.length && /\.[cm]?[jt]sx?$/.test(file.path);
                     for (let attempt = 0; ; attempt++) {
                         assertActive();
                         assertBudget(pending.length);
@@ -1088,12 +1094,27 @@ Return only the line-range edits JSON within ${maxOutputTokens} output tokens.`;
                             const editResponse = await requestWithSkill({...editRequest,
                                 onProviderDispatch: attemptRecord && (() => { attemptRecord.providerDispatches++; }),
                                 ...(useLineEdits ? {responseSchema: anchoredRepair.responseSchema} : {}),
-                                prompt: useLineEdits ? lineRangePrompt(rejection) : editRequest.prompt},
-                            `FINAL RESPONSE FORMAT: Return one JSON object with only the edits array (1–16 entries). Each entry contains exactly ${useLineEdits ? 'start, end and after' : 'before and after'}. Omit file headings, path, source fences and explanations.`);
+                                prompt: useLineEdits ? lineRangePrompt(rejection) : editRequest.prompt,
+                                ...(isolated ? {
+                                    maxOutputTokens: Math.min(maxOutputTokens, 2048),
+                                    responseSchema: {...anchoredRepair.responseSchema, properties: {
+                                        edits: {...anchoredRepair.responseSchema.properties.edits, maxItems: 1},
+                                    }},
+                                    prompt: 'ISOLATED SINGLE RANGE REPAIR — ' + file.path +
+                                        '\nReturn one complete anchored edit for this file only. If the fix needs more than one range, stop and explain the blocker. Never submit a partial fix.' +
+                                        '\nOriginal task:\n' + prompt + '\n' + anchoredRepair.prompt,
+                                } : {})},
+                            `FINAL RESPONSE FORMAT: Return one JSON object with only the edits array (${isolated ? "one entry" : "1–16 entries"}). Each entry contains exactly ${useLineEdits ? 'start, end and after' : 'before and after'}. Omit file headings, path, source fences and explanations.`);
                             assertActive();
                             return anchoredRepair.fileResponse(editResponse, file.path, useLineEdits, attemptRecord);
                         } catch (error) {
-                            if (error instanceof CodingDecisionError) throw error;
+                            if (error instanceof CodingDecisionError || error instanceof RecoveryLimitError) throw error;
+                            if (isolated && !(error instanceof RepairOrderChanged) && !(error instanceof WorkspaceRepairEditError)) {
+                                assertActive();
+                                throw createScopedRepairFailure('The single-range repair for ' + file.path +
+                                    ' could not finish. Retry this file with a smaller change. No edits were applied.',
+                                file.path, error, SCOPED_REPAIR_INVALID_EDITS);
+                            }
                             if (error instanceof RepairOrderChanged) {
                                 // The interrupted request produced a decision, not a candidate.
                                 exactRepairPending.add(file.path);
@@ -1115,6 +1136,14 @@ Return only the line-range edits JSON within ${maxOutputTokens} output tokens.`;
                                 rejection = 'The last reply was not complete JSON. Rebuild the edits from the numbered original. Start with {"edits":[ and end with ]}. Escape quotes, backslashes and newlines inside after. Omit commentary, progress updates and Markdown.';
                                 onValidation({kind: 'exact-edit', paths: [file.path], reason: error.message, repairAvailable: true});
                                 onStage({label: 'Retrying incomplete edit response for ' + file.path,
+                                    index: completed.length + 1, total: completed.length + pending.length, content: files.join('\n\n')});
+                                continue;
+                            }
+                            if (error instanceof WorkspaceRepairEditError && error.invalidJson && canIsolate && !isolated) {
+                                assertActive();
+                                assertBudget(pending.length);
+                                isolated = true;
+                                onStage({label: 'Retrying one independent edit in ' + file.path,
                                     index: completed.length + 1, total: completed.length + pending.length, content: files.join('\n\n')});
                                 continue;
                             }
@@ -1511,6 +1540,14 @@ Do not repeat other files or add prose. Preserve all requested functionality ass
                 await repairTrace.finish('failed');
             }
             assertActive();
+            if (error instanceof RecoveryLimitError) {
+                if (!targetedRepair) throw createCodingGenerationFailure(error.message, {
+                    path: file.path, completedFileCount: completed.length, pendingFileCount: pending.length,
+                }, error);
+                const stopped = createScopedRepairFailure(error.message, file.path, error);
+                stopped.failure.limit = error.limit;
+                throw stopped;
+            }
             if (targetedRepair && error instanceof CodingDecisionError) {
                 throw createScopedRepairFailure(file.path + ': ' + error.message, file.path, error, SCOPED_REPAIR_INVALID_DECISION);
             }

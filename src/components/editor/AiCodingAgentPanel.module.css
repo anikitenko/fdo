@@ -772,7 +772,6 @@
     border-color: var(--accent);
     background: var(--tint);
 }
-.decision-badge { background: var(--tint); color: var(--accent); padding: 3px 8px; border-radius: 12px; font-size: 11px; font-weight: 600; }
 .decision-body kbd { border: 1px solid var(--line); background: var(--soft); color: var(--muted); border-radius: 6px; padding: 2px 7px; font-size: 12px; }
 .decision-custom > button:first-child { padding: 0; border: 0; }
 .decision-option > span:first-of-type, .decision-summary > div { flex: 1; min-width: 0; }

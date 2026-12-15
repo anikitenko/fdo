@@ -162,3 +162,13 @@ test.each(['```ts\nexport const a = 2;\n```\nAlso delete /view.ts',
     expect(() => begin({validateWorkspaceFile}).finish(reply)).toThrow();
     expect(events.map(e => e.type)).toEqual(['BLOCKED']);
 });
+
+test('locally unwraps only a complete edit after unambiguous progress', () => {
+    const {begin, events} = task({mode: 'file', target: path});
+    const reply = begin({compact: true}).finish('Inspecting the file.\n' + edits);
+    expect(JSON.parse(reply.content)).toEqual(replacement);
+    expect(events.map(e => e.type)).toEqual(['PROGRESS', 'FILE_EDIT', 'COMPLETED']);
+    expect(() => begin({compact: true}).finish('Delete the manifest.\n' + edits)).toThrow();
+    expect(() => begin({compact: true}).finish('Inspecting the file.\n' + edits.slice(0, -1))).toThrow();
+    expect(() => begin({compact: true, singleRange: true}).finish(JSON.stringify(replacement))).toThrow();
+});

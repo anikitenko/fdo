@@ -15,6 +15,7 @@ export default function AiCodingDecisionDialog({decision, generation, onAnswer, 
     const field = useRef(null);
     const heading = useRef(null);
     const current = questions[index];
+    const customKey = (current?.options.length || 0) + 1;
 
     function scopeLabel(value) {
         const paths = answerPaths(current, value.trim());
@@ -39,16 +40,16 @@ export default function AiCodingDecisionDialog({decision, generation, onAnswer, 
         if (!current) return;
         function shortcut(event) {
             if (event.ctrlKey || event.metaKey || event.altKey || event.isComposing ||
-                event.target === field.current || !/^[1-4]$/.test(event.key)) return;
+                event.target === field.current || !/^[1-9]$/.test(event.key) || Number(event.key) > customKey) return;
             event.preventDefault();
             event.stopPropagation();
             if (event.repeat) return;
-            if (event.key === '4') field.current?.focus();
+            if (Number(event.key) === customKey) field.current?.focus();
             else choose(current.options[Number(event.key) - 1]);
         }
         window.addEventListener('keydown', shortcut, true);
         return () => window.removeEventListener('keydown', shortcut, true);
-    }, [current, answers]);
+    }, [current, answers, customKey]);
 
     async function submit(values) {
         if (busy.current || values.some(answer => !answer)) return;
@@ -66,7 +67,7 @@ export default function AiCodingDecisionDialog({decision, generation, onAnswer, 
 
     return (
         <Dialog isOpen className={styles['decision-dialog']} aria-labelledby="decision-title"
-            canEscapeKeyClose={false} canOutsideClickClose={false} isCloseButtonShown={false}>
+            onClose={onStop} canEscapeKeyClose={!sending} canOutsideClickClose={false} isCloseButtonShown={false}>
             <header className={styles['decision-header']}>
                 <span className={styles['decision-icon']}><Icon icon={current ? 'chat' : 'tick-circle'} size={18}/></span>
                 <div><strong id="decision-title">{current ? 'Developer input' : 'Review your answers'}</strong>
@@ -87,11 +88,10 @@ export default function AiCodingDecisionDialog({decision, generation, onAnswer, 
                             <kbd>{i + 1}</kbd><span>{option}
                                 {scopeLabel(option)}
                             </span>
-                            {i === 0 && <span className={styles['decision-badge']}>Recommended</span>}
                         </button>
                     ))}
                     <div className={styles['decision-custom']}>
-                        <button type="button" aria-label="Focus custom answer" onClick={() => field.current?.focus()}><kbd>4</kbd></button>
+                        <button type="button" aria-label="Focus custom answer" onClick={() => field.current?.focus()}><kbd>{customKey}</kbd></button>
                         <TextArea fill rows={2} placeholder="Your answer..." aria-label="Your answer"
                             inputRef={field} disabled={sending} maxLength={4000} value={custom} onChange={event => setCustom(event.target.value)}
                             onKeyDown={event => {
@@ -120,7 +120,7 @@ export default function AiCodingDecisionDialog({decision, generation, onAnswer, 
                 {error && <Callout intent="danger" role="alert">{error}</Callout>}
             </div>
             <div className={styles['decision-actions']}>
-                    {current && <span>Click or press 1–4 · Enter to use your own answer</span>}
+                    {current && <span>{current.options.length ? 'Press 1–' + customKey : 'Press 1 to type'} · Enter to use your own answer</span>}
                     <Button onClick={onStop} disabled={sending}>Cancel</Button>
                     {!current && <Button intent="primary" loading={sending} onClick={() => submit(answers)}>Submit answers</Button>}
             </div>
