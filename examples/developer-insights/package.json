@@ -7,7 +7,7 @@
       "fdo": ">=1.0.7 <2.0.0",
       "sdk": ">=1.9.2 <2.0.0",
       "api": "^1.1.0",
-      "features": []
+      "features": ["renderOnLoadDeclarativeActions"]
     }
   }
 }

@@ -1,4 +1,5 @@
 import fs from 'node:fs/promises';
+import {HOST_PLUGIN_FEATURE_FLAGS} from '../sdk/pluginHostContract';
 import path from 'node:path';
 import crypto from 'node:crypto';
 import { officialRegistry } from './officialRegistry';
@@ -74,7 +75,7 @@ export async function verifyRegistryPluginDirectory(
     if (remaining.size) throw new Error('Signed plugin source files are missing.');
     // Registry publishing permits version in statically declared source metadata.
     // Derive identity with the same inert validator, using only hash-checked files.
-    const {proposal} = validateSourceFiles(Buffer.alloc(0), source, undefined, true);
+    const {proposal} = validateSourceFiles(Buffer.alloc(0), source, undefined, true, HOST_PLUGIN_FEATURE_FLAGS);
     const release = await registry.releaseStatus(proposal.pluginId, proposal.metadata.version);
     if (
         release.signerFingerprint !== metadata.signerFingerprint ||

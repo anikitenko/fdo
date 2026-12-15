@@ -66,6 +66,12 @@ test('workspace adapters and enforcement over stdio', async t => {
     assert.equal((await call(c,'validate_plugin')).structuredContent.valid,true);
     const clean = await call(c, 'validate_publishing', {files});
     assert.equal(clean.structuredContent.valid, true, JSON.stringify(clean.structuredContent));
+    const suppliedManifest = JSON.parse(files['package.json']);
+    assert.deepEqual(suppliedManifest.fdo.compatibility.features, ['renderOnLoadDeclarativeActions']);
+    suppliedManifest.fdo.compatibility.features = [];
+    const missing = await call(c, 'validate_publishing', {files: {...files, 'package.json': JSON.stringify(suppliedManifest)}});
+    assert.equal(missing.structuredContent.valid, false);
+    assert.match(missing.structuredContent.errors.join(' '), /MISSING_FEATURE.*renderOnLoadDeclarativeActions/);
     const rejected = await call(c, 'validate_publishing', {files: {...files, 'ui/view.ts': 'navigator.platform;'}});
     assert.equal(rejected.structuredContent.valid, false);
     assert.match(rejected.structuredContent.errors.join('\n'), /DANGEROUS_RUNTIME_API: ui\/view.ts:1:1/);

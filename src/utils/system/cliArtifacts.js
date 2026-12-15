@@ -1,4 +1,5 @@
 import fs from 'node:fs/promises';
+import {HOST_PLUGIN_FEATURE_FLAGS} from '../sdk/pluginHostContract';
 import path from 'node:path';
 import {stableStringify, validateRegistryCertificate} from './registrySigning';
 import {inspectReleaseArchive} from '../plugins/publishing/registryPolicy/release-archive';
@@ -41,7 +42,7 @@ export async function verifyArtifact(file, expected, {certificate, root} = {}) {
     const sha256 = hash.digest('hex');
     if (sha256 !== expected.toLowerCase()) throw Object.assign(new Error('Artifact checksum mismatch.'), {code: 'CHECKSUM_MISMATCH'});
     if (!certificate) return {path: file, sha256, check: 'sha256'};
-    const {embeddedSigning} = await inspectReleaseArchive(Buffer.concat(signedChunks));
+    const {embeddedSigning} = await inspectReleaseArchive(Buffer.concat(signedChunks), undefined, HOST_PLUGIN_FEATURE_FLAGS);
     if (!embeddedSigning) throw new Error('This archive has no registry signature.');
     const leaf = validateRegistryCertificate(await fs.readFile(certificate, 'utf8'), await fs.readFile(root, 'utf8'));
     const fingerprint = digest(leaf.publicKey.export({type: 'spki', format: 'der'}));

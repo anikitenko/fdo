@@ -7,7 +7,7 @@ export const metadataFields = ['name', 'version', 'author', 'description', 'icon
 export function createStaticResolver(files, entry, subject, resolveCall) {
     const root = '/archive/';
     const sources = new Map([...files].filter(([name]) => /\.(?:tsx?|json)$/.test(name)).map(([name, text]) => [root + name, text]));
-    const options = { noLib: true, target: ts.ScriptTarget.Latest, module: ts.ModuleKind.ESNext, resolveJsonModule: true, allowSyntheticDefaultImports: true, moduleResolution: ts.ModuleResolutionKind.Bundler };
+    const options = { noLib: true, jsx: ts.JsxEmit.Preserve, target: ts.ScriptTarget.Latest, module: ts.ModuleKind.ESNext, resolveJsonModule: true, allowSyntheticDefaultImports: true, moduleResolution: ts.ModuleResolutionKind.Bundler };
     const host = {
         getSourceFile: (name, version) => {
             const text = sources.get(name);
@@ -214,7 +214,7 @@ export function createStaticResolver(files, entry, subject, resolveCall) {
             resolving.delete(node);
         }
     };
-    return { checker, parsed, evaluate, declarationValue, fail, object, boundedString };
+    return { program, checker, parsed, evaluate, declarationValue, fail, object, boundedString };
 }
 export function extractFdoMetadata(files, entry, pkg) {
     const { checker, parsed, evaluate, declarationValue, fail, object, boundedString } = createStaticResolver(files, entry, 'metadata');

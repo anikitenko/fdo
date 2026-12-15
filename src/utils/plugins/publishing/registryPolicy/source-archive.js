@@ -113,7 +113,7 @@ export function inspectSourceArchive(bytes, subject) {
         fail('Archive must end with two zero blocks.');
     return validateSourceFiles(bytes, files, subject);
 }
-export function validateSourceFiles(bytes, files, subject, fdoZip = false) {
+export function validateSourceFiles(bytes, files, subject, fdoZip = false, installHostFeatures) {
     // npm-pack's package/ wrapper is allowed, with one unambiguous root only.
     const wrapped = [...files.keys()].every((name) => name.startsWith('package/'));
     const normalized = new Map([...files].map(([name, content]) => [
@@ -128,7 +128,7 @@ export function validateSourceFiles(bytes, files, subject, fdoZip = false) {
             fail('A file cannot also be an archive directory.');
     let proposal;
     if (fdoZip) {
-        proposal = validateFdoSourcePackage(normalized, subject);
+        proposal = validateFdoSourcePackage(normalized, subject, installHostFeatures);
     }
     else {
         const signedSubject = subject;

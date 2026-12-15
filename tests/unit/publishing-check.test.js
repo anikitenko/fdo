@@ -5,6 +5,19 @@ import {PUBLISHING_FRONTEND_CALLS} from '../../src/utils/plugins/publishing/regi
 import {checkPublishingFiles} from '../../src/utils/plugins/publishing/publishingCheck';
 import {buildPublishingAgentContext} from '../../src/utils/plugins/publishing/publishingAgentContext';
 import {publishingFixture} from '../helpers/publishingFixture';
+import {HOST_FEATURES} from '../../src/utils/plugins/publishing/registryPolicy/fdo-host-features';
+import {HOST_PLUGIN_FEATURE_FLAGS} from '../../src/utils/sdk/pluginHostContract';
+
+function uiFixture() {
+    return publishingFixture({fdo: {compatibility: {fdo: '*', sdk: '^1.9.1', api: '*',
+        features: ['renderOnLoadDeclarativeActions', 'renderOnLoadModuleAuthoring']}}});
+}
+
+test('registry feature names track the enabled host contract exactly', () => {
+    expect(HOST_FEATURES).toEqual(Object.keys(HOST_PLUGIN_FEATURE_FLAGS).filter(k => HOST_PLUGIN_FEATURE_FLAGS[k]).sort());
+    for (const name of HOST_FEATURES) expect(buildPublishingAgentContext()).toContain(name);
+});
+
 test('extracts the same proposal as the registry without executing plugin code', () => {
     const files = publishingFixture();
     files['index.ts'] += '\nthrow new Error("This must never execute");';
@@ -57,7 +70,7 @@ test.each(PUBLISHING_FRONTEND_CALLS)('guidance and local preflight agree on $pat
     const method = (rule.invocation === 'new' ? 'new ' : '') + rule.path.join('.');
     const first = rule.firstStringArgument ? JSON.stringify(rule.firstStringArgument) + ', ' : '';
     expect(buildPublishingAgentContext()).toContain(method + '(' + first + '...)');
-    const files = publishingFixture();
+    const files = uiFixture();
     files['index.ts'] += `\nimport {defineRenderOnLoad} from '@anikitenko/fdo-sdk';
 defineRenderOnLoad(() => ${method}(${first}{}));`;
     expect(checkPublishingFiles(files).errors).toEqual([]);
@@ -96,7 +109,7 @@ test('clipboard guidance keeps the existing host handler and its grants', () => 
 });
 
 test('local preflight surfaces the registry TypeScript security findings before export', () => {
-    const files = publishingFixture();
+    const files = uiFixture();
     files['index.ts'] += "\nimport test from 'node:test'; test('runtime',()=>{});";
     const report = checkPublishingFiles(files);
     expect(report.valid).toBe(false);
@@ -114,7 +127,7 @@ test.each([
         return () => chart.dispose();
     }});`,
 ])('local publishing accepts SDK-serialized UI callbacks: %s', source => {
-    const files = publishingFixture();
+    const files = uiFixture();
     files['index.ts'] += `\nimport {defineRenderOnLoadActions, defineRenderOnLoad} from '@anikitenko/fdo-sdk';\n${source}`;
     expect(checkPublishingFiles(files).errors).toEqual([]);
 });
@@ -126,7 +139,7 @@ test.each([
     `defineRenderOnLoadActions({setup: (() => document.querySelector('body'))()});`,
     `window.FDOCharts.create(element, config);`,
 ])('local publishing keeps unsafe contexts blocked: %s', source => {
-    const files = publishingFixture();
+    const files = uiFixture();
     files['index.ts'] += `\nimport {defineRenderOnLoadActions} from '@anikitenko/fdo-sdk';\n${source}`;
     const report = checkPublishingFiles(files);
     expect(report.valid).toBe(false);
@@ -134,7 +147,7 @@ test.each([
 });
 
 test('context-parameter handlers remain frontend code through TypeScript option wrappers', () => {
-    const files = publishingFixture();
+    const files = uiFixture();
     files['index.ts'] += `
 import {defineRenderOnLoadActions} from '@anikitenko/fdo-sdk';
 defineRenderOnLoadActions(({handlers: {

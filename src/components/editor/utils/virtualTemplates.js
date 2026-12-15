@@ -162,7 +162,7 @@ export function createPluginTemplateFiles({name, displayName = name, template = 
     const files = selected.value === 'blank' ? {
         '/index.ts': BLANK_TEMPLATE_MAIN(title), '/render.tsx': BLANK_TEMPLATE_RENDER(title), '/render.test.ts': BLANK_TEMPLATE_TEST(title), '/styles.css': STARTER_STYLES,
     } : starterFiles(title, selected.value);
-    files['/package.json'] = packageJsonContent(name);
+    files['/package.json'] = packageJsonContent(name, selected.value === 'view' ? [] : ['renderOnLoadDeclarativeActions']);
     files['/SKILL.md'] = `# ${title.replace(/[\r\n]/g, ' ')} development guide
 
 ## Purpose and user flow

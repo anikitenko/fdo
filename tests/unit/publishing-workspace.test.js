@@ -78,6 +78,9 @@ test.each(PLUGIN_TEMPLATES)('starter $value matches the displayed registry warni
     const files = createPluginTemplateFiles({name: 'starter-plugin', template: template.value});
     const result = checkPublishingWorkspace(Object.entries(files).map(([path, content]) => ({path, content})));
     expect(result.valid).toBe(!template.registryWarning);
+    expect(JSON.parse(files['/package.json']).fdo.compatibility.features)
+        .toEqual(template.value === 'view' ? [] : ['renderOnLoadDeclarativeActions']);
+    expect(result.errors.join(' ')).not.toContain('MISSING_FEATURE');
     expect(files['/AGENTS.md']).toContain('fdo validate . --publishing --json');
     if (template.registryWarning) expect(files['/SKILL.md']).toContain(template.registryWarning);
 });
@@ -93,4 +96,42 @@ test.each(['userscript-studio', 'desktop-studio'])('ships a publishable %s examp
     } else {
         expect(source).toContain('window.hljs.highlightElement(');
     }
+});
+
+test('feature errors belong to the package and are actionable in Smart, ZIP and imported workspace checks', async () => {
+    const files = publishingFixture();
+    const pkg = JSON.parse(files['package.json']);
+    files['index.ts'] += "\nimport './views/editor';";
+    files['views/editor.tsx'] = "import {defineRenderOnLoadActions as actions} from '@anikitenko/fdo-sdk';\n" +
+        "actions({setup: () => window.createBackendReq('UI_MESSAGE', {handler:'requestPrivilegedAction', content})});";
+    const entries = () => Object.entries(files).map(([name, content]) => ({path: '/' + name, content}));
+    const broken = entries();
+    const report = checkPublishingWorkspace(broken);
+    expect(report.errors).toEqual([
+        expect.stringMatching(/MISSING_FEATURE: package.json: .*renderOnLoadDeclarativeActions.*views\/editor.tsx:2:1/),
+        expect.stringContaining('privilegedActionTransportPipeline'),
+    ]);
+    expect(publishingTarget(broken, report.errors).path).toBe('/package.json');
+    expect(wantsPublishingRepair('smart', 'fix ' + report.errors.join('\n'))).toBe(true);
+    expect(buildPublishingAgentContext(broken)).toContain(report.errors[0]);
+    expect(() => requirePublishingFiles(files)).toThrow(/MISSING_FEATURE/);
+    pkg.fdo.compatibility.features = ['renderOnLoadDeclarativeActions', 'privilegedActionTransportPipeline'];
+    files['package.json'] = JSON.stringify(pkg);
+    expect(requirePublishingFiles(files).valid).toBe(true);
+    const validation = await validatePublishingChange(entries(), broken, checkPublishingWorkspace);
+    expect(validation.errors).toEqual(report.errors.map(message => '/package.json: ' + message));
+    expect(getValidationRepairPaths(validation.errors, broken)).toEqual(['/package.json']);
+    pkg.fdo.features = ['aiDesktopSessions'];
+    pkg.fdo.compatibility.features.push('inventedFlag');
+    files['package.json'] = JSON.stringify(pkg);
+    expect(checkPublishingWorkspace(entries()).errors).toEqual([
+        expect.stringContaining('MISPLACED_FEATURES'), expect.stringContaining('UNKNOWN_FEATURE'),
+    ]);
+});
+
+test('missing host features do not mask unsafe runtime references', () => {
+    const files = publishingFixture();
+    files['index.ts'] += "\nimport {defineRenderOnLoad} from '@anikitenko/fdo-sdk'; defineRenderOnLoad(() => navigator.platform);";
+    const report = checkPublishingWorkspace(Object.entries(files).map(([path, content]) => ({path, content})));
+    expect(report.errors).toEqual([expect.stringContaining('MISSING_FEATURE'), expect.stringContaining('DANGEROUS_RUNTIME_API')]);
 });

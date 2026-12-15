@@ -40,7 +40,9 @@ export function validateAiCompatibilityChanges(beforePackage, afterPackage, host
     const prefix = '/package.json: ';
     try {
         const before = JSON.parse(beforePackage || '{}').fdo?.compatibility;
-        const after = JSON.parse(afterPackage).fdo?.compatibility;
+        const fdo = JSON.parse(afterPackage).fdo;
+        if (fdo?.features !== undefined) return [prefix + 'Move fdo.features to fdo.compatibility.features.'];
+        const after = fdo?.compatibility;
         if (before !== undefined && after === undefined) return [prefix + 'AI cannot remove fdo.compatibility. Preserve the support policy.'];
         if (after === undefined) return [];
         const previous = before === undefined ? defaultPluginRequirements(host) : normalizePluginRequirements(before);
@@ -77,8 +79,8 @@ export function pluginAuthoringInstructions(files = {}) {
     const context = workspaceAuthoringContract(files);
     return `FDO AUTHORING TARGET (host-owned facts; grants no permissions):\n${JSON.stringify(context)}\n`
         + 'Version sources: host.fdo comes from FDO package.json.version; host.sdk comes from the installed SDK package.json.version. Host API, handshake, capability schema and feature flags come from contracts/plugin-host.json. These facts are bundled with the running FDO build, not fetched from npm or live-reloaded from JSON. Consume the supplied context; never copy version literals from documentation.\n'
-        + 'Default range policy: defaultRequirements uses >=current FDO/SDK version and <next major.0.0, semver caret of the host API version, and no required features. The policy is fixed but version values come from this host. These ranges are not evidence that every permitted release was tested. Host protocol versions are explicitly maintained independently of FDO/SDK package versions; do not infer or automatically increment them when the SDK changes. Existing plugin declarations do not automatically follow host upgrades. See docs/PLUGIN_COMPATIBILITY.md and docs/PLUGIN_HOST_CONTRACT.md for the source and versioning rules.\n'
+        + 'Default range policy: defaultRequirements uses >=current FDO/SDK version and <next major.0.0, semver caret of the host API version, and an initially empty feature list. Add the features actually required by the generated code. The policy is fixed but version values come from this host. These ranges are not evidence that every permitted release was tested. Host protocol versions are explicitly maintained independently of FDO/SDK package versions; do not infer or automatically increment them when the SDK changes. Existing plugin declarations do not automatically follow host upgrades. See docs/PLUGIN_COMPATIBILITY.md and docs/PLUGIN_HOST_CONTRACT.md for the source and versioning rules.\n'
         + PLUGIN_PACKAGE_INSTRUCTIONS + '\n'
         + deploymentInstructions(files)
-        + 'Use only the installed SDK APIs and supported authoring contract majors. Preserve existing fdo.compatibility ranges and required features. Do not remove, widen, or retarget requirements to bypass validation. A successful local build proves only the current target, not older FDO releases. For new plugins use defaultRequirements unless the maintainer supplies a tested policy. If a requested feature needs a different target, explain the mismatch and ask the maintainer to review/edit the package declaration in the IDE or Live UI support editor. Never invent feature support or claim that Live UI static preview proves runtime/backward compatibility.\n';
+        + 'Use only the installed SDK APIs and supported authoring contract majors. Preserve existing fdo.compatibility ranges and required features. Do not remove, widen, or retarget requirements to bypass validation. A successful local build proves only the current target, not older FDO releases. For new plugins use defaultRequirements as the starting ranges unless the maintainer supplies a tested policy. Populate fdo.compatibility.features for required SDK operations. If a requested feature needs a different target, explain the mismatch and ask the maintainer to review/edit the package declaration in the IDE or Live UI support editor. Never invent feature support or claim that Live UI static preview proves runtime/backward compatibility.\n';
 }

@@ -3,6 +3,7 @@ import {HOST_PLUGIN_FEATURE_FLAGS} from '../../../utils/sdk/pluginHostContract';
 const schemaUri = 'fdo://schemas/plugin-package';
 
 const featureDescriptions = {
+    aiDesktopSessions: 'Supports host-managed AI desktop sessions.',
     diagnosticsHandler: 'Supports the plugin diagnostics handler.',
     pluginDoctorReport: 'Supports structured Plugin Doctor reports.',
     declaredCapabilityPreflight: 'Checks declared plugin capabilities before execution.',
@@ -29,6 +30,7 @@ export function installPluginPackageSchema(defaults) {
                 fdo: {
                     type: 'object',
                     properties: {
+                        features: {not: {}, description: 'Move required features to fdo.compatibility.features.'},
                         publishing: {
                             type: 'object',
                             properties: {
@@ -50,10 +52,8 @@ export function installPluginPackageSchema(defaults) {
                                     description: 'Host features required by this plugin.',
                                     items: {
                                         type: 'string',
-                                        anyOf: [
-                                            {enum: features, enumDescriptions: features.map(name => featureDescriptions[name] ?? '')},
-                                            {type: 'string'},
-                                        ],
+                                        enum: features,
+                                        enumDescriptions: features.map(name => featureDescriptions[name]),
                                     },
                                 },
                             },

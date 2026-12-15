@@ -29,6 +29,16 @@ beforeEach(async()=>{
     options={pluginsDir:directory,store,registryService:{releaseStatus:jest.fn(async()=>release)},download:jest.fn(async()=>archive),confirm:jest.fn(async()=>true),normalizeMetadata:value=>value,onProgress:jest.fn(),build:jest.fn(async()=>({outputFiles:[{path:'out.js',text:'module.exports = {};'}]}))};
 });
 afterEach(async()=>fs.rm(directory,{recursive:true,force:true}));
+test('installs a signed legacy plugin only when this host provides its inferred features', async () => {
+    const source = publishingFixture();
+    source['index.ts'] += "\nimport {defineRenderOnLoadActions} from '@anikitenko/fdo-sdk'; defineRenderOnLoadActions({handlers: {}});";
+    await prepare('1.0.0', [], source);
+    expect(await install()).toMatchObject({success: true});
+    const record = store.get(target.id);
+    expect(await fs.readFile(path.join(record.home, 'package.json'), 'utf8')).toEqual(source['package.json']);
+    expect(record.capabilities).toEqual([]);
+});
+
 test('persists registry provenance, signed source and zero grants across store reloads',async()=>{
     expect(await install()).toMatchObject({success:true,action:'install',active:false});
     const record=createRegistryInstallStore(store.file).get(target.id);

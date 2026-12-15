@@ -10,6 +10,7 @@ import {getAllFilesWithIgnorance} from '../filesystem/getAllFilesWithIgnorance';
 import {pluginBuildSource, pluginBuildEntrypoint} from '../plugins/runtime/pluginBuildArtifact';
 import {normalizeAndValidatePluginMetadata} from '../plugins/runtime/pluginMetadataContract';
 import generatePluginName from '../../components/editor/utils/generatePluginName';
+import {checkFdoFeatures} from '../plugins/publishing/registryPolicy/fdo-features';
 import {inspectPluginCompatibility} from '../sdk/pluginCompatibilityHost';
 import {assertPluginCompatibility} from '../sdk/pluginCompatibility';
 
@@ -52,7 +53,7 @@ export async function readCliWorkspaceFiles(directory) {
     return Object.fromEntries(paths.map(file => ['/' + path.relative(directory, file).replace(/\\/g, '/'), fs.readFileSync(file, 'utf8')]));
 }
 
-async function preparePluginDirectory(directory, {build, extractMetadata}) {
+async function preparePluginDirectory(directory, {build, extractMetadata}, validateFeatures = false) {
     requirePluginDirectory(directory);
     const manifestPath = path.join(directory, 'package.json');
     if (!fs.existsSync(manifestPath)) throw new Error(`Missing package.json in ${directory}`);
@@ -63,6 +64,13 @@ async function preparePluginDirectory(directory, {build, extractMetadata}) {
     files['/package.json'] = JSON.stringify(manifest);
     const source = pluginBuildSource(files) || 'index.ts';
     if (typeof files['/' + source] !== 'string') throw new Error(`Plugin source is missing or ignored: ${source}`);
+    const featureNotes = [];
+    if (validateFeatures && (manifest.fdo?.compatibility !== undefined || manifest.fdo?.features !== undefined)) {
+        const sources = new Map(Object.entries(files).map(([name, text]) => [name.slice(1), text]));
+        const {errors, notes} = checkFdoFeatures(sources, source, manifest.fdo);
+        if (errors.length) throw new Error(errors.join('\n'));
+        featureNotes.push(...notes);
+    }
     const entryPoint = pluginBuildEntrypoint(files);
     const destination = outputPath(directory, entryPoint);
     const result = await build(files);
@@ -71,19 +79,19 @@ async function preparePluginDirectory(directory, {build, extractMetadata}) {
     // Imported metadata modules are included in the bundle, unlike index.ts alone.
     const metadata = normalizeAndValidatePluginMetadata(await extractMetadata(output.text));
     const compatibility = assertPluginCompatibility(inspectPluginCompatibility(files['/package.json'], output.text));
-    return {metadata, entryPoint, name: generatePluginName(manifest.name), destination, source, bundle: output.text, compatibility};
+    return {featureNotes, metadata, entryPoint, name: generatePluginName(manifest.name), destination, source, bundle: output.text, compatibility};
 }
 
 export async function validatePluginDirectory(directory, dependencies) {
-    const {bundle, ...result} = await preparePluginDirectory(directory, dependencies);
+    const {bundle, featureNotes, ...result} = await preparePluginDirectory(directory, dependencies, true);
     const inspection = inspectGitOpsCapabilities(bundle);
     if (inspection.error.startsWith('This update requests capabilities')) throw new Error('The plugin declares capabilities this FDO version does not support.');
     return {...result, capabilities: inspection.error ? null : inspection.capabilities,
-        warnings: inspection.error ? ['Capability declaration could not be inspected statically. Use a static array or SDK capability helpers with constant arguments; review permissions in Manage Plugins.'] : []};
+        warnings: inspection.error ? [...featureNotes, 'Capability declaration could not be inspected statically. Use a static array or SDK capability helpers with constant arguments; review permissions in Manage Plugins.'] : featureNotes};
 }
 
 export async function compilePluginDirectory(directory, dependencies) {
-    const {bundle, source: _source, ...result} = await preparePluginDirectory(directory, dependencies);
+    const {bundle, featureNotes: _featureNotes, source: _source, ...result} = await preparePluginDirectory(directory, dependencies);
     const {destination, entryPoint} = result;
     // Recheck after asynchronous build in case a directory changed while building.
     outputPath(directory, entryPoint);
