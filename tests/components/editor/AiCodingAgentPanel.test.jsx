@@ -2724,6 +2724,39 @@ describe("AiCodingAgentPanel auto-apply patch flow", () => {
         expect(window.electron.plugin.activate).not.toHaveBeenCalled();
     });
 
+    test('Smart shows export repair questions and submits the reviewed answers to Fix', async () => {
+        const error = 'DANGEROUS_RUNTIME_API: view.ts:1:1: Reference to window is forbidden.';
+        virtualFS.getLatestContent.mockReturnValue({'/view.ts': 'window.ace;', '/index.ts': 'export {}'});
+        window.electron.plugin.checkPublishing.mockResolvedValue({valid: false, errors: [error]});
+        const agent = window.electron.aiCodingAgent;
+        agent.answerDecision = jest.fn().mockResolvedValue({success: true});
+        let finish;
+        agent.fixCode.mockImplementation(({requestId}) => new Promise(resolve => {
+            finish = () => resolve({success: true, requestId, content: 'Review required.'});
+            streamHandlers.delta({requestId, decisionId: 'export', type: 'developer-decision', questions: [
+                {question: 'Which clipboard behavior?', options: ['Select text', 'Check backend', 'Remove buttons']},
+                {question: 'Which editor?', options: ['Use textarea', 'Require Ace', 'Defer editor changes']},
+            ]});
+        }));
+        const model = {getLanguageId: () => 'typescript', getValue: () => 'export {}', getValueInRange: () => ''};
+        render(<TestHarness codeEditor={{getSelection: () => null, getModel: () => model, focus: jest.fn()}}/>);
+        await screen.findByLabelText('AI Assistant');
+        fireEvent.change(screen.getByLabelText('Action'), {target: {value: 'smart'}});
+        fireEvent.change(screen.getByLabelText(/Describe what you want to do/i), {
+            target: {value: 'Please fix the following errors during plugin export as zip:\nRegistry publishing check failed:\n' + error},
+        });
+        fireEvent.click(screen.getByRole('button', {name: /Submit/i}));
+        fireEvent.click(await screen.findByRole('button', {name: /Check backend/}));
+        fireEvent.click(await screen.findByRole('button', {name: /Use textarea/}));
+        expect(agent.answerDecision).not.toHaveBeenCalled();
+        expect(virtualFS.setFileContent).not.toHaveBeenCalled();
+        fireEvent.click(screen.getByRole('button', {name: 'Submit answers'}));
+        await waitFor(() => expect(agent.answerDecision).toHaveBeenCalledWith({
+            requestId: agent.fixCode.mock.calls[0][0].requestId, decisionId: 'export', answers: ['Check backend', 'Use textarea'],
+        }));
+        await act(async () => finish());
+    });
+
     test("uses runtime verification guidance for quoted log confirmation prompts", async () => {
         const exactLogLine = "Terraform operator fixture initialized";
         const payload = encodeURIComponent(JSON.stringify({

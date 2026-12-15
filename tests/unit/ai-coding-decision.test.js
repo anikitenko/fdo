@@ -36,6 +36,69 @@ test('decisions inside constrained file responses pause before returning a draft
     expect(run.mock.calls[2][0]).toContain('Custom storage');
 });
 
+test('a progress note may precede a complete decision but cannot hide malformed or mixed output', () => {
+    const json = JSON.stringify({developerDecision: decision});
+    expect(readCodingDecisions('Checking the API.\n\x60\x60\x60json\n' + json + '\n\x60\x60\x60')).toEqual([decision]);
+    expect(readCodingDecisions('Checking the API. FDO_ASK:' + json)).toEqual([decision]);
+    expect(() => readCodingDecisions('Checking.' + json.slice(0, -1))).toThrow(/malformed decision JSON/);
+    expect(() => readCodingDecisions('Checking.' + json + '\n### File: /view.ts')).toThrow(/malformed decision JSON/);
+    expect(() => readCodingDecisions('Checking.' + JSON.stringify({developerDecision: {...decision, options: ['A','B','A']}})))
+        .toThrow(/three distinct choices/);
+});
+
+const exportQuestions = [
+    {
+        question: 'Which clipboard behavior should the registry build provide? The current Copy buttons use `requestPrivilegedAction`, while the registry permits only `UI_MESSAGE` for iframe requests. The supplied code identifies no registered clipboard handler.',
+        options: [
+            'Keep both Copy buttons. Select the draft or report text and prompt the user to press Ctrl+C or ⌘C. This fits the requested `/view.ts` scope.',
+            'Preserve one-click copying. Expand the repair scope to include the plugin backend so its clipboard support can be checked and wired through `UI_MESSAGE` if supported.',
+            'Remove both Copy buttons from the registry UI and retain ordinary text selection.',
+        ],
+    },
+    {
+        question: 'Which editor behavior should the registry build provide? The current Ace initialization uses `window.ace`, which the supplied publishing policy excludes.',
+        options: [
+            'Use the existing textarea fallback for the registry build. Draft editing, import, review and save can continue, with plain-text editing in place of Ace syntax highlighting.',
+            'Require Ace and keep ZIP export pending until a registry-supported Ace integration is verified.',
+            'Produce a partial patch for the other diagnostics and leave the Ace finding explicitly unresolved.',
+        ],
+    },
+];
+
+test.each([
+    channels.SMART_MODE, channels.FIX_CODE, channels.EDIT_CODE, channels.GENERATE_CODE, channels.EXPLAIN_CODE,
+])('%s pauses for both export choices after a streamed progress sentence', async channel => {
+    registerAiCodingAgentHandlers();
+    const handler = id => ipcMain.handle.mock.calls.find(([key]) => key === id)[1];
+    const requestId = 'export-' + channel;
+    const sender = Object.assign(new EventEmitter(), {isDestroyed: () => false});
+    const event = {sender, senderFrame: {isDestroyed: () => false, detached: false, send: jest.fn()}};
+    const preamble = 'I’ll check the available MCP tools for SDK evidence on clipboard writes and Ace, since those two findings affect user-visible behavior.';
+    const payload = JSON.stringify({developerDecisions: exportQuestions});
+    const locations = '170:17 426:17 429:32 479:53 484:46 587:17 618:36 675:35 715:41 798:41 930:56 1013:46 1169:52 1229:56 1290:27 1313:17 1314:17'.split(' ');
+    const prompt = ['please fix the following errors during plugin export as zip:', 'Registry publishing check failed:',
+        ...locations.map(location => '- DANGEROUS_RUNTIME_API: view.ts:' + location + ': Reference to ' +
+            (/^(479|484|715|1013):/.test(location) ? 'navigator' : 'window') + ' is forbidden.')].join('\n');
+    const reply = 'Corrected source ready for review.';
+    sendCodingLlmRequest.mockReset().mockResolvedValueOnce({
+        stream: [{type: 'content', content: preamble}, {type: 'content', content: payload}], complete: async () => ({}),
+    }).mockResolvedValueOnce(response(reply));
+    const result = handler(channel)(event, {requestId, assistantId: 'test', prompt, error: prompt, instruction: prompt,
+        targetFilePath: '/view.ts', code: 'window.ace;', language: 'typescript', workspaceFiles: []});
+    await new Promise(resolve => setImmediate(resolve));
+    const sent = event.senderFrame.send.mock.calls;
+    const batch = sent.find(([,data]) => data.type === 'developer-decision')?.[1];
+    if (!batch) throw new Error(JSON.stringify(await result));
+    expect(sent.filter(([, data]) => data.type === 'developer-decision')).toHaveLength(1);
+    expect(batch.questions).toEqual(exportQuestions);
+    expect(sent.some(([id]) => id === channels.on_off.STREAM_DONE)).toBe(false);
+    const answers = exportQuestions.map(item => item.options[0]);
+    expect(handler(channels.ANSWER_DECISION)(event, {requestId, decisionId: batch.decisionId, answers}).success).toBe(true);
+    expect((await result).content).toBe(reply);
+    for (const answer of answers) expect(sendCodingLlmRequest.mock.calls[1][1]).toContain(answer);
+    expect(sent.filter(([id]) => id === channels.on_off.STREAM_DONE).map(([,data]) => data.fullContent)).toEqual([reply]);
+});
+
 test.each(['answer','cancel'])('IPC suspends completion until an authorized %s', async operation => {
     registerAiCodingAgentHandlers();
     const handler = channel => ipcMain.handle.mock.calls.find(([id]) => id === channel)[1];

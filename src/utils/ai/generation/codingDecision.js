@@ -26,15 +26,28 @@ function findDecision(value) {
     return null;
 }
 
+function decisionPayload(text) {
+    // A provider can stream a progress sentence immediately before its final
+    // decision object. Only strip prose preceding a complete decision envelope.
+    // Leave nested schema replies and drafts to the normal parser.
+    const start = /(?:\x60{3}(?:json)?\s*)?(?:FDO_ASK:\s*)?\{\s*"developerDecisions?"\s*:/.exec(text);
+    if (start?.index && !/[{}]|\x60{3}|FDO_ASK:|^### File:|^<<< SEARCH|^SOLUTION\b|^\s*\[/m.test(text.slice(0, start.index))) {
+        text = text.slice(start.index);
+    }
+    return text.replace(/^\x60{3}(?:json)?\s*([\s\S]*?)\s*\x60{3}$/i, '$1');
+}
+
 export function readCodingDecisions(content) {
     const text = content.trim();
-    const json = text.replace(/^\x60{3}(?:json)?\s*([\s\S]*?)\s*\x60{3}$/i, '$1');
     let decision;
     if (text.includes('developerDecision') || text.includes('FDO_ASK:')) {
+        const json = decisionPayload(text);
         try {
             decision = findDecision(json.startsWith('FDO_ASK:') ? json : JSON.parse(json));
         } catch {
-            if (json.includes("FDO_ASK:") || /"developerDecisions?"\s*:/.test(json)) decision = {};
+            if (json.includes('FDO_ASK:') || /"developerDecisions?"\s*:/.test(json)) {
+                throw new Error('The assistant returned malformed decision JSON. No changes were applied.');
+            }
         }
     }
     if (decision) {
