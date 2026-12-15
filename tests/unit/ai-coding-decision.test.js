@@ -1,4 +1,5 @@
 /** @jest-environment node */
+import {destination} from '../../src/utils/ai/gateway/providerProfile';
 import {exportQuestions, preamble} from './fixtures/exportQuestions';
 import {EventEmitter} from 'node:events';
 import {app, ipcMain} from 'electron';
@@ -22,7 +23,7 @@ jest.mock('../../src/utils/persistence/store', () => ({settings: {get: (key, fal
     key === 'ai.coding' ? [{id:'test',provider:'openai',model:'fixture',apiKey:'fixture'}] : fallback}}));
 jest.mock('../../src/utils/ai/generation/codingLlmRequest', () => ({sendCodingLlmRequest: jest.fn()}));
 jest.mock('../../src/utils/ai/providers/aiProviderClient', () => ({
-    __esModule:true, default: class {system() {} abort() {}},
+    __esModule:true, default: class {constructor({service}) {this.service = service;} system() {} abort() {}},
 }));
 
 const decision = {question: 'Which storage should I use?', options: ['Local', 'Remote', 'Memory']};
@@ -361,3 +362,37 @@ test('cancel at a decision, reopen from disk, accept once and resume only the pe
         expect(saved.value.pending).toEqual([]);
     } finally { fs.rmSync(root, {recursive: true, force: true}); }
 }, 30000);
+
+test.each([0, 1])('a Smart timeout hands off masked context only within the remaining request budget (%i)', async maxRequests => {
+    const primary = {id: 'one', provider: 'openai', model: 'fixture', apiKey: 'test-key'};
+    const other = {id: 'two', provider: 'anthropic', name: 'Backup', model: 'other', apiKey: 'other-key'};
+    const spy = jest.spyOn(settings, 'get').mockImplementation((key, fallback) =>
+        key === 'ai.coding' ? [primary, other] : key === 'ai.codingRecoveryLimits' ? {maxRequests} : fallback);
+    try {
+        registerAiCodingAgentHandlers();
+        const handler = ipcMain.handle.mock.calls.find(([key]) => key === channels.SMART_MODE)[1];
+        const event = {sender: Object.assign(new EventEmitter(), {isDestroyed: () => false}),
+            senderFrame: {isDestroyed: () => false, detached: false, send: jest.fn()}};
+        sendCodingLlmRequest.mockReset()
+            .mockRejectedValueOnce(Object.assign(new Error('Timed out'), {status: 408}))
+            .mockResolvedValueOnce(response('The workspace is ready.'));
+        const result = await handler(event, {requestId: 'route-' + maxRequests, assistantId: 'one',
+            prompt: 'Review my changes apiKey=hidden-fixture',
+            routing: {enabled: true, primary: destination(primary), chain: [destination(other)]}});
+        const providers = sendCodingLlmRequest.mock.calls.map(([llm]) => llm.service);
+        const updates = event.senderFrame.send.mock.calls.map(([, data]) => data)
+            .filter(data => data.metadata?.phase === 'provider-handoff');
+        if (maxRequests) {
+            expect(result.error).toBeUndefined();
+            expect(providers).toEqual(['openai', 'anthropic']);
+            expect(sendCodingLlmRequest.mock.calls[1][1]).toContain('Review my changes apiKey=[FDO_REDACTED]');
+            expect(updates.at(-1).metadata).toMatchObject({completed: true, reason: 'Provider timeout',
+                name: 'Backup', model: 'other', requests: 1, attempt: 2, tokens: expect.any(Number)});
+            expect(JSON.stringify(updates)).not.toMatch(/hidden-fixture|test-key|other-key/);
+        } else {
+            expect(providers).toEqual(['openai']);
+            expect(result.error).toMatch(/request limit/);
+            expect(updates).toHaveLength(0);
+        }
+    } finally { spy.mockRestore(); }
+});

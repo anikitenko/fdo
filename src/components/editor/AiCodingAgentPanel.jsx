@@ -1,3 +1,5 @@
+import FallbackRouting from './FallbackRouting';
+import {destination} from '../../utils/ai/gateway/providerProfile';
 import SavedRepair from './SavedRepair';
 import {publishingIntent, publishingTarget, publishingContext, wantsPublishingRepair} from './utils/publishingIntent';
 import {validatePublishingChange, readPublishingReport, manifestFeatureFindings} from './utils/publishingValidation';
@@ -821,6 +823,19 @@ export default function AiCodingAgentPanel({ codeEditor, response, setResponse, 
     const [autoApply, setAutoApply] = useState(true);
     const [assistants, setAssistants] = useState([]);
     const [selectedAssistant, setSelectedAssistant] = useState(null);
+    const [routing, setRouting] = useState(null);
+    const [handoff, setHandoff] = useState('');
+    const workspace = virtualFS.sandboxName;
+    const primary = selectedAssistant && destination(selectedAssistant);
+    const currentRouting = routing?.primary === primary && routing?.workspace === workspace &&
+        routing?.chain.every(id => assistants.some(item => destination(item) === id)) ? routing : null;
+    useEffect(() => { setRouting(null); setHandoff(''); }, [primary, workspace]);
+    useEffect(() => { if (isLoading) setHandoff(''); }, [isLoading]);
+    const invokeCoding = (method, payload) => {
+        const approved = currentRouting?.enabled || currentRouting?.localOnly;
+        return window.electron.aiCodingAgent[method](approved && payload.assistantId === selectedAssistant?.id
+            ? {...payload, routing: currentRouting} : payload);
+    };
     const [mentionSkills, setMentionSkills] = useState([]);
     const skillMentionLoadRef = useRef(0);
     const refreshMentionSkills = async () => {
@@ -1406,6 +1421,7 @@ export default function AiCodingAgentPanel({ codeEditor, response, setResponse, 
             }
 
             if (data.type === "status") {
+                if (data.metadata?.phase === 'provider-handoff') setHandoff(data.message);
                 scheduleRequestTimeout(selectedAssistant?.provider || "");
                 if (typeof data.message === "string" && data.message.trim()) {
                     pushRequestStatus(data.message.trim(), data.metadata || {});
@@ -2255,7 +2271,7 @@ export default function AiCodingAgentPanel({ codeEditor, response, setResponse, 
         const persist = !!(task && workspace && payload.repairPaths && !payload.image && !task.repairToken &&
             window.electron.aiCodingAgent.gatewayTask && validationWorkspaceKey(payload.workspaceFiles) === validationWorkspaceKey(getAllProjectFiles()));
         if (persist) task.repairBaseline = validationWorkspaceKey(payload.workspaceFiles);
-        const result = await window.electron.aiCodingAgent.planCode({...payload, pluginId: getCurrentPluginId(),
+        const result = await invokeCoding('planCode', {...payload, pluginId: getCurrentPluginId(),
             ...(persist ? {workspaceId: workspace, snapshot: repairSnapshot(), repairTask: payload.repairTask || {
                 request: task.userPrompt || payload.userRequirements || payload.prompt, findings: task.findings || [],
                 interactionPaths: task.requiredInteractionPaths || [],
@@ -2388,7 +2404,7 @@ export default function AiCodingAgentPanel({ codeEditor, response, setResponse, 
         );
 
         if (requestMeta.action === "fix") {
-            return await window.electron.aiCodingAgent.fixCode({
+            return await invokeCoding('fixCode', {
                 requestId: retryRequestId,
                 code: requestMeta.code,
                 error: retryPrompt,
@@ -2400,7 +2416,7 @@ export default function AiCodingAgentPanel({ codeEditor, response, setResponse, 
         }
 
         if (requestMeta.action === "generate") {
-            return await window.electron.aiCodingAgent.generateCode({
+            return await invokeCoding('generateCode', {
                 requestId: retryRequestId,
                 prompt: retryPrompt,
                 language: requestMeta.language,
@@ -2409,7 +2425,7 @@ export default function AiCodingAgentPanel({ codeEditor, response, setResponse, 
             });
         }
 
-        return await window.electron.aiCodingAgent.editCode({
+        return await invokeCoding('editCode', {
             requestId: retryRequestId,
             code: requestMeta.code,
             instruction: retryPrompt,
@@ -2513,7 +2529,7 @@ Rules:
 
         switch (retryAction) {
             case "generate":
-                return await window.electron.aiCodingAgent.generateCode({
+                return await invokeCoding('generateCode', {
                     requestId: retryRequestId,
                     prompt: scopedRetryPrompt,
                     language,
@@ -2522,7 +2538,7 @@ Rules:
                 });
             case "edit":
                 if (!selectedCode) {
-                    return await window.electron.aiCodingAgent.smartMode({
+                    return await invokeCoding('smartMode', {
                         requestId: retryRequestId,
                         prompt: scopedRetryPrompt,
                         code: "",
@@ -2531,7 +2547,7 @@ Rules:
                         assistantId,
                     });
                 }
-                return await window.electron.aiCodingAgent.editCode({
+                return await invokeCoding('editCode', {
                     requestId: retryRequestId,
                     code: selectedCode,
                     instruction: scopedRetryPrompt,
@@ -2542,7 +2558,7 @@ Rules:
                 });
             case "fix":
                 if (!selectedCode) {
-                    return await window.electron.aiCodingAgent.smartMode({
+                    return await invokeCoding('smartMode', {
                         requestId: retryRequestId,
                         prompt: scopedRetryPrompt,
                         code: "",
@@ -2551,7 +2567,7 @@ Rules:
                         assistantId,
                     });
                 }
-                return await window.electron.aiCodingAgent.fixCode({
+                return await invokeCoding('fixCode', {
                     requestId: retryRequestId,
                     code: selectedCode,
                     error: scopedRetryPrompt,
@@ -2572,7 +2588,7 @@ Rules:
             case "explain":
             case "smart":
             default:
-                return await window.electron.aiCodingAgent.smartMode({
+                return await invokeCoding('smartMode', {
                     requestId: retryRequestId,
                     prompt: scopedRetryPrompt,
                     code: selectedCode,
@@ -2596,7 +2612,7 @@ Rules:
             reason || "No precise workspace file could be derived for direct patching. Switching to diagnostic mode with the current test/build context.",
             { phase: "diagnostic-fallback" },
         );
-        return await window.electron.aiCodingAgent.smartMode({
+        return await invokeCoding('smartMode', {
             requestId,
             prompt,
             code: selectedCode,
@@ -2764,7 +2780,7 @@ Rules:
                 { phase: "generation", attempt, targetFilePath },
             );
 
-            const result = await window.electron.aiCodingAgent.fixCode({
+            const result = await invokeCoding('fixCode', {
                 requestId,
                 code: derivedFailingFile.content,
                 error: effectivePrompt,
@@ -3962,7 +3978,7 @@ ${problemsContext}`);
                                 beginStreamingRequest(requestId);
                                 setWorkspaceStage('Diagnosing failed tests');
                                 scheduleRequestTimeout(selectedAssistant.provider);
-                                return window.electron.aiCodingAgent.smartMode({requestId, assistantId: selectedAssistant.id,
+                                return invokeCoding('smartMode', {requestId, assistantId: selectedAssistant.id,
                                     prompt: 'Diagnose the saved validation failure.', context, investigation: true, maxOutputTokens});
                             },
                         });
@@ -4086,7 +4102,7 @@ ${problemsContext}`);
                 const target = files.find(file => file.path === repair.pending[0]);
                 if (!target) throw new Error('The original Fix target is missing.');
                 scheduleRequestTimeout(selectedAssistant.provider);
-                const result = await window.electron.aiCodingAgent.fixCode({requestId, assistantId: selectedAssistant.id,
+                const result = await invokeCoding('fixCode', {requestId, assistantId: selectedAssistant.id,
                     workspaceId: workspace, workspaceFiles: files, snapshot, repairTask: {resume: token}, error: request,
                     code: target.content, targetFilePath: target.path, language: target.path.split('.').pop()});
                 active();
@@ -4300,7 +4316,7 @@ ${problemsContext}`);
             ) {
                 pushRequestStatus("Checking routing safety before applying a coding mode.", { phase: "routing-safety" });
                 try {
-                    const routeJudgeResult = await window.electron.aiCodingAgent.routeJudge({
+                    const routeJudgeResult = await invokeCoding('routeJudge', {
                         assistantId: selectedAssistant.id,
                         prompt: requestPrompt,
                         previousResponse: safePreviousResponse,
@@ -4643,7 +4659,7 @@ ${problemsContext}`);
                         if (investigationAnswers.current.length) {
                             investigationPrompt += '\nBinding developer answers: ' + JSON.stringify(investigationAnswers.current);
                         }
-                        return window.electron.aiCodingAgent.smartMode({requestId:id,prompt:requestPrompt,context:reviewTests ? `${investigationPrompt}\nHost test outcome for this workspace: ${hostTestSummary(reviewTests)} Report any remaining coverage limitations separately.` : investigationPrompt,assistantId:selectedAssistant.id,
+                        return invokeCoding('smartMode', {requestId:id,prompt:requestPrompt,context:reviewTests ? `${investigationPrompt}\nHost test outcome for this workspace: ${hostTestSummary(reviewTests)} Report any remaining coverage limitations separately.` : investigationPrompt,assistantId:selectedAssistant.id,
                             investigation:true,maxOutputTokens,language});
                     },
                     perform:createInvestigationActions(refreshedProjectFiles,{
@@ -4661,7 +4677,7 @@ ${problemsContext}`);
                 result={success:true,requestId,content:JSON.stringify(report)};
             } else switch (effectiveAction) {
                 case "smart":
-                    result = await window.electron.aiCodingAgent.smartMode({
+                    result = await invokeCoding('smartMode', {
                         requestId, pluginId: getCurrentPluginId(),
                         workspaceFiles: refreshedProjectFiles,
                         prompt: finalPrompt,
@@ -4672,7 +4688,7 @@ ${problemsContext}`);
                     });
                     break;
                 case "generate":
-                    result = await window.electron.aiCodingAgent.generateCode({
+                    result = await invokeCoding('generateCode', {
                         requestId,
                         prompt: finalPrompt,
                         language,
@@ -4699,7 +4715,7 @@ ${problemsContext}`);
                         });
                         break;
                     }
-                    result = await window.electron.aiCodingAgent.editCode({
+                    result = await invokeCoding('editCode', {
                         requestId,
                         code: effectiveSelectedCode,
                         instruction: finalPrompt,
@@ -4710,7 +4726,7 @@ ${problemsContext}`);
                     });
                     break;
                 case "explain":
-                    result = await window.electron.aiCodingAgent.explainCode({
+                    result = await invokeCoding('explainCode', {
                         requestId,
                         prompt: finalPrompt,
                         code: effectiveSelectedCode,
@@ -4738,7 +4754,7 @@ ${problemsContext}`);
                         break;
                     }
                     currentRequestRef.current.repairBaseline = validationWorkspaceKey(refreshedProjectFiles);
-                    result = await window.electron.aiCodingAgent.fixCode({
+                    result = await invokeCoding('fixCode', {
                         ...(window.electron.aiCodingAgent.gatewayTask && !uploadedImage &&
                             refreshedProjectFiles.some(file => file.path === resolvedTargetFilePath && file.content === effectiveSelectedCode)
                             ? {workspaceId: virtualFS.sandboxName, snapshot: repairSnapshot(), workspaceFiles: refreshedProjectFiles,
@@ -5926,6 +5942,9 @@ ${problemsContext}`);
                     <p style={{marginTop: '8px'}}>Screenshots: {imageSupportLabel(inputCapabilities)}</p>
                     {inputCapabilities.imageSupport === 'unknown' && <p>You can attach an image. The provider will check whether the selected model accepts it.</p>}
                 </FormGroup>
+
+                <FallbackRouting primary={selectedAssistant} assistants={assistants} value={currentRouting}
+                    onChange={value => setRouting({...value, workspace})} busy={isLoading} status={handoff}/>
 
                 <FormGroup label="Action" labelFor="action-select">
                     <HTMLSelect

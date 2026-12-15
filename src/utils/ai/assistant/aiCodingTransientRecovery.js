@@ -50,7 +50,8 @@ export function isAiCodingTransientError(error) {
             } catch { /* An unstructured error is not automatically retryable. */ }
         }
     }
-    if (/quota|credits|billing|payment|authentication|permission|invalid.api.key|content_filter/i.test(`${code} ${message}`)) return false;
+    if (error?.cancelled || /quota|credits|billing|payment|authentication|permission|invalid.api.key|content.filter|policy|safety|denied|approval|forbidden|unauthorized|refusal|recovery.limit|tool.call/i
+        .test(`${code} ${message}`)) return false;
     if (['AbortError', 'APIUserAbortError'].includes(error?.name)
         || error?.constructor?.name === 'APIUserAbortError') return false;
     if (error?.retryable === false || error?.headers?.get?.('x-should-retry') === 'false') return false;
