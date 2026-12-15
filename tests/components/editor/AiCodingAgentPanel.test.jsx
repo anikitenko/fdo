@@ -158,6 +158,32 @@ test('Live UI handoff focuses the existing composer without changing or submitti
     expect(window.electron.aiCodingAgent.smartMode).not.toHaveBeenCalled();
 });
 
+test('Review & repair includes confirmed feature requirements and reports malformed edits once', async () => {
+    virtualFS.getLatestContent.mockReturnValue({'/view.ts': 'export const value = 1;', '/package.json': '{"name":"plugin"}'});
+    runPluginTests.mockResolvedValue({success: true, skipped: false});
+    const finding = 'MISSING_FEATURE: package.json: Add "aiDesktopSessions" to fdo.compatibility.features.';
+    window.electron.plugin.checkPublishing.mockResolvedValue({valid: false, errors: [finding]});
+    window.electron.aiCodingAgent.smartMode.mockImplementation(async ({requestId}) => ({
+        success: true, requestId, content: JSON.stringify({status: 'completed', summary: 'Review completed.', limitations: [],
+            findings: [{file: '/view.ts', severity: 'error', issue: 'Incorrect value', evidence: 'value = 1', repair: 'Fix value'}]}),
+    }));
+    window.electron.aiCodingAgent.planCode.mockResolvedValue({success: false,
+        error: '/view.ts: Anchored file repair rejected: expected one complete JSON edits object. No edits were applied.',
+        failure: {schemaVersion: '1.0.0', code: 'SCOPED_REPAIR_INVALID_EDITS', path: '/view.ts', workspaceChanged: false}});
+    render(<TestHarness/>);
+    const button = await screen.findByRole('button', {name: 'Review & repair'});
+    await waitFor(() => expect(button).toBeEnabled());
+    fireEvent.click(button);
+    await waitFor(() => expect(window.electron.aiCodingAgent.planCode).toHaveBeenCalled());
+    const request = window.electron.aiCodingAgent.planCode.mock.lastCall[0];
+    expect(request.repairPaths).toEqual(['/view.ts', '/package.json']);
+    expect(request.prompt).toContain('aiDesktopSessions');
+    await screen.findByRole('button', {name: 'Continue targeted repair'});
+    expect(screen.getAllByText(/Recovery point saved in Snapshots/)).toHaveLength(1);
+    expect(screen.getByTestId('ai-coding-error')).toHaveTextContent('malformed edit for /view.ts');
+    expect(virtualFS.createFile).not.toHaveBeenCalled();
+});
+
 test.each([false, true])('workspace review detects unregistered styles with repair=%s even when tests and AI review pass', async repair => {
     virtualFS.getLatestContent.mockReturnValue({
         '/index.ts': 'import {render} from "./view"; export const renderPlugin = render;',

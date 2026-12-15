@@ -1,5 +1,5 @@
 import {publishingIntent, publishingTarget, publishingContext, wantsPublishingRepair} from './utils/publishingIntent';
-import {validatePublishingChange, readPublishingReport} from './utils/publishingValidation';
+import {validatePublishingChange, readPublishingReport, manifestFeatureFindings} from './utils/publishingValidation';
 import {answerPaths} from '../../utils/ai/generation/repairDecision';
 import {validateAiPackageChanges} from '../../utils/sdk/pluginAuthoringContract';
 import CodexSetup from '../settings/panels/CodexSetup';
@@ -2179,7 +2179,10 @@ export default function AiCodingAgentPanel({ codeEditor, response, setResponse, 
         const status = snapshot?.version && !snapshot.error
             ? `Recovery point saved in Snapshots as ${snapshot.version}.`
             : 'The recovery point could not be saved.';
-        return {...result, error: `${result.error} ${status}`};
+        const reason = failure.code === 'SCOPED_REPAIR_INVALID_EDITS' && result.error?.includes('expected one complete JSON edits object')
+            ? `The assistant returned an incomplete or malformed edit for ${failure.path} after retrying. No edits were applied. Choose Continue targeted repair to try again.`
+            : result.error;
+        return {...result, error: `${reason} ${status}`};
     };
 
     const persistSnapshotAfterApply = (previousVersion = "") => {
@@ -3976,7 +3979,9 @@ ${problemsContext}`);
             const selectedCode = ['generate', 'edit', 'fix', 'explain'].includes(requestAction) ? fileTarget.code : getSelectedCode();
             const refreshedProjectFiles = getAllProjectFiles();
             const requestedRepairPaths = readWorkspaceRepairScope(requestPrompt, refreshedProjectFiles);
-            const localPublishing = publishing
+            const reviewManifest = reviewRequest && !requestedRepairPaths && !retainedReview
+                && isWorkspaceQualityReviewPrompt(requestPrompt) && refreshedProjectFiles.some(file => file.path === '/package.json');
+            const localPublishing = publishing || reviewManifest
                 ? await readPublishingReport(refreshedProjectFiles, window.electron.plugin?.checkPublishing).catch(() => null)
                 : null;
             const publishingFile = publishing && publishingTarget(refreshedProjectFiles,
@@ -4573,6 +4578,13 @@ ${problemsContext}`);
                     assertSnapshotUnchanged();
                     const parsedReport=parseWorkspaceReviewReport(result.content || responseRef.current,getAllProjectFiles());
                     const report=isWorkspaceQualityReviewPrompt(requestPrompt)?includeWorkspaceAuthoringFindings(parsedReport,getAllProjectFiles()):includeWorkspaceInteractionFindings(parsedReport,getAllProjectFiles());
+                    if (reviewManifest) {
+                        const features = manifestFeatureFindings(refreshedProjectFiles, localPublishing);
+                        if (features.length) {
+                            report.findings.push(...features);
+                            report.summary += ' The local registry check found a manifest issue.';
+                        }
+                    }
                     report.limitations = reconcileTestLimitations(report.limitations, reviewTests);
                     reviewReport = report;
                     reviewedBaseline = retainWorkspaceReview({report, files: getAllProjectFiles(), workspace: virtualFS.sandboxName,
@@ -4640,6 +4652,17 @@ ${problemsContext}`);
                         reviewTests = null;
                         reviewTests = await runPluginTests({offerRepair: true});
                         report.limitations = reconcileTestLimitations(report.limitations, reviewTests);
+                        let remainingFeatures = [];
+                        if (report.findings.some(finding => finding.code === 'REGISTRY_MANIFEST_FEATURES')) {
+                            const currentFiles = getAllProjectFiles();
+                            const checked = await readPublishingReport(currentFiles, window.electron.plugin?.checkPublishing);
+                            assertSnapshotUnchanged();
+                            remainingFeatures = manifestFeatureFindings(currentFiles, checked);
+                            if (remainingFeatures.length) {
+                                report.status = 'partial';
+                                report.limitations.push(remainingFeatures[0].evidence);
+                            }
+                        }
                         const remainingStyleIssues = findWorkspaceStyleIssues(getAllProjectFiles());
                         if (remainingStyleIssues.length) {
                             report.status = 'partial';
@@ -4662,7 +4685,7 @@ ${problemsContext}`);
                             if (!reviewTests?.success) report.limitations.push("Repairs are not verified by passing plugin tests.");
                         }
                         if (reviewChangesApplied) {
-                            const remainingFindings = [...remainingStyleIssues, ...remainingHtmlIssues, ...remainingInteractionIssues];
+                            const remainingFindings = [...remainingFeatures, ...remainingStyleIssues, ...remainingHtmlIssues, ...remainingInteractionIssues];
                             setReviewRecovery(report.status !== 'completed' || remainingFindings.length || execution.errorCount || !reviewTests?.success
                                 ? retainWorkspaceReview({report: {...report, findings: remainingFindings, observations: [], budget: undefined,
                                     summary: 'Repairs were applied. Continue reviewing the current files to resolve remaining checks and findings.'}, files: getAllProjectFiles(),
@@ -4891,8 +4914,7 @@ ${problemsContext}`);
             if (reviewRequest) {
                 const recovery = pluginGuideRecoveryMetadata(err);
                 if (recovery) setGuideRecovery({prompt: requestPrompt, workspace: virtualFS.sandboxName, retainedReview: reviewedBaseline});
-                const failedReport = reviewReport ? {...reviewReport, status: 'partial',
-                    limitations: [...reviewReport.limitations, err.message || 'Repairs could not complete.']}
+                const failedReport = reviewReport ? {...reviewReport, status: 'partial'}
                     : {status: 'blocked', summary: 'Workspace quality remains unverified.', findings: [],
                         limitations: [err.message || 'The review could not complete.']};
                 if(reviewChangesApplied && requestSnapshotRef.current?.workspace===virtualFS.sandboxName
@@ -5966,7 +5988,7 @@ ${problemsContext}`);
                 </Callout>}
                 {testRecoveryHost && createPortal(renderValidationRecovery(true), testRecoveryHost)}
                 {(!testRecoveryHost || eventDocument !== document) && renderValidationRecovery(false)}
-                {error && (
+                {error && (recoveryFailure || operationSummary?.message !== error) && (
                     <div data-testid="ai-coding-error" role="alert" className={styles[recoveryFailure ? "generation-failure" : "error-message"]}>
                         {recoveryFailure ? <Callout intent="warning" title={needsRevisedRequest ? (reportedApiGap ? "SDK capability needs review" : "File retry was unsuccessful") : missingModule ? "Incomplete file response" : "Generation stopped before changes were applied"}>
                             {needsRevisedRequest ? <>
@@ -6008,7 +6030,9 @@ ${problemsContext}`);
                 )}
 
                 {operationSummary && (
-                    <div className={styles["operation-summary"]}>
+                    <div className={styles["operation-summary"]}
+                        data-testid={error && !recoveryFailure && operationSummary.message === error ? "ai-coding-error" : undefined}
+                        role={error && !recoveryFailure && operationSummary.message === error ? "alert" : undefined}>
                         <Callout intent={operationSummary.intent} icon={operationSummary.intent === "success" ? "endorsed" : "warning-sign"}>
                             <strong>{operationSummary.title}</strong>
                             <p className={styles["operation-summary-text"]}>{operationSummary.message}</p>

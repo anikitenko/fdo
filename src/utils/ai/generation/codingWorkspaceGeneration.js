@@ -618,7 +618,7 @@ Implement every exact testName above as a top-level direct named import test/it 
     const repairBaseline = targetedRepair ? existingFiles.slice() : existingFiles;
     const additions = new Set();
     const canAdd = path => !repairSet.has(path) && !/\/(?:node_modules|dist)\//i.test(path)
-        && (isImplementationRepairPath(path) || isGeneratedTestFile(path));
+        && (path === '/package.json' || isImplementationRepairPath(path) || isGeneratedTestFile(path));
     let immutableRepairSources = targetedRepair ? existingFiles.filter(file => !repairSet.has(file.path)) : [];
     const dependencyContext = [];
     const resumeWithLineEdits = repairSet.has(repairRecoveryPath) && repairRecoveryPath !== '/SKILL.md';
@@ -1075,7 +1075,9 @@ ${anchoredRepair.prompt}
 Return only the line-range edits JSON within ${maxOutputTokens} output tokens.`;
                 async function requestExactRepair() {
                     let rejection;
-                    for (let attempt = 0; attempt < 2; attempt++) {
+                    // One format correction can follow either compact protocol, including a resumed repair.
+                    let retriedJson = false;
+                    for (let attempt = 0; ; attempt++) {
                         assertActive();
                         assertBudget(pending.length);
                         const useLineEdits = attempt > 0 || (resumeWithLineEdits && file.path === repairRecoveryPath);
@@ -1090,6 +1092,11 @@ Return only the line-range edits JSON within ${maxOutputTokens} output tokens.`;
                             assertActive();
                             return anchoredRepair.fileResponse(editResponse, file.path, useLineEdits, attemptRecord);
                         } catch (error) {
+                            if (error instanceof RepairOrderChanged) {
+                                // The interrupted request produced a decision, not a candidate.
+                                exactRepairPending.add(file.path);
+                                throw error;
+                            }
                             const exhaustedAllowance = isAiCodingOutputLimitError(error);
                             if (attemptRecord) {
                                 if (error instanceof WorkspaceRepairEditError) {
@@ -1098,6 +1105,16 @@ Return only the line-range edits JSON within ${maxOutputTokens} output tokens.`;
                                 } else {
                                     attemptRecord.reason = exhaustedAllowance ? 'output limit' : 'request did not complete';
                                 }
+                            }
+                            if (error instanceof WorkspaceRepairEditError && error.invalidJson && !retriedJson) {
+                                assertActive();
+                                assertBudget(pending.length);
+                                retriedJson = true;
+                                rejection = 'The last reply was not complete JSON. Rebuild the edits from the numbered original. Start with {"edits":[ and end with ]}. Escape quotes, backslashes and newlines inside after. Omit commentary, progress updates and Markdown.';
+                                onValidation({kind: 'exact-edit', paths: [file.path], reason: error.message, repairAvailable: true});
+                                onStage({label: 'Retrying incomplete edit response for ' + file.path,
+                                    index: completed.length + 1, total: completed.length + pending.length, content: files.join('\n\n')});
+                                continue;
                             }
                             if (error.code === INVALID_WORKSPACE_REPAIR_EDITS || (useLineEdits && error.code === 'EXACT_REPAIR_MATCH')) {
                                 throw createScopedRepairFailure(`${file.path}: ${error.message}`, file.path, error, SCOPED_REPAIR_INVALID_EDITS);

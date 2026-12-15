@@ -59,12 +59,40 @@ test('a developer answer adds a previously omitted test to the actual IPC repair
     const question = {question: 'Which scope should the editor issue?', options:[answer, 'Keep it', 'Stop']};
     const source = "import {test} from 'node:test';\nimport assert from 'node:assert/strict';\nconst count = 1;\ntest('Equals', () => assert.equal(count, 1));";
     const replies = ['FDO_ASK:' + JSON.stringify(question), 'export const wired = true;', source.replace('const count','const count: number')];
+    const result = await runScopeChange({source, answer, replies, extraPath: '/tests/acceptance.test.ts'});
+    expect(result.response.success, result.response.error).toBe(true);
+    expect(result.batches).toHaveLength(1);
+    expect(result.response.addedRepairPaths).toEqual(['/tests/acceptance.test.ts']);
+    expect(result.response.content).toContain('const count: number');
+});
+
+test('a resumed repair can add the manifest and recover from malformed edits through IPC', async () => {
+    const answer = 'Include the plugin manifest';
+    const question = {question: 'Also update required features?', options: [answer, 'Leave unchanged', 'Stop'],
+        repairPathsByOption: [['/package.json'], [], []]};
+    const manifest = {name: 'demo', version: '1.0.0', author: 'Fixture', description: 'Desktop session example',
+        source: 'render.tsx', main: 'dist/index.cjs', fdo: {compatibility: {fdo: '^1', sdk: '^1', api: '*'}}};
+    const source = JSON.stringify(manifest);
+    manifest.fdo.compatibility.features = ['aiDesktopSessions'];
+    const replies = ['FDO_ASK:' + JSON.stringify(question), '{"edits":[',
+        JSON.stringify({edits: [{start: 1, end: 1, after: 'export const wired = true;'}]}),
+        '```json\n' + JSON.stringify(manifest) + '\n```'];
+    const result = await runScopeChange({source, answer, replies, extraPath: '/package.json', resume: true});
+    expect(result.response.success, result.response.error).toBe(true);
+    expect(result.batches).toHaveLength(1);
+    expect(result.batches[0][0].availablePaths).toContain('/package.json');
+    expect(result.response.addedRepairPaths).toEqual(['/package.json']);
+    expect(result.response.content).toContain('export const wired = true;');
+    expect(result.response.content).toContain('aiDesktopSessions');
+});
+
+async function runScopeChange({source, answer, replies, extraPath, resume = false}) {
     const app = await launchElectronApp(electron, {reviewedWorkspaceFixture:true,isolatedUserDataDir:true,
         env:{FDO_E2E_LIVE_AI:'1',FDO_TEST_AI_MAX_REQUESTS:String(replies.length)}});
     try {
         const page = await app.firstWindow();
         await scriptProvider(app,replies);
-        const result = await page.evaluate(async ({source,answer}) => {
+        const result = await page.evaluate(async ({source,answer,extraPath,resume}) => {
             const settings = window.electron.settings.ai;
             await settings.addAssistant({name:'Order',provider:'ollama',model:'test-model',purpose:'coding',
                 baseUrl:'http://127.0.0.1:11434', apiKey:'',contextLength:32768,defaultThinkingMode:'off'});
@@ -78,15 +106,13 @@ test('a developer answer adds a previously omitted test to the actual IPC repair
             });
             const response = await api.planCode(window.__withReviewedWorkspace({
                 requestId:'extend-scope',assistantId:assistant.id,repairPaths:['/render.tsx'],
+                ...(resume ? {repairRecoveryPath:'/render.tsx'} : {}),
                 prompt:'EXECUTION MODE: WORKSPACE TASK IMPLEMENTATION\nRepair the keyboard bindings.',
                 workspaceFiles:[{path:'/render.tsx',content:'export const wired = false;'},
-                    {path:'/tests/acceptance.test.ts',content:source}],
+                    {path:extraPath,content:source}],
             }));
             return {response,batches};
-        },{source,answer});
-        expect(result.response.success,result.response.error).toBe(true);
-        expect(result.batches).toHaveLength(1);
-        expect(result.response.addedRepairPaths).toEqual(['/tests/acceptance.test.ts']);
-        expect(result.response.content).toContain('const count: number');
+        },{source,answer,extraPath,resume});
+        return result;
     } finally { await closeElectronApp(app); }
-});
+}

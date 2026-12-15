@@ -32,7 +32,7 @@ function decodeWorkspaceRepair(response, path, protocol, diagnostic) {
     try { value = JSON.parse(response.trim().replace(/^```(?:json)?[ \t]*\r?\n([\s\S]*)\r?\n```$/i, '$1')); }
     catch {
         if (diagnostic) diagnostic.replyShape = response.trim() ? 'invalid JSON' : 'empty text';
-        fail('expected one complete JSON edits object');
+        rejectRepair(protocol, 'expected one complete JSON edits object', {invalidJson: true});
     }
     if (diagnostic) {
         const edits = Array.isArray(value) ? value : value?.edits;

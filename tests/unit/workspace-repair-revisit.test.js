@@ -156,3 +156,32 @@ test('structured choices work when the answer does not name a path', async () =>
 test.each([['Enter and Equals','different test'],['evaluations, 1','evaluations, 2']])('a changed %s blocks a fixture repair', async (from,to) => {
     await expect(changeOrder({source:fixtureRepair.replace(from,to)})).rejects.toThrow(/named tests|changed assertions/);
 });
+
+test.each([true, false])('compact repair adds the existing root manifest only on approval=%s', async approved => {
+    const manifest = '/package.json';
+    const workspaceFiles = [{path: view, content: 'export const value = 1;'},
+        {path: manifest, content: '{"name":"plugin"}'}, {path: '/other/package.json', content: '{}'}];
+    const options = ['Declare required features', 'Keep the manifest unchanged', 'Stop'];
+    const question = {question: 'Include the manifest?', options, repairPathsByOption: [[manifest], [], []]};
+    const replies = [JSON.stringify({developerDecisions: [question]}),
+        JSON.stringify({edits: [{start: 1, end: 1, after: 'export const value = 2;'}]}),
+        file(manifest, '{"name":"plugin","fdo":{"compatibility":{"features":["aiDesktopSessions"]}}}')];
+    const answers = [], additions = [];
+    const request = jest.fn(async ({prompt, repairOrder}) => (await runWithDeveloperDecisions({
+        prompt, answers, repairOrder,
+        ask: async questions => {
+            expect(questions[0].availablePaths).toEqual([manifest]);
+            return [options[approved ? 0 : 1]];
+        },
+        run: async () => ({success: true, content: replies.shift()}),
+    })).content);
+    const result = await run(request, {workspaceFiles, repairPaths: [view], repairRecoveryPath: view,
+        onRepairPathsAdded: paths => additions.push(...paths)});
+    expect(result).toContain('export const value = 2;');
+    expect(additions).toEqual(approved ? [manifest] : []);
+    expect(result.includes('### File: /package.json')).toBe(approved);
+    if (approved) {
+        expect(request.mock.calls[1][0].prompt).toContain('SCOPED LINE RANGE REPAIR');
+        expect(request.mock.lastCall[0].prompt).toContain('fdo.compatibility.features');
+    }
+});

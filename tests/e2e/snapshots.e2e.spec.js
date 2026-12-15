@@ -12,6 +12,15 @@ async function createSnapshotFromToolbar(win) {
   await win.getByRole('button', {name: 'Snapshot', exact: true}).click();
   const toast = win.locator('.bp6-toast').filter({hasText: /Workspace snapshot “.+” saved\./}).first();
   await expect(toast).toBeVisible();
+  for (const name of ['Switch', 'Rename']) {
+    const action = toast.getByRole('button', {name, exact: true});
+    await expect(action).toBeVisible();
+    expect(await action.evaluate(el => {
+      const range = document.createRange();
+      range.selectNodeContents(el);
+      return range.getClientRects().length === 1 && el.scrollWidth <= el.clientWidth;
+    })).toBe(true);
+  }
   // Blueprint pauses expiry while hovered. A new toast can cover the toolbar
   // under the pointer, so acknowledge it before the next toolbar interaction.
   await toast.getByRole('button', {name: 'Close', exact: true}).click();

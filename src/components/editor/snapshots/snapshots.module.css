@@ -34,7 +34,22 @@
 .actions-group { display: flex; flex-wrap: wrap !important; gap: 8px; }
 
 /* Added for enhanced toasts and inline banner */
-.toast-row { display: flex; align-items: center; gap: 8px; }
+.toast-row { display: grid; gap: 8px; overflow-wrap: anywhere; }
+.toastActions { display: flex; flex-wrap: wrap; gap: 8px; }
+.toastActions button {
+  padding: 4px 12px;
+  min-height: 28px;
+  border-radius: 6px;
+  border: 1px solid #ffffff52;
+  color: inherit;
+  font: inherit;
+  font-weight: 500;
+  background: #0002;
+  white-space: nowrap;
+  cursor: pointer;
+}
+.toastActions button:hover { background: #0004; }
+.toastActions button:focus-visible { outline: 2px solid currentColor; outline-offset: 2px; }
 .inline-banner {
   width: 100%;
   min-width: 0;

@@ -25,6 +25,18 @@ export async function readPublishingReport(files, check) {
     throw new Error('Registry source check unavailable. No AI changes were applied.');
 }
 
+// Only host diagnostics for the existing root manifest can extend a full workspace review.
+export function manifestFeatureFindings(files, report) {
+    if (!files.some(file => file.path === '/package.json')) return [];
+    const errors = report?.errors.filter(message =>
+        /^(MISSING_FEATURE|MISPLACED_FEATURES|UNKNOWN_FEATURE|INVALID_FEATURES): package\.json: /.test(message));
+    if (!errors?.length) return [];
+    return [{severity: 'error', file: '/package.json', code: 'REGISTRY_MANIFEST_FEATURES',
+        issue: 'The registry rejected the plugin feature declarations.',
+        evidence: errors.join('\n'),
+        repair: 'Correct fdo.compatibility.features for the APIs the plugin uses. Preserve unrelated manifest fields.'}];
+}
+
 export async function validatePublishingChange(before, after, check, newPlugin = false) {
     const report = await readPublishingReport(after, check);
     if (report.valid) return {errors: [], status: 'passed', detail: 'Local registry source check passed. Signing and server checks were not run.'};

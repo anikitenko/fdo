@@ -96,7 +96,8 @@ export async function runWithDeveloperDecisions({prompt, answers, run, ask, repa
         const context = answers.length ? '\nBinding developer answers for this task, in order:\n' + JSON.stringify(answers) : '';
         const reminder = reminded ? '\nThe question you just returned is already answered. Apply the recorded answer and return the requested output now.' : '';
         const order = repairOrder ? '\nCurrent host repair paths: ' + JSON.stringify(repairOrder.paths) +
-            '. This is the current order, including previously approved changes. If a decision changes repair scope, supply repairPathsByOption as three arrays of exact additional existing workspace paths, one array for each choice. Use [] for a choice that adds no files. Never request the same scope again after an answer.' : '';
+            '. Eligible additions requiring developer approval: ' + JSON.stringify(repairOrder.availablePaths) +
+            '. If another eligible file is necessary, ask for approval before changing it. If a decision changes repair scope, supply repairPathsByOption as three arrays of exact additional existing workspace paths, one array for each choice. Use [] for a choice that adds no files. Never request the same scope again after an answer.' : '';
         const result = await run(prompt + '\n\n' + DECISION_RULES + order + context + reminder);
         if (!result.success || typeof result.content !== 'string') return result;
         const questions = readCodingDecisions(result.content);

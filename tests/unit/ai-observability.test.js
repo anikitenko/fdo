@@ -49,7 +49,6 @@ describe('local diagnostics for a compact file repair', () => {
         [JSON.stringify({'private-key': 'private-value'}), {knownFields: [], otherFieldCount: 1, reason: 'reply is missing the edits array'}],
         [JSON.stringify({path: '/private-other.ts', edits: [{start: 1, end: 1, after: 'private-edit'}]}),
             {editCount: 1, editShape: 'line range', reason: 'reply targets a different file'}],
-        ['private-prose', {replyShape: 'invalid JSON', reason: 'expected one complete JSON edits object'}],
         [new Error('private-provider-error'), {replyShape: 'no reply', reason: 'request did not complete'}],
     ])('preserves evidence without raw text even when chat export and capture are on (%#)', async (reply, observation) => {
         storedObservabilityConfig.mockReturnValue({localTracing: true, captureContent: true});
@@ -61,6 +60,15 @@ describe('local diagnostics for a compact file repair', () => {
         expect(saveTrace.mock.calls[0][1]).toBeNull();
         expect(saved()).toMatchObject({name: 'Coding Assistant compact repair', status: 'failed', captureContent: false,
             attempts: [{requestedFormat: 'line ranges', providerDispatches: 1, ...observation}]});
+        expect(JSON.stringify(saved())).not.toContain('private');
+    });
+
+    test('records both malformed attempts without retaining reply text', async () => {
+        const {result, request} = repair(['private-prose', '{"edits":[']);
+        await expect(result).rejects.toThrow('expected one complete JSON edits object');
+        expect(request).toHaveBeenCalledTimes(2);
+        const invalid = {replyShape: 'invalid JSON', reason: 'expected one complete JSON edits object'};
+        expect(saved()).toMatchObject({status: 'failed', attempts: [invalid, invalid]});
         expect(JSON.stringify(saved())).not.toContain('private');
     });
 

@@ -182,13 +182,10 @@ export const SnapshotProvider = ({children}) => {
       const message = (
         <div className={styles["toast-row"]}>
           <span>Workspace snapshot “{created.version}” saved. Your current editor view is unchanged.</span>
-          <span style={{flex:1}} />
-          <Button size={"small"} variant={"minimal"} intent="primary" onClick={() => switchTo(created.version)}>Switch</Button>
-          <Button
-              size={"small"} variant={"minimal"}
-            intent="success"
-            onClick={() => openRenameDialog(created.version)}
-          >Rename</Button>
+          <div className={styles.toastActions}>
+            <button type="button" onClick={() => switchTo(created.version)}>Switch</button>
+            <button type="button" onClick={() => openRenameDialog(created.version)}>Rename</button>
+          </div>
         </div>
       );
       (await AppToaster).show({ message, intent: "success" });
