@@ -26,6 +26,7 @@ class CapabilityManagementPlugin extends FDO_SDK {
       icon: "cog",
     });
   }
+  declareCapabilities() { return ['system.ai', 'system.ai.gateway.history', 'system.ai.gateway.tasks']; }
   init() {}
   render() {
     return "<div><h3>Capability Management E2E</h3></div>";
@@ -136,6 +137,11 @@ test('manage plugins shows friendly capability labels and dependency recovery', 
   await expect(window.locator('text=Capabilities & Privileged Access')).toBeVisible();
   await window.getByRole('button', {name: 'Expand', exact: true}).click();
   await expect(window.locator('text=Privileged host actions')).toBeVisible();
+  const ai = window.locator('[data-capability-id="system.ai"]');
+  await expect(ai.getByRole('checkbox', {name: 'Host AI access', exact: true})).toBeVisible();
+  await expect(ai.getByRole('checkbox', {name: 'AI Gateway · Read task history', exact: true})).toBeVisible();
+  await expect(ai.getByRole('checkbox', {name: 'AI Gateway · Manage tasks', exact: true})).toBeVisible();
+  await expect(ai.getByText(/Excludes chats, editor repairs and other plugins/)).toBeVisible();
   await expect(window.getByRole('checkbox', {name: 'Filesystem Scope: etc-hosts', exact: true})).toBeChecked();
   await expect(window.getByText('Child capabilities/scopes are present, but base privileged access is disabled.', {exact: true})).toBeVisible();
 
@@ -145,4 +151,33 @@ test('manage plugins shows friendly capability labels and dependency recovery', 
   await expect(window.getByRole('button', { name: 'Saved' })).toBeVisible({ timeout: 10000 });
   const persisted = await window.evaluate(id => window.electron.plugin.get(id), PLUGIN_NAME);
   expect(persisted.plugin.capabilities).toEqual(expect.arrayContaining(['system.host.write', 'system.fs.scope.etc-hosts']));
+});
+
+test('AI Gateway keeps an installed plugin’s task separate from an AI chat session', async () => {
+  test.setTimeout(90000);
+  const page = await electronApp.firstWindow();
+  await installPlugin(page);
+  const result = await page.evaluate(async id => {
+    const host = window.electron.plugin;
+    const enabled = await host.setCapabilities(id, ['system.ai', 'system.ai.gateway.history', 'system.ai.gateway.tasks']);
+    if (!enabled.success) return enabled;
+    return host.activate(id);
+  }, PLUGIN_NAME);
+  expect(result?.success, JSON.stringify(result)).toBe(true);
+  const request = content => page.evaluate(({id, content}) =>
+    window.electron.plugin.uiMessage(id, {handler: 'fdo.ai.gateway.v1', content}), {id: PLUGIN_NAME, content});
+  await expect.poll(async () => (await request({op: 'inspect'}))?.ok, {timeout: 20000}).toBe(true);
+  const payload = {op: 'create', revision: 'v1', request: 'Summarize changes', pending: ['summary']};
+  const created = await request(payload);
+  expect(created.task.request).toBe(payload.request);
+  const chat = await page.evaluate(async data => {
+    const api = window.electron.aiChat;
+    const {id} = await api.createSession('Gateway test');
+    const before = await api.gatewayTask({sessionId: id, op: 'inspect'});
+    const task = await api.gatewayTask({...data, sessionId: id});
+    return {before, task};
+  }, payload);
+  expect(chat.before).toBeNull();
+  expect(chat.task.id).not.toBe(created.task.id);
+  expect((await request({op: 'inspect'})).task.id).toBe(created.task.id);
 });

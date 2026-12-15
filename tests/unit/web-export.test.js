@@ -52,6 +52,12 @@ test('the independent conversion contract covers every host capability and all s
     expect(WEB_EXPORT_CONTRACT.contractVersion).toBe('2.3.1');
 });
 
+test.each(['system.ai.gateway.history', 'system.ai.gateway.tasks'])('%s has no standalone task store', capability => {
+    const adapter = capabilityAdapter(capability);
+    expect(adapter).toBe('ai-gateway-tasks');
+    expect(WEB_EXPORT_CONTRACT.adapters[adapter].status).toBe('blocked');
+});
+
 test.each(['system.ai.desktop','system.ai.browser.launch','system.ai.browser.inspect','system.ai.browser.interact'])(
     '%s requires host approvals and cannot use the standalone AI gateway', capability => {
         const files = fixture();

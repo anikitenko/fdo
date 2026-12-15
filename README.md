@@ -6,7 +6,7 @@ FDO (Flex DevOps) is a modular, plugin-driven DevOps platform built with Electro
 
 - **Plugin System**: Modular architecture with secure, versioned plugins
 - **Code Editor**: Built-in Monaco-based editor for plugin development
-- **AI Coding Agent**: Intelligent coding assistant integrated into the editor (NEW!)
+- **AI Coding Agent** can [resume interrupted repairs with the AI Gateway](docs/ai-gateway.md) in the editor.
 - **Live UI**: IDE-connected UI preview, source selection, batched component/text/CSS editing with Undo/Redo, reviewed apply and restore points
 - **Certificate Management**: Built-in PKI for plugin signing and trust
 - **SDK**: Comprehensive SDK for building plugins with rich UI capabilities

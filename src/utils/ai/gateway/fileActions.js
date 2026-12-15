@@ -1,3 +1,4 @@
+import {MASKED_SECRET} from './promptSecrets';
 import {sanitizeVirtualWorkspacePath} from '../../../components/editor/utils/aiCodingAgentWorkspacePath';
 import {createAnchoredWorkspaceRepair} from '../../plugins/validation/workspaceExactRepair';
 import {unifiedDiff} from './unifiedDiff';
@@ -182,6 +183,7 @@ export function fileActions(reply, {sources, target, mode}) {
             check(fields[0] === 'content' && typeof file.content === 'string');
             content = file.content;
         }
+        check(!content.includes(MASKED_SECRET), 'The proposed change contains a masked secret');
         check(content.trim() && content.length <= 48000 && !/^[ \t]*(?:\x60{3}|<<<<<<< SEARCH|>>>>>>> REPLACE)/m.test(content));
         return {type: sources.has(path) ? 'FILE_EDIT' : 'FILE_CREATE', path, content};
     });

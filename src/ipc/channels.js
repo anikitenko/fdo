@@ -100,6 +100,7 @@ export const SettingsChannels = withPrefix('settings', {
 })
 
 export const AiChatChannels = withPrefix('ai-chat', {
+    GATEWAY_TASK: 'gateway-task',
     SESSIONS_GET: 'sessions-get',
     SESSIONS_LIST: 'sessions-list',
     SESSION_GET: 'session-get',
@@ -121,6 +122,7 @@ export const AiChatChannels = withPrefix('ai-chat', {
 })
 
 export const AiCodingAgentChannels = withPrefix('ai-coding-agent', {
+    GATEWAY_TASK: 'gateway-task',
     ROUTE_JUDGE: 'route-judge',
     GENERATE_CODE: 'generate-code',
     EDIT_CODE: 'edit-code',

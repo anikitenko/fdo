@@ -1,3 +1,4 @@
+import {GATEWAY_HANDLER, pluginGateway} from '../utils/ai/gateway/aiGateway';
 import {checkPublishingWorkspace} from '../utils/plugins/publishing/publishingWorkspace';
 import {folderReplacement} from '../utils/plugins/importing/folderReplacement';
 import {COMPARE_SCRIPT} from '../utils/plugins/runtime/userscriptComparison';
@@ -2195,6 +2196,11 @@ export function registerPluginHandlers() {
         const declaredCapabilities = Array.isArray(diagnostics?.capabilities?.declaration?.declared)
             ? diagnostics.capabilities.declaration.declared
             : [];
+        if (content?.handler === GATEWAY_HANDLER) {
+            return pluginGateway({pluginId: id, declared: declaredCapabilities, granted: plugin.grantedCapabilities || [],
+                current: () => PluginManager.getLoadedPlugin(id) === plugin && plugin.ready &&
+                    getPluginRuntimeSessionId(id, plugin) === sessionId}, content.content);
+        }
         if (content?.handler === COMPARE_SCRIPT) {
             if (PluginManager.getLoadedPlugin(id) !== plugin || !plugin.instance?.__compareScript)
                 return {phase:'failed',code:'HOST_UNAVAILABLE'};

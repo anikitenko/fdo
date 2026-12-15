@@ -29,6 +29,13 @@ test('loads only the requested conversation and waits for its user message to co
     expect(settings.set).not.toHaveBeenCalled();
 });
 
+test('masks a new prompt before deriving the chat title or writing history', async () => {
+    chatStorage.get.mockResolvedValue({...original(), messages: []});
+    const {session} = await prepareSessionMessage('first', 'Explain apiKey="private-chat-value"');
+    expect(session.messages[0].content).toBe('Explain apiKey="[FDO_REDACTED]"');
+    expect(JSON.stringify(chatStorage.put.mock.calls)).not.toContain('private-chat-value');
+});
+
 test('clarification responses persist only the changed session', async () => {
     const first = original();
     const second = {...original(), id: 'second'};

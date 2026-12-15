@@ -11,18 +11,22 @@ export class RecoveryLimitError extends Error {
 // One pool per task, shared across paths, schema retries and transports.
 // A planned step's first dispatch is ordinary work. Every additional dispatch
 // spends this pool, including attempts which fail before returning usage.
-export function createRecoveryBudget({provider, model, rate, limits = {}}) {
+export function createRecoveryBudget({provider, model, rate, limits = {}, saved, checkpoint}) {
     const {maxRequests = 12, maxTokens = 1000000, maxDurationMs = 600000, maxCostUsd} = limits;
     if (![maxRequests, maxTokens, maxDurationMs].every(n => Number.isSafeInteger(n) && n >= 0)
         || (maxCostUsd !== undefined && (!Number.isFinite(maxCostUsd) || maxCostUsd < 0))) {
         throw new Error('Invalid AI recovery limits. Check the configured limits before retrying.');
     }
-    const started = new Set();
-    let requests = 0, tokens = 0, cost = 0, elapsed = 0;
+    const started = new Set(saved?.started);
+    let {requests = 0, tokens = 0, cost = 0, elapsed = 0} = saved || {};
+    if (saved?.inFlight != null) elapsed += Math.max(0, Date.now() - saved.inFlight);
     const price = usage => estimateCost({provider, model, rate, usage}).totalCost;
     // Only priced APIs have a default dollar ceiling. An explicit cap
     // requires a usable estimate even for subscription-based transports.
-    const ceiling = maxCostUsd ?? (Number.isFinite(price({input_tokens: 0, output_tokens: 0})) ? 5 : undefined);
+    const configured = maxCostUsd ?? (Number.isFinite(price({input_tokens: 0, output_tokens: 0})) ? 5 : undefined);
+
+    const ceiling = saved?.ceiling === undefined ? configured : Math.min(saved.ceiling, configured ?? Infinity);
+    const persist = inFlight => checkpoint?.({started: [...started], requests, tokens, cost, elapsed, ceiling, inFlight});
 
     function reserve(inputTokens, outputTokens) {
         if (requests >= maxRequests) throw new RecoveryLimitError('request');
@@ -46,6 +50,7 @@ export function createRecoveryBudget({provider, model, rate, limits = {}}) {
             if (expired) throw expired;
             if (!started.has(step)) {
                 started.add(step);
+                persist();
                 return;
             }
             // Reserve a conservative text estimate before sending any data.
@@ -59,6 +64,7 @@ export function createRecoveryBudget({provider, model, rate, limits = {}}) {
                     cancel?.();
                 }, Math.min(maxDurationMs - elapsed, 2147483647));
             }
+            persist(since);
         };
         try {
             const result = await Promise.race([dispatch(admit), deadline]);
@@ -78,7 +84,10 @@ export function createRecoveryBudget({provider, model, rate, limits = {}}) {
             return result;
         } finally {
             clearTimeout(timer);
-            if (since !== undefined) elapsed += Math.max(0, Date.now() - since);
+            if (since !== undefined) {
+                elapsed += Math.max(0, Date.now() - since);
+                persist();
+            }
         }
     }
     return {run};

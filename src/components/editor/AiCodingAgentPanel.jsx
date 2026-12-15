@@ -1,3 +1,4 @@
+import SavedRepair from './SavedRepair';
 import {publishingIntent, publishingTarget, publishingContext, wantsPublishingRepair} from './utils/publishingIntent';
 import {validatePublishingChange, readPublishingReport, manifestFeatureFindings} from './utils/publishingValidation';
 import {answerPaths} from '../../utils/ai/generation/repairDecision';
@@ -1596,6 +1597,45 @@ export default function AiCodingAgentPanel({ codeEditor, response, setResponse, 
 
 
 
+    const [savedRepair, setSavedRepair] = useState(null);
+    const [repairReadError, setRepairReadError] = useState('');
+    const repairSnapshot = () => String(virtualFS.fs.version()?.version ?? '');
+    const gatewayTask = async command => {
+        const result = await window.electron.aiCodingAgent.gatewayTask({
+            workspaceId: virtualFS.sandboxName, workspaceFiles: getAllProjectFiles(), snapshot: repairSnapshot(), ...command,
+        });
+        if (!result?.success) throw new Error(result?.error || 'The saved task is unavailable.');
+        return result.value;
+    };
+    useEffect(() => {
+        if (isLoading || !virtualFS.sandboxName || !window.electron.aiCodingAgent.gatewayTask) return;
+        let active = true;
+        const refresh = () => gatewayTask({op: 'inspect'}).then(task => {
+            if (active) { setSavedRepair(task); setRepairReadError(''); }
+        }).catch(error => {
+            if (active) { setSavedRepair(null); setRepairReadError(error.message); }
+        });
+        refresh();
+        const unsubscribe = virtualFS.notifications?.subscribe?.('snapshotSwitched', refresh);
+        return () => { active = false; unsubscribe?.(); };
+    }, [historyKey, isLoading]);
+    const discardSavedRepair = async () => {
+        try {
+            await gatewayTask({op: 'discard', token: savedRepair && {id: savedRepair.id, sequence: savedRepair.sequence}});
+            setSavedRepair(null); setRepairReadError('');
+        } catch (error) { setError(error.message); }
+    };
+    const saveRepairStep = async (request, command) => {
+        assertSnapshotUnchanged();
+        if (request !== currentRequestRef.current || cancelledRequestIdsRef.current.has(streamingRequestIdRef.current)) {
+            throw new Error('Repair stopped.');
+        }
+        const value = await gatewayTask({...command, token: request.repairToken});
+        if (value?.id) request.repairToken = {id: value.id, sequence: value.sequence};
+        assertSnapshotUnchanged();
+        return value;
+    };
+
     const prepareFeatureChanges = async (workspace, files, scope) => {
         const request = currentRequestRef.current;
         const id = streamingRequestIdRef.current;
@@ -1615,9 +1655,14 @@ export default function AiCodingAgentPanel({ codeEditor, response, setResponse, 
         };
         const prepared = await stageManifestRepair({workspace, files, scope, assertCurrent,
             check: candidate => readPublishingReport(candidate, window.electron.plugin?.checkPublishing),
-            approve: repair => {
+            approve: async repair => {
                 assertBaseline();
-                return approveManifestRepair(repair);
+                const file = repair.file;
+                if (request?.repairToken && (await saveRepairStep(request, {op: 'approved', file})).approved) return true;
+                const accepted = await approveManifestRepair(repair);
+                assertCurrent();
+                if (accepted && request?.repairToken) await saveRepairStep(request, {op: 'manifest', file});
+                return accepted;
             },
         });
         if (request?.localManifest && !prepared.report?.valid) {
@@ -2207,9 +2252,17 @@ export default function AiCodingAgentPanel({ codeEditor, response, setResponse, 
         const developerAnswers = task?.developerAnswers;
         const carried = payload.repairPaths ? (task?.decisionPaths || []).filter(path =>
             payload.workspaceFiles?.some(file => file.path === path) && !payload.repairPaths.includes(path)) : [];
+        const persist = !!(task && workspace && payload.repairPaths && !payload.image && !task.repairToken &&
+            window.electron.aiCodingAgent.gatewayTask && validationWorkspaceKey(payload.workspaceFiles) === validationWorkspaceKey(getAllProjectFiles()));
+        if (persist) task.repairBaseline = validationWorkspaceKey(payload.workspaceFiles);
         const result = await window.electron.aiCodingAgent.planCode({...payload, pluginId: getCurrentPluginId(),
+            ...(persist ? {workspaceId: workspace, snapshot: repairSnapshot(), repairTask: payload.repairTask || {
+                request: task.userPrompt || payload.userRequirements || payload.prompt, findings: task.findings || [],
+                interactionPaths: task.requiredInteractionPaths || [],
+            }} : {}),
             ...(carried.length ? {repairPaths: [...payload.repairPaths, ...carried]} : {}),
             ...(developerAnswers?.length ? {developerAnswers} : {})});
+        if (persist && result?.repairToken && task === currentRequestRef.current) task.repairToken = result.repairToken;
         if (result?.success && payload.repairPaths && (carried.length || result.addedRepairPaths?.length)) {
             const added = [...new Set([...carried, ...(result.addedRepairPaths || [])])];
             const repaired = parseAiWorkspacePlanResponse(result.content).files;
@@ -2238,7 +2291,11 @@ export default function AiCodingAgentPanel({ codeEditor, response, setResponse, 
         }
         if (!failure) return result;
         if (validation?.paths.includes(failure.path)) updateValidationRecovery({...validation, repairRecoveryPath: failure.path});
+        const previousSnapshot = repairSnapshot();
         const snapshot = createWorkspaceRestorePoint();
+        if (persist && task.repairToken && snapshot?.version && !snapshot.error) {
+            await saveRepairStep(task, {op: 'snapshot', snapshot: previousSnapshot, next: repairSnapshot()});
+        }
         const status = snapshot?.version && !snapshot.error
             ? `Recovery point saved in Snapshots as ${snapshot.version}.`
             : 'The recovery point could not be saved.';
@@ -2261,6 +2318,12 @@ export default function AiCodingAgentPanel({ codeEditor, response, setResponse, 
             const created = virtualFS.fs.create(previousVersion, tabs, { quiet: true });
             if (!created.error) {
                 appliedSnapshotRef.current = created.version;
+                const applied = currentRequestRef.current?.appliedRepair;
+                if (applied) {
+                    delete currentRequestRef.current.appliedRepair;
+                    gatewayTask({op: 'discard', token: applied}).then(() =>
+                        setSavedRepair(current => current?.id === applied.id ? null : current)).catch(error => setError(error.message));
+                }
                 const checkpointId = applyingGenerationCheckpointRef.current;
                 if (checkpointId && window.electron.aiCodingAgent.discardGenerationCheckpoint) {
                     applyingGenerationCheckpointRef.current = null;
@@ -2856,7 +2919,13 @@ Rules:
             return { success: false, error: "AI response did not contain executable workspace file sections. No files were changed." };
         }
 
+        const direct = currentRequestRef.current;
+        const previousSnapshot = repairSnapshot();
+        if (direct?.repairToken) await saveRepairStep(direct, {op: 'verify'});
         const snapshot = createWorkspaceRestorePoint();
+        if (direct?.repairToken && snapshot?.version && !snapshot.error) {
+            await saveRepairStep(direct, {op: 'snapshot', snapshot: previousSnapshot, next: repairSnapshot()});
+        }
         if (!snapshot && autoApply) {
             setError('Failed to create snapshot before applying changes');
             return { success: false, error: "Failed to create snapshot before applying changes." };
@@ -2895,6 +2964,10 @@ Rules:
             }
             setError(insertResult?.error || "Failed to auto-apply the generated single-file change.");
             return insertResult;
+        }
+        if (direct?.repairToken) {
+            direct.appliedRepair = direct.repairToken;
+            delete direct.repairToken;
         }
         const persisted = persistSnapshotAfterApply(snapshot?.version || "");
         if (!persisted) {
@@ -3303,6 +3376,9 @@ Rules:
         assertSnapshotUnchanged();
         const {requestId, decisionId} = decision;
         const task = currentRequestRef.current;
+        if (task?.repairBaseline && task.repairBaseline !== validationWorkspaceKey(getAllProjectFiles())) {
+            throw new Error('Source changed while the question was open. Stop and start a fresh repair.');
+        }
         const result = await window.electron.aiCodingAgent.answerDecision({requestId, decisionId, answers});
         if (result?.success && panelMountedRef.current && !cancelledRequestIdsRef.current.has(requestId)) {
             // Remember the accepted batch even if the next question arrived
@@ -3463,8 +3539,14 @@ Rules:
     ) => {
         if (!planResponse) return { successCount: 0, errorCount: 0, errorDetails: ["Empty response"] };
 
+        const savedRequest = currentRequestRef.current?.repairToken ? currentRequestRef.current : null;
         if (createSnapshot) {
+            const previousSnapshot = repairSnapshot();
+            if (savedRequest) await saveRepairStep(savedRequest, {op: 'verify'});
             const snapshot = createWorkspaceRestorePoint();
+            if (savedRequest && snapshot?.version && !snapshot.error) {
+                await saveRepairStep(savedRequest, {op: 'snapshot', snapshot: previousSnapshot, next: repairSnapshot()});
+            }
             if (!snapshot) {
                 throw new Error('Failed to create snapshot before applying plan');
             }
@@ -3516,6 +3598,8 @@ Rules:
         const {files} = prepared;
         if (prepared.repair) stagePendingFiles(formatPlanFiles(files));
         const requiredInteractionPaths=currentRequestRef.current?.requiredInteractionPaths||[];
+        const candidate = {proposal: files.map(({path, content}) => ({path, content})), requirements: {requiredInteractionPaths, requiredTestRuns}};
+        const validation = savedRequest && await saveRepairStep(savedRequest, {op: 'validate', ...candidate});
         const pluginValidation = validateGeneratedPluginFiles(files, {workspaceFiles: existingWorkspaceFiles,requiredInteractionPaths});
         pluginValidation.errors.push(...getExplicitQuotedAssignmentViolations(originalPrompt, files, requestMeta.targetFilePath || ""));
         const correctedExportPaths = normalizedExports.filter(item => item.names.length).map(item => item.file.path);
@@ -3552,6 +3636,8 @@ Rules:
                 files, workspaceFiles: existingWorkspaceFiles, readWorkspace: getAllProjectFiles,
                 publishingReport: prepared.report,
                 requiredInteractionPaths, requiredTestRuns,
+                checkpoint: validation && {completed: validation.passed,
+                    passed: check => saveRepairStep(savedRequest, {op: 'passed', check, ...candidate})},
                 staticOnly: pluginValidation.errors.length > 0,
                 checkPublishing: window.electron.plugin?.checkPublishing,
                 newPlugin: isNewPluginCreationRequest(requestMeta.userPrompt || ''),
@@ -3682,6 +3768,10 @@ Rules:
             throw new Error(`Generated plugin files failed validation: ${pluginValidation.errors.join(' ; ')}`);
         }
 
+        if (savedRequest) {
+            await saveRepairStep(savedRequest, {op: 'apply', ...candidate});
+            prepared.assertCurrent?.();
+        }
         const folders = new Set();
         assertSnapshotUnchanged();
         files.forEach(file => {
@@ -3707,6 +3797,10 @@ Rules:
         const successCount = applyAiWorkspaceFiles({files, existingFiles: getAllProjectFiles(),
             write: createVirtualFile, remove: path => virtualFS.deleteFile(path, {exact: true}),
             assertScope: assertSnapshotUnchanged});
+        if (successCount && savedRequest) {
+            savedRequest.appliedRepair = savedRequest.repairToken;
+            delete savedRequest.repairToken;
+        }
         if(successCount)onApplied();
         updatePendingFiles({files: [], activePath: '', status: 'applied'});
 
@@ -3955,6 +4049,75 @@ ${problemsContext}`);
                 setResponse('');
                 workspaceReviewInProgressRef.current = false;
             }
+            clearRequestTimeout(); streamingRequestIdRef.current = null;
+            submitInFlightRef.current = false; setIsOperationActive(false); setIsLoading(false);
+        }
+    };
+
+    const resumeSavedRepair = async () => {
+        if (!savedRepair || savedRepair.reason || submitInFlightRef.current || isLoading) return;
+        const {request, repair, id, sequence, answers, findings, workspace} = savedRepair;
+        const token = {id, sequence};
+        const requestId = crypto.randomUUID();
+        const files = getAllProjectFiles();
+        const baseline = validationWorkspaceKey(files);
+        const snapshot = repairSnapshot();
+        const active = () => {
+            assertSnapshotUnchanged();
+            if (cancelledRequestIdsRef.current.has(requestId) || timedOutRequestIdsRef.current.has(requestId) ||
+                workspace !== virtualFS.sandboxName || baseline !== validationWorkspaceKey(getAllProjectFiles())) {
+                throw new Error('Repair stopped or workspace changed. No edits were applied.');
+            }
+        };
+        submitInFlightRef.current = true;
+        setIsOperationActive(true); setIsLoading(true); setError(null); setOperationSummary(null);
+        setRepairDetails(null); setResponse(''); responseRef.current = '';
+        pendingAutoFileCreateRef.current = false; expectWorkspaceApplyRef.current = false;
+        requestSnapshotRef.current = {revision: virtualFS.fs.snapshotSwitchRevision || 0, workspace};
+        const task = {action: 'plan', userPrompt: request, prompt: request, assistantId: selectedAssistant?.id,
+            repairPaths: repair.paths, explicitRepairPaths: repair.paths, generationBaseline: baseline, repairBaseline: baseline, findings,
+            requiredInteractionPaths: repair.interactionPaths, developerAnswers: [...answers], decisionPaths: repair.added};
+        currentRequestRef.current = task;
+        beginStreamingRequest(requestId);
+        try {
+            active();
+            let content;
+            if (repair.pending.length && repair.direct) {
+                const target = files.find(file => file.path === repair.pending[0]);
+                if (!target) throw new Error('The original Fix target is missing.');
+                scheduleRequestTimeout(selectedAssistant.provider);
+                const result = await window.electron.aiCodingAgent.fixCode({requestId, assistantId: selectedAssistant.id,
+                    workspaceId: workspace, workspaceFiles: files, snapshot, repairTask: {resume: token}, error: request,
+                    code: target.content, targetFilePath: target.path, language: target.path.split('.').pop()});
+                active();
+                if (!result?.success || !result.repairToken) throw new Error(result?.error || 'No changes proposed.');
+                task.repairToken = result.repairToken;
+                content = formatPlanFiles(result.proposedFiles);
+            } else if (repair.pending.length) {
+                scheduleRequestTimeout(selectedAssistant.provider);
+                const result = await requestWorkspacePlan({requestId, assistantId: selectedAssistant.id, workspaceFiles: files,
+                    repairPaths: repair.paths, repairRecoveryPath: repair.recoveryPath, refreshGuideFingerprint: repair.migrateGuide,
+                    prompt: request, userRequirements: request, repairTask: {resume: token}});
+                active();
+                if (!result?.success || !result.repairToken) throw new Error(result?.error || 'Could not resume this task.');
+                content = result.content;
+            } else {
+                task.repairToken = await gatewayTask({op: 'resume', token});
+                content = formatPlanFiles(repair.completed);
+            }
+            active();
+            if (snapshot !== repairSnapshot()) throw new Error('Snapshot changed before verification.');
+            clearRequestTimeout();
+            const result = await executePlanResponse(content, {allowValidationRetry: false, allowTestRetry: false,
+                allowProgressTestRetry: false, allowProblemsRetry: false});
+            if (!result.successCount || result.errorCount) throw new Error(result.errorDetails.join('\n') || 'No files applied.');
+            const persisted = persistSnapshotAfterApply(repairSnapshot());
+            if (!persisted || persisted.error) throw new Error('Files applied, but the final snapshot could not be saved.');
+            setOperationSummary({intent: 'success', title: 'Repair complete', message: `Applied ${result.successCount} verified file(s).`});
+            setResponseApplied(true);
+        } catch (failure) {
+            if (!cancelledRequestIdsRef.current.has(requestId)) setError(failure.message);
+        } finally {
             clearRequestTimeout(); streamingRequestIdRef.current = null;
             submitInFlightRef.current = false; setIsOperationActive(false); setIsLoading(false);
         }
@@ -4574,7 +4737,12 @@ ${problemsContext}`);
                         });
                         break;
                     }
+                    currentRequestRef.current.repairBaseline = validationWorkspaceKey(refreshedProjectFiles);
                     result = await window.electron.aiCodingAgent.fixCode({
+                        ...(window.electron.aiCodingAgent.gatewayTask && !uploadedImage &&
+                            refreshedProjectFiles.some(file => file.path === resolvedTargetFilePath && file.content === effectiveSelectedCode)
+                            ? {workspaceId: virtualFS.sandboxName, snapshot: repairSnapshot(), workspaceFiles: refreshedProjectFiles,
+                                repairTask: {findings: localPublishing?.errors || []}} : {}),
                         requestId,
                         code: effectiveSelectedCode,
                         error: requestPrompt,
@@ -4583,6 +4751,9 @@ ${problemsContext}`);
                         assistantId: selectedAssistant.id,
                         targetFilePath: resolvedTargetFilePath,
                     });
+                    if (result?.repairToken && currentRequestRef.current?.requestId === requestId) {
+                        currentRequestRef.current.repairToken = result.repairToken;
+                    }
                     break;
                 case "plan":
                     result = await requestWorkspacePlan({
@@ -4703,6 +4874,7 @@ ${problemsContext}`);
                     if (requestAutoApply && disposition === 'repair') {
                         const repairPaths = [...new Set([...(migrateGuide ? ["/SKILL.md"] : []), ...report.findings.map(finding => finding.file)])];
                         currentRequestRef.current={...currentRequestRef.current,repairPaths,
+                            findings: report.findings.map(item => JSON.stringify(item)),
                             ...(migrateGuide ? {explicitRepairPaths: [...new Set([...(currentRequestRef.current?.explicitRepairPaths || []), '/SKILL.md'])]} : {}),
                             requiredInteractionPaths:report.findings.filter(finding=>finding.code===INTERACTION_DIAGNOSTIC_CODE).map(finding=>finding.file)};
                         assertSnapshotUnchanged();
@@ -6018,6 +6190,10 @@ ${problemsContext}`);
                 )}
 
                 </details>
+                {!isLoading && <SavedRepair task={savedRepair} error={repairReadError} assistant={selectedAssistant}
+                    discard={discardSavedRepair} resume={resumeSavedRepair}
+                    readFile={path => getAllProjectFiles().find(file => file.path === path)?.content || ''}
+                    recover={() => {setPrompt(savedRepair.request); setAction('smart'); promptInputRef.current?.focus();}}/>}
                 {savedGenerationCheckpoint && !(error && matchingCheckpoint?.canResume) && !isLoading && <Callout intent={savedGenerationCheckpoint.canResume ? 'primary' : 'warning'} title="Saved generation work" data-testid="saved-generation-checkpoint">
                     <p>{savedGenerationCheckpoint.completedFileCount} validated files saved · {savedGenerationCheckpoint.pendingFileCount} unfinished files. These files are separate from your workspace.</p>
                     {savedGenerationCheckpoint.requiresImage && <p>Resume requires the original reference image. Reattach it after restarting FDO, or replan using your current reference.</p>}

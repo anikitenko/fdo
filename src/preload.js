@@ -123,6 +123,7 @@ contextBridge.exposeInMainWorld('electron', {
         },
     },
     aiChat: {
+        gatewayTask: data => ipcRenderer.invoke(AiChatChannels.GATEWAY_TASK, data),
         getSessions: () => ipcRenderer.invoke(AiChatChannels.SESSIONS_GET),
         listSessions: () => ipcRenderer.invoke(AiChatChannels.SESSIONS_LIST),
         getSession: id => ipcRenderer.invoke(AiChatChannels.SESSION_GET, id),
@@ -151,6 +152,7 @@ contextBridge.exposeInMainWorld('electron', {
         }
     },
     aiCodingAgent: {
+        gatewayTask: data => ipcRenderer.invoke(AiCodingAgentChannels.GATEWAY_TASK, data),
         setActivity: (active, progress) => ipcRenderer.send(AiCodingAgentChannels.SET_ACTIVITY, active === true, progress),
         onOpenActivity: callback => {
             const listener = () => callback();

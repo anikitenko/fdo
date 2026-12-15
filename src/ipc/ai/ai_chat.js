@@ -1,3 +1,5 @@
+import {gatewayTasks} from '../../utils/ai/gateway/aiGateway';
+import {callAIGateway} from '../../utils/ai/gateway/coreTasks';
 import {withUsageContext, currentTurnUsage} from "../../utils/ai/billing/ledger";
 import {ipcMain} from "electron";
 import {AiChatChannels} from "../channels";
@@ -53,6 +55,12 @@ function buildNewSession(name) {
 
 export function registerAiChatHandlers() {
     chatStorage.ready().catch(error => console.error('Could not open chat history:', error));
+    ipcMain.handle(AiChatChannels.GATEWAY_TASK, async (_, {sessionId, ...request}) => {
+        if (typeof sessionId !== 'string' || !sessionId || !await chatStorage.get(sessionId)) {
+            throw new Error('Open an existing chat before accessing a saved task.');
+        }
+        return callAIGateway(gatewayTasks(), ['chat', sessionId], request);
+    });
     ipcMain.handle(AiChatChannels.SESSIONS_GET, async () => {
         const sessions = await chatStorage.list();
         return Promise.all(sessions.map(session => normalizeSessionStats(session)));
@@ -90,7 +98,7 @@ export function registerAiChatHandlers() {
         return next;
     })
 
-    ipcMain.handle(AiChatChannels.SEND_MESSAGE, withUsageContext(async (event, { sessionId, content, think, stream, provider, model, assistantId, temperature, uiLanguage, attachments, replyTo }) => {
+    ipcMain.handle(AiChatChannels.SEND_MESSAGE, withUsageContext(async (event, { sessionId, content: rawContent, think, stream, provider, model, assistantId, temperature, uiLanguage, attachments, replyTo }) => {
         return await withSessionLock(sessionId, async () => {
             if (uiLanguage) {
                 const previous = settings.get("ai.options.chatDialog", {}) || {};
@@ -99,7 +107,8 @@ export function registerAiChatHandlers() {
                     uiLanguage,
                 });
             }
-            const { session, sessions, idx, currentReplyContext } = await prepareSessionMessage(sessionId, content, attachments, replyTo);
+            const { session, sessions, idx, currentReplyContext, currentUserContent: content } =
+                await prepareSessionMessage(sessionId, rawContent, attachments, replyTo);
             const trace = createAiObservabilityTrace({
                 name: "ai-chat-turn",
                 sessionId,
