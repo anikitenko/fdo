@@ -81,3 +81,16 @@ test.each(PLUGIN_TEMPLATES)('starter $value matches the displayed registry warni
     expect(files['/AGENTS.md']).toContain('fdo validate . --publishing --json');
     if (template.registryWarning) expect(files['/SKILL.md']).toContain(template.registryWarning);
 });
+
+test.each(['userscript-studio', 'desktop-studio'])('ships a publishable %s example', async name => {
+    const directory = path.resolve('examples', name);
+    const report = await checkPublishingDirectory(directory);
+    expect(report.errors).toEqual([]);
+    const source = await fs.readFile(path.join(directory, 'view.ts'), 'utf8');
+    if (name === 'userscript-studio') {
+        expect(source).toContain('window.ace.edit(');
+        expect(source).toContain("handler: 'requestPrivilegedAction'");
+    } else {
+        expect(source).toContain('window.hljs.highlightElement(');
+    }
+});

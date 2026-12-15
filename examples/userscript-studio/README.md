@@ -5,7 +5,7 @@ Investigate a website, prototype a change with a Tampermonkey script and plan ho
 ## Set up a workspace
 
 1. Open **Create a plugin**, choose this folder, and review the requested capabilities before enabling the plugin.
-2. In **Manage plugins**, enable Host AI access, assistant listing and AI requests. For local versions also grant JSON storage. Clipboard write is optional.
+2. In **Manage plugins**, enable Host AI access, assistant listing and AI requests. For local versions also grant JSON storage. Both Copy buttons use the built-in host handler. They require the optional `system.clipboard.write` and `system.host.write` grants. Review the broader host permission before enabling it.
 3. Select an assistant by name, provider and model. **Prompt only** works without a browser. Include the target site in your request. Refresh the list after changing assistant settings.
 
 ## Investigate and prototype a change

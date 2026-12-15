@@ -20,4 +20,20 @@ interface FDOChartController {update(config: FDOChartConfig): void; dispose(): v
 interface Window {FDOCharts: {readonly version: 1; create(element: HTMLElement, config: FDOChartConfig): Promise<FDOChartController>};}
 `;
 
-export const PLUGIN_UI_TYPES = PLUGIN_BASE_UI_TYPES + "\n" + PLUGIN_CHART_TYPES;
+// Host-provided window entry points missing from the SDK ambient declarations.
+const INJECTED_LIBRARY_TYPES = `
+interface FDOScopedStyle {
+    (styles: Record<string, unknown> | string | TemplateStringsArray, ...values: unknown[]): string;
+}
+interface Window {
+    Split: typeof Split;
+    goober: {css: FDOScopedStyle; keyframes: FDOScopedStyle};
+    FontAwesome: {
+        findIconDefinition(icon: {prefix: string; iconName: string}): unknown;
+        icon(definition: unknown, params?: object): {html: string[]; node: Element[]} | undefined;
+        dom: {i2svg(params?: {node?: Element}): Promise<void>};
+    };
+}
+`;
+
+export const PLUGIN_UI_TYPES = PLUGIN_BASE_UI_TYPES + "\n" + PLUGIN_CHART_TYPES + INJECTED_LIBRARY_TYPES;

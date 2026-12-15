@@ -9,7 +9,7 @@
     "src/contexts/release-processing/infrastructure/scanners/fdo-source-package.ts": "2b37b790881f1aa92677d637ca7de0e0b0e5da1fa36abcd5da171c17a3275c17",
     "src/contexts/release-processing/infrastructure/scanners/source-archive.ts": "3b62074efa8ef489b0db59869e631481543960deda3e655ee18746d678881d5e",
     "src/contexts/release-processing/infrastructure/scanners/release-archive.ts": "ab72f1376260be4b4d9fb624f6c9f77c03f4808757dd5d177a2487920bde0c60",
-    "src/contexts/release-processing/infrastructure/scanners/typescript-security.ts": "510da7362f6068c4a1098699c7f85f42bd8352e9f2b3a6bc7b342a39c88762d1",
+    "src/contexts/release-processing/infrastructure/scanners/typescript-security.ts": "aa64fdac5458a9732f49117a69d7b4fad36be2d6119507b2126d6efa1c6b985f",
     "src/contexts/catalog/domain/plugin-id.ts": "49a4cb9a424f64e63ef34faea95f6d535afb149bab143348411220c241bd93e8",
     "src/contexts/identity/infrastructure/embedded-plugin-signature.ts": "ec204ca949996adbfbeb9ce9d9fc16c88193a9b336a690008fcbd244c581ba5c"
   }

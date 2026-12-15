@@ -1,4 +1,7 @@
 /** @jest-environment node */
+import fs from 'node:fs';
+import {PLUGIN_RUNTIME_CATALOG, PLUGIN_UI_HELPERS} from '../../src/utils/plugins/authoring/pluginAuthoringGuide';
+import {PUBLISHING_FRONTEND_CALLS} from '../../src/utils/plugins/publishing/registryPolicy/typescript-security';
 import {checkPublishingFiles} from '../../src/utils/plugins/publishing/publishingCheck';
 import {buildPublishingAgentContext} from '../../src/utils/plugins/publishing/publishingAgentContext';
 import {publishingFixture} from '../helpers/publishingFixture';
@@ -50,21 +53,46 @@ test('coding context provides concrete diagnostics while excluding private files
 });
 
 
-test.each([
-    ['document.querySelector', '"#chart"'],
-    ['document.querySelectorAll', '"canvas"'],
-    ['document.getElementById', '"chart"'],
-    ['document.createElement', '"canvas"'],
-    ['document.createTextNode', '"Loading"'],
-    ['window.createBackendReq', '"UI_MESSAGE", {}'],
-    ['window.FDOCharts.create', 'element, config'],
-])('advertises and accepts %s in supported frontend callbacks', (method, args) => {
-    const guidance = buildPublishingAgentContext();
-    expect(guidance).toContain(method === 'window.createBackendReq' ? method + '("UI_MESSAGE", ...)' : method + '(...)');
+test.each(PUBLISHING_FRONTEND_CALLS)('guidance and local preflight agree on $path', rule => {
+    const method = (rule.invocation === 'new' ? 'new ' : '') + rule.path.join('.');
+    const first = rule.firstStringArgument ? JSON.stringify(rule.firstStringArgument) + ', ' : '';
+    expect(buildPublishingAgentContext()).toContain(method + '(' + first + '...)');
     const files = publishingFixture();
     files['index.ts'] += `\nimport {defineRenderOnLoad} from '@anikitenko/fdo-sdk';
-defineRenderOnLoad(() => ${method}(${args}));`;
+defineRenderOnLoad(() => ${method}(${first}{}));`;
     expect(checkPublishingFiles(files).errors).toEqual([]);
+});
+
+test('every injected asset, library and helper has a reviewed publishing decision', () => {
+    // New host assets must be reviewed here, never auto-approved by filename.
+    const assets = {
+        'Pure CSS': ['css/pure-min.css'],
+        'Font Awesome': ['js/fa/fontawesome.min.js', 'js/fa/brands.min.js', 'js/fa/solid.min.js', 'js/fa/regular.min.js'],
+        'Split Grid': ['js/split-grid.js'],
+        'highlight.js': ['js/hljs/highlight.min.js', 'css/hljs/vs.min.css'],
+        Notyf: ['js/notyf/notyf.min.js', 'css/notyf/notyf.min.css'],
+        Goober: ['vendor/goober/dist/goober.umd.js'],
+        Ace: ['js/ace/ace.js'],
+        FDOCharts: [], FDOTerminal: [], // Installed by the host component.
+    };
+    const host = fs.readFileSync('src/plugin_host.html', 'utf8');
+    const injected = [...host.matchAll(/<(?:link|script)\b[^>]*?\b(?:src|href)=["']([^"']+)["']/g)].map(match => match[1]);
+    expect(injected.sort()).toEqual([...Object.values(assets).flat(), 'css/style.css'].map(asset => 'static://assets/' + asset).sort());
+    expect(PLUGIN_RUNTIME_CATALOG.map(item => item.name).sort()).toEqual(Object.keys(assets).sort());
+
+    const helpers = PLUGIN_UI_HELPERS.flatMap(item => [...item.matchAll(/window\.(\w+)/g)].map(match => match[1]));
+    const libraries = PLUGIN_RUNTIME_CATALOG.filter(item => item.name !== 'Pure CSS')
+        .map(item => item.name === 'Font Awesome' ? 'FontAwesome' : item.availability.match(/window\.(\w+)/)[1]);
+    const roots = PUBLISHING_FRONTEND_CALLS.filter(rule => rule.path[0] === 'window').map(rule => rule.path[1]);
+    const excluded = ['executeInjectedScript', 'addGlobalEventListener', 'removeGlobalEventListener'];
+    expect(new Set(roots)).toEqual(new Set([...libraries, ...helpers.filter(name => !excluded.includes(name))]));
+    for (const helper of excluded) expect(roots).not.toContain(helper);
+});
+
+test('clipboard guidance keeps the existing host handler and its grants', () => {
+    const guidance = buildPublishingAgentContext();
+    expect(guidance).toContain("window.createBackendReq('UI_MESSAGE', {handler: 'requestPrivilegedAction'");
+    expect(guidance).toContain('system.host.write and system.clipboard.write');
 });
 
 test('local preflight surfaces the registry TypeScript security findings before export', () => {

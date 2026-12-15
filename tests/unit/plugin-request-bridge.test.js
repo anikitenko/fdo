@@ -92,3 +92,16 @@ test('rejects transport failures without keeping pending requests', async () => 
     await expect(request).resolves.toBe('okay');
     bridge.dispose();
 });
+
+test('registry UI_MESSAGE delivers the same clipboard request to the built-in host handler', async () => {
+    const {bridge, parent, reply} = fixture();
+    const content = {correlationId: 'copy-1', request: {action: 'system.clipboard.write', payload: {text: 'draft', reason: 'Copy'}}};
+    const results = [bridge.request('requestPrivilegedAction', content),
+        bridge.request('UI_MESSAGE', {handler: 'requestPrivilegedAction', content})];
+    for (const [{requestId, message}] of parent.postMessage.mock.calls) {
+        expect(message).toEqual({handler: 'requestPrivilegedAction', content});
+        reply(requestId, {ok: true});
+    }
+    expect(await Promise.all(results)).toEqual([{ok: true}, {ok: true}]);
+    bridge.dispose();
+});

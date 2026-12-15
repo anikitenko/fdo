@@ -47,6 +47,8 @@ const DANGEROUS = new Set([
     'SharedWorker',
     'dangerouslySetInnerHTML',
 ]);
+// Synced into FDO's source preflight and coding guidance. Only reviewed, direct
+// entry points belong here. Never grant an entire injected namespace.
 export const PUBLISHING_FRONTEND_CALLS = [
     { path: ['document', 'querySelector'] },
     { path: ['document', 'querySelectorAll'] },
@@ -54,7 +56,26 @@ export const PUBLISHING_FRONTEND_CALLS = [
     { path: ['document', 'createElement'] },
     { path: ['document', 'createTextNode'] },
     { path: ['window', 'createBackendReq'], firstStringArgument: 'UI_MESSAGE' },
+    { path: ['window', 'loadFdoUi'] },
+    { path: ['window', 'waitForElement'] },
+    { path: ['window', 'applyClassToSelector'] },
     { path: ['window', 'FDOCharts', 'create'] },
+    { path: ['window', 'FDOTerminal', 'create'] },
+    { path: ['window', 'ace', 'edit'] },
+    { path: ['window', 'ace', 'createEditSession'] },
+    { path: ['window', 'Split'] },
+    { path: ['window', 'Notyf'], invocation: 'new' },
+    { path: ['window', 'hljs', 'highlight'] },
+    { path: ['window', 'hljs', 'highlightAuto'] },
+    { path: ['window', 'hljs', 'highlightElement'] },
+    { path: ['window', 'hljs', 'highlightAll'] },
+    { path: ['window', 'hljs', 'getLanguage'] },
+    { path: ['window', 'hljs', 'listLanguages'] },
+    { path: ['window', 'goober', 'css'], invocation: 'call-or-tag' },
+    { path: ['window', 'goober', 'keyframes'], invocation: 'call-or-tag' },
+    { path: ['window', 'FontAwesome', 'icon'] },
+    { path: ['window', 'FontAwesome', 'findIconDefinition'] },
+    { path: ['window', 'FontAwesome', 'dom', 'i2svg'] },
 ];
 export function scanTypeScript(archive) {
     const findings = [];
@@ -98,11 +119,15 @@ export function scanTypeScript(archive) {
             if (ts.isImportDeclaration(statement) &&
                 ts.isStringLiteral(statement.moduleSpecifier) &&
                 statement.moduleSpecifier.text === '@anikitenko/fdo-sdk') {
+                if (statement.importClause?.isTypeOnly)
+                    continue;
                 const bindings = statement.importClause?.namedBindings;
                 if (bindings && ts.isNamespaceImport(bindings))
                     sdkNamespaces.add(bindings.name.text);
                 if (bindings && ts.isNamedImports(bindings))
                     for (const specifier of bindings.elements) {
+                        if (specifier.isTypeOnly)
+                            continue;
                         const imported = (specifier.propertyName || specifier.name).text;
                         if (imported === 'defineRenderOnLoadActions')
                             actionFactories.add(specifier.name.text);
@@ -159,22 +184,27 @@ export function scanTypeScript(archive) {
             if (!inUiHandler(node))
                 return false;
             if ((node.text === 'document' || node.text === 'window') &&
-                ts.isBindingElement(node.parent) &&
+                ts.isBindingElement(node.parent) && node.parent.name === node &&
+                !node.parent.propertyName && !node.parent.dotDotDotToken &&
                 ts.isObjectBindingPattern(node.parent.parent) &&
                 ts.isParameter(node.parent.parent.parent))
                 return true;
-            return PUBLISHING_FRONTEND_CALLS.some(({ path: [root, ...members], firstStringArgument }) => {
+            return PUBLISHING_FRONTEND_CALLS.some(({ path: [root, ...members], firstStringArgument, invocation }) => {
                 if (node.text !== root)
                     return false;
-                let expression = node;
+                let expression = wrapped(node);
                 for (const member of members) {
                     const access = expression.parent;
                     if (!ts.isPropertyAccessExpression(access) || access.expression !== expression ||
                         access.name.text !== member)
                         return false;
-                    expression = access;
+                    expression = wrapped(access);
                 }
                 const call = expression.parent;
+                if (invocation === 'new')
+                    return ts.isNewExpression(call) && call.expression === expression;
+                if (invocation === 'call-or-tag' && ts.isTaggedTemplateExpression(call))
+                    return call.tag === expression;
                 if (!ts.isCallExpression(call) || call.expression !== expression)
                     return false;
                 const argument = call.arguments[0];

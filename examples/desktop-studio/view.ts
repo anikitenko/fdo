@@ -40,8 +40,8 @@ export function desktopActions() {
                 current: Session | undefined,
                 running: Session | undefined;
             let loading = false,
-                timer = 0,
-                clock = 0;
+                timer: ReturnType<typeof setTimeout> | undefined,
+                clock: ReturnType<typeof setInterval> | undefined;
             const messages: Record<string, string> = {
                 ACCESS_DENIED: 'Desktop access is unavailable. Check Control desktop apps in Manage plugins. If already granted, reload the plugin.',
                 ASSISTANT_STALE: 'Assistant or MCP permissions changed. Close this session and create a new one.',
@@ -211,11 +211,10 @@ export function desktopActions() {
                         pre.append(code);
                         body.append(pre);
                         const language = fence[2].toLowerCase();
-                        const hl = (window as any).hljs;
-                        if (language && code.textContent.length < 16000 && hl?.getLanguage?.(language)) {
+                        if (language && code.textContent.length < 16000 && window.hljs?.getLanguage(language)) {
                             code.className = 'language-' + language;
                             try {
-                                hl.highlightElement(code);
+                                window.hljs.highlightElement(code);
                             } catch {
                                 code.textContent = rows.join('\n');
                             }
@@ -632,7 +631,7 @@ export function desktopActions() {
                 }
             });
             function finish(s: Session, note: string) {
-                window.clearInterval(clock);
+                clearInterval(clock);
                 if (s.progress && !s.progress.endedAt) {
                     s.progress.endedAt = Date.now();
                     s.progress.phase = 'failed';
@@ -704,7 +703,7 @@ export function desktopActions() {
                             result.phase === 'awaiting-approval' ? 'Approval needed' : 'Request in progress';
                         if (el('status').textContent !== label && !btn('cancel').disabled) status(label);
                         if (el('activity').textContent !== counts) el('activity').textContent = counts;
-                        timer = window.setTimeout(() => void poll(s), 550);
+                        timer = setTimeout(() => void poll(s), 550);
                     }
                 } catch (error) {
                     if (running === s) {
@@ -725,7 +724,7 @@ export function desktopActions() {
                     phase: 'awaiting-approval',
                 };
                 renderProgress(s);
-                clock = window.setInterval(elapsed, 1000);
+                clock = setInterval(elapsed, 1000);
                 el('activity').textContent = 'Checking session approval';
                 status('Starting request…');
                 s.messages.push({ role: 'You', text: prompt });
@@ -780,8 +779,8 @@ export function desktopActions() {
             void refresh();
             return () => {
                 events.abort();
-                window.clearTimeout(timer);
-                window.clearInterval(clock);
+                clearTimeout(timer);
+                clearInterval(clock);
                 for (const s of sessions) void call('close', { id: s.id }).catch(() => {});
             };
         },
