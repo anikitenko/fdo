@@ -4593,6 +4593,69 @@ test.each(['openai', 'anthropic', 'gemini', 'cloudflare', 'ollama', 'opencode', 
     },
 );
 
+test.each(['approve', 'decline', 'stale', 'build', 'direct', 'smart', 'manifest'])('manifest scope and atomic application (%s)', async outcome => {
+    const source = 'export const value = 1;';
+    const next = 'export const value = 2;';
+    const smart = outcome === 'smart' || outcome === 'manifest';
+    const workspace = {'/view.ts': smart ? next : source,
+        '/package.json': '{"name":"plugin","fdo":{"compatibility":{"fdo":"*","sdk":"*","api":"*"}}}'};
+    virtualFS.getLatestContent.mockImplementation(() => workspace);
+    virtualFS.getFileName.mockReturnValue('/view.ts');
+    const model = {getLanguageId: () => 'typescript', getValue: () => workspace['/view.ts'], getValueInRange: () => '',
+        getFullModelRange: () => ({startLineNumber:1,startColumn:1,endLineNumber:1,endColumn:24}), pushEditOperations: jest.fn()};
+    const error = 'MISSING_FEATURE: package.json: Add "aiDesktopSessions" to fdo.compatibility.features (used at view.ts:1:1). Preserve existing requirements.';
+    window.electron.plugin.checkPublishing.mockImplementation(async entries => {
+        const candidate = Object.fromEntries(entries.map(file => [file.path, file.content]));
+        const failed = candidate['/view.ts'] === next && !candidate['/package.json'].includes('aiDesktopSessions');
+        return {valid: !failed, errors: failed ? [error] : []};
+    });
+    if (outcome === 'build') window.electron.plugin.build.mockResolvedValue({success: false, error: 'Broken candidate'});
+    const direct = outcome === 'direct';
+    const content = direct ? ['```patch','File: /view.ts','<<<<<<< SEARCH',source,'=======',next,'>>>>>>> REPLACE','```'].join('\n')
+        : '### File: /view.ts\n```typescript\n' + next + '\n```';
+    const agent = window.electron.aiCodingAgent;
+    const provider = direct ? agent.fixCode : agent.planCode;
+    provider.mockImplementation(async ({requestId}) => {
+        streamHandlers.done?.({requestId, fullContent: content});
+        return {success: true, requestId, content};
+    });
+    render(<TestHarness codeEditor={{getSelection: () => null, getModel: () => model, focus: jest.fn()}}/>);
+    await screen.findByLabelText('AI Assistant');
+    fireEvent.change(screen.getByLabelText('Changes'), {target: {value: 'apply'}});
+    fireEvent.change(screen.getByLabelText('Action'), {target: {value: direct ? 'fix' : 'smart'}});
+    const scope = outcome === 'manifest' ? 'WORKSPACE_REPAIR_PATHS: ["/package.json"]\n' : '';
+    const prompt = smart ? scope + 'Please fix plugin export as zip.\nRegistry publishing check failed:\n' + error
+        : direct ? 'Fix the value.' : 'WORKSPACE_REPAIR_PATHS: ["/view.ts"]\nUpdate /view.ts to export value = 2.';
+    fireEvent.change(screen.getByLabelText(direct ? /Describe the error/i : /Describe what you want to do/i), {target: {value: prompt}});
+    fireEvent.click(screen.getByRole('button', {name: /Submit/i}));
+    if (!smart) {
+        const approve = await screen.findByRole('button', {name: 'Include /package.json'});
+        expect(screen.getByText('/view.ts:1:1')).toBeInTheDocument();
+        expect(virtualFS.createFile).not.toHaveBeenCalled();
+        expect(model.pushEditOperations).not.toHaveBeenCalled();
+        if (outcome === 'stale') workspace['/view.ts'] = '// newer';
+        fireEvent.click(outcome === 'decline' ? screen.getByRole('button', {name: 'Keep files unchanged'}) : approve);
+    }
+    if (['decline', 'stale', 'build'].includes(outcome)) {
+        expect(await screen.findByTestId('ai-coding-error')).toHaveTextContent(/declined|changed|Broken candidate/);
+        expect(virtualFS.createFile).not.toHaveBeenCalled();
+        expect(virtualFS.setFileContent).not.toHaveBeenCalled();
+        expect(model.pushEditOperations).not.toHaveBeenCalled();
+    } else {
+        if (direct) {
+            await waitFor(() => expect(model.pushEditOperations).toHaveBeenCalledTimes(1));
+            expect(virtualFS.setFileContent).toHaveBeenCalledWith('/package.json', expect.stringContaining('aiDesktopSessions'));
+        } else {
+            await waitFor(() => expect(virtualFS.createFile).toHaveBeenCalledTimes(smart ? 1 : 2));
+        }
+        expect(window.electron.plugin.build).toHaveBeenCalledWith(expect.objectContaining({latestContent: expect.objectContaining({
+            '/view.ts': next, '/package.json': expect.stringContaining('aiDesktopSessions'),
+        })}));
+    }
+    expect(provider).toHaveBeenCalledTimes(smart ? 0 : 1);
+    if (smart) expect(agent.fixCode).not.toHaveBeenCalled();
+});
+
 test.each(['success', 'stop', 'edit', 'scoped'])('candidate compilation keeps the editor busy and handles %s before applying', async outcome => {
     let finishBuild;
     let workspace = {'/logic.ts': 'export const value = 1;'};

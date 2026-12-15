@@ -37,8 +37,8 @@ export function manifestFeatureFindings(files, report) {
         repair: 'Correct fdo.compatibility.features for the APIs the plugin uses. Preserve unrelated manifest fields.'}];
 }
 
-export async function validatePublishingChange(before, after, check, newPlugin = false) {
-    const report = await readPublishingReport(after, check);
+export async function validatePublishingChange(before, after, check, newPlugin = false, candidateReport) {
+    const report = candidateReport ?? await readPublishingReport(after, check);
     if (report.valid) return {errors: [], status: 'passed', detail: 'Local registry source check passed. Signing and server checks were not run.'};
     const detail = 'Registry publishing check failed:\n' + report.errors.join('\n');
     if (!newPlugin && before.some(file => file.path === '/package.json')) {

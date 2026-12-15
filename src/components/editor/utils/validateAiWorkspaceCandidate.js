@@ -13,7 +13,7 @@ const fingerprint = files => JSON.stringify(files.map(({path, content}) => [path
 
 // Compile a detached candidate, including retained dependencies. Never mutate
 // editor models while awaiting a build, and never apply over concurrent edits.
-export async function validateAiWorkspaceCandidate({files, workspaceFiles, readWorkspace, checkPublishing, newPlugin, build, typecheck, runTests, staticOnly = false, requiredInteractionPaths = [], requiredTestRuns = [], onTestStart, onTestFailure, assertActive, onVerification = () => {}}) {
+export async function validateAiWorkspaceCandidate({files, workspaceFiles, readWorkspace, checkPublishing, publishingReport, newPlugin, build, typecheck, runTests, staticOnly = false, requiredInteractionPaths = [], requiredTestRuns = [], onTestStart, onTestFailure, assertActive, onVerification = () => {}}) {
     const report = {
         changedPaths: files.map(file => file.path),
         checks: [
@@ -69,7 +69,7 @@ export async function validateAiWorkspaceCandidate({files, workspaceFiles, readW
         update('deployment',deploymentErrors.length?'failed':deployment.status==='declared'?'passed':'not-run',deploymentErrors.length?deploymentErrors.join('\n'):'Declaration checked against the host catalog. CLI installation, authentication and cloud authorization were not run. '+deployment.nextStep);
         update('contracts', errors.length ? 'failed' : 'passed', errors.join('\n'));
         update('publishing', 'running');
-        const publishing = await validatePublishingChange(workspaceFiles, candidate, checkPublishing, newPlugin);
+        const publishing = await validatePublishingChange(workspaceFiles, candidate, checkPublishing, newPlugin, publishingReport);
         assertCurrent();
         update('publishing', publishing.status, publishing.detail);
         errors.push(...publishing.errors);
