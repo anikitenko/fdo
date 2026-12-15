@@ -544,7 +544,7 @@ function workspaceRuntimeContracts(target, completed, existing) {
     return contracts;
 }
 
-export async function generateStagedWorkspace({prompt, request, startCompactRepairTrace, workspaceFiles, repairPaths, onRepairPathsAdded = () => {}, repairRecoveryPath, refreshGuideFingerprint = false, resumeCheckpoint = null, retrySourcePath, reuseCheckpoint = null, onCheckpoint = async () => {}, streamFiles = false, allowUnchangedRepairRetry = true, guideProposalOptions, planningEvidence = '', getEvidence = () => '', validateFile = () => [], validateRepairFile = () => [], validatePlan = () => [], sdkFingerprint = '', reviewSkill = async file => file.content, onStage = () => {}, onValidation = () => {}, onFileValidated = () => {}, onFileCompleted = () => {}, assertActive = () => {}, assertBudget = () => {}}) {
+export async function generateStagedWorkspace({prompt, request, startCompactRepairTrace, workspaceFiles, repairPaths, onRepairPathsAdded = () => {}, repairRecoveryPath, refreshGuideFingerprint = false, repairCheckpoint = null, resumeCheckpoint = null, retrySourcePath, reuseCheckpoint = null, onCheckpoint = async () => {}, streamFiles = false, allowUnchangedRepairRetry = true, guideProposalOptions, planningEvidence = '', getEvidence = () => '', validateFile = () => [], validateRepairFile = () => [], validatePlan = () => [], sdkFingerprint = '', reviewSkill = async file => file.content, onStage = () => {}, onValidation = () => {}, onFileValidated = () => {}, onFileCompleted = () => {}, assertActive = () => {}, assertBudget = () => {}}) {
     const files = [];
     const completed = [];
     const completedSources = [];
@@ -616,9 +616,10 @@ Implement every exact testName above as a top-level direct named import test/it 
         const content = stampSkillFingerprint(existingGuide.content, sdkFingerprint);
         if (content.length <= 16000 && !(await validateFile({path: '/SKILL.md', content})).length) fingerprintRevision = content;
     }
+    if (repairCheckpoint?.guide) fingerprintRevision = repairCheckpoint.guide;
     const repairSet = new Set(repairPaths || []);
     const repairBaseline = targetedRepair ? existingFiles.slice() : existingFiles;
-    const additions = new Set();
+    const additions = new Set(repairCheckpoint?.added);
     const canAdd = path => !repairSet.has(path) && !/\/(?:node_modules|dist)\//i.test(path)
         && (path === '/package.json' || isImplementationRepairPath(path) || isGeneratedTestFile(path));
     let immutableRepairSources = targetedRepair ? existingFiles.filter(file => !repairSet.has(file.path)) : [];
@@ -884,6 +885,19 @@ RESPONSE SHAPE — this request accepts ONLY the compact JSON inventory {"files"
         }
         return value;
     };
+    if (repairCheckpoint) {
+        const restored = [...repairCheckpoint.completed.map(file => file.path), ...repairCheckpoint.pending];
+        if (!targetedRepair || restored.length !== repairSet.size || new Set(restored).size !== repairSet.size ||
+            restored.some(path => !repairSet.has(path))) throw new Error('The saved repair scope changed.');
+        for (const file of repairCheckpoint.completed) {
+            const section = validateWorkspaceFile(JSON.stringify(file), file.path);
+            completed.push({path: file.path, contract: 'Preserve the validated repair.', visualReference: false});
+            completedSources.push({...file});
+            files.push(section);
+            dependencyContext.push(section);
+        }
+        repairPaths = repairCheckpoint.pending;
+    }
     let pending = resumeCheckpoint ? resumeCheckpoint.pending.map(file => ({...file})) : targetedRepair ? repairPaths.map(path => ({path, contract: 'Correct the reported diagnostics while preserving existing behavior and public exports.', visualReference: false}))
         : await plan(`Reserve ${MAX_SPLIT_REFERENCES} of the ${MAX_WORKSPACE_FILES} workspace slots for helpers that may be needed when a file exceeds its response allowance. The initial inventory must fit the remaining ${MAX_WORKSPACE_FILES - MAX_SPLIT_REFERENCES} slots, with all requested functionality assigned. Reserved slots are available to later split recovery only.`,
             'Planning workspace files', 2, validateInitialPlan, WORKSPACE_MANIFEST_SCHEMA, MAX_WORKSPACE_FILES - MAX_SPLIT_REFERENCES, {requiredGuide: !!needsGuideReview});
@@ -914,7 +928,7 @@ RESPONSE SHAPE — this request accepts ONLY the compact JSON inventory {"files"
         // Each explicit resume is a new bounded attempt for the unfinished branch.
     }
     const saveCheckpoint = async () => {
-        if (targetedRepair) return;
+        if (targetedRepair && !repairCheckpoint) return;
         assertActive();
         await onCheckpoint({completed: completed.map((file, index) => ({...file, content: completedSources[index].content})),
             pending: pending.map(file => ({...file})), plan: [...completed, ...pending],
@@ -925,7 +939,7 @@ RESPONSE SHAPE — this request accepts ONLY the compact JSON inventory {"files"
     // A manual incomplete-file retry gets one structured response for the
     // checkpoint's next file. All later steps retain normal transport recovery.
     let retryWithFileSchema = !!retrySourcePath && resumeCheckpoint && pending[0]?.path === retrySourcePath;
-    await saveCheckpoint();
+    if (!repairCheckpoint) await saveCheckpoint();
     const testContracts = targetedRepair ? new Map() : workspaceTestContracts(existingFiles, pending.map(file => file.path));
     // The four ordered arrays represent the same drafts. Move a reopened
     // draft back to pending, retaining its latest source as the next input.

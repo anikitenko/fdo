@@ -225,3 +225,18 @@ test('an otherwise valid candidate with a registry blocker never reaches build o
     expect(args.build).not.toHaveBeenCalled();
     expect(args.runTests).not.toHaveBeenCalled();
 });
+
+test('interrupted validation resumes at the unfinished check and still guards concurrent changes', async () => {
+    const completed = [];
+    const args = context({checkpoint: {completed, passed: async step => completed.push(step)}});
+    args.build.mockRejectedValueOnce(new Error('interrupted'));
+    await expect(validateAiWorkspaceCandidate(args)).rejects.toThrow('interrupted');
+    expect(completed).toEqual(['types']);
+    args.typecheck = jest.fn(() => { throw new Error('repeated typecheck'); });
+    await expect(validateAiWorkspaceCandidate(args)).resolves.toEqual([]);
+    await expect(validateAiWorkspaceCandidate(args)).resolves.toEqual([]);
+    expect(args.typecheck).not.toHaveBeenCalled();
+    expect(args.build).toHaveBeenCalledTimes(2);
+    args.readWorkspace = () => [];
+    await expect(validateAiWorkspaceCandidate(args)).rejects.toThrow('changed');
+});

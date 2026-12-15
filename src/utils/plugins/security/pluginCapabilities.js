@@ -33,6 +33,8 @@ const CANONICAL_TO_ALIAS = Object.freeze(
 );
 
 export const PLUGIN_CAPABILITY_DEFINITIONS = Object.freeze({
+    'core.internal': Object.freeze({description: 'Base permission for explicitly granted Core APIs.'}),
+    'core.internal.gateway': Object.freeze({description: 'Save and resume this plugin’s own local Gateway tasks.'}),
     'plugins.shared.provide': Object.freeze({description: 'Export named plugin services for explicitly approved consumers.'}),
     'plugins.shared.use': Object.freeze({description: 'Discover public exported services; calls additionally require an exact provider/service/version grant.'}),
     ...Object.fromEntries(HOST_SERVICE_CAPABILITIES.map(id => [id, Object.freeze({description: `Host-managed ${id}. Requires explicit base and operation grants.`})])),

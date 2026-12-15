@@ -1,7 +1,10 @@
 /** @jest-environment node */
 import {exportQuestions, preamble} from './fixtures/exportQuestions';
 import {EventEmitter} from 'node:events';
-import {ipcMain} from 'electron';
+import {app, ipcMain} from 'electron';
+import fs from 'node:fs';
+import os from 'node:os';
+import path from 'node:path';
 import {AiCodingAgentChannels as channels} from '../../src/ipc/channels';
 import {settings} from '../../src/utils/persistence/store';
 import {registerAiCodingAgentHandlers} from '../../src/ipc/ai_coding_agent';
@@ -293,3 +296,62 @@ test('a disabled recovery pool stops before another provider dispatch and report
         expect(JSON.stringify([result, errors])).not.toContain('private-reply');
     } finally { spy.mockRestore(); }
 });
+
+test('cancel at a decision, reopen from disk, accept once and resume only the pending file', async () => {
+    const root = fs.mkdtempSync(path.join(os.tmpdir(), 'fdo-gateway-'));
+    app.getPath = () => root;
+    app.getVersion = () => '1.0.7';
+    try {
+        registerAiCodingAgentHandlers();
+        const handler = key => ipcMain.handle.mock.calls.find(([id]) => id === key)[1];
+        const event = {sender: Object.assign(new EventEmitter(), {isDestroyed: () => false}),
+            senderFrame: {isDestroyed: () => false, detached: false, send: jest.fn()}};
+        const input = {workspaceId: 'workspace', snapshot: 'snapshot', assistantId: 'test', prompt: 'Correct both constants',
+            workspaceFiles: ['a','b'].map(name => ({path: '/' + name + '.ts', content: 'export const ' + name + ' = 0;'})),
+            repairPaths: ['/a.ts', '/b.ts']};
+        const inspect = async () => (await handler(channels.GATEWAY_TASK)(event, {...input, op: 'inspect'})).value;
+        const start = (requestId, resume) => handler(channels.PLAN_CODE)(event, {...input, requestId,
+            repairTask: resume ? {resume} : {request: input.prompt}});
+        const question = async (result, requestId) => {
+            for (let i = 0; i < 100; i++) {
+                const found = event.senderFrame.send.mock.calls.find(([, data]) => data.requestId === requestId && data.type === 'developer-decision');
+                if (found) return found[1];
+                await new Promise(resolve => setImmediate(resolve));
+            }
+            throw new Error(JSON.stringify(await result));
+        };
+        const reply = name => response(JSON.stringify({path: '/' + name + '.ts', content: 'export const ' + name + ' = 1;'}));
+        sendCodingLlmRequest.mockReset().mockResolvedValueOnce(reply('a'))
+            .mockResolvedValueOnce(response(JSON.stringify({developerDecision: decision})))
+            .mockResolvedValueOnce(reply('b'));
+        const first = start('first');
+        await question(first, 'first');
+        await handler(channels.CANCEL_REQUEST)(event, {requestId: 'first'});
+        expect((await first).cancelled).toBe(true);
+        const paused = await inspect();
+        expect(paused.steps).toEqual(['/a.ts']);
+        expect(paused.pending).toEqual(['/b.ts']);
+        const again = start('again', paused);
+        const restored = await question(again, 'again');
+        expect(sendCodingLlmRequest).toHaveBeenCalledTimes(2);
+        expect(handler(channels.ANSWER_DECISION)(event, {...restored, answers: ['Local']}).success).toBe(true);
+        const result = await again;
+        expect(result.error).toBeUndefined();
+        expect(result.content).toContain('export const a = 1;');
+        expect(result.content).toContain('export const b = 1;');
+        expect(sendCodingLlmRequest).toHaveBeenCalledTimes(3);
+        expect(sendCodingLlmRequest.mock.calls[2][1]).toContain('Local');
+        expect((await inspect()).answers).toEqual([{question: decision.question, answer: 'Local'}]);
+        expect((await start('stale', paused)).success).toBe(false);
+        expect(sendCodingLlmRequest).toHaveBeenCalledTimes(3);
+        const direct = {...input, workspaceId: 'whole-file', requestId: 'fix-one', error: 'Correct the constant',
+            code: input.workspaceFiles[0].content, targetFilePath: '/a.ts', repairTask: {}};
+        sendCodingLlmRequest.mockResolvedValueOnce(reply('a'));
+        const fixed = await handler(channels.FIX_CODE)(event, direct);
+        expect(fixed.error).toBeUndefined();
+        expect(fixed.proposedFiles).toEqual([{path: '/a.ts', content: 'export const a = 1;'}]);
+        const saved = await handler(channels.GATEWAY_TASK)(event, {...direct, op: 'inspect'});
+        expect(saved.value.repair.direct).toBe(true);
+        expect(saved.value.pending).toEqual([]);
+    } finally { fs.rmSync(root, {recursive: true, force: true}); }
+}, 30000);

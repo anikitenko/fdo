@@ -25,6 +25,10 @@ const CAPABILITY_RISK_LEVELS = Object.freeze({
 });
 
 export const CAPABILITY_PRESENTATION = Object.freeze({
+    'core.internal': Object.freeze({id: 'core.internal', title: 'Core · Internal API', description: 'Select individual Core services for this plugin.',
+        risk: CAPABILITY_RISK_LEVELS.low, dependsOn: Object.freeze([]), category: 'core'}),
+    'core.internal.gateway': Object.freeze({id: 'core.internal.gateway', title: 'Gateway', description: 'Save and resume this plugin’s own local tasks. No model or workspace access.',
+        risk: CAPABILITY_RISK_LEVELS.medium, dependsOn: Object.freeze(['core.internal']), category: 'core'}),
     'plugins.shared.provide': Object.freeze({id: 'plugins.shared.provide', title: 'Export shared plugin logic', description: 'Allow this plugin to export named methods to separately approved consumers.', risk: CAPABILITY_RISK_LEVELS.high, dependsOn: Object.freeze([]), category: 'shared-logic'}),
     'plugins.shared.use': Object.freeze({id: 'plugins.shared.use', title: 'Use shared plugin logic', description: 'Discover exported services. Approve each provider, service and major version separately before calling it.', risk: CAPABILITY_RISK_LEVELS.high, dependsOn: Object.freeze([]), category: 'shared-logic'}),
     [STORAGE_CAPABILITY]: Object.freeze({

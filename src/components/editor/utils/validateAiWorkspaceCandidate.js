@@ -13,7 +13,7 @@ const fingerprint = files => JSON.stringify(files.map(({path, content}) => [path
 
 // Compile a detached candidate, including retained dependencies. Never mutate
 // editor models while awaiting a build, and never apply over concurrent edits.
-export async function validateAiWorkspaceCandidate({files, workspaceFiles, readWorkspace, checkPublishing, publishingReport, newPlugin, build, typecheck, runTests, staticOnly = false, requiredInteractionPaths = [], requiredTestRuns = [], onTestStart, onTestFailure, assertActive, onVerification = () => {}}) {
+export async function validateAiWorkspaceCandidate({files, workspaceFiles, readWorkspace, checkPublishing, publishingReport, newPlugin, build, typecheck, runTests, staticOnly = false, requiredInteractionPaths = [], requiredTestRuns = [], onTestStart, onTestFailure, assertActive, checkpoint, onVerification = () => {}}) {
     const report = {
         changedPaths: files.map(file => file.path),
         checks: [
@@ -82,43 +82,64 @@ export async function validateAiWorkspaceCandidate({files, workspaceFiles, readW
         // Preserve concrete owner diagnostics when the typechecker is absent.
         // When available, still collect compiler owners in the same repair pass.
         if (errors.length && typeof typecheck !== 'function') return [...new Set(errors)];
-        update('types', 'running');
-        if (typeof typecheck !== 'function') {
-            //noinspection ExceptionCaughtLocallyJS
-            throw new Error('Plugin TypeScript checker is unavailable. No generated files were applied.');
+        const passed = async step => {
+            if (!checkpoint) return;
+            await checkpoint.passed(step);
+            assertCurrent();
+        };
+        const restored = step => checkpoint?.completed.includes(step);
+        if (restored('types')) update('types', 'passed', 'Verified on this saved proposal.');
+        else {
+            update('types', 'running');
+            if (typeof typecheck !== 'function') {
+                //noinspection ExceptionCaughtLocallyJS
+                throw new Error('Plugin TypeScript checker is unavailable. No generated files were applied.');
+            }
+            const types = await typecheck({latestContent: Object.fromEntries(candidate.map(file => [file.path, file.content]))});
+            assertCurrent();
+            if (types?.success !== true) {
+                const diagnostics = types?.diagnostics?.length ? types.diagnostics.map(item =>
+                    `${item.path || 'TypeScript environment'}:${item.line}:${item.column}: TS${item.code}: ${item.message}`)
+                    : [`TypeScript check failed: ${types?.error || 'No successful result returned.'}`];
+                update('types', 'failed', diagnostics.join('\n'));
+                errors.push(...diagnostics);
+            } else {
+                await passed('types');
+                update('types', 'passed', types.compilerVersion ? `TypeScript ${types.compilerVersion}` : '');
+            }
         }
-        const types = await typecheck({latestContent: Object.fromEntries(candidate.map(file => [file.path, file.content]))});
-        assertCurrent();
-        if (types?.success !== true) {
-            const diagnostics = types?.diagnostics?.length ? types.diagnostics.map(item =>
-                `${item.path || 'TypeScript environment'}:${item.line}:${item.column}: TS${item.code}: ${item.message}`)
-                : [`TypeScript check failed: ${types?.error || 'No successful result returned.'}`];
-            update('types', 'failed', diagnostics.join('\n'));
-            errors.push(...diagnostics);
-        } else update('types', 'passed', types.compilerVersion ? `TypeScript ${types.compilerVersion}` : '');
         // Collect independent static diagnostics before choosing repair owners.
         // An import/acceptance failure must not hide compiler errors until the
         // single workspace repair allowance has already been consumed.
         if (errors.length || staticOnly) return [...new Set(errors)];
-        update('build', 'running');
-        if (typeof build !== 'function') {
-            //noinspection ExceptionCaughtLocallyJS
-            throw new Error('Plugin compiler is unavailable. No generated files were applied.');
-        }
-        const result = await build({latestContent: Object.fromEntries(candidate.map(file => [file.path, file.content]))});
-        assertCurrent();
-        if (result?.success !== true) {
-            const error = `Candidate workspace build failed: ${String(result?.error || 'Compiler returned no successful result.').slice(0, 6000)}`;
-            update('build', 'failed', error);
-            // Preserve explicit compiler owners for scoped automatic repair.
-            // A path mentioned in prose is not permission to edit that file.
-            const owners = [...new Set([...String(result?.error || '').matchAll(/^(?:virtual(?:-fs)?:)?(\/[^:\n]+):\d+(?::\d+)?[:\s]/gm)].map(match => match[1]))];
-            if (owners.length && owners.every(path => candidate.some(file => file.path === path))) {
-                return owners.map(path => `${path}: ${error}`);
+        if (restored('build')) update('build', 'passed', 'Verified on this saved proposal.');
+        else {
+            update('build', 'running');
+            if (typeof build !== 'function') {
+                //noinspection ExceptionCaughtLocallyJS
+                throw new Error('Plugin compiler is unavailable. No generated files were applied.');
             }
-            return [error];
+            const result = await build({latestContent: Object.fromEntries(candidate.map(file => [file.path, file.content]))});
+            assertCurrent();
+            if (result?.success !== true) {
+                const error = `Candidate workspace build failed: ${String(result?.error || 'Compiler returned no successful result.').slice(0, 6000)}`;
+                update('build', 'failed', error);
+                // Preserve explicit compiler owners for scoped automatic repair.
+                // A path mentioned in prose is not permission to edit that file.
+                const owners = [...new Set([...String(result?.error || '').matchAll(/^(?:virtual(?:-fs)?:)?(\/[^:\n]+):\d+(?::\d+)?[:\s]/gm)].map(match => match[1]))];
+                if (owners.length && owners.every(path => candidate.some(file => file.path === path))) {
+                    return owners.map(path => `${path}: ${error}`);
+                }
+                return [error];
+            }
+            await passed('build');
+            update('build', 'passed');
         }
-        update('build', 'passed');
+        if (restored('tests')) {
+            update('tests', candidate.some(file => isGeneratedTestFile(file.path)) ? 'passed' : 'not-run', 'Restored from this saved proposal.');
+            if (criteria.length) update('acceptance', 'passed', 'Verified on this saved proposal.');
+            return [];
+        }
         if (candidate.some(file => isGeneratedTestFile(file.path))) {
             update('tests', 'running');
             onTestStart?.();
@@ -167,6 +188,7 @@ export async function validateAiWorkspaceCandidate({files, workspaceFiles, readW
             }
             if (criteria.length) update('acceptance', 'passed', criteria.map(item => `${item.id}: ${item.testFile} — ${item.testName}`).join('\n'));
         } else update('tests', 'not-run', 'No test files in the candidate workspace.');
+        await passed('tests');
         return [];
     } catch (error) {
         const running = report.checks.find(check => check.status === 'running');

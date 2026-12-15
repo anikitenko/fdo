@@ -1,3 +1,5 @@
+import {gatewayTasks} from '../utils/ai/gateway/coreGateway';
+import {openRepair, repairCommand} from '../utils/ai/gateway/repairTasks';
 import {startCompactRepairTrace} from './ai/observability';
 import {buildPublishingAgentContext} from '../utils/plugins/publishing/publishingAgentContext';
 import {INVESTIGATION_CONTRACT} from '../components/editor/utils/aiCodingAgentInvestigation';
@@ -85,6 +87,10 @@ import {
 
 const activeCodingRequests = new Map();
 const generationWorkspaceLocks = new Map();
+const repairContext = ({workspaceId, workspaceFiles, snapshot}) => ({
+    workspace: workspaceId, files: workspaceFiles, snapshot,
+    sdk: [app.getVersion(), createInstalledSdkValidator(workspaceFiles).capabilities.fingerprint].join('/'),
+});
 const checkpointStore = () => createGenerationCheckpointStore(path.join(app.getPath('userData'), 'ai-generation-checkpoints'));
 
 // Plugin workspaces commonly need several complete files in one response.
@@ -963,7 +969,7 @@ async function runGeminiCliStream(event, requestId, assistantInfo, prompt, {defe
     }
 }
 
-async function runCodingPrompt(event, requestId, assistantInfo, prompt, { image = null, workspace = false, workspaceFiles, repairPaths, repairRecoveryPath, refreshGuideFingerprint, userRequirements, generationCheckpoint, investigationStep = false, maxOutputTokens, developerAnswers, smartRequest, pluginId, responseMode, target, source } = {}) {
+async function runCodingPrompt(event, requestId, assistantInfo, prompt, { image = null, workspace = false, workspaceFiles, repairPaths, repairRecoveryPath, refreshGuideFingerprint, userRequirements, generationCheckpoint, repairTask, investigationStep = false, maxOutputTokens, developerAnswers, smartRequest, pluginId, responseMode, target, source } = {}) {
     registerActiveCodingRequest(requestId, {answers: developerAnswers});
     const validatedPaths = new Set();
     let stopObservingSender = () => {};
@@ -975,13 +981,18 @@ async function runCodingPrompt(event, requestId, assistantInfo, prompt, { image 
             taskId: requestId, mode, target,
             files: target && typeof source === 'string' ? [{path: target, content: source}] : workspaceFiles,
             onEvent: item => {
+                if (repairTask?.record.repair.direct && item.type === 'FILE_EDIT') {
+                    repairTask.checkpoint({completed: [item], pending: []});
+                }
                 if (item.type === 'PROGRESS') sendBackendStatus(event, requestId, item.text, {phase: 'provider-progress'});
             },
         });
         const {provider, model} = assistantInfo;
         const recovery = createRecoveryBudget({provider, model, rate: usageLedger.rates?.[rateKey(provider, model)],
+            saved: repairTask?.record.repair.usage,
+            checkpoint: repairTask ? usage => repairTask.save({usage}) : undefined,
             limits: settings.get('ai.codingRecoveryLimits', {})});
-        updateActiveCodingRequest(requestId, {gateway, recovery, mode, target});
+        updateActiveCodingRequest(requestId, {gateway, recovery, mode, target, repairTask});
         let metadata;
         const finalizeResponse = async result => {
             if (!result?.success || typeof result.content !== 'string') return result;
@@ -1003,6 +1014,11 @@ async function runCodingPrompt(event, requestId, assistantInfo, prompt, { image 
             }
         };
         stopObservingSender = observeIpcSender(event, () => cancelActiveCodingRequest(requestId));
+        if (repairTask?.record.repair.questions.length) {
+            await waitForLiveAiDeveloperInput(() => waitForDeveloperAnswer(event, requestId, repairTask.record.repair.questions));
+            developerAnswers.splice(0, developerAnswers.length, ...repairTask.record.answers);
+            repairPaths = repairTask.record.repair.paths;
+        }
         if (investigationStep) {
             return await runCodingPromptAttempt(event, requestId, assistantInfo, prompt, {maxOutputTokens, maximumResponseCharacters: 24000});
         }
@@ -1065,7 +1081,7 @@ async function runCodingPrompt(event, requestId, assistantInfo, prompt, { image 
         });
         if (staged) {
             let codexSkillFingerprint = '';
-            if (['codex-cli', 'gemini-cli'].includes(assistantInfo.provider)) {
+            if ((!repairTask || repairTask.record.repair.pending.length) && ['codex-cli', 'gemini-cli'].includes(assistantInfo.provider)) {
                 const codexSkills = assistantInfo.provider === 'codex-cli' ? selectedCodexSkills(settings.get('ai.codexSkills', []), assistantInfo.id) : [];
                 const codexMcpServers = assistantInfo.provider === 'codex-cli' ? selectedCodexMcpServers(settings.get('ai.codexMcpServers', []), assistantInfo.id) : [];
                 const codexHooks = assistantInfo.provider === 'codex-cli' ? selectedCodexHooks(settings.get('ai.codexHooks', []), assistantInfo.id) : [];
@@ -1125,7 +1141,7 @@ async function runCodingPrompt(event, requestId, assistantInfo, prompt, { image 
                     return content;
                 },
             });
-            let approvedGuideContent;
+            let approvedGuideContent = repairTask?.record.repair.guideApproved ? repairTask.record.repair.guide : undefined;
             let savedCheckpoint = null;
             if (generationCheckpoint) {
                 const {store, workspaceId, mode, id} = generationCheckpoint;
@@ -1164,14 +1180,20 @@ async function runCodingPrompt(event, requestId, assistantInfo, prompt, { image 
                     savedCheckpoint = store.create({workspaceId, workspaceFiles, prompt, requirements: userRequirements || prompt, sdkFingerprint: installedValidator.capabilities.fingerprint, image});
                 }
             }
-            const addedRepairPaths = [];
+            const addedRepairPaths = [...(repairTask?.record.repair.added || [])];
             const content = await generateStagedWorkspace({
                 onRepairPathsAdded: paths => addedRepairPaths.push(...paths),
                 prompt, workspaceFiles, repairPaths, repairRecoveryPath, startCompactRepairTrace, refreshGuideFingerprint, assertActive,
+                repairCheckpoint: repairTask?.record.repair,
                 resumeCheckpoint: generationCheckpoint?.mode === 'resume' ? savedCheckpoint : null,
                 retrySourcePath: generationCheckpoint?.mode === 'resume' ? generationCheckpoint.retrySourcePath : undefined,
                 reuseCheckpoint: generationCheckpoint?.mode === 'smaller-scope' ? savedCheckpoint : null,
                 onCheckpoint: async progress => {
+                    // The final result still has to pass batch and guide checks.
+                    if (repairTask) {
+                        if (progress.pending.length) repairTask.checkpoint(progress);
+                        return;
+                    }
                     if (!generationCheckpoint) return;
                     assertActive();
                     savedCheckpoint = {...savedCheckpoint, ...progress, codexSkillFingerprint, imageFingerprint: generationImageFingerprint(image), prompt, requirements: userRequirements || prompt, updatedAt: new Date().toISOString()};
@@ -1191,7 +1213,10 @@ async function runCodingPrompt(event, requestId, assistantInfo, prompt, { image 
                 onValidation: ({kind, path, paths, repairAvailable}) =>
                     recordE2ECodingLifecycle('workspace-file-validation', requestId, {kind, path, paths, repairAvailable}),
                 reviewSkill: async file => {
+                    if (approvedGuideContent && approvedGuideContent === file.content) return approvedGuideContent;
+                    repairTask?.save({guide: file.content, guideApproved: false});
                     approvedGuideContent = await guideReview.reviewSkill(file);
+                    repairTask?.save({guide: approvedGuideContent, guideApproved: true});
                     return approvedGuideContent;
                 },
                 onFileValidated: path => {
@@ -1244,6 +1269,7 @@ async function runCodingPrompt(event, requestId, assistantInfo, prompt, { image 
                 },
             });
             assertActive();
+            if (repairTask) repairTask.checkpoint({completed: parseAiWorkspacePlanResponse(content).files, pending: []});
             sendCodingEvent(event, AiCodingAgentChannels.on_off.STREAM_DONE, {requestId, fullContent: content});
             return {success: true, requestId, content, approvedGuideContent, ...(addedRepairPaths.length ? {addedRepairPaths} : {})};
         }
@@ -1273,6 +1299,7 @@ async function runCodingPrompt(event, requestId, assistantInfo, prompt, { image 
 }
 
 function waitForDeveloperAnswer(event, requestId, questions) {
+    getActiveCodingRequestState(requestId)?.repairTask?.save({questions});
     const decisionId = randomUUID();
     return new Promise((resolve, reject) => {
         updateActiveCodingRequest(requestId, {
@@ -1297,6 +1324,8 @@ function handleDeveloperAnswer(event, data) {
             !data.answers[index].trim() || data.answers[index].length > 4000)) {
         return {success: false, error: 'Choose an option or enter an answer of up to 4,000 characters.'};
     }
+    try { active.repairTask?.accept(data.answers.map(answer => answer.trim())); }
+    catch (error) { return {success: false, error: error.message}; }
     updateActiveCodingRequest(data.requestId, {decision: null, cancel: () => {}});
     pending.resolve(data.answers.map(answer => answer.trim()));
     return {success: true};
@@ -2002,10 +2031,28 @@ async function handleFixCode(event, data) {
     try {
         const assistantInfo = selectCodingAssistant(assistantId);
 
-        const prompt = buildFixCodePrompt({ error, language, code, context, targetFilePath });
-        return await runCodingPrompt(event, requestId, assistantInfo, prompt, {
+        let repairTask;
+        if (data.workspaceId && data.repairTask && data.workspaceFiles?.some(file =>
+            file.path === targetFilePath && file.content === code)) {
+            if (generationWorkspaceLocks.has(data.workspaceId)) throw new Error('Another operation is active in this workspace.');
+            generationWorkspaceLocks.set(data.workspaceId, requestId);
+            repairTask = openRepair(gatewayTasks(), repairContext(data), {request: error, paths: [targetFilePath],
+                resume: data.repairTask.resume, direct: true, findings: data.repairTask.findings});
+            if (!repairTask.record.repair.direct || repairTask.record.pending[0] !== targetFilePath) throw new Error('Invalid saved Fix target.');
+        }
+        const prompt = buildFixCodePrompt({error: repairTask?.record.request || error, language, code, context, targetFilePath});
+        const result = await runCodingPrompt(event, requestId, assistantInfo, prompt, {
             responseMode: targetFilePath ? 'selection' : 'message', target: targetFilePath, source: code,
+            repairTask, developerAnswers: repairTask && [...repairTask.record.answers],
         });
+        if (repairTask && result.success) {
+            if (repairTask.record.pending.length) gatewayTasks().discard(['editor', data.workspaceId], repairTask.token);
+            else {
+                result.repairToken = repairTask.token;
+                result.proposedFiles = repairTask.record.repair.completed;
+            }
+        }
+        return result;
     } catch (error) {
         sendCodingEvent(event, AiCodingAgentChannels.on_off.STREAM_ERROR, {
             requestId,
@@ -2014,6 +2061,8 @@ async function handleFixCode(event, data) {
             guideRecovery: pluginGuideRecoveryMetadata(error),
         });
         return { success: false, requestId, error: error.message, failure: codingFailureMetadata(error), guideRecovery: pluginGuideRecoveryMetadata(error) };
+    } finally {
+        if (data.workspaceId && generationWorkspaceLocks.get(data.workspaceId) === requestId) generationWorkspaceLocks.delete(data.workspaceId);
     }
 }
 
@@ -2221,14 +2270,26 @@ export async function reviewGeneratedGuide(event, requestId, file) {
 
 async function handlePlanCode(event, data) {
     const { requestId, prompt, image, context, assistantId, workspaceFiles, repairPaths: explicitRepairPaths, repairRecoveryPath, userRequirements, workspaceId, checkpointId, recoveryMode, recoveryPath } = data;
-    let generationCheckpoint;
+    let generationCheckpoint, repairTask;
     let ownsLock = false;
 
     console.log('[AI Coding Agent Backend] Plan code request', { requestId, promptLength: prompt?.length, hasImage: !!image, assistantId });
 
     // Validation failures intentionally share this boundary with operation failures.
     try {
-        const repairPaths = explicitRepairPaths ?? readWorkspaceRepairScope(prompt, workspaceFiles);
+        let repairPaths = explicitRepairPaths ?? readWorkspaceRepairScope(prompt, workspaceFiles);
+        if (data.repairTask && (!workspaceId || image || checkpointId || !repairPaths)) throw new Error('Invalid saved repair request.');
+        if (data.repairTask) {
+            if (generationWorkspaceLocks.has(workspaceId)) throw new Error('Another operation is active in this workspace.');
+            generationWorkspaceLocks.set(workspaceId, requestId);
+            ownsLock = true;
+            repairTask = openRepair(gatewayTasks(), repairContext(data), {
+                ...data.repairTask, paths: repairPaths, answers: data.developerAnswers,
+                recoveryPath: repairRecoveryPath, migrateGuide: data.refreshGuideFingerprint === true,
+            });
+            if (repairTask.record.repair.direct) throw new Error('Resume the saved Fix request from its original file.');
+            repairPaths = repairTask.record.repair.paths;
+        }
         const assistantInfo = selectCodingAssistant(assistantId);
         const focusedEdit = !image && !checkpointId && isExplicitMultiFileEdit(userRequirements || prompt, workspaceFiles);
         const executionMode = focusedEdit || /EXECUTION MODE:\s*WORKSPACE TASK IMPLEMENTATION/i.test(prompt || "")
@@ -2258,7 +2319,8 @@ async function handlePlanCode(event, data) {
         });
 
         const fullPrompt = buildPlanCodePrompt({
-            prompt: recoveryMode === 'smaller-scope' ? smallerScopeGenerationPrompt(prompt, recoveryPath) : prompt,
+            prompt: data.repairTask?.resume ? [repairTask.record.request, ...repairTask.record.findings].join('\n') :
+                recoveryMode === 'smaller-scope' ? smallerScopeGenerationPrompt(prompt, recoveryPath) : prompt,
             image,
             context: focusedEdit ? '' : context,
             executionMode,
@@ -2280,9 +2342,11 @@ async function handlePlanCode(event, data) {
                 : "Preparing full plugin scaffold request.",
             { phase: "prepare", executionMode, promptLength: fullPrompt.length, contextLength: context?.length || 0 },
         );
-        const developerAnswers = Array.isArray(data.developerAnswers) ? data.developerAnswers.slice() : [];
+        const developerAnswers = repairTask ? [...repairTask.record.answers] :
+            Array.isArray(data.developerAnswers) ? data.developerAnswers.slice() : [];
         const result = await runCodingPrompt(event, requestId, assistantInfo, fullPrompt, { developerAnswers, image, workspace: true, pluginId: data.pluginId, workspaceFiles, repairPaths, repairRecoveryPath, refreshGuideFingerprint: data.refreshGuideFingerprint === true,
-            generationCheckpoint, userRequirements: typeof userRequirements === 'string' && userRequirements.trim() ? userRequirements : prompt });
+            repairTask, generationCheckpoint, userRequirements: typeof userRequirements === 'string' && userRequirements.trim() ? userRequirements : prompt });
+        if (repairTask) result.repairToken = repairTask.token;
         // Every provider/model must satisfy scaffold guide completeness,
         // independently of bulk versus staged transport.
         if (result?.success) {
@@ -2315,7 +2379,8 @@ async function handlePlanCode(event, data) {
             failure: codingFailureMetadata(error),
             guideRecovery: pluginGuideRecoveryMetadata(error),
         });
-        return { success: false, requestId, error: error.message, failure: codingFailureMetadata(error), guideRecovery: pluginGuideRecoveryMetadata(error) };
+        return { success: false, requestId, error: error.message, failure: codingFailureMetadata(error),
+            ...(repairTask ? {repairToken: repairTask.token} : {}), guideRecovery: pluginGuideRecoveryMetadata(error) };
     } finally { if (ownsLock && generationWorkspaceLocks.get(workspaceId) === requestId) generationWorkspaceLocks.delete(workspaceId); }
 }
 
@@ -2370,6 +2435,17 @@ async function handleSkillReview(event, data) {
 }
 
 export function registerAiCodingAgentHandlers() {
+    ipcMain.handle(AiCodingAgentChannels.GATEWAY_TASK, (_event, data) => {
+        try {
+            if (generationWorkspaceLocks.has(data.workspaceId) && data.op !== 'inspect') {
+                throw new Error('Stop the active repair first.');
+            }
+            const store = gatewayTasks();
+            const context = data.op === 'discard' || (data.op === 'inspect' && !store.inspect(['editor', data.workspaceId]))
+                ? {workspace: data.workspaceId} : repairContext(data);
+            return {success: true, value: repairCommand(store, context, data)};
+        } catch (error) { return {success: false, error: error.message}; }
+    });
     ipcMain.handle(AiCodingAgentChannels.GET_GENERATION_CHECKPOINT, async (_event, data) => {
         try { const saved = await checkpointStore().load(data.workspaceId);
             if (!saved) return {success: true, checkpoint: null};

@@ -919,6 +919,7 @@ const SelectPluginPanel = ({
         requireConfirmation: true,
     };
     const BASE_PRIVILEGED_CAPABILITIES = [
+        'core.internal',
         'plugins.shared.provide',
         'plugins.shared.use',
         'secrets.use',
@@ -1743,7 +1744,12 @@ const SelectPluginPanel = ({
         return BASE_PRIVILEGED_CAPABILITIES.reduce((groups, baseCapability) => {
             const scopeChildren = scopeCapabilitiesByBase[baseCapability] || [];
             const extraChildren = (
-                baseCapability === 'plugins.shared.use'
+                baseCapability === 'core.internal'
+                    ? [{id: 'core-gateway', title: 'Gateway', category: 'Core', kind: 'capability',
+                        capability: 'core.internal.gateway', baseCapability, fallback: false, userDefined: false,
+                        description: 'Save and resume this plugin’s own local tasks. No model or workspace access.',
+                        allowedRoots: [], allowedCwdRoots: [], allowedOperationTypes: [], allowedExecutables: [], allowedEnvKeys: []}]
+                    : baseCapability === 'plugins.shared.use'
                     ? sharedLogicChildren
                     : baseCapability === 'system.process.exec'
                     ? processCapabilityChildren
