@@ -75,6 +75,56 @@ test.each([after, markdown, diff, patch, edits, anchored, JSON.stringify(replace
     expect(events[0]).toMatchObject({type: 'FILE_EDIT', ...replacement});
 });
 
+const secondPatch = patch.replace('draft = 1', 'answer = draft').replace('draft = 2', 'answer = draft + 1');
+const bothChanges = after.replace('answer = draft', 'answer = draft + 1');
+
+test.each([
+    [patch + '\n\nUpdated the `draft` value.', after],
+    [patch + '\n\n' + secondPatch, bothChanges],
+    [patch + '\n' + secondPatch + '\n\n- Updated the draft.\n- Adjusted the answer.', bothChanges],
+    [patch.replace('\n```', '\n' + secondPatch.slice('```patch\n'.length)), bothChanges],
+])('Edit and Fix accept complete patch groups and trailing explanations (%#)', (reply, expected) => {
+    const {begin, events} = task();
+    const result = begin({mode: 'selection', target: path}).finish(reply);
+    expect(events.map(e => e.type)).toEqual(['FILE_EDIT', 'COMPLETED']);
+    expect(events[0].content).toBe(expected);
+    expect(applyAiSearchReplaceBlocks(before, parseAiSearchReplaceBlocks(result.content))).toBe(expected);
+});
+
+test.each(['\n', '\r\n'])('multiline SEARCH preserves CRLF from gateway to editor (%#)', newline => {
+    const source = before.replace('\n', '\r\n') + '\r\n// untouched\r\n';
+    const expected = source.replace('1;', '2;');
+    const reply = patch.replace('draft = 1', before).replace('draft = 2', after).replace(/\n/g, newline);
+    const {begin, events} = task({files: [{path, content: source}]});
+    const result = begin({mode: 'selection', target: path}).finish(reply);
+    expect(events[0]).toMatchObject({type: 'FILE_EDIT', path, content: expected});
+    expect(applyAiSearchReplaceBlocks(source, parseAiSearchReplaceBlocks(result.content))).toBe(expected);
+});
+
+test.each([
+    secondPatch.slice(0, -3), secondPatch.replace(path, '/other.ts'), patch,
+    'Explanation between patches.\n' + secondPatch, markdown, diff, edits, 'FDO_REVISIT: /other.ts',
+    '<tool_call>write</tool_call>', '```patch\nFile: /view.ts\n<<<<<<< SEARCH\nanswer = draft\n```\n```patch\n=======\nnew\n>>>>>>> REPLACE\n```',
+    '```patch\n<<<<<<< SEARCH\npartial\n```', 'File: /other.ts\n<<<<<<< SEARCH',
+])('invalid or mixed patch groups fail atomically (%#)', suffix => {
+    const {begin, events} = task();
+    expect(() => begin({mode: 'selection', target: path}).finish(patch + '\n' + suffix)).toThrow();
+    expect(events.map(e => e.type)).toEqual(['BLOCKED']);
+});
+
+test('separate fences use each file’s own newline convention in a batch', () => {
+    const other = '/other.ts';
+    const crlf = text => text.replace(/\n/g, '\r\n');
+    const multiline = patch.replace('draft = 1', before).replace('draft = 2', after);
+    const {begin, events} = task({files: [original, {path: other, content: crlf(before)}]});
+    begin().finish(crlf(multiline) + '\n' + multiline.replace(path, other));
+    expect(events).toMatchObject([
+        {type: 'FILE_EDIT', ...replacement},
+        {type: 'FILE_EDIT', path: other, content: crlf(after)},
+        {type: 'COMPLETED'},
+    ]);
+});
+
 test('one frozen workspace revision for all files, attempts and selection patches', () => {
     const files = [{...original}];
     const {begin, events, revision} = task({files});
