@@ -29,18 +29,49 @@ function sections(text) {
     return files;
 }
 
-function searchBlocks(text, target) {
+// Edit and Fix may wrap each patch separately. Parse every fence on its own
+// so a partial block cannot borrow a closing marker from the next one.
+function patchBodies(text, mode) {
+    if (!text.startsWith('```')) return [text];
+    const wrapper = /\x60{3}[\w+-]*[ \t]*\n([\s\S]*?)\n[ \t]*\x60{3}[ \t]*(?=\n|$)\s*/y;
+    const bodies = [];
+    while (text.startsWith('```', wrapper.lastIndex)) {
+        const match = wrapper.exec(text);
+        check(match && match[1].trim());
+        bodies.push(match[1].trim());
+    }
+    const note = text.slice(wrapper.lastIndex);
+    if (note) {
+        // Only Edit/Fix allow a trailing explanation. Never ignore another action.
+        check(mode === 'selection' && !fileMarkers.test(note) && !delimiters.test(note));
+        check(!/^[ \t]*(?:[\[{]|=======|\/\/ SOLUTION|#{1,6}\s+File:|FDO_\w+:)|<tool_call\b/im.test(note));
+    }
+    return bodies;
+}
+
+function searchBlocks(text, target, readSource, mode) {
     const groups = new Map();
     const block = /(?:(?:#{1,6}[ \t]+)?File:[ \t]*(\S+)[ \t]*\n)?<<<<<<< SEARCH\n([\s\S]*?)\n=======\n([\s\S]*?)\n>>>>>>> REPLACE(?=\n|$)\s*/y;
-    text = text.replace(/\r\n/g, '\n');
-    while (block.lastIndex < text.length) {
-        const match = block.exec(text);
-        check(match && !delimiters.test(match[2]) && !delimiters.test(match[3]));
-        const path = match[1] || target;
-        if (!groups.has(path)) groups.set(path, []);
-        groups.get(path).push({before: match[2], after: match[3]});
+    for (const body of patchBodies(text.replace(/\r\n/g, '\n'), mode)) {
+        block.lastIndex = 0;
+        while (block.lastIndex < body.length) {
+            const match = block.exec(body);
+            check(match && !delimiters.test(match[2]) && !delimiters.test(match[3]));
+            const path = match[1] || target;
+            if (!groups.has(path)) groups.set(path, []);
+            groups.get(path).push({before: match[2], after: match[3]});
+        }
     }
-    return Array.from(groups, ([path, edits]) => ({path, edits}));
+    return Array.from(groups, ([path, edits]) => {
+        // The exact matcher uses the captured bytes, including line endings.
+        if (readSource(path).includes('\r\n')) {
+            for (const edit of edits) {
+                edit.before = edit.before.replace(/\n/g, '\r\n');
+                edit.after = edit.after.replace(/\n/g, '\r\n');
+            }
+        }
+        return {path, edits};
+    });
 }
 
 // JSON.parse silently keeps the last duplicate property. Reject ambiguous
@@ -65,7 +96,7 @@ function decodeFiles(reply, target, readSource, mode) {
     const wrapped = fence.exec(trimmed);
     const text = wrapped ? wrapped[2] : trimmed;
     if (/^(?:diff --git |--- )/.test(text)) return unifiedDiff(text, readSource);
-    if (/^<<<<<<< SEARCH\r?$/m.test(text)) return searchBlocks(text, target);
+    if (/^<<<<<<< SEARCH\r?$/m.test(text)) return searchBlocks(trimmed, target, readSource, mode);
     check(!wrapped || !/^(diff|patch)$/i.test(wrapped[1]), 'Invalid patch');
     if (heading.test(trimmed)) return sections(trimmed);
     if (/^(?:\/\/ SOLUTION(?: READY TO APPLY)?\s+)?\/\/[ \t]*FILE:/i.test(text)) {
