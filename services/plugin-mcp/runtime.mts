@@ -1,7 +1,7 @@
 import {McpServer} from '@modelcontextprotocol/sdk/server/mcp.js';
 import {StdioServerTransport} from '@modelcontextprotocol/sdk/server/stdio.js';
 import {z} from 'zod';
-import {authorize, inspect, scaffold, validatePublishing, validateStarter, verify} from './workspace.mts';
+import {authorize, inspect, publishingLimits, scaffold, validatePublishing, validateStarter, verify} from './workspace.mts';
 
 import {withStore,save,overview} from '../feedback/store.mjs';
 import {overviewSchema,overviewFilters} from '../feedback/overview.mts';
@@ -12,6 +12,11 @@ import {diagnostics} from '../feedback/diagnostics.mts';
 import {draftSchema, parseReport, reportSchema, fingerprint,type FeedbackReport} from '../feedback/contract.mts';
 
 const serverVersion = '1.0.0';
+const stdioBufferBytes = 64 * 1024;
+// A JSON escape can take six bytes per source byte or path code unit.
+// Reserve the normal stdio budget for JSON-RPC framing and file separators.
+const publishingBufferBytes = stdioBufferBytes
+    + 6 * (publishingLimits.sourceBytes + publishingLimits.files * publishingLimits.pathLength);
 const result = (data: Record<string, unknown>) => ({content: [{type: 'text' as const, text: JSON.stringify(data)}], structuredContent: data});
 const fail = (code: string) => ({...result({code}), isError: true});
 export async function startPluginMcp(args: string[], runtime: {
@@ -118,7 +123,8 @@ export async function startPluginMcp(args: string[], runtime: {
         name: z.string().max(48).regex(/^[a-z][a-z0-9]*(?:-[a-z0-9]+)*$/)
     }, {template: z.literal('blank'), files: z.record(z.string(), z.string())}, async ({name}, signal) => result(await scaffold(name, signal, runtime.cliArgs)));
     operation('validate_publishing', 'Check supplied plugin source against local registry rules. Include all source files and package.json, omit secrets. Does not read the checkout, sign or upload.', {
-        files: z.record(z.string().max(1024), z.string().max(1024 * 1024)).refine(files => Object.keys(files).length <= 998)
+        files: z.record(z.string().max(publishingLimits.pathLength), z.string().max(publishingLimits.fileLength))
+            .refine(files => Object.keys(files).length <= publishingLimits.files)
     }, {valid: z.boolean(), errors: z.array(z.string()), notes: z.array(z.string()), scope: z.literal('supplied-source')},
         async ({files}, signal) => result(await validatePublishing(files, signal, runtime.cliArgs)));
     operation('validate_plugin', 'Validate the four standard starter inputs using the FDO CLI', {},
@@ -140,5 +146,6 @@ export async function startPluginMcp(args: string[], runtime: {
     stdin.once('end', close);
     stdin.once('error', close);
     process.once('SIGTERM', () => { close(); stdin.destroy(); });
-    await server.connect(new StdioServerTransport(stdin, process.stdout, {maxBufferSize: 65536}));
+    const maxBufferSize = workspace ? publishingBufferBytes : stdioBufferBytes;
+    await server.connect(new StdioServerTransport(stdin, process.stdout, {maxBufferSize}));
 }

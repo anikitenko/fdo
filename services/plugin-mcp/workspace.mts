@@ -7,6 +7,13 @@ import {promisify} from 'node:util';
 
 import {desktopEnvironment} from './desktop-environment.cjs';
 
+export const publishingLimits = {
+    files: 998,
+    pathLength: 1024,
+    fileLength: 1024 * 1024,
+    sourceBytes: 32 * 1024 * 1024,
+} as const;
+
 const run = promisify(execFile);
 async function invokeCli(dir: string, args: string[], signal: AbortSignal, cliArgs: string[], publishing = false) {
     const {stdout} = await run(process.execPath, [...cliArgs, '--json', ...args], {
@@ -112,7 +119,7 @@ export async function validatePublishing(files: Record<string, string>, signal: 
             if (parts.length > 64 || parts.some(part => !part || /[\\:\x00-\x1f]|[. ]$/.test(part)
                 || /^(?:con|prn|aux|nul|com\d|lpt\d)(?:\.|$)/i.test(part))) throw Error('Invalid source path');
             bytes += Buffer.byteLength(text);
-            if (bytes > 32 * 1024 * 1024) throw Error('Source too large');
+            if (bytes > publishingLimits.sourceBytes) throw Error('Source too large');
             const path = join(dir, ...parts);
             await mkdir(dirname(path), {recursive: true});
             await writeFile(path, text, {flag: 'wx', mode: 0o600});

@@ -85,6 +85,21 @@ test('workspace adapters and enforcement over stdio', async t => {
     assert.equal((await call(c,'request_publish')).structuredContent.code,'APPROVAL_REQUIRED');
     assert.equal((await call(c,'preview_plugin')).structuredContent.code,'DESKTOP_UNAVAILABLE');
 });
+test('publishing validation receives a JSON-escaped file over 64 KiB via stdio', async t => {
+    const dir = await realpath(await mkdtemp(join(tmpdir(), 'mcp-publishing-')));
+    t.after(() => rm(dir, {recursive:true, force:true}));
+    const c = await connect(t, '--workspace', dir);
+    const {files} = (await call(c, 'scaffold_plugin', {name:'large-source'})).structuredContent;
+    const line = '// ' + '"'.repeat(1020) + '\n';
+    const source = line.repeat(1023) + 'navigator.platform;'.padEnd(1024);
+    assert.equal(Buffer.byteLength(source), 1024 * 1024);
+    assert.ok(Buffer.byteLength(JSON.stringify(source)) > 1024 * 1024);
+    const response = await c.callTool({name:'fdo_validate_publishing', arguments:{files:{...files, 'view.ts':source}}},
+        undefined, {timeout: 15000});
+    assert.equal(response.structuredContent.valid, false);
+    assert.match(response.structuredContent.errors.join('\n'), /DANGEROUS_RUNTIME_API: view\.ts:1024:1:/);
+});
+
 test('client deadline cancels a CLI call and releases the workspace', async t => {
     const dir = await realpath(await mkdtemp(join(tmpdir(),'mcp-timeout-')));
     t.after(() => rm(dir,{recursive:true,force:true}));
