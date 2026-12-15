@@ -1,6 +1,7 @@
 import {publishingIntent, publishingTarget, publishingContext, wantsPublishingRepair} from './utils/publishingIntent';
 import {validatePublishingChange, readPublishingReport, manifestFeatureFindings} from './utils/publishingValidation';
 import {answerPaths} from '../../utils/ai/generation/repairDecision';
+import {manifestRepair, stageManifestRepair} from '../../utils/ai/gateway/manifestRepair';
 import {validateAiPackageChanges} from '../../utils/sdk/pluginAuthoringContract';
 import CodexSetup from '../settings/panels/CodexSetup';
 import {liveUiWorkspacePayload} from '../../utils/plugins/authoring/liveUi/workspaceState';
@@ -867,6 +868,21 @@ export default function AiCodingAgentPanel({ codeEditor, response, setResponse, 
     const [verificationAttemptFloor, setVerificationAttemptFloor] = useState(0);
     const [decision, setDecision] = useState(null);
     const pendingDecision = useRef(null);
+    const [manifestApproval, setManifestApproval] = useState(null);
+    const manifestWait = useRef(null);
+    const finishManifestApproval = accepted => {
+        const resolve = manifestWait.current;
+        manifestWait.current = null;
+        setManifestApproval(null);
+        resolve?.(accepted);
+    };
+    useEffect(() => () => manifestWait.current?.(false), []);
+    const approveManifestRepair = repair => new Promise(resolve => {
+        if (manifestWait.current) return resolve(false);
+        clearRequestTimeout();
+        manifestWait.current = resolve;
+        setManifestApproval(repair);
+    });
     const investigationWait = useRef(null);
     const investigationAnswers = useRef([]);
     const [skillReview, setSkillReview] = useState(null);
@@ -1579,6 +1595,44 @@ export default function AiCodingAgentPanel({ codeEditor, response, setResponse, 
     };
 
 
+
+    const prepareFeatureChanges = async (workspace, files, scope) => {
+        const request = currentRequestRef.current;
+        const id = streamingRequestIdRef.current;
+        const baseline = validationWorkspaceKey(workspace);
+        const assertBaseline = () => {
+            if (request?.generationBaseline && request.generationBaseline !== baseline) {
+                throw new Error('The workspace changed before manifest approval. No changes were applied. Retry with the current files.');
+            }
+        };
+        if (request?.localManifest) assertBaseline();
+        const assertCurrent = () => {
+            assertSnapshotUnchanged();
+            if (request !== currentRequestRef.current || (id && cancelledRequestIdsRef.current.has(id)) ||
+                validationWorkspaceKey(getAllProjectFiles()) !== baseline) {
+                throw new Error('The request or workspace changed during registry validation. No changes were applied. Retry with the current files.');
+            }
+        };
+        const prepared = await stageManifestRepair({workspace, files, scope, assertCurrent,
+            check: candidate => readPublishingReport(candidate, window.electron.plugin?.checkPublishing),
+            approve: repair => {
+                assertBaseline();
+                return approveManifestRepair(repair);
+            },
+        });
+        if (request?.localManifest && !prepared.report?.valid) {
+            throw new Error('The proposed manifest still fails registry validation. No changes were applied.\n' +
+                (prepared.report?.errors.join('\n') || 'Registry report unavailable.'));
+        }
+        if (prepared.repair) {
+            assertBaseline();
+            const {move, additions} = prepared.repair;
+            pushRequestStatus('Checked /package.json with the proposed source. ' +
+                (move ? 'Moved fdo.features to fdo.compatibility.features. ' : '') +
+                (additions.length ? 'Required features include ' + additions.join(', ') + '.' : ''), {phase: 'publishing'});
+        }
+        return {...prepared, assertCurrent};
+    };
 
     const prepareDeploymentReview = () => {
         if(isLoading)return;
@@ -3208,6 +3262,7 @@ Rules:
     };
 
     const handleStopRequest = async () => {
+        if (manifestWait.current) finishManifestApproval(false);
         investigationAbortRef.current?.abort();
         const activeRequestId = streamingRequestIdRef.current;
         if (!activeRequestId) {
@@ -3450,12 +3505,16 @@ Rules:
         const normalizedExports = normalizedDom.map(file => ({file, ...normalizeGeneratedModuleExports(file)}));
         const sdkDomPaths = normalizedDom.filter(file => file.repaired).map(file => file.path);
         if (sdkDomPaths.length) pushRequestStatus(`Corrected SDK DOM usage in ${sdkDomPaths.join(', ')}.`, {phase: 'validation'});
-        const {files, normalizedPaths} = normalizeReservedHostBindingMarkers(normalizedExports.map(({file, content}) => ({...file, content})));
+        const {files: proposed, normalizedPaths} = normalizeReservedHostBindingMarkers(normalizedExports.map(({file, content}) => ({...file, content})));
         const {invalidPaths} = parsedPlan;
         const repairScope = currentRequestRef.current?.repairPaths;
-        if (repairScope && files.some(file => !repairScope.includes(file.path))) {
+        if (repairScope && proposed.some(file => !repairScope.includes(file.path))) {
             throw new Error('Repair response changed files outside the requested scope. No generated files were applied.');
         }
+        const prepared = invalidPaths.length || !proposed.length ? {files: proposed}
+            : await prepareFeatureChanges(existingWorkspaceFiles, proposed, repairScope);
+        const {files} = prepared;
+        if (prepared.repair) stagePendingFiles(formatPlanFiles(files));
         const requiredInteractionPaths=currentRequestRef.current?.requiredInteractionPaths||[];
         const pluginValidation = validateGeneratedPluginFiles(files, {workspaceFiles: existingWorkspaceFiles,requiredInteractionPaths});
         pluginValidation.errors.push(...getExplicitQuotedAssignmentViolations(originalPrompt, files, requestMeta.targetFilePath || ""));
@@ -3490,11 +3549,12 @@ Rules:
             setWorkspaceStage(`Checking ${files.length} generated files`);
             pushRequestStatus('Compiling proposed workspace changes before applying them.', {phase: 'validation'});
             pluginValidation.errors.push(...await validateAiWorkspaceCandidate({
-                files, workspaceFiles: getAllProjectFiles(), readWorkspace: getAllProjectFiles,
+                files, workspaceFiles: existingWorkspaceFiles, readWorkspace: getAllProjectFiles,
+                publishingReport: prepared.report,
                 requiredInteractionPaths, requiredTestRuns,
                 staticOnly: pluginValidation.errors.length > 0,
                 checkPublishing: window.electron.plugin?.checkPublishing,
-                newPlugin: isNewPluginCreationRequest(currentRequestRef.current?.userPrompt || ''),
+                newPlugin: isNewPluginCreationRequest(requestMeta.userPrompt || ''),
                 build: window.electron.plugin?.build,
                 typecheck: window.electron.plugin?.typecheck,
                 runTests: window.electron.plugin?.runTests ? data => runCandidateTests(data, window.electron.plugin.runTests) : undefined,
@@ -3517,6 +3577,10 @@ Rules:
                     }
                 },
             }));
+        }
+        prepared.assertCurrent?.();
+        if (pluginValidation.errors.length && (prepared.repair || requestMeta.localManifest)) {
+            throw new Error('The source and manifest failed validation. No changes were applied.\n' + pluginValidation.errors.join('\n'));
         }
         if (pluginValidation.errors.length > 0) {
             const retainedProposal = retainValidationRecovery({previous: validationRecoveryRef.current, files,
@@ -4001,6 +4065,9 @@ ${problemsContext}`);
             const localPublishing = publishing || reviewManifest
                 ? await readPublishingReport(refreshedProjectFiles, window.electron.plugin?.checkPublishing).catch(() => null)
                 : null;
+            const manifestOnly = requestedRepairPaths?.length === 1 && requestedRepairPaths[0] === '/package.json';
+            const localRepair = ((reviewManifest && requestAutoApply) || (publishingRepair && requestAction === 'smart' &&
+                !selectedCode && (!requestedRepairPaths || manifestOnly))) && manifestRepair(refreshedProjectFiles, localPublishing);
             const publishingFile = publishing && publishingTarget(refreshedProjectFiles,
                 localPublishing?.errors.length ? localPublishing.errors : requestPrompt.split('\n'));
             const requestWantsFailureDiagnosis = requestAction === 'fix' || shouldRunTestsBeforeAiRequest(requestPrompt)
@@ -4378,7 +4445,15 @@ ${problemsContext}`);
                 : ""), { phase: effectiveAction === 'explain' ? 'explanation' : shouldAutoApplySingleFileResponse({action: effectiveAction, prompt: requestPrompt}) ? 'generation' : 'answer' });
 
             let result;
-            if (retainedReview && reviewRecoveryMode === 'repair') {
+            if (localRepair && !reviewRequest) {
+                // A feature-only export failure needs no provider rewrite.
+                if (validationWorkspaceKey(refreshedProjectFiles) !== validationWorkspaceKey(getAllProjectFiles())) {
+                    throw new Error('The workspace changed during the publishing check. Retry with the current files.');
+                }
+                currentRequestRef.current.localManifest = true;
+                result = {success: true, requestId, content: formatPlanFiles([localRepair.file])};
+                clearRequestTimeout();
+            } else if (retainedReview && reviewRecoveryMode === 'repair') {
                 result = {success: true, requestId, content: JSON.stringify(retainedReview.report)};
             } else if (reviewRequest) {
                 const controller = new AbortController(); investigationAbortRef.current = controller;
@@ -4635,11 +4710,18 @@ ${problemsContext}`);
                         beginStreamingRequest(repairRequestId);
                         scheduleRequestTimeout(selectedAssistant?.provider || "");
                         pushRequestStatus(`Repairing confirmed issues in ${repairPaths.length} workspace files.`, {phase: "review-repair"});
-                        const repaired = await requestWorkspacePlan({
+                        // Recompute host requirements after the source repair. The
+                        // provider only needs files with other confirmed findings.
+                        const providerPaths = localRepair && !report.findings.some(finding =>
+                            finding.file === '/package.json' && finding.code !== 'REGISTRY_MANIFEST_FEATURES')
+                            ? repairPaths.filter(path => path !== '/package.json') : repairPaths;
+                        if (!providerPaths.length) currentRequestRef.current.localManifest = true;
+                        const repaired = !providerPaths.length ? {success: true, content: formatPlanFiles([localRepair.file])}
+                            : await requestWorkspacePlan({
                             requestId: repairRequestId,
                             assistantId: selectedAssistant.id,
                             workspaceFiles: getAllProjectFiles(),
-                            repairPaths,
+                            repairPaths: providerPaths,
                             repairRecoveryPath, refreshGuideFingerprint: migrateGuide,
                             prompt: `${migrateGuide ? "First migrate /SKILL.md to the installed SDK, preserving the product requirements and acceptance behavior. Pause for human guide approval before repairing implementation files. " : ""}Repair only these confirmed plugin-local findings. Preserve working behavior and public SDK contracts. Use the host-specified response format for the approved paths.\n${JSON.stringify(report.findings)}\n${interactionRepairDiagnostics(report.findings)}`,
                             context: requestContexts.referenceContext,
@@ -4659,8 +4741,9 @@ ${problemsContext}`);
                             //noinspection ExceptionCaughtLocallyJS
                             throw Object.assign(new Error(repaired?.error || "The workspace repair could not complete."), {guideRecovery: pluginGuideRecoveryMetadata(repaired)});
                         }
-                        const scopedRepair = mergeValidationRepairResponse(
-                            getAllProjectFiles().filter(file => repairPaths.includes(file.path)), repaired.content, repaired.effectiveRepairPaths || repairPaths);
+                        const scopedRepair = !providerPaths.length ? repaired.content : mergeValidationRepairResponse(
+                            getAllProjectFiles().filter(file => providerPaths.includes(file.path)), repaired.content,
+                            repaired.effectiveRepairPaths || providerPaths);
                         const execution = await executePlanResponse(scopedRepair, {allowProblemsRetry: true,onApplied:()=>{reviewChangesApplied=true;}});
                         reviewChangesApplied = reviewChangesApplied || execution.successCount > 0;
                         if (reviewChangesApplied) {
@@ -5040,7 +5123,8 @@ ${problemsContext}`);
         const targetFileContent = targetFilePath && targetFilePath !== currentModelPath
             ? (virtualFS.getLatestContent?.()[targetFilePath] || "")
             : "";
-        const currentFileText = targetFileContent || model.getValue();
+        const editorBaseline = model.getValue();
+        const currentFileText = targetFileContent || editorBaseline;
         const isTestFocusedRequest = /tests?\s+(?:are|is)\s+failing|failing tests?|test issue|run tests?.*fix|run tests?.*investigate|fix tests?/i.test(
             currentRequestRef.current?.prompt || "",
         );
@@ -5068,13 +5152,49 @@ ${problemsContext}`);
         };
         const checkEdits = async changes => {
             const before = getAllProjectFiles();
+            const scope = requestMeta.repairPaths || changes.map(file => file.path);
+            // A supplemental manifest must pass the same detached build and
+            // SDK checks as a workspace plan, even for a selected-range edit.
+            let prepared;
+            try {
+                prepared = await prepareFeatureChanges(before, changes, scope);
+                if (prepared.repair) {
+                    const assertCurrent = () => {
+                        prepared.assertCurrent();
+                        if (codeEditor.getModel() !== model || model.getValue() !== editorBaseline) {
+                            throw new Error('The editor changed during validation. No changes were applied.');
+                        }
+                    };
+                    const errors = await validateAiWorkspaceCandidate({
+                        files: prepared.files, workspaceFiles: before, readWorkspace: getAllProjectFiles,
+                        publishingReport: prepared.report, checkPublishing: window.electron.plugin?.checkPublishing,
+                        build: window.electron.plugin?.build, typecheck: window.electron.plugin?.typecheck,
+                        runTests: window.electron.plugin?.runTests ? data => runCandidateTests(data, window.electron.plugin.runTests) : undefined,
+                        assertActive: assertCurrent,
+                    });
+                    assertCurrent();
+                    if (errors.length) return refuseCandidate(errors.join('\n') + '\nNo changes were applied.', 'manifest-validation');
+                    applyAiWorkspaceFiles({files: prepared.files, existingFiles: before,
+                        assertScope: assertSnapshotUnchanged, remove: path => virtualFS.deleteFile(path, {exact: true}),
+                        write: (path, content) => {
+                            if (path === currentModelPath) model.pushEditOperations([], [{
+                                range: model.getFullModelRange(), text: content, forceMoveMarkers: true,
+                            }], () => null);
+                            else virtualFS.setFileContent(path, content);
+                        },
+                    });
+                    return {success: true, mode: 'patched-with-manifest', appliedFilePaths: prepared.files.map(file => file.path)};
+                }
+            } catch (error) {
+                return refuseCandidate(error.message, 'manifest-validation');
+            }
             const merged = new Map(before.map(file => [file.path, file]));
             for (const {path, content} of changes) {
                 if (!path) return refuseCandidate('Cannot check a change without a file path.', 'missing-target');
                 merged.set(path, {path, content});
             }
             const result = await validatePublishingChange(before, [...merged.values()], window.electron.plugin?.checkPublishing,
-                isNewPluginCreationRequest(requestPrompt));
+                isNewPluginCreationRequest(requestPrompt), prepared.report);
             assertSnapshotUnchanged();
             if ((changes.some(file => file.path === currentModelPath) && codeEditor.getModel() !== model)
                 || JSON.stringify(before) !== JSON.stringify(getAllProjectFiles())
@@ -6127,6 +6247,17 @@ ${problemsContext}`);
                     It does not delete files, snapshots, or provider-side data.
                 </p>
             </Alert>
+            {manifestApproval && <Alert isOpen icon="document" intent="primary"
+                confirmButtonText="Include /package.json" cancelButtonText="Keep files unchanged"
+                canEscapeKeyCancel onConfirm={() => finishManifestApproval(true)} onCancel={() => finishManifestApproval(false)}>
+                <strong>Include /package.json in this repair?</strong>
+                <p>The registry requires an update to <code>fdo.compatibility.features</code>. This may exclude older hosts.</p>
+                {manifestApproval.move && <p>Move the existing <code>fdo.features</code> requirements into the compatibility list.</p>}
+                {manifestApproval.additions.length > 0 && <p>Add <code>{manifestApproval.additions.join(', ')}</code>.</p>}
+                <ul>{manifestApproval.evidence.map(({feature, location}) =>
+                    <li key={feature}><code>{feature}</code> used at <code>{location}</code></li>)}</ul>
+                <p>FDO will validate both changes together. This grants no permissions. Declining leaves all files unchanged.</p>
+            </Alert>}
             {decision && <AiCodingDecisionDialog key={decision.decisionId} decision={decision} generation={fileProgress}
                 onAnswer={answerDecision} onStop={handleStopRequest}/>}
             <Dialog isOpen={!!skillReview} title={skillReview?.proposal ? "Fix plugin guide draft" : "Review plugin guide"} canEscapeKeyClose={false} canOutsideClickClose={false} isCloseButtonShown={false} className={styles["guide-review-dialog"]}>

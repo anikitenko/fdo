@@ -63,12 +63,13 @@ describe('local diagnostics for a compact file repair', () => {
         expect(JSON.stringify(saved())).not.toContain('private');
     });
 
-    test('records both malformed attempts without retaining reply text', async () => {
-        const {result, request} = repair(['private-prose', '{"edits":[']);
+    test('records both malformed attempts and the isolated fallback without retaining reply text', async () => {
+        const {result, request} = repair(['private-prose', '{"edits":[', 'private-isolated-reply']);
         await expect(result).rejects.toThrow('expected one complete JSON edits object');
-        expect(request).toHaveBeenCalledTimes(2);
+        expect(request).toHaveBeenCalledTimes(3);
+        expect(request.mock.calls[2][0].prompt).toContain('ISOLATED SINGLE RANGE REPAIR');
         const invalid = {replyShape: 'invalid JSON', reason: 'expected one complete JSON edits object'};
-        expect(saved()).toMatchObject({status: 'failed', attempts: [invalid, invalid]});
+        expect(saved()).toMatchObject({status: 'failed', attempts: [invalid, invalid, invalid]});
         expect(JSON.stringify(saved())).not.toContain('private');
     });
 

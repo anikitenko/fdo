@@ -40,7 +40,7 @@ export const GatewayEvent = z.discriminatedUnion('type', [
 
 // Keep the existing schema-specific errors and repair budgets. A native
 // lines envelope must pass its line limits before conversion to content.
-function stagedReply(reply, {target, sources, compact, singleRange, recovery, validateWorkspaceFile}) {
+function stagedReply(reply, {target, sources, compact, singleRange, recovery, validateWorkspaceFile, compactDiagnostic}) {
     const trimmed = reply.trim();
     const json = trimmed.replace(/^\x60{3}(?:json)?[ \t]*\r?\n([\s\S]*)\r?\n\x60{3}$/i, '$1');
     let value;
@@ -71,18 +71,22 @@ function stagedReply(reply, {target, sources, compact, singleRange, recovery, va
     if (compact) {
         if (!sources.has(target)) throw new Error('Missing immutable repair source');
         if (value) rejectDuplicateKeys(json);
-        return createAnchoredWorkspaceRepair(sources.get(target)).fileResponse(reply, target, true);
+        return createAnchoredWorkspaceRepair(sources.get(target)).fileResponse(reply, target, true, compactDiagnostic);
     }
     if (value?.edits || Array.isArray(value) || value?.files) return reply;
     if (value?.path || value?.lines || value?.content) {
         validateWorkspaceFile(json, target);
         return json;
     }
-    if (target !== '/SKILL.md' && /^[ \t]*\x60{3}/m.test(trimmed)
-        && !/^\x60{3}\w*[ \t]*\r?\n[\s\S]*\r?\n\x60{3}$/.test(trimmed)) {
-        throw Object.assign(new Error('Expected only the complete fenced file'), {
-            code: 'INVALID_WORKSPACE_FILE', reason: 'Mixed source and instructions',
-        });
+    // Providers may explain a single source block. Leave fence counting and
+    // path validation to the file decoder, but never discard another action.
+    if (target !== '/SKILL.md' && /^[ \t]*\x60{3}/m.test(trimmed)) {
+        const surrounding = trimmed.replace(/^[ \t]*\x60{3}\w*[ \t]*\r?\n[\s\S]*?\r?\n[ \t]*\x60{3}[ \t]*(?=\r?$)/gm, '');
+        if (/[\x60{}[\]<>;]|(?:^|\s)\/\S+|\b(?:delete|remove|rename|replace|create|write|run|execute|install|modify|change|edit|update|apply|FDO_\w+)\b/i.test(surrounding)) {
+            throw Object.assign(new Error('Unexpected instructions outside the source block'), {
+                code: 'INVALID_WORKSPACE_FILE', reason: 'Mixed source and instructions',
+            });
+        }
     }
     return validateWorkspaceFile(reply, target, {allowSourceFence: true});
 }
@@ -131,6 +135,9 @@ function interpret(reply, context) {
     if (mode !== 'message') {
         const split = splitEditProgress(reply);
         const body = split?.body || reply;
+        // Keep completed response data local to the current file's recovery
+        // loop, even when the gateway rejects it before request() returns.
+        if (mode === 'file') context.onFileReply?.(body);
         const candidate = mode === 'file' ? stagedReply(body, context) : body;
         if (candidate === null) return [{type: 'DIAGNOSTIC', text: reply}];
         const actions = fileActions(candidate, context);
@@ -171,7 +178,7 @@ export function createCodingGateway({taskId, files = [], mode = 'message', targe
         function block(reason) {
             if (closed || attempts.get(stepId) !== attempt) return;
             closed = true;
-            onEvent(envelope({type: 'BLOCKED', reason}));
+            onEvent(envelope({type: 'BLOCKED', reason: String(reason)}));
         }
 
         // Sequence numbers, when available, refer to answer chunks only.
