@@ -185,11 +185,12 @@ ${selected.value === 'ssh' ? '## Connection setup\n/profile-ui.ts contains self-
 Use supported @anikitenko/fdo-sdk APIs. DOM builders return HTML strings, not browser elements. Backend handlers receive unknown input: validate it before use. renderOnLoad bindings run in the iframe, so callbacks must not rely on backend closure variables. Preserve all CSS style entries and register them through DOM.createClassFromStyle.
 
 ## Extending and validating
-Run Tests, then Build / Compile in the IDE. These instructions do not claim any tests have run for this workspace.
+Run Tests, then Build / Compile in the IDE. After edits, check Registry in the editor or run fdo validate . --publishing --json. Confirm the local source check passes before release.
+${selected.registryWarning ? 'This starter requires changes before registry publishing. ' + selected.registryWarning : ''} These instructions do not claim any tests have run for this workspace.
 ${selected.value === 'service' ? 'To connect a real service, replace the demo adapter, declare the required capabilities, and use the current host network/auth contracts. Request endpoint scope and credentials explicitly; never hard-code secrets or send requests from render(). Keep demo mode available for tests.' : 'Keep tests meaningful when changing behavior and preserve unrelated functionality.'}
 ${['dashboard', 'horDivided', 'verDivided', 'splitGrid'].includes(selected.value) ? 'Quickbar and sidebar actions name handlers registered in init(). The host selects the plugin and refreshes its view after successful actions.' : ''}
 `;
-    files['/AGENTS.md'] = `Read SKILL.md for this plugin's architecture, UI bindings and test entry points. Preserve unrelated changes. Verify SDK exports against the installed FDO tooling. Review capability changes with the user. Run workspace CLI validate, compile and test against this directory and record the results. Keep SKILL.md current when behavior changes. Signing and publication require separate authorization.
+    files['/AGENTS.md'] = `Read SKILL.md for this plugin's architecture, UI bindings and test entry points. Preserve unrelated changes. Verify SDK exports against the installed FDO tooling. Review capability changes with the user. Run workspace CLI validate, compile and test against this directory. After each change run fdo validate . --publishing --json and report remaining registry blockers. Require a successful publishing check in release CI. Keep SKILL.md current when behavior changes. Signing and publication require separate authorization.
 `;
     files['/README.md'] = `# ${title.replace(/[\r\n]/g, ' ')}
 
@@ -200,6 +201,7 @@ ${selected.description}
 1. Open /index.ts to customize metadata and handlers.
 2. Run Tests in the editor.
 3. Build / Compile and Deploy when ready.
+4. Run fdo validate . --publishing --json before registry export. ${selected.registryWarning || 'A passing source check does not verify signing or acceptance by the registry.'}
 
 Read /SKILL.md before changing the workspace. Existing saved workspaces are restored without applying this template over them.
 `;

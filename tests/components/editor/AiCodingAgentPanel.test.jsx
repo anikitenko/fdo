@@ -560,6 +560,7 @@ beforeEach(() => {
     window.electron.system.getExternalReferenceKnowledge = jest.fn().mockResolvedValue({ success: true, results: [] });
     window.electron.plugin = {
         ...(window.electron.plugin || {}),
+        checkPublishing: jest.fn().mockResolvedValue({valid: true, errors: []}),
         typecheck: jest.fn().mockResolvedValue({success: true}),
         build: jest.fn().mockResolvedValue({success: true}),
         runTests: jest.fn().mockResolvedValue({success: true, skipped: false}),
@@ -2649,6 +2650,78 @@ describe("AiCodingAgentPanel auto-apply patch flow", () => {
         const serializedPayload = JSON.stringify(call);
         expect(serializedPayload).toContain("runtime.log");
         expect(serializedPayload).toContain(exactLogLine);
+    });
+
+    test('rejects a direct edit before writing and validates the corrected retry', async () => {
+        const initial = 'const label = "Old";';
+        const model = {getLanguageId: () => 'typescript', getValue: () => initial, getValueInRange: () => '',
+            getFullModelRange: () => ({startLineNumber:1, startColumn:1, endLineNumber:1, endColumn:21}), pushEditOperations: jest.fn()};
+        const files = {'/index.ts': initial, '/package.json': '{}'};
+        virtualFS.getLatestContent.mockReturnValue(files);
+        const error = 'DANGEROUS_RUNTIME_API: index.ts:1:15: Reference to navigator is forbidden.';
+        window.electron.plugin.checkPublishing.mockImplementation(async entries => {
+            const failed = entries.some(file => file.content.includes('navigator.platform'));
+            return {valid: !failed, errors: failed ? [error] : []};
+        });
+        const fix = window.electron.aiCodingAgent.fixCode;
+        fix.mockImplementation(async ({requestId}) => {
+            const line = fix.mock.calls.length === 1 ? 'const label = navigator.platform;' : 'const label = "Ctrl or Command";';
+            const content = ['```patch','File: /index.ts','<<<<<<< SEARCH',initial,'=======',line,'>>>>>>> REPLACE','```'].join('\n');
+            streamHandlers.done?.({requestId, fullContent: content});
+            return {success: true, requestId, content};
+        });
+        render(<TestHarness codeEditor={{getSelection: () => null, getModel: () => model, focus: jest.fn()}}/>);
+        await screen.findByLabelText('AI Assistant');
+        fireEvent.change(screen.getByLabelText('Changes'), {target: {value: 'apply'}});
+        fireEvent.change(screen.getByLabelText('Action'), {target: {value: 'fix'}});
+        fireEvent.change(screen.getByLabelText(/Describe the error/i), {target: {value: 'Fix the shortcut label.'}});
+        fireEvent.click(screen.getByRole('button', {name: /Submit/i}));
+        await waitFor(() => expect(fix).toHaveBeenCalledTimes(2));
+        expect(fix.mock.calls[1][0].error).toContain(error);
+        await waitFor(() => expect(model.pushEditOperations).toHaveBeenCalledTimes(1));
+        expect(model.pushEditOperations.mock.calls[0][1][0].text).toContain('Ctrl or Command');
+    });
+
+    test('Smart answers a registry rejection without editing or searching runtime logs', async () => {
+        window.electron.aiCodingAgent.explainCode.mockResolvedValue({success: true, content: 'Verify account ownership.'});
+        render(<TestHarness/>);
+        await screen.findByLabelText('AI Assistant');
+        fireEvent.change(screen.getByLabelText('Action'), {target: {value: 'smart'}});
+        fireEvent.change(screen.getByLabelText(/Describe what you want to do/i), {
+            target: {value: 'Why did the registry reject my upload for account ownership?'},
+        });
+        fireEvent.click(screen.getByRole('button', {name: /Submit/i}));
+        await waitFor(() => expect(window.electron.aiCodingAgent.explainCode).toHaveBeenCalled());
+        const request = window.electron.aiCodingAgent.explainCode.mock.calls[0][0];
+        expect(request.context).toContain('Read only');
+        expect(request.context).toContain('No signing or remote checks were performed');
+        expect(window.electron.plugin.getLogTrace).not.toHaveBeenCalled();
+        expect(virtualFS.setFileContent).not.toHaveBeenCalled();
+    });
+
+    test.each(['', 'unrelated plugin log'])('Smart fix uses the full registry report instead of logs (%s)', async combined => {
+        const errors = Array.from({length: 17}, (_, i) => 'DANGEROUS_RUNTIME_API: view.ts:' + (i + 1) + ':1: Reference to window is forbidden.');
+        window.location.hash = '#/editor?data=' + encodeURIComponent(JSON.stringify({name: 'demo'}));
+        virtualFS.getLatestContent.mockReturnValue({'/view.ts': 'window.clearTimeout(timer);\n'.repeat(17), '/index.ts': 'export {}'});
+        window.electron.plugin.getLogTrace.mockResolvedValue({success: !!combined, combined});
+        window.electron.plugin.checkPublishing.mockResolvedValue({valid: false, errors});
+        window.electron.aiCodingAgent.fixCode.mockResolvedValue({success: true, content: 'Review required.'});
+        const model = {getLanguageId: () => 'typescript', getValue: () => 'export {}', getValueInRange: () => ''};
+        render(<TestHarness codeEditor={{getSelection: () => null, getModel: () => model, focus: jest.fn()}}/>);
+        await screen.findByLabelText('AI Assistant');
+        fireEvent.change(screen.getByLabelText('Action'), {target: {value: 'smart'}});
+        fireEvent.change(screen.getByLabelText(/Describe what you want to do/i), {
+            target: {value: 'Please fix the following errors.\nRegistry publishing check failed:\n' + errors.join('\n')},
+        });
+        fireEvent.click(screen.getByRole('button', {name: /Submit/i}));
+        await waitFor(() => expect(window.electron.aiCodingAgent.fixCode).toHaveBeenCalled());
+        const request = window.electron.aiCodingAgent.fixCode.mock.calls[0][0];
+        expect(request.targetFilePath).toBe('/view.ts');
+        expect(request.context).toContain('Current local registry source findings');
+        expect(request.context).toContain('view.ts:17:1');
+        expect(request.context).not.toContain('Runtime verification instructions');
+        expect(window.electron.plugin.getLogTrace).not.toHaveBeenCalled();
+        expect(window.electron.plugin.activate).not.toHaveBeenCalled();
     });
 
     test("uses runtime verification guidance for quoted log confirmation prompts", async () => {

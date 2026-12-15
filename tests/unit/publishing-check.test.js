@@ -42,7 +42,7 @@ test('coding context provides concrete diagnostics while excluding private files
     const context = buildPublishingAgentContext(Object.entries(files).map(([path, content]) => ({path: '/' + path, content})));
     expect(context).toContain('Source policy passed.');
     expect(context).toContain('scripts, "internalConfig"');
-    expect(context).toContain('advisory for generic requests');
+    expect(context).toContain('Every proposed plugin must pass the local registry check');
     expect(context).not.toContain('PRIVATE_KEY_MARKER');
     expect(context).not.toContain('SECRET_MARKER');
     expect(context).toContain('window.FDOCharts.create(...)');

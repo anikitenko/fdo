@@ -18,7 +18,9 @@ export function buildSingleFileApplyRetryPrompt({
     return `${originalPrompt}
 
 IMPORTANT RETRY INSTRUCTION:
-${explicitValueFailure
+${normalizedFailure.startsWith('Registry publishing check failed:')
+        ? "The proposed change failed local registry validation before application. Fix every listed violation with supported APIs while preserving behavior. Use the original file as the patch base. Do not suppress validation or hide files."
+        : explicitValueFailure
         ? "Your previous executable candidate did not satisfy an exact quoted value required by the original request. Correct the actual source assignment; prose claiming the value is present does not count."
         : `Your previous response was too partial to apply safely to the ${hasSelection ? "selected code" : "target file"}.
 It looked like a recommendation or small snippet instead of an executable ${action} for the ${hasSelection ? "selected region" : "target file"}.`}

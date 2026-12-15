@@ -228,3 +228,18 @@ test.each(['DEPLOY_FROM_EDITOR','SAVE_FROM_EDITOR','SIGN'])('registry-managed pl
     const result=await handler({sender:{send:jest.fn()}},channelKey==='SIGN'?'registry-plugin':{name:'registry-plugin',sandbox:'draft'},'root');
     expect(result.success).toBe(false);expect(result.error).toMatch(/registry|Registry/);
 });
+
+test('registry preflight checks supplied unsaved content without deploying it', async () => {
+    const {ipcMain} = require('electron');
+    const {registerPluginHandlers} = require('../../src/ipc/plugin');
+    const {PluginChannels} = require('../../src/ipc/channels');
+    const {publishingFixture} = require('../helpers/publishingFixture');
+    ipcMain.handle.mockClear();
+    registerPluginHandlers();
+    const handler = ipcMain.handle.mock.calls.find(([channel]) => channel === PluginChannels.CHECK_PUBLISHING)[1];
+    const files = Object.entries(publishingFixture()).map(([name, content]) => ({path: '/' + name, content}));
+    expect((await handler({}, files)).valid).toBe(true);
+    const invalid = await handler({}, [...files, {path:'/view.ts', content:'navigator.platform;'}]);
+    expect(invalid.valid).toBe(false);
+    expect(invalid.errors[0]).toMatch(/DANGEROUS_RUNTIME_API: view.ts:1:1/);
+});

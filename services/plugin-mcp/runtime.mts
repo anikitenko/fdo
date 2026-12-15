@@ -1,7 +1,7 @@
 import {McpServer} from '@modelcontextprotocol/sdk/server/mcp.js';
 import {StdioServerTransport} from '@modelcontextprotocol/sdk/server/stdio.js';
 import {z} from 'zod';
-import {authorize, inspect, scaffold, validateStarter, verify} from './workspace.mts';
+import {authorize, inspect, scaffold, validatePublishing, validateStarter, verify} from './workspace.mts';
 
 import {withStore,save,overview} from '../feedback/store.mjs';
 import {overviewSchema,overviewFilters} from '../feedback/overview.mts';
@@ -117,6 +117,10 @@ export async function startPluginMcp(args: string[], runtime: {
     operation('scaffold_plugin', 'Generate the official blank starter as files for review', {
         name: z.string().max(48).regex(/^[a-z][a-z0-9]*(?:-[a-z0-9]+)*$/)
     }, {template: z.literal('blank'), files: z.record(z.string(), z.string())}, async ({name}, signal) => result(await scaffold(name, signal, runtime.cliArgs)));
+    operation('validate_publishing', 'Check supplied plugin source against local registry rules. Include all source files and package.json, omit secrets. Does not read the checkout, sign or upload.', {
+        files: z.record(z.string().max(1024), z.string().max(1024 * 1024)).refine(files => Object.keys(files).length <= 998)
+    }, {valid: z.boolean(), errors: z.array(z.string()), notes: z.array(z.string()), scope: z.literal('supplied-source')},
+        async ({files}, signal) => result(await validatePublishing(files, signal, runtime.cliArgs)));
     operation('validate_plugin', 'Validate the four standard starter inputs using the FDO CLI', {},
         {valid: z.literal(true), inputs: z.array(z.string()), scope: z.literal('starter-inputs')},
         async (_, signal) => result(await validateStarter(signal, runtime.cliArgs)));

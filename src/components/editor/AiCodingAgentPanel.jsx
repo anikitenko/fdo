@@ -1,3 +1,5 @@
+import {publishingIntent, publishingTarget, publishingContext, wantsPublishingRepair} from './utils/publishingIntent';
+import {validatePublishingChange, readPublishingReport} from './utils/publishingValidation';
 import {answerPaths} from '../../utils/ai/generation/repairDecision';
 import {validateAiPackageChanges} from '../../utils/sdk/pluginAuthoringContract';
 import CodexSetup from '../settings/panels/CodexSetup';
@@ -2242,7 +2244,9 @@ export default function AiCodingAgentPanel({ codeEditor, response, setResponse, 
         setIsLoading(true);
         scheduleRequestTimeout(selectedAssistant?.provider || "");
         pushRequestStatus(
-            requestMeta.applyFailure
+            requestMeta.applyFailure?.startsWith('Registry publishing check failed:')
+                ? "The proposed edit failed registry validation. Retrying once with the source diagnostics."
+                : requestMeta.applyFailure
                 ? "The previous AI patch did not apply cleanly. Requesting a more specific executable patch or a full corrected file."
                 : `AI response was too partial to apply safely. Requesting an executable patch or full ${requestMeta.hasSelection ? "selected-code" : "file"} rewrite.`,
             { phase: "single-file-retry" },
@@ -2786,11 +2790,12 @@ Rules:
             return { success: false, error: "Failed to create snapshot before applying changes." };
         }
 
-        const insertResult = insertCodeIntoEditor(contentToApply);
+        const insertResult = await insertCodeIntoEditor(contentToApply);
         if (!insertResult?.success) {
             const shouldRetrySingleFile =
                 !singleFileRetryInFlightRef.current &&
                 (
+                    insertResult?.mode === "publishing" ||
                     insertResult?.mode === "explicit-value-mismatch" ||
                     insertResult?.mode === "unsafe-partial-selection" ||
                     insertResult?.mode === "unsafe-no-selection" ||
@@ -3470,6 +3475,8 @@ Rules:
                 files, workspaceFiles: getAllProjectFiles(), readWorkspace: getAllProjectFiles,
                 requiredInteractionPaths, requiredTestRuns,
                 staticOnly: pluginValidation.errors.length > 0,
+                checkPublishing: window.electron.plugin?.checkPublishing,
+                newPlugin: isNewPluginCreationRequest(currentRequestRef.current?.userPrompt || ''),
                 build: window.electron.plugin?.build,
                 typecheck: window.electron.plugin?.typecheck,
                 runTests: window.electron.plugin?.runTests ? data => runCandidateTests(data, window.electron.plugin.runTests) : undefined,
@@ -3885,7 +3892,9 @@ ${problemsContext}`);
         if (fileTarget.error && !retainedReview) {setError(fileTarget.error); return;}
         const requestPrompt = String(promptOverride ?? prompt).trim() || (fileTarget.code && explicitAction === 'explain'
             ? 'Explain this code.' : fileTarget.code && explicitAction === 'fix' ? 'Fix confirmed errors in this code. Preserve unrelated behavior.' : '');
-        const investigationRequest = explicitAction === 'smart' && !isNewPluginCreationRequest(requestPrompt) && (isInvestigationPrompt(requestPrompt)
+        const publishing = publishingIntent(requestPrompt, conversationRef.current) && !isNewPluginCreationRequest(requestPrompt);
+        const publishingRepair = publishing && wantsPublishingRepair(explicitAction, requestPrompt);
+        const investigationRequest = !publishing && explicitAction === 'smart' && !isNewPluginCreationRequest(requestPrompt) && (isInvestigationPrompt(requestPrompt)
             || /^(?:please )?(?:continue|keep going|go on)[.!]?$/i.test(requestPrompt) && responseRef.current.includes('Investigation actions:'));
         const reviewRequest = !!retainedReview || explicitAction === 'smart' && isWorkspaceQualityReviewPrompt(requestPrompt) || investigationRequest;
         const requestAction = reviewRequest ? "smart" : explicitAction;
@@ -3894,7 +3903,7 @@ ${problemsContext}`);
         let reviewReport = null;
         let reviewedBaseline = null;
         let requestSucceeded = false;
-        const requestAutoApply = requestAction !== 'explain' && (requestAction !== 'generate' || !!fileTarget.path) && (reviewRecoveryMode === 'repair' || !investigationRequest || isWorkspaceQualityReviewPrompt(requestPrompt) || investigationAllowsRepair(requestPrompt))
+        const requestAutoApply = (!publishing || publishingRepair) && requestAction !== 'explain' && (requestAction !== 'generate' || !!fileTarget.path) && (reviewRecoveryMode === 'repair' || !investigationRequest || isWorkspaceQualityReviewPrompt(requestPrompt) || investigationAllowsRepair(requestPrompt))
             && (typeof autoApplyOverride === "boolean" ? autoApplyOverride : autoApplyRef.current);
         if (!requestPrompt) return;
         
@@ -3967,9 +3976,14 @@ ${problemsContext}`);
             const selectedCode = ['generate', 'edit', 'fix', 'explain'].includes(requestAction) ? fileTarget.code : getSelectedCode();
             const refreshedProjectFiles = getAllProjectFiles();
             const requestedRepairPaths = readWorkspaceRepairScope(requestPrompt, refreshedProjectFiles);
+            const localPublishing = publishing
+                ? await readPublishingReport(refreshedProjectFiles, window.electron.plugin?.checkPublishing).catch(() => null)
+                : null;
+            const publishingFile = publishing && publishingTarget(refreshedProjectFiles,
+                localPublishing?.errors.length ? localPublishing.errors : requestPrompt.split('\n'));
             const requestWantsFailureDiagnosis = requestAction === 'fix' || shouldRunTestsBeforeAiRequest(requestPrompt)
                 || /\b(?:fix|repair|debug|diagnos\w*|investigat\w*|troubleshoot\w*)\b|\b(?:tests? (?:are |is )?failing|build failed|current problems|not working)\b/i.test(requestPrompt);
-            const derivedFailingFile = !selectedCode && requestWantsFailureDiagnosis
+            const derivedFailingFile = publishing ? (requestAction === "smart" && !selectedCode ? publishingFile : null) : !selectedCode && requestWantsFailureDiagnosis
                 ? (
                     findLikelyFailingWorkspaceFile(refreshedProjectFiles)
                     || (
@@ -4022,7 +4036,7 @@ ${problemsContext}`);
                 reason: "deterministic",
             };
             if (
-                !reviewRequest && !requestedRepairPaths && shouldUseAiRoutingJudge({
+                !publishing && !reviewRequest && !requestedRepairPaths && shouldUseAiRoutingJudge({
                     requestedAction: requestAction,
                     prompt: requestPrompt,
                     selectedCode: effectiveSelectedCode,
@@ -4064,7 +4078,11 @@ ${problemsContext}`);
                 }
             }
 
-            if (requestedRepairPaths) routingDecision = {action: 'plan', createProjectFiles: false, executeWorkspacePlan: false};
+            if (publishing && requestAction === 'smart') {
+                routingDecision = {action: publishingRepair ? (effectiveSelectedCode ? 'fix' : 'smart') : 'explain',
+                    createProjectFiles: false, executeWorkspacePlan: false};
+            }
+            if (requestedRepairPaths && (!publishing || publishingRepair)) routingDecision = {action: 'plan', createProjectFiles: false, executeWorkspacePlan: false};
             if (reviewRequest) routingDecision = {action: "smart", createProjectFiles: false, executeWorkspacePlan: false};
             const createProjectFiles = routingDecision.createProjectFiles && routingDecision.action === "plan";
             const executeWorkspacePlan = routingDecision.executeWorkspacePlan && routingDecision.action === "plan";
@@ -4073,7 +4091,7 @@ ${problemsContext}`);
                 previousResponse: safePreviousResponse,
                 forceFollowUp: composerMode === "refine",
             });
-            if (reviewRequest) finalPrompt = requestPrompt;
+            if (reviewRequest || publishing) finalPrompt = requestPrompt;
             if (createProjectFiles) {
                 finalPrompt = buildProjectFilePlanPrompt({
                     prompt: requestPrompt,
@@ -4087,9 +4105,9 @@ ${problemsContext}`);
                 });
             }
 
-            const runtimeIntentForAction = detectAiPluginRuntimeIntent(finalPrompt);
+            const runtimeIntentForAction = detectAiPluginRuntimeIntent(publishing ? "" : finalPrompt);
             const workspaceQualityReview = isWorkspaceQualityReviewPrompt(finalPrompt);
-            const effectiveAction = requestAction === 'smart' && isInformationalOnlyPrompt(finalPrompt) && routingDecision.action !== "plan"
+            const effectiveAction = !publishing && requestAction === 'smart' && isInformationalOnlyPrompt(finalPrompt) && routingDecision.action !== "plan"
                 ? "smart"
                 : routingDecision.action;
             pendingAutoFileCreateRef.current = !reviewRequest && requestAutoApply && (createProjectFiles || executeWorkspacePlan || effectiveAction === "plan");
@@ -4097,14 +4115,14 @@ ${problemsContext}`);
             applyActionRef.current = effectiveAction;
             let testsAlreadyRun = false;
 
-            if (shouldRunTestsBeforeAiRequest(finalPrompt) && !requestAutoApply) {
+            if (!publishing && shouldRunTestsBeforeAiRequest(finalPrompt) && !requestAutoApply) {
                 pushRequestStatus(
                     "Review first is selected. Tests will be diagnosed; proposed fixes wait for your review.",
                     { phase: "tests" },
                 );
             }
 
-            if (requestAction === 'smart' && !reviewRequest && !requestedRepairPaths && shouldRunTestsBeforeAiRequest(finalPrompt) && requestAutoApply && !createProjectFiles && !executeWorkspacePlan) {
+            if (!publishing && requestAction === 'smart' && !reviewRequest && !requestedRepairPaths && shouldRunTestsBeforeAiRequest(finalPrompt) && requestAutoApply && !createProjectFiles && !executeWorkspacePlan) {
                 pushRequestStatus("Running plugin tests before diagnosing errors.", { phase: "tests" });
                 const testRepairComplete = await runIterativeTestRepairFlow({
                     basePrompt: finalPrompt,
@@ -4116,7 +4134,7 @@ ${problemsContext}`);
                 if (testRepairComplete) return;
             }
 
-            if (!reviewRequest && !requestedRepairPaths && shouldRunTestsBeforeAiRequest(finalPrompt) && !testsAlreadyRun) {
+            if (!publishing && !reviewRequest && !requestedRepairPaths && shouldRunTestsBeforeAiRequest(finalPrompt) && !testsAlreadyRun) {
                 pushRequestStatus("Running plugin tests before diagnosing errors.", { phase: "tests" });
                 const testRunResult = await runPluginTests();
                 if (reviewRequest) reviewTests = testRunResult;
@@ -4156,7 +4174,7 @@ ${problemsContext}`);
                     pluginId: currentPluginId,
                 })
                 : { context: "", traceResult: null };
-            const pluginLogsContext = !reviewRequest && (runtimeIntent.shouldProbe || runtimeIntent.wantsLogs || requestWantsFailureDiagnosis && getCurrentPluginId())
+            const pluginLogsContext = !publishing && !reviewRequest && (runtimeIntent.shouldProbe || runtimeIntent.wantsLogs || requestWantsFailureDiagnosis && getCurrentPluginId())
                 ? await getPluginLogsContext({
                     preloadedTraceResult: runtimeProbeResult?.traceResult || null,
                 })
@@ -4192,7 +4210,7 @@ ${problemsContext}`);
                 extractWorkspaceFileReferences(requestPrompt, refreshedProjectFiles),
             );
             const workspaceReferenceContext = formatWorkspaceReferenceContext(referencedWorkspaceFiles);
-            const includeIssueDiagnosis = shouldIncludeIssueDiagnosis({
+            const includeIssueDiagnosis = !publishing && shouldIncludeIssueDiagnosis({
                 prompt: finalPrompt,
                 action: effectiveAction,
             });
@@ -4222,7 +4240,7 @@ ${problemsContext}`);
             });
             const fastLocalEdit = isAiCodingFastLocalEditPrompt(finalPrompt, effectiveAction);
             const requestContexts = buildAiCodingAgentRequestContexts({
-                includeProjectContext: reviewRequest || includeProjectContext,
+                includeProjectContext: publishing || reviewRequest || includeProjectContext,
                 projectFiles: reviewRequest ? getAllProjectFiles() : refreshedProjectFiles,
                 currentFileContext,
                 currentFilePath,
@@ -4256,7 +4274,7 @@ ${problemsContext}`);
             requestContexts.projectContext = conversationContext + requestContexts.projectContext + styleReviewContext;
             requestContexts.referenceContext = conversationContext + requestContexts.referenceContext + styleReviewContext;
             const enhancedContext = requestContexts.projectContext;
-            const diagnosisContext = includeIssueDiagnosis && issueScope.summary
+            const diagnosisContext = publishing ? publishingContext(localPublishing, publishingRepair) : includeIssueDiagnosis && issueScope.summary
                 ? `${issueScope.summary}\nThis is a preliminary ${issueScope.kind} classification, not a confirmed root cause. Verify the specific diagnostic and its relevance to the current workspace before proposing changes.\n\n`
                 : "";
             const pluginRuntimeVerificationContext = buildPluginRuntimeVerificationContext({
@@ -4957,7 +4975,7 @@ ${problemsContext}`);
         finally { setIsOperationActive(false); setIsLoading(false); }
     };
 
-    const insertCodeIntoEditor = (contentOverride = "") => {
+    const insertCodeIntoEditor = async (contentOverride = "") => {
         assertSnapshotUnchanged();
         const contentToApply = contentOverride || responseRef.current || response;
         if (!codeEditor || !contentToApply) {
@@ -5004,6 +5022,25 @@ ${problemsContext}`);
                 ? {...currentRequestRef.current, applyFailure: error}
                 : currentRequestRef.current;
             return {success: false, mode, error};
+        };
+        const checkEdits = async changes => {
+            const before = getAllProjectFiles();
+            const merged = new Map(before.map(file => [file.path, file]));
+            for (const {path, content} of changes) {
+                if (!path) return refuseCandidate('Cannot check a change without a file path.', 'missing-target');
+                merged.set(path, {path, content});
+            }
+            const result = await validatePublishingChange(before, [...merged.values()], window.electron.plugin?.checkPublishing,
+                isNewPluginCreationRequest(requestPrompt));
+            assertSnapshotUnchanged();
+            if ((changes.some(file => file.path === currentModelPath) && codeEditor.getModel() !== model)
+                || JSON.stringify(before) !== JSON.stringify(getAllProjectFiles())
+                || currentRequestRef.current !== requestMeta) {
+                return refuseCandidate('Workspace changed during registry validation. Please retry.', 'stale-workspace');
+            }
+            if (result.errors.length) return refuseCandidate(result.detail, 'publishing');
+            pushRequestStatus(result.detail, {phase: 'publishing'});
+            return null;
         };
         const wholeFileWithSelection = replacement => {
             const range = model.getFullModelRange();
@@ -5063,6 +5100,11 @@ ${problemsContext}`);
                 const literalViolations = getExplicitQuotedAssignmentViolations(requestPrompt, candidates, targetFilePath || currentModelPath);
                 if (literalViolations.length) return refuseCandidate(`${literalViolations.join(' ')} No files were changed.`);
 
+                const refusal = await checkEdits(candidates.map(candidate => ({
+                    path: candidate.path, content: candidate.isCurrentEditorFile && !isEmptySelection
+                        ? wholeFileWithSelection(candidate.content) : candidate.content,
+                })));
+                if (refusal) return refusal;
                 candidates.forEach(candidate => {
                     if (candidate.isCurrentEditorFile) {
                         model.pushEditOperations([], [{
@@ -5140,6 +5182,8 @@ ${problemsContext}`);
             const literalViolations = getExplicitQuotedAssignmentViolations(requestPrompt,
                 [{path: candidatePath, content: metadataPatchedText}], candidatePath);
             if (literalViolations.length) return refuseCandidate(`${literalViolations.join(' ')} No files were changed.`);
+            const refusal = await checkEdits([{path: candidatePath, content: metadataPatchedText}]);
+            if (refusal) return refusal;
             const appliedSummary = buildAppliedChangeSummary({
                 filePath: targetFilePath || currentModelPath,
                 beforeText: currentFileText,
@@ -5204,6 +5248,8 @@ ${problemsContext}`);
         const literalViolations = getExplicitQuotedAssignmentViolations(requestPrompt,
             [{path: candidatePath, content: candidateText}], candidatePath);
         if (literalViolations.length) return refuseCandidate(`${literalViolations.join(' ')} No files were changed.`);
+        const refusal = await checkEdits([{path: candidatePath, content: candidateText}]);
+        if (refusal) return refusal;
         const appliedSummary = buildAppliedChangeSummary({
             filePath: targetFilePath || currentModelPath,
             beforeText: currentFileText,

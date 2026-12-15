@@ -30,7 +30,7 @@ test.each([
 test('an explicit interaction repair must remove existing hazards before candidate build',async()=>{
     const files=[file(bad)],build=jest.fn(),typecheck=jest.fn(async()=>({success:true}));
     expect(validateGeneratedInteractions(files,{baseline:files})).toEqual([]);
-    const errors=await validateAiWorkspaceCandidate({files,workspaceFiles:files,readWorkspace:()=>files,requiredInteractionPaths:['/view.ts'],
+    const errors=await validateAiWorkspaceCandidate({checkPublishing: async () => ({valid:true, errors:[]}), files,workspaceFiles:files,readWorkspace:()=>files,requiredInteractionPaths:['/view.ts'],
         build,typecheck,assertActive:()=>{}});
     expect(errors).toContainEqual(expect.stringContaining('SDK_ACTION_BINDING_REQUIRED'));
     expect(build).not.toHaveBeenCalled();

@@ -50,7 +50,7 @@ export async function runFdoCli(args, dependencies) {
             const result = scaffoldCliPlugin(resolvePath(input), {name: options.name, displayName: options.displayName, template: options.template});
             report('init', result, () => {
                 output.log(`Created ${result.name} (${result.template}) in ${result.directory}\n${result.files.length} files created.`);
-                output.log('Next: run fdo validate <path>, then fdo dev <path> with this workspace directory.');
+                output.log('Run fdo validate <path> and fdo validate <path> --publishing --json after edits. Use fdo dev <path> to preview.');
             });
         });
     program.command('package <path>').description('Pack a policy-checked development source ZIP')

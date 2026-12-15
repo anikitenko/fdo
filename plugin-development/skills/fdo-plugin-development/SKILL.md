@@ -30,7 +30,9 @@ Use the installed SDK declarations and examples to confirm signatures. Never inv
 
 Test behavior, denied access, malformed input, empty results and binding targets. Use deterministic adapters. Run validate, compile and test with the workspace CLI or equivalent editor actions. Inspect capabilities and diagnostics, fix their source, then rerun. Update the workspace guide with changed contracts and setup. Report actual results and remaining untested paths.
 
-For release, validate with --publishing, package unsigned source and verify its digest. Seek explicit authorization for signing with a selected identity and for registry submission. For standalone Docker projects run export and act on its portability report. Never manufacture grants to make export succeed.
+Run `fdo validate . --publishing --json` after generation and each edit. If only MCP is available, use `fdo_validate_publishing` with the complete source snapshot and omit secrets. In chat, ask for the editor's Registry report when you cannot run the check. Treat DANGEROUS_RUNTIME_API as a source finding. Inspect every reported location and use supported SDK callbacks. Never hide offending files or weaken policy. Report unresolved findings and distinguish an unchecked snapshot from a pass.
+
+For release, repeat the publishing check on the checkout, require exit code 0, package unsigned source and verify its digest. Seek explicit authorization for signing with a selected identity and for registry submission. For standalone Docker projects run export and act on its portability report. Never manufacture grants to make export succeed.
 
 With filesystem access consult [SDK and UI](references/implementation.md) or [delivery](references/delivery.md) as needed. Inside FDO use the supplied workspace and SDK context.
 

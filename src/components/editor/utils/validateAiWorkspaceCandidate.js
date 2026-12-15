@@ -1,3 +1,4 @@
+import {validatePublishingChange} from './publishingValidation';
 import {validateAiDeploymentChanges,workspaceDeployment} from '../../../utils/plugins/deployment/workspaceDeployment';
 import {validatePluginAcceptanceCriteria, readPluginAcceptanceCriteria} from '../../../utils/plugins/authoring/pluginAcceptanceCriteria';
 import {validateGeneratedCssCycles} from '../../../utils/plugins/validation/generatedCssCycles';
@@ -12,11 +13,12 @@ const fingerprint = files => JSON.stringify(files.map(({path, content}) => [path
 
 // Compile a detached candidate, including retained dependencies. Never mutate
 // editor models while awaiting a build, and never apply over concurrent edits.
-export async function validateAiWorkspaceCandidate({files, workspaceFiles, readWorkspace, build, typecheck, runTests, staticOnly = false, requiredInteractionPaths = [], requiredTestRuns = [], onTestStart, onTestFailure, assertActive, onVerification = () => {}}) {
+export async function validateAiWorkspaceCandidate({files, workspaceFiles, readWorkspace, checkPublishing, newPlugin, build, typecheck, runTests, staticOnly = false, requiredInteractionPaths = [], requiredTestRuns = [], onTestStart, onTestFailure, assertActive, onVerification = () => {}}) {
     const report = {
         changedPaths: files.map(file => file.path),
         checks: [
             {id: 'contracts', label: 'Workspace imports, calls and CSS dependencies', status: 'pending'},
+            {id: 'publishing', label: 'Registry source check', status: 'pending'},
             {id: 'build', label: 'Candidate build and installed SDK checks', status: 'pending'},
             {id: 'tests', label: 'Candidate tests', status: 'pending'},
             {id: 'types', label: 'TypeScript check before application', status: 'pending'},
@@ -66,6 +68,11 @@ export async function validateAiWorkspaceCandidate({files, workspaceFiles, readW
         const deployment=workspaceDeployment(candidate);
         update('deployment',deploymentErrors.length?'failed':deployment.status==='declared'?'passed':'not-run',deploymentErrors.length?deploymentErrors.join('\n'):'Declaration checked against the host catalog. CLI installation, authentication and cloud authorization were not run. '+deployment.nextStep);
         update('contracts', errors.length ? 'failed' : 'passed', errors.join('\n'));
+        update('publishing', 'running');
+        const publishing = await validatePublishingChange(workspaceFiles, candidate, checkPublishing, newPlugin);
+        assertCurrent();
+        update('publishing', publishing.status, publishing.detail);
+        errors.push(...publishing.errors);
         update('acceptance', 'running');
         const acceptanceErrors = validatePluginAcceptanceCriteria(candidate);
         errors.push(...acceptanceErrors);

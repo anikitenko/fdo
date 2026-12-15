@@ -313,6 +313,9 @@ export const CreatePluginDialog = ({show, close}) => {
                     <div className={styles.templateFeatures} aria-live="polite">
                         <span>Included:</span> {selectedTemplate.features.map(feature => <Tag key={feature} variant="minimal">{feature}</Tag>)}
                     </div>
+                    {selectedTemplate.registryWarning && <Callout intent="warning" title="Changes required for registry publishing">
+                        {selectedTemplate.registryWarning} Choose Blank for a registry-compatible starting point.
+                    </Callout>}
                 </fieldset>
                 <Button fill type="submit" text={`Open editor · ${selectedTemplate.title}`} intent="primary"
                         endIcon="share" loading={openingEditor} disabled={!validation.valid || nameInventory.status !== 'ready' || openingEditor}/>
@@ -331,6 +334,11 @@ export const CreatePluginDialog = ({show, close}) => {
                     <FormGroup label="Plugin ID" labelFor="import-plugin-id" helperText={existing || blocked ? <span role="status">{blocked || (existing?.gitops ? 'GitOps sync is paused. Review the local replacement.' : 'Already installed. Review the replacement or choose another ID to keep both.')}</span> : <>{validation.message}{draftControls}</>} intent={existing ? 'warning' : !validation.valid ? 'danger' : 'none'} style={{marginTop: 16}}>
                         <InputGroup id="import-plugin-id" value={pluginName} disabled={createLoading || draftBusy} onValueChange={setPluginName}/>
                     </FormGroup>
+                    {importPreview.publishing && <details>
+                        <summary>{importPreview.publishing.valid ? 'Registry source check passed' :
+                            'Registry source check failed · ' + importPreview.publishing.errors.length + ' issues (import still available)'}</summary>
+                        <div style={{maxHeight: 160, overflow: 'auto', whiteSpace: 'pre-wrap'}}>{importPreview.publishing.errors.join('\n')}</div>
+                    </details>}
                     <p className="bp6-text-muted">{importPreview.hasSource ? `Source: ${importPreview.sourceEntry}. ` : ''}{importPreview.hasCompiled ? `Runtime: ${importPreview.entryPoint}.` : 'A runtime bundle will be built locally.'}</p>
                     <FormGroup label="Import as" labelFor="plugin-import-mode">
                         <HTMLSelect id="plugin-import-mode" value={importMode} disabled={createLoading} onChange={event => setImportMode(event.target.value)} options={[

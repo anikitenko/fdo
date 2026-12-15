@@ -225,6 +225,7 @@ export const PluginChannels = withPrefix('plugin', {
     SHARED_LOGIC_GRANT: 'plugin-shared-logic-grant',
     RESTART: 'restart-plugin-runtime',
     UI_MESSAGE: 'ui-message',
+    CHECK_PUBLISHING: 'plugin-check-publishing',
     TYPECHECK: 'plugin-typecheck',
     BUILD: 'build',
     RUN_TESTS: 'run-tests',

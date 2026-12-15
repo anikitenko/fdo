@@ -19,7 +19,7 @@ async function connect(t, ...args) {
 const call = (client, name, args = {}) => client.callTool({name:'fdo_' + name, arguments:args});
 test('catalog and unapproved workspace', async t => {
     const c = await connect(t);
-    assert.equal((await c.listTools()).tools.length, 26);
+    assert.equal((await c.listTools()).tools.length, 27);
     for (const {uri} of (await c.listResources()).resources) assert.ok((await c.readResource({uri})).contents[0].text);
     assert.equal((await call(c,'inspect_plugin')).structuredContent.code,'WORKSPACE_UNAUTHORIZED');
 });
@@ -64,6 +64,13 @@ test('workspace adapters and enforcement over stdio', async t => {
     assert.ok(files['index.ts']);
     for (const [name, source] of Object.entries(files)) await writeFile(join(dir,name),source);
     assert.equal((await call(c,'validate_plugin')).structuredContent.valid,true);
+    const clean = await call(c, 'validate_publishing', {files});
+    assert.equal(clean.structuredContent.valid, true, JSON.stringify(clean.structuredContent));
+    const rejected = await call(c, 'validate_publishing', {files: {...files, 'ui/view.ts': 'navigator.platform;'}});
+    assert.equal(rejected.structuredContent.valid, false);
+    assert.match(rejected.structuredContent.errors.join('\n'), /DANGEROUS_RUNTIME_API: ui\/view.ts:1:1/);
+    assert.equal(rejected.structuredContent.scope, 'supplied-source');
+    assert.ok((await call(c, 'validate_publishing', {files: {'../outside.ts': ''}})).isError);
     const manifest = join(dir,'package.json');
     await writeFile(manifest, JSON.stringify({fdo:{},password:'test-private-value'}));
     assert.deepEqual((await call(c,'inspect_plugin')).structuredContent,{hasFdoManifest:true});

@@ -1,3 +1,4 @@
+import {checkPublishingWorkspace} from '../utils/plugins/publishing/publishingWorkspace';
 import {folderReplacement} from '../utils/plugins/importing/folderReplacement';
 import {COMPARE_SCRIPT} from '../utils/plugins/runtime/userscriptComparison';
 import {PICK_TAB} from '../utils/plugins/runtime/pluginTabPicker';
@@ -892,6 +893,7 @@ export function registerPluginHandlers() {
             const previewMetadata = value => value ? Object.fromEntries(['name', 'version', 'author', 'description', 'icon'].map(key => [key, typeof value[key] === 'string' ? value[key] : ''])) : null;
             return {success: true, token, proposedId: snapshot.proposedId, metadata: previewMetadata(snapshot.metadata), metadataError, sourceMetadata: previewMetadata(snapshot.sourceMetadata), sourceMetadataError,
                 compatibility: snapshot.compatibility, sourceCompatibility: snapshot.sourceCompatibility,
+                publishing: snapshot.sourceEntry ? checkPublishingWorkspace(snapshot.files) : null,
                 hasSource: !!snapshot.sourceEntry, hasCompiled: snapshot.hasCompiled, signed: snapshot.signed,
                 sourceEntry: snapshot.sourceEntry, entryPoint: snapshot.runtimeEntry, fileCount: snapshot.files.length, bytes: snapshot.bytes};
         } catch (error) {return {success: false, error: error.message};}
@@ -2335,6 +2337,7 @@ export function registerPluginHandlers() {
 
     ipcMain.handle(PluginChannels.GET_DOCTOR_PRESENTATION, (_event, diagnostics, options) => normalizePluginDoctorPresentation(diagnostics, options));
 
+    ipcMain.handle(PluginChannels.CHECK_PUBLISHING, (_event, files) => checkPublishingWorkspace(files));
     ipcMain.handle(PluginChannels.TYPECHECK, async (_event, data) => {
         try { return typecheckPluginWorkspace(data?.latestContent); }
         catch (error) { return {success: false, error: error.message}; }

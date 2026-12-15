@@ -1,3 +1,4 @@
+import RegistrySourceStatus from './RegistrySourceStatus';
 import ContainerToolSetup from '../plugin/ToolInstallationGuide';
 import SourceControl from './SourceControl';
 import AiPendingFiles from './AiPendingFiles';
@@ -1227,6 +1228,7 @@ export const EditorPage = () => {
         <div className={`${styles["editor-page-component"]} ${compact ? styles["compact"] : ""} ${pluginData.purpose === 'deployment-tools' ? styles.deploymentToolsWorkspace : ""}`}>
             <div className={styles["editor-header"]}>
                 <div className={styles["editor-header-left"]}>
+                    {workspaceReady && pluginData.purpose !== 'deployment-tools' && <RegistrySourceStatus key={virtualFS.sandboxName}/>}
                     <Button icon="arrow-left" variant={"minimal"}
                             disabled={virtualFS.tabs.get().length <= 1}
                             onClick={() => virtualFS.tabs.setActiveTabLeft()}

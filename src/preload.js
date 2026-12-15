@@ -368,6 +368,7 @@ contextBridge.exposeInMainWorld('electron', {
         deactivateAll: () => ipcRenderer.invoke(PluginChannels.DEACTIVATE_ALL),
         deployToMainFromEditor: (data) => ipcRenderer.invoke(PluginChannels.DEPLOY_FROM_EDITOR, data),
         saveAndCloseFromEditor: (data) => ipcRenderer.invoke(PluginChannels.SAVE_FROM_EDITOR, data),
+        checkPublishing: files => ipcRenderer.invoke(PluginChannels.CHECK_PUBLISHING, files),
         typecheck: (data) => ipcRenderer.invoke(PluginChannels.TYPECHECK, data),
         build: (data) => ipcRenderer.invoke(PluginChannels.BUILD, data),
         runTests: (data) => ipcRenderer.invoke(PluginChannels.RUN_TESTS, data),

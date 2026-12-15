@@ -1406,6 +1406,7 @@ const virtualFS = {
         }
         if (this.files[fileName]) {
             this.files[fileName].content = content;
+            this.notifications.addToQueue('fileContentChanged', fileName);
         }
         return undefined;
     },
