@@ -309,9 +309,6 @@ export const SnapshotProvider = ({children}) => {
           className={styles["snapshot-provider-root"]}
           onKeyDown={(e) => { hkDown(e); handleKeyDown(e); }}
           onKeyUp={(e) => { hkUp(e); handleKeyUp(e); }}
-          tabIndex={0}
-          aria-label="Snapshots hotkeys container"
-          style={{ outline: "none" }}
         >
           <SnapshotContext.Provider value={value}>
             {children}

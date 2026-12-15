@@ -1,6 +1,7 @@
 import React, {useEffect, useMemo, useState} from "react";
-import {Button, ButtonGroup, Menu, MenuDivider, MenuItem, PopoverNext as Popover, InputGroup, Tag} from "@blueprintjs/core";
+import {Button, Icon, Menu, MenuDivider, MenuItem, PopoverNext as Popover, InputGroup, Tag} from "@blueprintjs/core";
 import {useSnapshots} from "./SnapshotContext.jsx";
+import * as toolbar from "../EditorToolbar.module.css";
 import * as styles from "./snapshots.module.css";
 
 const RecentMenu = ({versions, onSwitch, onRename, onDelete, openPanel}) => {
@@ -60,25 +61,35 @@ export const SnapshotToolbarActions = () => {
     }
   }, [open, switching, restoreLoading, creating]);
 
+  const status = creating ? "Saving snapshot…" : loading && versions.length === 0 ? "Loading snapshots…" : "";
+  const warning = hasUnsavedChanges ? "Unsaved changes" : undefined;
+
   return (
-    <div className={styles["toolbar"]}>
-      <div className={styles["toolbarPrimaryRow"]}>
-        <ButtonGroup variant={"minimal"}>
-          <Button icon="camera" text="Snapshot" intent={hasUnsavedChanges ? "warning" : "success"} loading={creating} disabled={switching} onClick={()=>createSnapshot()} />
-          <Popover content={<RecentMenu versions={recent} onSwitch={requestSwitch} onRename={renameSnapshot} onDelete={deleteSnapshot} openPanel={openPanel} />} placement="bottom-start" usePortal={true} isOpen={open} onInteraction={(next)=>setOpen(next)}>
-            <Button endIcon={hasUnsavedChanges ? "warning-sign" : "caret-down"} intent={hasUnsavedChanges ? "warning" : "primary"} icon="time" text="Recent" disabled={switching} onClick={()=>setOpen(!open)} />
-          </Popover>
-          <Button icon="history" onClick={openPanel} intent="primary" text="Timeline" disabled={switching} />
-        </ButtonGroup>
-        {(creating || (loading && versions.length === 0)) && (
-          <div className={styles["statusPill"]} role="status" aria-live="polite">
-            <span className={styles["statusDot"]} aria-hidden="true" />
-            <span>
-              {creating ? "Saving snapshot…" : "Loading snapshots…"}
-            </span>
-          </div>
-        )}
+    <div className={toolbar.actions} role="group" aria-label="Snapshots">
+      <Button className={`${toolbar.control} ${toolbar.snapshot}`} variant="minimal"
+        icon={<Icon icon="camera" size={14}/>} intent={hasUnsavedChanges ? "warning" : "success"}
+        title={status || (warning ? "Create snapshot with unsaved changes" : "Create snapshot")}
+        aria-label="Snapshot" aria-description={warning} loading={creating} disabled={switching}
+        onClick={() => createSnapshot()}>
+        Snapshot
+      </Button>
+      <div className={toolbar.history}>
+        <Popover content={<RecentMenu versions={recent} onSwitch={requestSwitch} onRename={renameSnapshot} onDelete={deleteSnapshot} openPanel={openPanel} />}
+          placement="bottom-end" usePortal={true} isOpen={open} onInteraction={setOpen}>
+          <Button className={toolbar.control} variant="minimal" intent={hasUnsavedChanges ? "warning" : "primary"}
+            icon={<Icon icon={hasUnsavedChanges ? "warning-sign" : "time"} size={14}/>}
+            endIcon={<Icon icon="chevron-down" size={12}/>} disabled={switching}
+            title={warning ? "Recent snapshots (unsaved changes)" : "Recent snapshots"}
+            aria-label="Recent" aria-description={warning} aria-haspopup="menu" aria-expanded={open}>
+            Recent
+          </Button>
+        </Popover>
+        <Button className={toolbar.control} variant="minimal" icon={<Icon icon="timeline-events" size={14}/>}
+          title="Snapshot timeline" aria-label="Timeline" onClick={openPanel} disabled={switching}>
+          Timeline
+        </Button>
       </div>
+      <span className={toolbar.status} role="status">{status}</span>
     </div>
   );
 };

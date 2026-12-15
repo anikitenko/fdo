@@ -10,7 +10,8 @@ import React from "react";
 
 import * as styles from './EditorPage.module.css'
 import {useEffect, useRef, useState} from "react";
-import {Button, InputGroup, Spinner} from "@blueprintjs/core";
+import * as toolbar from './EditorToolbar.module.css';
+import {Button, Icon, Spinner} from "@blueprintjs/core";
 import {setupVirtualWorkspace} from "./utils/setupVirtualWorkspace";
 import virtualFS from "./utils/VirtualFS";
 import {packageDefaultContent} from "./utils/packageDefaultContent";
@@ -1226,32 +1227,29 @@ export const EditorPage = () => {
 
     return (
         <div className={`${styles["editor-page-component"]} ${compact ? styles["compact"] : ""} ${pluginData.purpose === 'deployment-tools' ? styles.deploymentToolsWorkspace : ""}`}>
-            <div className={styles["editor-header"]}>
-                <div className={styles["editor-header-left"]}>
-                    {workspaceReady && pluginData.purpose !== 'deployment-tools' && <RegistrySourceStatus key={virtualFS.sandboxName}/>}
-                    <Button icon="arrow-left" variant={"minimal"}
-                            disabled={virtualFS.tabs.get().length <= 1}
-                            onClick={() => virtualFS.tabs.setActiveTabLeft()}
-                            aria-label="arrow-left"/>
-                    <Button icon="arrow-right" variant={"minimal"}
-                            disabled={virtualFS.tabs.get().length <= 1}
-                            onClick={() => virtualFS.tabs.setActiveTabRight()}
-                            aria-label="arrow-right"/>
-                </div>
-                <div className={styles["editor-header-center"]}>
-                    <InputGroup
-                        placeholder={`\u{1F50D} ${virtualFS.getTreeObjectItemSelected()?.label}`}
-                        round={true} fill={true} size={"small"} className={styles["editor-header-search-wrapper"]}
-                        inputClassName={styles["editor-header-search"]} onClick={() => openCodePaletteShow()}
-                    />
-                    <div ref={setMarkdownToolbarTarget} className={styles.markdownHeaderControls}/>
-                </div>
-                <div className={styles["editor-header-right"]}>
-                    {/* Snapshot Toolbar (always on) */}
-                    <div className={styles["editorHeaderToolbarRow"]}>
-                        <SnapshotToolbarMount />
+            <div className={toolbar.bar} role="group" aria-label="Editor controls">
+                {workspaceReady && pluginData.purpose !== 'deployment-tools' && <RegistrySourceStatus key={virtualFS.sandboxName}/>}
+                <div className={toolbar.center}>
+                    <div className={toolbar.navigation} role="group" aria-label="Tab navigation">
+                        <button type="button" className={toolbar.control} title="Previous tab" aria-label="Previous tab"
+                            disabled={virtualFS.tabs.get().length <= 1} onClick={() => virtualFS.tabs.setActiveTabLeft()}>
+                            <Icon icon="chevron-left"/>
+                        </button>
+                        <button type="button" className={toolbar.control} title="Next tab" aria-label="Next tab"
+                            disabled={virtualFS.tabs.get().length <= 1} onClick={() => virtualFS.tabs.setActiveTabRight()}>
+                            <Icon icon="chevron-right"/>
+                        </button>
                     </div>
+                    <button type="button" className={`${toolbar.control} ${toolbar.palette}`}
+                        title="Open command palette (F1)" aria-label="Open command palette"
+                        disabled={!codeEditor} onClick={openCodePaletteShow}>
+                        <Icon icon="search" size={14}/>
+                        <span className={toolbar.filename}>{virtualFS.getTreeObjectItemSelected()?.label || "Command palette"}</span>
+                        <kbd>F1</kbd>
+                    </button>
+                    <div ref={setMarkdownToolbarTarget} className={toolbar.markdown}/>
                 </div>
+                <SnapshotToolbarMount />
             </div>
             {workspaceReady && pluginData.purpose === 'deployment-tools' && <ContainerToolSetup/>}
             {!workspaceReady && !workspaceError && (

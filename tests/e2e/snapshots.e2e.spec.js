@@ -125,6 +125,8 @@ test.describe('Snapshots E2E', () => {
 
   test('Error handling: quota exceeded surfaces danger toast', async () => {
     const win = await openEditorWithMockedIPC(app);
+    // Let the initial workspace snapshot finish before simulating a failed toolbar save.
+    await win.waitForFunction(() => window.__editorTestApi?.getState().versions.length > 0);
     // Restore the original property descriptor even if the assertion fails.
     // Deleting the temporary own property matters: leaving a bound method on
     // Storage can leak the patch into the next editor route in this shared app.
@@ -138,11 +140,11 @@ test.describe('Snapshots E2E', () => {
     });
 
     try {
-      const snapshotBtn = await win.waitForSelector('button:has-text("Snapshot")');
-      await snapshotBtn.click();
-
-      // Expect error toast
-      await win.getByText(/Failed to persist snapshot/i).first().waitFor({ timeout: 5000 });
+      await win.getByRole('button', {name: 'Snapshot', exact: true}).click();
+      const error = win.locator('.bp6-toast').filter({hasText: /Failed to persist snapshot/i}).first();
+      await expect(error).toBeVisible();
+      await error.getByRole('button', {name: 'Close', exact: true}).click();
+      await expect(error).toBeHidden();
     } finally {
       await win.evaluate(() => {
         const storage = window.localStorage;

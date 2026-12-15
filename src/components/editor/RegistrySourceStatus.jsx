@@ -1,5 +1,6 @@
 import React, {useEffect, useState} from 'react';
-import {Button, Classes, Dialog, DialogBody, DialogFooter} from '@blueprintjs/core';
+import * as toolbar from './EditorToolbar.module.css';
+import {Button, Classes, Dialog, DialogBody, DialogFooter, Icon} from '@blueprintjs/core';
 import virtualFS from './utils/VirtualFS';
 import {readPublishingReport} from './utils/publishingValidation';
 
@@ -66,11 +67,15 @@ export default function RegistrySourceStatus() {
         </li>;
     }
     return <>
-        <Button size="small" variant="minimal" title={label} aria-label={label}
-            icon={!report ? 'time' : report.valid ? 'tick-circle' : 'warning-sign'}
-            intent={!report ? 'none' : report.valid ? 'success' : 'warning'} onClick={() => setOpen(true)}>
-            Registry{errors.length > 0 ? ' · ' + errors.length : ''}
-        </Button>
+        <button type="button" className={`${toolbar.control} ${toolbar.registry}`}
+            data-state={!report ? 'checking' : report.valid ? 'passed' : 'warning'}
+            title={label} aria-label={label} aria-haspopup="dialog"
+            aria-description={errors.length ? errors.length + (errors.length === 1 ? ' issue' : ' issues') : undefined}
+            onClick={() => setOpen(true)}>
+            <Icon icon={!report ? 'time' : report.valid ? 'tick-circle' : 'warning-sign'} size={14}/>
+            <span className={toolbar.label}>Registry</span>
+            {errors.length > 0 && <span className={toolbar.count}>{errors.length}</span>}
+        </button>
         <Dialog isOpen={open} title="Registry source check" className={Classes.DARK} onClose={() => setOpen(false)}
             style={{width: 640, maxWidth: '95vw'}}>
             <DialogBody>

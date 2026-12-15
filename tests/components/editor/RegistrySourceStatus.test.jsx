@@ -32,7 +32,10 @@ test('external edits invalidate results, ignore old replies and expose current d
         await act(async () => resolveOld({valid: true, errors: []}));
         expect(window.electron.plugin.checkPublishing).toHaveBeenCalledTimes(2);
         expect(window.electron.plugin.checkPublishing).toHaveBeenLastCalledWith([{path: '/view.ts', content: 'window;'}]);
-        fireEvent.click(screen.getByLabelText('Registry publishing check failed'));
+        const failed = screen.getByRole('button', {name: 'Registry publishing check failed'});
+        expect(failed).toHaveTextContent('1');
+        expect(failed).toHaveAttribute('aria-description', '1 issue');
+        fireEvent.click(failed);
         expect(screen.getByText(error)).toBeInTheDocument();
         fireEvent.click(screen.getByLabelText('Go to /view.ts line 3'));
         expect(virtualFS.notifications.addToQueue).toHaveBeenCalledWith('revealLocation', expect.objectContaining({id: '/view.ts'}));
