@@ -3,6 +3,7 @@ import {exportQuestions, preamble} from './fixtures/exportQuestions';
 import {EventEmitter} from 'node:events';
 import {ipcMain} from 'electron';
 import {AiCodingAgentChannels as channels} from '../../src/ipc/channels';
+import {settings} from '../../src/utils/persistence/store';
 import {registerAiCodingAgentHandlers} from '../../src/ipc/ai_coding_agent';
 import {sendCodingLlmRequest} from '../../src/utils/ai/generation/codingLlmRequest';
 import {readCodingDecisions, runWithDeveloperDecisions} from '../../src/utils/ai/generation/codingDecision';
@@ -25,7 +26,8 @@ test('decisions inside constrained file responses pause before returning a draft
     expect(readCodingDecisions('I recommend keeping the local store.')).toMatchObject([{options:expect.any(Array)}]);
     expect(readCodingDecisions('Should I keep the local store?')).toBeTruthy();
     expect(readCodingDecisions('```ts\n// Should I keep the store?\n```')).toBeNull();
-    expect(() => readCodingDecisions('{"developerDecision":{"question":"Any?","options":["a","a","b"]}}')).toThrow();
+    expect(readCodingDecisions('{"developerDecision":{"question":"Any?","options":["a","a","b"]}}'))
+        .toEqual([{question: 'Any?', options: ['a', 'b']}]);
     expect(() => readCodingDecisions(JSON.stringify({lines:['FDO_ASK:{']}))).toThrow();
     const answers = [];
     const run = jest.fn().mockResolvedValueOnce({success:true,content})
@@ -43,8 +45,8 @@ test('a progress note may precede a complete decision but cannot hide malformed 
     expect(readCodingDecisions('Checking the API. FDO_ASK:' + json)).toEqual([decision]);
     expect(() => readCodingDecisions('Checking.' + json.slice(0, -1))).toThrow(/malformed decision JSON/);
     expect(() => readCodingDecisions('Checking.' + json + '\n### File: /view.ts')).toThrow(/malformed decision JSON/);
-    expect(() => readCodingDecisions('Checking.' + JSON.stringify({developerDecision: {...decision, options: ['A','B','A']}})))
-        .toThrow(/three distinct choices/);
+    expect(readCodingDecisions('Checking.' + JSON.stringify({developerDecision: {...decision, options: ['A','B','A']}})))
+        .toEqual([{...decision, options: ['A', 'B']}]);
 });
 
 test('decodes complete question markers with progress, fences and pretty-printed source lines', () => {
@@ -59,7 +61,7 @@ test('decodes complete question markers with progress, fences and pretty-printed
 test.each([
     'FDO_ASK:{"question":"private fragment',
     JSON.stringify({edits: [{start: 1, end: 1, after: 'FDO_ASK:{"developerDecisions":['}]}),
-    JSON.stringify({developerDecision: {...decision, options: ['One', 'Two']}}),
+    JSON.stringify({developerDecision: {...decision, options: ['One', null]}}),
     JSON.stringify({developerDecision: {...decision, repairPathsByOption: [['/package.json']]}}),
 ])('retries only the question before resuming the original step (%#)', async malformed => {
     const answers = [{question: 'Earlier?', answer: 'Retain history'}];
@@ -74,7 +76,7 @@ test.each([
     const [retry, schema] = run.mock.calls[1];
     expect(retry).toContain('Retain history');
     expect(retry).not.toContain('private fragment');
-    expect(schema.properties.developerDecisions.items.properties.options).toMatchObject({minItems: 3, maxItems: 3});
+    expect(schema.properties.developerDecisions.items.properties.options).toMatchObject({minItems: 0, maxItems: 8});
     expect(run.mock.calls[2]).toEqual([expect.stringContaining('Local')]);
     expect(run.mock.calls[2][0]).not.toContain('QUESTION RECOVERY ONLY');
 });
@@ -211,3 +213,78 @@ test.each(['Leave /logic.ts unchanged', "Don't edit /logic.ts", 'Inspect /logic.
         expect(result.content).toBe('resolved');
         expect(run.mock.calls[1][0]).toContain(answer);
     });
+
+test('plain questions preserve alternatives and do not invent answers to open questions', () => {
+    expect(readCodingDecisions('Which editor should remain?\n1. Keep Ace\n2. Plain text\nWhere should I save drafts?'))
+        .toEqual([{question: 'Which editor should remain?', options: ['Keep Ace', 'Plain text']},
+            {question: 'Where should I save drafts?', options: []}]);
+    expect(readCodingDecisions('Would you like to keep copying?\n- Keep it\n- Remove it\n- KEEP IT')[0].options)
+        .toEqual(['Keep it', 'Remove it']);
+    expect(() => readCodingDecisions('Which editor?\n### File: /view.ts\n```ts\nx\n```')).toThrow();
+});
+
+test('choice deduplication preserves indices and refuses conflicting permissions', () => {
+    const reply = paths => JSON.stringify({developerDecision: {...decision, options: ['Keep', ' keep ', 'Expand'],
+        repairPathsByOption: [[], paths, ['/package.json']]}});
+    expect(readCodingDecisions(reply([]))).toEqual([{question: decision.question, options: ['Keep', 'Expand'],
+        repairPathsByOption: [[], ['/package.json']]}]);
+    expect(() => readCodingDecisions(reply(['/view.ts']))).toThrow(/conflicting/);
+});
+
+test.each([
+    JSON.stringify({developerDecision: decision, edits: []}),
+    JSON.stringify({path: '/view.ts', lines: ['FDO_ASK:' + JSON.stringify(decision)]}),
+    JSON.stringify({developerDecision: {...decision, content: 'private'}}),
+])('a question correction refuses file and edit instructions %#', content => {
+    expect(() => readCodingDecisions(content, {requireDecision: true})).toThrow();
+});
+
+test.each(['max_output_tokens', 'provider timed out'])('a failed correction cannot restart the edit (%s)', async reason => {
+    const run = jest.fn().mockResolvedValueOnce({success: true, content: '{"developerDecis'})
+        .mockRejectedValueOnce(new Error(reason));
+    await expect(runWithDeveloperDecisions({prompt: 'Fix view', answers: [], run, ask: jest.fn()}))
+        .rejects.toThrow(/readable question after retrying/);
+    expect(run).toHaveBeenCalledTimes(2);
+});
+
+test('plain two-option questions retain the supplied alternatives', () => {
+    expect(readCodingDecisions('Would you prefer Ace or plain text?')[0].options).toEqual(['Ace', 'plain text']);
+    expect(readCodingDecisions('Choose an editor:\nA) Ace\nB) Plain text')[0].options).toEqual(['Ace', 'Plain text']);
+    expect(readCodingDecisions('Select a file:')).toBeNull();
+});
+
+test.each([channels.FIX_CODE, channels.EDIT_CODE])('%s corrects a truncated edit without repeating rejected content', async channel => {
+    registerAiCodingAgentHandlers();
+    const handler = ipcMain.handle.mock.calls.find(([key]) => key === channel)[1];
+    const event = {sender: Object.assign(new EventEmitter(), {isDestroyed: () => false}),
+        senderFrame: {isDestroyed: () => false, detached: false, send: jest.fn()}};
+    sendCodingLlmRequest.mockReset().mockResolvedValueOnce(response('{"edits":[{"before":"private-reply'))
+        .mockResolvedValueOnce(response('{"edits":[{"before":"false","after":"true"}]}'));
+    const result = await handler(event, {requestId: 'direct-' + channel, assistantId: 'test', targetFilePath: '/view.ts',
+        instruction: 'Enable wiring', error: 'Enable wiring', code: 'const wired = false;', language: 'typescript'});
+    expect(result.error).toBeUndefined();
+    expect(result.content).toContain('const wired = true;');
+    expect(sendCodingLlmRequest.mock.calls[1][1]).toContain('EDIT CORRECTION ONLY');
+    expect(sendCodingLlmRequest.mock.calls[1][1]).not.toContain('private-reply');
+    expect(event.senderFrame.send.mock.calls.filter(([id]) => id === channels.on_off.STREAM_DONE)).toHaveLength(1);
+});
+
+test('a disabled recovery pool stops before another provider dispatch and reports one safe error', async () => {
+    const get = settings.get;
+    const spy = jest.spyOn(settings, 'get').mockImplementation((key, fallback) =>
+        key === 'ai.codingRecoveryLimits' ? {maxRequests: 0} : get(key, fallback));
+    try {
+        registerAiCodingAgentHandlers();
+        const handler = ipcMain.handle.mock.calls.find(([key]) => key === channels.SMART_MODE)[1];
+        const event = {sender: Object.assign(new EventEmitter(), {isDestroyed: () => false}),
+            senderFrame: {isDestroyed: () => false, detached: false, send: jest.fn()}};
+        sendCodingLlmRequest.mockReset().mockResolvedValueOnce(response('FDO_ASK:{"question":"private-reply'));
+        const result = await handler(event, {requestId: 'limit', assistantId: 'test', prompt: 'Repair the editor'});
+        expect(result.success).toBe(false);
+        expect(result.error).toContain('request limit');
+        expect(sendCodingLlmRequest).toHaveBeenCalledTimes(1);
+        const errors = event.senderFrame.send.mock.calls.filter(([id]) => id === channels.on_off.STREAM_ERROR);
+        expect(errors).toHaveLength(1);
+        expect(JSON.stringify([result, errors])).not.toContain('private-reply');
+    } finally { spy.mockRestore(); }
+});

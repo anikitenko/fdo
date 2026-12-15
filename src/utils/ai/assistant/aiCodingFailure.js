@@ -14,7 +14,12 @@ export function normalizeScopedRepairFailure(value) {
     if (value?.schemaVersion !== '1.0.0' || !SCOPED_CODES.has(value.code)
         || value.workspaceChanged !== false || typeof value.path !== 'string'
         || !value.path || sanitizeVirtualWorkspacePath(value.path) !== value.path) return null;
-    return {schemaVersion: '1.0.0', code: value.code, workspaceChanged: false, path: value.path};
+    const details = {};
+    if (['request', 'time', 'token', 'estimated cost'].includes(value.limit)) details.limit = value.limit;
+    if (Number.isSafeInteger(value.completedFileCount) && value.completedFileCount >= 0) {
+        details.completedFileCount = value.completedFileCount;
+    }
+    return {schemaVersion: '1.0.0', code: value.code, workspaceChanged: false, path: value.path, ...details};
 }
 
 export function createScopedRepairFailure(message, path, cause, code = SCOPED_REPAIR_ALLOWANCE_EXCEEDED) {

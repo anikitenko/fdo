@@ -1,0 +1,85 @@
+import {estimateCost} from '../billing/pricing';
+
+export class RecoveryLimitError extends Error {
+    constructor(limit) {
+        super('Automatic recovery stopped at the ' + limit + ' limit. No changes were applied. Retry with a smaller task.');
+        this.code = 'AI_RECOVERY_LIMIT';
+        this.limit = limit;
+    }
+}
+
+// One pool per task, shared across paths, schema retries and transports.
+// A planned step's first dispatch is ordinary work. Every additional dispatch
+// spends this pool, including attempts which fail before returning usage.
+export function createRecoveryBudget({provider, model, rate, limits = {}}) {
+    const {maxRequests = 12, maxTokens = 1000000, maxDurationMs = 600000, maxCostUsd} = limits;
+    if (![maxRequests, maxTokens, maxDurationMs].every(n => Number.isSafeInteger(n) && n >= 0)
+        || (maxCostUsd !== undefined && (!Number.isFinite(maxCostUsd) || maxCostUsd < 0))) {
+        throw new Error('Invalid AI recovery limits. Check the configured limits before retrying.');
+    }
+    const started = new Set();
+    let requests = 0, tokens = 0, cost = 0, elapsed = 0;
+    const price = usage => estimateCost({provider, model, rate, usage}).totalCost;
+    // Only priced APIs have a default dollar ceiling. An explicit cap
+    // requires a usable estimate even for subscription-based transports.
+    const ceiling = maxCostUsd ?? (Number.isFinite(price({input_tokens: 0, output_tokens: 0})) ? 5 : undefined);
+
+    function reserve(inputTokens, outputTokens) {
+        if (requests >= maxRequests) throw new RecoveryLimitError('request');
+        if (elapsed >= maxDurationMs) throw new RecoveryLimitError('time');
+        if (tokens + inputTokens + outputTokens > maxTokens) throw new RecoveryLimitError('token');
+        const estimate = price({input_tokens: inputTokens, output_tokens: outputTokens});
+        if (ceiling !== undefined && (!Number.isFinite(estimate) || cost + estimate > ceiling)) {
+            throw new RecoveryLimitError('estimated cost');
+        }
+        requests++;
+        tokens += inputTokens + outputTokens;
+        cost += estimate || 0;
+        return {inputTokens, outputTokens, estimate};
+    }
+
+    async function run(step, outputTokens, dispatch, cancel) {
+        let timer, since, last, expired;
+        let timeout;
+        const deadline = new Promise((_, reject) => { timeout = reject; });
+        const admit = promptBytes => {
+            if (expired) throw expired;
+            if (!started.has(step)) {
+                started.add(step);
+                return;
+            }
+            // Reserve a conservative text estimate before sending any data.
+            // Never refund failed attempts or assume missing usage is free.
+            last = reserve(promptBytes, outputTokens);
+            if (since === undefined) {
+                since = Date.now();
+                timer = setTimeout(() => {
+                    expired = new RecoveryLimitError('time');
+                    timeout(expired);
+                    cancel?.();
+                }, Math.min(maxDurationMs - elapsed, 2147483647));
+            }
+        };
+        try {
+            const result = await Promise.race([dispatch(admit), deadline]);
+            if (!last) return result;
+            if (elapsed + Date.now() - since >= maxDurationMs) throw new RecoveryLimitError('time');
+            const usage = result?.usage;
+            const actual = (usage?.input_tokens ?? last.inputTokens) + (usage?.output_tokens ?? Buffer.byteLength(result?.content || ''))
+                + (provider === 'gemini' ? usage?.reasoning_tokens || 0 : 0);
+            tokens += Math.max(0, actual - last.inputTokens - last.outputTokens);
+            if (tokens > maxTokens) throw new RecoveryLimitError('token');
+            if (ceiling !== undefined && usage?.input_tokens != null && usage?.output_tokens != null) {
+                const reported = price(usage);
+                if (!Number.isFinite(reported)) throw new RecoveryLimitError('estimated cost');
+                cost += Math.max(0, reported - last.estimate);
+                if (cost > ceiling) throw new RecoveryLimitError('estimated cost');
+            }
+            return result;
+        } finally {
+            clearTimeout(timer);
+            if (since !== undefined) elapsed += Math.max(0, Date.now() - since);
+        }
+    }
+    return {run};
+}

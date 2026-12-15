@@ -1,13 +1,13 @@
 import {createHash} from 'node:crypto';
 import {z} from 'zod';
 import {createAnchoredWorkspaceRepair} from '../../plugins/validation/workspaceExactRepair';
-import {readCodingDecisions, splitDecisionProgress} from '../generation/codingDecision';
+import {CodingDecisionError, MAX_CHOICES, readCodingDecisions, splitDecisionProgress} from '../generation/codingDecision';
 import {fileActions, rejectDuplicateKeys, renderFiles} from './fileActions';
 
 const text = z.string().min(1);
 const question = z.strictObject({
-    question: text, options: z.array(text).length(3),
-    repairPathsByOption: z.array(z.array(text)).length(3).optional(),
+    question: text, options: z.array(text).max(MAX_CHOICES),
+    repairPathsByOption: z.array(z.array(text)).max(MAX_CHOICES).optional(),
 });
 const identity = {
     version: z.literal(1), taskId: text, stepId: text, attempt: z.int().positive(),
@@ -40,7 +40,7 @@ export const GatewayEvent = z.discriminatedUnion('type', [
 
 // Keep the existing schema-specific errors and repair budgets. A native
 // lines envelope must pass its line limits before conversion to content.
-function stagedReply(reply, {target, sources, compact, recovery, validateWorkspaceFile}) {
+function stagedReply(reply, {target, sources, compact, singleRange, recovery, validateWorkspaceFile}) {
     const trimmed = reply.trim();
     const json = trimmed.replace(/^\x60{3}(?:json)?[ \t]*\r?\n([\s\S]*)\r?\n\x60{3}$/i, '$1');
     let value;
@@ -61,6 +61,10 @@ function stagedReply(reply, {target, sources, compact, recovery, validateWorkspa
             validateWorkspaceFile(envelope, target);
             return envelope;
         }
+    }
+    if (singleRange && (!value || Object.keys(value).length !== 1 || !Array.isArray(value.edits)
+        || value.edits.length !== 1 || !Number.isInteger(value.edits[0]?.start))) {
+        throw new Error('Expected one anchored replacement. No changes were applied. Retry with a smaller task.');
     }
     const explicitFiles = /^(?:--- |diff --git |###\s+(?:File:|\/)|\x60{3}(?:diff|patch)\b)/.test(trimmed);
     if (explicitFiles) return reply;
@@ -83,6 +87,19 @@ function stagedReply(reply, {target, sources, compact, recovery, validateWorkspa
     return validateWorkspaceFile(reply, target, {allowSourceFence: true});
 }
 
+// Accept only a complete, self-contained envelope after a short status
+// sentence. Never complete a missing quote, brace, range or closing fence.
+function splitEditProgress(reply) {
+    const start = /(?:\x60{3}json\s*)?\{\s*"(?:edits|path|files)"\s*:/.exec(reply);
+    if (!start?.index || start.index > 500) return null;
+    const progress = reply.slice(0, start.index).trim();
+    if (!/^(?:Checking|Inspecting|Reviewing|Reading|Preparing|I(?:'|’)ll (?:check|inspect|review|read|prepare))\b[^{}\[\]\x60\n?!;]*\.$/i.test(progress)) return null;
+    const body = reply.slice(start.index).trim();
+    try { JSON.parse(body.replace(/^\x60{3}json\s*([\s\S]*?)\s*\x60{3}$/i, '$1')); }
+    catch { return null; }
+    return {progress, body};
+}
+
 function interpret(reply, context) {
     const {mode, requireDecision} = context;
     const questions = readCodingDecisions(reply, {requireDecision});
@@ -90,8 +107,9 @@ function interpret(reply, context) {
         const {progress, json} = splitDecisionProgress(reply.trim());
         if (json.startsWith('{') && /"developerDecisions?"\s*:/.test(json)) {
             const value = JSON.parse(json);
-            rejectDuplicateKeys(json);
-            if (Object.keys(value).length !== 1) throw new Error('Mixed question and action response');
+            try { rejectDuplicateKeys(json); }
+            catch { throw new CodingDecisionError('Conflicting question fields.'); }
+            if (Object.keys(value).length !== 1) throw new CodingDecisionError('Mixed question and action response');
         }
         const actions = progress ? [{type: 'PROGRESS', text: progress}] : [];
         const paths = new Set(questions.flatMap(item => item.repairPathsByOption?.flat() || []));
@@ -111,10 +129,12 @@ function interpret(reply, context) {
     }
     if (mode === 'plan' || mode === 'guide') return [{type: 'PLAN', text: reply}];
     if (mode !== 'message') {
-        const candidate = mode === 'file' ? stagedReply(reply, context) : reply;
+        const split = splitEditProgress(reply);
+        const body = split?.body || reply;
+        const candidate = mode === 'file' ? stagedReply(body, context) : body;
         if (candidate === null) return [{type: 'DIAGNOSTIC', text: reply}];
         const actions = fileActions(candidate, context);
-        if (actions) return actions;
+        if (actions) return split ? [{type: 'PROGRESS', text: split.progress}, ...actions] : actions;
     }
     return [{type: 'MESSAGE', text: reply}];
 }

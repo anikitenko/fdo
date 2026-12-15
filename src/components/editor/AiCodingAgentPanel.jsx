@@ -815,6 +815,7 @@ export default function AiCodingAgentPanel({ codeEditor, response, setResponse, 
         window.electron?.aiCodingAgent?.setActivity?.(false);
     }, []);
     const [error, setError] = useState(null);
+    const [repairDetails, setRepairDetails] = useState(null);
     const [autoApply, setAutoApply] = useState(true);
     const [assistants, setAssistants] = useState([]);
     const [selectedAssistant, setSelectedAssistant] = useState(null);
@@ -1643,6 +1644,14 @@ export default function AiCodingAgentPanel({ codeEditor, response, setResponse, 
         return <span className={styles["mention-file-title"]}>{item.title}</span>;
     };
 
+    const renderRepairDetails = () => repairDetails && repairDetails.message === error && (
+        <details>
+            <summary>Technical details</summary>
+            <code>{repairDetails.code}</code> · {repairDetails.path}
+            {repairDetails.limit && <div>Reached the {repairDetails.limit} limit.</div>}
+        </details>
+    );
+
     const renderErrorContent = (value) => {
         const message = String(value || "").trim();
         if (!message) {
@@ -2182,7 +2191,13 @@ export default function AiCodingAgentPanel({ codeEditor, response, setResponse, 
         const reason = failure.code === 'SCOPED_REPAIR_INVALID_EDITS' && result.error?.includes('expected one complete JSON edits object')
             ? `The assistant returned an incomplete or malformed edit for ${failure.path} after retrying. No edits were applied. Choose Continue targeted repair to try again.`
             : result.error;
-        return {...result, error: `${reason} ${status}`};
+        const recorded = task?.developerAnswers?.length || 0;
+        const count = failure.completedFileCount;
+        const progress = count ? ' ' + count + (count === 1 ? ' file' : ' files') + ' passed validation before this step.' : '';
+        const saved = recorded ? ' ' + recorded + (recorded === 1 ? ' answer' : ' answers') + ' recorded for this task.' : '';
+        const message = reason + progress + saved + ' ' + status;
+        setRepairDetails({message, code: failure.code, path: failure.path, limit: failure.limit});
+        return {...result, error: message};
     };
 
     const persistSnapshotAfterApply = (previousVersion = "") => {
@@ -3733,6 +3748,7 @@ ${problemsContext}`);
         catch (failure) {setError(failure.message); return;}
         submitInFlightRef.current = true;
         setIsOperationActive(true); setIsLoading(true); setError(null); setOperationSummary(null);
+        setRepairDetails(null);
         pendingAutoFileCreateRef.current = false; expectWorkspaceApplyRef.current = false;
         setRequestStatusEntries([]); setResponseApplied(false);
         responseRef.current = ''; setResponse('');
@@ -3966,6 +3982,7 @@ ${problemsContext}`);
         pushRequestStatus("Preparing the coding request.", {phase: "launch"});
         setIsLoading(true);
         setError(null);
+        setRepairDetails(null);
         setResponse("");
         setResponseApplied(false);
         responseRef.current = "";
@@ -4317,7 +4334,8 @@ ${problemsContext}`);
                 targetBaseline: ['generate', 'edit', 'fix'].includes(requestAction) ? fileTarget.content : undefined,
                 originalSelection,
                 userPrompt: requestPrompt,
-                developerAnswers: [],
+                developerAnswers: [...(retainedReview?.developerAnswers || [])],
+                decisionPaths: [...(retainedReview?.decisionPaths || [])],
                 prompt: finalPrompt,
                 repairPaths: requestedRepairPaths || (['generate', 'edit', 'fix'].includes(requestAction) && fileTarget.path ? [fileTarget.path] : undefined),
                 explicitRepairPaths: requestedRepairPaths || [],
@@ -4634,7 +4652,9 @@ ${problemsContext}`);
                         if (!repaired?.success) {
                             const scopedFailure = normalizeScopedRepairFailure(repaired?.failure);
                             if (scopedFailure && repairPaths.includes(scopedFailure.path)) {
-                                setReviewRecovery({...reviewedBaseline, repairRecoveryPath: scopedFailure.path, migrateGuide});
+                                setReviewRecovery({...reviewedBaseline, repairRecoveryPath: scopedFailure.path, migrateGuide,
+                                    developerAnswers: currentRequestRef.current?.developerAnswers,
+                                    decisionPaths: currentRequestRef.current?.decisionPaths});
                             }
                             //noinspection ExceptionCaughtLocallyJS
                             throw Object.assign(new Error(repaired?.error || "The workspace repair could not complete."), {guideRecovery: pluginGuideRecoveryMetadata(repaired)});
@@ -6017,7 +6037,7 @@ ${problemsContext}`);
                                 <dl><dt>Code</dt><dd><code>{recoveryFailure.code}</code></dd><dt>Stage</dt><dd>{recoveryFailure.stage}</dd></dl>
                                 <pre>{error}</pre>
                             </details>
-                        </Callout> : renderErrorContent(error)}
+                        </Callout> : <>{renderErrorContent(error)}{renderRepairDetails()}</>}
                         {!recoveryFailure && isAiCodingOutputLimitError(error) && response && (
                             <Button
                                 size="small"
@@ -6037,6 +6057,7 @@ ${problemsContext}`);
                         <Callout intent={operationSummary.intent} icon={operationSummary.intent === "success" ? "endorsed" : "warning-sign"}>
                             <strong>{operationSummary.title}</strong>
                             <p className={styles["operation-summary-text"]}>{operationSummary.message}</p>
+                            {operationSummary.message === error && renderRepairDetails()}
                         </Callout>
                     </div>
                 )}
