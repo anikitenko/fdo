@@ -4423,6 +4423,7 @@ ${problemsContext}`);
                         context: finalEnhancedContext,
                         assistantId: selectedAssistant.id,
                         targetFilePath: resolvedTargetFilePath,
+                        targetSource: refreshedProjectFiles.find(file => file.path === resolvedTargetFilePath)?.content,
                     });
                     break;
                 case "edit":

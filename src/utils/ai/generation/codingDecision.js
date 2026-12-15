@@ -63,15 +63,15 @@ function findDecision(value) {
     return null;
 }
 
-function decisionPayload(text) {
+export function splitDecisionProgress(text) {
     // A provider can stream a progress sentence immediately before its final
     // decision object. Only strip prose preceding a complete decision envelope.
     // Leave nested schema replies and drafts to the normal parser.
     const start = /(?:\x60{3}(?:json)?\s*)?(?:FDO_ASK:|\{\s*"developerDecisions?"\s*:)/.exec(text);
     if (start?.index && !/[{}]|\x60{3}|FDO_ASK:|^### File:|^<<< SEARCH|^SOLUTION\b|^\s*\[/m.test(text.slice(0, start.index))) {
-        text = text.slice(start.index);
+        return {progress: text.slice(0, start.index).trim(), json: unfence(text.slice(start.index))};
     }
-    return unfence(text);
+    return {progress: '', json: unfence(text)};
 }
 
 export function readCodingDecisions(content, {requireDecision = false} = {}) {
@@ -79,7 +79,7 @@ export function readCodingDecisions(content, {requireDecision = false} = {}) {
     const text = content.trim();
     let decision;
     if (text.includes('developerDecision') || text.includes('FDO_ASK:')) {
-        const json = decisionPayload(text);
+        const {json} = splitDecisionProgress(text);
         try {
             decision = findDecision(json.startsWith('FDO_ASK:') ? json : JSON.parse(json));
         } catch {
@@ -146,20 +146,20 @@ export async function runWithDeveloperDecisions({prompt, answers, run, ask, repa
             '. Eligible additions requiring developer approval: ' + JSON.stringify(repairOrder.availablePaths) +
             '. If another eligible file is necessary, ask for approval before changing it. If a decision changes repair scope, supply repairPathsByOption as three arrays of exact additional existing workspace paths, one array for each choice. Use [] for a choice that adds no files. Never request the same scope again after an answer.' : '';
         const task = prompt + '\n\n' + DECISION_RULES + order + context + reminder;
-        const result = await run(task);
-        if (!result.success || typeof result.content !== 'string') return result;
-        let questions;
+        let result, questions;
         try {
-            questions = readCodingDecisions(result.content);
+            result = await run(task);
+            if (!result.success || typeof result.content !== 'string') return result;
+            questions = Object.hasOwn(result, 'questions') ? result.questions : readCodingDecisions(result.content);
         } catch (error) {
             if (!(error instanceof CodingDecisionError)) throw error;
             if (retriedDecision) throw unreadableQuestion();
             retriedDecision = true;
             // Never send the rejected draft back or accept a file in lieu of an answer.
-            const corrected = await run(task + '\n\n' + decisionRetry, DECISION_RETRY_SCHEMA);
-            if (!corrected.success) return corrected;
             try {
-                questions = readCodingDecisions(corrected.content ?? '', {requireDecision: true});
+                const corrected = await run(task + '\n\n' + decisionRetry, DECISION_RETRY_SCHEMA);
+                if (!corrected.success) return corrected;
+                questions = corrected.questions || readCodingDecisions(corrected.content ?? '', {requireDecision: true});
             } catch (retryError) {
                 if (!(retryError instanceof CodingDecisionError)) throw retryError;
                 throw unreadableQuestion();

@@ -1,4 +1,5 @@
 /** @jest-environment node */
+import {exportQuestions, preamble} from './fixtures/exportQuestions';
 import {EventEmitter} from 'node:events';
 import {ipcMain} from 'electron';
 import {AiCodingAgentChannels as channels} from '../../src/ipc/channels';
@@ -88,25 +89,6 @@ test.each(['FDO_ASK:{', 'Should I change this?', '{"edits":[{"start":1,"end":1,"
         expect(run).toHaveBeenCalledTimes(2);
     });
 
-const exportQuestions = [
-    {
-        question: 'Which clipboard behavior should the registry build provide? The current Copy buttons use `requestPrivilegedAction`, while the registry permits only `UI_MESSAGE` for iframe requests. The supplied code identifies no registered clipboard handler.',
-        options: [
-            'Keep both Copy buttons. Select the draft or report text and prompt the user to press Ctrl+C or ⌘C. This fits the requested `/view.ts` scope.',
-            'Preserve one-click copying. Expand the repair scope to include the plugin backend so its clipboard support can be checked and wired through `UI_MESSAGE` if supported.',
-            'Remove both Copy buttons from the registry UI and retain ordinary text selection.',
-        ],
-    },
-    {
-        question: 'Which editor behavior should the registry build provide? The current Ace initialization uses `window.ace`, which the supplied publishing policy excludes.',
-        options: [
-            'Use the existing textarea fallback for the registry build. Draft editing, import, review and save can continue, with plain-text editing in place of Ace syntax highlighting.',
-            'Require Ace and keep ZIP export pending until a registry-supported Ace integration is verified.',
-            'Produce a partial patch for the other diagnostics and leave the Ace finding explicitly unresolved.',
-        ],
-    },
-];
-
 test.each([
     channels.SMART_MODE, channels.FIX_CODE, channels.EDIT_CODE, channels.GENERATE_CODE, channels.EXPLAIN_CODE,
 ])('%s pauses for both export choices after a streamed progress sentence', async channel => {
@@ -115,7 +97,6 @@ test.each([
     const requestId = 'export-' + channel;
     const sender = Object.assign(new EventEmitter(), {isDestroyed: () => false});
     const event = {sender, senderFrame: {isDestroyed: () => false, detached: false, send: jest.fn()}};
-    const preamble = 'I’ll check the available MCP tools for SDK evidence on clipboard writes and Ace, since those two findings affect user-visible behavior.';
     const payload = JSON.stringify({developerDecisions: exportQuestions});
     const locations = '170:17 426:17 429:32 479:53 484:46 587:17 618:36 675:35 715:41 798:41 930:56 1013:46 1169:52 1229:56 1290:27 1313:17 1314:17'.split(' ');
     const prompt = ['please fix the following errors during plugin export as zip:', 'Registry publishing check failed:',

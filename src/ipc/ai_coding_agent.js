@@ -41,7 +41,8 @@ import LLM, {UNDECLARED_TOOL_CALL} from "../utils/ai/providers/aiProviderClient"
 import log from 'electron-log/main';
 import {sendCodingLlmRequest} from "../utils/ai/generation/codingLlmRequest";
 import {createCodingFirstContentDeadline, createCodingAnswerDeadline} from "../utils/ai/generation/codingFirstContentDeadline";
-import {generateStagedWorkspace, useStagedWorkspaceGeneration} from "../utils/ai/generation/codingWorkspaceGeneration";
+import {createCodingGateway} from '../utils/ai/gateway/responseProtocol';
+import {generateStagedWorkspace, useStagedWorkspaceGeneration, validateWorkspaceFile} from "../utils/ai/generation/codingWorkspaceGeneration";
 import {readWorkspaceRepairScope} from '../utils/plugins/validation/workspaceRepairScope';
 import {PLUGIN_SCAFFOLD_GUIDE_RULES, ensurePluginScaffoldGuide, reviewPluginScaffoldGuide} from '../utils/plugins/authoring/pluginScaffoldGuide';
 import {mergeValidationRepairResponse} from '../components/editor/utils/aiCodingAgentPlanRepair';
@@ -64,7 +65,7 @@ import { resolveCodexCliInvocation } from "../utils/ai/codex/codexCli.js";
 import {resolveGeminiCliInvocation} from "../utils/ai/generation/geminiCli.js";
 import {DECISION_RETRY_SCHEMA, runWithDeveloperDecisions} from '../utils/ai/generation/codingDecision';
 import {randomUUID} from "node:crypto";
-import { extractCodexExecution, extractCodexJsonEventText, extractCodexJsonProgress, extractCodexJsonToolActivity, extractCodexJsonReasoningActivity, extractCodexJsonFileRead, isCodexJsonTurnStarted, isLikelyCodexJsonEventStream } from "../utils/ai/codex/codexCliJson.js";
+import { extractCodexExecution, createCodexAnswerReader, extractCodexJsonProgress, extractCodexJsonToolActivity, extractCodexJsonReasoningActivity, extractCodexJsonFileRead, isCodexJsonTurnStarted, isLikelyCodexJsonEventStream } from "../utils/ai/codex/codexCliJson.js";
 import {lookup} from 'node:dns/promises';
 import {codexHostsUnresolved, codexRoutingError, shouldRetryCodexWithoutJsonEarly} from "../utils/ai/codex/codexCliRetryPolicy.js";
 import {
@@ -442,7 +443,7 @@ async function runCodexCliStream(event, requestId, assistantInfo, prompt, option
     } finally {if (ownsSession && session) await closeCliSession(session);}
 }
 
-async function runCodexCliTransport(event, requestId, assistantInfo, prompt, {deferCompletion = false, maximumResponseCharacters, cliSession, suppressContent = false, recoverySchema, allowSkillRequests = false, onProviderDispatch} = {}) {
+async function runCodexCliTransport(event, requestId, assistantInfo, prompt, {deferCompletion = false, maximumResponseCharacters, cliSession, suppressContent = false, recoverySchema, allowSkillRequests = false, onProviderDispatch, attempt} = {}) {
     const invocation = cliSession?.invocation || await resolveCodexExecutable(assistantInfo);
     const hooks = cliSession?.hooks || selectedCodexHooks(settings.get('ai.codexHooks', []), assistantInfo.id);
     const mcpServers = cliSession?.mcpServers || selectedCodexMcpServers(settings.get('ai.codexMcpServers', []), assistantInfo.id);
@@ -551,6 +552,7 @@ async function runCodexCliTransport(event, requestId, assistantInfo, prompt, {de
             let stdoutBuffer = "";
             let rawStdout = "";
             let progressEventCount = 0;
+            const answerReader = createCodexAnswerReader();
             let hasJsonEventStream = false;
             let generationActive = false;
             let earlyRetryWithoutJson = false;
@@ -691,9 +693,9 @@ async function runCodexCliTransport(event, requestId, assistantInfo, prompt, {de
                     if (progress) {
                         responseDeadline.activity();
                         progressEventCount += 1;
-                        sendBackendStatus(event, requestId, progress, { phase: "codex-progress" });
+                        attempt.progress(progress);
                     }
-                    const piece = extractCodexJsonEventText(line);
+                    const piece = answerReader.read(line);
                     if (piece) {
                         emitContentPiece(piece);
                     }
@@ -742,12 +744,16 @@ async function runCodexCliTransport(event, requestId, assistantInfo, prompt, {de
                         if (trailingToolActivity.started) responseDeadline.toolStarted(trailingToolActivity.id);
                         else responseDeadline.toolCompleted(trailingToolActivity.id);
                     }
-                    const trailingPiece = extractCodexJsonEventText(stdoutBuffer);
+                    const trailingPiece = answerReader.read(stdoutBuffer);
                     if (trailingPiece) {
                         emitContentPiece(trailingPiece);
                     }
                 }
 
+                if (!finalFile && !answerReader.complete()) {
+                    reject(new Error('Incomplete or conflicting Codex answer items. No changes were applied.'));
+                    return;
+                }
                 let retryWithoutJson = false;
                 if (earlyRetryWithoutJson) {
                     retryWithoutJson = true;
@@ -954,12 +960,21 @@ async function runGeminiCliStream(event, requestId, assistantInfo, prompt, {defe
     }
 }
 
-async function runCodingPrompt(event, requestId, assistantInfo, prompt, { image = null, workspace = false, workspaceFiles, repairPaths, repairRecoveryPath, refreshGuideFingerprint, userRequirements, generationCheckpoint, investigationStep = false, maxOutputTokens, developerAnswers, smartRequest, pluginId } = {}) {
+async function runCodingPrompt(event, requestId, assistantInfo, prompt, { image = null, workspace = false, workspaceFiles, repairPaths, repairRecoveryPath, refreshGuideFingerprint, userRequirements, generationCheckpoint, investigationStep = false, maxOutputTokens, developerAnswers, smartRequest, pluginId, responseMode, target, source } = {}) {
     registerActiveCodingRequest(requestId, {answers: developerAnswers});
     let stopObservingSender = () => {};
     let cliSession;
     // Validation failures intentionally share this boundary with operation failures.
     try {
+        const mode = responseMode || (investigationStep ? 'investigation' : workspace || smartRequest ? 'workspace' : 'message');
+        const gateway = createCodingGateway({
+            taskId: requestId, mode, target,
+            files: target && typeof source === 'string' ? [{path: target, content: source}] : workspaceFiles,
+            onEvent: item => {
+                if (item.type === 'PROGRESS') sendBackendStatus(event, requestId, item.text, {phase: 'provider-progress'});
+            },
+        });
+        updateActiveCodingRequest(requestId, {gateway});
         let metadata;
         const finalizeResponse = async result => {
             if (!result?.success || typeof result.content !== 'string') return result;
@@ -1176,7 +1191,7 @@ async function runCodingPrompt(event, requestId, assistantInfo, prompt, { image 
                     {requestId, type: 'estimate-complete', path}),
                 onStage: stage => sendCodingEvent(event, AiCodingAgentChannels.on_off.STREAM_DELTA,
                     {requestId, type: 'stage', ...stage}),
-                request: async ({prompt: stagePrompt, repairOrder, maxOutputTokens, maximumResponseCharacters, minimumRequests, responseSchema, bufferedResponse, workspaceStep, onProviderDispatch, includeImage = true}) => {
+                request: async ({prompt: stagePrompt, repairOrder, maxOutputTokens, maximumResponseCharacters, minimumRequests, responseSchema, bufferedResponse, workspaceStep, planStage, onProviderDispatch, includeImage = true}) => {
                     // The workspace orchestrator owns plan/file output-limit
                     // recovery. A generic complete-answer retry can repeat an
                     // oversized plan or module and leak a premature UI error.
@@ -1199,7 +1214,7 @@ async function runCodingPrompt(event, requestId, assistantInfo, prompt, { image 
                         run: suppressTransientError => {
                             assertLiveAiTestRequestsAvailable(minimumRequests);
                             return runCodingPromptAttempt(event, requestId, assistantInfo, stagePrompt, {repairOrder,
-                                cliSession, image: includeImage ? image : null, maxOutputTokens, maximumResponseCharacters, responseSchema, bufferedResponse, workspaceStep, deferCompletion: true, suppressOutputLimitError: true,
+                                cliSession, image: includeImage ? image : null, maxOutputTokens, maximumResponseCharacters, responseSchema, bufferedResponse, workspaceStep, planStage, deferCompletion: true, suppressOutputLimitError: true,
                                 suppressProviderTimeoutError: true, suppressTransientError, onProviderDispatch,
                             });
                         },
@@ -1288,14 +1303,36 @@ async function runCodingPromptAttempt(event, requestId, assistantInfo, prompt, o
         prompt: task,
         answers: active.answers, repairOrder: options.repairOrder,
         ask: questions => waitForLiveAiDeveloperInput(() => waitForDeveloperAnswer(event, requestId, questions)),
-        run: (nextPrompt, decisionSchema) => {
+        run: async (nextPrompt, decisionSchema) => {
             if (isActiveCodingRequestCancelled(requestId)) throw new AiCodingRequestCancelledError();
             if (decisionSchema) {
                 sendCodingEvent(event, AiCodingAgentChannels.on_off.STREAM_DELTA, {requestId, type: 'reset'});
                 sendBackendStatus(event, requestId, 'Retrying an unreadable developer question before continuing.', {phase: 'decision-retry'});
             }
-            return runProviderAttempt(event, requestId, assistantInfo, nextPrompt, {...options, deferCompletion: true,
-                ...(decisionSchema ? {responseSchema: decisionSchema, maximumResponseCharacters: Math.min(options.maximumResponseCharacters ?? 48000, 48000)} : {})});
+            const {workspaceStep, planStage, responseSchema} = options;
+            const guide = workspaceStep === '/SKILL.md' && responseSchema && !responseSchema.properties?.path;
+            const attempt = active.gateway.begin({
+                requireDecision: !!decisionSchema,
+                ...(workspaceStep ? {stepId: workspaceStep, target: workspaceStep,
+                    mode: planStage || !workspaceStep.startsWith('/') ? 'plan' : guide ? 'guide' : 'file',
+                    compact: !!responseSchema?.properties?.edits, recovery: !!responseSchema?.properties?.outcome,
+                    validateWorkspaceFile} : {}),
+            });
+            try {
+                const result = await runProviderAttempt(event, requestId, assistantInfo, nextPrompt, {...options, attempt, deferCompletion: true,
+                    ...(decisionSchema ? {responseSchema: decisionSchema, maximumResponseCharacters: Math.min(options.maximumResponseCharacters ?? 48000, 48000)} : {})});
+                if (!result.success) {
+                    attempt.block('Provider failed');
+                    return result;
+                }
+                if (isActiveCodingRequestCancelled(requestId)) throw new AiCodingRequestCancelledError();
+                const normalized = attempt.finish(result.content);
+                if (!normalized) throw new Error('The provider attempt was superseded.');
+                return {...result, ...normalized};
+            } catch (error) {
+                attempt.block(error.code || 'Provider failed');
+                throw error;
+            }
         },
     });
     let result = await generate(prompt);
@@ -1325,7 +1362,7 @@ async function runCodingPromptAttempt(event, requestId, assistantInfo, prompt, o
     return result;
 }
 
-async function runProviderAttempt(event, requestId, assistantInfo, prompt, {image = null, suppressOutputLimitError = false, suppressProviderTimeoutError = false, suppressTransientError = false, maxOutputTokens, maximumResponseCharacters, responseSchema, bufferedResponse, workspaceStep, deferCompletion = false, cliSession, onProviderDispatch} = {}) {
+async function runProviderAttempt(event, requestId, assistantInfo, prompt, {image = null, suppressOutputLimitError = false, suppressProviderTimeoutError = false, suppressTransientError = false, maxOutputTokens, maximumResponseCharacters, responseSchema, bufferedResponse, workspaceStep, deferCompletion = false, cliSession, onProviderDispatch, attempt} = {}) {
     const attemptStartedAt = Date.now();
     const stepDetails = workspaceStep ? {workspaceStep} : {};
     // Planning and file generation both honor the saved thinking preference.
@@ -1362,7 +1399,7 @@ async function runProviderAttempt(event, requestId, assistantInfo, prompt, {imag
         if (isCliProvider) {
             const entry = workspaceStep ? usageLedger.begin(assistantInfo.provider, assistantInfo.model) : null;
             try {
-                const options = {deferCompletion, maximumResponseCharacters, cliSession, onProviderDispatch};
+                const options = {deferCompletion, maximumResponseCharacters, cliSession, onProviderDispatch, attempt};
                 const result = assistantInfo.provider === 'codex-cli'
                     ? await runCodexCliStream(event, requestId, assistantInfo, scopedPrompt, {...options,
                         recoverySchema: responseSchema === DECISION_RETRY_SCHEMA || responseSchema?.properties?.outcome?.enum?.includes('missing-sdk-api')
@@ -1543,7 +1580,9 @@ async function runProviderAttempt(event, requestId, assistantInfo, prompt, {imag
                             }
                         }
 
+                        if (type === 'progress') attempt.progress(piece);
                         if (type === "content" && piece && typeof piece === "string") {
+                            if (!attempt.accept(piece, chunk.sequence)) continue;
                             reasoningActive = false;
                             answerDeadline.resumeIdle();
                             if (!firstContentAt) {
@@ -1742,7 +1781,9 @@ async function handleGenerateCode(event, data) {
         const fullPrompt = buildGenerateCodePrompt({prompt, language, context, targetFilePath});
 
         console.log('[AI Coding Agent Backend] Sending to coding backend');
-        return await runCodingPrompt(event, requestId, assistantInfo, fullPrompt);
+        return await runCodingPrompt(event, requestId, assistantInfo, fullPrompt, {
+            responseMode: targetFilePath ? 'generate' : 'message', target: targetFilePath, source: data.targetSource,
+        });
     } catch (error) {
         console.error('[AI Coding Agent Backend] Error in handleGenerateCode', error);
         sendCodingEvent(event, AiCodingAgentChannels.on_off.STREAM_ERROR, {
@@ -1858,7 +1899,9 @@ async function handleEditCode(event, data) {
         const assistantInfo = selectCodingAssistant(assistantId);
 
         const prompt = buildEditCodePrompt({ instruction, language, code, context, targetFilePath });
-        return await runCodingPrompt(event, requestId, assistantInfo, prompt);
+        return await runCodingPrompt(event, requestId, assistantInfo, prompt, {
+            responseMode: targetFilePath ? 'selection' : 'message', target: targetFilePath, source: code,
+        });
     } catch (error) {
         sendCodingEvent(event, AiCodingAgentChannels.on_off.STREAM_ERROR, {
             requestId,
@@ -1911,7 +1954,9 @@ async function handleFixCode(event, data) {
         const assistantInfo = selectCodingAssistant(assistantId);
 
         const prompt = buildFixCodePrompt({ error, language, code, context, targetFilePath });
-        return await runCodingPrompt(event, requestId, assistantInfo, prompt);
+        return await runCodingPrompt(event, requestId, assistantInfo, prompt, {
+            responseMode: targetFilePath ? 'selection' : 'message', target: targetFilePath, source: code,
+        });
     } catch (error) {
         sendCodingEvent(event, AiCodingAgentChannels.on_off.STREAM_ERROR, {
             requestId,
