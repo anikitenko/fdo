@@ -40,6 +40,44 @@ test('atomic snapshots contain source references, accepted choices and approved 
     expect(store.inspect(owner).id).toBe(next.token.id);
 });
 
+test.each([true, false])('credential references survive a checkpoint and restart (whole-file Fix: %s)', direct => {
+    const session = openRepair(store, context, {...options, direct});
+    const content = [
+        'new Client({apiKey: config.apiKey});',
+        'const password = await sdk.secrets.get("password");',
+        'const settings = {apiKey: suppliedKey, clientSecret: process.env.CLIENT_SECRET};',
+        'const headers = {Authorization: `Bearer ${accessToken}`};',
+    ].join('\n');
+    const completed = [{path: '/view.ts', content}];
+    session.checkpoint({completed, pending: []});
+    const resumed = openRepair(restart(), context, {resume: session.token});
+    expect(resumed.record.repair.completed).toEqual(completed);
+});
+
+test.each([
+    'new Client({apiKey: "secret-value"});',
+    "const password = 'secret-value';",
+    'const settings = {"client_secret": "secret-value"};',
+    'const accessToken = `secret-value`;',
+    'const headers = {Authorization: `Bearer secret-value`};',
+    'const value = "sk-syntheticvalue123";',
+    'const url = "https://example.com?apiKey=secret-value";',
+    'const password = 123456;',
+    'const url = "https://person:secret-value@example.com";',
+])('credential literals never replace a good repair checkpoint (%#)', content => {
+    const session = openRepair(store, context, options);
+    const previous = session.record;
+    expect(() => session.checkpoint({completed: [{path: '/view.ts', content}], pending: []})).toThrow(/credentials/);
+    expect(restart().inspect(owner)).toEqual(previous);
+});
+
+test.each(['password=hunter2', 'api_key: sample-value', 'Authorization: Bearer synthetic-token'])(
+    'unquoted credentials in task text remain excluded (%#)', request => {
+        expect(() => openRepair(store, context, {...options, request})).toThrow(/credentials/);
+        expect(restart().inspect(owner)).toBeNull();
+    },
+);
+
 test.each([{snapshot: 'two'}, {sdk: 'v2'}, {files: [files[0]]}])('declines stale approvals and proposal reuse %o', changes => {
     const job = openRepair(store, context, options);
     job.checkpoint({completed: proposal, pending: []});

@@ -40,6 +40,21 @@ export const workspaceRevision = files => digest(files.map(({path, content}) => 
 export const sourceReferences = files => files.map(({path, content}) => ({path, hash: digest(content)}));
 export const proposalRevision = (files, requirements) => digest([workspaceRevision(files), requirements]);
 
+const credentialMarker = /-----BEGIN [\w ]*PRIVATE KEY-----|\b(?:bearer\s+(?!\$\{)\S{6,}|sk-[\w-]{12,}|gh[pousr]_[\w-]{12,}|github_pat_\w+|AKIA[A-Z0-9]{16})|https?:\/\/[^/\s:@]+:[^/\s@]+@/i;
+const credentialAssignment = /([?&]?)(password|api[_-]?key|access[_-]?token|client[_-]?secret|authorization|private[_-]?key)["']?\s*[:=]\s*(["'`]?)([^\s"'`$,;}{]{5,})/gi;
+
+function containsCredential(value, source) {
+    if (credentialMarker.test(value)) return true;
+    // In JS/TS a bare right-hand side can be a reference, call or await
+    // expression. In free text and .env files, it can be the password itself.
+    for (const [, query, field, quote, token] of value.matchAll(credentialAssignment)) {
+        // A dynamic Authorization header may contain only the literal scheme.
+        if (/^authorization$/i.test(field) && /^bearer$/i.test(token)) continue;
+        if (quote || query || !source || /^\d+$/.test(token)) return true;
+    }
+    return false;
+}
+
 // Refuse credential-bearing checkpoints rather than redacting executable text
 // and subsequently treating the altered proposal as approved source.
 function validate(record) {
@@ -47,9 +62,11 @@ function validate(record) {
     if (!parsed.success) throw new Error(invalid);
     const serialized = JSON.stringify(parsed.data);
     if (Buffer.byteLength(serialized) > limit) throw new Error('Task is too large to save. Reduce the repair scope.');
-    const credential = /-----BEGIN [\w ]*PRIVATE KEY-----|\b(?:bearer\s+\S{6,}|sk-[\w-]{12,}|gh[pousr]_[\w-]{12,}|github_pat_\w+|AKIA[A-Z0-9]{16})|(?:password|api[_-]?key|access[_-]?token|client[_-]?secret|authorization|private[_-]?key)["']?\s*[:=]\s*["']?[^\s"'$,;}{]{5,}|https?:\/\/[^/\s:@]+:[^/\s@]+@/i;
-    JSON.parse(serialized, (_, value) => {
-        if (typeof value === 'string' && credential.test(value)) throw new Error('Remove credentials before saving an AI task.');
+    JSON.parse(serialized, function (key, value) {
+        const source = key === 'content' && /\.[cm]?[jt]sx?$/i.test(this.path);
+        if (typeof value === 'string' && containsCredential(value, source)) {
+            throw new Error('Remove credentials before saving an AI task.');
+        }
         return value;
     });
     return parsed.data;
