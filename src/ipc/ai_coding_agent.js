@@ -1202,7 +1202,7 @@ async function runCodingPrompt(event, requestId, assistantInfo, prompt, { image 
                     {requestId, type: 'estimate-complete', path}),
                 onStage: stage => sendCodingEvent(event, AiCodingAgentChannels.on_off.STREAM_DELTA,
                     {requestId, type: 'stage', ...stage}),
-                request: async ({prompt: stagePrompt, repairOrder, maxOutputTokens, maximumResponseCharacters, minimumRequests, responseSchema, bufferedResponse, workspaceStep, planStage, onProviderDispatch, includeImage = true}) => {
+                request: async ({prompt: stagePrompt, repairOrder, maxOutputTokens, maximumResponseCharacters, minimumRequests, responseSchema, bufferedResponse, workspaceStep, planStage, onProviderDispatch, onFileReply, compactDiagnostic, includeImage = true}) => {
                     // The workspace orchestrator owns plan/file output-limit
                     // recovery. A generic complete-answer retry can repeat an
                     // oversized plan or module and leak a premature UI error.
@@ -1226,7 +1226,7 @@ async function runCodingPrompt(event, requestId, assistantInfo, prompt, { image 
                             assertLiveAiTestRequestsAvailable(minimumRequests);
                             return runCodingPromptAttempt(event, requestId, assistantInfo, stagePrompt, {repairOrder,
                                 cliSession, image: includeImage ? image : null, maxOutputTokens, maximumResponseCharacters, responseSchema, bufferedResponse, workspaceStep, planStage, deferCompletion: true, suppressOutputLimitError: true,
-                                suppressProviderTimeoutError: true, suppressTransientError, onProviderDispatch,
+                                suppressProviderTimeoutError: true, suppressTransientError, onProviderDispatch, onFileReply, compactDiagnostic,
                             });
                         },
                         onRetry: ({delayMs}) => {
@@ -1334,6 +1334,7 @@ async function runCodingPromptAttempt(event, requestId, assistantInfo, prompt, o
                     mode: planStage || !workspaceStep.startsWith('/') ? 'plan' : guide ? 'guide' : 'file',
                     compact: !!responseSchema?.properties?.edits, recovery: !!responseSchema?.properties?.outcome,
                     singleRange: responseSchema?.properties?.edits?.maxItems === 1,
+                    onFileReply: options.onFileReply, compactDiagnostic: options.compactDiagnostic,
                     validateWorkspaceFile} : {}),
             });
             try {

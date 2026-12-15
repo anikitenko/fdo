@@ -71,7 +71,11 @@ test('developer questions wait for explicit submission and support editing and c
         };
         await ask();
         const dialog = page.getByRole('dialog').filter({hasText:'When should the connection start?'});
-        await expect(dialog.getByText('Recommended',{exact:true})).toHaveCount(1);
+        // The provider supplied choices without a recommendation.
+        await expect(dialog.getByText('Recommended', {exact: true})).toHaveCount(0);
+        for (const option of ['On demand', 'At startup', 'On a schedule']) {
+            await expect(dialog.getByRole('button', {name: new RegExp(option)})).toBeEnabled();
+        }
         await expect(dialog.getByRole('progressbar')).toHaveAttribute('aria-valuetext','1 of 2 files complete, 1 remaining');
         await dialog.screenshot({path:testInfo.outputPath('question.png')});
         await page.keyboard.press('2');

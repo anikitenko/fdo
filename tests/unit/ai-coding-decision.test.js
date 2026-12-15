@@ -9,6 +9,11 @@ import {sendCodingLlmRequest} from '../../src/utils/ai/generation/codingLlmReque
 import {readCodingDecisions, runWithDeveloperDecisions} from '../../src/utils/ai/generation/codingDecision';
 
 jest.mock('electron', () => ({ipcMain: {handle: jest.fn()}, app: {isPackaged: false, getAppPath: () => process.cwd()}}));
+// CI runs Jest before building Electron. Resolve the same installed SDK
+// and TypeScript declarations directly from the clean install.
+jest.mock('../../src/utils/plugins/runtime/pluginRuntimeBundle', () => ({
+    getHostPluginNodeModulesPath: () => require('node:path').resolve('node_modules'),
+}));
 jest.mock('electron-log/main', () => ({warn: jest.fn()}));
 jest.mock('../../src/utils/persistence/store', () => ({settings: {get: (key, fallback) =>
     key === 'ai.coding' ? [{id:'test',provider:'openai',model:'fixture',apiKey:'fixture'}] : fallback}}));

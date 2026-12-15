@@ -222,3 +222,35 @@ test('locally unwraps only a complete edit after unambiguous progress', () => {
     expect(() => begin({compact: true}).finish('Inspecting the file.\n' + edits.slice(0, -1))).toThrow();
     expect(() => begin({compact: true, singleRange: true}).finish(JSON.stringify(replacement))).toThrow();
 });
+
+test('numeric HTTP errors can close a turn without masking the provider failure', () => {
+    const {begin, events} = task();
+    const turn = begin();
+    turn.block(429);
+    expect(turn.finish(markdown)).toBeNull();
+    expect(events).toMatchObject([{type: 'BLOCKED', reason: '429'}]);
+});
+
+test('a staged file accepts one explained source block and blocks additional actions', () => {
+    const {begin, events} = task({mode: 'file', target: path});
+    const fenced = '```ts\n' + after + '\n```';
+    const result = begin({validateWorkspaceFile}).finish('The draft now uses two.\n' + fenced + '\nUpdated the requested file.');
+    expect(JSON.parse(result.content)).toEqual(replacement);
+    for (const suffix of [fenced, 'Run a command.', edits, '<tool_call>write</tool_call>']) {
+        expect(() => begin({validateWorkspaceFile}).finish(fenced + '\n' + suffix)).toThrow();
+    }
+    expect(events.filter(event => event.type === 'FILE_EDIT')).toHaveLength(1);
+});
+
+test('malformed file data stays in the local retry context and out of events', () => {
+    const {begin, events} = task({mode: 'file', target: path});
+    const onFileReply = jest.fn();
+    const invalid = '{"path":"/view.ts","lines":["private-draft"';
+    expect(() => begin({validateWorkspaceFile, onFileReply}).finish(invalid)).toThrow();
+    expect(onFileReply).toHaveBeenCalledWith(invalid);
+    const compactDiagnostic = {};
+    expect(() => begin({compact: true, compactDiagnostic}).finish('{"edits":[]}')).toThrow();
+    expect(compactDiagnostic).toMatchObject({editCount: 0, knownFields: ['edits'], replyShape: 'object'});
+    expect(events.map(event => event.type)).toEqual(['BLOCKED', 'BLOCKED']);
+    expect(JSON.stringify(events)).not.toContain('private-draft');
+});

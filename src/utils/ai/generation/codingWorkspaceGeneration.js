@@ -1092,6 +1092,7 @@ Return only the line-range edits JSON within ${maxOutputTokens} output tokens.`;
                         attemptDiagnostic = attemptRecord;
                         try {
                             const editResponse = await requestWithSkill({...editRequest,
+                                compactDiagnostic: attemptRecord,
                                 onProviderDispatch: attemptRecord && (() => { attemptRecord.providerDispatches++; }),
                                 ...(useLineEdits ? {responseSchema: anchoredRepair.responseSchema} : {}),
                                 prompt: useLineEdits ? lineRangePrompt(rejection) : editRequest.prompt,
@@ -1106,7 +1107,10 @@ Return only the line-range edits JSON within ${maxOutputTokens} output tokens.`;
                                 } : {})},
                             `FINAL RESPONSE FORMAT: Return one JSON object with only the edits array (${isolated ? "one entry" : "1–16 entries"}). Each entry contains exactly ${useLineEdits ? 'start, end and after' : 'before and after'}. Omit file headings, path, source fences and explanations.`);
                             assertActive();
-                            return anchoredRepair.fileResponse(editResponse, file.path, useLineEdits, attemptRecord);
+                            // The gateway may already have decoded the original
+                            // edit into a complete file. Preserve its shape in the trace.
+                            const diagnostic = attemptRecord?.responseCharacters === undefined ? attemptRecord : undefined;
+                            return anchoredRepair.fileResponse(editResponse, file.path, useLineEdits, diagnostic);
                         } catch (error) {
                             if (error instanceof CodingDecisionError || error instanceof RecoveryLimitError) throw error;
                             if (isolated && !(error instanceof RepairOrderChanged) && !(error instanceof WorkspaceRepairEditError)) {
@@ -1182,6 +1186,7 @@ Return only the line-range edits JSON within ${maxOutputTokens} output tokens.`;
                 : importsOnlyCompositions.has(file.path)
                 ? JSON.stringify({path: file.path, lines: workspaceCssCompositionImports(file.path, compositions.get(file.path)).split('\n')})
                 : await requestWithSkill({minimumRequests: pending.length, maxOutputTokens,
+                onFileReply: text => { if (text.length <= MAX_FILE_CHARACTERS) responseText = text; },
                 maximumResponseCharacters: rawSource ? MAX_FILE_CHARACTERS + 1024 : MAX_FILE_CHARACTERS * 6 + 1024,
                 includeImage: !focusedFormatRepair && !focusedCapacityRecovery && !focusedCssComposition && !focusedSyntaxRepair && !focusedExportRepair && file.visualReference !== false,
                 ...(rawSource ? {bufferedResponse: !streamingSource} : {responseSchema: recoveringFile ? workspaceFileRecoverySchema(file.path) : workspaceFileSchema(file.path)}),
