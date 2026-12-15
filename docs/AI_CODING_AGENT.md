@@ -2,6 +2,45 @@
 
 Deployment tooling is shared with AI Coding and Live UI: see [Deployment authoring workflow](DEPLOYMENT_AUTHORING.md) for source review, tool editing, authentication and recovery.
 
+## FDO AI Gateway response protocol
+
+Phase 1 of [the gateway epic](https://github.com/anikitenko/fdo/issues/66) runs locally in the main process. Every coding request captures its supplied source strings. The gateway hashes the sorted path and content pairs with SHA-256. Each provider turn gets a task ID, a step ID, a one-based attempt number and a zero-based event sequence. `GatewayEvent` in [responseProtocol.js](../src/utils/ai/gateway/responseProtocol.js) defines the version 1 payloads.
+
+| Events | Meaning |
+| --- | --- |
+| `PROGRESS`, `MESSAGE` | Status updates and the final conversational answer travel separately. |
+| `DECISION`, `SCOPE_EXPANSION` | The current turn pauses for developer input. Only a confirmed answer can expand the host repair order. |
+| `PLAN`, `DIAGNOSTIC`, `TOOL_REQUEST` | The host validates plans, reports and requests through the existing workflow for that mode. |
+| `FILE_CREATE`, `FILE_EDIT` | Complete proposed files await editor and workspace validation. |
+| `COMPLETED`, `BLOCKED` | The provider attempt ended. Completion alone says nothing about workspace writes, passing checks or registry acceptance. |
+
+The API adapter accepts ordered text and optional zero-based answer chunk numbers. Replaying an identical numbered chunk is harmless. Gaps and conflicting repeats block the attempt. Codex items with IDs contribute their completed text once. For transports without IDs, equal tokens can be legitimate. The host consumes a single final reply and ignores superseded attempts. Streaming previews never dispatch edits.
+
+The gateway accepts a complete file for a host-selected path, JSON file envelopes, fenced source, multi-file Markdown, unique SEARCH/REPLACE or before/after edits, inclusive line ranges and unified diffs. Unified diffs require matching paths, line positions, counts and context against the captured file. Renames, deletes and fuzzy matching are unsupported. File conversion finishes for the entire batch before the host sees a proposal. Native provider schemas are optional. Existing SDK, registry, scope, cancellation and snapshot checks still govern application.
+
+To replay the [Userscript Studio report](https://github.com/anikitenko/fdo/issues/64) without provider credentials, build the main bundle first so the workspace typechecker has its runtime SDK, then run `npm run test:unit -- --runInBand --runTestsByPath tests/unit/ai-gateway.test.js tests/unit/ai-coding-decision.test.js tests/unit/cli-staged-generation.test.js`.
+
+## Developer decisions and recovery
+
+[Phase 2](https://github.com/anikitenko/fdo/issues/68) uses the same question dialog in all coding modes. A provider can ask a plain question, list alternatives, or return a `developerDecisions` array. The dialog offers up to eight distinct supplied options plus **Your answer**. For a two-option question, press **1** or **2** to select a choice, or **3** to type. For an open question, press **1** to type. **Enter** accepts a custom answer and **Shift+Enter** inserts a newline. Review a batch before submitting. **Cancel** or **Escape** stops the request.
+
+FDO collapses equivalent labels only when they authorize the same paths. Check **Also repairs** before choosing an option. A malformed question gets one question-only correction. An edit cannot satisfy that correction. FDO resumes the interrupted step with the recorded answers and suppresses repeats. A stale or replayed answer cannot grant permission.
+
+FDO first tries local conversion, including a complete JSON edit after a short progress message. It never guesses missing JSON or applies a partial edit. Direct Edit and Fix requests can retry incomplete JSON once against the original selection. If a compact repair still returns truncated JSON after correction, FDO can request one anchored range for a single independent JavaScript or TypeScript file of at most 8,000 characters. This last attempt has a 2,048-token output ceiling on API transports. Normal workspace checks still apply. On failure, the editor shows the blocker and available recovery state. **Technical details** for a scoped repair contain only the error code, target path and applicable limit.
+
+### Automatic retry limits
+
+The main process reads `ai.codingRecoveryLimits` from the host settings store. These limits apply to additional dispatches within one coding IPC request. The first dispatch of each planned step uses the ordinary provider and workspace limits. Question corrections, resuming after answers, edit corrections, and further transport or schema attempts share the retry allowance across steps.
+
+| Setting | Default | Accounting |
+| --- | --- | --- |
+| `maxRequests` | 12 | Additional model dispatches, including failed attempts |
+| `maxDurationMs` | 600,000 | Active retry time, excluding time in the developer dialog |
+| `maxTokens` | 1,000,000 | Text input byte estimate plus requested output allowance, increased for reported overages |
+| `maxCostUsd` | 5 for priced APIs | Estimated USD using the saved or catalog rate. Local Ollama inference counts as zero. |
+
+Unpriced and subscription-based providers have no inferred dollar price. Setting an explicit USD cap blocks their retries when pricing is unavailable. These are local estimates. CLI subscriptions, provider-internal retries and final invoices remain outside FDO's control. Automatic recovery stays with the selected provider. No plugin data is forwarded to another provider.
+
 ## Resume a repair after an SDK update
 
 If validation reports a missing or stale plugin guide fingerprint, select **Revise SKILL.md and resume repair** in the recovery panel. FDO checks the retained candidate against the installed SDK. For a compatible guide it fills in the fingerprint and opens the existing guide for review. If the guide needs substantive changes, review the proposed corrections and acceptance criteria. Choose **Approve and continue** to resume the scoped repair. The assistant validates the combined changes before applying them.

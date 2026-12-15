@@ -1,6 +1,7 @@
 import React from "react";
 import {act, fireEvent, render, screen, waitFor, within} from "@testing-library/react";
 import {HotkeysProvider} from "@blueprintjs/core";
+import AiCodingDecisionDialog from "../../../src/components/editor/AiCodingDecisionDialog.jsx";
 import AiCodingAgentPanel, {
     buildSmartModeGuidance,
     buildSelectionGuidance,
@@ -183,6 +184,8 @@ test.each([
     await screen.findByRole('button', {name: 'Continue targeted repair'});
     expect(screen.getAllByText(/Recovery point saved in Snapshots/)).toHaveLength(1);
     expect(screen.getByTestId('ai-coding-error')).toHaveTextContent(message);
+    expect(within(screen.getByTestId('ai-coding-error')).getByText('Technical details')).toBeInTheDocument();
+    expect(screen.getByTestId('ai-coding-error')).toHaveTextContent(code);
     expect(virtualFS.createFile).not.toHaveBeenCalled();
 });
 
@@ -5802,3 +5805,31 @@ test.each(['WORKSPACE_CAPABILITY_BLOCKED', 'WORKSPACE_FILE_RETRY_INCOMPLETE'])(
         expect(window.electron.aiCodingAgent.planCode).toHaveBeenCalledTimes(1);
         expect(virtualFS.createFile).not.toHaveBeenCalled();
     });
+
+test.each([[[]], [['Keep', 'Remove']], [['A', 'B', 'C', 'D', 'E']]])('developer keyboard shortcuts follow actual choices %#', async options => {
+    const onAnswer = jest.fn(), onStop = jest.fn();
+    render(<AiCodingDecisionDialog decision={{questions: [{question: 'Which option?', options}]}} onAnswer={onAnswer} onStop={onStop}/>);
+    const field = await screen.findByRole('textbox', {name: 'Your answer'});
+    fireEvent.keyDown(window, {key: '9'});
+    expect(onAnswer).not.toHaveBeenCalled();
+    fireEvent.keyDown(window, {key: String(options.length + 1)});
+    expect(field).toHaveFocus();
+    fireEvent.keyDown(field, {key: '1'});
+    expect(onAnswer).not.toHaveBeenCalled();
+    fireEvent.change(field, {target: {value: 'My choice'}});
+    fireEvent.keyDown(field, {key: 'Enter'});
+    await waitFor(() => expect(onAnswer).toHaveBeenCalledWith(['My choice']));
+    expect(onStop).not.toHaveBeenCalled();
+});
+
+test('developer decision supports two choices and cancellation without a default answer', async () => {
+    const onAnswer = jest.fn(), onStop = jest.fn();
+    const questions = [{question: 'Which shortcut?', options: ['Enter', 'Escape']}, {question: 'Where?', options: []}];
+    render(<AiCodingDecisionDialog decision={{questions}} onAnswer={onAnswer} onStop={onStop}/>);
+    await screen.findByText('Which shortcut?');
+    fireEvent.keyDown(window, {key: '2'});
+    await screen.findByText('Where?');
+    fireEvent.click(screen.getByRole('button', {name: 'Cancel'}));
+    expect(onStop).toHaveBeenCalledTimes(1);
+    expect(onAnswer).not.toHaveBeenCalled();
+});

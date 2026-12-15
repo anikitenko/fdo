@@ -213,6 +213,38 @@ export function extractCodexJsonEventText(line = "") {
     }
 }
 
+// A completed Codex item contains the full message, including any preceding
+// deltas. Only promote a stable item once. Raw text transports have no IDs.
+export function createCodexAnswerReader() {
+    const completed = new Map();
+    const pending = new Set();
+    let conflict = false;
+    return {
+        read(line) {
+            let frame;
+            try { frame = JSON.parse(stripAnsi(line)); } catch { return ''; }
+            const text = extractAssistantItemText(frame);
+            const id = frame?.item?.id;
+            if (!text || !id) return text;
+            if (frame.type === 'item.delta') {
+                if (!completed.has(id)) pending.add(id);
+                return '';
+            }
+            if (frame.type !== 'item.completed') return text;
+            if (completed.has(id)) {
+                if (completed.get(id) !== text) conflict = true;
+                return '';
+            }
+            pending.delete(id);
+            completed.set(id, text);
+            return text;
+        },
+        complete() {
+            return !conflict && pending.size === 0;
+        },
+    };
+}
+
 export function isLikelyCodexJsonEventStream(text = "") {
     const lines = stripAnsi(text)
         .split(/\r?\n/)
