@@ -92,7 +92,7 @@ test.each([
 });
 
 test.each(['\n', '\r\n'])('multiline SEARCH preserves CRLF from gateway to editor (%#)', newline => {
-    const source = before.replace('\n', '\r\n') + '\r\n// untouched\r\n';
+    const source = before.replace(/\n/g, '\r\n') + '\r\n// untouched\r\n';
     const expected = source.replace('1;', '2;');
     const reply = patch.replace('draft = 1', before).replace('draft = 2', after).replace(/\n/g, newline);
     const {begin, events} = task({files: [{path, content: source}]});
