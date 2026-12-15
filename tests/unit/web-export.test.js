@@ -49,8 +49,17 @@ test('unbundled frontend libraries used as globals are blocked without flagging 
 test('the independent conversion contract covers every host capability and all scope families',()=>{
     for(const capability of KNOWN_PLUGIN_CAPABILITIES)expect(WEB_EXPORT_CONTRACT.adapters[capabilityAdapter(capability)]).toBeDefined();
     for(const capability of ['system.fs.scope.custom','system.process.scope.custom','system.network.scope.custom'])expect(capabilityAdapter(capability)).toBeDefined();
-    expect(WEB_EXPORT_CONTRACT.contractVersion).toBe('2.3.0');
+    expect(WEB_EXPORT_CONTRACT.contractVersion).toBe('2.3.1');
 });
+
+test.each(['system.ai.desktop','system.ai.browser.launch','system.ai.browser.inspect','system.ai.browser.interact'])(
+    '%s requires host approvals and cannot use the standalone AI gateway', capability => {
+        const files = fixture();
+        files['/index.ts'] = files['/index.ts'].replace("['storage','storage.json'", `['${capability}','storage','storage.json'`);
+        const report = analyzeWebExport(files, {...plugin,capabilities:[...capabilities,capability]});
+        expect(report.requirements).toContainEqual(expect.objectContaining({capability, adapter:'ai-sessions', status:'blocked'}));
+        expect(report.blockers).toContain(WEB_EXPORT_CONTRACT.adapters['ai-sessions'].description);
+    });
 
 test('desktop process sessions block standalone packaging with an explicit adapter diagnostic',async()=>{
     const files=fixture();files['/index.ts']=files['/index.ts'].replace("['storage','storage.json'","['system.process.start','storage','storage.json'");

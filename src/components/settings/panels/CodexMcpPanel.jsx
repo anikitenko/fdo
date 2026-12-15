@@ -102,6 +102,8 @@ export default function CodexMcpPanel({inventory, busy, run, api}) {
                 </>}
                 <PairFields kind="header" rows={headers} onChange={setHeaders} disabled={busy}/>
             </> : <>
+                <p><strong>Before granting desktop access</strong>, review the server you plan to run. Testing it can trigger OS permission prompts.
+                    Desktop tools can read private windows, capture screens, and click or type in other apps.</p>
                 <FormGroup label="Installed command or executable path" labelFor="mcp-command" helperText="For example node, npx, uvx, or an absolute executable path. FDO does not install server dependencies."><InputGroup id="mcp-command" value={command} disabled={busy} onChange={e => setCommand(e.target.value)} placeholder="npx"/></FormGroup>
                 <ArgumentFields rows={args} onChange={setArgs} disabled={busy}/>
                 <FormGroup label="Working directory (optional)" labelFor="mcp-cwd" helperText="Absolute path. Blank starts the server in your home directory."><InputGroup id="mcp-cwd" value={cwd} disabled={busy} onChange={e => setCwd(e.target.value)}/></FormGroup>

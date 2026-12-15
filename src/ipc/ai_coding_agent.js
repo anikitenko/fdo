@@ -1142,7 +1142,9 @@ async function runCodingPrompt(event, requestId, assistantInfo, prompt, { image 
                     savedCheckpoint = store.create({workspaceId, workspaceFiles, prompt, requirements: userRequirements || prompt, sdkFingerprint: installedValidator.capabilities.fingerprint, image});
                 }
             }
+            const addedRepairPaths = [];
             const content = await generateStagedWorkspace({
+                onRepairPathsAdded: paths => addedRepairPaths.push(...paths),
                 prompt, workspaceFiles, repairPaths, repairRecoveryPath, startCompactRepairTrace, refreshGuideFingerprint, assertActive,
                 resumeCheckpoint: generationCheckpoint?.mode === 'resume' ? savedCheckpoint : null,
                 retrySourcePath: generationCheckpoint?.mode === 'resume' ? generationCheckpoint.retrySourcePath : undefined,
@@ -1174,7 +1176,7 @@ async function runCodingPrompt(event, requestId, assistantInfo, prompt, { image 
                     {requestId, type: 'estimate-complete', path}),
                 onStage: stage => sendCodingEvent(event, AiCodingAgentChannels.on_off.STREAM_DELTA,
                     {requestId, type: 'stage', ...stage}),
-                request: async ({prompt: stagePrompt, maxOutputTokens, maximumResponseCharacters, minimumRequests, responseSchema, bufferedResponse, workspaceStep, onProviderDispatch, includeImage = true}) => {
+                request: async ({prompt: stagePrompt, repairOrder, maxOutputTokens, maximumResponseCharacters, minimumRequests, responseSchema, bufferedResponse, workspaceStep, onProviderDispatch, includeImage = true}) => {
                     // The workspace orchestrator owns plan/file output-limit
                     // recovery. A generic complete-answer retry can repeat an
                     // oversized plan or module and leak a premature UI error.
@@ -1196,7 +1198,7 @@ async function runCodingPrompt(event, requestId, assistantInfo, prompt, { image 
                         isCancelled: () => isActiveCodingRequestCancelled(requestId),
                         run: suppressTransientError => {
                             assertLiveAiTestRequestsAvailable(minimumRequests);
-                            return runCodingPromptAttempt(event, requestId, assistantInfo, stagePrompt, {
+                            return runCodingPromptAttempt(event, requestId, assistantInfo, stagePrompt, {repairOrder,
                                 cliSession, image: includeImage ? image : null, maxOutputTokens, maximumResponseCharacters, responseSchema, bufferedResponse, workspaceStep, deferCompletion: true, suppressOutputLimitError: true,
                                 suppressProviderTimeoutError: true, suppressTransientError, onProviderDispatch,
                             });
@@ -1217,7 +1219,7 @@ async function runCodingPrompt(event, requestId, assistantInfo, prompt, { image 
             });
             assertActive();
             sendCodingEvent(event, AiCodingAgentChannels.on_off.STREAM_DONE, {requestId, fullContent: content});
-            return {success: true, requestId, content, approvedGuideContent};
+            return {success: true, requestId, content, approvedGuideContent, ...(addedRepairPaths.length ? {addedRepairPaths} : {})};
         }
         return await finalizeResponse(await runCompletePrompt(prompt));
     } catch (error) {
@@ -1284,7 +1286,7 @@ async function runCodingPromptAttempt(event, requestId, assistantInfo, prompt, o
     const active = getActiveCodingRequestState(requestId);
     const generate = task => runWithDeveloperDecisions({
         prompt: task,
-        answers: active.answers,
+        answers: active.answers, repairOrder: options.repairOrder,
         ask: questions => waitForLiveAiDeveloperInput(() => waitForDeveloperAnswer(event, requestId, questions)),
         run: nextPrompt => {
             if (isActiveCodingRequestCancelled(requestId)) throw new AiCodingRequestCancelledError();

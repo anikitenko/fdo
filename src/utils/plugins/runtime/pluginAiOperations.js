@@ -1,6 +1,7 @@
 // One endpoint per authenticated worker. Only the host can produce progress or snapshot evidence.
 const permissions = {
     list: ['system.ai', 'system.ai.assistants.list'],
+    desktop: ['system.ai', 'system.ai.assistants.list', 'system.ai.request', 'system.ai.desktop'],
     launch: ['system.ai.browser.launch'],
     text: ['system.ai', 'system.ai.request'],
     inspect: ['system.ai', 'system.ai.request', 'system.ai.browser.inspect'],

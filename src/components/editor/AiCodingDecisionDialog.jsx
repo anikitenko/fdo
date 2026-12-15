@@ -1,3 +1,4 @@
+import {answerPaths} from '../../utils/ai/generation/repairDecision';
 import React, {useEffect, useRef, useState} from 'react';
 import {Button, Callout, Dialog, Icon, TextArea} from '@blueprintjs/core';
 import {FileProgress} from '../ai/AiCodingProgress';
@@ -15,10 +16,19 @@ export default function AiCodingDecisionDialog({decision, generation, onAnswer, 
     const heading = useRef(null);
     const current = questions[index];
 
+    function scopeLabel(value) {
+        const paths = answerPaths(current, value.trim());
+        return paths.length ? <strong style={{display:'block'}}>Also repairs {paths.join(', ')}</strong> : null;
+    }
+
     function choose(value) {
-        if (!value.trim()) return;
+        if (busy.current || !value.trim()) return;
         const next = [...answers];
         next[index] = value.trim();
+        if (questions.length === 1) {
+            void submit(next);
+            return;
+        }
         setAnswers(next);
         setCustom('');
         setIndex(next.indexOf(''));
@@ -40,12 +50,13 @@ export default function AiCodingDecisionDialog({decision, generation, onAnswer, 
         return () => window.removeEventListener('keydown', shortcut, true);
     }, [current, answers]);
 
-    async function submit() {
-        if (current || busy.current || answers.some(answer => !answer)) return;
+    async function submit(values) {
+        if (busy.current || values.some(answer => !answer)) return;
         busy.current = true;
         setSending(true);
+        setError('');
         try {
-            await onAnswer(answers);
+            await onAnswer(values);
         } catch (failure) {
             setError(failure.message || 'Could not submit your answers. Please try again.');
             busy.current = false;
@@ -71,16 +82,18 @@ export default function AiCodingDecisionDialog({decision, generation, onAnswer, 
                 {current ? <>
                     <h4 ref={heading} tabIndex={-1}>{current.question}</h4>
                     {current.options.map((option, i) => (
-                        <button key={option} type="button" className={styles['decision-option']}
+                        <button key={option} type="button" disabled={sending} className={styles['decision-option']}
                             onClick={() => choose(option)}>
-                            <kbd>{i + 1}</kbd><span>{option}</span>
+                            <kbd>{i + 1}</kbd><span>{option}
+                                {scopeLabel(option)}
+                            </span>
                             {i === 0 && <span className={styles['decision-badge']}>Recommended</span>}
                         </button>
                     ))}
                     <div className={styles['decision-custom']}>
                         <button type="button" aria-label="Focus custom answer" onClick={() => field.current?.focus()}><kbd>4</kbd></button>
                         <TextArea fill rows={2} placeholder="Your answer..." aria-label="Your answer"
-                            inputRef={field} maxLength={4000} value={custom} onChange={event => setCustom(event.target.value)}
+                            inputRef={field} disabled={sending} maxLength={4000} value={custom} onChange={event => setCustom(event.target.value)}
                             onKeyDown={event => {
                                 if (event.key === 'Enter' && !event.shiftKey && !event.nativeEvent.isComposing) {
                                     event.preventDefault();
@@ -88,8 +101,9 @@ export default function AiCodingDecisionDialog({decision, generation, onAnswer, 
                                     choose(custom);
                                 }
                             }}/>
-                        <Button icon="arrow-right" aria-label="Use your answer" disabled={!custom.trim()} onClick={() => choose(custom)}/>
+                        <Button icon="arrow-right" aria-label="Use your answer" disabled={sending || !custom.trim()} onClick={() => choose(custom)}/>
                     </div>
+                    {scopeLabel(custom)}
                 </> : <div ref={heading} tabIndex={-1} aria-label="Answer summary">
                     {questions.map(({question, options}, i) => (
                         <div className={styles['decision-summary']} key={i}>
@@ -108,7 +122,7 @@ export default function AiCodingDecisionDialog({decision, generation, onAnswer, 
             <div className={styles['decision-actions']}>
                     {current && <span>Click or press 1–4 · Enter to use your own answer</span>}
                     <Button onClick={onStop} disabled={sending}>Cancel</Button>
-                    {!current && <Button intent="primary" loading={sending} onClick={submit}>Submit answers</Button>}
+                    {!current && <Button intent="primary" loading={sending} onClick={() => submit(answers)}>Submit answers</Button>}
             </div>
         </Dialog>
     );

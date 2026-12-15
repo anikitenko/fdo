@@ -16,6 +16,7 @@ export const NETWORK_DNS_CAPABILITY = "system.network.dns";
 export const SYSTEM_AI_CAPABILITY = "system.ai";
 export const SYSTEM_AI_ASSISTANTS_LIST_CAPABILITY = "system.ai.assistants.list";
 export const SYSTEM_AI_REQUEST_CAPABILITY = "system.ai.request";
+export const AI_DESKTOP = "system.ai.desktop";
 export const AI_INSPECT = "system.ai.browser.inspect";
 export const AI_LAUNCH = "system.ai.browser.launch";
 export const AI_INTERACT = "system.ai.browser.interact";
@@ -74,6 +75,7 @@ export const PLUGIN_CAPABILITY_DEFINITIONS = Object.freeze({
     [SYSTEM_AI_REQUEST_CAPABILITY]: Object.freeze({
         description: "Allows sending AI requests through host-managed assistant routing.",
     }),
+    [AI_DESKTOP]: Object.freeze({description: "Request approved desktop sessions with one assigned MCP server."}),
     [AI_INSPECT]: Object.freeze({description: "Request read-only analysis of an approved browser tab."}),
     [AI_LAUNCH]: Object.freeze({description: "Request an isolated Firefox or WebKit session with your approval."}),
     [AI_INTERACT]: Object.freeze({description: "Request separately approved actions in the selected browser tab."}),

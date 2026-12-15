@@ -96,7 +96,11 @@ test('developer questions wait for explicit submission and support editing and c
         if (!(await activity.isVisible())) await trigger.click();
         const meter = activity.getByRole('progressbar', {name:'File generation progress'});
         await expect(meter).toHaveAttribute('aria-valuetext','1 of 2 files complete, 1 remaining');
-        await activity.locator('summary').filter({hasText:'When should'}).click();
+        // React remounts effects in development. A leaked stream listener
+        // would record every question a second time in the activity panel.
+        const firstQuestion = activity.locator('summary').filter({hasText:'When should'});
+        await expect(firstQuestion).toHaveCount(1);
+        await firstQuestion.click();
         await expect(activity.locator('details[open]').filter({hasText:'On demand'})).toBeVisible();
         await expect(activity.getByText(/On demand/)).toBeInViewport({ratio:0.95});
         await activity.screenshot({path:testInfo.outputPath('live-progress.png'),animations:'disabled'});
@@ -149,4 +153,48 @@ test('developer questions wait for explicit submission and support editing and c
         for (const error of await page.pageErrors()) console.error(error);
         await closeElectronApp(app);
     }
+});
+
+test('a single answer immediately continues with no review button', async () => {
+    const app = await launchElectronApp(electron, {isolatedUserDataDir:true});
+    const page = await app.firstWindow();
+    try {
+        await app.evaluate(({ipcMain}) => {
+            function handle(channel, fn) {
+                ipcMain.removeHandler(channel);
+                ipcMain.handle(channel, fn);
+            }
+            globalThis.singleAnswers = [];
+            handle('settings:ai_assistants:get', () => [{id:'test',name:'Fixture',provider:'openai',
+                model:'fixture',purpose:'coding',default:true,apiKey:'fixture'}]);
+            handle('ai-coding-agent:explain-code', (event,{requestId}) => new Promise(resolve => {
+                globalThis.finishSingle = resolve;
+                event.sender.send('ai-coding-agent:on_off:stream-delta', {
+                    requestId,decisionId:'single',type:'developer-decision',
+                    questions:[{question:'How should I explain this?',options:['Briefly','In detail','Show a diagram']}],
+                });
+            }));
+            handle('ai-coding-agent:answer-decision', (_event, data) => {
+                globalThis.singleAnswers.push(data.answers);
+                globalThis.finishSingle({success:true,requestId:data.requestId,content:'Completed.'});
+                return {success:true};
+            });
+        });
+        await openEditorWithMockedIPC(app,{__useRealAssistants:true});
+        await page.waitForFunction(() => window.__editorTestApi?.getState().workspaceTreeIds.includes('/index.ts'));
+        await page.waitForFunction(() => window.__editorTestApi.getState().nodeModulesLoading === false);
+        await page.evaluate(() => {
+            window.__editorTestApi.createFile('/index.ts','export const value = 1;');
+            window.__editorTestApi.setEditorPosition(1, 1);
+        });
+        await page.getByRole('tab',{name:'AI Coding Agent',exact:true}).click();
+        await page.locator('#action-select').selectOption('explain');
+        await page.locator('#prompt-input').fill('Explain this code.');
+        await page.getByRole('button',{name:'Submit',exact:true}).click();
+        const dialog = page.getByRole('dialog').filter({hasText:'How should I explain this?'});
+        await dialog.getByRole('button',{name:/In detail/}).click();
+        await expect(page.getByRole('button',{name:'Submit answers'})).toHaveCount(0);
+        await expect(dialog).toBeHidden();
+        expect(await app.evaluate(() => globalThis.singleAnswers)).toEqual([['In detail']]);
+    } finally { await closeElectronApp(app); }
 });

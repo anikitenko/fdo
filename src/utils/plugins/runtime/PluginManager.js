@@ -1,11 +1,13 @@
 import {watchRegistryPlugin} from '../security/registryVerificationWatch';
 import {createSharedLogicBroker} from './sharedLogicBroker.cjs';
+import {confirmDesktopAction} from './confirmDesktopAction.cjs';
+import {createDesktopSessions} from './pluginDesktopSessions';
 import {createScriptComparison} from './userscriptComparison';
 import {createBrowserSessions} from './pluginBrowserSessions';
 import {approveBrowserPage} from './approveBrowserPage';
 import {createTabPicker} from './pluginTabPicker';
 import {createPluginAiEndpoint} from './pluginAiOperations';
-import {pluginAiInventory, runPluginAI} from './pluginAiProviders';
+import {pluginAiInventory, desktopInventory, runPluginAI} from './pluginAiProviders';
 import {createScopedProcessBroker} from '../security/scopedProcessSessions';
 import {configureSharedLogicAuthoringCatalog} from '../../sdk/sharedLogicAuthoringCatalog';
 import {sharedLogicAuthoringCatalog} from '../../sdk/sharedLogicAuthoring';
@@ -160,6 +162,7 @@ const PluginManager = {
             for (const plugin of Object.values(this.loadedPlugins || {})) {
                 plugin.instance?.__pickBrowserTab?.({action:'clear'});
                 plugin.instance?.__disconnectBrowser?.();
+                plugin.instance?.__closeDesktop?.();
             }
         };
         const navigation = (_event, _url, inPlace, mainFrame) => {
@@ -804,6 +807,7 @@ const PluginManager = {
                 });
                 return result.response === 1;
             };
+            const hostPaths = [app.getAppPath(), app.getPath('userData'), process.resourcesPath, process.execPath];
             const ai = createPluginAiEndpoint({
                 current, grants, inventory: pluginAiInventory,
                 createBrowsers: options => createBrowserSessions({
@@ -814,10 +818,16 @@ const PluginManager = {
                     return info?.runtimeSessionId === sessionId ? info.capabilities.declaration.declared : [];
                 },
                 run: context => runPluginAI({
-                    ...context, hostPaths: [app.getAppPath(), app.getPath('userData'), process.resourcesPath, process.execPath],
+                    ...context, hostPaths,
                     picker, confirm: click => confirmBrowser(context, click),
                 }),
             });
+            const desktop = createDesktopSessions({
+                pluginId: id, authorized: () => ai.authorized('desktop'), inventory: desktopInventory,
+                run: context => runPluginAI({...context, hostPaths}),
+                confirm: confirmDesktopAction,
+            });
+            child.__closeDesktop = desktop.close;
             const picker = createTabPicker({
                 authorize: ai.authorized, inventory: pluginAiInventory,
                 confirm: context => confirmBrowser(context, null, true),
@@ -878,12 +888,15 @@ const PluginManager = {
                     return hostEndpoint.request(value, requestId);
                 },
                 operation(operation, value, requestId) {
-                    if (operation === 'ai.operation.v1') return ai.request(value);
+                    if (operation === 'ai.operation.v1') {
+                        return typeof value?.action === 'string' && value.action.startsWith('desktop.')
+                            ? desktop.request(value) : ai.request(value);
+                    }
                     return operation.startsWith('process.')
                         ? processEndpoint.operation(operation, value)
                         : hostEndpoint.operation(operation, value, requestId);
                 },
-                close() { comparison.close(); picker.close(); ai.close(); processEndpoint.close(); sharedEndpoint.close(); hostEndpoint.close(); },
+                close() { desktop.close(); comparison.close(); picker.close(); ai.close(); processEndpoint.close(); sharedEndpoint.close(); hostEndpoint.close(); },
             });
             child.__closeHostServices = () => {invalidateHostServices(id); closeHostBridge();};
 

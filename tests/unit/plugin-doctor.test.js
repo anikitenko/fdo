@@ -4,9 +4,9 @@ describe("plugin doctor presentation", () => {
         pluginId: "plugin-doctor-test",
         handshake: {
             contractVersion: "1.0.0",
-            sdkVersion: "1.4.0",
+            sdkVersion: "1.15.0",
             apiVersion: "1.0.0",
-            capabilitySchemaVersion: "1.0.0",
+            capabilitySchemaVersion: "1.1.0",
             featureFlags: {
                 pluginDoctorReport: true,
             },
@@ -133,7 +133,7 @@ describe("plugin doctor presentation", () => {
             ...diagnosticsFixture,
             handshake: {
                 ...diagnosticsFixture.handshake,
-                capabilitySchemaVersion: "1.1.0",
+                capabilitySchemaVersion: "1.2.0",
             },
         });
 

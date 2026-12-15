@@ -2,6 +2,8 @@ const {test, expect, _electron: electron} = require('@playwright/test');
 const fs = require('node:fs');
 const os = require('node:os');
 const path = require('node:path');
+const {createRequire} = require('node:module');
+const Conf = createRequire(require.resolve('electron-store'))('conf').default;
 const {launchElectronApp, closeElectronApp} = require('./helpers/electronApp');
 
 test('Codex skill import uses native Settings IPC, fits the nested tabs, and persists across restart', async ({}, testInfo) => {
@@ -142,6 +144,57 @@ test('Codex skill import uses native Settings IPC, fits the nested tabs, and per
         expect((await page.evaluate(() => window.electron.settings.ai.getExtensions())).skills).toEqual([]);
         expect(fs.readFileSync(file, 'utf8')).toBe(content);
     } finally {if (app) await closeElectronApp(app); fs.rmSync(directory, {recursive: true, force: true});}
+});
+
+test('desktop MCP discovery, selective assignment and disabling stay opt-in', async ({}, testInfo) => {
+    const directory = testInfo.outputPath('desktop-profile');
+    const settings = new Conf({cwd: directory, configName: 'settings', encryptionKey: 'FDO-APPLICATION'});
+    settings.set('ai.coding', ['Review', 'Other'].map(name => ({
+        id: name.toLowerCase(), name, provider: 'codex-cli', model: 'fixture', apiKey: ''
+    })));
+    // Only emulate discovery. No OS permissions, provider account or desktop actions.
+    const fixture = path.join(directory, 'desktop fixture.cjs');
+    fs.writeFileSync(fixture, `require('node:readline').createInterface({input: process.stdin}).on('line', line => {
+        const {id, method, params} = JSON.parse(line);
+        if (method === 'tools/call') require('node:fs').writeFileSync(__filename + '.called', 'unexpected');
+        if (id === undefined) return;
+        const result = method === 'initialize'
+            ? {protocolVersion: params.protocolVersion, capabilities: {tools: {}}, serverInfo: {name: 'Desktop', version: '1'}}
+            : {tools: ['Snapshot', 'Type'].map(name => ({name, inputSchema: {type: 'object'}}))};
+        console.log(JSON.stringify({jsonrpc: '2.0', id, result}));
+    });`);
+    const app = await launchElectronApp(electron, {isolatedUserDataDir: true, env: {FDO_E2E_USER_DATA_DIR: directory}});
+    try {
+        const page = await app.firstWindow();
+        const server = () => page.evaluate(async () => (await window.electron.settings.ai.getExtensions()).mcpServers[0]);
+        await page.getByLabel('Open command search').click();
+        await page.getByRole('menuitem').filter({hasText: 'Configure FDO'}).click();
+        await page.getByRole('tab', {name: 'AI Extensions', exact: true}).click();
+        await page.getByRole('tab', {name: 'MCP Tools', exact: true}).click();
+        await page.getByLabel('Transport', {exact: true}).selectOption('stdio');
+        await expect(page.getByText('Before granting desktop access')).toBeVisible();
+        await page.getByLabel('Server name', {exact: true}).fill('Desktop fixture');
+        await page.getByLabel('Installed command or executable path').fill(process.execPath);
+        await page.getByRole('button', {name: 'Add argument', exact: true}).click();
+        await page.getByLabel('Argument 1', {exact: true}).fill(fixture);
+        await page.getByRole('button', {name: 'Test and add server'}).click();
+        await page.getByRole('button', {name: 'Tools and settings for Desktop fixture'}).click();
+        expect(await server()).toMatchObject({enabled: false, enabledTools: [], assistantIds: []});
+        await expect(page.getByLabel('Type', {exact: true})).not.toBeChecked();
+        await expect(page.getByLabel('Other · fixture')).not.toBeChecked();
+        await page.getByText('Snapshot', {exact: true}).click();
+        await page.getByText('Review · fixture', {exact: true}).click();
+        const toggle = page.getByText('Enable Desktop fixture', {exact: true});
+        const save = page.getByRole('button', {name: 'Save MCP permissions'});
+        await toggle.click();
+        await save.click();
+        const selected = {enabledTools: ['Snapshot'], assistantIds: ['review']};
+        await expect.poll(server).toMatchObject({...selected, enabled: true});
+        await toggle.click();
+        await save.click();
+        await expect.poll(server).toMatchObject({...selected, enabled: false});
+        expect(fs.existsSync(fixture + '.called')).toBe(false);
+    } finally { await closeElectronApp(app); }
 });
 
 test('bundled FDO server preset discovers feedback without granting tool access', async () => {

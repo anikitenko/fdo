@@ -2,7 +2,7 @@
 import {normalizePluginDoctorPresentation} from '../../src/ipc/pluginDoctorPresentation';
 import {getSdkHandshake} from '@anikitenko/fdo-sdk';
 
-test('normalizes real SDK 1.5.2 diagnostics in Node without renderer module loading', () => {
+test('normalizes real bundled SDK diagnostics in Node without renderer module loading', () => {
     const diagnostics = {
         pluginId: 'local-json-validator', apiVersion: '1.0.0',
         handshake: getSdkHandshake(),
@@ -14,7 +14,7 @@ test('normalizes real SDK 1.5.2 diagnostics in Node without renderer module load
     };
     const presentation = normalizePluginDoctorPresentation(diagnostics, {includeInfo: true});
     expect(presentation.mode).toBe('doctor');
-    expect(presentation.handshakeOptions.expectedCapabilitySchemaVersion).toBe('1.0.0');
+    expect(presentation.handshakeOptions.expectedCapabilitySchemaVersion).toBe('1.1.0');
     expect(presentation.handshakeCompatibility.status).toBe('compatible');
     expect(presentation.panelModel).toBeTruthy();
     expect(presentation.report.findings.some(f => f.code === 'HANDSHAKE_CAPABILITY_SCHEMA_MISMATCH')).toBe(false);

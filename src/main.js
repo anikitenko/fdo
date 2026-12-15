@@ -1,3 +1,4 @@
+import {desktopCaptureResponse, storeDesktopCapture} from './utils/plugins/runtime/desktopCaptures.cjs';
 import {writeAtomicJson} from './utils/persistence/atomicJsonFile';
 import {createRegistryInstallStore} from './utils/plugins/importing/registryInstallStore';
 import {createDeepLinkQueue} from './utils/system/deepLinks';
@@ -89,6 +90,10 @@ if (process.env.FDO_E2E === '1' && process.env.FDO_E2E_USER_DATA_DIR) {
     mkdirSync(e2eUserData, {recursive: true});
     app.setPath('userData', e2eUserData);
     app.setPath('sessionData', e2eUserData);
+    if (!app.isPackaged) {
+        // Exercise the real protocol handler with an isolated test-window image.
+        globalThis.__FDO_E2E_CAPTURE__ = data => storeDesktopCapture({}, {data, mimeType: 'image/png'}, () => true);
+    }
 }
 
 protocol.registerSchemesAsPrivileged([
@@ -658,6 +663,7 @@ app.whenReady().then(async () => {
     protocol.handle("static", async (req) => {
         try {
             const reqURL = new URL(req.url);
+            if (reqURL.hostname === 'desktop-capture') return desktopCaptureResponse(req);
             const hostPart = reqURL.hostname && reqURL.hostname !== 'host' ? `${reqURL.hostname}/` : '';
             const pathPart = reqURL.pathname.replace(/^\/+/, '');
             const relativePath = decodeURIComponent(`${hostPart}${pathPart}`) || 'plugin_host.html';

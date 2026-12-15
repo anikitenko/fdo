@@ -1,5 +1,5 @@
 {
-  "contractVersion": "2.3.0",
+  "contractVersion": "2.3.1",
   "browserGlobals": ["Notyf", "Split", "hljs", "goober", "React", "ReactDOM", "lodash", "_", "Terminal", "ace"],
   "applicationApiVersion": "1.1.0",
   "capabilities": {
@@ -30,11 +30,16 @@
     "system.process.exec": "process",
     "system.process.start": "process-sessions",
     "system.process.start.elevated": "process-sessions",
+    "system.process.session.elevated": "process-sessions",
     "system.clipboard.read": "clipboard",
     "system.clipboard.write": "clipboard",
     "system.ai": "ai",
     "system.ai.assistants.list": "ai",
     "system.ai.request": "ai",
+    "system.ai.browser.inspect": "ai-sessions",
+    "system.ai.browser.launch": "ai-sessions",
+    "system.ai.browser.interact": "ai-sessions",
+    "system.ai.desktop": "ai-sessions",
     "system.tray": "tray",
     "sudo.prompt": "elevation"
   },
@@ -108,6 +113,10 @@
     "process-sessions": {
       "status": "blocked",
       "description": "Scoped process sessions require the desktop host; standalone Start/Stop is not implemented."
+    },
+    "ai-sessions": {
+      "status": "blocked",
+      "description": "AI browser and desktop sessions require FDO to verify targets and collect approvals."
     },
     "ai": {
       "status": "configuration",

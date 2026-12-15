@@ -137,6 +137,7 @@ function generate({root=process.cwd(), platform=process.platform, arch=process.a
             '@anikitenko/fdo-sdk@1.12.0':['fdo-sdk-1.12.0-ISC.txt'],
             '@anikitenko/fdo-sdk@1.13.0':['fdo-sdk-1.13.0-ISC.txt'],
             '@anikitenko/fdo-sdk@1.14.0':['fdo-sdk-1.14.0-ISC.txt'],
+            '@anikitenko/fdo-sdk@1.15.0':['fdo-sdk-1.15.0-ISC.txt'],
             'tree-sitter@0.21.1':['tree-sitter-0.21.1-LICENSE'],
             'tree-sitter-bash@0.21.0':['tree-sitter-bash-0.21.0-LICENSE'],
             'data-uri-to-buffer@4.0.1':['data-uri-to-buffer-4.0.1-LICENSE.txt'],

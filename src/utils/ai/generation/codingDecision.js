@@ -1,12 +1,14 @@
+import {answerPaths, RepairOrderChanged} from './repairDecision';
 // A decision suspends the current provider step before its output reaches any
 // file parser, repair loop, or automatic apply handler.
 export const DECISION_RULES = [
     'DEVELOPER DECISIONS — applies before any output format or file generation.',
     'Check supplied SDK declarations, completed source, tests and prior answers first. Facts established there are not developer choices. Use them directly. Never ask the developer to transcribe available APIs or generated code.',
+    'When the host offers an approved repair order, coordinating those files is not a developer choice. Use the host revisit format if earlier approved code must change. Never infer permission for any other file.',
     'If you have a question, recommendation, uncertainty, missing requirement, or a choice the developer has not resolved, STOP. Never select an answer or proceed on an assumption.',
     'Group all currently known questions together. Return only {"developerDecisions":[{"question":"...","options":["best choice","alternative","other alternative"]}]}. Provide three distinct, concrete answers, recommended first. Include the reason and tradeoff in the question or options. Do not request secrets.',
     'If constrained to a different JSON schema, place FDO_ASK: followed by the JSON decision object in a free text field, such as a contract or the first source line. The host discards the entire draft.',
-    'Use the normal requested format only when no decisions remain. Follow every explicit developer answer throughout this task, including custom answers. Ask again if an answer conflicts with constraints or cannot be implemented. Never silently substitute another choice.',
+    'Use the normal requested format only when no decisions remain. Follow every explicit developer answer throughout this task, including custom answers. The latest answer overrides conflicting earlier assumptions. Never ask an answered question again. If blocked, explain the specific remaining conflict without reissuing the same decision. Never silently substitute another choice.',
 ].join('\n');
 
 function findDecision(value) {
@@ -51,7 +53,10 @@ function validateQuestion(decision) {
         new Set(options.map(option => option.trim().toLowerCase())).size !== 3) {
         throw new Error('The assistant returned an incomplete decision. Ask for three distinct choices before continuing.');
     }
-    return {question: question.trim(), options: options.map(option => option.trim())};
+    const mapping = decision.repairPathsByOption;
+    return {question: question.trim(), options: options.map(option => option.trim()),
+        ...(Array.isArray(mapping) && mapping.length === options.length && mapping.every(Array.isArray)
+            ? {repairPathsByOption: mapping} : {})};
 }
 
 function proseDecisions(text) {
@@ -70,14 +75,38 @@ function proseDecisions(text) {
     }));
 }
 
-export async function runWithDeveloperDecisions({prompt, answers, run, ask}) {
+const key = question => String(question || '').trim().replace(/\s+/g, ' ').replace(/[?.!]+$/, '').toLowerCase();
+
+export async function runWithDeveloperDecisions({prompt, answers, run, ask, repairOrder}) {
+    let reminded = false;
     for (;;) {
         const context = answers.length ? '\nBinding developer answers for this task, in order:\n' + JSON.stringify(answers) : '';
-        const result = await run(prompt + '\n\n' + DECISION_RULES + context);
+        const reminder = reminded ? '\nThe question you just returned is already answered. Apply the recorded answer and return the requested output now.' : '';
+        const order = repairOrder ? '\nCurrent host repair paths: ' + JSON.stringify(repairOrder.paths) +
+            '. This is the current order, including previously approved changes. If a decision changes repair scope, supply repairPathsByOption as three arrays of exact additional existing workspace paths, one array for each choice. Use [] for a choice that adds no files. Never request the same scope again after an answer.' : '';
+        const result = await run(prompt + '\n\n' + DECISION_RULES + order + context + reminder);
         if (!result.success || typeof result.content !== 'string') return result;
         const questions = readCodingDecisions(result.content);
         if (!questions) return result;
-        const submitted = await ask(questions);
-        questions.forEach(({question}, index) => answers.push({question, answer: submitted[index]}));
+        const known = new Set(answers.map(item => key(item.question)));
+        const pending = questions.filter(({question}) => {
+            if (known.has(key(question))) return false;
+            known.add(key(question));
+            return true;
+        });
+        if (!pending.length) {
+            if (reminded) throw new Error('The assistant repeated an answered question after being reminded. Your answers are retained for this task.');
+            reminded = true;
+            continue;
+        }
+        const batch = repairOrder ? pending.map(item => ({...item, availablePaths: repairOrder.availablePaths})) : pending;
+        const submitted = await ask(batch);
+        const paths = new Set();
+        batch.forEach((item, index) => {
+            answers.push({question: item.question, answer: submitted[index]});
+            for (const path of answerPaths(item, submitted[index])) paths.add(path);
+        });
+        if (paths.size) throw new RepairOrderChanged([...paths]);
+        reminded = false;
     }
 }

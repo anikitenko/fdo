@@ -90,3 +90,38 @@ test('Smart Mode supplies installed process types and repairs optional event ite
     const done = event.senderFrame.send.mock.calls.filter(([id])=>id===channels.on_off.STREAM_DONE);
     expect(done.map(([,value])=>value.fullContent)).toEqual([expected]);
 });
+
+test('free text answers persist through duplicate questions and mixed follow-up batches', async () => {
+    const second = {question: 'Which colour?', options: ['Red', 'Blue', 'Green']};
+    const answers = [];
+    const ask = jest.fn().mockResolvedValueOnce(['Store locally for one day']).mockResolvedValueOnce(['Blue']);
+    const batch = (...questions) => ({success:true,content:JSON.stringify({developerDecisions:questions})});
+    const run = jest.fn().mockResolvedValueOnce(batch(decision))
+        .mockResolvedValueOnce(batch({...decision,question:'Which   storage should I use?'}))
+        .mockResolvedValueOnce(batch(decision,second)).mockResolvedValueOnce({success:true,content:'done'});
+    await runWithDeveloperDecisions({prompt:'build',answers,ask,run});
+    expect(ask).toHaveBeenCalledTimes(2);
+    expect(ask.mock.calls[1][0]).toEqual([second]);
+    expect(run.mock.calls.at(-1)[0]).toContain('Store locally for one day');
+    expect(run.mock.calls.at(-1)[0]).toContain('Blue');
+});
+
+test('a provider stuck on an answered decision cannot loop forever', async () => {
+    const answers = [{question:decision.question,answer:'Local'}];
+    const ask = jest.fn();
+    const run = jest.fn(async () => ({success:true,content:JSON.stringify({developerDecision:decision})}));
+    await expect(runWithDeveloperDecisions({prompt:'test',answers,ask,run})).rejects.toThrow(/repeated an answered question/);
+    expect(run).toHaveBeenCalledTimes(2);
+    expect(ask).not.toHaveBeenCalled();
+});
+
+test.each(['Leave /logic.ts unchanged', "Don't edit /logic.ts", 'Inspect /logic.tsx only', 'Use /different.ts', 'Apply /SKILL.md'])(
+    'no repair extension from an unrelated or excluded answer %s', async answer => {
+        const run = jest.fn()
+            .mockResolvedValueOnce({success:true,content:JSON.stringify({developerDecision:decision})})
+            .mockResolvedValueOnce({success:true,content:'resolved'});
+        const result = await runWithDeveloperDecisions({prompt:'repair',answers:[],run,
+            ask:async () => [answer],repairOrder:{availablePaths:['/logic.ts'],paths:['/view.ts']}});
+        expect(result.content).toBe('resolved');
+        expect(run.mock.calls[1][0]).toContain(answer);
+    });

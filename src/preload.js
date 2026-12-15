@@ -4,6 +4,7 @@ import {contextBridge, ipcRenderer} from 'electron'
 import {NotificationChannels, PluginChannels, SettingsChannels, SystemChannels, StartupChannels, AiChatChannels, AiCodingAgentChannels, AiUsageChannels, LiveUiChannels} from "./ipc/channels";
 
 const {add: addPluginListener, remove: removePluginListener} = createPluginEventRegistry(ipcRenderer);
+const codingEvents = createPluginEventRegistry(ipcRenderer);
 const subscribeSystemEvent = (channel, callback) => {
     const listener = (_event, ...args) => callback(...args);
     ipcRenderer.on(channel, listener);
@@ -170,16 +171,16 @@ contextBridge.exposeInMainWorld('electron', {
         cancelRequest: (data) => ipcRenderer.invoke(AiCodingAgentChannels.CANCEL_REQUEST, data),
         recordLifecycle: (data) => ipcRenderer.invoke(AiCodingAgentChannels.RECORD_LIFECYCLE, data),
         on: {
-            streamDelta: (callback) => ipcRenderer.on(AiCodingAgentChannels.on_off.STREAM_DELTA, (_, data) => callback(data)),
-            streamDone: (callback) => ipcRenderer.on(AiCodingAgentChannels.on_off.STREAM_DONE, (_, data) => callback(data)),
-            streamError: (callback) => ipcRenderer.on(AiCodingAgentChannels.on_off.STREAM_ERROR, (_, data) => callback(data)),
-            streamCancelled: (callback) => ipcRenderer.on(AiCodingAgentChannels.on_off.STREAM_CANCELLED, (_, data) => callback(data)),
+            streamDelta: (callback) => codingEvents.add('streamDelta', AiCodingAgentChannels.on_off.STREAM_DELTA, callback),
+            streamDone: (callback) => codingEvents.add('streamDone', AiCodingAgentChannels.on_off.STREAM_DONE, callback),
+            streamError: (callback) => codingEvents.add('streamError', AiCodingAgentChannels.on_off.STREAM_ERROR, callback),
+            streamCancelled: (callback) => codingEvents.add('streamCancelled', AiCodingAgentChannels.on_off.STREAM_CANCELLED, callback),
         },
         off: {
-            streamDelta: (callback) => ipcRenderer.removeListener(AiCodingAgentChannels.on_off.STREAM_DELTA, callback),
-            streamDone: (callback) => ipcRenderer.removeListener(AiCodingAgentChannels.on_off.STREAM_DONE, callback),
-            streamError: (callback) => ipcRenderer.removeListener(AiCodingAgentChannels.on_off.STREAM_ERROR, callback),
-            streamCancelled: (callback) => ipcRenderer.removeListener(AiCodingAgentChannels.on_off.STREAM_CANCELLED, callback),
+            streamDelta: (callback) => codingEvents.remove('streamDelta', AiCodingAgentChannels.on_off.STREAM_DELTA, callback),
+            streamDone: (callback) => codingEvents.remove('streamDone', AiCodingAgentChannels.on_off.STREAM_DONE, callback),
+            streamError: (callback) => codingEvents.remove('streamError', AiCodingAgentChannels.on_off.STREAM_ERROR, callback),
+            streamCancelled: (callback) => codingEvents.remove('streamCancelled', AiCodingAgentChannels.on_off.STREAM_CANCELLED, callback),
         }
     },
     settings: {

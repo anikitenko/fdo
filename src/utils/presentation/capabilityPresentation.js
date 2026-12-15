@@ -12,7 +12,7 @@ import {
     NETWORK_WEBSOCKET_CAPABILITY,
     SYSTEM_AI_ASSISTANTS_LIST_CAPABILITY,
     SYSTEM_AI_CAPABILITY,
-    SYSTEM_AI_REQUEST_CAPABILITY, AI_INSPECT, AI_INTERACT, AI_LAUNCH,
+    SYSTEM_AI_REQUEST_CAPABILITY, AI_INSPECT, AI_INTERACT, AI_LAUNCH, AI_DESKTOP,
     STORAGE_CAPABILITY,
     STORAGE_JSON_CAPABILITY,
     toCanonicalCapabilityId
@@ -130,6 +130,11 @@ export const CAPABILITY_PRESENTATION = Object.freeze({
         risk: CAPABILITY_RISK_LEVELS.medium,
         dependsOn: Object.freeze([SYSTEM_AI_CAPABILITY]),
         category: "system",
+    }),
+    [AI_DESKTOP]: Object.freeze({
+        id: AI_DESKTOP, title: "Control desktop apps",
+        description: "Share desktop content with Codex through an assigned MCP server. Approve sharing and actions individually or allow them for one app session.",
+        risk: CAPABILITY_RISK_LEVELS.high, dependsOn: Object.freeze([SYSTEM_AI_ASSISTANTS_LIST_CAPABILITY, SYSTEM_AI_REQUEST_CAPABILITY]), category: "system",
     }),
     [AI_INSPECT]: Object.freeze({
         id: AI_INSPECT, title: "Inspect a browser tab",
