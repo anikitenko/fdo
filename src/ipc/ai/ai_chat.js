@@ -1,5 +1,5 @@
-import {gatewayTasks} from '../../utils/ai/gateway/coreGateway';
-import {callCoreGateway} from '../../utils/ai/gateway/coreTasks';
+import {gatewayTasks} from '../../utils/ai/gateway/aiGateway';
+import {callAIGateway} from '../../utils/ai/gateway/coreTasks';
 import {withUsageContext, currentTurnUsage} from "../../utils/ai/billing/ledger";
 import {ipcMain} from "electron";
 import {AiChatChannels} from "../channels";
@@ -59,7 +59,7 @@ export function registerAiChatHandlers() {
         if (typeof sessionId !== 'string' || !sessionId || !await chatStorage.get(sessionId)) {
             throw new Error('Open an existing chat before accessing a saved task.');
         }
-        return callCoreGateway(gatewayTasks(), ['chat', sessionId], request);
+        return callAIGateway(gatewayTasks(), ['chat', sessionId], request);
     });
     ipcMain.handle(AiChatChannels.SESSIONS_GET, async () => {
         const sessions = await chatStorage.list();

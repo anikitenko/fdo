@@ -2,9 +2,9 @@
 import fs from 'node:fs';
 import path from 'node:path';
 import os from 'node:os';
-import {createCoreTaskStore, callCoreGateway} from '../../src/utils/ai/gateway/coreTasks';
+import {createCoreTaskStore, callAIGateway} from '../../src/utils/ai/gateway/coreTasks';
 import {openRepair, repairCommand} from '../../src/utils/ai/gateway/repairTasks';
-import {pluginGateway} from '../../src/utils/ai/gateway/coreGateway';
+import {pluginGateway} from '../../src/utils/ai/gateway/aiGateway';
 import {applyCapabilityToggle} from '../../src/utils/plugins/security/pluginCapabilitySelection';
 import {createRecoveryBudget} from '../../src/utils/ai/gateway/recoveryBudget';
 
@@ -95,22 +95,31 @@ test('corruption, unknown schema and expiration fail closed, and unreadable reco
     expect(fs.readdirSync(dir)).toEqual([]);
 });
 
-test('plugins require current declared and granted Core permissions and cannot target another caller', () => {
-    const both = applyCapabilityToggle([], {capability: 'core.internal.gateway', checked: true});
-    expect(applyCapabilityToggle(both, {capability: 'core.internal', checked: false})).toEqual([]);
-    const principal = {current: () => true, declared: both, granted: both, pluginId: 'sandbox'};
+test('AI Gateway requires current declared and granted permissions and cannot target another caller', () => {
+    const read = ['system.ai', 'system.ai.gateway.history'];
+    const grants = applyCapabilityToggle([], {capability: 'system.ai.gateway.tasks', checked: true});
+    expect(grants.sort()).toEqual([...read, 'system.ai.gateway.tasks']);
+    expect(applyCapabilityToggle(grants, {capability: 'system.ai', checked: false})).toEqual([]);
+    expect(applyCapabilityToggle(grants, {capability: read[1], checked: false})).toEqual(['system.ai']);
+    const principal = {current: () => true, declared: grants, granted: grants, pluginId: 'sandbox'};
     const call = (params, overrides) => pluginGateway({...principal, ...overrides}, params, restart);
-    for (const denied of [{declared: []}, {granted: ['core.internal']}, {current: () => false}]) {
+    for (const denied of [{declared: []}, {granted: ['system.ai', 'system.ai.request']}, {current: () => false}]) {
         expect(call({op: 'inspect'}, denied).code).toBe('CAPABILITY_DENIED');
     }
     openRepair(store, context, options);
     const start = {op: 'create', request: 'Draft summary', revision: 'a', pending: ['summarize'], owner};
     const created = call(start).task;
     expect(created.repair).toBeUndefined();
+    expect(call({op: 'inspect'}, {granted: read}).task.id).toBe(created.id);
+    for (const op of ['create', 'checkpoint', 'resume', 'complete', 'discard']) {
+        for (const scope of [{granted: read}, {declared: read}]) {
+            expect(call({...created, op}, scope).code).toBe('CAPABILITY_DENIED');
+        }
+    }
     expect(call({op: 'inspect'}, {pluginId: 'other'}).task).toBeNull();
     const chat = ['chat', 'sandbox'];
-    expect(callCoreGateway(store, chat, {op: 'inspect'})).toBeNull();
-    const chatTask = callCoreGateway(store, chat, start);
+    expect(callAIGateway(store, chat, {op: 'inspect'})).toBeNull();
+    const chatTask = callAIGateway(store, chat, start);
     expect(chatTask.id).not.toBe(created.id);
     const resumed = call({...created, op: 'resume'}).task;
     expect(call({...created, op: 'resume'}).ok).toBe(false);

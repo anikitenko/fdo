@@ -12,6 +12,7 @@ import {
     NETWORK_WEBSOCKET_CAPABILITY,
     SYSTEM_AI_ASSISTANTS_LIST_CAPABILITY,
     SYSTEM_AI_CAPABILITY,
+    PLUGIN_CAPABILITY_DEFINITIONS, AI_GATEWAY_HISTORY, AI_GATEWAY_TASKS,
     SYSTEM_AI_REQUEST_CAPABILITY, AI_INSPECT, AI_INTERACT, AI_LAUNCH, AI_DESKTOP,
     STORAGE_CAPABILITY,
     STORAGE_JSON_CAPABILITY,
@@ -25,10 +26,6 @@ const CAPABILITY_RISK_LEVELS = Object.freeze({
 });
 
 export const CAPABILITY_PRESENTATION = Object.freeze({
-    'core.internal': Object.freeze({id: 'core.internal', title: 'Core · Internal API', description: 'Select individual Core services for this plugin.',
-        risk: CAPABILITY_RISK_LEVELS.low, dependsOn: Object.freeze([]), category: 'core'}),
-    'core.internal.gateway': Object.freeze({id: 'core.internal.gateway', title: 'Gateway', description: 'Save and resume this plugin’s own local tasks. No model or workspace access.',
-        risk: CAPABILITY_RISK_LEVELS.medium, dependsOn: Object.freeze(['core.internal']), category: 'core'}),
     'plugins.shared.provide': Object.freeze({id: 'plugins.shared.provide', title: 'Export shared plugin logic', description: 'Allow this plugin to export named methods to separately approved consumers.', risk: CAPABILITY_RISK_LEVELS.high, dependsOn: Object.freeze([]), category: 'shared-logic'}),
     'plugins.shared.use': Object.freeze({id: 'plugins.shared.use', title: 'Use shared plugin logic', description: 'Discover exported services. Approve each provider, service and major version separately before calling it.', risk: CAPABILITY_RISK_LEVELS.high, dependsOn: Object.freeze([]), category: 'shared-logic'}),
     [STORAGE_CAPABILITY]: Object.freeze({
@@ -114,7 +111,7 @@ export const CAPABILITY_PRESENTATION = Object.freeze({
     [SYSTEM_AI_CAPABILITY]: Object.freeze({
         id: SYSTEM_AI_CAPABILITY,
         title: "Host AI access",
-        description: "Base host AI capability family. Pair it only with the concrete AI actions required by the plugin.",
+        description: "Enables the AI permissions selected below. On its own, this grants no access to assistants, tasks or model requests.",
         risk: CAPABILITY_RISK_LEVELS.medium,
         dependsOn: Object.freeze([]),
         category: "system",
@@ -122,7 +119,7 @@ export const CAPABILITY_PRESENTATION = Object.freeze({
     [SYSTEM_AI_ASSISTANTS_LIST_CAPABILITY]: Object.freeze({
         id: SYSTEM_AI_ASSISTANTS_LIST_CAPABILITY,
         title: "List AI assistants",
-        description: "Allows plugins to read host-configured assistant metadata so users can pick an assistant explicitly.",
+        description: "Show configured assistant names, models and providers for selection. Credentials and conversations stay private.",
         risk: CAPABILITY_RISK_LEVELS.low,
         dependsOn: Object.freeze([SYSTEM_AI_CAPABILITY]),
         category: "system",
@@ -130,10 +127,20 @@ export const CAPABILITY_PRESENTATION = Object.freeze({
     [SYSTEM_AI_REQUEST_CAPABILITY]: Object.freeze({
         id: SYSTEM_AI_REQUEST_CAPABILITY,
         title: "Send AI requests",
-        description: "Allows plugins to send AI task requests through host-managed assistant routing.",
+        description: "Send plugin prompts and supplied context to a selected assistant. Requests may use provider credits. Saved task history needs separate permission.",
         risk: CAPABILITY_RISK_LEVELS.medium,
         dependsOn: Object.freeze([SYSTEM_AI_CAPABILITY]),
         category: "system",
+    }),
+    [AI_GATEWAY_HISTORY]: Object.freeze({
+        id: AI_GATEWAY_HISTORY, title: 'AI Gateway · Read task history',
+        description: PLUGIN_CAPABILITY_DEFINITIONS[AI_GATEWAY_HISTORY].description,
+        risk: CAPABILITY_RISK_LEVELS.medium, dependsOn: Object.freeze([SYSTEM_AI_CAPABILITY]), category: 'system',
+    }),
+    [AI_GATEWAY_TASKS]: Object.freeze({
+        id: AI_GATEWAY_TASKS, title: 'AI Gateway · Manage tasks',
+        description: PLUGIN_CAPABILITY_DEFINITIONS[AI_GATEWAY_TASKS].description,
+        risk: CAPABILITY_RISK_LEVELS.medium, dependsOn: Object.freeze([SYSTEM_AI_CAPABILITY, AI_GATEWAY_HISTORY]), category: 'system',
     }),
     [AI_DESKTOP]: Object.freeze({
         id: AI_DESKTOP, title: "Control desktop apps",

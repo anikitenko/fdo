@@ -1,6 +1,7 @@
+import {AI_GATEWAY_HISTORY, AI_GATEWAY_TASKS, SYSTEM_AI_CAPABILITY} from '../../plugins/security/pluginCapabilities';
 import path from 'node:path';
 import {app} from 'electron';
-import {callCoreGateway, createCoreTaskStore} from './coreTasks';
+import {callAIGateway, createCoreTaskStore} from './coreTasks';
 
 let store;
 export function gatewayTasks() {
@@ -11,15 +12,17 @@ export function gatewayTasks() {
     return store;
 }
 
-export const GATEWAY_HANDLER = 'fdo.core.gateway.v1';
+export const GATEWAY_HANDLER = 'fdo.ai.gateway.v1';
 
 export function pluginGateway({pluginId, declared, granted, current}, request, tasks = gatewayTasks) {
-    if (!pluginId || !current() || !['core.internal', 'core.internal.gateway'].every(
+    const required = [SYSTEM_AI_CAPABILITY, AI_GATEWAY_HISTORY];
+    if (request?.op !== 'inspect') required.push(AI_GATEWAY_TASKS);
+    if (!pluginId || !current() || !required.every(
         grant => declared.includes(grant) && granted.includes(grant))) {
         return {ok: false, code: 'CAPABILITY_DENIED'};
     }
     try {
-        const task = callCoreGateway(tasks(), ['plugin', pluginId], request);
+        const task = callAIGateway(tasks(), ['plugin', pluginId], request);
         return {ok: true, task};
     } catch (error) {
         return {ok: false, code: 'TASK_REJECTED', error: error.message};

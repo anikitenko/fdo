@@ -1,4 +1,4 @@
-import {GATEWAY_HANDLER, pluginGateway} from '../../ai/gateway/coreGateway';
+import {GATEWAY_HANDLER, pluginGateway} from '../../ai/gateway/aiGateway';
 import {watchRegistryPlugin} from '../security/registryVerificationWatch';
 import {createSharedLogicBroker} from './sharedLogicBroker.cjs';
 import {confirmDesktopAction} from './confirmDesktopAction.cjs';

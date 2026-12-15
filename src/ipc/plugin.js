@@ -1,4 +1,4 @@
-import {GATEWAY_HANDLER, pluginGateway} from '../utils/ai/gateway/coreGateway';
+import {GATEWAY_HANDLER, pluginGateway} from '../utils/ai/gateway/aiGateway';
 import {checkPublishingWorkspace} from '../utils/plugins/publishing/publishingWorkspace';
 import {folderReplacement} from '../utils/plugins/importing/folderReplacement';
 import {COMPARE_SCRIPT} from '../utils/plugins/runtime/userscriptComparison';

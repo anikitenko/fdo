@@ -122,7 +122,7 @@ export function assertTask(task, expected) {
 
 // Public task lifecycle for Chat and plugin clients. No provider dispatch,
 // workspace authority, caller-selected owners or editor approvals cross here.
-export function callCoreGateway(store, owner, data) {
+export function callAIGateway(store, owner, data) {
     const {op, request, findings, pending, revision, step, answer} = data || {};
     if (op === 'discard') {
         store.discard(owner, data.corrupt ? null : data);

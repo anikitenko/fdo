@@ -12,7 +12,7 @@ import {
     NETWORK_WEBSOCKET_CAPABILITY,
     SYSTEM_AI_ASSISTANTS_LIST_CAPABILITY,
     SYSTEM_AI_CAPABILITY,
-    SYSTEM_AI_REQUEST_CAPABILITY,
+    AI_GATEWAY_HISTORY, AI_GATEWAY_TASKS, SYSTEM_AI_REQUEST_CAPABILITY,
     toCanonicalCapabilityId
 } from "../plugins/security/pluginCapabilities";
 
@@ -117,6 +117,9 @@ function toDiagnostic(capability, {
         remediation = `Enable "${SYSTEM_AI_CAPABILITY}", then also grant only the concrete AI actions needed by the plugin (for example "${SYSTEM_AI_ASSISTANTS_LIST_CAPABILITY}" and/or "${SYSTEM_AI_REQUEST_CAPABILITY}").`;
     } else if (capability === SYSTEM_AI_ASSISTANTS_LIST_CAPABILITY) {
         remediation = `Enable "${SYSTEM_AI_CAPABILITY}" and "${SYSTEM_AI_ASSISTANTS_LIST_CAPABILITY}" to allow host assistant discovery in plugin UI flows.`;
+    } else if (capability === AI_GATEWAY_HISTORY || capability === AI_GATEWAY_TASKS) {
+        remediation = 'Enable Host AI access and AI Gateway · Read task history for this plugin.' +
+            (capability === AI_GATEWAY_TASKS ? ' Also enable AI Gateway · Manage tasks to save or resume work.' : '');
     } else if (capability === SYSTEM_AI_REQUEST_CAPABILITY) {
         remediation = `Enable "${SYSTEM_AI_CAPABILITY}" and "${SYSTEM_AI_REQUEST_CAPABILITY}" to allow host AI task execution.`;
     }

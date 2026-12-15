@@ -1,4 +1,4 @@
-import {gatewayTasks} from '../utils/ai/gateway/coreGateway';
+import {gatewayTasks} from '../utils/ai/gateway/aiGateway';
 import {openRepair, repairCommand} from '../utils/ai/gateway/repairTasks';
 import {startCompactRepairTrace} from './ai/observability';
 import {buildPublishingAgentContext} from '../utils/plugins/publishing/publishingAgentContext';

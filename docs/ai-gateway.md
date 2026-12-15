@@ -1,4 +1,4 @@
-# Core Gateway tasks
+# AI Gateway tasks
 
 FDO keeps one active task per editor workspace, Chat with AI session or installed plugin. A task belongs to its caller. Opening a task does not start a model request, authorize a file change or make another caller’s history available.
 
@@ -21,14 +21,23 @@ Records contain the original task text, source hashes, findings, decisions, appr
 
 ## Internal API for Chat and plugins
 
-The main process binds the caller. Chat code can call `window.electron.aiChat.gatewayTask({sessionId, ...request})` for an existing session. The editor uses its own typed repair operations. Plugins must declare and receive both `core.internal` and `core.internal.gateway` under **Capabilities → Core · Internal API → Gateway**. These grants only allow local task management. Model requests still require their own capabilities. A standalone web export cannot provide this desktop service.
+The main process binds the caller. Chat code can call `window.electron.aiChat.gatewayTask({sessionId, ...request})` for an existing session. The editor uses its own typed repair operations. Plugins declare and receive `system.ai` (**Host AI access**) plus the operations they need under **Capabilities → Host AI access → AI**.
+
+| Permission | What it allows |
+| --- | --- |
+| AI Gateway · Read task history (`system.ai.gateway.history`) | Inspect this plugin’s one saved task, including its request, findings, answers and completed steps. No access to chat messages, editor repairs or other plugins. |
+| AI Gateway · Manage tasks (`system.ai.gateway.tasks`) | Create, checkpoint, resume, complete or discard this plugin’s task. Also requires Read task history. |
+| List AI assistants (`system.ai.assistants.list`) | Show available assistant metadata for selection. |
+| Send AI requests (`system.ai.request`) | Send prompts to an assistant, which may consume credits. This grant alone cannot access saved tasks. |
+
+The desktop host checks current grants and the plugin declaration on every task operation. A standalone web export cannot provide this desktop service.
 
 A plugin view can use the injected host bridge. This example saves a two-step task, records one step and retrieves the remaining work.
 
 ```js
 async function gateway(content) {
     const result = await window.createBackendReq('UI_MESSAGE', {
-        handler: 'fdo.core.gateway.v1', content,
+        handler: 'fdo.ai.gateway.v1', content,
     });
     if (!result.ok) throw new Error(result.code);
     return result.task;
@@ -56,4 +65,4 @@ Chat returns the record directly. The plugin bridge returns `{ok, task}` or `{ok
 | `complete` | Supply the latest identity fields. Removes a task with no pending steps. |
 | `discard` | Supply `id` and `sequence` to remove the matching task. Use `corrupt: true` only for an unreadable record. |
 
-Use the latest returned sequence for each mutation. On a conflict, inspect again. The caller performs its own work and chooses a stable revision of its inputs. The Gateway never evaluates step names or runs arbitrary plugin instructions.
+Use the latest returned sequence for each mutation. On a conflict, inspect again. The caller performs its own work and chooses a stable revision of its inputs. The AI Gateway never evaluates step names or runs arbitrary plugin instructions.

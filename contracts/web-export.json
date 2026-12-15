@@ -33,8 +33,8 @@
     "system.process.session.elevated": "process-sessions",
     "system.clipboard.read": "clipboard",
     "system.clipboard.write": "clipboard",
-    "core.internal": "core-gateway",
-    "core.internal.gateway": "core-gateway",
+    "system.ai.gateway.history": "ai-gateway-tasks",
+    "system.ai.gateway.tasks": "ai-gateway-tasks",
     "system.ai": "ai",
     "system.ai.assistants.list": "ai",
     "system.ai.request": "ai",
@@ -116,9 +116,9 @@
       "status": "blocked",
       "description": "Scoped process sessions require the desktop host; standalone Start/Stop is not implemented."
     },
-    "core-gateway": {
+    "ai-gateway-tasks": {
       "status": "blocked",
-      "description": "Core Gateway tasks require the FDO desktop host for local storage and permission checks."
+      "description": "AI Gateway tasks require the FDO desktop host for local storage and permission checks."
     },
     "ai-sessions": {
       "status": "blocked",
