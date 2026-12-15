@@ -46,6 +46,48 @@ test('a progress note may precede a complete decision but cannot hide malformed 
         .toThrow(/three distinct choices/);
 });
 
+test('decodes complete question markers with progress, fences and pretty-printed source lines', () => {
+    const marker = 'FDO_ASK:' + JSON.stringify(decision, null, 2);
+    expect(readCodingDecisions('Checked the manifest. ' + marker)).toEqual([decision]);
+    expect(readCodingDecisions('FDO_ASK:\n\x60\x60\x60json\n' + JSON.stringify(decision) + '\n\x60\x60\x60')).toEqual([decision]);
+    expect(readCodingDecisions(JSON.stringify({path: '/view.ts', lines: marker.split('\n')}))).toEqual([decision]);
+    expect(readCodingDecisions(JSON.stringify({lines: ['FDO_ASK:' + JSON.stringify(decision), 'draft']}))).toEqual([decision]);
+    expect(() => readCodingDecisions('### File: /view.ts\n' + marker)).toThrow(/malformed/);
+});
+
+test.each([
+    'FDO_ASK:{"question":"private fragment',
+    JSON.stringify({edits: [{start: 1, end: 1, after: 'FDO_ASK:{"developerDecisions":['}]}),
+    JSON.stringify({developerDecision: {...decision, options: ['One', 'Two']}}),
+    JSON.stringify({developerDecision: {...decision, repairPathsByOption: [['/package.json']]}}),
+])('retries only the question before resuming the original step (%#)', async malformed => {
+    const answers = [{question: 'Earlier?', answer: 'Retain history'}];
+    const run = jest.fn().mockResolvedValueOnce({success: true, content: malformed})
+        .mockResolvedValueOnce({success: true, content: JSON.stringify({developerDecisions: [decision]})})
+        .mockResolvedValueOnce({success: true, content: 'resolved'});
+    const ask = jest.fn(async () => ['Local']);
+    const result = await runWithDeveloperDecisions({prompt: 'Repair view', answers, run, ask});
+    expect(result.content).toBe('resolved');
+    expect(ask).toHaveBeenCalledTimes(1);
+    expect(ask).toHaveBeenCalledWith([decision]);
+    const [retry, schema] = run.mock.calls[1];
+    expect(retry).toContain('Retain history');
+    expect(retry).not.toContain('private fragment');
+    expect(schema.properties.developerDecisions.items.properties.options).toMatchObject({minItems: 3, maxItems: 3});
+    expect(run.mock.calls[2]).toEqual([expect.stringContaining('Local')]);
+    expect(run.mock.calls[2][0]).not.toContain('QUESTION RECOVERY ONLY');
+});
+
+test.each(['FDO_ASK:{', 'Should I change this?', '{"edits":[{"start":1,"end":1,"after":"x"}]}'])(
+    'the decision retry never applies a draft or invents a choice (%#)', async correction => {
+        const ask = jest.fn();
+        const run = jest.fn().mockResolvedValueOnce({success: true, content: 'FDO_ASK:{'})
+            .mockResolvedValue({success: true, content: correction});
+        await expect(runWithDeveloperDecisions({prompt: 'Repair', answers: [], run, ask})).rejects.toThrow(/after retrying/);
+        expect(ask).not.toHaveBeenCalled();
+        expect(run).toHaveBeenCalledTimes(2);
+    });
+
 const exportQuestions = [
     {
         question: 'Which clipboard behavior should the registry build provide? The current Copy buttons use `requestPrivilegedAction`, while the registry permits only `UI_MESSAGE` for iframe requests. The supplied code identifies no registered clipboard handler.',

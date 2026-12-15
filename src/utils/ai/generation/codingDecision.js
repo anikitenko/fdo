@@ -11,14 +11,51 @@ export const DECISION_RULES = [
     'Use the normal requested format only when no decisions remain. Follow every explicit developer answer throughout this task, including custom answers. The latest answer overrides conflicting earlier assumptions. Never ask an answered question again. If blocked, explain the specific remaining conflict without reissuing the same decision. Never silently substitute another choice.',
 ].join('\n');
 
+// A formatting retry must have its own schema. Asking for a question inside
+// an edit string again would require the provider to escape two layers of JSON.
+export const DECISION_RETRY_SCHEMA = {
+    type: 'object', additionalProperties: false, required: ['developerDecisions'],
+    properties: {developerDecisions: {type: 'array', minItems: 1, maxItems: 20, items: {
+        type: 'object', additionalProperties: false, required: ['question', 'options', 'repairPathsByOption'],
+        properties: {
+            question: {type: 'string', minLength: 1, maxLength: 2000},
+            options: {type: 'array', minItems: 3, maxItems: 3, items: {type: 'string', minLength: 1, maxLength: 1000}},
+            repairPathsByOption: {type: 'array', minItems: 3, maxItems: 3,
+                items: {type: 'array', items: {type: 'string'}}},
+        },
+    }}},
+};
+
+export class CodingDecisionError extends Error {}
+
+const decisionRetry = [
+    'QUESTION RECOVERY ONLY. The previous developer question could not be read. Recreate the unresolved question from the original task and prior answers.',
+    'For this response only, replace all file, edit and review formats with one JSON object. Do not return code, FDO_ASK, Markdown, commentary or a proposed answer.',
+    'Use {"developerDecisions":[{"question":"...","options":["...","...","..."],"repairPathsByOption":[[],[],[]]}]}. Give three distinct concrete choices. Use exact eligible paths only for choices that add files.',
+].join('\n');
+
+function unfence(text) {
+    return text.trim().replace(/^\x60{3}(?:json)?\s*([\s\S]*?)\s*\x60{3}$/i, '$1');
+}
+
 function findDecision(value) {
     if (typeof value === 'string' && value.trimStart().startsWith('FDO_ASK:')) {
-        const parsed = JSON.parse(value.trimStart().slice('FDO_ASK:'.length));
+        const parsed = JSON.parse(unfence(value.trimStart().slice('FDO_ASK:'.length)));
         return parsed.developerDecisions || parsed.developerDecision || parsed || {};
     }
     if (!value || typeof value !== 'object') return null;
     if (Object.hasOwn(value, 'developerDecisions')) return value.developerDecisions || {};
     if (Object.hasOwn(value, 'developerDecision')) return value.developerDecision || {};
+    // Some file schemas split a pretty-printed marker across source lines.
+    if (Array.isArray(value.lines) && value.lines.every(line => typeof line === 'string')
+        && value.lines[0]?.trimStart().startsWith('FDO_ASK:')) {
+        try {
+            return findDecision(value.lines[0]);
+        } catch (error) {
+            if (!(error instanceof SyntaxError) || value.lines.length === 1) throw error;
+            return findDecision(value.lines.join('\n'));
+        }
+    }
     for (const field of Object.values(value)) {
         const decision = findDecision(field);
         if (decision) return decision;
@@ -30,14 +67,15 @@ function decisionPayload(text) {
     // A provider can stream a progress sentence immediately before its final
     // decision object. Only strip prose preceding a complete decision envelope.
     // Leave nested schema replies and drafts to the normal parser.
-    const start = /(?:\x60{3}(?:json)?\s*)?(?:FDO_ASK:\s*)?\{\s*"developerDecisions?"\s*:/.exec(text);
+    const start = /(?:\x60{3}(?:json)?\s*)?(?:FDO_ASK:|\{\s*"developerDecisions?"\s*:)/.exec(text);
     if (start?.index && !/[{}]|\x60{3}|FDO_ASK:|^### File:|^<<< SEARCH|^SOLUTION\b|^\s*\[/m.test(text.slice(0, start.index))) {
         text = text.slice(start.index);
     }
-    return text.replace(/^\x60{3}(?:json)?\s*([\s\S]*?)\s*\x60{3}$/i, '$1');
+    return unfence(text);
 }
 
-export function readCodingDecisions(content) {
+export function readCodingDecisions(content, {requireDecision = false} = {}) {
+    if (typeof content !== 'string') throw new CodingDecisionError('Expected a text reply.');
     const text = content.trim();
     let decision;
     if (text.includes('developerDecision') || text.includes('FDO_ASK:')) {
@@ -46,15 +84,16 @@ export function readCodingDecisions(content) {
             decision = findDecision(json.startsWith('FDO_ASK:') ? json : JSON.parse(json));
         } catch {
             if (json.includes('FDO_ASK:') || /"developerDecisions?"\s*:/.test(json)) {
-                throw new Error('The assistant returned malformed decision JSON. No changes were applied.');
+                throw new CodingDecisionError('The assistant returned malformed decision JSON. No changes were applied.');
             }
         }
     }
     if (decision) {
         const questions = Array.isArray(decision) ? decision : [decision];
-        if (!questions.length || questions.length > 20) throw new Error('Expected 1–20 developer questions.');
+        if (!questions.length || questions.length > 20) throw new CodingDecisionError('Expected 1–20 developer questions.');
         return questions.map(validateQuestion);
     }
+    if (requireDecision) throw new CodingDecisionError('Expected a developer question.');
     return proseDecisions(text);
 }
 
@@ -64,12 +103,15 @@ function validateQuestion(decision) {
         !Array.isArray(options) || options.length !== 3 ||
         options.some(option => typeof option !== 'string' || !option.trim() || option.length > 1000) ||
         new Set(options.map(option => option.trim().toLowerCase())).size !== 3) {
-        throw new Error('The assistant returned an incomplete decision. Ask for three distinct choices before continuing.');
+        throw new CodingDecisionError('The assistant returned an incomplete decision. Ask for three distinct choices before continuing.');
     }
     const mapping = decision.repairPathsByOption;
+    if (mapping !== undefined && (!Array.isArray(mapping) || mapping.length !== options.length ||
+        !mapping.every(paths => Array.isArray(paths) && paths.every(path => typeof path === 'string')))) {
+        throw new CodingDecisionError('Invalid repair paths for the developer choices.');
+    }
     return {question: question.trim(), options: options.map(option => option.trim()),
-        ...(Array.isArray(mapping) && mapping.length === options.length && mapping.every(Array.isArray)
-            ? {repairPathsByOption: mapping} : {})};
+        ...(mapping ? {repairPathsByOption: mapping} : {})};
 }
 
 function proseDecisions(text) {
@@ -88,19 +130,41 @@ function proseDecisions(text) {
     }));
 }
 
+function unreadableQuestion() {
+    return new CodingDecisionError('The assistant could not provide a readable question after retrying. No changes were applied.');
+}
+
 const key = question => String(question || '').trim().replace(/\s+/g, ' ').replace(/[?.!]+$/, '').toLowerCase();
 
 export async function runWithDeveloperDecisions({prompt, answers, run, ask, repairOrder}) {
     let reminded = false;
+    let retriedDecision = false;
     for (;;) {
         const context = answers.length ? '\nBinding developer answers for this task, in order:\n' + JSON.stringify(answers) : '';
         const reminder = reminded ? '\nThe question you just returned is already answered. Apply the recorded answer and return the requested output now.' : '';
         const order = repairOrder ? '\nCurrent host repair paths: ' + JSON.stringify(repairOrder.paths) +
             '. Eligible additions requiring developer approval: ' + JSON.stringify(repairOrder.availablePaths) +
             '. If another eligible file is necessary, ask for approval before changing it. If a decision changes repair scope, supply repairPathsByOption as three arrays of exact additional existing workspace paths, one array for each choice. Use [] for a choice that adds no files. Never request the same scope again after an answer.' : '';
-        const result = await run(prompt + '\n\n' + DECISION_RULES + order + context + reminder);
+        const task = prompt + '\n\n' + DECISION_RULES + order + context + reminder;
+        const result = await run(task);
         if (!result.success || typeof result.content !== 'string') return result;
-        const questions = readCodingDecisions(result.content);
+        let questions;
+        try {
+            questions = readCodingDecisions(result.content);
+        } catch (error) {
+            if (!(error instanceof CodingDecisionError)) throw error;
+            if (retriedDecision) throw unreadableQuestion();
+            retriedDecision = true;
+            // Never send the rejected draft back or accept a file in lieu of an answer.
+            const corrected = await run(task + '\n\n' + decisionRetry, DECISION_RETRY_SCHEMA);
+            if (!corrected.success) return corrected;
+            try {
+                questions = readCodingDecisions(corrected.content ?? '', {requireDecision: true});
+            } catch (retryError) {
+                if (!(retryError instanceof CodingDecisionError)) throw retryError;
+                throw unreadableQuestion();
+            }
+        }
         if (!questions) return result;
         const known = new Set(answers.map(item => key(item.question)));
         const pending = questions.filter(({question}) => {

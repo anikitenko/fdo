@@ -62,7 +62,7 @@ import {settings} from "../utils/persistence/store.js";
 import {spawn} from "node:child_process";
 import { resolveCodexCliInvocation } from "../utils/ai/codex/codexCli.js";
 import {resolveGeminiCliInvocation} from "../utils/ai/generation/geminiCli.js";
-import {runWithDeveloperDecisions} from '../utils/ai/generation/codingDecision';
+import {DECISION_RETRY_SCHEMA, runWithDeveloperDecisions} from '../utils/ai/generation/codingDecision';
 import {randomUUID} from "node:crypto";
 import { extractCodexExecution, extractCodexJsonEventText, extractCodexJsonProgress, extractCodexJsonToolActivity, extractCodexJsonReasoningActivity, extractCodexJsonFileRead, isCodexJsonTurnStarted, isLikelyCodexJsonEventStream } from "../utils/ai/codex/codexCliJson.js";
 import {lookup} from 'node:dns/promises';
@@ -1288,9 +1288,14 @@ async function runCodingPromptAttempt(event, requestId, assistantInfo, prompt, o
         prompt: task,
         answers: active.answers, repairOrder: options.repairOrder,
         ask: questions => waitForLiveAiDeveloperInput(() => waitForDeveloperAnswer(event, requestId, questions)),
-        run: nextPrompt => {
+        run: (nextPrompt, decisionSchema) => {
             if (isActiveCodingRequestCancelled(requestId)) throw new AiCodingRequestCancelledError();
-            return runProviderAttempt(event, requestId, assistantInfo, nextPrompt, {...options, deferCompletion: true});
+            if (decisionSchema) {
+                sendCodingEvent(event, AiCodingAgentChannels.on_off.STREAM_DELTA, {requestId, type: 'reset'});
+                sendBackendStatus(event, requestId, 'Retrying an unreadable developer question before continuing.', {phase: 'decision-retry'});
+            }
+            return runProviderAttempt(event, requestId, assistantInfo, nextPrompt, {...options, deferCompletion: true,
+                ...(decisionSchema ? {responseSchema: decisionSchema, maximumResponseCharacters: Math.min(options.maximumResponseCharacters ?? 48000, 48000)} : {})});
         },
     });
     let result = await generate(prompt);
@@ -1348,7 +1353,8 @@ async function runProviderAttempt(event, requestId, assistantInfo, prompt, {imag
         const providerInstructions = buildAiProviderInstructionBlock(
             getAiProviderInstructions(settings.get("ai.providerInstructions", {}), assistantInfo.provider),
         );
-        const reviewReport = prompt.includes(INVESTIGATION_CONTRACT) ? INVESTIGATION_CONTRACT : prompt.includes(WORKSPACE_REVIEW_REPORT_CONTRACT);
+        const reviewReport = responseSchema === DECISION_RETRY_SCHEMA ? false
+            : prompt.includes(INVESTIGATION_CONTRACT) ? INVESTIGATION_CONTRACT : prompt.includes(WORKSPACE_REVIEW_REPORT_CONTRACT);
         const providerPrompt = isCliProvider
             ? `${buildPluginCodingPrompt(prompt)}${providerInstructions}`
             : prompt;
@@ -1359,7 +1365,8 @@ async function runProviderAttempt(event, requestId, assistantInfo, prompt, {imag
                 const options = {deferCompletion, maximumResponseCharacters, cliSession, onProviderDispatch};
                 const result = assistantInfo.provider === 'codex-cli'
                     ? await runCodexCliStream(event, requestId, assistantInfo, scopedPrompt, {...options,
-                        recoverySchema: responseSchema?.properties?.outcome?.enum?.includes('missing-sdk-api') ? responseSchema : undefined})
+                        recoverySchema: responseSchema === DECISION_RETRY_SCHEMA || responseSchema?.properties?.outcome?.enum?.includes('missing-sdk-api')
+                            ? responseSchema : undefined})
                     : await runGeminiCliStream(event, requestId, assistantInfo, scopedPrompt, options);
                 entry?.finish(result.success ? 'completed' : 'failed');
                 return result;

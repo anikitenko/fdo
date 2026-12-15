@@ -1,3 +1,4 @@
+import {CodingDecisionError} from './codingDecision';
 import {RepairOrderChanged} from './repairDecision';
 import {isGeneratedTestFile, isImplementationRepairPath} from '../../plugins/validation/generatedWorkspaceTestDiagnostics';
 import {assertApprovedFixtureRepair} from '../../../components/editor/utils/aiGeneratedTestRetry';
@@ -8,7 +9,7 @@ import {workspaceMetadataContract} from './workspaceMetadata';
 import {PLUGIN_PACKAGE_INSTRUCTIONS} from '../../sdk/pluginPackageAuthoring';
 import {readSkillFingerprint, stampSkillFingerprint} from '../../sdk/pluginGuideFingerprint';
 import {createPluginGuideRecoveryError} from '../assistant/pluginGuideRecovery';
-import {createCodingGenerationFailure, createScopedRepairFailure, SCOPED_REPAIR_INVALID_EDITS, SCOPED_REPAIR_SOURCE_MISSING, WORKSPACE_CAPABILITY_BLOCKED, WORKSPACE_FILE_RETRY_INCOMPLETE, WORKSPACE_SOURCE_MISSING} from '../assistant/aiCodingFailure';
+import {createCodingGenerationFailure, createScopedRepairFailure, SCOPED_REPAIR_INVALID_DECISION, SCOPED_REPAIR_INVALID_EDITS, SCOPED_REPAIR_SOURCE_MISSING, WORKSPACE_CAPABILITY_BLOCKED, WORKSPACE_FILE_RETRY_INCOMPLETE, WORKSPACE_SOURCE_MISSING} from '../assistant/aiCodingFailure';
 import {isClassificationOnly} from '../assistant/aiCodingClassification';
 import {repairConcreteStateResult} from "../../plugins/validation/workspaceStateResult";
 import {repairGeneratedUnusedImports} from '../../plugins/validation/generatedUnusedImports';
@@ -1092,6 +1093,7 @@ Return only the line-range edits JSON within ${maxOutputTokens} output tokens.`;
                             assertActive();
                             return anchoredRepair.fileResponse(editResponse, file.path, useLineEdits, attemptRecord);
                         } catch (error) {
+                            if (error instanceof CodingDecisionError) throw error;
                             if (error instanceof RepairOrderChanged) {
                                 // The interrupted request produced a decision, not a candidate.
                                 exactRepairPending.add(file.path);
@@ -1509,6 +1511,9 @@ Do not repeat other files or add prose. Preserve all requested functionality ass
                 await repairTrace.finish('failed');
             }
             assertActive();
+            if (targetedRepair && error instanceof CodingDecisionError) {
+                throw createScopedRepairFailure(file.path + ': ' + error.message, file.path, error, SCOPED_REPAIR_INVALID_DECISION);
+            }
             if (targetedRepair && error instanceof RepairOrderChanged) {
                 const paths = error.paths;
                 if (!paths.length || repairSet.size + paths.length > MAX_WORKSPACE_FILES ||

@@ -158,7 +158,10 @@ test('Live UI handoff focuses the existing composer without changing or submitti
     expect(window.electron.aiCodingAgent.smartMode).not.toHaveBeenCalled();
 });
 
-test('Review & repair includes confirmed feature requirements and reports malformed edits once', async () => {
+test.each([
+    ['SCOPED_REPAIR_INVALID_EDITS', '/view.ts: Anchored file repair rejected: expected one complete JSON edits object. No edits were applied.', 'malformed edit for /view.ts'],
+    ['SCOPED_REPAIR_INVALID_DECISION', '/view.ts: The assistant could not provide a readable question after retrying. No changes were applied.', 'readable question after retrying'],
+])('Review & repair includes confirmed features and offers recovery for %s', async (code, error, message) => {
     virtualFS.getLatestContent.mockReturnValue({'/view.ts': 'export const value = 1;', '/package.json': '{"name":"plugin"}'});
     runPluginTests.mockResolvedValue({success: true, skipped: false});
     const finding = 'MISSING_FEATURE: package.json: Add "aiDesktopSessions" to fdo.compatibility.features.';
@@ -168,8 +171,7 @@ test('Review & repair includes confirmed feature requirements and reports malfor
             findings: [{file: '/view.ts', severity: 'error', issue: 'Incorrect value', evidence: 'value = 1', repair: 'Fix value'}]}),
     }));
     window.electron.aiCodingAgent.planCode.mockResolvedValue({success: false,
-        error: '/view.ts: Anchored file repair rejected: expected one complete JSON edits object. No edits were applied.',
-        failure: {schemaVersion: '1.0.0', code: 'SCOPED_REPAIR_INVALID_EDITS', path: '/view.ts', workspaceChanged: false}});
+        error, failure: {schemaVersion: '1.0.0', code, path: '/view.ts', workspaceChanged: false}});
     render(<TestHarness/>);
     const button = await screen.findByRole('button', {name: 'Review & repair'});
     await waitFor(() => expect(button).toBeEnabled());
@@ -180,7 +182,7 @@ test('Review & repair includes confirmed feature requirements and reports malfor
     expect(request.prompt).toContain('aiDesktopSessions');
     await screen.findByRole('button', {name: 'Continue targeted repair'});
     expect(screen.getAllByText(/Recovery point saved in Snapshots/)).toHaveLength(1);
-    expect(screen.getByTestId('ai-coding-error')).toHaveTextContent('malformed edit for /view.ts');
+    expect(screen.getByTestId('ai-coding-error')).toHaveTextContent(message);
     expect(virtualFS.createFile).not.toHaveBeenCalled();
 });
 

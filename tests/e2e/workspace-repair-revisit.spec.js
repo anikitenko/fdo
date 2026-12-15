@@ -74,7 +74,9 @@ test('a resumed repair can add the manifest and recover from malformed edits thr
         source: 'render.tsx', main: 'dist/index.cjs', fdo: {compatibility: {fdo: '^1', sdk: '^1', api: '*'}}};
     const source = JSON.stringify(manifest);
     manifest.fdo.compatibility.features = ['aiDesktopSessions'];
-    const replies = ['FDO_ASK:' + JSON.stringify(question), '{"edits":[',
+    const replies = [
+        JSON.stringify({edits: [{start: 1, end: 1, after: 'FDO_ASK:{"developerDecisions":['}]}),
+        JSON.stringify({developerDecisions: [question]}), '{"edits":[',
         JSON.stringify({edits: [{start: 1, end: 1, after: 'export const wired = true;'}]}),
         '```json\n' + JSON.stringify(manifest) + '\n```'];
     const result = await runScopeChange({source, answer, replies, extraPath: '/package.json', resume: true});
@@ -85,6 +87,19 @@ test('a resumed repair can add the manifest and recover from malformed edits thr
     expect(result.response.content).toContain('export const wired = true;');
     expect(result.response.content).toContain('aiDesktopSessions');
 });
+
+for (const resume of [false, true]) {
+    test('two unreadable questions stop the repair and preserve recovery, resumed=' + resume, async () => {
+        const result = await runScopeChange({source: '{}', extraPath: '/package.json', resume,
+            replies: ['FDO_ASK:{', 'FDO_ASK:{"developerDecisions":[']});
+        expect(result.batches).toHaveLength(0);
+        expect(result.response).toMatchObject({success: false, failure: {
+            code: 'SCOPED_REPAIR_INVALID_DECISION', path: '/render.tsx', workspaceChanged: false,
+        }});
+        expect(result.response.content).toBeUndefined();
+        expect(result.response.error).toContain('after retrying');
+    });
+}
 
 async function runScopeChange({source, answer, replies, extraPath, resume = false}) {
     const app = await launchElectronApp(electron, {reviewedWorkspaceFixture:true,isolatedUserDataDir:true,
