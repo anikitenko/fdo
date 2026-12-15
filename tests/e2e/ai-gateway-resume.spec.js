@@ -37,7 +37,8 @@ for (const pause of ['decision', 'validation']) test(`editor reload at ${pause} 
         await page.locator('#ai-change-mode').selectOption(pause === 'decision' ? 'apply' : 'review');
         await page.locator('#prompt-input').fill('WORKSPACE_REPAIR_PATHS: ["/index.ts"]\nAdd the selected comment.');
         await page.getByRole('button', {name: 'Submit', exact: true}).click();
-        const dialog = page.getByRole('dialog').filter({hasText: 'Which comment should I add?'});
+        const dialog = page.getByRole('dialog', {name: 'Developer input', exact: true})
+            .filter({hasText: 'Which comment should I add?'});
         const error = page.getByTestId('ai-coding-error');
         await expect(dialog.or(error)).toBeVisible({timeout: 20000});
         await expect(error).toHaveCount(0);
