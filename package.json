@@ -212,7 +212,7 @@
     "recharts": "^3.10.1",
     "reflect-metadata": "^0.2.2",
     "registry-typescript": "file:packages/registry-typescript",
-    "semver": "7.8.5",
+    "semver": "7.8.6",
     "shell-quote": "1.12.0",
     "split-grid": "^1.0.11",
     "ssh2": "^1.17.0",
@@ -240,6 +240,7 @@
     },
     "node-domexception": "$node-domexception",
     "@electron/get": "^5.1.0",
+    "semver@7": "$semver",
     "babel-preset-current-node-syntax": "$babel-preset-current-node-syntax",
     "react-popper": {
       "react": "$react",
