@@ -4,7 +4,8 @@ import os from 'node:os';
 import path from 'node:path';
 import {DatabaseSync} from 'node:sqlite';
 import {BrowserWindow, ipcMain} from 'electron';
-import {bindCodingMemory, registerCodingMemory} from '../../src/ipc/codingMemory';
+import PluginORM from '../../src/utils/persistence/PluginORM';
+import {bindCodingMemory, editorWorkspaceId, registerCodingMemory} from '../../src/ipc/codingMemory';
 import {createCodingMemory, closeCodingMemory} from '../../src/utils/persistence/codingMemory';
 import {openCodingMemoryDatabase} from '../../src/utils/persistence/codingMemoryDatabase.cjs';
 import {encryptDiagnostic, decryptDiagnostic} from '../../src/utils/persistence/osProtection';
@@ -170,7 +171,21 @@ test('only the bound main frame can access memory and same-name editors keep dif
     }
     const draft = editor(null, true);
     const initial = await send(draft, {...enable, token: null});
-    await send(draft, {...create, token: initial.token});
+    const first = await send(draft, {...create, token: initial.token});
+    const revised = await send(draft, {...note, op: 'edit', text: 'Revised decision',
+        id: first.entries[0].id, token: first.token});
+    expect(await editorWorkspaceId(draft, 'different')).toBeUndefined();
+    expect(await editorWorkspaceId({...draft, senderFrame: {...draft.senderFrame}}, 'same')).toBeUndefined();
+    const registry = path.join(dir, 'plugins.json');
+    const key = await editorWorkspaceId(draft, 'same');
+    expect(key).toBeTruthy();
+    for (const home of ['/plugins/same_sandbox_same', '/plugins/same']) {
+        new PluginORM(registry).addPlugin('same', {name: 'Same'}, home, 'index.js', true, [], key);
+        const reopened = editor(home);
+        bindCodingMemory(reopened.win, reopened.senderFrame.url, new PluginORM(registry).getPlugin('same'));
+        expect(await send(reopened, read)).toEqual(revised);
+    }
+    expect(fs.readFileSync(registry, 'utf8')).not.toContain(note.text);
     expect(await send(editor(null), read)).toMatchObject({enabled: true, count: 1});
     expect(await send(editor(null, true), read)).toMatchObject({enabled: false, count: 0});
     expect(await send(editor(null), read)).toMatchObject({enabled: false, count: 0});

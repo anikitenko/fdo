@@ -23,7 +23,7 @@ export default class PluginORM extends JSONORM {
         };
     }
 
-    addPlugin(pluginName, metadata, home, entry, overwrite = false, capabilities = []) {
+    addPlugin(pluginName, metadata, home, entry, overwrite = false, capabilities = [], editorWorkspaceId) {
         const existingPlugin = this.getPlugin(pluginName);
         if (overwrite) {
             this.removePlugin(pluginName);
@@ -31,6 +31,7 @@ export default class PluginORM extends JSONORM {
         if (!this.isInstalled(pluginName)) {
             this.data.plugins.push(this.normalizePluginRecord({
                 ...existingPlugin,
+                ...(editorWorkspaceId && {editorWorkspaceId}),
                 id: pluginName,
                 metadata: metadata,
                 home,

@@ -9,10 +9,25 @@ const owners = new WeakMap();
 // Bind once at window creation. The renderer cannot select a plugin by
 // supplying a different name, navigating its hash or passing a workspace ID.
 export function bindCodingMemory(win, url, plugin, fresh = false) {
-    const identity = plugin ? ['installed', plugin.id, plugin.home] : ['sandbox', win.__fdoPluginId];
-    if (identity.some(value => !value || typeof value !== 'string')) return;
-    const scope = createHash('sha256').update(JSON.stringify(identity)).digest('hex');
-    owners.set(win, {scope: plugin ? scope : draftMemoryScope(scope, fresh), url: new URL(url).href});
+    const id = plugin ? plugin.id : win.__fdoPluginId;
+    if (!id || typeof id !== 'string' || (plugin && !plugin.home)) return;
+    const hash = parts => createHash('sha256').update(JSON.stringify(parts)).digest('hex');
+    const generation = plugin
+        ? plugin.editorWorkspaceId || hash(['installed', id, plugin.home])
+        : draftMemoryScope(hash(['sandbox', id]), fresh);
+    const scope = Promise.resolve(generation).then(key => key && hash(['editor', id, key]));
+    owners.set(win, {id, generation, scope, url: new URL(url).href});
+}
+
+// Only a bound editor can carry its opaque workspace ID into a host registration.
+// Never take this ID from the submitted manifest, metadata or renderer payload.
+export async function editorWorkspaceId(event, name) {
+    if (!event.senderFrame || event.senderFrame !== event.sender?.mainFrame) return;
+    const win = BrowserWindow.fromWebContents(event.sender);
+    const owner = owners.get(win);
+    if (owner && owner.id === name && win.webContents === event.sender && owner.url === event.senderFrame.url) {
+        return owner.generation;
+    }
 }
 
 export function registerCodingMemory(entry, directory) {
