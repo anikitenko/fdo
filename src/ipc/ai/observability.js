@@ -1,5 +1,6 @@
 import crypto from 'node:crypto';
 import {storedObservabilityConfig, langfuseConfig, exportDestination} from '../../utils/persistence/observabilityConfig';
+import {createTaskMetrics} from '../../utils/ai/gateway/taskMetrics';
 import {saveTrace} from '../../utils/persistence/observabilityStorage';
 import {createIncidentReporter} from '../../utils/desktop/backgroundNotifications';
 
@@ -31,8 +32,53 @@ const attribute = (key, value) => ({key, value: {stringValue: typeof value === '
 const nanos = value => (BigInt(value) * 1000000n).toString();
 
 async function persistTrace(trace, destination) {
-    try {await saveTrace(trace, destination); traceIncident.recover();}
+    try {await saveTrace(trace, destination); traceIncident.recover(); return true;}
     catch (error) {traceIncident.fail(error);}
+}
+
+// Disabling local tracing or clearing history also drops in-flight tasks and
+// invalidates outstanding editor verifications. No prompt or request ID is stored.
+let generation = 0;
+const pendingChecks = new Map();
+export function resetGatewayTracing() {
+    generation++;
+    pendingChecks.clear();
+}
+export function claimGatewayVerification(id, sender) {
+    if (!pendingChecks.has(id) || pendingChecks.get(id) !== sender.id) return false;
+    pendingChecks.delete(id);
+    return storedObservabilityConfig().localTracing;
+}
+
+export async function withGatewayTrace(sender, run) {
+    let metrics;
+    const epoch = generation;
+    try {
+        if (storedObservabilityConfig().localTracing) {
+            metrics = createTaskMetrics({id: crypto.randomBytes(16).toString('hex')});
+        }
+    } catch (error) { traceIncident.fail(error); }
+    if (!metrics) return run();
+    let result, failure;
+    try {
+        result = await run(metrics);
+    } catch (error) {
+        failure = error;
+        throw error;
+    } finally {
+        try {
+            if (generation === epoch && storedObservabilityConfig().localTracing) {
+                const task = metrics.finish(result, failure);
+                const saved = await persistTrace(task, null);
+                if (saved && result?.success && generation === epoch && sender?.id != null) {
+                    if (pendingChecks.size >= 200) pendingChecks.delete(pendingChecks.keys().next().value);
+                    pendingChecks.set(task.id, sender.id);
+                    result = {...result, gatewayTraceId: task.id};
+                }
+            }
+        } catch (error) { traceIncident.fail(error); }
+    }
+    return result;
 }
 
 // Compact repair diagnostics are a local troubleshooting record. The only

@@ -5,7 +5,7 @@ import {fitsStep, providerProfile} from '../utils/ai/gateway/providerProfile';
 import {maskPromptSecrets} from '../utils/ai/gateway/promptSecrets';
 import {gatewayTasks} from '../utils/ai/gateway/aiGateway';
 import {openRepair, repairCommand} from '../utils/ai/gateway/repairTasks';
-import {startCompactRepairTrace} from './ai/observability';
+import {startCompactRepairTrace, withGatewayTrace} from './ai/observability';
 import {buildPublishingAgentContext} from '../utils/plugins/publishing/publishingAgentContext';
 import {INVESTIGATION_CONTRACT} from '../components/editor/utils/aiCodingAgentInvestigation';
 import {assistantRecords, assistantCredentials} from '../utils/persistence/aiCredentialSettings.cjs';
@@ -977,7 +977,12 @@ async function runGeminiCliStream(event, requestId, assistantInfo, prompt, {defe
     }
 }
 
-async function runCodingPrompt(event, requestId, assistantInfo, prompt, { image = null, workspace = false, workspaceFiles, repairPaths, repairRecoveryPath, refreshGuideFingerprint, userRequirements, generationCheckpoint, repairTask, investigationStep = false, maxOutputTokens, developerAnswers, smartRequest, pluginId, responseMode, target, source, reviewWorkspace, originalTask, newPlugin } = {}) {
+function runCodingPrompt(event, requestId, assistantInfo, prompt, options) {
+    return withGatewayTrace(event.sender, metrics =>
+        executeCodingPrompt(metrics, event, requestId, assistantInfo, prompt, options));
+}
+
+async function executeCodingPrompt(metrics, event, requestId, assistantInfo, prompt, { image = null, workspace = false, workspaceFiles, repairPaths, repairRecoveryPath, refreshGuideFingerprint, userRequirements, generationCheckpoint, repairTask, investigationStep = false, maxOutputTokens, developerAnswers, smartRequest, pluginId, responseMode, target, source, reviewWorkspace, originalTask, newPlugin } = {}) {
     registerActiveCodingRequest(requestId, {answers: developerAnswers});
     const validatedPaths = new Set();
     let stopObservingSender = () => {};
@@ -1020,7 +1025,7 @@ async function runCodingPrompt(event, requestId, assistantInfo, prompt, { image 
                     {phase: 'provider-handoff', ...info, usage});
             },
         });
-        updateActiveCodingRequest(requestId, {gateway, recovery, route, mode, target, repairTask, holdCandidate: !!policy});
+        updateActiveCodingRequest(requestId, {gateway, recovery, route, metrics, mode, target, repairTask, holdCandidate: !!policy});
         const assertReviewActive = () => {
             const state = getActiveCodingRequestState(requestId);
             if (!state || state.cancelled) throw new AiCodingRequestCancelledError();
@@ -1044,8 +1049,11 @@ async function runCodingPrompt(event, requestId, assistantInfo, prompt, { image 
                 validate: candidateValidator({workspace: workspaceSnapshot, task, newPlugin, assertActive: assertReviewActive,
                     requiredInteractionPaths: repairTask?.record.repair.interactionPaths,
                     build: async files => (await import('./plugin')).buildUsingEsbuild(files)}),
-                publish: report => sendCodingEvent(event, AiCodingAgentChannels.on_off.STREAM_DELTA,
-                    {requestId, type: 'candidate-report', report}),
+                publish: report => {
+                    metrics?.review(report);
+                    sendCodingEvent(event, AiCodingAgentChannels.on_off.STREAM_DELTA,
+                        {requestId, type: 'candidate-report', report});
+                },
                 ask: async (question, report) => {
                     const [answer] = await waitForLiveAiDeveloperInput(() => waitForDeveloperAnswer(event, requestId, [question], report));
                     return answer;
@@ -1061,14 +1069,16 @@ async function runCodingPrompt(event, requestId, assistantInfo, prompt, { image 
                     const result = await recovery.run(peer.name, outputTokens, admit =>
                         runProviderAttempt(event, requestId, assistant, text, {image, attempt, deferCompletion: true,
                             maxOutputTokens: outputTokens, maximumResponseCharacters: 96000, fallbackStep: requirements,
-                            onProviderDispatch: bytes => {
+                            onProviderDispatch: (bytes, retry) => {
                                 peer.verify(requirements);
                                 admit(bytes);
+                                metrics?.dispatch(peer.name, policy.mode, assistant, null, retry);
                             }}),
                     () => getActiveCodingRequestState(requestId)?.cancel?.(), {
                         provider: assistant.provider, model: assistant.model, handoff: true, minimumBytes: requirements.inputBytes,
                         rate: usageLedger.rates?.[rateKey(assistant.provider, assistant.model)],
                     });
+                    metrics?.received(result);
                     assertReviewActive();
                     if (!result.success || !result.content) throw new Error('Independent review did not complete. No changes were applied.');
                     return result.content;
@@ -1289,8 +1299,11 @@ async function runCodingPrompt(event, requestId, assistantInfo, prompt, { image 
                     validateSection: installedValidator,
                     recover: guideReview.recover,
                 },
-                onValidation: ({kind, path, paths, repairAvailable}) =>
-                    recordE2ECodingLifecycle('workspace-file-validation', requestId, {kind, path, paths, repairAvailable}),
+                onPlanValidation: (status, formatError) => metrics?.validation('plan', status, formatError),
+                onValidation: ({kind, path, paths, repairAvailable}) => {
+                    for (const key of paths || [path]) metrics?.validation(key, 'failed', kind === 'format' || kind === 'exact-edit');
+                    recordE2ECodingLifecycle('workspace-file-validation', requestId, {kind, path, paths, repairAvailable});
+                },
                 reviewSkill: async file => {
                     if (approvedGuideContent && approvedGuideContent === file.content) return approvedGuideContent;
                     repairTask?.save({guide: file.content, guideApproved: false});
@@ -1299,6 +1312,7 @@ async function runCodingPrompt(event, requestId, assistantInfo, prompt, { image 
                     return approvedGuideContent;
                 },
                 onFileValidated: path => {
+                    metrics?.validation(path, 'passed');
                     recordLiveAiTestValidatedFile(path);
                     validatedPaths.add(path);
                 },
@@ -1461,13 +1475,14 @@ async function runCodingPromptAttempt(event, requestId, assistantInfo, prompt, o
                     const result = await active.recovery.run(step, outputTokens, admit =>
                         runProviderAttempt(event, requestId, destination, input, {...options, attempt, deferCompletion: true,
                             ...(handoff ? {cliSession: undefined, fallbackStep: {...requirements, localOnly: handoff.localOnly}} : {}),
-                            onProviderDispatch: bytes => {
+                            onProviderDispatch: (bytes, retry) => {
                                 if (isActiveCodingRequestCancelled(requestId)) throw new AiCodingRequestCancelledError();
                                 if (handoff) {
                                     handoff.verify();
                                     assertLocal(destination, settings.get('ai.localOnly', false) === true);
                                 }
                                 admit(bytes);
+                                active.metrics?.dispatch(step, planStage ? 'plan' : workspaceStep ? 'file' : active.mode, destination, handoff?.reason, retry);
                                 options.onProviderDispatch?.();
                                 if (handoff) {
                                     sendCodingEvent(event, AiCodingAgentChannels.on_off.STREAM_DELTA, {requestId, type: 'reset'});
@@ -1480,6 +1495,7 @@ async function runCodingPromptAttempt(event, requestId, assistantInfo, prompt, o
                         provider: destination.provider, model: destination.model, handoff: !!handoff, minimumBytes: requirements.inputBytes,
                         rate: usageLedger.rates?.[rateKey(destination.provider, destination.model)],
                     });
+                    active.metrics?.received(result);
                     if (!result.success) {
                         attempt.block('Provider failed');
                         return result;
@@ -1487,9 +1503,11 @@ async function runCodingPromptAttempt(event, requestId, assistantInfo, prompt, o
                     if (isActiveCodingRequestCancelled(requestId)) throw new AiCodingRequestCancelledError();
                     const normalized = attempt.finish(result.content);
                     if (!normalized) throw new Error('The provider attempt was superseded.');
+                    active.metrics?.normalized(normalized);
                     handoff?.report({...active.recovery.usage(), completed: true});
                     return {...result, ...normalized};
                 } catch (error) {
+                    active.metrics?.rejected(error);
                     attempt.block(error.code || 'Provider failed');
                     throw error;
                 }
@@ -1707,15 +1725,19 @@ async function runProviderAttempt(event, requestId, assistantInfo, prompt, {imag
             throw new Error('The fallback cannot accept this complete step. No workspace content was sent to it.');
         }
         onProviderDispatch?.(inputBytes);
+        const metrics = getActiveCodingRequestState(requestId)?.metrics;
+        let account = metrics?.accounting();
         const resp = await Promise.race([
             sendCodingLlmRequest(llm, scopedPrompt, image, {
                 ...(assistantInfo.provider === "ollama" ? {options: ollamaLlmOptions(assistantInfo).options} : {}),
                 ...(maxOutputTokens ? {max_tokens: Math.min(maxOutputTokens, CODING_MAX_OUTPUT_TOKENS)} : {}),
                 ...(responseSchema ? {responseSchema} : {}),
+                onAccounting: record => account?.(record),
                 onProviderRetry: ({reason, nativeSchemaFallback}) => {
                     if (isActiveCodingRequestCancelled(requestId)) throw new AiCodingRequestCancelledError();
                     reserveLiveAiTestRequest();
-                    onProviderDispatch?.(inputBytes);
+                    onProviderDispatch?.(inputBytes, true);
+                    account = metrics?.accounting();
                     recordE2ECodingLifecycle("provider-routing-retry", requestId, {reason, nativeSchemaFallback});
                     sendBackendStatus(event, requestId, reason === "mandatory-reasoning"
                         ? "This endpoint requires reasoning. Retrying with its default reasoning setting; the output token limit is unchanged."

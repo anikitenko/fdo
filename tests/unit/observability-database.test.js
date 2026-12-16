@@ -51,3 +51,18 @@ test('retention is independent for runtime, diagnostics, traces and accounting; 
     database.execute('prune', {now, runtimeDays: 7, diagnosticsDays: 30, traceDays: 1, usageDays: 365});
     expect(database.execute('overview').counts).toMatchObject({traces: 0, usage_entries: 1, runtime_samples: 2});
 });
+
+test('Gateway history respects time windows, pruning and deletion without touching chat or accepting late updates', () => {
+    const gateway = (id, createdAt) => ({kind: 'trace', value: {...trace(id, null, createdAt).value, name: 'AI Gateway task'}});
+    database.execute('batch', [trace(), gateway('old', now - 2 * 86400000), gateway('recent', now)]);
+    expect(database.execute('gateway-history', {since: now - 100})).toHaveLength(1);
+    expect(database.execute('overview').traces.map(x => x.id)).toEqual(['trace']);
+    database.execute('prune', {runtimeDays: 1, diagnosticsDays: 1, traceDays: 1, usageDays: 1});
+    expect(database.execute('gateway-history', {since: 0})).toHaveLength(1);
+    const update = {id: 'recent', status: 'workspace', payload: Buffer.from('new')};
+    expect(database.execute('gateway-verify', update)).toBe(1);
+    expect(database.execute('gateway-verify', {...update, id: 'trace'})).toBe(0);
+    expect(database.execute('gateway-clear')).toBe(1);
+    expect(database.execute('gateway-verify', update)).toBe(0);
+    expect(database.execute('overview').counts.traces).toBe(1);
+});

@@ -153,6 +153,7 @@ export default class AiProviderClient {
                 throw self.normalizeError(error);
             } finally {
                 const record = entry.finish(outcome, observedUsage, {completeUsage: reportedUsage, serviceTier});
+                if (typeof request.onAccounting === 'function') request.onAccounting(record);
                 if (complete && ['estimated', 'local'].includes(record.cost.status)) {
                     complete.usage = {...complete.usage, input_cost: record.cost.inputCost, output_cost: record.cost.outputCost,
                         total_cost: record.cost.totalCost, local: record.cost.status === 'local'};

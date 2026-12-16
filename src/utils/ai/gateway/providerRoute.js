@@ -76,7 +76,7 @@ export function createProviderRoute({primary, policy, configured, resolve, cance
             const reason = failure ? handoffReason(failure) : 'Continuing approved fallback';
             try {
                 const result = await dispatch(assistant, handoff ? {
-                    localOnly,
+                    localOnly, reason,
                     verify: () => {
                         // Model preflight can yield to settings changes or revocation.
                         const latest = configured();

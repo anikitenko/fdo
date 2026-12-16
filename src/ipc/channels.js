@@ -35,7 +35,8 @@ export const NotificationChannels = withPrefix('notifications', {
 
 export const SettingsChannels = withPrefix('settings', {
     updates: {CHECK: 'check-updates', GET_PREFERENCES: 'get-update-preferences', SAVE_PREFERENCES: 'save-update-preferences', INSTALL: 'install-update', STATUS: 'update-status', PROGRESS: 'update-progress'},
-    observability: {GET: 'get', SAVE: 'save', TEST: 'test', RETRY: 'retry', TRACE: 'trace'},
+    observability: {GET: 'get', SAVE: 'save', TEST: 'test', RETRY: 'retry', TRACE: 'trace',
+        GATEWAY: 'gateway-history', VERIFY: 'gateway-verify', CLEAR: 'gateway-clear'},
     gitops: {LIST: 'list', SAVE: 'save', VERIFY: 'verify', REMOVE: 'remove', SYNC: 'sync', PAUSE_PLUGIN: 'pause-plugin', RESUME_PLUGIN: 'resume-plugin', SYNC_PLUGIN: 'sync-plugin', REVIEW_UPDATE: 'review-update', SET_INTERVAL: 'set-interval', SET_AUTO_SYNC: 'set-auto-sync', UPDATED: 'updated'},
     certificates: {
         ORGANIZATION_LIST: 'organization-list',

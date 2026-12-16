@@ -835,7 +835,14 @@ export default function AiCodingAgentPanel({ codeEditor, response, setResponse, 
     useEffect(() => { if (isLoading) { setHandoff(''); setCandidateReport(null); } }, [isLoading]);
     const invokeCoding = (method, payload) => {
         const approved = currentRouting?.enabled || currentRouting?.localOnly;
-        const invoke = data => window.electron.aiCodingAgent[method](data);
+        const invoke = async data => {
+            const owner = currentRequestRef.current;
+            const result = await window.electron.aiCodingAgent[method](data);
+            if (owner && currentRequestRef.current === owner && !data.investigation && method !== 'routeJudge') {
+                owner.gatewayTraceId = result?.gatewayTraceId;
+            }
+            return result;
+        };
         if (!approved || payload.assistantId !== selectedAssistant?.id) return invoke(payload);
         const data = {...payload, routing: currentRouting};
         if (!currentRouting.enabled || !['reviewer', 'consensus'].includes(currentRouting.mode) ||
@@ -3564,7 +3571,32 @@ Rules:
         }
     };
 
-    const executePlanResponse = async (
+    const gatewayVerification = () => {
+        const id = currentRequestRef.current?.gatewayTraceId;
+        let checks = [], sent = false;
+        return {
+            observe: report => { checks = report.checks.map(({id, status}) => ({id, status})); },
+            finish: (failed, cancelled = false) => {
+                if (!id || sent) return;
+                sent = true;
+                window.electron.settings?.observability?.verifyGateway?.({id, checks, failed, cancelled}).catch(() => {});
+            },
+        };
+    };
+
+    const executePlanResponse = async (...args) => {
+        const verification = gatewayVerification();
+        const requestId = streamingRequestIdRef.current;
+        try {
+            return await executeVerifiedPlan(verification, ...args);
+        } catch (error) {
+            verification.finish(true, cancelledRequestIdsRef.current.has(requestId));
+            throw error;
+        }
+    };
+
+    const executeVerifiedPlan = async (
+        verification,
         planResponse,
         {
             createSnapshot = true,
@@ -3596,6 +3628,7 @@ Rules:
         const verificationAttempt = ++verificationSequence.current;
         if (createSnapshot) setVerificationReports([]);
         const publishVerification = report => {
+            verification.observe(report);
             setVerificationReports(previous => [...previous.filter(item => item.attempt !== verificationAttempt),
                 {...report, attempt: verificationAttempt}].slice(-10));
             recordCodingLifecycle('workspace-verification', {attempt: verificationAttempt, ...report});
@@ -3706,6 +3739,7 @@ Rules:
             }));
         }
         prepared.assertCurrent?.();
+        verification.finish(pluginValidation.errors.length > 0, cancelledRequestIdsRef.current.has(streamingRequestIdRef.current));
         if (pluginValidation.errors.length && (prepared.repair || requestMeta.localManifest)) {
             throw new Error('The source and manifest failed validation. No changes were applied.\n' + pluginValidation.errors.join('\n'));
         }
@@ -5357,7 +5391,9 @@ ${problemsContext}`);
         if (isPluginGuidePath(targetFilePath) && !existingFiles.some(file => isPluginGuidePath(file.path))) {
             existingFiles.push({path: targetFilePath, content: targetFileContent});
         }
+        const verification = gatewayVerification();
         const refuseCandidate = (error, mode = "explicit-value-mismatch") => {
+            verification.finish(true);
             currentRequestRef.current = currentRequestRef.current
                 ? {...currentRequestRef.current, applyFailure: error}
                 : currentRequestRef.current;
@@ -5383,9 +5419,10 @@ ${problemsContext}`);
                         publishingReport: prepared.report, checkPublishing: window.electron.plugin?.checkPublishing,
                         build: window.electron.plugin?.build, typecheck: window.electron.plugin?.typecheck,
                         runTests: window.electron.plugin?.runTests ? data => runCandidateTests(data, window.electron.plugin.runTests) : undefined,
-                        assertActive: assertCurrent,
+                        assertActive: assertCurrent, onVerification: verification.observe,
                     });
                     assertCurrent();
+                    verification.finish(errors.length > 0);
                     if (errors.length) return refuseCandidate(errors.join('\n') + '\nNo changes were applied.', 'manifest-validation');
                     applyAiWorkspaceFiles({files: prepared.files, existingFiles: before,
                         assertScope: assertSnapshotUnchanged, remove: path => virtualFS.deleteFile(path, {exact: true}),
@@ -5414,7 +5451,9 @@ ${problemsContext}`);
                 || currentRequestRef.current !== requestMeta) {
                 return refuseCandidate('Workspace changed during registry validation. Please retry.', 'stale-workspace');
             }
+            verification.observe({checks: [{id: 'publishing', status: result.status}]});
             if (result.errors.length) return refuseCandidate(result.detail, 'publishing');
+            verification.finish(false);
             pushRequestStatus(result.detail, {phase: 'publishing'});
             return null;
         };

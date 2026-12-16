@@ -205,6 +205,9 @@ contextBridge.exposeInMainWorld('electron', {
             test: config => ipcRenderer.invoke(SettingsChannels.observability.TEST, config),
             retry: () => ipcRenderer.invoke(SettingsChannels.observability.RETRY),
             trace: id => ipcRenderer.invoke(SettingsChannels.observability.TRACE, id),
+            gateway: days => ipcRenderer.invoke(SettingsChannels.observability.GATEWAY, days),
+            verifyGateway: report => ipcRenderer.invoke(SettingsChannels.observability.VERIFY, report),
+            clearGateway: () => ipcRenderer.invoke(SettingsChannels.observability.CLEAR),
         },
         gitops: {
             list: () => ipcRenderer.invoke(SettingsChannels.gitops.LIST),

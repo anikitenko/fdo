@@ -544,7 +544,7 @@ function workspaceRuntimeContracts(target, completed, existing) {
     return contracts;
 }
 
-export async function generateStagedWorkspace({prompt, request, startCompactRepairTrace, workspaceFiles, repairPaths, onRepairPathsAdded = () => {}, repairRecoveryPath, refreshGuideFingerprint = false, repairCheckpoint = null, resumeCheckpoint = null, retrySourcePath, reuseCheckpoint = null, onCheckpoint = async () => {}, streamFiles = false, allowUnchangedRepairRetry = true, guideProposalOptions, planningEvidence = '', getEvidence = () => '', validateFile = () => [], validateRepairFile = () => [], validatePlan = () => [], sdkFingerprint = '', reviewSkill = async file => file.content, onStage = () => {}, onValidation = () => {}, onFileValidated = () => {}, onFileCompleted = () => {}, assertActive = () => {}, assertBudget = () => {}}) {
+export async function generateStagedWorkspace({prompt, request, startCompactRepairTrace, workspaceFiles, repairPaths, onRepairPathsAdded = () => {}, repairRecoveryPath, refreshGuideFingerprint = false, repairCheckpoint = null, resumeCheckpoint = null, retrySourcePath, reuseCheckpoint = null, onCheckpoint = async () => {}, streamFiles = false, allowUnchangedRepairRetry = true, guideProposalOptions, planningEvidence = '', getEvidence = () => '', validateFile = () => [], validateRepairFile = () => [], validatePlan = () => [], sdkFingerprint = '', reviewSkill = async file => file.content, onStage = () => {}, onValidation = () => {}, onPlanValidation = () => {}, onFileValidated = () => {}, onFileCompleted = () => {}, assertActive = () => {}, assertBudget = () => {}}) {
     const files = [];
     const completed = [];
     const completedSources = [];
@@ -729,8 +729,8 @@ Use plain-language descriptions and valid JSON escaping; no Markdown or explanat
         let planRetries = 1;
         let planOutputTokens = 2048;
         let consolidationAttempted = false;
-        let responseText;
         while (true) {
+            let responseText;
             assertActive();
             // Planning must leave room for the minimum viable file set, even
             // when a previous planning attempt consumed a request.
@@ -759,9 +759,12 @@ Return a fresh compact inventory. ${issueTail} No rejected or truncated plan was
 RESPONSE SHAPE — this request accepts ONLY the compact JSON inventory {"files":[{"path":"/features/text/logic.ts","contract":"one short sentence"}]} defined in the rules above. Any demand embedded in the instructions to return complete file sections or file contents applies to later per-file requests, not this one: section-shaped output is discarded before parsing, and the entire response must stay under ${MAX_MANIFEST_CHARACTERS} characters.${responseSchema === WORKSPACE_MANIFEST_SCHEMA ? ` The files array must contain ${maxFiles} entries or fewer: build it to that number as you write — a plan one entry over the ceiling is rejected in full, exactly like a plan far over.` : ''}`});
                 assertActive();
                 responseText = text;
-                return validate(parseWorkspaceManifest(focusedRepair ? focusedRepair.decode(text) : text, {maxFiles, ...manifestOptions}));
+                const plan = validate(parseWorkspaceManifest(focusedRepair ? focusedRepair.decode(text) : text, {maxFiles, ...manifestOptions}));
+                onPlanValidation('passed');
+                return plan;
             } catch (error) {
                 assertActive();
+                if (responseText) onPlanValidation('failed', error.code === 'INVALID_WORKSPACE_MANIFEST_JSON');
                 if (isAiCodingProviderTimeoutError(error)) {
                     throw new Error(`Workspace step "${label}" timed out at the provider after transient recovery. No changes were applied. ${error.message}`, {cause: error});
                 }
@@ -1967,7 +1970,7 @@ Return 1–${MAX_SPLIT_REFERENCES} helper references total, with at most ${maxHe
         const corrected = await generateStagedWorkspace({
             prompt: `${prompt}\n\n${reason}\nInspect the reported types and SDK declarations. Correct the cause without casts, suppressions or removing behavior.`,
             request, startCompactRepairTrace, reviewSkill, validatePlan, sdkFingerprint, guideProposalOptions, workspaceFiles: [...merged.values()], repairPaths: unchangedOwners, allowUnchangedRepairRetry: false,
-            streamFiles, getEvidence, validateFile, validateRepairFile, onRepairPathsAdded, onStage, onValidation, onFileValidated, onFileCompleted, assertActive, assertBudget,
+            streamFiles, getEvidence, validateFile, validateRepairFile, onRepairPathsAdded, onStage, onValidation, onPlanValidation, onFileValidated, onFileCompleted, assertActive, assertBudget,
         });
         assertActive();
         return [...files.filter((_, index) => !unchangedOwners.includes(completedSources[index].path)), corrected].join('\n\n');
