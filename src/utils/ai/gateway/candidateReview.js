@@ -107,7 +107,10 @@ export async function evaluateCandidates({mode, workspace, primary, peers, task,
         assertActive();
         if (reviewer) {
             report.reviewer = peer.name;
-            try { report.findings = findings(reply, new Set(valid[0].files.map(f => f.path))); }
+            try {
+                report.findings = findings(reply, new Set(valid[0].files.map(f => f.path)));
+                report.reviewerAccepted = true;
+            }
             catch { fail('The reviewer returned an invalid report. Retry the review.'); }
         } else {
             let files;

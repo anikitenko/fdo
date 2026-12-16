@@ -1,3 +1,5 @@
+import {claimGatewayVerification, resetGatewayTracing} from './ai/observability';
+import {GATEWAY_TRACE, verifyGatewayTask} from '../utils/ai/gateway/taskMetrics';
 import {SettingsChannels} from './channels';
 import {publicObservabilityConfig, langfuseConfig, validateObservabilityConfig, exportDestination, storedObservabilityConfig} from '../utils/persistence/observabilityConfig';
 import {observabilityRequest, observabilityStorageStatus, getTrace} from '../utils/persistence/observabilityStorage';
@@ -46,6 +48,7 @@ export function registerObservabilityHandlers({ipcMain, fetchImpl = (input, init
     ipcMain.handle(channels.GET, snapshot);
     ipcMain.handle(channels.SAVE, async (_event, input) => {
         validateObservabilityConfig(input, {save: true});
+        if (!storedObservabilityConfig().localTracing) resetGatewayTracing();
         await observabilityRequest('prune', storedObservabilityConfig().retention);
         void run();
         return snapshot();
@@ -71,6 +74,34 @@ export function registerObservabilityHandlers({ipcMain, fetchImpl = (input, init
         await observabilityRequest('retry', {destination: exportDestination(config)});
         await run();
         return snapshot();
+    });
+    ipcMain.handle(channels.GATEWAY, async (_event, days) => {
+        const retention = storedObservabilityConfig().retention.traceDays;
+        const until = Date.now();
+        const since = until - Math.min([1, 7, 30].includes(days) ? days : 7, retention) * 86400000;
+        const rows = await observabilityRequest('gateway-history', {since});
+        const tasks = [];
+        let unreadable = 0;
+        for (const {payload} of rows.slice(0, 200)) {
+            try {
+                const task = decryptDiagnostic(payload);
+                if (task.name === GATEWAY_TRACE && task.schemaVersion === 1 && Array.isArray(task.attempts)) tasks.push(task);
+                else unreadable++;
+            } catch { unreadable++; }
+        }
+        return {since, until, tasks, unreadable, truncated: rows.length > 200};
+    });
+    ipcMain.handle(channels.CLEAR, async () => {
+        resetGatewayTracing();
+        await observabilityRequest('gateway-clear');
+        return snapshot();
+    });
+    ipcMain.handle(channels.VERIFY, async ({sender}, report) => {
+        if (!claimGatewayVerification(report?.id, sender)) return;
+        const task = await getTrace(report.id);
+        if (task?.name !== GATEWAY_TRACE || !storedObservabilityConfig().localTracing) return;
+        verifyGatewayTask(task, report);
+        await observabilityRequest('gateway-verify', {id: task.id, status: task.status, payload: encryptDiagnostic(task)});
     });
     ipcMain.handle(channels.TRACE, (_event, id) => {
         if (typeof id !== 'string' || !/^[a-f0-9]{32}$/.test(id)) throw new Error('Invalid trace ID');

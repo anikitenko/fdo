@@ -96,3 +96,16 @@ Chat returns the record directly. The plugin bridge returns `{ok, task}` or `{ok
 | `discard` | Supply `id` and `sequence` to remove the matching task. Use `corrupt: true` only for an unreadable record. |
 
 Use the latest returned sequence for each mutation. On a conflict, inspect again. The caller performs its own work and chooses a stable revision of its inputs. The AI Gateway never evaluates step names or runs arbitrary plugin instructions.
+
+## Provider reliability dashboard
+
+Open **Configure FDO → Observability**, turn on **Record AI traces locally**, and save. Choose **Open dashboard** under AI Gateway. The dashboard shows the latest 200 Coding Assistant tasks started in the selected 24-hour, 7-day or 30-day window, limited by AI trace retention. Refresh to include newly finished work. Each gateway invocation is one task. A later invocation, including an editor-initiated follow-up repair, starts a new task.
+
+Select a provider and model to filter the timeline. Expand a task to see every dispatch, including other models used during fallback and review. Step numbers identify repeated work without recording file names. A provider failure means the request stopped before normalization. A parsing failure means the response failed the expected format. A workspace failure means the proposal failed host checks. Policy stops include routing and recovery limits.
+
+- **First try** and **Eventual** count accepted first and final attempts per logical step. Developer questions and cancelled tasks are excluded from these rates. Each model row counts the steps that model attempted. If model A times out and model B succeeds, A records a failure, B a first-try success, and All models an eventual success.
+- **Completed** describes the gateway result and any reported editor verification. It does not imply installation or publication. A composite proposal can fail workspace verification even if each file passed individually. Unchanged registry findings in an existing plugin can remain visible without blocking an edit.
+- **p50 and p95** use nearest-rank elapsed times from provider dispatch through response or interruption. They include retries and questions. Time spent waiting for a developer answer is part of task duration only.
+- **Tokens and estimated USD** sum available reports and show how many requests supplied data. The dashboard uses the local usage ledger's cost estimates. Local inference excludes hardware and electricity. A dash means no data. Partial token counts appear on individual attempts.
+
+Gateway traces are encrypted in local observability storage. They exclude prompts, replies, file contents, paths, credentials, developer answers and free-form check details even with content capture on. They are never queued for Langfuse. Turning off local tracing stops new recordings. **Clear Gateway history** deletes these records across all dates and leaves chat traces, compact repair diagnostics, usage accounting and resumable tasks intact.

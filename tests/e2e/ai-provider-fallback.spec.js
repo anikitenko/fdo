@@ -24,6 +24,8 @@ test('an approved fallback receives only the interrupted repair with its answer'
             };
         });
         await page.evaluate(async () => {
+            const api = window.electron.settings.observability;
+            await api.save({...await api.get(), localTracing: true});
             for (const [name, model] of [['Primary', 'first'], ['Backup', 'second']]) {
                 await window.electron.settings.ai.addAssistant({name, model, provider: 'ollama', purpose: 'coding',
                     defaultThinkingMode: 'off', apiKey: '', baseUrl: 'http://127.0.0.1:11434', contextLength: 131072});
@@ -71,6 +73,17 @@ test('an approved fallback receives only the interrupted repair with its answer'
             {model: 'second', answered: true, leaked: false},
         ]);
         expect(await page.evaluate(() => window.__editorTestApi.getFileContent('/index.ts'))).toBe('// Reviewed\n' + source);
+        const history = () => page.evaluate(() => window.electron.settings.observability.gateway(7));
+        await expect.poll(async () => (await history()).tasks[0]?.checks).toEqual(expect.arrayContaining([
+            expect.objectContaining({id: 'publishing', status: 'passed'}),
+        ]));
+        const {tasks} = await history();
+        expect(tasks[0]).toMatchObject({status: 'completed', attempts: [
+            {model: 'first', outcome: 'question'},
+            {model: 'first', outcome: 'provider'},
+            {model: 'second', outcome: 'accepted', fallback: 'Provider temporarily unavailable', corrections: 0},
+        ]});
+        expect(JSON.stringify(tasks)).not.toMatch(/sensitive-fixture|Reviewed|index\.ts/);
         await page.reload();
         await page.getByRole('tab', {name: 'AI Coding Agent', exact: true}).click();
         await expect(page.locator('summary').filter({hasText: 'Provider fallback'})).toContainText('Off');

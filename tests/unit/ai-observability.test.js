@@ -1,6 +1,6 @@
 /** @jest-environment node */
 import {generateStagedWorkspace} from '../../src/utils/ai/generation/codingWorkspaceGeneration';
-import {createAiObservabilityTrace, startCompactRepairTrace} from '../../src/ipc/ai/observability';
+import {createAiObservabilityTrace, startCompactRepairTrace, withGatewayTrace, claimGatewayVerification, resetGatewayTracing} from '../../src/ipc/ai/observability';
 import {storedObservabilityConfig, langfuseConfig} from '../../src/utils/persistence/observabilityConfig';
 import {saveTrace} from '../../src/utils/persistence/observabilityStorage';
 jest.mock('../../src/utils/persistence/observabilityConfig', () => ({storedObservabilityConfig: jest.fn(), langfuseConfig: jest.fn(), exportDestination: () => 'project'}));
@@ -103,4 +103,26 @@ describe('local diagnostics for a compact file repair', () => {
         await expect(result).rejects.toThrow('missing the edits array');
         expect(request).toHaveBeenCalledTimes(1);
     });
+});
+
+test('Gateway history is opt-in, local-only and only accepts one verification from the initiating editor', async () => {
+    const sender = {id: 1};
+    const run = async metrics => {
+        metrics?.dispatch('/private.ts', 'file', {provider: 'ollama', model: 'local'});
+        metrics?.received({success: true, content: 'private text'});
+        metrics?.normalized({});
+        return {success: true, content: 'private answer'};
+    };
+    langfuseConfig.mockReturnValue({enabled: true});
+    storedObservabilityConfig.mockReturnValue({localTracing: false, captureContent: true});
+    expect(await withGatewayTrace(sender, run)).not.toHaveProperty('gatewayTraceId');
+    storedObservabilityConfig.mockReturnValue({localTracing: true, captureContent: true});
+    await withGatewayTrace(sender, async metrics => {resetGatewayTracing(); return run(metrics);});
+    expect(saveTrace).not.toHaveBeenCalled();
+    const {gatewayTraceId} = await withGatewayTrace(sender, run);
+    expect(saveTrace).toHaveBeenCalledWith(expect.objectContaining({id: gatewayTraceId, captureContent: false}), null);
+    expect(JSON.stringify(saveTrace.mock.calls)).not.toContain('private');
+    expect(claimGatewayVerification(gatewayTraceId, {id: 2})).toBe(false);
+    expect(claimGatewayVerification(gatewayTraceId, sender)).toBe(true);
+    expect(claimGatewayVerification(gatewayTraceId, sender)).toBe(false);
 });

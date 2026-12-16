@@ -5,7 +5,8 @@ let app, page;
 test.beforeAll(async () => {
     app = await launchElectronApp(electron, {isolatedUserDataDir: true});
     page = await openEditorWithMockedIPC(app);
-    await page.waitForFunction(() => window.__editorTestApi?.getState().filesKeys.includes('/index.ts'));
+    await page.waitForFunction(() => window.__editorTestApi?.getState().filesKeys.includes('/index.ts')
+        && window.__editorTestApi.getState().nodeModulesLoading === false);
 }, 120000);
 test.afterAll(async () => closeElectronApp(app), 60000);
 
@@ -14,6 +15,7 @@ async function create(kind, name) {
     await page.getByRole('button', {name: kind, exact: true}).click();
     const input = page.getByPlaceholder('Name');
     await input.fill(name);
+    await expect(page.getByRole('dialog').getByRole('button', {name: 'Create', exact: true})).toBeEnabled();
     await page.screenshot({animations: 'disabled', path: test.info().outputPath(`${kind.replace(/ /g, '-').toLowerCase()}.png`)});
     await input.press('Enter');
     await expect(page.getByRole('dialog')).toHaveCount(0);
@@ -96,6 +98,8 @@ test('project tools create directories, refactor paths, duplicate, delete, and n
         const source = window.__editorTestApi.getFileContent('/src/checks/check-ui.ts');
         return location.selection?.startColumn === source.indexOf('export const ui = theme')+1;
     });
+    await expect(page.getByRole('dialog')).toHaveCount(0);
+    await page.bringToFront();
     await page.evaluate(() => window.__editorTestApi.openTabs([{id: '/index.ts', active: true}]));
     const editor = page.locator('.monaco-editor').first();
     await editor.click({button: 'right', position: {x: 120, y: 80}});
@@ -103,6 +107,7 @@ test('project tools create directories, refactor paths, duplicate, delete, and n
     await page.getByRole('menuitem', {name: /Command Palette/}).click();
     await expect(page.locator('.quick-input-widget')).toBeVisible();
     await page.keyboard.press('Escape');
+    await expect(page.locator('.quick-input-widget')).toBeHidden();
 
     await editor.click({button: 'right', position: {x: 120, y: 80}});
     await expect(page.getByRole('menuitem', {name: 'New file', exact: true})).toBeVisible();

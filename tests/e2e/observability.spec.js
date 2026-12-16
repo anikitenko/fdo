@@ -108,7 +108,7 @@ test('observability settings, encrypted history migration, AI accounting and dur
     } finally {await closeElectronApp(app); fs.rmSync(profile, {recursive: true, force: true});}
 });
 
-test('a rejected compact repair can be diagnosed from local history with content capture off', async () => {
+test('a rejected compact repair can be diagnosed from local history with content capture off', async ({}, testInfo) => {
     const app = await launchElectronApp(electron, {isolatedUserDataDir: true, reviewedWorkspaceFixture: true,
         env: {FDO_E2E_LIVE_AI: '0', LANGFUSE_ENABLED: 'false'}});
     try {
@@ -143,6 +143,26 @@ test('a rejected compact repair can be diagnosed from local history with content
         expect(await app.evaluate(() => globalThis.__compactRepairResponses)).toBe(1);
         await page.getByRole('button', {name: 'Refresh history'}).click();
         await expect(page.getByText('Coding Assistant compact repair', {exact: true})).toBeVisible();
+        await page.getByRole('button', {name: 'Open dashboard'}).click();
+        const dashboard = page.getByRole('dialog', {name: 'AI Gateway dashboard'});
+        await expect(dashboard.getByRole('table')).toContainText('@cf/test/model');
+        await expect(dashboard).toContainText('1 failed or stopped');
+        await dashboard.getByLabel('Dashboard time window').selectOption('1');
+        await dashboard.getByRole('button', {name: /cloudflare/}).click();
+        await dashboard.locator('summary').click();
+        await expect(dashboard).toContainText('Normalization rejected');
+        const history = await page.evaluate(() => window.electron.settings.observability.gateway(1));
+        expect(history.until - history.since).toBe(86400000);
+        expect(history.tasks).toHaveLength(1);
+        for (const value of ['private-fixture', 'private-source', '/logic.ts', 'fixture-only-token', 'local-trace-fixture']) {
+            expect(JSON.stringify(history)).not.toContain(value);
+        }
+        await dashboard.screenshot({path: testInfo.outputPath('gateway-dashboard.png')});
+        await dashboard.getByText('Clear Gateway history').click();
+        await dashboard.getByText('Delete metrics').click();
+        await expect(dashboard).toContainText('No tasks in this window');
+        await dashboard.getByRole('button', {name: 'Close', exact: true}).click();
+        await expect(dashboard).toBeHidden();
         await page.getByRole('button', {name: 'View trace'}).click();
         const detail = page.getByRole('dialog').filter({hasText: 'AI trace details'}).locator('pre');
         await expect(detail).toContainText('the assistant proposed zero edits');

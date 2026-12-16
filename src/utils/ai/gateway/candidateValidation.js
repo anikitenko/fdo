@@ -17,7 +17,7 @@ export function candidateValidator({workspace, task, newPlugin = isNewPluginCrea
         try {
             errors.push(...(metadata?.validate(files) || []), ...validateGeneratedPluginFiles(files, {workspaceFiles: workspace, requiredInteractionPaths}).errors,
                 ...getExplicitQuotedAssignmentViolations(task, files, files.length === 1 ? files[0].path : ''));
-            const source = {label: 'Source and task requirements', status: errors.length ? 'failed' : 'passed'};
+            const source = {id: 'source', label: 'Source and task requirements', status: errors.length ? 'failed' : 'passed'};
             checks = [source];
             if (!errors.length) errors.push(...await validateAiWorkspaceCandidate({
                 files, workspaceFiles: workspace, readWorkspace: () => workspace, assertActive, requiredInteractionPaths,
@@ -29,8 +29,8 @@ export function candidateValidator({workspace, task, newPlugin = isNewPluginCrea
                 },
                 runTests: ({latestContent}) => runPluginWorkspaceTests(latestContent),
                 onVerification: report => {
-                    checks = [source, ...report.checks.map(({label, status}) =>
-                        ({label, status: ['pending', 'running'].includes(status) ? 'not-run' : status}))];
+                    checks = [source, ...report.checks.map(({id, label, status}) =>
+                        ({id, label, status: ['pending', 'running'].includes(status) ? 'not-run' : status}))];
                 },
             }));
         } catch (error) {

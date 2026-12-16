@@ -19,7 +19,7 @@ test('an unrelated scoped edit retains the existing manifest diagnostic without 
     const build = jest.fn();
     const result = await validate({newPlugin: false, build})([edit]);
     expect(result.errors).toEqual([]);
-    expect(result.checks).toContainEqual({label: 'Registry source check', status: 'failed'});
+    expect(result.checks).toContainEqual({id: 'publishing', label: 'Registry source check', status: 'failed'});
     expect(build).toHaveBeenCalledTimes(1);
 });
 
