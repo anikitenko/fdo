@@ -1,6 +1,18 @@
 const {test, expect, _electron: electron} = require('@playwright/test');
 const {launchElectronApp, closeElectronApp} = require('./helpers/electronApp');
 
+// Electron delivers the invoke reply and stream events on different channels.
+// Read the live event list after the matching completion, not a snapshot of
+// the array taken as soon as planCode resolves.
+async function observePlan(page, requestId) {
+    const result = await page.evaluate(() => window.__timeoutResult);
+    if (result.success) {
+        await expect.poll(() => page.evaluate(() => window.__planEvents.done.map(event => event.requestId)))
+            .toEqual([requestId]);
+    }
+    return {result, ...await page.evaluate(() => window.__planEvents)};
+}
+
 test('native Cloudflare independently splits media, social and render with compact dependency context', async () => {
     const app = await launchElectronApp(electron, {reviewedWorkspaceFixture: true, isolatedUserDataDir: true, env: {
         FDO_E2E_LIVE_AI: '1', FDO_TEST_AI_MAX_REQUESTS: 'auto',
@@ -46,17 +58,18 @@ test('native Cloudflare independently splits media, social and render with compa
                 return reply(content);
             };
         });
-        const observed = await page.evaluate(async () => {
+        await page.evaluate(async () => {
             await window.electron.settings.ai.addAssistant({name: 'Independent splits', provider: 'cloudflare', purpose: 'coding',
                 model: '@cf/qwen/qwen3.8-27b', accountId: 'a'.repeat(32), apiKey: 'test-token', defaultThinkingMode: 'off'});
             const assistant = (await window.electron.settings.ai.getAssistants()).find(item => item.name === 'Independent splits');
             const done = [], errors = [];
             window.electron.aiCodingAgent.on.streamDone(event => done.push(event));
             window.electron.aiCodingAgent.on.streamError(event => errors.push(event));
-            const result = await window.electron.aiCodingAgent.planCode(window.__withReviewedWorkspace({requestId: 'independent-splits', assistantId: assistant.id,
+            window.__planEvents = {done, errors};
+            window.__timeoutResult = window.electron.aiCodingAgent.planCode(window.__withReviewedWorkspace({requestId: 'independent-splits', assistantId: assistant.id,
                 prompt: 'Build a plugin with media, social and render modules.'}));
-            return {result, done, errors};
         });
+        const observed = await observePlan(page, 'independent-splits');
         expect(observed.result.success, observed.result.error).toBe(true);
         expect(observed.errors).toEqual([]);
         expect(observed.done).toHaveLength(1);
@@ -138,14 +151,15 @@ for (const scenario of ['recovers', 'persists', 'incomplete stream', 'planning t
                 window.electron.aiCodingAgent.on.streamDone(event => done.push(event));
                 window.electron.aiCodingAgent.on.streamError(event => errors.push(event));
                 window.electron.aiCodingAgent.on.streamDelta(event => { if (event.type === 'stage') stages.push(event); });
+                window.__planEvents = {done, errors, stages};
                 window.__timeoutResult = window.electron.aiCodingAgent.planCode(window.__withReviewedWorkspace({requestId: 'timeout-test', assistantId: assistant.id,
-                    prompt: 'Build a greeting plugin.'})).then(result => ({result, done, errors, stages}));
+                    prompt: 'Build a greeting plugin.'}));
             });
             if (scenario === 'cancelled') {
                 await expect.poll(() => app.evaluate(() => globalThis.__timeoutRequests.length)).toBe(3);
                 await page.evaluate(() => window.electron.aiCodingAgent.cancelRequest({requestId: 'timeout-test'}));
             }
-            const observed = await page.evaluate(() => window.__timeoutResult);
+            const observed = await observePlan(page, 'timeout-test');
             const requests = await app.evaluate(() => globalThis.__timeoutRequests);
             const expectedCalls = scenario === 'planning timeout' ? 2 : ['recovers', 'incomplete stream'].includes(scenario) ? 4 : 3;
             expect(requests).toHaveLength(expectedCalls);
