@@ -1,6 +1,97 @@
-# AI Gateway tasks
+# FDO AI Gateway
 
 FDO keeps one active task per editor workspace, Chat with AI session or installed plugin. A task belongs to its caller. Opening a task does not start a model request, authorize a file change or make another caller’s history available.
+
+## How the desktop Gateway works
+
+[Explore the diagram on the FDO website](https://fdo.alexvwan.me/ai-coding.html#ai-gateway) · [Response formats and recovery limits](AI_CODING_AGENT.md#fdo-ai-gateway-response-protocol) · [Implementation epic #66](https://github.com/anikitenko/fdo/issues/66)
+
+The Coding Assistant captures the workspace revision and asks a configured provider for one step at a time. FDO turns the response into typed events. A file event is a proposal. Only the editor can apply it after the applicable checks and developer approvals.
+
+```mermaid
+flowchart TD
+    Editor["Coding Assistant"] --> Input["Capture source and scope · mask recognized secrets"]
+    Input --> Budget{"Dispatch allowed?"}
+    Budget -->|No| Stop["Stop and report the blocker"]
+    Budget -->|Yes| Provider["Configured provider and model"]
+    Provider -->|Response| Decode["Normalize against the captured source"]
+    Provider -->|Timeout, rate limit or outage| Route{"Eligible backup approved?"}
+    Route -->|Yes| Backup["Select backup for this step"]
+    Backup --> Budget
+    Route -->|No| Stop
+    Decode -->|Invalid format| Retry{"Correction available?"}
+    Retry -->|Yes| Budget
+    Retry -->|No| Stop
+    Decode -->|Question| Ask["Pause for developer input"]
+    Ask -->|Answer and approved scope| Budget
+    Decode -->|Explanation| Answer["Display answer"]
+    Decode -->|File proposal| Review["Optional independent review or consensus"]
+    Review --> Verify{"Editor checks and approvals pass?"}
+    Verify -->|No| Stop
+    Verify -->|Yes| Apply["Apply to the checked workspace revision"]
+```
+
+[Routing](../src/utils/ai/gateway/providerRoute.js) and the [recovery budget](../src/utils/ai/gateway/recoveryBudget.js) are independent. An approved fallback still needs a compatible endpoint and sufficient budget. A parsing error goes through the [response protocol](../src/utils/ai/gateway/responseProtocol.js) and the correction rules for that mode. A transport failure can also retry on the same provider. The diagram omits these same-provider transport retries for clarity.
+
+[Reviewer and Consensus](../src/utils/ai/gateway/candidateReview.js) are alternatives to automatic fallback. FDO checks each candidate against the captured workspace and rechecks the selected result. The [editor](../src/components/editor/utils/validateAiWorkspaceCandidate.js) reports which checks ran. Whole-workspace proposals can require source, dependency, publishing, deployment, TypeScript, build, test and acceptance checks. A direct edit can have fewer checks. A local pass leaves signing and registry submission to the developer.
+
+## Smart Mode example · repairing a ZIP export
+
+A registry report describes a source check. It can be useful before the plugin has ever run. An explicit request to search runtime logs still uses the log workflow.
+
+```mermaid
+sequenceDiagram
+    actor Dev as Developer
+    participant UI as Plugin editor
+    participant Check as Local publishing check
+    participant GW as AI Gateway
+    participant Model as Coding provider
+    Dev->>UI: Paste export findings in Smart Mode
+    UI->>Check: Check current workspace files
+    Check-->>UI: All findings and locations
+    alt Explanation requested
+        UI->>GW: Ask for diagnosis using source evidence
+        GW-->>UI: Read-only answer
+    else Repair requested for one source file
+        UI->>GW: Supply source, findings and target
+        GW->>Model: Request a scoped fix
+        Model-->>GW: Reply with a question or edits
+        opt A developer choice is needed
+            GW-->>Dev: Show the choices
+            Dev->>GW: Confirm an answer
+            GW->>Model: Continue the pending step
+            Model-->>GW: Proposed edits
+        end
+        GW-->>UI: Normalized proposal
+        UI->>Check: Recheck the proposed files
+        opt Only supported feature declarations remain outside scope
+            UI->>Dev: Show the exact package.json change
+            Dev->>UI: Approve or decline
+        end
+        UI->>UI: Verify the approved candidate and source revision
+        UI-->>Dev: Apply if approved and valid, otherwise report blockers
+    end
+```
+
+For [the Userscript Studio report](https://github.com/anikitenko/fdo/issues/64), FDO can direct the provider to `/view.ts` while retaining the full report. The host derives `fdo.compatibility.features` from the proposed source, so removing an API can remove the need for a new declaration. Existing requirements are preserved. The [manifest repair](../src/utils/ai/gateway/manifestRepair.js) does not grant capabilities. A developer using another assistant can run `fdo validate . --publishing --json` or the `fdo_validate_publishing` MCP tool to check the source.
+
+## Task ownership and diagnostics
+
+```mermaid
+flowchart LR
+    Editor["Editor workspace"] --> Repair["Scoped repair operations"]
+    Repair --> Tasks["Caller-scoped task store"]
+    Chat["Chat with AI"] --> Session["Check chat session"]
+    Session --> Tasks
+    Plugin["Installed plugin"] --> Access["Check identity, declaration and grants"]
+    Access --> Tasks
+    Tasks --> Resume["Inspect or explicitly resume saved work"]
+    Editor -.->|Local tracing enabled| Metrics["Allowlisted attempt metadata"]
+    Metrics --> History["Encrypted local traces"]
+    History --> Dashboard["Observability dashboard"]
+```
+
+The [task store](../src/utils/ai/gateway/coreTasks.js) saves work needed for recovery. Chat and plugin callers manage their own records through the [internal API](#internal-api-for-chat-and-plugins). They do not gain permission to call a provider or read someone else's tasks. [Gateway metrics](../src/utils/ai/gateway/taskMetrics.js) follow a separate path. Clearing the dashboard leaves saved repairs intact.
 
 ## Opt in to provider fallback
 

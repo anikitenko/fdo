@@ -4,7 +4,9 @@ Deployment tooling is shared with AI Coding and Live UI: see [Deployment authori
 
 ## FDO AI Gateway response protocol
 
-Phase 1 of [the gateway epic](https://github.com/anikitenko/fdo/issues/66) runs locally in the main process. Every coding request captures its supplied source strings. The gateway hashes the sorted path and content pairs with SHA-256. Each provider turn gets a task ID, a step ID, a one-based attempt number and a zero-based event sequence. `GatewayEvent` in [responseProtocol.js](../src/utils/ai/gateway/responseProtocol.js) defines the version 1 payloads.
+See the [AI Gateway architecture and Mermaid diagrams](ai-gateway.md#how-the-desktop-gateway-works) for the full request path, a Smart Mode ZIP repair and the boundary between recovery data and diagnostic traces.
+
+The response protocol runs locally in the main process. Every coding request captures its supplied source strings. The gateway hashes the sorted path and content pairs with SHA-256. Each provider turn gets a task ID, a step ID, a one-based attempt number and a zero-based event sequence. `GatewayEvent` in [responseProtocol.js](../src/utils/ai/gateway/responseProtocol.js) defines the version 1 payloads.
 
 | Events | Meaning |
 | --- | --- |
