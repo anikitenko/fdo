@@ -49,6 +49,7 @@ import {interruptAllCodexAuthProcesses, registerSettingsHandlers} from "./ipc/se
 import {NotificationCenter, watchNotificationMenuBadge} from "./utils/desktop/NotificationCenter";
 import {applyNotificationMenuBadge, macOSMajorVersion} from "./utils/desktop/notificationMenuBadge";
 import {closeNotificationStorage} from './utils/persistence/notificationStorage';
+import {closeCodingMemory} from './utils/persistence/codingMemory';
 import {closeChatStorage} from './utils/persistence/chatStorage';
 import {readFile} from "node:fs/promises";
 
@@ -1073,7 +1074,7 @@ app.on("will-quit", (event) => {
         Promise.resolve(observabilityHandlers?.stop()).then(async () => {
             await PluginManager.drainPluginWorkers();
             try {await usageLedger.flush();} catch (error) {console.error('Usage persistence failed:', error.message);}
-            return Promise.allSettled([closeHostServices(), closeNotificationStorage(), closeChatStorage(), closeObservabilityStorage()]);
+            return Promise.allSettled([closeHostServices(), closeNotificationStorage(), closeChatStorage(), closeCodingMemory(), closeObservabilityStorage()]);
         }).then(results => {
             for (const result of results) if (result.status === 'rejected') console.error('Storage shutdown failed:', result.reason);
         })

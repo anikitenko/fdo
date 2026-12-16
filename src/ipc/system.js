@@ -20,6 +20,7 @@ import {searchFdoSdkKnowledge} from "../utils/sdk/fdoSdkKnowledge";
 import {extractReferenceUrls, summarizeHtmlReference} from "../utils/ai/assistant/externalReferenceKnowledge";
 import {fetchWithTimeout} from "../utils/network/fetchWithTimeout";
 import fs from "node:fs";
+import {bindCodingMemory, registerCodingMemory} from './codingMemory';
 import {registerWorkspaceGit} from './workspaceGit';
 import {registerLiveUiHandlers, readLiveUiSdkMetadata} from './liveUi';
 
@@ -326,8 +327,9 @@ function systemOpenEditorWindow(data) {
     const editorWindowInstance = editorWindow.createWindow()
     editorWindowInstance.__fdoPluginId = String(data.name || '').toLowerCase().replace(/[^a-z0-9]+/g, '-').replace(/^-+|-+$/g, '');
     const confirmState = createEditorWindowConfirmState();
-    editorWindowInstance.loadURL(`${MAIN_WINDOW_WEBPACK_ENTRY}#/editor?data=${encodedData}`).then(() => {
-    });
+    const editorUrl = `${MAIN_WINDOW_WEBPACK_ENTRY}#/editor?data=${encodedData}`;
+    bindCodingMemory(editorWindowInstance, editorUrl, plugin, !!data.template);
+    editorWindowInstance.loadURL(editorUrl);
 
     editorWindowInstance.on('close', (event) => {
         if (confirmState.closeApprovedOnce) {
@@ -366,6 +368,7 @@ function systemOpenEditorWindow(data) {
 }
 
 export function registerSystemHandlers() {
+    registerCodingMemory(MAIN_WINDOW_WEBPACK_ENTRY, app.getPath('userData'));
     registerWorkspaceGit({entry: MAIN_WINDOW_WEBPACK_ENTRY, protectedRoots: () => [
         path.dirname(PLUGINS_REGISTRY_FILE), app.getAppPath(),
         ...new PluginORM(PLUGINS_REGISTRY_FILE).getAllPlugins().map(plugin => plugin.home)

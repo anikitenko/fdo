@@ -1,0 +1,19 @@
+.memory {
+    margin: 8px 0;
+    font-size: 13px;
+    line-height: 1.45;
+    border: 1px solid rgba(128, 145, 165, .35);
+    border-radius: 6px;
+    overflow-wrap: anywhere;
+}
+.memory summary { cursor: pointer; padding: 7px 10px; font-weight: 600; }
+.memory summary span { float: right; font-weight: 400; }
+.memory fieldset { display: grid; gap: 10px; min-width: 0; padding: 4px 10px 12px; border: 0; margin: 0; }
+.memory p { margin: 0; }
+.memory small { display: block; font-size: 12px; opacity: .86; }
+.entry { border-top: 1px solid rgba(128, 145, 165, .35); }
+.entry summary { padding-inline: 0; }
+.revision { padding: 8px; margin-bottom: 8px; background: rgba(80, 135, 195, .09); border-radius: 4px; }
+.revision p, .revision small { white-space: pre-wrap; margin-top: 5px; }
+.buttons { display: flex; flex-wrap: wrap; align-items: center; gap: 6px; }
+.entry .buttons { margin-top: 8px; }

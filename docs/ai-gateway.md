@@ -200,3 +200,16 @@ Select a provider and model to filter the timeline. Expand a task to see every d
 - **Tokens and estimated USD** sum available reports and show how many requests supplied data. The dashboard uses the local usage ledger's cost estimates. Local inference excludes hardware and electricity. A dash means no data. Partial token counts appear on individual attempts.
 
 Gateway traces are encrypted in local observability storage. They exclude prompts, replies, file contents, paths, credentials, developer answers and free-form check details even with content capture on. They are never queued for Langfuse. Turning off local tracing stops new recordings. **Clear Gateway history** deletes these records across all dates and leaves chat traces, compact repair diagnostics, usage accounting and resumable tasks intact.
+
+## Workspace memory
+
+In the desktop editor, open **AI Coding Agent → Workspace memory** and turn on **Enable memory for this workspace**. Choose **Add note**, select a fact, case, preference, workflow or decision, then enter a note and optional evidence such as a file, test or commit. Avoid secrets and private source. FDO rejects some recognizable credentials, but detection is incomplete.
+
+Only the developer adds notes in this release. Changing assistants preserves them. Notes stay on this device and are never included in provider requests, repair checkpoints, conversation history or Gateway traces. Enabling memory does not import previous work. Chat, installed plugins, MCP clients and web exports have no memory access.
+
+- Expand a note to inspect its evidence, edit it or compare an earlier revision. Restoring older text and evidence creates a new revision and preserves the current enabled or disabled state.
+- **Disable entry** keeps the entry available for inspection. Turning workspace memory off hides all entries and prevents access to their contents until re-enabled. **Forget** deletes one entry and its revisions. **Clear workspace memory** deletes every entry here, even when off. These actions leave conversation, pending repairs and traces intact. Clearing Gateway history has no effect on memory.
+- Each workspace holds 32 entries. A note can contain 2,000 characters plus 500 for evidence. The latest 10 revisions are retained. An entry and its entire history expire 90 days after its last change, including when disabled. Reading does not extend retention. FDO checks expiration on access and periodically while the store is running.
+- Reload memory after another editor changes it. FDO rejects writes based on an older workspace version. Closing the section discards unsaved edits.
+
+The desktop host binds the editor to its workspace. The profile’s separate `coding-memory.sqlite` database holds opaque workspace and entry identifiers, change times, version tokens and the workspace switch. OS-protected records contain the notes, evidence and revision history. There is no plaintext search index. If storage or OS protection is unavailable, coding can continue without memory. Unlock the OS credential store and reload memory before retrying.

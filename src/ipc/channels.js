@@ -123,6 +123,8 @@ export const AiChatChannels = withPrefix('ai-chat', {
 })
 
 export const AiCodingAgentChannels = withPrefix('ai-coding-agent', {
+    MEMORY: 'memory',
+    MEMORY_CHANGED: 'memory-changed',
     GATEWAY_TASK: 'gateway-task',
     ROUTE_JUDGE: 'route-judge',
     GENERATE_CODE: 'generate-code',

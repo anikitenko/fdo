@@ -1,0 +1,138 @@
+import React, {useEffect, useRef, useState} from 'react';
+import {Button, Callout, HTMLSelect, TextArea} from '@blueprintjs/core';
+import * as styles from './CodingMemory.module.css';
+
+function Remove({label, onConfirm}) {
+    const [confirm, setConfirm] = useState(false);
+    return confirm ? <div className={styles.buttons}>
+        <span>Delete all affected revisions?</span>
+        <Button size="small" intent="danger" onClick={onConfirm}>Confirm deletion</Button>
+        <Button size="small" onClick={() => setConfirm(false)}>Cancel</Button>
+    </div> : <Button size="small" variant="minimal" intent="danger" onClick={() => setConfirm(true)}>{label}</Button>;
+}
+
+function Revision({item}) {
+    return <div className={styles.revision}>
+        <strong>{item.kind} · v{item.revision}{item.status === 'disabled' && ' · disabled'}</strong> · {new Date(item.updated).toLocaleString()}
+        {item.restoredFrom && <small>Restored from v{item.restoredFrom}</small>}
+        <p>{item.text}</p>
+        {item.evidence && <small>Evidence · {item.evidence}</small>}
+    </div>;
+}
+
+function Entry({entry, submit, edit}) {
+    const {history, id} = entry;
+    const current = history.at(-1);
+    const disabled = current.status === 'disabled';
+    const [compare, setCompare] = useState('');
+    const earlier = history.find(item => item.revision === Number(compare));
+    return <details className={styles.entry}>
+        <summary>{disabled && 'Disabled · '}{current.text.slice(0, 72)}{current.text.length > 72 && '…'}</summary>
+        <Revision item={current}/>
+        {history.length > 1 && <HTMLSelect fill aria-label="Compare with revision" value={compare}
+            onChange={event => setCompare(event.target.value)}>
+            <option value="">Compare with an older revision</option>
+            {history.slice(0, -1).reverse().map(item =>
+                <option key={item.revision} value={item.revision}>v{item.revision} · {new Date(item.updated).toLocaleString()}</option>)}
+        </HTMLSelect>}
+        {earlier && <>
+            <Revision item={earlier}/>
+            <Button size="small" onClick={() => submit({op: 'rollback', id, revision: earlier.revision})}>
+                Restore v{earlier.revision} as a new revision
+            </Button>
+        </>}
+        <div className={styles.buttons}>
+            <Button size="small" onClick={() => edit({op: 'edit', id, kind: current.kind, text: current.text, evidence: current.evidence})}>Edit</Button>
+            <Button size="small" onClick={() => submit({op: 'status', id, disabled: !disabled})}>{disabled ? 'Enable entry' : 'Disable entry'}</Button>
+            <Remove label="Forget" onConfirm={() => submit({op: 'forget', id})}/>
+        </div>
+    </details>;
+}
+
+export default function CodingMemory({busy}) {
+    const [view, setView] = useState(null);
+    const [draft, edit] = useState(null);
+    const [error, setError] = useState('');
+    const [loading, setLoading] = useState(false);
+    const sequence = useRef(0);
+    const invoke = window.electron?.aiCodingAgent?.memory;
+    const section = useRef(null);
+    useEffect(() => window.electron?.aiCodingAgent?.onMemoryChanged?.(() => {
+        if (!section.current?.open) return;
+        reset();
+        setError('Memory changed in another editor. Reload to see the current entries.');
+    }), []);
+    if (!invoke) return null;
+
+    function reset() {
+        sequence.current++;
+        setView(null);
+        setError('');
+        edit(null);
+        setLoading(false);
+    }
+
+    async function submit(command) {
+        const request = ++sequence.current;
+        setLoading(true);
+        setError('');
+        try {
+            const result = await invoke(command.op === 'read' ? command : {...command, token: view.token});
+            if (request !== sequence.current) return;
+            if (result.limits) {
+                setView(result);
+                edit(null);
+            }
+            setError(result.error || '');
+        } catch {
+            if (request === sequence.current) setError('Memory is unavailable. You can continue coding.');
+        } finally {
+            if (request === sequence.current) setLoading(false);
+        }
+    }
+
+    const reload = () => submit({op: 'read'});
+    const limits = view?.limits;
+    return <details ref={section} className={styles.memory} onKeyDown={event => event.stopPropagation()} onToggle={event => {
+        if (event.target !== event.currentTarget) return;
+        if (event.currentTarget.open) reload();
+        else reset();
+    }}>
+        <summary>Workspace memory{view && <span>{view.enabled ? 'On' : 'Off'}</span>}</summary>
+        <fieldset disabled={busy || loading} aria-label="Workspace memory controls">
+            <p>Keep notes on this device across assistant changes. Only notes you save here are stored. Nothing is sent to a model.</p>
+            {loading && <small role="status">Opening workspace memory…</small>}
+            {error && <Callout intent="warning" role="alert">{error}</Callout>}
+            {view && <label><input type="checkbox" checked={view.enabled}
+                onChange={event => submit({op: 'configure', enabled: event.target.checked})}/> Enable memory for this workspace</label>}
+            {limits && <small>{view.count} of {limits.entries} entries · Last {limits.revisions} revisions per entry ·
+                Entries expire {limits.days} days after their last change, even when off.</small>}
+            {view?.enabled && !view.error && (draft ? <>
+                <HTMLSelect aria-label="Memory type" value={draft.kind}
+                    onChange={event => edit({...draft, kind: event.target.value})}
+                    options={['fact', 'case', 'preference', 'workflow', 'decision']}/>
+                <label>Note
+                    <TextArea fill rows={4} maxLength={limits.text} value={draft.text}
+                        onChange={event => edit({...draft, text: event.target.value})}/>
+                </label>
+                <label>Evidence (optional)
+                    <TextArea fill rows={2} maxLength={limits.evidence} placeholder="File, symbol, test or commit" value={draft.evidence}
+                        onChange={event => edit({...draft, evidence: event.target.value})}/>
+                </label>
+                <small>Leave out credentials and private source.</small>
+                <div className={styles.buttons}>
+                    <Button size="small" intent="primary" disabled={!draft.text.trim()} onClick={() => submit(draft)}>Save note</Button>
+                    <Button size="small" onClick={() => {edit(null); setError('');}}>Cancel</Button>
+                </div>
+            </> : <>
+                <Button size="small" disabled={view.count >= limits.entries}
+                    onClick={() => edit({op: 'create', kind: 'fact', text: '', evidence: ''})}>Add note</Button>
+                {view.entries.map(entry => <Entry key={entry.id + view.token} entry={entry} submit={submit} edit={edit}/>)}
+            </>)}
+            <div className={styles.buttons}>
+                <Button size="small" variant="minimal" icon="refresh" onClick={reload}>Reload memory</Button>
+                {!!view?.count && !draft && <Remove key={view.token} label="Clear workspace memory" onConfirm={() => submit({op: 'clear'})}/>}
+            </div>
+        </fieldset>
+    </details>;
+}
