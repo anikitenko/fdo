@@ -1,6 +1,7 @@
 /** @jest-environment node */
 import {assertLocal, createProviderRoute, handoffReason} from '../../src/utils/ai/gateway/providerRoute';
 import {destination, fitsStep, providerProfile} from '../../src/utils/ai/gateway/providerProfile';
+import {createCodingFirstContentDeadline} from '../../src/utils/ai/generation/codingFirstContentDeadline';
 import {createRecoveryBudget} from '../../src/utils/ai/gateway/recoveryBudget';
 
 const primary = {id: 'one', name: 'First', provider: 'openai', model: 'gpt-5', apiKey: 'fixture'};
@@ -30,6 +31,29 @@ test('timeout routes only the failed step, preserving its answer and starting a 
     expect(handoffReason({code: 'stream_stalled'})).toBe('Provider timeout');
 });
 
+test.each([
+    ['noteBuffered', 'buffered_response_timeout'],
+    ['noteReasoning', 'reasoning_timeout'],
+    ['noteGeneration', 'generation_timeout'],
+])('%s deadline hands the interrupted step to the approved backup', async (signal, code) => {
+    jest.useFakeTimers();
+    try {
+        const deadline = createCodingFirstContentDeadline({timeoutMs: 1000, abort: jest.fn()});
+        deadline[signal]();
+        const report = jest.fn();
+        const send = jest.fn().mockReturnValueOnce(deadline.promise).mockImplementationOnce((assistant, handoff) => {
+            handoff.report({});
+            return assistant.id;
+        });
+        const result = create({report})('/view.ts', needs, send);
+        jest.advanceTimersByTime(3000);
+        await expect(deadline.promise).rejects.toMatchObject({code});
+        await expect(result).resolves.toBe(second.id);
+        expect(send).toHaveBeenCalledTimes(2);
+        expect(report).toHaveBeenCalledWith(expect.objectContaining({reason: 'Provider timeout', attempt: 2}));
+    } finally { jest.useRealTimers(); }
+});
+
 test.each([undefined, {...policy, enabled: false}, {...policy, primary: 'obsolete'}, {...policy, chain: []}])(
     'no sharing without explicit, current approval %#', async value => {
         const send = jest.fn().mockRejectedValue(fault());
@@ -38,7 +62,10 @@ test.each([undefined, {...policy, enabled: false}, {...policy, primary: 'obsolet
     });
 
 test.each([{code: 'POLICY_REJECTION'}, {code: 'APPROVAL_DENIED'}, {name: 'AbortError'}, {cancelled: true},
-    {code: 'AI_RECOVERY_LIMIT'}, {message: 'insufficient quota'}, {status: 403}, {retryable: false},
+    {code: 'reasoning_timeout', failure: {code: 'WORKSPACE_GENERATION_BUDGET_EXHAUSTED'}},
+    {code: 'buffered_response_timeout', message: 'Recovery budget exhausted'},
+    {code: 'generation_timeout', cancelled: true}, {code: 'reasoning_timeout', message: 'Approval denied'},
+    {message: 'Request budget exceeded'}, {code: 'AI_RECOVERY_LIMIT'}, {message: 'insufficient quota'}, {status: 403}, {retryable: false},
     {status: 408, code: '3008'}, {message: 'content filtered'}, {code: 'UNDECLARED_TOOL_CALL'}])(
     'vetoes non-recoverable errors even with transient status %j', async details => {
         const error = Object.assign(fault(), details);

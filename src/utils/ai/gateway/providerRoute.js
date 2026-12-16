@@ -6,12 +6,16 @@ const timeoutCodes = new Set(['stream_stalled', 'buffered_response_timeout', 're
 
 export function handoffReason(error) {
     const code = error?.code;
+    const details = [code, error?.name, error?.type, error?.message, error?.failure?.code].join(' ');
     if (error?.retryable === false || error?.cancelled || error?.headers?.get?.('x-should-retry') === 'false' ||
-        /denied|approval|permission|forbidden|unauthorized|authentication|policy|security|safety|refusal|blocked|content.filter|cancel|abort|budget|quota|billing|payment|credits|recovery.limit|tool.call/i
-            .test([code, error?.name, error?.type, error?.message, error?.failure?.code].join(' '))) return '';
+        /denied|approval|permission|forbidden|unauthorized|authentication|policy|security|safety|refusal|blocked|content.filter|cancel|abort|quota|billing|payment|credits|recovery.limit|tool.call/i
+            .test(details)) return '';
     if (error?.status && Number(error.status) < 500 && ![408, 429].includes(Number(error.status))) return '';
+    // First-content deadlines call their time allowance a “budget”. Actual
+    // recovery and workspace limits still veto even a nested timeout.
+    if (/recovery.budget|budget.(?:exhaust|exceed|limit)/i.test(details)) return '';
     if (timeoutCodes.has(code)) return 'Provider timeout';
-    if (!isAiCodingTransientError(error)) return '';
+    if (/budget/i.test(details) || !isAiCodingTransientError(error)) return '';
     if ([408, 504, 524].includes(Number(error.status))) return 'Provider timeout';
     if (Number(error.status) === 429 || /^rate_limit/.test(code)) return 'Rate limited';
     return 'Provider temporarily unavailable';
