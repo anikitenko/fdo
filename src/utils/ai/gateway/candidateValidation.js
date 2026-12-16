@@ -1,3 +1,4 @@
+import {isNewPluginCreationRequest} from '../../../components/editor/utils/aiCodingAgentRouting';
 import {workspaceMetadataContract} from '../generation/workspaceMetadata';
 import {validateAiWorkspaceCandidate} from '../../../components/editor/utils/validateAiWorkspaceCandidate';
 import {validateGeneratedPluginFiles} from '../../../components/editor/utils/validateGeneratedPluginFiles';
@@ -7,7 +8,7 @@ import {typecheckPluginWorkspace} from '../../sdk/pluginWorkspaceTypecheck';
 import {runPluginWorkspaceTests} from '../../plugins/runtime/pluginTestRunner';
 import {maskPromptSecrets} from './promptSecrets';
 
-export function candidateValidator({workspace, task, assertActive, build, requiredInteractionPaths = []}) {
+export function candidateValidator({workspace, task, newPlugin = isNewPluginCreationRequest(task), assertActive, build, requiredInteractionPaths = []}) {
     const metadata = workspaceMetadataContract(workspace, task);
     return async files => {
         assertActive();
@@ -20,7 +21,7 @@ export function candidateValidator({workspace, task, assertActive, build, requir
             checks = [source];
             if (!errors.length) errors.push(...await validateAiWorkspaceCandidate({
                 files, workspaceFiles: workspace, readWorkspace: () => workspace, assertActive, requiredInteractionPaths,
-                checkPublishing: checkPublishingWorkspace, newPlugin: true,
+                checkPublishing: checkPublishingWorkspace, newPlugin,
                 typecheck: ({latestContent}) => typecheckPluginWorkspace(latestContent),
                 build: async ({latestContent}) => {
                     try { await build(latestContent); return {success: true}; }

@@ -977,7 +977,7 @@ async function runGeminiCliStream(event, requestId, assistantInfo, prompt, {defe
     }
 }
 
-async function runCodingPrompt(event, requestId, assistantInfo, prompt, { image = null, workspace = false, workspaceFiles, repairPaths, repairRecoveryPath, refreshGuideFingerprint, userRequirements, generationCheckpoint, repairTask, investigationStep = false, maxOutputTokens, developerAnswers, smartRequest, pluginId, responseMode, target, source, reviewWorkspace, originalTask } = {}) {
+async function runCodingPrompt(event, requestId, assistantInfo, prompt, { image = null, workspace = false, workspaceFiles, repairPaths, repairRecoveryPath, refreshGuideFingerprint, userRequirements, generationCheckpoint, repairTask, investigationStep = false, maxOutputTokens, developerAnswers, smartRequest, pluginId, responseMode, target, source, reviewWorkspace, originalTask, newPlugin } = {}) {
     registerActiveCodingRequest(requestId, {answers: developerAnswers});
     const validatedPaths = new Set();
     let stopObservingSender = () => {};
@@ -1041,7 +1041,7 @@ async function runCodingPrompt(event, requestId, assistantInfo, prompt, { image 
                 workspace: workspaceSnapshot, scope: paths, content, peers, task, answers: active.answers,
                 evidence: [getEvidence({prompt: task, files: workspaceSnapshot}), ...(repairTask?.record.findings || [])],
                 assertActive: assertReviewActive,
-                validate: candidateValidator({workspace: workspaceSnapshot, task, assertActive: assertReviewActive,
+                validate: candidateValidator({workspace: workspaceSnapshot, task, newPlugin, assertActive: assertReviewActive,
                     requiredInteractionPaths: repairTask?.record.repair.interactionPaths,
                     build: async files => (await import('./plugin')).buildUsingEsbuild(files)}),
                 publish: report => sendCodingEvent(event, AiCodingAgentChannels.on_off.STREAM_DELTA,
@@ -1968,7 +1968,8 @@ async function handleGenerateCode(event, data) {
 
         console.log('[AI Coding Agent Backend] Sending to coding backend');
         return await runCodingPrompt(event, requestId, assistantInfo, fullPrompt, {
-            responseMode: targetFilePath ? 'generate' : 'message', target: targetFilePath, source: data.targetSource, reviewWorkspace: data.reviewWorkspace, originalTask: prompt,
+            responseMode: targetFilePath ? 'generate' : 'message', target: targetFilePath, source: data.targetSource,
+            reviewWorkspace: data.reviewWorkspace, newPlugin: data.newPlugin, originalTask: prompt,
         });
     } catch (error) {
         console.error('[AI Coding Agent Backend] Error in handleGenerateCode', error);
@@ -2086,7 +2087,8 @@ async function handleEditCode(event, data) {
 
         const prompt = buildEditCodePrompt({ instruction, language, code, context, targetFilePath });
         return await runCodingPrompt(event, requestId, assistantInfo, prompt, {
-            responseMode: targetFilePath ? 'selection' : 'message', target: targetFilePath, source: code, reviewWorkspace: data.reviewWorkspace, originalTask: instruction,
+            responseMode: targetFilePath ? 'selection' : 'message', target: targetFilePath, source: code,
+            reviewWorkspace: data.reviewWorkspace, newPlugin: data.newPlugin, originalTask: instruction,
         });
     } catch (error) {
         sendCodingEvent(event, AiCodingAgentChannels.on_off.STREAM_ERROR, {
@@ -2150,7 +2152,8 @@ async function handleFixCode(event, data) {
         }
         const prompt = buildFixCodePrompt({error: repairTask?.record.request || error, language, code, context, targetFilePath});
         const result = await runCodingPrompt(event, requestId, assistantInfo, prompt, {
-            responseMode: targetFilePath ? 'selection' : 'message', target: targetFilePath, source: code, reviewWorkspace: data.reviewWorkspace, originalTask: error,
+            responseMode: targetFilePath ? 'selection' : 'message', target: targetFilePath, source: code,
+            reviewWorkspace: data.reviewWorkspace, newPlugin: data.newPlugin, originalTask: error,
             repairTask, developerAnswers: repairTask && [...repairTask.record.answers],
         });
         if (repairTask && result.success) {
@@ -2207,7 +2210,7 @@ async function handleSmartMode(event, data) {
         const assistantInfo = selectCodingAssistant(assistantId, data.routing);
         const fullPrompt = buildSmartModePrompt({ prompt, code, language, context, investigation:investigation===true });
         console.log('[AI Coding Agent Backend] Sending to coding backend');
-        return await runCodingPrompt(event, requestId, assistantInfo, fullPrompt, investigation===true ? {investigationStep:true,maxOutputTokens:Number.isInteger(maxOutputTokens)?Math.max(800,Math.min(3000,maxOutputTokens)):3000} : {smartRequest: prompt, workspaceFiles: data.workspaceFiles, pluginId: data.pluginId});
+        return await runCodingPrompt(event, requestId, assistantInfo, fullPrompt, investigation===true ? {investigationStep:true,maxOutputTokens:Number.isInteger(maxOutputTokens)?Math.max(800,Math.min(3000,maxOutputTokens)):3000} : {smartRequest: prompt, workspaceFiles: data.workspaceFiles, pluginId: data.pluginId, newPlugin: data.newPlugin});
     } catch (error) {
         console.error('[AI Coding Agent Backend] Error in handleSmartMode', error);
         sendCodingEvent(event, AiCodingAgentChannels.on_off.STREAM_ERROR, {
@@ -2454,7 +2457,7 @@ async function handlePlanCode(event, data) {
         const developerAnswers = repairTask ? [...repairTask.record.answers] :
             Array.isArray(data.developerAnswers) ? data.developerAnswers.slice() : [];
         const result = await runCodingPrompt(event, requestId, assistantInfo, fullPrompt, { developerAnswers, image, workspace: true, pluginId: data.pluginId, workspaceFiles, repairPaths, repairRecoveryPath, refreshGuideFingerprint: data.refreshGuideFingerprint === true,
-            repairTask, generationCheckpoint, userRequirements: typeof userRequirements === 'string' && userRequirements.trim() ? userRequirements : prompt });
+            repairTask, generationCheckpoint, newPlugin: data.newPlugin, userRequirements: typeof userRequirements === 'string' && userRequirements.trim() ? userRequirements : prompt });
         if (repairTask) result.repairToken = repairTask.token;
         // Every provider/model must satisfy scaffold guide completeness,
         // independently of bulk versus staged transport.

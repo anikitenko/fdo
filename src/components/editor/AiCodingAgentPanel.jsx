@@ -845,7 +845,9 @@ export default function AiCodingAgentPanel({ codeEditor, response, setResponse, 
         const revision = virtualFS.fs.snapshotSwitchRevision;
         const task = currentRequestRef.current;
         if (task) task.reviewBaseline = key;
-        return invoke({...data, reviewWorkspace: baseline}).then(result => {
+        // A scoped retry can describe an edit even when the original request creates a plugin.
+        const newPlugin = isNewPluginCreationRequest(task?.userPrompt || task?.prompt || prompt || '');
+        return invoke({...data, reviewWorkspace: baseline, newPlugin}).then(result => {
             if (result?.success && (workspace !== virtualFS.sandboxName || revision !== virtualFS.fs.snapshotSwitchRevision ||
                 key !== validationWorkspaceKey(getAllProjectFiles()))) {
                 throw new Error('Workspace changed during independent review. Start a new request.');

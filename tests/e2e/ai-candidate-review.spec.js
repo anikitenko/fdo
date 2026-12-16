@@ -36,7 +36,8 @@ for (const mode of ['reviewer', 'consensus']) {
             await page.getByRole('tab', {name: 'AI Coding Agent', exact: true}).click();
             const source = await page.evaluate(() => {
                 const api = window.__editorTestApi;
-                api.createFile('/package.json', JSON.stringify({name: 'fallback-fixture', version: '1.0.0', author: 'FDO',
+                // Missing author fails the registry metadata check, but is valid for a local build.
+                api.createFile('/package.json', JSON.stringify({name: 'review-fixture', version: '1.0.0',
                     description: 'Routing example', source: 'index.ts', main: 'dist/index.cjs',
                     fdo: {compatibility: {fdo: '*', sdk: '*', api: '*', features: []}}}), 'json');
                 api.createFile('/index.ts', 'export class Example { declareCapabilities() { return []; } }', 'typescript');
@@ -59,6 +60,8 @@ for (const mode of ['reviewer', 'consensus']) {
             if (!await dialog.isVisible()) throw new Error(await report.textContent());
             const read = () => page.evaluate(() => window.__editorTestApi.getFileContent('/index.ts'));
             expect(await read()).toBe(source);
+            // An unrelated baseline error stays visible without blocking either review mode.
+            await expect(dialog).toContainText('Registry source check · failed');
             await expect(dialog).toContainText(mode === 'reviewer' ? 'Check the new comment.' : 'Conflicting edits');
             expect(await app.evaluate(() => globalThis.attempts)).toEqual([
                 {model: 'first', draft: false, leaked: false},
