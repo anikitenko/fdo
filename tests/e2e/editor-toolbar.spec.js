@@ -39,20 +39,28 @@ test('Editor controls stay usable by keyboard when labels collapse', async () =>
             expect(fits).toBe(true);
         }
 
+        await page.bringToFront();
         await registry.press('Enter');
         await expect(page.getByText('Registry source check', {exact: true})).toBeVisible();
+        const focusedOverlay = page.locator('.bp6-overlay:focus-within');
+        await expect(focusedOverlay.getByRole('dialog')).toBeVisible();
         await page.keyboard.press('Escape');
+        // Blueprint restores focus as each overlay leaves. Let it finish
+        // before the next keyboard action, including on a busy desktop.
+        await expect(page.getByRole('dialog')).toHaveCount(0);
         const palette = button('Open command palette');
         await palette.press('Enter');
         await expect(page.locator('.quick-input-widget').first()).toBeVisible();
         await page.keyboard.press('Escape');
+        await expect(page.locator('.quick-input-widget').first()).toBeHidden();
         await palette.press('Tab');
         await expect(button('Snapshot')).toBeFocused();
         await page.keyboard.press('Tab');
         await expect(button('Recent')).toBeFocused();
         await page.keyboard.press('Enter');
-        await expect(page.getByTestId('recent-menu')).toBeVisible();
+        await expect(focusedOverlay.getByTestId('recent-menu')).toBeVisible();
         await page.keyboard.press('Escape');
+        await expect(page.getByTestId('recent-menu')).toHaveCount(0);
         await button('Timeline').press('Enter');
         await expect(page.getByPlaceholder('Search snapshots…')).toBeVisible();
     } finally {
