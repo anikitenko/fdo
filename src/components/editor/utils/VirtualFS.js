@@ -331,11 +331,6 @@ const virtualFS = {
         addToQueue(eventType, data) {
             const seq = ++this.seq;
             this.queue.push({eventType, data, seq});
-            // For critical errors, dispatch immediately in addition to queueing to avoid missing in tests
-            if (eventType === "snapshotError") {
-                this.__dispatch(eventType, data, seq);
-                setTimeout(() => this.__dispatch(eventType, data, seq), 0);
-            }
             if (!this.processing) {
                 Promise.resolve().then(() => this.__startProcessing());
             }
@@ -614,11 +609,13 @@ const virtualFS = {
                 this.parent.notifications.addToQueue("snapshotError", { message: "Failed to persist snapshot. Storage may be full.", error: String(e) });
             }
             this.parent.notifications.addToQueue("treeVersionsUpdate", this.__list());
-            this.parent.notifications.addToQueue("snapshotSaved", {
-                version: latest,
-                prev: prevVersion,
-                quiet,
-            });
+            if (!persistError) {
+                this.parent.notifications.addToQueue("snapshotSaved", {
+                    version: latest,
+                    prev: prevVersion,
+                    quiet,
+                });
+            }
 
             if (!quiet) {
                 this.stopLoading();
