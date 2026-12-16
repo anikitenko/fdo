@@ -1,9 +1,11 @@
 import {MASKED_SECRET} from './promptSecrets';
 import {sanitizeVirtualWorkspacePath} from '../../../components/editor/utils/aiCodingAgentWorkspacePath';
-import {createAnchoredWorkspaceRepair} from '../../plugins/validation/workspaceExactRepair';
+import {applyDirectSearchEdits, createAnchoredWorkspaceRepair} from '../../plugins/validation/workspaceExactRepair';
 import {unifiedDiff} from './unifiedDiff';
 
 const fence = /^\x60{3}([\w+-]*)[ \t]*\r?\n([\s\S]*?)\r?\n\x60{3}[ \t]*$/;
+// Only SEARCH blocks parsed here can use direct Edit/Fix limits.
+const directSearch = Symbol('directSearch');
 const heading = /^###[ \t]+(?:File:[ \t]*)?(\/\S+)[ \t]*\r?$/m;
 const fileMarkers = /^[ \t]*(?:###[ \t]+(?:File:|\/)|(?:\/\/[ \t]*)?File:|<<<<<<< SEARCH|--- |\+\+\+ |@@ |diff --git )/im;
 const delimiters = /^[ \t]*(?:\x60{3}|~~~|<<<<<<< SEARCH|>>>>>>> REPLACE)/m;
@@ -71,7 +73,7 @@ function searchBlocks(text, target, readSource, mode) {
                 edit.after = edit.after.replace(/\n/g, '\r\n');
             }
         }
-        return {path, edits};
+        return {path, edits, [directSearch]: mode === 'selection' && Boolean(target)};
     });
 }
 
@@ -173,8 +175,11 @@ export function fileActions(reply, {sources, target, mode}) {
         seen.add(key);
         const fields = Object.keys(file).filter(field => field !== 'path');
         check(fields.length === 1);
+        const directPatch = file[directSearch];
         let content;
-        if (fields[0] === 'edits') {
+        if (directPatch) {
+            content = applyDirectSearchEdits(readSource(path), file.edits);
+        } else if (fields[0] === 'edits') {
             content = createAnchoredWorkspaceRepair(readSource(path)).apply(JSON.stringify({edits: file.edits}));
         } else if (fields[0] === 'lines') {
             check(Array.isArray(file.lines) && file.lines.every(line => typeof line === 'string' && !/[\r\n]/.test(line)));
@@ -184,7 +189,7 @@ export function fileActions(reply, {sources, target, mode}) {
             content = file.content;
         }
         check(!content.includes(MASKED_SECRET), 'The proposed change contains a masked secret');
-        check(content.trim() && content.length <= 48000 && !/^[ \t]*(?:\x60{3}|<<<<<<< SEARCH|>>>>>>> REPLACE)/m.test(content));
+        check(content.trim() && (directPatch || content.length <= 48000) && !/^[ \t]*(?:\x60{3}|<<<<<<< SEARCH|>>>>>>> REPLACE)/m.test(content));
         return {type: sources.has(path) ? 'FILE_EDIT' : 'FILE_CREATE', path, content};
     });
 }

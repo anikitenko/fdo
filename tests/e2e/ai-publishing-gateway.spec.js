@@ -8,12 +8,17 @@ lines[1] = 'export const view = defineRenderOnLoadActions({handlers: {}, binding
 const findings = locations.map(location => {
     const [line, column] = location.split(':').map(Number);
     const platform = [479, 484, 715, 1013].includes(line);
-    lines[line - 1] = ' '.repeat(column - 1) + (platform ? 'navigator.platform;' : 'window.clearTimeout(' + line + ');');
+    lines[line - 1] = ' '.repeat(column - 1) + (platform ? 'navigator.platform; // shortcut ' + line : 'window.clearTimeout(' + line + ');');
     return 'DANGEROUS_RUNTIME_API: view.ts:' + location + ': Reference to ' + (platform ? 'navigator' : 'window') + ' is forbidden.';
 });
 lines.push('}});');
 const original = lines.join('\n');
 const corrected = original.replaceAll('window.clearTimeout', 'clearTimeout').replaceAll('navigator.platform;', "'Ctrl / Cmd';");
+const correctedLines = corrected.split('\n');
+const patches = locations.map(location => {
+    const index = Number(location.split(':')[0]) - 1;
+    return ['```patch', 'File: /view.ts', '<<<<<<< SEARCH', lines[index], '=======', correctedLines[index], '>>>>>>> REPLACE', '```'].join('\n');
+}).join('\n');
 const prompt = ['please fix the following errors during plugin export as zip:', 'Registry publishing check failed:',
     ...findings.map(item => '- ' + item)].join('\n');
 
@@ -24,7 +29,7 @@ test('Smart repairs the pasted ZIP report through the Gateway and confirms the a
         const page = await app.firstWindow();
         // Simulate only the Ollama endpoint. Exercise real routing, decisions,
         // normalization, snapshots, registry checks and editor writes.
-        await app.evaluate((_, {original, corrected}) => {
+        await app.evaluate((_, patches) => {
             globalThis.requests = [];
             globalThis.fetch = async (url, init) => {
                 if (String(url).endsWith('/api/show')) return Response.json({capabilities: ['completion']});
@@ -35,11 +40,11 @@ test('Smart repairs the pasted ZIP report through the Gateway and confirms the a
                 const content = globalThis.requests.length === 1 ? '{"developerDecisions":[{"question":"discarded draft'
                     : globalThis.requests.length === 2 ? 'I’ll check the source.\n' + JSON.stringify({developerDecisions: [{question: 'Which shortcut label should I use?',
                         options: ['Ctrl / Cmd', 'Copy shortcut', 'Keyboard shortcut']}]})
-                    : ['```patch', 'File: /view.ts', '<<<<<<< SEARCH', original, '=======', corrected, '>>>>>>> REPLACE', '```'].join('\n');
+                    : patches;
                 const body = {message: {role: 'assistant', content}, done: true, done_reason: 'stop', prompt_eval_count: 100, eval_count: 40};
                 return stream ? new Response(JSON.stringify(body) + '\n', {headers: {'content-type': 'application/x-ndjson'}}) : Response.json(body);
             };
-        }, {original, corrected});
+        }, patches);
         await page.evaluate(async () => {
             const api = window.electron.settings.observability;
             await api.save({...await api.get(), localTracing: true});

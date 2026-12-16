@@ -20,6 +20,8 @@ The API adapter accepts ordered text and optional zero-based answer chunk number
 
 The gateway accepts a complete file for a host-selected path, JSON file envelopes, fenced source, multi-file Markdown, unique SEARCH/REPLACE or before/after edits, inclusive line ranges and unified diffs. Unified diffs require matching paths, line positions, counts and context against the captured file. Renames, deletes and fuzzy matching are unsupported. File conversion finishes for the entire batch before the host sees a proposal. Native provider schemas are optional. Existing SDK, registry, scope, cancellation and snapshot checks still govern application.
 
+For a single Edit or Fix target, send up to 64 non-overlapping SEARCH/REPLACE blocks with at most 48,000 replacement characters in total. Each SEARCH must match exactly once in the captured source. The source and result can each contain up to 1,048,576 characters. Use small patches for large files. The compact JSON repair protocol still limits replies to 16 edits and 48,000 characters.
+
 To replay the [Userscript Studio report](https://github.com/anikitenko/fdo/issues/64) without provider credentials, build the main bundle first so the workspace typechecker has its runtime SDK, then run `npm run test:unit -- --runInBand --runTestsByPath tests/unit/ai-gateway.test.js tests/unit/ai-coding-decision.test.js tests/unit/cli-staged-generation.test.js`.
 
 ## Developer decisions and recovery

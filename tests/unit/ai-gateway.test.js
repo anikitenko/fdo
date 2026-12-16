@@ -91,6 +91,28 @@ test.each([
     expect(applyAiSearchReplaceBlocks(before, parseAiSearchReplaceBlocks(result.content))).toBe(expected);
 });
 
+test('direct Fix accepts all 17 separate publishing patches against a large captured view', () => {
+    const lines = Array.from({length: 17}, (_, i) => 'window.clearTimeout(' + i + ');');
+    const source = '// ' + 'x'.repeat(68000) + '\n' + lines.join('\n');
+    const patches = lines.map(line => patch.replace('draft = 1', line).replace('draft = 2', line.slice(7)));
+    const run = () => task({files: [{path, content: source}]}).begin({mode: 'selection', target: path});
+    const result = run().finish(patches.join('\n'));
+    expect(applyAiSearchReplaceBlocks(source, parseAiSearchReplaceBlocks(result.content))).toBe(source.replaceAll('window.', ''));
+    expect(() => run().finish([...patches, patches[0]].join('\n'))).toThrow(/overlap/);
+    expect(() => run().finish(Array(65).fill(patches[0]).join('\n'))).toThrow(/64 blocks/);
+    expect(() => run().finish(patches[0].replace('clearTimeout(0);\n>>>', 'x'.repeat(48001) + '\n>>>'))).toThrow(/48000/);
+});
+
+test('direct SEARCH counts replacement text independently of copied source and JSON escaping', () => {
+    const source = 'const msg = "' + 'a'.repeat(26000) + '";';
+    const replacement = source.replace('msg', 'text');
+    const {begin, events} = task({files: [{path, content: source}]});
+    begin({mode: 'selection', target: path}).finish(patch.replace('draft = 1', source).replace('draft = 2', replacement));
+    expect(events[0].content).toBe(replacement);
+    expect(() => begin({mode: 'selection', target: path}).finish(JSON.stringify({edits: [{before: source, after: replacement}]})))
+        .toThrow(/response exceeds/);
+});
+
 test.each(['\n', '\r\n'])('multiline SEARCH preserves CRLF from gateway to editor (%#)', newline => {
     const source = before.replace(/\n/g, '\r\n') + '\r\n// untouched\r\n';
     const expected = source.replace('1;', '2;');

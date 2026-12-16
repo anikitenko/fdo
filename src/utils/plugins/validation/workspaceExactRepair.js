@@ -77,18 +77,33 @@ export function applyWorkspaceExactRepair(source, response) {
     return applyExactEdits(source, decodeWorkspaceRepair(response, undefined, 'Exact').edits);
 }
 
-function applyExactEdits(source, edits, protocol = 'Exact') {
+// Direct Edit/Fix has already parsed the SEARCH blocks. Do not serialize
+// copied source as a second, compact JSON response. Bound the replacement
+// text separately from the unchanged parts of an existing large file.
+export function applyDirectSearchEdits(source, edits) {
+    const fail = reason => rejectRepair('SEARCH/REPLACE', reason);
+    if (!edits.length || edits.length > 64) fail('expected between 1 and 64 blocks');
+    if (edits.reduce((sum, edit) => sum + edit.after.length, 0) > 48000) fail('replacement text exceeds 48000 characters');
+    const maxFileCharacters = 1024 * 1024;
+    if (source.length > maxFileCharacters) fail('source exceeds the direct edit limit');
+    return applyExactEdits(source, edits, 'SEARCH/REPLACE', maxFileCharacters);
+}
+
+function applyExactEdits(source, edits, protocol = 'Exact', maxLength = 48000) {
     const fail = (reason, details) => rejectRepair(protocol, reason, details);
     const spans = edits.map((edit, index) => {
         if (!edit || typeof edit.before !== 'string' || !edit.before || typeof edit.after !== 'string'
             || Object.keys(edit).some(key => !['before', 'after'].includes(key))) fail('invalid replacement');
         const start = source.indexOf(edit.before);
-        const matches = [];
-        for (let at = start; at >= 0; at = source.indexOf(edit.before, at + 1)) matches.push(at);
-        if (matches.length !== 1) {
-            const lines = matches.slice(0, 5).map(at => source.slice(0, at).split('\n').length);
-            fail(`edit ${index + 1}: before block has ${matches.length} exact matches in the original file${lines.length ? ` (starting at lines ${lines.join(', ')})` : ''}; each before block must match exactly once. ${matches.length ? 'Include surrounding unchanged source to identify a unique occurrence' : 'Copy the before text exactly from the original file, including whitespace and source escaping'}`,
-                {code: 'EXACT_REPAIR_MATCH', editIndex: index, matchCount: matches.length});
+        const firstMatches = [];
+        let matchCount = 0;
+        for (let at = start; at >= 0; at = source.indexOf(edit.before, at + 1)) {
+            if (++matchCount <= 5) firstMatches.push(at);
+        }
+        if (matchCount !== 1) {
+            const lines = firstMatches.map(at => source.slice(0, at).split('\n').length);
+            fail(`edit ${index + 1}: before block has ${matchCount} exact matches in the original file${lines.length ? ` (starting at lines ${lines.join(', ')})` : ''}; each before block must match exactly once. ${matchCount ? 'Include surrounding unchanged source to identify a unique occurrence' : 'Copy the before text exactly from the original file, including whitespace and source escaping'}`,
+                {code: 'EXACT_REPAIR_MATCH', editIndex: index, matchCount});
         }
         if (edit.before === edit.after) fail('replacement must change the source');
         return {start, end: start + edit.before.length, after: edit.after};
@@ -96,7 +111,7 @@ function applyExactEdits(source, edits, protocol = 'Exact') {
     if (spans.some((span, index) => index > 0 && spans[index - 1].end > span.start)) fail('replacements overlap');
     let result = source;
     for (const span of spans.reverse()) result = result.slice(0, span.start) + span.after + result.slice(span.end);
-    if (result.length > 48000) fail('reconstructed file exceeds its size limit');
+    if (result.length > maxLength) fail('reconstructed file exceeds its size limit');
     return result;
 }
 

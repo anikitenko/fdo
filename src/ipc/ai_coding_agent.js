@@ -2044,7 +2044,8 @@ Rules:
 - Every SEARCH/REPLACE block must include a File: /path/to/file line immediately before the block
 - Use only virtual workspace paths like /index.ts or /src/view.ts, never host-machine absolute paths such as /Users/... or /tmp/...
 - ${targetFilePath ? `Every File: header must be exactly ${targetFilePath}` : "If a target file path is known from context, use that exact virtual workspace path."}
-- SEARCH text must match the original code exactly
+- SEARCH text must match the original code exactly once. Include unchanged context when a line repeats.
+- Use up to 64 non-overlapping blocks and at most 48000 replacement characters in total. For larger files send targeted edits only.
 - Use one block for each distinct change
 - If the whole selected code should change, use the full original code in SEARCH and the new code in REPLACE
 - After the patch blocks, you may add a brief explanation if useful
@@ -2088,7 +2089,8 @@ Rules:
 - Every SEARCH/REPLACE block must include a File: /path/to/file line immediately before the block
 - Use only virtual workspace paths like /index.ts or /src/view.ts, never host-machine absolute paths such as /Users/... or /tmp/...
 - ${targetFilePath ? `Every File: header must be exactly ${targetFilePath}` : "If a target file path is known from context, use that exact virtual workspace path."}
-- SEARCH text must match the original code exactly
+- SEARCH text must match the original code exactly once. Include unchanged context when a line repeats.
+- Use up to 64 non-overlapping blocks and at most 48000 replacement characters in total. For larger files send targeted edits only.
 - Use one block for each distinct fix
 - If the whole selected code should change, use the full original code in SEARCH and the new code in REPLACE
 - After the patch blocks, you may add at most 3 short bullets explaining what changed
