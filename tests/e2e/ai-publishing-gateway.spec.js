@@ -1,0 +1,101 @@
+const {test, expect, _electron: electron} = require('@playwright/test');
+const {launchElectronApp, closeElectronApp, openEditorWithMockedIPC} = require('./helpers/electronApp');
+
+const locations = '170:17 426:17 429:32 479:53 484:46 587:17 618:36 675:35 715:41 798:41 930:56 1013:46 1169:52 1229:56 1290:27 1313:17 1314:17'.split(' ');
+const lines = Array(1314).fill('');
+lines[0] = "import {defineRenderOnLoadActions} from '@anikitenko/fdo-sdk';";
+lines[1] = 'export const view = defineRenderOnLoadActions({handlers: {}, bindings: [], setup: () => {';
+const findings = locations.map(location => {
+    const [line, column] = location.split(':').map(Number);
+    const platform = [479, 484, 715, 1013].includes(line);
+    lines[line - 1] = ' '.repeat(column - 1) + (platform ? 'navigator.platform;' : 'window.clearTimeout(' + line + ');');
+    return 'DANGEROUS_RUNTIME_API: view.ts:' + location + ': Reference to ' + (platform ? 'navigator' : 'window') + ' is forbidden.';
+});
+lines.push('}});');
+const original = lines.join('\n');
+const corrected = original.replaceAll('window.clearTimeout', 'clearTimeout').replaceAll('navigator.platform;', "'Ctrl / Cmd';");
+const prompt = ['please fix the following errors during plugin export as zip:', 'Registry publishing check failed:',
+    ...findings.map(item => '- ' + item)].join('\n');
+
+test('Smart repairs the pasted ZIP report through the Gateway and confirms the additional local manifest change', async () => {
+    test.setTimeout(120000);
+    const app = await launchElectronApp(electron, {isolatedUserDataDir: true});
+    try {
+        const page = await app.firstWindow();
+        // Simulate only the Ollama endpoint. Exercise real routing, decisions,
+        // normalization, snapshots, registry checks and editor writes.
+        await app.evaluate((_, {original, corrected}) => {
+            globalThis.requests = [];
+            globalThis.fetch = async (url, init) => {
+                if (String(url).endsWith('/api/show')) return Response.json({capabilities: ['completion']});
+                if (String(url).endsWith('/api/tags')) return Response.json({models: [{name: 'fixture'}]});
+                if (String(url) !== 'http://127.0.0.1:11434/api/chat') throw new Error('Unexpected endpoint');
+                const {messages, stream} = JSON.parse(init.body);
+                globalThis.requests.push(messages.map(m => m.content).join('\n'));
+                const content = globalThis.requests.length === 1 ? '{"developerDecisions":[{"question":"discarded draft'
+                    : globalThis.requests.length === 2 ? 'I’ll check the source.\n' + JSON.stringify({developerDecisions: [{question: 'Which shortcut label should I use?',
+                        options: ['Ctrl / Cmd', 'Copy shortcut', 'Keyboard shortcut']}]})
+                    : ['```patch', 'File: /view.ts', '<<<<<<< SEARCH', original, '=======', corrected, '>>>>>>> REPLACE', '```'].join('\n');
+                const body = {message: {role: 'assistant', content}, done: true, done_reason: 'stop', prompt_eval_count: 100, eval_count: 40};
+                return stream ? new Response(JSON.stringify(body) + '\n', {headers: {'content-type': 'application/x-ndjson'}}) : Response.json(body);
+            };
+        }, {original, corrected});
+        await page.evaluate(async () => {
+            const api = window.electron.settings.observability;
+            await api.save({...await api.get(), localTracing: true});
+            await window.electron.settings.ai.addAssistant({name: 'Publishing', provider: 'ollama', model: 'fixture', purpose: 'coding',
+                defaultThinkingMode: 'off', apiKey: '', baseUrl: 'http://127.0.0.1:11434', contextLength: 131072});
+        });
+        await openEditorWithMockedIPC(app, {pluginTemplate: 'blank', __useRealAssistants: true});
+        await page.waitForFunction(() => window.__editorTestApi?.getState().workspaceTreeIds.includes('/index.ts')
+            && window.__editorTestApi.getState().nodeModulesLoading === false);
+        await page.evaluate(source => {
+            const api = window.__editorTestApi;
+            api.createFile('/package.json', JSON.stringify({name: 'publishing-example', version: '1.0.0', author: 'FDO',
+                description: 'Publishing fixture', source: 'index.ts', main: 'dist/index.cjs',
+                fdo: {compatibility: {fdo: '*', sdk: '*', api: '*', features: ['pluginDoctorReport']}}}), 'json');
+            api.createFile('/index.ts', "export {view} from './view';\nexport class Example { declareCapabilities() { return []; } }", 'typescript');
+            api.createFile('/view.ts', source, 'typescript');
+            api.openTabs([{id: '/index.ts', active: true}]);
+        }, original);
+        const read = () => page.evaluate(() => ({
+            view: window.__editorTestApi.getFileContent('/view.ts'),
+            features: JSON.parse(window.__editorTestApi.getFileContent('/package.json')).fdo.compatibility.features,
+        }));
+        await expect(page.getByRole('button', {name: 'Registry publishing check failed'})).toContainText('18', {timeout: 15000});
+        await page.getByRole('tab', {name: 'AI Coding Agent', exact: true}).click();
+        await page.locator('#ai-change-mode').selectOption('apply');
+        await page.locator('#prompt-input').fill(prompt);
+        await page.getByRole('button', {name: 'Submit', exact: true}).click();
+        const error = page.getByTestId('ai-coding-error');
+        const question = page.getByRole('dialog', {name: 'Developer input', exact: true});
+        await expect(question.or(error)).toBeVisible({timeout: 15000});
+        expect(await error.allTextContents()).toEqual([]);
+        const request = await app.evaluate(() => globalThis.requests[0]);
+        expect(request).toContain('Target workspace file: /view.ts');
+        expect(request).toContain('Current local registry source findings before edits:');
+        for (const finding of findings) expect(request).toContain(finding);
+        expect(request).toContain('MISSING_FEATURE: package.json:');
+        await question.getByRole('button', {name: /Ctrl \/ Cmd/}).click();
+        const approve = page.getByRole('button', {name: 'Include /package.json'});
+        await expect(approve.or(error)).toBeVisible({timeout: 20000});
+        expect(await error.allTextContents()).toEqual([]);
+        expect(await read()).toEqual({view: original, features: ['pluginDoctorReport']});
+        await approve.click();
+        await expect(page.getByRole('button', {name: 'Registry source check passed'}).or(error)).toBeVisible({timeout: 45000});
+        expect(await error.allTextContents()).toEqual([]);
+        expect(await read()).toEqual({view: corrected, features: ['pluginDoctorReport', 'renderOnLoadDeclarativeActions']});
+        const requests = await app.evaluate(() => globalThis.requests);
+        expect(requests).toHaveLength(3);
+        expect(requests[1]).toContain('QUESTION RECOVERY ONLY');
+        expect(requests[1]).not.toContain('discarded draft');
+        expect(requests[2]).toContain('Ctrl / Cmd');
+        const trace = () => page.evaluate(async () => (await window.electron.settings.observability.gateway(1)).tasks[0]);
+        await expect.poll(trace).toMatchObject({status: 'completed', attempts: [
+            {mode: 'selection', outcome: 'parsing', normalization: 'rejected'},
+            {mode: 'selection', outcome: 'question', corrections: 1},
+            {mode: 'selection', outcome: 'accepted', corrections: 1, validation: 'passed'},
+        ], checks: expect.arrayContaining([{id: 'publishing', status: 'passed'}])});
+        expect(JSON.stringify(await trace())).not.toMatch(/view\.ts|Ctrl \/ Cmd|DANGEROUS_RUNTIME_API/);
+    } finally { await closeElectronApp(app); }
+});

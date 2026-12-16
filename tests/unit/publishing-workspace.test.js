@@ -11,6 +11,7 @@ import {buildPublishingAgentContext} from '../../src/utils/plugins/publishing/pu
 import {checkPublishingWorkspace} from '../../src/utils/plugins/publishing/publishingWorkspace';
 import {validatePublishingChange} from '../../src/components/editor/utils/publishingValidation';
 import {publishingIntent, publishingTarget, wantsPublishingRepair} from '../../src/components/editor/utils/publishingIntent';
+import {providerPublishingFindings} from '../../src/utils/ai/gateway/manifestRepair';
 import {getValidationRepairPaths} from '../../src/components/editor/utils/aiCodingAgentPlanRepair';
 
 const locations = '170:17 426:17 429:32 479:53 484:46 587:17 618:36 675:35 715:41 798:41 930:56 1013:46 1169:52 1229:56 1290:27 1313:17 1314:17'.split(' ');
@@ -69,6 +70,10 @@ test('publishing questions stay scoped to the current conversation and respect e
     expect(wantsPublishingRepair('smart', 'How can I fix this registry error?')).toBe(false);
     expect(publishingIntent('Fix those errors', [])).toBe(false);
     expect(publishingIntent('Registry rejected my release version')).toBe(true);
+    for (const serverError of ['Fix the registry ownership error', 'Fix ZIP signing certificate errors', 'Fix the registry release version conflict']) {
+        expect(publishingIntent(serverError)).toBe(true);
+        expect(wantsPublishingRepair('smart', serverError)).toBe(false);
+    }
     expect(publishingIntent('Explain fdo.compatibility')).toBe(true);
     expect(publishingIntent('Check the plugin logs for DANGEROUS_RUNTIME_API')).toBe(false);
     expect(publishingIntent('Fix the module export in index.ts')).toBe(false);
@@ -134,6 +139,13 @@ test('missing host features do not mask unsafe runtime references', () => {
     files['index.ts'] += "\nimport {defineRenderOnLoad} from '@anikitenko/fdo-sdk'; defineRenderOnLoad(() => navigator.platform);";
     const report = checkPublishingWorkspace(Object.entries(files).map(([path, content]) => ({path, content})));
     expect(report.errors).toEqual([expect.stringContaining('MISSING_FEATURE'), expect.stringContaining('DANGEROUS_RUNTIME_API')]);
+    const entries = Object.entries(files).map(([path, content]) => ({path: '/' + path, content}));
+    expect(publishingTarget(entries, providerPublishingFindings(entries, report)).path).toBe('/index.ts');
+    const manifestOnly = {errors: report.errors.slice(0, 1)};
+    expect(providerPublishingFindings(entries, manifestOnly)).toEqual(manifestOnly.errors);
+    const unknown = {errors: ['UNKNOWN_FEATURE: package.json: Unknown host feature.', report.errors[1]]};
+    expect(publishingTarget(entries, providerPublishingFindings(entries, unknown))).toBeNull();
+    expect(report.errors).toHaveLength(2);
 });
 
 test('a type-only dependency does not require its SDK features and still gets a source security scan', () => {

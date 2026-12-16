@@ -16,6 +16,9 @@ export function wantsPublishingRepair(action, prompt) {
     if (action !== 'smart') return action === 'fix' || action === 'edit';
     // A pasted validator hint can itself say "How to fix".
     const request = prompt.split(/^\s*How to fix:/im)[0];
+    // A server-side rejection must not trigger an unrelated local repair
+    // just because the current workspace also has source findings.
+    if (!report.test(request) && /\b(?:signing|signatures?|certificates?|ownership|reserved (?:plugin )?ids?|release version|version (?:conflict|already (?:exists|published)))\b/i.test(request)) return false;
     return /\b(fix|resolve|repair|correct|apply|patch|address)\b/i.test(request)
         && !/\b(how (?:can|do|should) (?:i|we)|how to|explain only|read[- ]only|(?:do not|don't) (?:edit|fix|change|modify|apply|make changes))\b/i.test(request);
 }

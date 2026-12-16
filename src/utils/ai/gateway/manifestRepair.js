@@ -5,6 +5,15 @@ const manifestPath = '/package.json';
 const missing = /^MISSING_FEATURE: package\.json: Add "(\w+)" to fdo\.compatibility\.features \(used at (.+):(\d+):(\d+)\)\. Preserve existing requirements\.$/;
 const misplaced = 'MISPLACED_FEATURES: package.json: Move fdo.features to fdo.compatibility.features.';
 
+// For a mixed local report, reserve only host-repairable feature declarations
+// for the post-edit check. Never apply inferred features from the old source.
+export function providerPublishingFindings(files, report) {
+    const errors = report?.errors || [];
+    const features = errors.filter(error => error === misplaced || missing.test(error));
+    if (!features.length || features.length === errors.length || !manifestRepair(files, {errors: features})) return errors;
+    return errors.filter(error => !features.includes(error));
+}
+
 // Only consume the local publishing check for this exact candidate. The synced
 // scanner owns reachability, SDK bindings, guarded calls and injected globals.
 export function manifestRepair(files, report) {

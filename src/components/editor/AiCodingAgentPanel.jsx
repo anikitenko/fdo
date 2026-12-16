@@ -5,7 +5,7 @@ import SavedRepair from './SavedRepair';
 import {publishingIntent, publishingTarget, publishingContext, wantsPublishingRepair} from './utils/publishingIntent';
 import {validatePublishingChange, readPublishingReport, manifestFeatureFindings} from './utils/publishingValidation';
 import {answerPaths} from '../../utils/ai/generation/repairDecision';
-import {manifestRepair, stageManifestRepair} from '../../utils/ai/gateway/manifestRepair';
+import {manifestRepair, providerPublishingFindings, stageManifestRepair} from '../../utils/ai/gateway/manifestRepair';
 import {validateAiPackageChanges} from '../../utils/sdk/pluginAuthoringContract';
 import CodexSetup from '../settings/panels/CodexSetup';
 import {liveUiWorkspacePayload} from '../../utils/plugins/authoring/liveUi/workspaceState';
@@ -4306,8 +4306,10 @@ ${problemsContext}`);
             const manifestOnly = requestedRepairPaths?.length === 1 && requestedRepairPaths[0] === '/package.json';
             const localRepair = ((reviewManifest && requestAutoApply) || (publishingRepair && requestAction === 'smart' &&
                 !selectedCode && (!requestedRepairPaths || manifestOnly))) && manifestRepair(refreshedProjectFiles, localPublishing);
+            const providerFindings = publishingRepair && requestAction === 'smart' && !selectedCode && !requestedRepairPaths
+                ? providerPublishingFindings(refreshedProjectFiles, localPublishing) : localPublishing?.errors;
             const publishingFile = publishing && publishingTarget(refreshedProjectFiles,
-                localPublishing?.errors.length ? localPublishing.errors : requestPrompt.split('\n'));
+                providerFindings?.length ? providerFindings : requestPrompt.split('\n'));
             const requestWantsFailureDiagnosis = requestAction === 'fix' || shouldRunTestsBeforeAiRequest(requestPrompt)
                 || /\b(?:fix|repair|debug|diagnos\w*|investigat\w*|troubleshoot\w*)\b|\b(?:tests? (?:are |is )?failing|build failed|current problems|not working)\b/i.test(requestPrompt);
             const derivedFailingFile = publishing ? (requestAction === "smart" && !selectedCode ? publishingFile : null) : !selectedCode && requestWantsFailureDiagnosis
@@ -4604,14 +4606,17 @@ ${problemsContext}`);
             const diagnosisContext = publishing ? publishingContext(localPublishing, publishingRepair) : includeIssueDiagnosis && issueScope.summary
                 ? `${issueScope.summary}\nThis is a preliminary ${issueScope.kind} classification, not a confirmed root cause. Verify the specific diagnostic and its relevance to the current workspace before proposing changes.\n\n`
                 : "";
+            const manifestGuidance = publishingFile && providerFindings?.length < localPublishing?.errors.length
+                ? 'FDO will recheck required features after the source change and ask before editing /package.json. Only fix the reported source file. Do not ask to expand scope for feature declarations.\n'
+                : '';
             const pluginRuntimeVerificationContext = buildPluginRuntimeVerificationContext({
                 prompt: finalPrompt,
                 runtimeIntent,
             });
-            const finalEnhancedContext = `${pluginRuntimeVerificationContext}${diagnosisContext}${enhancedContext}`;
+            const finalEnhancedContext = `${pluginRuntimeVerificationContext}${diagnosisContext}${manifestGuidance}${enhancedContext}`;
             // Single-file Fix/Edit and planning use the reference context, not
             // the full workspace context. Preserve the same runtime diagnosis.
-            requestContexts.referenceContext = `${pluginRuntimeVerificationContext}${diagnosisContext}${requestContexts.referenceContext}`;
+            requestContexts.referenceContext = `${pluginRuntimeVerificationContext}${diagnosisContext}${manifestGuidance}${requestContexts.referenceContext}`;
             const mainPluginFilePath = virtualFS.DEFAULT_FILE_MAIN || "/index.ts";
             const defaultPluginTargetFile = (
                 !effectiveSelectedCode
