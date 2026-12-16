@@ -1,3 +1,4 @@
+import CandidateReport from './CandidateReport';
 import FallbackRouting from './FallbackRouting';
 import {destination} from '../../utils/ai/gateway/providerProfile';
 import SavedRepair from './SavedRepair';
@@ -824,17 +825,33 @@ export default function AiCodingAgentPanel({ codeEditor, response, setResponse, 
     const [assistants, setAssistants] = useState([]);
     const [selectedAssistant, setSelectedAssistant] = useState(null);
     const [routing, setRouting] = useState(null);
+    const [candidateReport, setCandidateReport] = useState(null);
     const [handoff, setHandoff] = useState('');
     const workspace = virtualFS.sandboxName;
     const primary = selectedAssistant && destination(selectedAssistant);
     const currentRouting = routing?.primary === primary && routing?.workspace === workspace &&
         routing?.chain.every(id => assistants.some(item => destination(item) === id)) ? routing : null;
-    useEffect(() => { setRouting(null); setHandoff(''); }, [primary, workspace]);
-    useEffect(() => { if (isLoading) setHandoff(''); }, [isLoading]);
+    useEffect(() => { setRouting(null); setHandoff(''); setCandidateReport(null); }, [primary, workspace]);
+    useEffect(() => { if (isLoading) { setHandoff(''); setCandidateReport(null); } }, [isLoading]);
     const invokeCoding = (method, payload) => {
         const approved = currentRouting?.enabled || currentRouting?.localOnly;
-        return window.electron.aiCodingAgent[method](approved && payload.assistantId === selectedAssistant?.id
-            ? {...payload, routing: currentRouting} : payload);
+        const invoke = data => window.electron.aiCodingAgent[method](data);
+        if (!approved || payload.assistantId !== selectedAssistant?.id) return invoke(payload);
+        const data = {...payload, routing: currentRouting};
+        if (!currentRouting.enabled || !['reviewer', 'consensus'].includes(currentRouting.mode) ||
+            payload.investigation || method === 'routeJudge' || method === 'explainCode') return invoke(data);
+        const baseline = getAllProjectFiles();
+        const key = validationWorkspaceKey(baseline);
+        const revision = virtualFS.fs.snapshotSwitchRevision;
+        const task = currentRequestRef.current;
+        if (task) task.reviewBaseline = key;
+        return invoke({...data, reviewWorkspace: baseline}).then(result => {
+            if (result?.success && (workspace !== virtualFS.sandboxName || revision !== virtualFS.fs.snapshotSwitchRevision ||
+                key !== validationWorkspaceKey(getAllProjectFiles()))) {
+                throw new Error('Workspace changed during independent review. Start a new request.');
+            }
+            return result;
+        });
     };
     const [mentionSkills, setMentionSkills] = useState([]);
     const skillMentionLoadRef = useRef(0);
@@ -1322,6 +1339,10 @@ export default function AiCodingAgentPanel({ codeEditor, response, setResponse, 
                 applyingGenerationCheckpointRef.current = data.checkpoint.id;
                 return;
             }
+            if (data.type === 'candidate-report') {
+                setCandidateReport(data.report);
+                return;
+            }
             if (data.type === 'developer-decision') {
                 clearRequestTimeout();
                 clearTimeout(streamContentFlushTimerRef.current);
@@ -1468,6 +1489,7 @@ export default function AiCodingAgentPanel({ codeEditor, response, setResponse, 
 
             console.log('[AI Coding Agent] Completing stream');
             // Keep the activity trail through validation and scoped repairs.
+            if (data.reviewed && currentRequestRef.current?.reviewBaseline !== validationWorkspaceKey(getAllProjectFiles())) return;
             responseRef.current = data.fullContent;
             if (/^### File:/m.test(data.fullContent || '')) stagePendingFiles(data.fullContent);
             if (!workspaceReviewInProgressRef.current) setResponse(data.fullContent);
@@ -3392,14 +3414,15 @@ Rules:
         assertSnapshotUnchanged();
         const {requestId, decisionId} = decision;
         const task = currentRequestRef.current;
-        if (task?.repairBaseline && task.repairBaseline !== validationWorkspaceKey(getAllProjectFiles())) {
+        const decisionBaseline = decision.comparison ? task?.reviewBaseline : task?.repairBaseline;
+        if (decisionBaseline && decisionBaseline !== validationWorkspaceKey(getAllProjectFiles())) {
             throw new Error('Source changed while the question was open. Stop and start a fresh repair.');
         }
         const result = await window.electron.aiCodingAgent.answerDecision({requestId, decisionId, answers});
         if (result?.success && panelMountedRef.current && !cancelledRequestIdsRef.current.has(requestId)) {
             // Remember the accepted batch even if the next question arrived
             // before this IPC acknowledgement. Never attach it to a different task.
-            if (task && task === currentRequestRef.current) {
+            if (!decision.comparison && task && task === currentRequestRef.current) {
                 task.developerAnswers ??= [];
                 decision.questions.forEach((item, index) => {
                     task.developerAnswers.push({question: item.question, answer: answers[index]});
@@ -5945,6 +5968,7 @@ ${problemsContext}`);
 
                 <FallbackRouting primary={selectedAssistant} assistants={assistants} value={currentRouting}
                     onChange={value => setRouting({...value, workspace})} busy={isLoading} status={handoff}/>
+                {candidateReport && <CandidateReport report={candidateReport}/>}
 
                 <FormGroup label="Action" labelFor="action-select">
                     <HTMLSelect

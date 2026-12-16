@@ -11,7 +11,7 @@ export class RecoveryLimitError extends Error {
 // One pool per task, shared across paths, schema retries and transports.
 // A planned step's first dispatch is ordinary work. Every additional dispatch
 // spends this pool, including attempts which fail before returning usage.
-export function createRecoveryBudget({provider, model, rate, limits = {}, saved, checkpoint}) {
+export function createRecoveryBudget({provider, model, rate, limits = {}, saved, checkpoint, chargeInitial = false}) {
     const {maxRequests = 12, maxTokens = 1000000, maxDurationMs = 600000, maxCostUsd} = limits;
     if (![maxRequests, maxTokens, maxDurationMs].every(n => Number.isSafeInteger(n) && n >= 0)
         || (maxCostUsd !== undefined && (!Number.isFinite(maxCostUsd) || maxCostUsd < 0))) {
@@ -60,7 +60,7 @@ export function createRecoveryBudget({provider, model, rate, limits = {}, saved,
         const deadline = new Promise((_, reject) => { timeout = reject; });
         const admit = promptBytes => {
             if (expired) throw expired;
-            if (!started.has(step) && !destination.handoff) {
+            if (!chargeInitial && !started.has(step) && !destination.handoff) {
                 started.add(step);
                 persist();
                 return;

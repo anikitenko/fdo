@@ -1,3 +1,5 @@
+import {reviewPolicy, authorizedPeers, reviewResponse} from '../utils/ai/gateway/reviewSession';
+import {candidateValidator} from '../utils/ai/gateway/candidateValidation';
 import {assertLocal, createProviderRoute} from '../utils/ai/gateway/providerRoute';
 import {fitsStep, providerProfile} from '../utils/ai/gateway/providerProfile';
 import {maskPromptSecrets} from '../utils/ai/gateway/promptSecrets';
@@ -238,6 +240,9 @@ function cancelActiveCodingRequest(requestId) {
 }
 
 function sendCodingEvent(event, channel, payload) {
+    // Candidate text stays private until local checks and developer choices finish.
+    if (getActiveCodingRequestState(payload.requestId)?.holdCandidate &&
+        (channel === AiCodingAgentChannels.on_off.STREAM_DONE || payload.type === 'content')) return;
     if (!sendToIpcSender(event, channel, payload)) {
         cancelActiveCodingRequest(payload.requestId);
     }
@@ -972,7 +977,7 @@ async function runGeminiCliStream(event, requestId, assistantInfo, prompt, {defe
     }
 }
 
-async function runCodingPrompt(event, requestId, assistantInfo, prompt, { image = null, workspace = false, workspaceFiles, repairPaths, repairRecoveryPath, refreshGuideFingerprint, userRequirements, generationCheckpoint, repairTask, investigationStep = false, maxOutputTokens, developerAnswers, smartRequest, pluginId, responseMode, target, source } = {}) {
+async function runCodingPrompt(event, requestId, assistantInfo, prompt, { image = null, workspace = false, workspaceFiles, repairPaths, repairRecoveryPath, refreshGuideFingerprint, userRequirements, generationCheckpoint, repairTask, investigationStep = false, maxOutputTokens, developerAnswers, smartRequest, pluginId, responseMode, target, source, reviewWorkspace, originalTask } = {}) {
     registerActiveCodingRequest(requestId, {answers: developerAnswers});
     const validatedPaths = new Set();
     let stopObservingSender = () => {};
@@ -980,23 +985,27 @@ async function runCodingPrompt(event, requestId, assistantInfo, prompt, { image 
     // Validation failures intentionally share this boundary with operation failures.
     try {
         const mode = responseMode || (investigationStep ? 'investigation' : workspace || smartRequest ? 'workspace' : 'message');
+        const policy = !investigationStep && mode !== 'message' && reviewPolicy(assistantInfo);
+        let directCandidate;
         const gateway = createCodingGateway({
             taskId: requestId, mode, target,
             files: target && typeof source === 'string' ? [{path: target, content: source}] : workspaceFiles,
             onEvent: item => {
-                if (repairTask?.record.repair.direct && item.type === 'FILE_EDIT') {
+                if (policy && target && (item.type === 'FILE_EDIT' || item.type === 'FILE_CREATE')) directCandidate = item;
+                if (!policy && repairTask?.record.repair.direct && item.type === 'FILE_EDIT') {
                     repairTask.checkpoint({completed: [item], pending: []});
                 }
                 if (item.type === 'PROGRESS') sendBackendStatus(event, requestId, item.text, {phase: 'provider-progress'});
             },
         });
         const {provider, model} = assistantInfo;
-        const recovery = createRecoveryBudget({provider, model, rate: usageLedger.rates?.[rateKey(provider, model)],
+        const recovery = createRecoveryBudget({provider, model, chargeInitial: !!policy, rate: usageLedger.rates?.[rateKey(provider, model)],
             saved: repairTask?.record.repair.usage,
             checkpoint: repairTask ? usage => repairTask.save({usage}) : undefined,
             limits: settings.get('ai.codingRecoveryLimits', {})});
         const route = createProviderRoute({
-            primary: assistantInfo, policy: assistantInfo.routing,
+            primary: assistantInfo, policy: !assistantInfo.routing?.mode || assistantInfo.routing.mode === 'fallback'
+                ? assistantInfo.routing : null,
             configured: () => assistantRecords(settings, 'coding'),
             resolve: record => assistantCredentials(settings, 'coding', record),
             cancelled: () => isActiveCodingRequestCancelled(requestId),
@@ -1011,7 +1020,66 @@ async function runCodingPrompt(event, requestId, assistantInfo, prompt, { image 
                     {phase: 'provider-handoff', ...info, usage});
             },
         });
-        updateActiveCodingRequest(requestId, {gateway, recovery, route, mode, target, repairTask});
+        updateActiveCodingRequest(requestId, {gateway, recovery, route, mode, target, repairTask, holdCandidate: !!policy});
+        const assertReviewActive = () => {
+            const state = getActiveCodingRequestState(requestId);
+            if (!state || state.cancelled) throw new AiCodingRequestCancelledError();
+        };
+        const workspaceSnapshot = policy ? (reviewWorkspace || workspaceFiles || []).map(({path, content}) => ({path, content})) : [];
+        const peers = policy && authorizedPeers({primary: assistantInfo, policy, assertActive: assertReviewActive,
+            configured: () => assistantRecords(settings, 'coding'), restricted: hasAssignedExtensions,
+            localOnly: () => settings.get('ai.localOnly', false) === true,
+            resolve: record => assistantCredentials(settings, 'coding', record)});
+        const releaseCandidate = async (content, paths) => {
+            if (!policy) return content;
+            assertReviewActive();
+            const active = getActiveCodingRequestState(requestId);
+            const task = repairTask?.record.request || userRequirements || smartRequest || originalTask || prompt;
+            sendBackendStatus(event, requestId, 'Checking the proposal against the captured workspace.', {phase: 'candidate-review'});
+            const reviewed = await reviewResponse({
+                primary: assistantInfo, policy, mode, source, target, direct: directCandidate,
+                workspace: workspaceSnapshot, scope: paths, content, peers, task, answers: active.answers,
+                evidence: [getEvidence({prompt: task, files: workspaceSnapshot}), ...(repairTask?.record.findings || [])],
+                assertActive: assertReviewActive,
+                validate: candidateValidator({workspace: workspaceSnapshot, task, assertActive: assertReviewActive,
+                    requiredInteractionPaths: repairTask?.record.repair.interactionPaths,
+                    build: async files => (await import('./plugin')).buildUsingEsbuild(files)}),
+                publish: report => sendCodingEvent(event, AiCodingAgentChannels.on_off.STREAM_DELTA,
+                    {requestId, type: 'candidate-report', report}),
+                ask: async (question, report) => {
+                    const [answer] = await waitForLiveAiDeveloperInput(() => waitForDeveloperAnswer(event, requestId, [question], report));
+                    return answer;
+                },
+                request: async (peer, input) => {
+                    const text = maskPromptSecrets(input, {apiKey: assistantInfo.apiKey});
+                    const outputTokens = Math.min(CODING_MAX_OUTPUT_TOKENS, policy.mode === 'reviewer' ? 2048 : 8192);
+                    const requirements = {outputTokens, inputBytes: Buffer.byteLength(text), streaming: true,
+                        localOnly: policy.localOnly, image: !!image};
+                    const assistant = peer.resolve(requirements);
+                    sendBackendStatus(event, requestId, peer.name + ' is evaluating the task.', {phase: 'candidate-review'});
+                    const attempt = createCodingGateway({taskId: requestId}).begin();
+                    const result = await recovery.run(peer.name, outputTokens, admit =>
+                        runProviderAttempt(event, requestId, assistant, text, {image, attempt, deferCompletion: true,
+                            maxOutputTokens: outputTokens, maximumResponseCharacters: 96000, fallbackStep: requirements,
+                            onProviderDispatch: bytes => {
+                                peer.verify(requirements);
+                                admit(bytes);
+                            }}),
+                    () => getActiveCodingRequestState(requestId)?.cancel?.(), {
+                        provider: assistant.provider, model: assistant.model, handoff: true, minimumBytes: requirements.inputBytes,
+                        rate: usageLedger.rates?.[rateKey(assistant.provider, assistant.model)],
+                    });
+                    assertReviewActive();
+                    if (!result.success || !result.content) throw new Error('Independent review did not complete. No changes were applied.');
+                    return result.content;
+                },
+            });
+            assertReviewActive();
+            if (repairTask?.record.repair.direct && reviewed.files) repairTask.checkpoint({completed: reviewed.files, pending: []});
+            updateActiveCodingRequest(requestId, {holdCandidate: false});
+            sendCodingEvent(event, AiCodingAgentChannels.on_off.STREAM_DONE, {requestId, fullContent: reviewed.content, reviewed: true});
+            return reviewed.content;
+        };
         let metadata;
         const finalizeResponse = async result => {
             if (!result?.success || typeof result.content !== 'string') return result;
@@ -1023,7 +1091,7 @@ async function runCodingPrompt(event, requestId, assistantInfo, prompt, { image 
             if (errors.length) throw new Error(errors.join('\n'));
             const approvedGuideContent = files.find(file => file.path === '/SKILL.md')?.content;
             if (content !== result.content) sendCodingEvent(event, AiCodingAgentChannels.on_off.STREAM_DONE, {requestId, fullContent: content});
-            return {...result, content, approvedGuideContent};
+            return {...result, content: await releaseCandidate(content, repairPaths), approvedGuideContent};
         };
         const getEvidence = (request, lookup = buildCodingEvidence) => {
             try { return lookup(getCachedFdoSdkKnowledgeIndex(), request); }
@@ -1192,7 +1260,7 @@ async function runCodingPrompt(event, requestId, assistantInfo, prompt, { image 
                 }
             }
             const addedRepairPaths = [...(repairTask?.record.repair.added || [])];
-            const content = await generateStagedWorkspace({
+            let content = await generateStagedWorkspace({
                 onRepairPathsAdded: paths => addedRepairPaths.push(...paths),
                 prompt, workspaceFiles, repairPaths, repairRecoveryPath, startCompactRepairTrace, refreshGuideFingerprint, assertActive,
                 repairCheckpoint: repairTask?.record.repair,
@@ -1280,8 +1348,9 @@ async function runCodingPrompt(event, requestId, assistantInfo, prompt, { image 
                 },
             });
             assertActive();
+            content = await releaseCandidate(content, repairPaths ? [...repairPaths, ...addedRepairPaths] : undefined);
             if (repairTask) repairTask.checkpoint({completed: parseAiWorkspacePlanResponse(content).files, pending: []});
-            sendCodingEvent(event, AiCodingAgentChannels.on_off.STREAM_DONE, {requestId, fullContent: content});
+            if (!policy) sendCodingEvent(event, AiCodingAgentChannels.on_off.STREAM_DONE, {requestId, fullContent: content});
             return {success: true, requestId, content, approvedGuideContent, ...(addedRepairPaths.length ? {addedRepairPaths} : {})};
         }
         return await finalizeResponse(await runCompletePrompt(prompt));
@@ -1309,17 +1378,17 @@ async function runCodingPrompt(event, requestId, assistantInfo, prompt, { image 
     }
 }
 
-function waitForDeveloperAnswer(event, requestId, questions) {
-    getActiveCodingRequestState(requestId)?.repairTask?.save({questions});
+function waitForDeveloperAnswer(event, requestId, questions, comparison) {
+    if (!comparison) getActiveCodingRequestState(requestId)?.repairTask?.save({questions});
     const decisionId = randomUUID();
     return new Promise((resolve, reject) => {
         updateActiveCodingRequest(requestId, {
-            decision: {sender: event.sender, frame: event.senderFrame, decisionId, questions, resolve},
+            decision: {sender: event.sender, frame: event.senderFrame, decisionId, questions, comparison, resolve},
             cancel: () => reject(new AiCodingRequestCancelledError()),
         });
         if (isActiveCodingRequestCancelled(requestId)) return;
         sendCodingEvent(event, AiCodingAgentChannels.on_off.STREAM_DELTA,
-            {requestId, type: 'developer-decision', decisionId, questions});
+            {requestId, type: 'developer-decision', decisionId, questions, ...(comparison ? {comparison} : {})});
     });
 }
 
@@ -1336,7 +1405,10 @@ function handleDeveloperAnswer(event, data) {
         return {success: false, error: 'Choose an option or enter an answer of up to 4,000 characters.'};
     }
     const answers = data.answers.map(answer => maskPromptSecrets(answer.trim()));
-    try { active.repairTask?.accept(answers); }
+    if (pending.comparison && !pending.questions[0].options.includes(answers[0])) {
+        return {success: false, error: 'Choose one of the checked proposals or keep the workspace unchanged.'};
+    }
+    try { if (!pending.comparison) active.repairTask?.accept(answers); }
     catch (error) { return {success: false, error: error.message}; }
     updateActiveCodingRequest(data.requestId, {decision: null, cancel: () => {}});
     pending.resolve(answers);
@@ -1896,7 +1968,7 @@ async function handleGenerateCode(event, data) {
 
         console.log('[AI Coding Agent Backend] Sending to coding backend');
         return await runCodingPrompt(event, requestId, assistantInfo, fullPrompt, {
-            responseMode: targetFilePath ? 'generate' : 'message', target: targetFilePath, source: data.targetSource,
+            responseMode: targetFilePath ? 'generate' : 'message', target: targetFilePath, source: data.targetSource, reviewWorkspace: data.reviewWorkspace, originalTask: prompt,
         });
     } catch (error) {
         console.error('[AI Coding Agent Backend] Error in handleGenerateCode', error);
@@ -2014,7 +2086,7 @@ async function handleEditCode(event, data) {
 
         const prompt = buildEditCodePrompt({ instruction, language, code, context, targetFilePath });
         return await runCodingPrompt(event, requestId, assistantInfo, prompt, {
-            responseMode: targetFilePath ? 'selection' : 'message', target: targetFilePath, source: code,
+            responseMode: targetFilePath ? 'selection' : 'message', target: targetFilePath, source: code, reviewWorkspace: data.reviewWorkspace, originalTask: instruction,
         });
     } catch (error) {
         sendCodingEvent(event, AiCodingAgentChannels.on_off.STREAM_ERROR, {
@@ -2078,7 +2150,7 @@ async function handleFixCode(event, data) {
         }
         const prompt = buildFixCodePrompt({error: repairTask?.record.request || error, language, code, context, targetFilePath});
         const result = await runCodingPrompt(event, requestId, assistantInfo, prompt, {
-            responseMode: targetFilePath ? 'selection' : 'message', target: targetFilePath, source: code,
+            responseMode: targetFilePath ? 'selection' : 'message', target: targetFilePath, source: code, reviewWorkspace: data.reviewWorkspace, originalTask: error,
             repairTask, developerAnswers: repairTask && [...repairTask.record.answers],
         });
         if (repairTask && result.success) {

@@ -1,3 +1,4 @@
+import CandidateReport from './CandidateReport';
 import {answerPaths} from '../../utils/ai/generation/repairDecision';
 import React, {useEffect, useRef, useState} from 'react';
 import {Button, Callout, Dialog, Icon, TextArea} from '@blueprintjs/core';
@@ -82,6 +83,7 @@ export default function AiCodingDecisionDialog({decision, generation, onAnswer, 
             <div className={styles['decision-body']}>
                 {current ? <>
                     <h4 ref={heading} tabIndex={-1}>{current.question}</h4>
+                    {decision.comparison && <CandidateReport report={decision.comparison}/>}
                     {current.options.map((option, i) => (
                         <button key={option} type="button" disabled={sending} className={styles['decision-option']}
                             onClick={() => choose(option)}>
@@ -90,7 +92,7 @@ export default function AiCodingDecisionDialog({decision, generation, onAnswer, 
                             </span>
                         </button>
                     ))}
-                    <div className={styles['decision-custom']}>
+                    {!decision.comparison && <div className={styles['decision-custom']}>
                         <button type="button" aria-label="Focus custom answer" onClick={() => field.current?.focus()}><kbd>{customKey}</kbd></button>
                         <TextArea fill rows={2} placeholder="Your answer..." aria-label="Your answer"
                             inputRef={field} disabled={sending} maxLength={4000} value={custom} onChange={event => setCustom(event.target.value)}
@@ -102,7 +104,7 @@ export default function AiCodingDecisionDialog({decision, generation, onAnswer, 
                                 }
                             }}/>
                         <Button icon="arrow-right" aria-label="Use your answer" disabled={sending || !custom.trim()} onClick={() => choose(custom)}/>
-                    </div>
+                    </div>}
                     {scopeLabel(custom)}
                 </> : <div ref={heading} tabIndex={-1} aria-label="Answer summary">
                     {questions.map(({question, options}, i) => (
@@ -120,7 +122,7 @@ export default function AiCodingDecisionDialog({decision, generation, onAnswer, 
                 {error && <Callout intent="danger" role="alert">{error}</Callout>}
             </div>
             <div className={styles['decision-actions']}>
-                    {current && <span>{current.options.length ? 'Press 1–' + customKey : 'Press 1 to type'} · Enter to use your own answer</span>}
+                    {current && !decision.comparison && <span>{current.options.length ? 'Press 1–' + customKey : 'Press 1 to type'} · Enter to use your own answer</span>}
                     <Button onClick={onStop} disabled={sending}>Cancel</Button>
                     {!current && <Button intent="primary" loading={sending} onClick={() => submit(answers)}>Submit answers</Button>}
             </div>

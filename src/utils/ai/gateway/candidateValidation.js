@@ -1,0 +1,41 @@
+import {workspaceMetadataContract} from '../generation/workspaceMetadata';
+import {validateAiWorkspaceCandidate} from '../../../components/editor/utils/validateAiWorkspaceCandidate';
+import {validateGeneratedPluginFiles} from '../../../components/editor/utils/validateGeneratedPluginFiles';
+import {getExplicitQuotedAssignmentViolations} from '../../../components/editor/utils/aiCodingAgentEditGuards';
+import {checkPublishingWorkspace} from '../../plugins/publishing/publishingWorkspace';
+import {typecheckPluginWorkspace} from '../../sdk/pluginWorkspaceTypecheck';
+import {runPluginWorkspaceTests} from '../../plugins/runtime/pluginTestRunner';
+import {maskPromptSecrets} from './promptSecrets';
+
+export function candidateValidator({workspace, task, assertActive, build, requiredInteractionPaths = []}) {
+    const metadata = workspaceMetadataContract(workspace, task);
+    return async files => {
+        assertActive();
+        const errors = [];
+        let checks = [];
+        try {
+            errors.push(...(metadata?.validate(files) || []), ...validateGeneratedPluginFiles(files, {workspaceFiles: workspace, requiredInteractionPaths}).errors,
+                ...getExplicitQuotedAssignmentViolations(task, files, files.length === 1 ? files[0].path : ''));
+            const source = {label: 'Source and task requirements', status: errors.length ? 'failed' : 'passed'};
+            checks = [source];
+            if (!errors.length) errors.push(...await validateAiWorkspaceCandidate({
+                files, workspaceFiles: workspace, readWorkspace: () => workspace, assertActive, requiredInteractionPaths,
+                checkPublishing: checkPublishingWorkspace, newPlugin: true,
+                typecheck: ({latestContent}) => typecheckPluginWorkspace(latestContent),
+                build: async ({latestContent}) => {
+                    try { await build(latestContent); return {success: true}; }
+                    catch (error) { return {success: false, error: error.message}; }
+                },
+                runTests: ({latestContent}) => runPluginWorkspaceTests(latestContent),
+                onVerification: report => {
+                    checks = [source, ...report.checks.map(({label, status}) =>
+                        ({label, status: ['pending', 'running'].includes(status) ? 'not-run' : status}))];
+                },
+            }));
+        } catch (error) {
+            errors.push(error.message || 'Candidate validation failed.');
+        }
+        assertActive();
+        return {checks, errors: errors.slice(0, 8).map(error => maskPromptSecrets(String(error)).slice(0, 700))};
+    };
+}
