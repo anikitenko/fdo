@@ -108,7 +108,7 @@
         >
       </div>
       <nav class="guide-toc" aria-label="AI coding guide">
-        <a href="#assistant">Coding workflow</a><a href="#skills">Skills</a
+        <a href="#assistant">Coding workflow</a><a href="#ai-gateway">AI Gateway</a><a href="#skills">Skills</a
         ><a href="#mcp">MCP tools</a><a href="#hooks">Hooks</a
         ><a href="#setup">Set up in FDO</a>
       </nav>
@@ -149,6 +149,58 @@
             >Read the AI coding workflow ↗</a
           >
           · <a href="workspace-history.html">Keep workspace restore points</a>
+        </p>
+      </section>
+      <section id="ai-gateway" aria-labelledby="gateway-heading">
+        <p class="eyebrow">DESKTOP ARCHITECTURE · <a href="https://github.com/anikitenko/fdo/pull/65">PR #65 ↗</a></p>
+        <h2 id="gateway-heading">How the AI Gateway handles a repair</h2>
+        <p>
+          The Gateway runs inside FDO. It turns model replies into questions,
+          explanations or proposed edits. The editor checks those edits against
+          your workspace before applying them. Explore three request paths in
+          the desktop version under review.
+        </p>
+        <div class="gateway-map" role="group" aria-label="AI Gateway request paths">
+          <fieldset>
+            <legend>Choose a request path</legend>
+            <label><input type="radio" name="gateway-path" value="repair" checked />ZIP repair</label>
+            <label><input type="radio" name="gateway-path" value="backup" />Fallback</label>
+            <label><input type="radio" name="gateway-path" value="consensus" />Consensus</label>
+          </fieldset>
+          <div class="gateway-paths" aria-live="polite">
+            <ol class="gateway-repair" aria-label="ZIP repair">
+              <li><span>01 / Editor</span><strong>Read the report</strong>Match ZIP findings to the current source files.</li>
+              <li><span>02 / Provider</span><strong>Propose a fix</strong>Return edits for the affected file or ask a question.</li>
+              <li><span>03 / Gateway</span><strong>Check the reply</strong>Match edits to the captured source and pause for choices.</li>
+              <li><span>04 / Editor</span><strong>Verify the fix</strong>Recheck the source and confirm any extra manifest change.</li>
+            </ol>
+            <ol class="gateway-backup" aria-label="Fallback">
+              <li><span>01 / Provider</span><strong>Step interrupted</strong>The primary provider times out or hits a rate limit.</li>
+              <li><span>02 / Gateway</span><strong>Check consent</strong>Check the backup, local-only rules and remaining budget.</li>
+              <li><span>03 / Backup</span><strong>Retry one step</strong>Send filtered context to the approved provider.</li>
+              <li><span>04 / Editor</span><strong>Verify the reply</strong>Apply the same scope and workspace checks.</li>
+            </ol>
+            <ol class="gateway-consensus" aria-label="Consensus">
+              <li><span>01 / Editor</span><strong>Capture source</strong>Keep one baseline for the original task and approved files.</li>
+              <li><span>02 / Providers</span><strong>Draft separately</strong>Approved models work from the same starting files.</li>
+              <li><span>03 / Gateway</span><strong>Compare edits</strong>Check each draft and test compatible combinations.</li>
+              <li><span>04 / Editor</span><strong>Resolve conflicts</strong>Choose a proposal or keep your files. FDO rechecks the result.</li>
+            </ol>
+          </div>
+          <div class="gateway-note" role="note">
+            <span class="gateway-repair"><strong>Local check</strong> A local pass checks source only. Signing, upload and registry review come later.</span>
+            <span class="gateway-backup"><strong>Stop condition</strong> An unapproved destination or exhausted budget stops the handoff.</span>
+            <span class="gateway-consensus"><strong>Developer choice</strong> Agreement between models cannot override a failed check.</span>
+          </div>
+        </div>
+        <p>
+          FDO can save an interrupted repair for you to resume. Chat and
+          installed plugins have separate task records. With local tracing on,
+          the Observability dashboard shows retries, latency and estimated cost
+          without storing prompts, source or replies in Gateway traces.
+        </p>
+        <p>
+          <a href="https://github.com/anikitenko/fdo/blob/97361fdac6fa327ac6b17bf5b48c23cf51b5ef29/docs/ai-gateway.md#how-the-desktop-gateway-works">Read the implementation and Mermaid diagrams ↗</a>
         </p>
       </section>
       <section id="skills">
