@@ -13,3 +13,15 @@ test('finds a plugin action by its description and excludes unrelated commands',
     fireEvent.click(screen.getByRole('menuitem', {name: /Inspect/}));
     expect(perform).toHaveBeenCalledTimes(1);
 });
+
+test('opens the plugin popover only after search closes and returns focus', async () => {
+    const perform = jest.fn();
+    const setShow = jest.fn();
+    const actions = [{id: 'navigate-test', name: 'Example plugin', section: 'Installed plugins', performAfterClose: true, perform}];
+    const {rerender} = render(<CommandBar show setShow={setShow} actions={actions}/>);
+    fireEvent.click(screen.getByRole('menuitem', {name: /Example plugin/}));
+    expect(setShow).toHaveBeenCalledWith(false);
+    expect(perform).not.toHaveBeenCalled();
+    rerender(<CommandBar show={false} setShow={setShow} actions={actions}/>);
+    await waitFor(() => expect(perform).toHaveBeenCalledTimes(1));
+});
