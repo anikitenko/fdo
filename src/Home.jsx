@@ -1094,6 +1094,7 @@ export const Home = () => {
                 name: plugin.name,
                 subtitle: `${plugin.author} | ${plugin.version}`,
                 keywords: plugin.description,
+                performAfterClose: true,
                 perform: () => {
                     buttonMenuRef.current?.click();
                     setTimeout(() => {

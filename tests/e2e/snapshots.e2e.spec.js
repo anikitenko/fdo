@@ -8,6 +8,14 @@ function workspaceTreeIdsFrom(state) {
   return raw.filter((id) => typeof id === 'string' && !id.startsWith('/node_modules') && !id.startsWith('/dist'));
 }
 
+async function dismissSnapshotToast(toast) {
+  // The Close button becomes visible before Blueprint finishes mounting the toast.
+  // Starting its exit during that transition can leave both animations active.
+  await expect(toast).toHaveClass(/\bbp6-toast-(?:appear|enter)-done\b/);
+  await toast.getByRole('button', {name: 'Close', exact: true}).click();
+  await expect(toast).toBeHidden();
+}
+
 async function createSnapshotFromToolbar(win) {
   await win.getByRole('button', {name: 'Snapshot', exact: true}).click();
   const toast = win.locator('.bp6-toast').filter({hasText: /Workspace snapshot “.+” saved\./}).first();
@@ -23,8 +31,7 @@ async function createSnapshotFromToolbar(win) {
   }
   // Blueprint pauses expiry while hovered. A new toast can cover the toolbar
   // under the pointer, so acknowledge it before the next toolbar interaction.
-  await toast.getByRole('button', {name: 'Close', exact: true}).click();
-  await expect(toast).toBeHidden();
+  await dismissSnapshotToast(toast);
 }
 
 // These tests require the app to be built: npm run build
@@ -104,7 +111,7 @@ test.describe('Snapshots E2E', () => {
     await itemsLocator.nth(targetIdx).click();
     // Menu should close and a toast should appear
     await expect(menu).toBeHidden();
-    await win.waitForSelector('.bp6-toast', { timeout: 5000 });
+    await dismissSnapshotToast(win.locator('.bp6-toast').filter({hasText: /restored in the editor/}));
   });
 
   test('Blueprint intents and focusable toolbar buttons', async () => {
@@ -128,8 +135,7 @@ test.describe('Snapshots E2E', () => {
     await win.keyboard.up('Shift');
     await win.keyboard.up(process.platform === 'darwin' ? 'Meta' : 'Control');
 
-    // Be robust to multiple toasts; assert a toast appeared
-    await win.locator('.bp6-toast').first().waitFor({ timeout: 5000 });
+    await dismissSnapshotToast(win.locator('.bp6-toast').filter({hasText: /Workspace snapshot “.+” saved/}));
   });
 
   test('Error handling: quota exceeded surfaces danger toast', async () => {
@@ -150,10 +156,12 @@ test.describe('Snapshots E2E', () => {
 
     try {
       await win.getByRole('button', {name: 'Snapshot', exact: true}).click();
-      const error = win.locator('.bp6-toast').filter({hasText: /Failed to persist snapshot/i}).first();
+      const error = win.locator('.bp6-toast').filter({hasText: /Failed to persist snapshot/i});
+      await expect(error).toHaveCount(1);
       await expect(error).toBeVisible();
-      await error.getByRole('button', {name: 'Close', exact: true}).click();
-      await expect(error).toBeHidden();
+      await expect(error).toHaveClass(/bp6-intent-danger/);
+      await expect(win.locator('.bp6-toast').filter({hasText: /Workspace snapshot “.+” saved/})).toHaveCount(0);
+      await dismissSnapshotToast(error);
     } finally {
       await win.evaluate(() => {
         const storage = window.localStorage;

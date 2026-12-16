@@ -1,3 +1,5 @@
+import {assertLocal, createProviderRoute} from '../utils/ai/gateway/providerRoute';
+import {fitsStep, providerProfile} from '../utils/ai/gateway/providerProfile';
 import {maskPromptSecrets} from '../utils/ai/gateway/promptSecrets';
 import {gatewayTasks} from '../utils/ai/gateway/aiGateway';
 import {openRepair, repairCommand} from '../utils/ai/gateway/repairTasks';
@@ -28,7 +30,7 @@ import {sharedLogicAuthoringInstructions} from '../utils/sdk/sharedLogicAuthorin
 import {installedRegistrationDecorators} from '../utils/sdk/installedRegistrationDecorators';
 import {registrationDecoratorInstructions} from '../utils/sdk/registrationDecoratorContract';
 import {enforceCodingResponseSize} from '../utils/ai/generation/codingResponseSize';
-import {withUsageContext, usageLedger} from "../utils/ai/billing/ledger";
+import {withUsageContext, usageLedger, currentTurnUsage} from "../utils/ai/billing/ledger";
 import {codingFirstResponseTimeoutMs, codingAnswerIdleTimeoutMs} from "../utils/ai/generation/codingRequestPolicy.cjs";
 import {inspectCloudflareModel} from "../utils/ai/providers/cloudflareProvider.cjs";
 import {inspectOpenCodeModel} from "../utils/ai/providers/opencodeProvider.cjs";
@@ -292,22 +294,22 @@ function normalizeRouteJudgePayload(parsed = {}) {
 }
 
 // Select a coding assistant from settings
-function selectCodingAssistant(assistantId) {
+function selectCodingAssistant(assistantId, routing) {
     const list = assistantRecords(settings, 'coding');
-    
-    // If assistantId is provided, find that specific assistant
-    if (assistantId) {
-        const assistant = list.find(a => a.id === assistantId);
-        if (assistant) return assistantCredentials(settings, 'coding', assistant);
-        throw new Error("The selected AI Coding assistant no longer exists. Select an assistant again in the Editor.");
-    }
-    
-    // Otherwise, fall back to default or first
-    const assistantInfo = list.find(a => a.default) || list[0];
-    if (!assistantInfo) {
-        throw new Error("No AI Coding assistant found. Please add one in Settings → AI Assistants.");
-    }
-    return assistantCredentials(settings, 'coding', assistantInfo);
+    const selected = assistantId ? list.find(a => a.id === assistantId) : list.find(a => a.default) || list[0];
+    if (!selected) throw new Error(assistantId
+        ? "The selected AI Coding assistant no longer exists. Select an assistant again in the Editor."
+        : "No AI Coding assistant found. Please add one in Settings → AI Assistants.");
+    const localOnly = settings.get('ai.localOnly', false) === true || selected.localOnly === true || routing?.localOnly === true;
+    assertLocal(selected, localOnly);
+    return {...assistantCredentials(settings, 'coding', selected), routing: {...routing, localOnly}};
+}
+
+function hasAssignedExtensions(assistant) {
+    return assistant.provider === 'codex-cli' && !!(
+        selectedCodexSkills(settings.get('ai.codexSkills', []), assistant.id).length ||
+        selectedCodexHooks(settings.get('ai.codexHooks', []), assistant.id).length ||
+        selectedCodexMcpServers(settings.get('ai.codexMcpServers', []), assistant.id).length);
 }
 
 function updateCodexAssistantState(assistantInfo, patch = {}) {
@@ -993,7 +995,23 @@ async function runCodingPrompt(event, requestId, assistantInfo, prompt, { image 
             saved: repairTask?.record.repair.usage,
             checkpoint: repairTask ? usage => repairTask.save({usage}) : undefined,
             limits: settings.get('ai.codingRecoveryLimits', {})});
-        updateActiveCodingRequest(requestId, {gateway, recovery, mode, target, repairTask});
+        const route = createProviderRoute({
+            primary: assistantInfo, policy: assistantInfo.routing,
+            configured: () => assistantRecords(settings, 'coding'),
+            resolve: record => assistantCredentials(settings, 'coding', record),
+            cancelled: () => isActiveCodingRequestCancelled(requestId),
+            restricted: hasAssignedExtensions,
+            report: info => {
+                const {name, provider, model, attempt, reason, requests, tokens} = info;
+                const usage = currentTurnUsage();
+                const label = `${name || provider} (${provider} · ${model})`;
+                const total = usage.totalTokens == null ? '' : ` · ${usage.totalTokens} reported tokens`;
+                sendBackendStatus(event, requestId,
+                    `${reason} → ${label} · attempt ${attempt} · ${requests} recovery request${requests === 1 ? '' : 's'} · ${tokens.toLocaleString()} tokens reserved or used${total}`,
+                    {phase: 'provider-handoff', ...info, usage});
+            },
+        });
+        updateActiveCodingRequest(requestId, {gateway, recovery, route, mode, target, repairTask});
         let metadata;
         const finalizeResponse = async result => {
             if (!result?.success || typeof result.content !== 'string') return result;
@@ -1042,16 +1060,8 @@ async function runCodingPrompt(event, requestId, assistantInfo, prompt, { image 
         }
         if (initialEvidence && !staged) prompt = `${prompt}\n\n${initialEvidence}`;
         if (!staged && ["codex-cli", "gemini-cli"].includes(assistantInfo.provider)) {
-            const entry = usageLedger.begin(assistantInfo.provider, assistantInfo.model);
-            try {
-                const result = await runCodingPromptAttempt(event, requestId, assistantInfo, prompt, {image, processWorkspace});
-                entry.finish(result.success ? 'completed' : 'failed');
-                return await finalizeResponse(result);
-            } catch (error) {
-                entry.finish('failed');
-                //noinspection ExceptionCaughtLocallyJS
-                throw error;
-            }
+            const result = await runCodingPromptAttempt(event, requestId, assistantInfo, prompt, {image, processWorkspace});
+            return await finalizeResponse(result);
         }
         const transientBudget = {remaining: 1};
         const runCompletePrompt = (taskPrompt, stageOptions = {}) => withCodingOutputRecovery({
@@ -1359,40 +1369,59 @@ async function runCodingPromptAttempt(event, requestId, assistantInfo, prompt, o
             }
             const {workspaceStep, planStage, responseSchema} = options;
             const guide = workspaceStep === '/SKILL.md' && responseSchema && !responseSchema.properties?.path;
-            const attempt = active.gateway.begin({
-                requireDecision: !!decisionSchema,
-                ...(workspaceStep ? {stepId: workspaceStep, target: workspaceStep,
-                    mode: planStage || !workspaceStep.startsWith('/') ? 'plan' : guide ? 'guide' : 'file',
-                    compact: !!responseSchema?.properties?.edits, recovery: !!responseSchema?.properties?.outcome,
-                    singleRange: responseSchema?.properties?.edits?.maxItems === 1,
-                    onFileReply: options.onFileReply, compactDiagnostic: options.compactDiagnostic,
-                    validateWorkspaceFile} : {}),
-            });
-            try {
-                const outputTokens = Math.min(options.maxOutputTokens || CODING_MAX_OUTPUT_TOKENS, CODING_MAX_OUTPUT_TOKENS);
-                const step = planStage ? 'plan' : workspaceStep || active.mode;
-                const result = await active.recovery.run(step, outputTokens, admit =>
-                    runProviderAttempt(event, requestId, assistantInfo, nextPrompt, {...options, attempt, deferCompletion: true,
-                        onProviderDispatch: bytes => {
-                            if (isActiveCodingRequestCancelled(requestId)) throw new AiCodingRequestCancelledError();
-                            admit(bytes);
-                            options.onProviderDispatch?.();
-                        },
-                        ...(decisionSchema ? {responseSchema: decisionSchema,
-                            maximumResponseCharacters: Math.min(options.maximumResponseCharacters ?? 48000, 48000)} : {})}),
-                () => getActiveCodingRequestState(requestId)?.cancel?.());
-                if (!result.success) {
-                    attempt.block('Provider failed');
-                    return result;
+            const outputTokens = Math.min(options.maxOutputTokens || CODING_MAX_OUTPUT_TOKENS, CODING_MAX_OUTPUT_TOKENS);
+            const step = planStage ? 'plan' : workspaceStep || active.mode;
+            const requirements = {outputTokens, inputBytes: Buffer.byteLength(nextPrompt), image: !!options.image,
+                schema: !!(decisionSchema || responseSchema), streaming: !options.bufferedResponse,
+                tools: !!(options.cliSession?.hooks?.length || options.cliSession?.mcpServers?.length || options.cliSession?.skills?.length)};
+            return active.route(step, requirements, async (destination, handoff) => {
+                const attempt = active.gateway.begin({
+                    requireDecision: !!decisionSchema,
+                    ...(workspaceStep ? {stepId: workspaceStep, target: workspaceStep,
+                        mode: planStage || !workspaceStep.startsWith('/') ? 'plan' : guide ? 'guide' : 'file',
+                        compact: !!responseSchema?.properties?.edits, recovery: !!responseSchema?.properties?.outcome,
+                        singleRange: responseSchema?.properties?.edits?.maxItems === 1,
+                        onFileReply: options.onFileReply, compactDiagnostic: options.compactDiagnostic,
+                        validateWorkspaceFile} : {}),
+                });
+                try {
+                    const input = handoff ? maskPromptSecrets(nextPrompt, {apiKey: assistantInfo.apiKey}) : nextPrompt;
+                    const result = await active.recovery.run(step, outputTokens, admit =>
+                        runProviderAttempt(event, requestId, destination, input, {...options, attempt, deferCompletion: true,
+                            ...(handoff ? {cliSession: undefined, fallbackStep: {...requirements, localOnly: handoff.localOnly}} : {}),
+                            onProviderDispatch: bytes => {
+                                if (isActiveCodingRequestCancelled(requestId)) throw new AiCodingRequestCancelledError();
+                                if (handoff) {
+                                    handoff.verify();
+                                    assertLocal(destination, settings.get('ai.localOnly', false) === true);
+                                }
+                                admit(bytes);
+                                options.onProviderDispatch?.();
+                                if (handoff) {
+                                    sendCodingEvent(event, AiCodingAgentChannels.on_off.STREAM_DELTA, {requestId, type: 'reset'});
+                                    handoff.report(active.recovery.usage());
+                                }
+                            },
+                            ...(decisionSchema ? {responseSchema: decisionSchema,
+                                maximumResponseCharacters: Math.min(options.maximumResponseCharacters ?? 48000, 48000)} : {})}),
+                    () => getActiveCodingRequestState(requestId)?.cancel?.(), {
+                        provider: destination.provider, model: destination.model, handoff: !!handoff, minimumBytes: requirements.inputBytes,
+                        rate: usageLedger.rates?.[rateKey(destination.provider, destination.model)],
+                    });
+                    if (!result.success) {
+                        attempt.block('Provider failed');
+                        return result;
+                    }
+                    if (isActiveCodingRequestCancelled(requestId)) throw new AiCodingRequestCancelledError();
+                    const normalized = attempt.finish(result.content);
+                    if (!normalized) throw new Error('The provider attempt was superseded.');
+                    handoff?.report({...active.recovery.usage(), completed: true});
+                    return {...result, ...normalized};
+                } catch (error) {
+                    attempt.block(error.code || 'Provider failed');
+                    throw error;
                 }
-                if (isActiveCodingRequestCancelled(requestId)) throw new AiCodingRequestCancelledError();
-                const normalized = attempt.finish(result.content);
-                if (!normalized) throw new Error('The provider attempt was superseded.');
-                return {...result, ...normalized};
-            } catch (error) {
-                attempt.block(error.code || 'Provider failed');
-                throw error;
-            }
+            });
         },
     });
     const generate = async task => {
@@ -1440,7 +1469,7 @@ async function runCodingPromptAttempt(event, requestId, assistantInfo, prompt, o
     return result;
 }
 
-async function runProviderAttempt(event, requestId, assistantInfo, prompt, {image = null, suppressOutputLimitError = false, suppressProviderTimeoutError = false, suppressTransientError = false, maxOutputTokens, maximumResponseCharacters, responseSchema, bufferedResponse, workspaceStep, deferCompletion = false, cliSession, onProviderDispatch, attempt} = {}) {
+async function runProviderAttempt(event, requestId, assistantInfo, prompt, {image = null, suppressOutputLimitError = false, suppressProviderTimeoutError = false, suppressTransientError = false, maxOutputTokens, maximumResponseCharacters, responseSchema, bufferedResponse, workspaceStep, deferCompletion = false, cliSession, onProviderDispatch, attempt, fallbackStep} = {}) {
     const attemptStartedAt = Date.now();
     const stepDetails = workspaceStep ? {workspaceStep} : {};
     // Planning and file generation both honor the saved thinking preference.
@@ -1475,7 +1504,7 @@ async function runProviderAttempt(event, requestId, assistantInfo, prompt, {imag
             : prompt;
         const scopedPrompt = maskPromptSecrets(`${PLUGIN_WORKSPACE_ONLY_PROMPT}\n\n${providerPrompt}`, {apiKey: assistantInfo.apiKey});
         if (isCliProvider) {
-            const entry = workspaceStep ? usageLedger.begin(assistantInfo.provider, assistantInfo.model) : null;
+            const entry = usageLedger.begin(assistantInfo.provider, assistantInfo.model);
             try {
                 const options = {deferCompletion, maximumResponseCharacters, cliSession, onProviderDispatch, attempt};
                 const result = assistantInfo.provider === 'codex-cli'
@@ -1512,6 +1541,7 @@ async function runProviderAttempt(event, requestId, assistantInfo, prompt, {imag
                 assistantInfo = {...assistantInfo, modelMetadata};
             }
         }
+        assertLocal(assistantInfo, assistantInfo.routing?.localOnly || fallbackStep?.localOnly);
         reserveLiveAiTestRequest();
         const llm = await createCodingLlm(assistantInfo, true, reviewReport);
         recordE2ECodingLifecycle("provider-created", requestId, {provider: assistantInfo?.provider || ""});
@@ -1600,6 +1630,10 @@ async function runProviderAttempt(event, requestId, assistantInfo, prompt, {imag
             maxOutputTokens: Math.min(maxOutputTokens || CODING_MAX_OUTPUT_TOKENS, CODING_MAX_OUTPUT_TOKENS)});
         const inputBytes = Buffer.byteLength(scopedPrompt) + Buffer.byteLength(JSON.stringify(llm.messages || []))
             + Buffer.byteLength(JSON.stringify(responseSchema || {})) + (image?.length || 0);
+        if (fallbackStep && !fitsStep(providerProfile(assistantInfo),
+            {...fallbackStep, inputBytes: inputBytes - (image?.length || 0)})) {
+            throw new Error('The fallback cannot accept this complete step. No workspace content was sent to it.');
+        }
         onProviderDispatch?.(inputBytes);
         const resp = await Promise.race([
             sendCodingLlmRequest(llm, scopedPrompt, image, {
@@ -1855,7 +1889,7 @@ async function handleGenerateCode(event, data) {
     console.log('[AI Coding Agent Backend] Generate code request', { requestId, language, promptLength: prompt?.length, assistantId });
 
     try {
-        const assistantInfo = selectCodingAssistant(assistantId);
+        const assistantInfo = selectCodingAssistant(assistantId, data.routing);
         console.log('[AI Coding Agent Backend] Assistant selected', { name: assistantInfo.name, provider: assistantInfo.provider, model: assistantInfo.model });
 
         const fullPrompt = buildGenerateCodePrompt({prompt, language, context, targetFilePath});
@@ -1976,7 +2010,7 @@ async function handleEditCode(event, data) {
     console.log('[AI Coding Agent Backend] Edit code request', { requestId, language, instructionLength: instruction?.length, assistantId });
 
     try {
-        const assistantInfo = selectCodingAssistant(assistantId);
+        const assistantInfo = selectCodingAssistant(assistantId, data.routing);
 
         const prompt = buildEditCodePrompt({ instruction, language, code, context, targetFilePath });
         return await runCodingPrompt(event, requestId, assistantInfo, prompt, {
@@ -2000,7 +2034,7 @@ async function handleExplainCode(event, data) {
     console.log('[AI Coding Agent Backend] Explain code request', { requestId, language, codeLength: code?.length, assistantId });
 
     try {
-        const assistantInfo = selectCodingAssistant(assistantId);
+        const assistantInfo = selectCodingAssistant(assistantId, data.routing);
 
         const prompt = buildExplainCodePrompt(data);
         return await runCodingPrompt(event, requestId, assistantInfo, prompt);
@@ -2031,7 +2065,7 @@ async function handleFixCode(event, data) {
     console.log('[AI Coding Agent Backend] Fix code request', { requestId, language, codeLength: code?.length, assistantId });
 
     try {
-        const assistantInfo = selectCodingAssistant(assistantId);
+        const assistantInfo = selectCodingAssistant(assistantId, data.routing);
 
         let repairTask;
         if (data.workspaceId && data.repairTask && data.workspaceFiles?.some(file =>
@@ -2098,7 +2132,7 @@ async function handleSmartMode(event, data) {
     console.log('[AI Coding Agent Backend] Smart mode request', { requestId, language, promptLength: prompt?.length, hasCode: !!code, hasContext: !!context });
 
     try {
-        const assistantInfo = selectCodingAssistant(assistantId);
+        const assistantInfo = selectCodingAssistant(assistantId, data.routing);
         const fullPrompt = buildSmartModePrompt({ prompt, code, language, context, investigation:investigation===true });
         console.log('[AI Coding Agent Backend] Sending to coding backend');
         return await runCodingPrompt(event, requestId, assistantInfo, fullPrompt, investigation===true ? {investigationStep:true,maxOutputTokens:Number.isInteger(maxOutputTokens)?Math.max(800,Math.min(3000,maxOutputTokens)):3000} : {smartRequest: prompt, workspaceFiles: data.workspaceFiles, pluginId: data.pluginId});
@@ -2127,7 +2161,7 @@ async function handleRouteJudge(_event, data = {}) {
     } = data || {};
 
     try {
-        const assistantInfo = selectCodingAssistant(assistantId);
+        const assistantInfo = selectCodingAssistant(assistantId, data.routing);
         if (!assistantInfo?.provider || assistantInfo.provider === "codex-cli" || assistantInfo.provider === "gemini-cli") {
             return {
                 success: true,
@@ -2173,6 +2207,7 @@ async function handleRouteJudge(_event, data = {}) {
             ? await inspectOllamaModel(assistantInfo.baseUrl, assistantInfo.model, {apiKey: assistantInfo.apiKey,
                 ollamaOpenAICompatible: assistantInfo.ollamaOpenAICompatible, reuseCodingMetadata: true})
             : undefined;
+        assertLocal({...assistantInfo, modelMetadata: ollamaMetadata}, assistantInfo.routing.localOnly);
         const routerLlm = new LLM({
             accountId: assistantInfo.accountId,
             firstResponseTimeoutMs: codingFirstResponseTimeoutMs(assistantInfo),
@@ -2292,7 +2327,7 @@ async function handlePlanCode(event, data) {
             if (repairTask.record.repair.direct) throw new Error('Resume the saved Fix request from its original file.');
             repairPaths = repairTask.record.repair.paths;
         }
-        const assistantInfo = selectCodingAssistant(assistantId);
+        const assistantInfo = selectCodingAssistant(assistantId, data.routing);
         const focusedEdit = !image && !checkpointId && isExplicitMultiFileEdit(userRequirements || prompt, workspaceFiles);
         const executionMode = focusedEdit || /EXECUTION MODE:\s*WORKSPACE TASK IMPLEMENTATION/i.test(prompt || "")
             || isExistingPluginFeatureRequest({prompt: userRequirements || prompt, workspaceFiles});

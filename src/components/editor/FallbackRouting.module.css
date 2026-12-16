@@ -1,0 +1,18 @@
+.routing, .status {
+    margin-top: 8px;
+    border: 1px solid rgba(128, 145, 165, .35);
+    border-radius: 6px;
+    overflow-wrap: anywhere;
+    font-size: 13px;
+    line-height: 1.45;
+}
+.routing summary { cursor: pointer; padding: 7px 10px; font-weight: 600; }
+.routing summary span { float: right; font-weight: 400; }
+.controls { display: grid; gap: 10px; border: 0; min-width: 0; padding: 4px 10px 12px; margin: 0; }
+.controls p { margin: 0; }
+.controls label { display: flex; align-items: flex-start; gap: 8px; font-weight: 500; }
+.controls input { margin: 3px 0 0; flex-shrink: 0; }
+.controls small { display: block; font-size: 12px; opacity: .86; }
+.item { display: flex; align-items: center; justify-content: space-between; gap: 6px; }
+.item > div { min-width: 0; }
+.status { background: rgba(70, 140, 230, .10); padding: 8px 10px; }

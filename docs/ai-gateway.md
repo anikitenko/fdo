@@ -2,6 +2,18 @@
 
 FDO keeps one active task per editor workspace, Chat with AI session or installed plugin. A task belongs to its caller. Opening a task does not start a model request, authorize a file change or make another caller’s history available.
 
+## Opt in to provider fallback
+
+In **AI Coding Agent**, select the primary assistant and expand **Provider fallback**. Add configured coding assistants in the order they should be tried. Review each provider, model and endpoint, then check **Allow sharing with these assistants for this editor session**. Adding an assistant alone never authorizes a request. Editing the list, changing the selected assistant or workspace, or reloading the editor requires fresh consent.
+
+The selected assistant starts each step. A timeout, temporary provider failure or rate limit can move the failed step to the next eligible assistant. The backup receives that step's filtered prompt and relevant context. This can include workspace source, diagnostics, approved answers, earlier proposals and an attached image. Prompt filtering has the limitations described below. The backup uses its own configured credentials. Editor consent does not enable routing for Chat or plugins.
+
+* A handoff keeps accepted answers, completed files and the existing validation and write checks. It grants no new file or tool permissions. A correction to the same step continues at the current destination. Repeated entries and failed destinations are skipped.
+* Approval denials, policy rejections, invalid edits, authentication or billing errors, cancellation and exhausted recovery limits cannot trigger a handoff. Output formatting and validation use the existing recovery rules.
+* The editor shows the reason, destination, attempt number and cumulative recovery requests and tokens. Each additional dispatch spends the same recovery budget, priced at the destination's rate. Reservations include estimated input and allowed output even when a failed call returns no usage. They can exceed billed usage.
+* Automatic destinations are direct API integrations. A selected CLI can start the task. Automatic routing never launches a second CLI or transfers a Codex step with assigned hooks, skills or MCP tools. Image requests require affirmative image support. FDO checks structured output, streaming, input size and output allowance for the current step. The displayed limits are routing caps. Smaller known model limits take precedence and the provider can still reject a request.
+* For a local Ollama primary, **Only use local Ollama endpoints** restricts routing to native loopback endpoints and excludes known cloud models and remote execution metadata. FDO cannot verify how a custom local server processes requests. A local-only host or assistant setting also applies.
+
 ## Resume a repair
 
 Open AI Coding Agent in the same workspace. Expand **Inspect task and proposed changes** to compare the proposed files with current source and see recorded answers, findings, scope, remaining checks and recovery usage.

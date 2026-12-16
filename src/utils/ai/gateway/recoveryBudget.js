@@ -20,42 +20,55 @@ export function createRecoveryBudget({provider, model, rate, limits = {}, saved,
     const started = new Set(saved?.started);
     let {requests = 0, tokens = 0, cost = 0, elapsed = 0} = saved || {};
     if (saved?.inFlight != null) elapsed += Math.max(0, Date.now() - saved.inFlight);
-    const price = usage => estimateCost({provider, model, rate, usage}).totalCost;
+    const initial = {provider, model, rate};
+    const price = (usage, destination = initial) => estimateCost({...destination, usage}).totalCost;
     // Only priced APIs have a default dollar ceiling. An explicit cap
     // requires a usable estimate even for subscription-based transports.
     const configured = maxCostUsd ?? (Number.isFinite(price({input_tokens: 0, output_tokens: 0})) ? 5 : undefined);
 
-    const ceiling = saved?.ceiling === undefined ? configured : Math.min(saved.ceiling, configured ?? Infinity);
+    let ceiling = saved?.ceiling === undefined ? configured : Math.min(saved.ceiling, configured ?? Infinity);
     const persist = inFlight => checkpoint?.({started: [...started], requests, tokens, cost, elapsed, ceiling, inFlight});
 
-    function reserve(inputTokens, outputTokens) {
+    function check(inputTokens, outputTokens, destination) {
         if (requests >= maxRequests) throw new RecoveryLimitError('request');
         if (elapsed >= maxDurationMs) throw new RecoveryLimitError('time');
         if (tokens + inputTokens + outputTokens > maxTokens) throw new RecoveryLimitError('token');
-        const estimate = price({input_tokens: inputTokens, output_tokens: outputTokens});
+        const estimate = price({input_tokens: inputTokens, output_tokens: outputTokens}, destination);
+        // A switch from an unpriced CLI to a metered API must still install
+        // the default ceiling. A switch must never raise an existing ceiling.
+        if (ceiling === undefined && Number.isFinite(estimate)) ceiling = 5;
         if (ceiling !== undefined && (!Number.isFinite(estimate) || cost + estimate > ceiling)) {
             throw new RecoveryLimitError('estimated cost');
         }
+        return estimate;
+    }
+
+    function reserve(inputTokens, outputTokens, destination) {
+        const estimate = check(inputTokens, outputTokens, destination);
         requests++;
         tokens += inputTokens + outputTokens;
         cost += estimate || 0;
         return {inputTokens, outputTokens, estimate};
     }
 
-    async function run(step, outputTokens, dispatch, cancel) {
+    async function run(step, outputTokens, dispatch, cancel, destination = initial) {
+        // Do not even probe a fallback endpoint when no retry is left.
+        // Recheck and reserve the complete request at the transport boundary.
+        if (destination.handoff) check(destination.minimumBytes ?? 0, outputTokens, destination);
         let timer, since, last, expired;
         let timeout;
         const deadline = new Promise((_, reject) => { timeout = reject; });
         const admit = promptBytes => {
             if (expired) throw expired;
-            if (!started.has(step)) {
+            if (!started.has(step) && !destination.handoff) {
                 started.add(step);
                 persist();
                 return;
             }
             // Reserve a conservative text estimate before sending any data.
             // Never refund failed attempts or assume missing usage is free.
-            last = reserve(promptBytes, outputTokens);
+            started.add(step);
+            last = reserve(promptBytes, outputTokens, destination);
             if (since === undefined) {
                 since = Date.now();
                 timer = setTimeout(() => {
@@ -72,11 +85,11 @@ export function createRecoveryBudget({provider, model, rate, limits = {}, saved,
             if (elapsed + Date.now() - since >= maxDurationMs) throw new RecoveryLimitError('time');
             const usage = result?.usage;
             const actual = (usage?.input_tokens ?? last.inputTokens) + (usage?.output_tokens ?? Buffer.byteLength(result?.content || ''))
-                + (provider === 'gemini' ? usage?.reasoning_tokens || 0 : 0);
+                + (destination.provider === 'gemini' ? usage?.reasoning_tokens || 0 : 0);
             tokens += Math.max(0, actual - last.inputTokens - last.outputTokens);
             if (tokens > maxTokens) throw new RecoveryLimitError('token');
             if (ceiling !== undefined && usage?.input_tokens != null && usage?.output_tokens != null) {
-                const reported = price(usage);
+                const reported = price(usage, destination);
                 if (!Number.isFinite(reported)) throw new RecoveryLimitError('estimated cost');
                 cost += Math.max(0, reported - last.estimate);
                 if (cost > ceiling) throw new RecoveryLimitError('estimated cost');
@@ -90,5 +103,5 @@ export function createRecoveryBudget({provider, model, rate, limits = {}, saved,
             }
         }
     }
-    return {run};
+    return {run, usage: () => ({requests, tokens, cost})};
 }

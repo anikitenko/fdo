@@ -176,6 +176,11 @@ export const SnapshotProvider = ({children}) => {
       const currentVersion = virtualFS.fs.version();
       const tabs = virtualFS.tabs.get().filter((t) => t.id !== "Untitled").map((t) => ({id: t.id, active: t.active}));
       const created = virtualFS.fs.create(currentVersion.version, tabs, { quiet: true });
+      // The snapshotError subscriber reports persistence failures.
+      if (created.error) {
+        setCreating(false);
+        return null;
+      }
       pendingVersionRef.current = created.version;
       resetUnsaved();
       // Enhanced toast with the Rename quick action
@@ -245,6 +250,7 @@ export const SnapshotProvider = ({children}) => {
   }, [confirmSwitchTarget, switchTo]);
   const confirmSwitchCreateAndSwitch = useCallback(async () => {
     const created = await createSnapshot();
+    if (!created) return null;
     const target = confirmSwitchTarget;
     setConfirmSwitchTarget(null);
     if (target) await switchTo(target);

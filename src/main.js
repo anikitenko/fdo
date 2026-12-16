@@ -654,7 +654,12 @@ app.whenReady().then(async () => {
     const stopRegistryLifecycle = startRegistryLifecycleMonitor({onError: error => console.warn('[Registry lifecycle]', error.message)});
     app.once('before-quit', stopRegistryLifecycle);
 
-    try {await initializeObservabilityStorage();}
+    try {
+        await initializeObservabilityStorage();
+        // The renderer can query both APIs as soon as the first window loads.
+        await registerAiUsageHandlers();
+        observabilityHandlers = registerObservabilityHandlers({ipcMain});
+    }
     catch (error) {
         dialog.showErrorBox('Could not open observability storage', `${error.message}\nExisting data has been preserved. Resolve the problem and restart FDO.`);
         app.exit(1); return;
@@ -1018,8 +1023,6 @@ app.whenReady().then(async () => {
     app.once('before-quit', () => gitops.stop());
     registerSystemHandlers();
     registerPluginHandlers();
-    await registerAiUsageHandlers();
-    observabilityHandlers = registerObservabilityHandlers({ipcMain});
     registerAiChatHandlers();
     registerAiCodingAgentHandlers();
     registerAiCodingActivityHandlers({rendererUrl: MAIN_WINDOW_WEBPACK_ENTRY});
