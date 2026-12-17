@@ -203,6 +203,8 @@ Gateway traces are encrypted in local observability storage. They exclude prompt
 
 ## Workspace memory
 
+The [paired coding benchmark](ai-memory-benchmark.md) compares locally verified outcomes with memory disabled and enabled. Its task counts are separate from the Gateway dashboard’s logical steps.
+
 In the desktop editor, open **AI Coding Agent → Workspace memory** and turn on **Enable memory for this workspace**. Choose **Add note**, select a fact, case, preference or decision, then enter a note and optional evidence such as a file, test or commit. Avoid secrets and private source. FDO rejects some recognizable credentials, but detection is incomplete.
 
 Changing assistants preserves your notes and repair cases. Records stay on this device. Only a reference you approve can be added to a coding request. FDO keeps the consent prompt and your choice out of provider messages, conversation history, repair checkpoints and Gateway traces. Enabling memory does not import previous work. Chat, installed plugins, MCP clients and web exports have no memory access.
