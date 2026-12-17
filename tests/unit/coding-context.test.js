@@ -123,3 +123,21 @@ test('quoted references in conversation or a prior draft are withheld even if th
     expect(next.prompt).toContain(prompt);
     expect(next.prompt).not.toContain('17 findings to zero');
 });
+
+test.each([
+    ['SDK unavailable', {validator: undefined}],
+    ['SDK, host or policy mismatch', {host: 'changed'}],
+    ['memory unavailable', {read: async () => { throw new Error('PRIVATE'); }}],
+    ['editor context changed', {current: () => false}],
+    ['no in-scope registry findings', {targets: ['/unrelated.ts']}],
+    ['repair check unavailable', {publish: () => { throw new Error('PRIVATE'); }}],
+])('explain a withheld repair locally without changing the provider request: %s', async (reason, options) => {
+    const {assemble, inspect, ask} = setup(options);
+    const result = await assemble(input);
+    const report = inspect.mock.calls.at(-1)[0];
+    expect(report.items).toContainEqual(expect.objectContaining({source: 'repair', action: 'withheld', reason}));
+    expect(ask).not.toHaveBeenCalled();
+    expect(JSON.stringify(report)).not.toContain('PRIVATE');
+    expect(result.prompt).not.toContain(reason);
+    expect(result.prompt).not.toContain('Prior local registry');
+});

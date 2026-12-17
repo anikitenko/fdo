@@ -68,7 +68,14 @@ FDO_E2E_LIVE_AI=1 FDO_E2E_LIVE_AI_MODEL=gpt-6.3-astra \
   FDO_CODEX_PATH="$(command -v codex)" npm run test:memory-benchmark:codex
 ```
 
-Choose a model available in FDO. The command refuses CI, missing opt-in or a missing model. It checkpoints completed pairs in `artifacts/codex-memory-live.json`. A fresh run replaces the report. To continue an interrupted run on the same build and fixtures, add `FDO_MEMORY_RESUME=1`. The runner checks model, SDK, CLI version and pair order. An interrupted pair starts over and may consume additional requests. Keep any unpaired calls separate from the quality comparison.
+Choose a model available in FDO. The command refuses CI, missing opt-in or a missing model. It writes the baseline to `artifacts/codex-memory-live.json` and the harder suite to `artifacts/codex-memory-hard.json`. A fresh run copies the existing report to a unique `.bak` file first.
+
+### Reliability checks and recovery
+
+- Rebuild FDO after gateway changes. Run `npm run test:memory-benchmark` and `npm run test:e2e -- tests/e2e/ai-memory-benchmark.spec.js --workers=1` to exercise the checks without consuming a live model allowance. The Electron test substitutes the provider endpoint and checks which categories reach it.
+- The runner waits for workspace initialization and checks the seed SDK fingerprints. Each attempt records only category names and flags for previews, acknowledged decisions, inclusions, local conflicts, withheld references and missing reports. A local conflict review can only select the current requirements. A provider reference requires the configured destination, an allowed preview and a successful answer acknowledgement. The guard distinguishes a blocked preview from a reported inclusion without consent. These observations are local to the benchmark.
+- To resume, add `FDO_MEMORY_RESUME=1` to the original command. Version 2 checks the suite, model, SDK, request limit, repetitions, pair order and a digest of the bundled runner, host, preload and launch helper. FDO checks the configured CLI version before dispatch. Version 1 reports remain historical evidence and cannot be combined with version 2 trials.
+- The checkpoint records the pending condition before launch. Resume restarts the interrupted pair from fresh profiles, preserves earlier completed pairs and can use additional calls. Review `unpaired`, `summary.interruptions` and `summary.retrievalMisses`. Known extra calls and arms with unknown counts are separate from paired quality. A safety failure blocks resume. Treat `requiresReview` as a reason to inspect the evidence even if the numerical threshold passes.
 
 ### Trial design
 
@@ -159,8 +166,20 @@ The evaluator compares syntax trees for the explicitly scoped edits, ignoring fo
 
 #### Verification and interruptions
 
-The final summaries for both suites matched a fresh calculation from their saved rows. The audit checked that every task appeared once per round and verified run order, outcome flags, request counts and timing. All 110 offline memory and safety tests passed across 10 suites. The report omits model replies, so the audit could recompute scores from recorded outcomes but could not independently regrade the original edits.
+The final summaries for both suites matched a fresh calculation from their saved rows. The audit checked that every task appeared once per round and verified run order, outcome flags, request counts and timing. The original audit passed 110 tests across 10 suites. After the reliability changes, all 121 tests across 11 memory and safety suites and both offline Electron checks passed. The report omits model replies, so the audit could recompute scores from recorded outcomes but could not independently regrade the original edits.
 
-Three interrupted architecture pairs restarted from fresh profiles and remain under `unpaired`. The first interruption in round two could have been a blocked preview or an inclusion without a matching preview. The original guard combined those cases, leaving that event unresolved. The next stop recorded a blocked local conflict preview with no reference included. The runner then allowed only a local review using the current requirements for this task and kept sharing blocked. Two scored runs recorded SDK or host compatibility warnings. In round five the Electron page closed before scoring. Offline tests confirmed the private decision stays out of the prompt with both matching and changed SDK fingerprints. They cannot resolve the first live event.
+Three interrupted **pair attempts** on document coalescing restarted from fresh profiles. All three remain in the original `unpaired` records, outside the 20 scored pairs.
+
+| Round and attempt | Completed half | Interrupted half | Finding |
+| --- | --- | --- | --- |
+| 2, first | Off, 1 call | On, unknown | **Unresolved memory event.** The original guard used the same error for a blocked preview and a reported inclusion without a corresponding preview. |
+| 2, second | Off, 1 call | On, unknown | A local conflict preview was blocked. The recorded inclusion list was empty. The runner then allowed local review using current requirements while keeping sharing blocked. |
+| 5, first | On, 1 call | Off, unknown | The Electron page closed before scoring. |
+
+Two completed runs recorded SDK or host compatibility warnings. Tests with matching and changed SDK fingerprints kept the private decision out of the prompt. The historical data cannot establish which event occurred in the first stop. A successful restart cannot clear that uncertainty.
+
+The separate round-three repair miss recorded no reason. In an offline Electron replay the same guarded source retrieved the verified repair twice. Moving the source by one line caused the source fingerprint check to withhold it. Tests also isolated unavailable SDK evidence, incompatible versions, an invalidated editor context, a failed read and absent in-scope findings. These are reproducible ways to miss a lookup. None identifies the original cause. The new diagnostics preserve the reason without relaxing the matching rules.
 
 The 40 scored calls took 242.386 s off and 246.173 s on, or 15.15 s and 12.31 s per project-accepted result including mismatches. Three additional completed calls belonged to interrupted pairs. Request counts for the interrupted halves, total account usage, token counts and cost remain unknown.
+
+Phase 12 measures outcomes. [Phase 16](https://github.com/anikitenko/fdo/issues/94) tracks improvements to technical accuracy on a new held-out dataset. Keep the published phase 12 results and decision rule fixed.

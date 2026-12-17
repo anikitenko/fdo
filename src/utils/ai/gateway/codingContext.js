@@ -99,6 +99,7 @@ export function createCodingContext({files, intent, targets, primary, read, curr
         // Until every recipient has independent consent, keep the whole route clean.
         const isolated = !routed && !primary.routing?.enabled && destination(assistant) === pinned;
         let state;
+        let withheld = 'editor context changed';
         if (current() && intent) {
             try {
                 state = await read();
@@ -123,13 +124,14 @@ export function createCodingContext({files, intent, targets, primary, read, curr
             if (isolated && current()) {
                 try {
                     items.push(...retrieveRepairs({state, files, intent, targets: scope, host,
-                        sdk: validator?.capabilities.fingerprint, publish, semantic}));
-                } catch { /* Current diagnostics are optional. */ }
+                        sdk: validator?.capabilities.fingerprint, publish, semantic,
+                        onMiss: reason => { withheld = reason; }}));
+                } catch { withheld = 'repair check unavailable'; }
             }
         }
         if (!items.some(candidate => candidate.source === 'repair')) {
             record(item('repair', 'workspace', 'historical evidence', 10, '', 'private'),
-                'withheld', isolated ? 'no eligible current evidence' : 'handoff or shared draft');
+                'withheld', isolated ? withheld : 'handoff or shared draft');
         }
         const seen = new Set();
         let block = '';

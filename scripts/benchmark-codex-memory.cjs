@@ -1,4 +1,5 @@
 // Bundle the repository's existing validators, never a model response.
+const {createHash} = require('node:crypto');
 const fs = require('node:fs');
 const path = require('node:path');
 
@@ -12,7 +13,11 @@ async function main() {
         const outfile = path.join(dir, 'run.cjs');
         require('esbuild').buildSync({entryPoints: ['tests/memory/liveCodex.js'], outfile, bundle: true,
             platform: 'node', packages: 'external', format: 'cjs'});
-        await require(outfile).run();
+        const digest = createHash('sha256');
+        for (const file of [outfile, 'dist/main/index.js', 'dist/main/preload.js', 'tests/e2e/helpers/electronApp.js']) {
+            digest.update(fs.readFileSync(file));
+        }
+        await require(outfile).run(digest.digest('hex'));
     } finally {
         fs.rmSync(dir, {recursive: true, force: true});
     }

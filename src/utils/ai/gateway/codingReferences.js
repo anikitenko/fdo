@@ -20,16 +20,28 @@ export function withoutRepairReferences(value) {
         '[prior reference withheld]');
 }
 
-export function retrieveRepairs({state, files, intent, targets, host, sdk, publish, now = Date.now(), semantic = true}) {
-    if (!state?.enabled || state.error || !sdk || !publishingIntent(intent)) return [];
+export function retrieveRepairs({state, files, intent, targets, host, sdk, publish, now = Date.now(), semantic = true, onMiss}) {
+    // Local diagnostics only. Keep identifiers, source and private notes out of the report.
+    const miss = reason => {
+        onMiss?.(reason);
+        return [];
+    };
+    if (!state || state.error) return miss('memory unavailable');
+    if (!state.enabled) return miss('memory disabled');
+    if (!sdk) return miss('SDK unavailable');
+    if (!publishingIntent(intent)) return miss('not a publishing request');
     const eligible = state.entries.filter(entry => {
         const {outcome: prior, status} = entry.history.at(-1);
         return status === 'curated' && prior?.claim === 'local source pass' && prior.applied && prior.checked
             && prior.initial > 0 && prior.remaining === 0 && prior.checks.publishing === 'passed'
-            && !prior.rejected && !prior.reversal && prior.host === host && prior.sdk === sdk
-            && prior.policy === registryPolicyRevision;
+            && !prior.rejected && !prior.reversal;
     });
-    if (!eligible.length) return [];
+    if (!eligible.length) return miss('no verified repair');
+    const compatible = eligible.filter(entry => {
+        const {outcome} = entry.history.at(-1);
+        return outcome.host === host && outcome.sdk === sdk && outcome.policy === registryPolicyRevision;
+    });
+    if (!compatible.length) return miss('SDK, host or policy mismatch');
 
     const snapshot = workspaceRevision(files);
     const source = sourceRevision(files);
@@ -41,14 +53,16 @@ export function retrieveRepairs({state, files, intent, targets, host, sdk, publi
         if (!files.some(file => file.path === path && (!symbol || file.content.includes(symbol)))) return [];
         return [{path, code, symbol}];
     });
-    if (!findings.length) return [];
+    if (!findings.length) return miss('no in-scope registry findings');
     const explicit = codes.filter(code => intent.toUpperCase().includes(code));
     const tokens = words(intent);
     const query = semantic && buildSemanticEmbedding(intent);
     const ranked = [];
-    for (const entry of eligible) {
+    let sourceMatched = false;
+    for (const entry of compatible) {
         const {revision, updated, outcome} = entry.history.at(-1);
         if (outcome.before !== snapshot && outcome.sourceRevision !== source) continue;
+        sourceMatched = true;
         const matches = findings.filter(({code, symbol}) => outcome.symptoms.includes(code)
             && (!explicit.length || explicit.includes(code))
             && (!symbol || outcome.resolved.includes(symbol + ' references')));
@@ -81,6 +95,7 @@ export function retrieveRepairs({state, files, intent, targets, host, sdk, publi
             use: 'historical evidence', priority: 10, sharing: 'ask', text, bytes: Buffer.byteLength(text),
             validation: diagnostics, relevance: reasons.join(', '), score, method: semantic ? embeddingVersion : 'lexical'});
     }
+    if (!ranked.length) return miss(sourceMatched ? 'diagnostics changed' : 'source changed');
     return ranked.sort((a, b) => b.score - a.score || a.revision.localeCompare(b.revision)).slice(0, 1);
 }
 
