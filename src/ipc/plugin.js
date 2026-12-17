@@ -37,6 +37,7 @@ import ensureAndWrite from "../utils/filesystem/ensureAndWrite";
 import {Certs} from "../utils/system/certs";
 import {syncPluginDir} from "../utils/plugins/runtime/syncPluginDir";
 import {NotificationCenter} from "../utils/desktop/NotificationCenter";
+import {editorWorkspaceId} from './codingMemory';
 import {editorWindow} from "../utils/desktop/editorWindow";
 import {getIgnoreInstance} from "../utils/filesystem/getIgnoreInstance";
 import {getAllFilesWithIgnorance} from "../utils/filesystem/getAllFilesWithIgnorance";
@@ -832,13 +833,14 @@ function getPluginRuntimeAuthoringContext(id,configuredCapabilities) {
         grantSource:Array.isArray(running)?'running-worker':'configured'});
 }
 
-function registerEditorBuild(name, metadata, home, entrypoint, capabilities) {
+async function registerEditorBuild(event, name, metadata, home, entrypoint, capabilities) {
+    const workspaceId = await editorWorkspaceId(event, name);
     const registry = new PluginORM(PLUGINS_REGISTRY_FILE);
     const current = registry.getPlugin(name);
     if (current?.gitops && (!current.gitops.paused || current.home !== home)) {
         throw new Error('GitOps changed this installation. Reopen the plugin before editing.');
     }
-    registry.addPlugin(name, metadata, home, entrypoint, true, capabilities);
+    registry.addPlugin(name, metadata, home, entrypoint, true, capabilities, current?.editorWorkspaceId || workspaceId);
 }
 
 function assertEditorInstallationIdentity(plugin, installationHome) {
@@ -2412,7 +2414,7 @@ export function registerPluginHandlers() {
             }
             const capabilities = Array.isArray(data?.capabilities) ? data.capabilities : (plugin?.capabilities || []);
             reportProgress(80, "Registering plugin…");
-            registerEditorBuild(data.name, metadata, pathToDir, data.entrypoint, capabilities);
+            await registerEditorBuild(event, data.name, metadata, pathToDir, data.entrypoint, capabilities);
             PluginManager.sendToMainWindow(PluginChannels.on_off.SIGNATURE_CHANGED, data.name);
             const shouldReload = !!PluginManager.getLoadedPlugin(data.name) || userORM.getActivatedPlugins().includes(data.name);
             if (shouldReload) {
@@ -2462,7 +2464,7 @@ export function registerPluginHandlers() {
 
             const metadata = normalizeAndValidatePluginMetadata(data.metadata)
             const capabilities = Array.isArray(data?.capabilities) ? data.capabilities : (plugin?.capabilities || []);
-            registerEditorBuild(data.name, metadata, pathToDir, data.entrypoint, capabilities);
+            await registerEditorBuild(event, data.name, metadata, pathToDir, data.entrypoint, capabilities);
             PluginManager.sendToMainWindow(PluginChannels.on_off.SIGNATURE_CHANGED, data.name);
 
             if (data.dir.includes(data.sandbox)) {

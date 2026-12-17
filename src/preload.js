@@ -152,6 +152,12 @@ contextBridge.exposeInMainWorld('electron', {
         }
     },
     aiCodingAgent: {
+        onMemoryChanged: callback => {
+            const listener = () => callback();
+            ipcRenderer.on(AiCodingAgentChannels.MEMORY_CHANGED, listener);
+            return () => ipcRenderer.removeListener(AiCodingAgentChannels.MEMORY_CHANGED, listener);
+        },
+        memory: command => ipcRenderer.invoke(AiCodingAgentChannels.MEMORY, command),
         gatewayTask: data => ipcRenderer.invoke(AiCodingAgentChannels.GATEWAY_TASK, data),
         setActivity: (active, progress) => ipcRenderer.send(AiCodingAgentChannels.SET_ACTIVITY, active === true, progress),
         onOpenActivity: callback => {

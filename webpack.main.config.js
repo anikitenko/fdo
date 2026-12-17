@@ -114,6 +114,9 @@ module.exports = {
                 {from: 'src/utils/persistence/notificationDatabase.cjs', to: 'notificationDatabase.cjs'},
                 {from: 'src/utils/persistence/observabilityWorker.cjs', to: 'observabilityWorker.cjs'},
                 {from: 'src/utils/persistence/observabilityDatabase.cjs', to: 'observabilityDatabase.cjs'},
+                ...['codingMemoryWorker.cjs', 'codingMemoryDatabase.cjs', 'codingMemoryLimits.cjs'].map(file => ({
+                    from: 'src/utils/persistence/' + file, to: file,
+                })),
                 {from: 'src/utils/persistence/chatWorker.cjs', to: 'chatWorker.cjs'},
                 {from: 'src/utils/persistence/chatDatabase.cjs', to: 'chatDatabase.cjs'},
                 ...['zod'].map(name => ({

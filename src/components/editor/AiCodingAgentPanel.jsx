@@ -1,6 +1,7 @@
 import CandidateReport from './CandidateReport';
 import FallbackRouting from './FallbackRouting';
 import {destination} from '../../utils/ai/gateway/providerProfile';
+import CodingMemory from './CodingMemory';
 import SavedRepair from './SavedRepair';
 import {publishingIntent, publishingTarget, publishingContext, wantsPublishingRepair} from './utils/publishingIntent';
 import {validatePublishingChange, readPublishingReport, manifestFeatureFindings} from './utils/publishingValidation';
@@ -5852,6 +5853,7 @@ ${problemsContext}`);
         return (
             <div className={styles["ai-coding-agent-panel"]}>
                 <div className={styles["panel-content"]}>
+                    <CodingMemory key={workspace}/>
                     <NonIdealState
                         icon="warning-sign"
                         title="No Coding Assistants Available"
@@ -6012,6 +6014,7 @@ ${problemsContext}`);
                     {inputCapabilities.imageSupport === 'unknown' && <p>You can attach an image. The provider will check whether the selected model accepts it.</p>}
                 </FormGroup>
 
+                <CodingMemory key={workspace} busy={isLoading}/>
                 <FallbackRouting primary={selectedAssistant} assistants={assistants} value={currentRouting}
                     onChange={value => setRouting({...value, workspace})} busy={isLoading} status={handoff}/>
                 {candidateReport && <CandidateReport report={candidateReport}/>}

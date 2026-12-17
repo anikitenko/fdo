@@ -125,6 +125,31 @@ describe("plugin IPC deploy from editor", () => {
         expect(handler({}, 'draft-tools').success).toBe(false);
         BrowserWindow.getAllWindows.mockReturnValue([]);
     });
+    test.each(['SAVE_FROM_EDITOR', 'DEPLOY_FROM_EDITOR'])('%s registers a draft with its host workspace ID', async channel => {
+        jest.resetModules();
+        const {ipcMain} = require('electron');
+        const {PluginChannels} = require('../../src/ipc/channels');
+        const memory = require('../../src/ipc/codingMemory');
+        const identity = jest.spyOn(memory, 'editorWorkspaceId').mockResolvedValue('host-generation');
+        const {registerPluginHandlers} = require('../../src/ipc/plugin');
+        ipcMain.handle.mockClear();
+        mockAddPlugin.mockClear();
+        registerPluginHandlers();
+        mockGetPlugin.mockReturnValueOnce(null).mockReturnValueOnce(null);
+        const handler = ipcMain.handle.mock.calls.find(([key]) => key === PluginChannels[channel])[1];
+        const event = {sender: {send: jest.fn()}};
+        try {
+            const result = await handler(event, {
+                name: 'draft-a', sandbox: 'sandbox_draft-a', dir: 'sandbox', editorWorkspaceId: 'untrusted',
+                entrypoint: 'dist/index.cjs', rootCert: 'root-cert', metadata: {name: 'Draft A'},
+                content: channel === 'SAVE_FROM_EDITOR' ? [] : 'module.exports = {};',
+                packageJson: JSON.stringify({name: 'draft-a', fdo: {compatibility: {fdo: '^1.0.0'}}}),
+            });
+            expect(result.success).toBe(true);
+            expect(identity).toHaveBeenCalledWith(event, 'draft-a');
+            expect(mockAddPlugin.mock.calls[0].at(-1)).toBe('host-generation');
+        } finally { identity.mockRestore(); }
+    });
     test("reloads an already active plugin after deploy", async () => {
         jest.resetModules();
         const {ipcMain} = require("electron");
