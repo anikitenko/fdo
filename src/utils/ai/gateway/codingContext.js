@@ -5,7 +5,7 @@ import {readSkillFingerprint} from '../../sdk/pluginGuideFingerprint';
 import {destination, providerProfile} from './providerProfile';
 import {assertLocal} from './providerRoute';
 import {maskPromptSecrets} from './promptSecrets';
-import {decisionReferences, shortcutReference, retrieveRepairs, withoutRepairReferences} from './codingReferences';
+import {agentsScope, decisionReferences, shortcutReference, retrieveRepairs, withoutRepairReferences} from './codingReferences';
 
 const bytes = text => Buffer.byteLength(text);
 const revision = text => createHash('sha256').update(text).digest('hex');
@@ -40,11 +40,9 @@ function guidance(files, targets, validator) {
                 }
             } catch { /* The existing guide review must resolve malformed criteria. */ }
             items.push(item('plugin guide', '/', 'reviewed acceptance criteria', 85, file.content, reason));
-        } else if (/^\/(?:[^/]+\/)*AGENTS\.md$/.test(file.path)) {
-            const scope = file.path.slice(0, -'AGENTS.md'.length);
-            const applies = !/(?:^|\/)(?:\.{1,2}|node_modules|dist|\.git)\//.test(scope)
-                && (scope === '/' || targets.some(path => path.startsWith(scope)));
-            if (applies) items.push(item('AGENTS.md', scope, 'directory guidance', 75, file.content));
+        } else {
+            const scope = agentsScope(file.path, targets);
+            if (scope) items.push(item('AGENTS.md', scope, 'directory guidance', 75, file.content));
         }
     }
     return items.sort((a, b) => b.priority - a.priority || b.scope.length - a.scope.length || a.scope.localeCompare(b.scope));

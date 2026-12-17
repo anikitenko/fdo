@@ -130,6 +130,29 @@ function requestedLabel(text) {
     if (/\b(?:ctrl\s*(?:and|\/|\+|or)\s*cmd|cmd\s*(?:and|\/|\+|or)\s*ctrl|both (?:shortcut )?(?:labels|modifiers))\b/i.test(text)) return 'both';
 }
 
+// Keep directory selection identical for prompt assembly and decision review.
+export function agentsScope(path, targets) {
+    if (!/^\/(?:[^/]+\/)*AGENTS\.md$/.test(path)) return;
+    const scope = path.slice(0, -'AGENTS.md'.length);
+    if (/(?:^|\/)(?:\.{1,2}|node_modules|dist|\.git)\//.test(scope)) return;
+    if (scope === '/' || targets.some(target => target.startsWith(scope))) return scope;
+}
+
+function effectiveShortcutLabels(files, targets) {
+    const rules = [];
+    for (const file of files) {
+        const scope = agentsScope(file.path, targets);
+        if (!scope || !shortcutTopic.test(file.content)) continue;
+        const label = requestedLabel(file.content);
+        if (label) rules.push({scope, label});
+    }
+    // A closer file overrides only topics it actually addresses. Each target
+    // inherits separately, including when siblings are edited together.
+    rules.sort((a, b) => b.scope.length - a.scope.length);
+    return (targets.length ? targets : ['/']).map(target =>
+        rules.find(rule => target.startsWith(rule.scope))?.label).filter(Boolean);
+}
+
 const terms = value => new Set(value.toLowerCase().match(/[\p{L}\p{N}_-]{4,}/gu)?.filter(word =>
     !/^(?:this|that|when|with|from|only|using|show|should|change|changes|please|prefer|project|update|explain|make|have|about|what|workspace|plugin)$/.test(word)));
 
@@ -141,6 +164,7 @@ export function decisionReferences({state, intent, host, sdk, files = [], target
     const query = terms(intent);
     const overlap = value => [...terms(value)].filter(term => query.has(term)).length;
     const shortcutRequest = shortcutTopic.test(intent);
+    const labels = shortcutRequest ? effectiveShortcutLabels(files, targets) : [];
     const matches = [];
     for (const entry of state.entries) {
         const {status, revision, decision, constraints, updated} = entry.history.at(-1);
@@ -153,12 +177,9 @@ export function decisionReferences({state, intent, host, sdk, files = [], target
         const changes = [];
         const dependency = dependencies.check(constraints?.dependencies, true);
         if (dependency) changes.push(dependency);
-        if (related && shortcut && files.some(file => {
-            const scope = file.path.slice(0, -'AGENTS.md'.length);
-            if (!file.path.endsWith('/AGENTS.md') || !(scope === '/' || targets.some(path => path.startsWith(scope)))) return false;
-            const instruction = requestedLabel(file.content);
-            return instruction && instruction !== shortcut && shortcutTopic.test(file.content);
-        })) changes.push('Applicable guidance conflicts with the saved shortcut');
+        if (related && shortcut && labels.some(label => label !== shortcut)) {
+            changes.push('Applicable guidance conflicts with the saved shortcut');
+        }
         const requested = related && requestedLabel(intent);
         const previous = shortcut || requestedLabel(text);
         if (requested && previous && requested !== previous) changes.push('Current request · ' + shortcutLabels[requested]);

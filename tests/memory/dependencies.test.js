@@ -83,6 +83,34 @@ test('a snapshot switch or SDK replacement after the preview invalidates the pre
     expect(() => prepared.verify(1000)).toThrow(/context changed/);
 });
 
+test.each([
+    ['nested override', ['/src/view.ts'], false],
+    ['different nested scopes agree', ['/src/view.ts', '/other/widget.ts'], false],
+    ['a deeper file without a shortcut rule inherits the override', ['/src/ui/button.ts'], false],
+    ['a deeper instruction overrides the matching rule', ['/src/dialog/modal.ts'], true],
+    ['a sibling also uses root guidance', ['/src/view.ts', '/src-old/page.ts'], true],
+    ['a workspace request uses the root rule', [], true],
+])('resolve shortcut rules per target before asking for review · %s', async (_, targets, conflict) => {
+    const ctx = repairContextFixture(), ask = jest.fn(async () => true);
+    ctx.intent = 'Adjust the keyboard shortcuts';
+    ctx.targets = targets;
+    const root = ctx.files.find(file => file.path === '/AGENTS.md');
+    root.content = 'Use platform-neutral shortcuts.';
+    ctx.files.find(file => file.path === '/src/AGENTS.md').content = 'Show both Ctrl/Cmd shortcut labels.';
+    ctx.files.find(file => file.path === '/other/AGENTS.md').content = 'Use Ctrl and Cmd for shortcuts.';
+    ctx.files.push({path: '/src/ui/AGENTS.md', content: 'Keep existing styles.'},
+        {path: '/src/dialog/AGENTS.md', content: 'Use platform-specific shortcuts.'});
+    ctx.state.entries.push({id: 'labels', history: [{decision: personalPreference('both'), status: 'curated',
+        revision: 1, constraints: {dependencies: captureDependencies(ctx.files, [])}}]});
+    for (const files of [ctx.files, [...ctx.files].reverse()]) {
+        ask.mockClear();
+        const result = await session(ctx, {files, ask})(input);
+        expect(ask).toHaveBeenCalledTimes(1);
+        expect(ask).toHaveBeenCalledWith(expect.objectContaining(conflict ? {conflict: true} : {preference: true}));
+        expect(result.prompt.includes('Prior workspace choice')).toBe(!conflict);
+    }
+});
+
 test('nested conflicting guidance leaves product choice to local review even at the same digest', async () => {
     const ctx = repairContextFixture(), ask = jest.fn(async () => true);
     ctx.intent = 'Adjust the keyboard shortcuts';
