@@ -129,7 +129,7 @@ export default function CodingMemory({busy}) {
     }}>
         <summary>Workspace memory{view && <span>{view.enabled ? 'On' : 'Off'}</span>}</summary>
         <fieldset disabled={busy || loading} aria-label="Workspace memory controls">
-            <p>Keep notes on this device across assistant changes. Nothing is sent to a model.</p>
+            <p>Notes and corrections stay on this device. FDO asks before sharing a verified repair reference with an assistant.</p>
             {loading && <small role="status">Opening workspace memory…</small>}
             {error && <Callout intent="warning" role="alert">{error}</Callout>}
             {view && <label><input type="checkbox" checked={view.enabled}

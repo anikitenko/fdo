@@ -2,6 +2,7 @@
 import fs from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
+import {retrieveRepairs} from '../../src/utils/ai/gateway/codingReferences';
 import {createCodingMemory} from '../../src/utils/persistence/codingMemory';
 import {openCodingMemoryDatabase} from '../../src/utils/persistence/codingMemoryDatabase.cjs';
 import {checkPublishingWorkspace} from '../../src/utils/plugins/publishing/publishingWorkspace';
@@ -164,4 +165,23 @@ test('the editor sends only check statuses, reuses the saved task across request
     send('off');
     await new Promise(resolve => setImmediate(resolve));
     expect(invoke.mock.calls).toEqual([[{op: 'captureState'}]]);
+});
+
+test('after a storage restart, only this editor workspace can supply the checked source reference', async () => {
+    const receipt = await check(0);
+    await apply(receipt, 0);
+    db.close();
+    db = openCodingMemoryDatabase(path.join(directory, 'memory.sqlite'));
+    const reopened = createCodingMemory({request: db.execute}, services);
+    const references = async scope => retrieveRepairs({state: await reopened(scope, {op: 'read'}),
+        files: workspace(17), targets: ['/private-view.ts'], intent: 'Fix the ZIP export failure',
+        sdk: services.sdk(), host: services.host(), publish: services.publish});
+    expect(await references('two')).toEqual([]);
+    const results = await references('one');
+    expect(results).toHaveLength(1);
+    expect(results[0].text).toContain('17 findings to zero');
+    expect(JSON.stringify(results)).not.toMatch(/private task|private-view|sk-secret|clearTimeout/);
+    const {token} = await reopened('one', {op: 'read'});
+    await reopened('one', {op: 'feedback', feedback: 'obsolete', correction: '', id: receipt.id, token});
+    expect(await references('one')).toEqual([]);
 });

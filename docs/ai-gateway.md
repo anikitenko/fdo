@@ -205,7 +205,7 @@ Gateway traces are encrypted in local observability storage. They exclude prompt
 
 In the desktop editor, open **AI Coding Agent → Workspace memory** and turn on **Enable memory for this workspace**. Choose **Add note**, select a fact, case, preference, workflow or decision, then enter a note and optional evidence such as a file, test or commit. Avoid secrets and private source. FDO rejects some recognizable credentials, but detection is incomplete.
 
-Changing assistants preserves your notes and repair cases. They stay on this device and are never included in provider requests, repair checkpoints, conversation history or Gateway traces. Enabling memory does not import previous work. Chat, installed plugins, MCP clients and web exports have no memory access.
+Changing assistants preserves your notes and repair cases. Records stay on this device. Only a reference you approve can be added to a coding request. FDO keeps the consent prompt and your choice out of provider messages, conversation history, repair checkpoints and Gateway traces. Enabling memory does not import previous work. Chat, installed plugins, MCP clients and web exports have no memory access.
 
 - Expand a note to inspect its evidence, edit it or compare an earlier revision. Restoring older text and evidence creates a new revision and preserves the current enabled or disabled state.
 - **Disable entry** keeps the entry available for inspection. Turning workspace memory off hides all entries and prevents access to their contents until re-enabled. **Forget** deletes one entry and its revisions. **Clear workspace memory** deletes every entry here, even when off. These actions leave conversation, pending repairs and traces intact. Clearing Gateway history has no effect on memory.
@@ -225,4 +225,16 @@ Turn on **Record checked AI repairs** under **Workspace memory** to capture futu
 
 The host processes workspace files in memory. Automatic records keep hashed task, candidate and source references, categories of changes and resolved findings, check results, host version, SDK and policy fingerprints, and links to related attempts. They omit file contents and paths, prompts, replies, diagnostics text, streams and attachments. Feedback and corrections are explicit developer input. Replaying the same task and step with the same candidate does not add a confirmation. Counts reflect distinct tasks with matching confirmed changes and versions, excluding disabled, stale and forgotten entries.
 
-Recording works independently of Gateway tracing. It makes no provider request, applies no edit, and adds no instructions to future requests. Existing host rules, SDK checks, project guidance and skills keep their current behavior.
+Recording works independently of Gateway tracing. Recording alone makes no provider request and applies no edit.
+
+### Using previous repairs across assistants
+
+When you request help with a publishing failure, FDO checks the current editor files, including unsaved changes. It considers only enabled local source passes for this workspace with matching host, SDK and registry policy. The source and dependencies must match the earlier failing revision. New cases tolerate documentation-only changes. Older cases require the full snapshot to match. A log search, an unsupported diagnostic or a stale case yields no reference.
+
+FDO ranks current diagnostic, file and symbol matches first, then uses lexical overlap, local token similarity, freshness and independent confirmations. The local embedding method is versioned as `fdo-token-trigram-64-v1`. Vectors are rebuilt on lookup without a provider or a shared search index. Setting `ai.memorySemantic` to false selects lexical ranking without vectors.
+
+**Share a repair reference?** shows the destination, the reason and the exact proposed excerpt. Choose **Continue without memory** to exclude it, or **Share this reference** for this request and its retries with that assistant. FDO constructs at most one excerpt from check counts and known diagnostic and resolution categories. It never copies stored prose, patches, corrections or prior decisions. A fresh invocation, including a resumed task, requires new consent. Fallback, Reviewer and Consensus withhold references throughout the route because other assistants can receive drafts. Local-only routing still applies.
+
+Open **Coding context** to inspect the last dispatch locally. The report lists sources, revisions, sizes and reasons. Required diagnostics, host contracts, the request and the approved scope stay together. When space runs low FDO drops the optional reference first. If the required input and output allowance cannot fit, dispatch stops.
+
+Host permissions, response validation and executable checks always apply. The current request sets intent inside the approved scope. Current source, installed SDK evidence and policy settle technical questions. Project guidance applies from the root `AGENTS.md` and ancestor directories of the targeted file, with more specific guidance taking precedence there. The reviewed plugin `/SKILL.md` defines project acceptance criteria. Codex loads separately assigned skills on demand. Only the user’s explicit mentions can select a skill up front. Prior repair evidence and conversation history confer no authority. Unresolved project choices use the developer decision dialog.

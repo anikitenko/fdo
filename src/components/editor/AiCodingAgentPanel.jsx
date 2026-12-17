@@ -839,7 +839,31 @@ export default function AiCodingAgentPanel({ codeEditor, response, setResponse, 
         const approved = currentRouting?.enabled || currentRouting?.localOnly;
         const invoke = async data => {
             const owner = currentRequestRef.current;
-            const result = await window.electron.aiCodingAgent[method](data);
+            const agent = window.electron.aiCodingAgent;
+            let result;
+            if (!agent.memory || method === 'routeJudge' || data.investigation) {
+                result = await agent[method](data);
+            } else {
+                // Use current models, including unsaved edits. Detached retry drafts
+                // must never stand in for the developer's current workspace.
+                const files = getAllProjectFiles();
+                const baseline = validationWorkspaceKey(files);
+                const snapshot = virtualFS.fs.snapshotSwitchRevision;
+                let invalid = false;
+                const changed = () => {
+                    if (invalid || (snapshot === virtualFS.fs.snapshotSwitchRevision &&
+                        baseline === validationWorkspaceKey(getAllProjectFiles()))) return;
+                    invalid = true;
+                    Promise.resolve(agent.memory({op: 'sourceChanged'})).catch(() => {});
+                };
+                const dispose = ['fileContentChanged', 'fileCreated', 'fileRemoved', 'workspacePathsChanged', 'snapshotSwitched']
+                    .map(name => virtualFS.notifications?.subscribe?.(name, changed));
+                if (owner) owner.contextBaseline = baseline;
+                try {
+                    result = await agent[method]({...data, editorContext: {files, intent: owner?.userPrompt || data.userRequirements
+                        || data.instruction || data.error || data.prompt || ''}});
+                } finally { dispose.forEach(fn => fn?.()); }
+            }
             if (owner && currentRequestRef.current === owner && !data.investigation && method !== 'routeJudge') {
                 owner.gatewayTraceId = result?.gatewayTraceId;
             }
@@ -907,6 +931,7 @@ export default function AiCodingAgentPanel({ codeEditor, response, setResponse, 
     const [generationRecovery, dispatchGenerationRecovery] = useReducer(generationRecoveryReducer, initialGenerationRecovery);
     const recoveryFailure = generationRecovery.status === 'failed' ? generationRecovery.failure : null;
     const [uploadedImage, setUploadedImage] = useState(null);
+    const [contextReport, setContextReport] = useState(null);
     const [verificationReports, setVerificationReports] = useState([]);
     const verificationSequence = useRef(0);
     const [verificationAttemptFloor, setVerificationAttemptFloor] = useState(0);
@@ -1055,6 +1080,7 @@ export default function AiCodingAgentPanel({ codeEditor, response, setResponse, 
         let estimateStorage;
         try { estimateStorage = window.localStorage; } catch { /* Optional history. */ }
         estimatorRef.current = createCodingEstimator({assistant: selectedAssistant || {}, storage: estimateStorage});
+        setContextReport(null);
         dispatchGenerationRecovery({type: 'start', requestId});
         streamingRequestIdRef.current = requestId;
         streamProgressRef.current = createAiCodingStreamProgress();
@@ -1350,6 +1376,10 @@ export default function AiCodingAgentPanel({ codeEditor, response, setResponse, 
                 applyingGenerationCheckpointRef.current = data.checkpoint.id;
                 return;
             }
+            if (data.type === 'coding-context') {
+                setContextReport(data.report);
+                return;
+            }
             if (data.type === 'candidate-report') {
                 setCandidateReport(data.report);
                 return;
@@ -1363,7 +1393,7 @@ export default function AiCodingAgentPanel({ codeEditor, response, setResponse, 
                 setResponse('');
                 investigationWait.current?.(true);
                 // Keep question text out of lifecycle logs and drafts out of the timeline.
-                setActivityEntries(entries => [...entries, ...data.questions.map(({question}, index) => ({
+                if (!data.memoryConsent) setActivityEntries(entries => [...entries, ...data.questions.map(({question}, index) => ({
                     id: `question:${data.requestId}:${data.decisionId}:${index}`,
                     message: question,
                     metadata: {phase: 'developer-question', requestId: data.requestId, decisionId: data.decisionId, index},
@@ -3425,12 +3455,12 @@ Rules:
         assertSnapshotUnchanged();
         const {requestId, decisionId} = decision;
         const task = currentRequestRef.current;
-        const decisionBaseline = decision.comparison ? task?.reviewBaseline : task?.repairBaseline;
+        const decisionBaseline = decision.memoryConsent ? task?.contextBaseline : decision.comparison ? task?.reviewBaseline : task?.repairBaseline;
         if (decisionBaseline && decisionBaseline !== validationWorkspaceKey(getAllProjectFiles())) {
             throw new Error('Source changed while the question was open. Stop and start a fresh repair.');
         }
         const result = await window.electron.aiCodingAgent.answerDecision({requestId, decisionId, answers});
-        if (result?.success && panelMountedRef.current && !cancelledRequestIdsRef.current.has(requestId)) {
+        if (!decision.memoryConsent && result?.success && panelMountedRef.current && !cancelledRequestIdsRef.current.has(requestId)) {
             // Remember the accepted batch even if the next question arrived
             // before this IPC acknowledgement. Never attach it to a different task.
             if (!decision.comparison && task && task === currentRequestRef.current) {
@@ -6040,6 +6070,13 @@ ${problemsContext}`);
                 </FormGroup>
 
                 <CodingMemory key={workspace} busy={isLoading}/>
+                {contextReport && <details>
+                    <summary>Coding context · {contextReport.destination}</summary>
+                    {contextReport.items.map((item, i) => <p key={i}>
+                        <strong>{item.source} · {item.action}</strong> · {item.reason}
+                        <br/><small>{item.scope} · {item.use} · {item.bytes} bytes · revision {item.revision.slice(0, 12)}</small>
+                    </p>)}
+                </details>}
                 <FallbackRouting primary={selectedAssistant} assistants={assistants} value={currentRouting}
                     onChange={value => setRouting({...value, workspace})} busy={isLoading} status={handoff}/>
                 {candidateReport && <CandidateReport report={candidateReport}/>}

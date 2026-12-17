@@ -40,7 +40,7 @@ export default function AiCodingDecisionDialog({decision, generation, onAnswer, 
         heading.current?.focus();
         if (!current) return;
         function shortcut(event) {
-            if (event.ctrlKey || event.metaKey || event.altKey || event.isComposing ||
+            if (decision.memoryConsent || event.ctrlKey || event.metaKey || event.altKey || event.isComposing ||
                 event.target === field.current || !/^[1-9]$/.test(event.key) || Number(event.key) > customKey) return;
             event.preventDefault();
             event.stopPropagation();
@@ -71,8 +71,8 @@ export default function AiCodingDecisionDialog({decision, generation, onAnswer, 
             onClose={onStop} canEscapeKeyClose={!sending} canOutsideClickClose={false} isCloseButtonShown={false}>
             <header className={styles['decision-header']}>
                 <span className={styles['decision-icon']}><Icon icon={current ? 'chat' : 'tick-circle'} size={18}/></span>
-                <div><strong id="decision-title">{current ? 'Developer input' : 'Review your answers'}</strong>
-                    <div>{current ? 'The assistant is waiting for your answers.' : 'The assistant will continue once you submit.'}</div>
+                <div><strong id="decision-title">{decision.memoryConsent ? 'Share a repair reference?' : current ? 'Developer input' : 'Review your answers'}</strong>
+                    <div>{decision.memoryConsent ? 'Only for this request and its retries on this assistant.' : current ? 'The assistant is waiting for your answers.' : 'The assistant will continue once you submit.'}</div>
                 </div>
                 <span aria-live="polite">{current ? `Question ${index + 1} of ${questions.length}` : `${answers.length} answered`}</span>
             </header>
@@ -83,6 +83,11 @@ export default function AiCodingDecisionDialog({decision, generation, onAnswer, 
             <div className={styles['decision-body']}>
                 {current ? <>
                     <h4 ref={heading} tabIndex={-1}>{current.question}</h4>
+                    {decision.memoryConsent && <Callout>
+                        <strong>{decision.memoryConsent.destination}</strong>
+                        <p>{decision.memoryConsent.excerpt}</p>
+                        <small>Matched on {decision.memoryConsent.reason}.</small>
+                    </Callout>}
                     {decision.comparison && <CandidateReport report={decision.comparison}/>}
                     {current.options.map((option, i) => (
                         <button key={option} type="button" disabled={sending} className={styles['decision-option']}
@@ -92,7 +97,7 @@ export default function AiCodingDecisionDialog({decision, generation, onAnswer, 
                             </span>
                         </button>
                     ))}
-                    {!decision.comparison && <div className={styles['decision-custom']}>
+                    {!decision.comparison && !decision.memoryConsent && <div className={styles['decision-custom']}>
                         <button type="button" aria-label="Focus custom answer" onClick={() => field.current?.focus()}><kbd>{customKey}</kbd></button>
                         <TextArea fill rows={2} placeholder="Your answer..." aria-label="Your answer"
                             inputRef={field} disabled={sending} maxLength={4000} value={custom} onChange={event => setCustom(event.target.value)}
@@ -122,7 +127,7 @@ export default function AiCodingDecisionDialog({decision, generation, onAnswer, 
                 {error && <Callout intent="danger" role="alert">{error}</Callout>}
             </div>
             <div className={styles['decision-actions']}>
-                    {current && !decision.comparison && <span>{current.options.length ? 'Press 1–' + customKey : 'Press 1 to type'} · Enter to use your own answer</span>}
+                    {current && !decision.comparison && !decision.memoryConsent && <span>{current.options.length ? 'Press 1–' + customKey : 'Press 1 to type'} · Enter to use your own answer</span>}
                     <Button onClick={onStop} disabled={sending}>Cancel</Button>
                     {!current && <Button intent="primary" loading={sending} onClick={() => submit(answers)}>Submit answers</Button>}
             </div>

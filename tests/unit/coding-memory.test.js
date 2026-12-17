@@ -5,7 +5,7 @@ import path from 'node:path';
 import {DatabaseSync} from 'node:sqlite';
 import {BrowserWindow, ipcMain} from 'electron';
 import PluginORM from '../../src/utils/persistence/PluginORM';
-import {bindCodingMemory, editorWorkspaceId, registerCodingMemory} from '../../src/ipc/codingMemory';
+import {bindCodingMemory, editorContextAccess, editorWorkspaceId, registerCodingMemory} from '../../src/ipc/codingMemory';
 import {createCodingMemory, closeCodingMemory} from '../../src/utils/persistence/codingMemory';
 import {openCodingMemoryDatabase} from '../../src/utils/persistence/codingMemoryDatabase.cjs';
 import {encryptDiagnostic, decryptDiagnostic} from '../../src/utils/persistence/osProtection';
@@ -170,6 +170,11 @@ test('only the bound main frame can access memory and same-name editors keep dif
     const saved = await send(a, {...create, token: ready.token});
     expect(saved.entries[0].history[0]).toMatchObject(note);
     const read = {op: 'read'};
+    const access = editorContextAccess(a);
+    expect(await access.read()).toEqual(saved);
+    await send(a, {op: 'sourceChanged'});
+    expect(access.current()).toBe(false);
+    expect(await access.read()).toBeUndefined();
     expect(await send(b, read)).toMatchObject({enabled: false, entries: []});
     expect(await send(same, read)).toEqual(saved);
     expect(same.sender.send).toHaveBeenCalledWith('ai-coding-agent:memory-changed');
@@ -178,6 +183,7 @@ test('only the bound main frame can access memory and same-name editors keep dif
     expect(await send(b, {...read, scope: saved.entries[0].scope})).toHaveProperty('error');
     for (const denied of [{...a, senderFrame: {...a.senderFrame}}, {...a, win: null}, {...a, win: b.win}]) {
         expect(await send(denied, read)).toHaveProperty('error');
+        expect(editorContextAccess(denied)).toBeUndefined();
     }
     const draft = editor(null, true);
     const initial = await send(draft, {...enable, token: null});

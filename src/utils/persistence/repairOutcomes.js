@@ -31,7 +31,7 @@ export const outcomeSchema = z.strictObject({
     task: digest, step, before: digest, candidate: digest, change: digest,
     scoped: z.boolean(), protectedTests: z.boolean(), replaces: digest.optional(),
     resolved: z.array(z.enum(['window references', 'navigator references', 'feature declarations'])),
-    host: z.string().max(80), sdk: digest.nullable(), policy: digest,
+    sourceRevision: digest.optional(), host: z.string().max(80), sdk: digest.nullable(), policy: digest,
     approach: z.enum(['manifest', 'source', 'source and manifest']),
     symptoms: z.array(z.enum(['DANGEROUS_RUNTIME_API', 'MISSING_FEATURE', 'MISPLACED_FEATURES',
         'INVALID_FEATURES', 'UNKNOWN_FEATURE', 'registry finding'])),
@@ -42,7 +42,10 @@ export const outcomeSchema = z.strictObject({
     feedback: feedback.optional(), correction: feedbackCommand.correction.optional(),
     reversal: z.enum(['tests', 'editor', 'reverted']).optional(),
 });
-const policy = hash(provenance);
+export const registryPolicyRevision = hash(provenance);
+// A documentation change need not invalidate a source repair. Include all
+// other files, including manifests, locks, tests and ignored dependencies.
+export const sourceRevision = files => fingerprint(files.filter(file => !/\.md$/i.test(file.path)));
 const current = entry => entry.history.at(-1);
 const active = entry => current(entry).status !== 'disabled';
 
@@ -87,7 +90,7 @@ function accepted(data, entries, services) {
         task, step, before: baseline, candidate, change: fingerprint(changes),
         scoped: data.scoped, protectedTests: data.protectedTests, resolved,
         ...(replaces && {replaces: current(replaces).outcome.candidate}),
-        policy, host: services.host(), sdk: services.sdk(after),
+        sourceRevision: sourceRevision(before), policy: registryPolicyRevision, host: services.host(), sdk: services.sdk(after),
         approach: manifest ? changes.length > 1 ? 'source and manifest' : 'manifest' : 'source',
         symptoms, initial: initial.errors.length, remaining: remaining.errors.length,
         checks: results(),
