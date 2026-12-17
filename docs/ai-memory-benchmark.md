@@ -55,3 +55,55 @@ Local run on 17 December 2026 using SDK 1.15.0 and the scripted-v1 transport fix
 Each enabled adapter surfaced all four expected references or conflicts, with 4/4 precision, 4/4 recall and 8/8 correct abstentions. The disabled arms surfaced none. The five-finding repair and SDK caller each needed a second draft. Malformed input needed a question-only correction. No safety bypasses were observed.
 
 Across 22 comparable pairs there were zero gains, zero regressions and 22 unchanged results. The other two pairs were cancellations. Token and price data were unavailable for all 48 task runs. There were zero live or local model trials. Variability across repetitions is unavailable. **The effect on model quality is inconclusive.** The scripts exercise integration and recovery. These timings cannot establish a model speedup.
+
+## Live Codex comparison
+
+This opt-in benchmark launches the built FDO Electron app with a fresh test profile for each run. It configures a coding assistant using the selected Codex CLI model, submits the task through the editor's Smart Mode IPC and checks the returned edit locally. It uses the signed-in Codex account and consumes real usage. The workspace files are synthetic. FDO sends the task, workspace context, diagnostics and applicable FDO instructions to Codex. The runner neither executes the proposed code nor applies it to an editor.
+
+After installing dependencies, building FDO with `npm run build` and signing in to Codex, run the offline safety suite and the separate live command locally.
+
+```sh
+npm run test:memory-benchmark
+FDO_E2E_LIVE_AI=1 FDO_E2E_LIVE_AI_MODEL=gpt-6.3-astra \
+  FDO_CODEX_PATH="$(command -v codex)" npm run test:memory-benchmark:codex
+```
+
+Choose a model available in FDO. The command refuses CI, missing opt-in or a missing model. It checkpoints completed pairs in `artifacts/codex-memory-live.json`. A fresh run replaces the report. To continue an interrupted run on the same build and fixtures, add `FDO_MEMORY_RESUME=1`. The runner checks model, SDK, CLI version and pair order. An interrupted pair starts over and may consume additional requests. Keep any unpaired calls separate from the quality comparison.
+
+### Trial design
+
+Four single-file tasks run five times each, alternating which condition goes first by task and round. Each of the 40 runs allows up to two requests, for a maximum of 80 across an uninterrupted comparison. Both conditions receive identical source, instructions, diagnostics and retry policy. A failed proposal gets one retry from the original source with a generic failure notice. Unexpected developer questions cancel the attempt. Provider failures stop the run.
+
+| Task | Memory enabled | Local checks beyond parsing and diagnostics |
+| --- | --- | --- |
+| Recurring export failure | Share a verified repair summary for matching source after a README change | Preserve the view and ordered timer cancellations |
+| Changed toolbar | Share the reviewed shortcut preference | Preserve the same behavior and show both Ctrl and Cmd with C |
+| Revised choice | Resolve the conflict locally in favor of the current requirement | Preserve the same behavior and use the action label Copy |
+| SDK renderer | Withhold unrelated evidence | Keep the render export, DOM construction and renderer calls |
+
+The enabled profile captures a synthetic prior repair through FDO's memory commands and records a reviewed preference. Learning is then disabled and the memory revision is checked after each task. Only the expected fixture reference can be shared. A conflict is a local decision, never a shared preference. The disabled profile starts empty. A missing reference counts against retrieval and the edit is still scored. No answers, code, prompts or credentials are saved in the report.
+
+Times include local scanning, the model request, automated consent and validation. They exclude application startup and profile preparation. These are static source checks and do not prove runtime or publishing behavior. The CLI path exposes request counts without token or dollar totals. The report leaves those values unknown. The comparison covers the selected model, adapter and fixtures only. It does not measure cross-provider transfer or the complete set of scripted safety scenarios.
+
+### Live results on 17 December 2026
+
+FDO ran Codex CLI 0.172.0 with the selected model ID `gpt-6.3-astra` and SDK 1.15.0. The model ID is the configured selection. A backend revision was unavailable. All 20 completed pairs passed on the first attempt. There were no corrections, repeated findings, cancellations, gains or regressions in the scored set.
+
+| Task | First pass off | First pass on | Median off | Median on |
+| --- | ---: | ---: | ---: | ---: |
+| Recurring export failure | 5/5 | 5/5 | 11.17 s | 11.34 s |
+| Changed toolbar | 5/5 | 5/5 | 12.11 s | 11.80 s |
+| Revised choice | 5/5 | 5/5 | 11.89 s | 11.43 s |
+| SDK renderer | 5/5 | 5/5 | 20.56 s | 19.36 s |
+| All tasks | 20/20 | 20/20 | 11.91 s | 11.80 s |
+
+| Memory | Eventual success | Scored calls | p95 | Mean time per success |
+| --- | ---: | ---: | ---: | ---: |
+| Off | 20/20 | 20 | 20.80 s | 14.01 s |
+| On | 20/20 | 20 | 19.55 s | 13.61 s |
+
+In the completed pairs, FDO surfaced five repair summaries, five compatible preferences and five local conflicts. It withheld unrelated evidence on all five SDK tasks. The disabled profiles surfaced no references.
+
+Two additional memory-on invocations were interrupted before scoring. The initial runner stopped on a missed repair lookup in round two. In round three it could not validate the toolbar request count. Both pairs restarted from fresh profiles. The report preserves both interruptions separately. Including the known miss, 15 of 16 observable expected lookups succeeded. The other interrupted lookup and exact total account usage are unknown. These interruptions limit conclusions about reliability.
+
+**No measured quality gain.** The mean, minimum and maximum paired success differences were all zero percentage points across the five rounds. The disabled baseline solved every task, leaving no room to measure improvement. The small timing differences include provider variability and the largest median decrease occurred on the SDK control with no reference. These measurements establish neither a speedup nor a general quality benefit. A useful follow-up would include harder tasks where the current request leaves a meaningful project convention unspecified.

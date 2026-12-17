@@ -37,3 +37,26 @@ export function pairedResults(pairs) {
         unchanged: rate(complete, row => row.off.success === row.on.success),
     };
 }
+
+// Keep rounds together. A cancelled pair has no paired quality score, and
+// missing rounds must never pass the live benchmark's decision rule.
+export function liveResults(rows, tasks, repetitions) {
+    const summary = pairedResults(rows);
+    const rounds = Array.from({length: repetitions}, (_, index) => {
+        const pairs = rows.filter(row => row.round === index + 1);
+        const {off, on, excluded} = pairedResults(pairs);
+        const complete = !excluded && tasks.length > 0 && tasks.length === pairs.length &&
+            tasks.every(task => pairs.some(row => row.id === task.id));
+        const delta = key => complete ? 100 * (on[key].count - off[key].count) / pairs.length : null;
+        return {round: index + 1, firstDeltaPP: delta('first'), eventualDeltaPP: delta('eventual')};
+    });
+    const complete = repetitions > 0 && rows.length === repetitions * tasks.length && rounds.every(r => r.eventualDeltaPP !== null);
+    const deltas = rounds.map(r => r.eventualDeltaPP);
+    const eventualDeltaPP = complete ? {
+        mean: deltas.reduce((a, b) => a + b, 0) / repetitions, min: Math.min(...deltas), max: Math.max(...deltas),
+    } : null;
+    // The separate safety suite is still required for any benefit claim.
+    const meetsQualityThreshold = complete && repetitions >= 5 && eventualDeltaPP.mean >= 10 &&
+        eventualDeltaPP.min > 0 && summary.regressions.count === 0 && summary.on.first.count >= summary.off.first.count;
+    return {...summary, rounds, complete, eventualDeltaPP, meetsQualityThreshold};
+}
