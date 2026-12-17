@@ -138,12 +138,16 @@ export function agentsScope(path, targets) {
     if (scope === '/' || targets.some(target => target.startsWith(scope))) return scope;
 }
 
+export function shortcutInstruction(content) {
+    return shortcutTopic.test(content) ? requestedLabel(content) : undefined;
+}
+
 function effectiveShortcutLabels(files, targets) {
     const rules = [];
     for (const file of files) {
         const scope = agentsScope(file.path, targets);
-        if (!scope || !shortcutTopic.test(file.content)) continue;
-        const label = requestedLabel(file.content);
+        if (!scope) continue;
+        const label = shortcutInstruction(file.content);
         if (label) rules.push({scope, label});
     }
     // A closer file overrides only topics it actually addresses. Each target

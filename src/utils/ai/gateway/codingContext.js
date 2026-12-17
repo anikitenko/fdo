@@ -5,6 +5,7 @@ import {readSkillFingerprint} from '../../sdk/pluginGuideFingerprint';
 import {destination, providerProfile} from './providerProfile';
 import {assertLocal} from './providerRoute';
 import {maskPromptSecrets} from './promptSecrets';
+import {shortcutLabels} from './decisionMemory';
 import {agentsScope, decisionReferences, shortcutReference, retrieveRepairs, withoutRepairReferences} from './codingReferences';
 
 const bytes = text => Buffer.byteLength(text);
@@ -24,6 +25,9 @@ function item(source, scope, use, priority, text, reason = '') {
         sharing: reason ? 'withheld' : 'project', reason};
 }
 
+// Local reversal metadata has no role in the provider instructions.
+const withoutGuidanceMarker = text => text.replace(/^<!-- fdo-guidance-v1 [a-f0-9]{64} -->\r?\n/gm, '');
+
 function guidance(files, targets, validator) {
     const items = [];
     for (const file of files) {
@@ -39,10 +43,10 @@ function guidance(files, targets, validator) {
                     else if (!criteria.length && !/fdo-(?:sdk-fingerprint|acceptance)/.test(file.content)) reason = 'no approved acceptance criteria';
                 }
             } catch { /* The existing guide review must resolve malformed criteria. */ }
-            items.push(item('plugin guide', '/', 'reviewed acceptance criteria', 85, file.content, reason));
+            items.push(item('plugin guide', '/', 'reviewed acceptance criteria', 85, withoutGuidanceMarker(file.content), reason));
         } else {
             const scope = agentsScope(file.path, targets);
-            if (scope) items.push(item('AGENTS.md', scope, 'directory guidance', 75, file.content));
+            if (scope) items.push(item('AGENTS.md', scope, 'directory guidance', 75, withoutGuidanceMarker(file.content)));
         }
     }
     return items.sort((a, b) => b.priority - a.priority || b.scope.length - a.scope.length || a.scope.localeCompare(b.scope));
@@ -113,6 +117,12 @@ export function createCodingContext({files, intent, targets, primary, read, curr
                 state = await read();
                 if (current()) citations = decisionReferences({state, intent, host, files, targets: scope, skills, sdk: validator?.capabilities.fingerprint});
             } catch { /* Optional storage never prevents normal coding. */ }
+            // A reviewed project rule already supplies this exact choice. Do
+            // not resend it as evidence or renew the old decision's hashes.
+            const guide = items.find(item => item.source === 'plugin guide' && !item.reason);
+            if (guide) citations = citations.filter(item => !item.shortcut ||
+                !guide.text.includes('- ' + shortcutLabels[item.shortcut] + ' for keyboard shortcuts.') ||
+                item.changes.some(reason => reason !== 'applicable guidance changed'));
             const conflict = citations.find(item => item.changes.length);
             if (conflict) {
                 report();
