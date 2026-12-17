@@ -1,5 +1,6 @@
 import React, {useEffect, useRef, useState} from 'react';
 import {Button, Callout, HTMLSelect, TextArea} from '@blueprintjs/core';
+import {DecisionDetails, DecisionForm, ExportDecision, ImportDecision, PersonalDefault} from './DecisionMemory';
 import * as styles from './CodingMemory.module.css';
 
 function Remove({label, onConfirm}) {
@@ -33,7 +34,8 @@ function Revision({item}) {
         {item.restoredFrom && <small>Restored from v{item.restoredFrom}</small>}
         <p>{item.text}</p>
         {item.outcome && <Outcome value={item.outcome}/>}
-        {item.evidence && <small>Evidence · {item.evidence}</small>}
+        {item.decision && <DecisionDetails value={item.decision}/>}
+        {!item.decision && item.evidence && <small>Evidence · {item.evidence}</small>}
     </div>;
 }
 
@@ -48,6 +50,10 @@ function Entry({entry, submit, edit}) {
         <summary>{disabled && 'Disabled · '}{current.text.slice(0, 72)}{current.text.length > 72 && '…'}</summary>
         <Revision item={current}/>
         {entry.confirmations > 0 && <small>Independent tasks with this local source pass · {entry.confirmations}</small>}
+        {!disabled && current.decision && ['decision', 'workflow'].includes(current.kind) && <ExportDecision current={current}/>}
+        {!disabled && entry.confirmations > 1 && <Button size="small" onClick={() => edit({decision: {
+            kind: 'workflow', text: current.text, evidence: entry.confirmations + ' independent local source passes',
+        }})}>Review as workflow</Button>}
         {current.outcome && <>
             <label>Correction (optional)
                 <TextArea fill rows={2} value={correction} maxLength={500} placeholder="Leave out private source and credentials"
@@ -71,14 +77,16 @@ function Entry({entry, submit, edit}) {
             </Button>}
         </>}
         <div className={styles.buttons}>
-            {!current.outcome && <Button size="small" onClick={() => edit({op: 'edit', id, kind: current.kind, text: current.text, evidence: current.evidence})}>Edit</Button>}
+            {!current.outcome && <Button size="small" onClick={() => edit(current.decision || current.kind === 'workflow'
+                ? {id, decision: current.decision || {kind: current.kind, text: current.text, evidence: current.evidence}}
+                : {op: 'edit', id, kind: current.kind, text: current.text, evidence: current.evidence})}>Edit</Button>}
             <Button size="small" onClick={() => submit({op: 'status', id, disabled: !disabled})}>{disabled ? 'Enable entry' : 'Disable entry'}</Button>
             <Remove label="Forget" onConfirm={() => submit({op: 'forget', id})}/>
         </div>
     </details>;
 }
 
-export default function CodingMemory({busy}) {
+export default function CodingMemory({busy, choices, getFiles, onChanged}) {
     const [view, setView] = useState(null);
     const [draft, edit] = useState(null);
     const [error, setError] = useState('');
@@ -106,9 +114,11 @@ export default function CodingMemory({busy}) {
         setLoading(true);
         setError('');
         try {
+            if (command.op === 'review') command.manifest = getFiles?.().find(file => file.path === '/package.json')?.content;
             const result = await invoke(command.op === 'read' ? command : {...command, token: view.token});
             if (request !== sequence.current) return;
             if (result.limits) {
+                if (command.op !== 'read') onChanged?.();
                 setView(result);
                 edit(null);
             }
@@ -127,9 +137,9 @@ export default function CodingMemory({busy}) {
         if (event.currentTarget.open) reload();
         else reset();
     }}>
-        <summary>Workspace memory{view && <span>{view.enabled ? 'On' : 'Off'}</span>}</summary>
+        <summary>Workspace memory{choices?.length > 0 && !busy && " · Remember this decision"}{view && <span>{view.enabled ? 'On' : 'Off'}</span>}</summary>
         <fieldset disabled={busy || loading} aria-label="Workspace memory controls">
-            <p>Notes and corrections stay on this device. FDO asks before sharing a verified repair reference with an assistant.</p>
+            <p>Notes and corrections stay on this device. FDO asks before sharing a shortcut preset or verified repair reference with an assistant.</p>
             {loading && <small role="status">Opening workspace memory…</small>}
             {error && <Callout intent="warning" role="alert">{error}</Callout>}
             {view && <label><input type="checkbox" checked={view.enabled}
@@ -140,10 +150,12 @@ export default function CodingMemory({busy}) {
             </label>}
             {limits && <small>{view.count} of {limits.entries} entries · Last {limits.revisions} revisions per entry ·
                 Entries expire {limits.days} days after their last change, even when off.</small>}
-            {view?.enabled && !view.error && (draft ? <>
+            {view?.enabled && !view.error && (draft?.decision ?
+                <DecisionForm draft={draft} edit={edit} submit={submit} choices={choices}/> :
+                draft?.importing ? <ImportDecision edit={edit}/> : draft ? <>
                 <HTMLSelect aria-label="Memory type" value={draft.kind}
                     onChange={event => edit({...draft, kind: event.target.value})}
-                    options={['fact', 'case', 'preference', 'workflow', 'decision']}/>
+                    options={['fact', 'case', 'preference', 'decision']}/>
                 <label>Note
                     <TextArea fill rows={4} maxLength={limits.text} value={draft.text}
                         onChange={event => edit({...draft, text: event.target.value})}/>
@@ -158,8 +170,15 @@ export default function CodingMemory({busy}) {
                     <Button size="small" onClick={() => {edit(null); setError('');}}>Cancel</Button>
                 </div>
             </> : <>
-                <Button size="small" disabled={view.count >= limits.entries}
-                    onClick={() => edit({op: 'create', kind: 'fact', text: '', evidence: ''})}>Add note</Button>
+                <div className={styles.buttons}>
+                    <Button size="small" intent="primary" disabled={view.count >= limits.entries}
+                        onClick={() => edit({decision: {kind: 'decision'}})}>Remember this decision</Button>
+                    <Button size="small" disabled={view.count >= limits.entries}
+                        onClick={() => edit({op: 'create', kind: 'fact', text: '', evidence: ''})}>Add note</Button>
+                    <Button size="small" disabled={view.count >= limits.entries}
+                        onClick={() => edit({importing: true})}>Import JSON</Button>
+                </div>
+                <PersonalDefault edit={edit} invoke={invoke}/>
                 {view.entries.map(entry => <Entry key={entry.id + view.token} entry={entry} submit={submit} edit={edit}/>)}
             </>)}
             <div className={styles.buttons}>

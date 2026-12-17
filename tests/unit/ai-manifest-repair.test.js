@@ -129,3 +129,16 @@ test('a provider cannot bundle its own out-of-scope manifest into a permitted vi
     expect(options.check).not.toHaveBeenCalled();
     expect(options.approve).not.toHaveBeenCalled();
 });
+
+test('revised shortcut code recomputes features and declining the extra path preserves the workspace', async () => {
+    const input = setup();
+    const before = structuredClone(input.workspace);
+    const first = await stageManifestRepair(input);
+    expect(first.repair.additions).toHaveLength(3);
+    input.files = [{path: view, content: "import {defineRenderOnLoadActions} from '@anikitenko/fdo-sdk';\n" +
+        'defineRenderOnLoadActions({setup: () => { const hint = "Ctrl / Cmd"; }});'}];
+    input.approve.mockResolvedValue(false);
+    await expect(stageManifestRepair(input)).rejects.toThrow(/declined/);
+    expect(input.approve.mock.calls[1][0].additions).toEqual(['renderOnLoadDeclarativeActions']);
+    expect(input.workspace).toEqual(before);
+});

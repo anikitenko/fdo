@@ -71,8 +71,9 @@ export default function AiCodingDecisionDialog({decision, generation, onAnswer, 
             onClose={onStop} canEscapeKeyClose={!sending} canOutsideClickClose={false} isCloseButtonShown={false}>
             <header className={styles['decision-header']}>
                 <span className={styles['decision-icon']}><Icon icon={current ? 'chat' : 'tick-circle'} size={18}/></span>
-                <div><strong id="decision-title">{decision.memoryConsent ? 'Share a repair reference?' : current ? 'Developer input' : 'Review your answers'}</strong>
-                    <div>{decision.memoryConsent ? 'Only for this request and its retries on this assistant.' : current ? 'The assistant is waiting for your answers.' : 'The assistant will continue once you submit.'}</div>
+                <div><strong id="decision-title">{decision.memoryConsent?.conflict ? 'Reconsider saved decision' :
+                    decision.memoryConsent?.preference ? 'Share a shortcut preference?' : decision.memoryConsent ? 'Share a repair reference?' : current ? 'Developer input' : 'Review your answers'}</strong>
+                    <div>{decision.memoryConsent?.conflict ? 'The saved choice stays local.' : decision.memoryConsent ? 'Only for this request and its retries on this assistant.' : current ? 'The assistant is waiting for your answers.' : 'The assistant will continue once you submit.'}</div>
                 </div>
                 <span aria-live="polite">{current ? `Question ${index + 1} of ${questions.length}` : `${answers.length} answered`}</span>
             </header>
@@ -86,7 +87,7 @@ export default function AiCodingDecisionDialog({decision, generation, onAnswer, 
                     {decision.memoryConsent && <Callout>
                         <strong>{decision.memoryConsent.destination}</strong>
                         <p>{decision.memoryConsent.excerpt}</p>
-                        <small>Matched on {decision.memoryConsent.reason}.</small>
+                        <small>{!decision.memoryConsent.conflict && 'Matched on '}{decision.memoryConsent.reason}.</small>
                     </Callout>}
                     {decision.comparison && <CandidateReport report={decision.comparison}/>}
                     {current.options.map((option, i) => (

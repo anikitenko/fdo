@@ -121,6 +121,15 @@ test('Smart repairs the pasted ZIP report through the Gateway and confirms the a
         ], checks: expect.arrayContaining([{id: 'publishing', status: 'passed'}])});
         expect(JSON.stringify(await trace())).not.toMatch(/view\.ts|Ctrl \/ Cmd|DANGEROUS_RUNTIME_API/);
 
+        // A one-off reply can seed a separate editable summary. Cancelling saves nothing.
+        await toggle.click();
+        await panel.getByRole('button', {name: 'Remember this decision'}).click();
+        await panel.getByLabel('Start from a task answer').selectOption('0');
+        await expect(panel.getByRole('textbox', {name: 'Summary', exact: true})).toHaveValue('Ctrl / Cmd');
+        await panel.getByRole('button', {name: 'Cancel', exact: true}).click();
+        await toggle.click();
+        expect(JSON.stringify(await memory())).not.toContain('Ctrl / Cmd');
+
         // Reproduce the same problem in unsaved editor models. The previous
         // approval must not authorize another edit or reveal a prior answer.
         await loadFixture();
@@ -137,6 +146,7 @@ test('Smart repairs the pasted ZIP report through the Gateway and confirms the a
         expect(await app.evaluate(() => globalThis.requests.length)).toBe(3);
         await consent.getByRole('button', {name: /Share this reference/}).click();
         await expect.poll(() => app.evaluate(() => globalThis.requests[3])).toContain('18 findings to zero');
+        expect(await app.evaluate(() => globalThis.requests[3])).not.toMatch(/Which shortcut label should I use|User[^\n]*: Ctrl \/ Cmd/);
         await expect(page.getByRole('button', {name: 'Processing...', exact: true})).toHaveCount(0, {timeout: 20000});
         expect(await error.allTextContents()).toEqual([]);
         expect(await read()).toEqual({view: original, features: ['pluginDoctorReport']});
@@ -148,5 +158,27 @@ test('Smart repairs the pasted ZIP report through the Gateway and confirms the a
         await panel.getByRole('button', {name: 'Mark wrong'}).click();
         await expect(panel).toContainText('stale');
         expect((await memory()).entries[0].history.at(-1).outcome.correction).toBe('Keep shortcut labels portable');
+        await toggle.click();
+        const state = await memory();
+        const saved = await page.evaluate(token => window.electron.aiCodingAgent.memory({
+            op: 'review', reviewed: true, token, manifest: window.__editorTestApi.getFileContent('/package.json'),
+            decision: {kind: 'decision', text: 'Use both shortcut labels', shortcut: 'both', rationale: 'Avoid platform detection',
+                alternatives: 'One label', context: 'Editor', evidence: 'View tests', applies: 'Shortcuts', reconsider: 'Native platform support'},
+        }), state.token);
+        expect(saved.error).toBeUndefined();
+        await page.locator('#ai-change-mode').selectOption('apply');
+        await page.locator('#prompt-input').fill('Use platform-specific shortcuts. ' + prompt);
+        await page.getByRole('button', {name: 'Submit', exact: true}).click();
+        const conflict = page.getByRole('dialog', {name: 'Reconsider saved decision'});
+        await expect(conflict).toContainText('current platform', {timeout: 15000});
+        await expect(conflict).toContainText('Avoid platform detection');
+        await expect(page.getByText(/Workspace decision · [a-f0-9]{8} · v1/)).toBeAttached();
+        expect(await app.evaluate(() => globalThis.requests.length)).toBe(4);
+        await conflict.getByRole('button', {name: /Use current requirements/}).click();
+        await expect(approve).toBeVisible({timeout: 20000});
+        expect(await app.evaluate(() => globalThis.requests[4])).not.toMatch(/Prior workspace choice|Avoid platform detection|Use current requirements/);
+        await page.getByRole('button', {name: 'Keep files unchanged'}).click();
+        await expect(error).toContainText('declined', {timeout: 10000});
+        expect(await read()).toEqual({view: original, features: ['pluginDoctorReport']});
     } finally { await closeElectronApp(app); }
 });

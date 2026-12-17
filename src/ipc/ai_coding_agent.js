@@ -1139,11 +1139,14 @@ async function executeCodingPrompt(metrics, event, requestId, assistantInfo, pro
                 configured: id => assistantRecords(settings, 'coding').find(item => item.id === id),
                 localOnly: () => settings.get('ai.localOnly', false) === true,
                 ask: async preview => {
-                    const question = {question: 'Include this local reference in the provider request?',
+                    const question = preview.conflict ? {
+                        question: 'Requirements may have changed. Continue without the saved choice or cancel to revise it.',
+                        options: ['Use current requirements'],
+                    } : {question: 'Include this local reference in the provider request?',
                         options: ['Continue without memory', 'Share this reference']};
                     const [answer] = await waitForLiveAiDeveloperInput(() =>
                         waitForDeveloperAnswer(event, requestId, [question], null, preview));
-                    return answer === question.options[1];
+                    return answer === question.options[preview.conflict ? 0 : 1];
                 },
                 inspect: report => sendCodingEvent(event, AiCodingAgentChannels.on_off.STREAM_DELTA,
                     {requestId, type: 'coding-context', report}),

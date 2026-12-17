@@ -72,11 +72,16 @@ export function repairCommand(store, context, command) {
     if (command.op === 'resume' && !state.pending.length) return update({});
     if (command.op === 'snapshot') return update({snapshot: command.next});
     if (state.pending.length || state.questions.length) throw new Error('Finish the pending repair steps first.');
-    if (command.op === 'manifest' && command.file?.path === '/package.json') return update({approvedManifest: workspaceRevision([command.file])});
-    if (command.op === 'approved') return {approved: state.approvedManifest === workspaceRevision([command.file])};
+    // The same manifest bytes can enable a different set of calls in a revised proposal.
+    if (['manifest', 'approved'].includes(command.op) && command.file?.path === '/package.json') {
+        const changes = command.proposal || state.completed;
+        const approval = workspaceRevision([...changes.filter(file => file.path !== '/package.json'), command.file]);
+        return command.op === 'manifest' ? update({approvedManifest: approval}) : {approved: state.approvedManifest === approval};
+    }
+    if (command.op === 'approved') return {approved: false};
     const {proposal, requirements} = command;
     if (!proposal.length || proposal.some(file => !state.paths.includes(file.path) &&
-        !(file.path === '/package.json' && state.approvedManifest === workspaceRevision([file])))) {
+        !(file.path === '/package.json' && state.approvedManifest === workspaceRevision(proposal)))) {
         throw new Error('The proposal exceeds the authorized paths.');
     }
     const candidate = proposalRevision(proposal, requirements);

@@ -2,10 +2,9 @@ import {createHash} from 'node:crypto';
 import {readPluginAcceptanceCriteria} from '../../plugins/authoring/pluginAcceptanceCriteria';
 import {readSkillFingerprint} from '../../sdk/pluginGuideFingerprint';
 import {destination, providerProfile} from './providerProfile';
-import {publishingIntent} from '../../../components/editor/utils/publishingIntent';
 import {assertLocal} from './providerRoute';
 import {maskPromptSecrets} from './promptSecrets';
-import {retrieveRepairs, withoutRepairReferences} from './codingReferences';
+import {decisionReferences, shortcutReference, retrieveRepairs, withoutRepairReferences} from './codingReferences';
 
 const bytes = text => Buffer.byteLength(text);
 const revision = text => createHash('sha256').update(text).digest('hex');
@@ -58,7 +57,8 @@ function label(assistant) {
 // The original prompt remains an indivisible required item throughout recovery.
 export function createCodingContext({files, intent, targets, primary, read, current, configured, localOnly,
     validator, host, publish, ask, inspect, sdkEvidence = new Set(), semantic = true}) {
-    let consent;
+    const permissions = new Map();
+    let reviewedConflict;
     const pinned = destination(primary);
     const revisionOfFiles = revision(JSON.stringify(files));
     const project = new Map();
@@ -71,7 +71,9 @@ export function createCodingContext({files, intent, targets, primary, read, curr
         function record({text, ...metadata}, action, reason) {
             records.push({...metadata, action, reason});
         }
-        const report = () => inspect({destination: label(assistant), items: records});
+        let citations = [];
+        const report = () => inspect({destination: label(assistant), items: records,
+            citations: citations.map(({id, revision, changes}) => ({id, revision, changes}))});
         const required = bytes(prompt) + reserve;
         if (required > budget) {
             record(task, 'blocked', 'required context exceeds limit');
@@ -97,12 +99,33 @@ export function createCodingContext({files, intent, targets, primary, read, curr
         // Until every recipient has independent consent, keep the whole route clean.
         const isolated = !routed && !primary.routing?.enabled && destination(assistant) === pinned;
         let state;
-        if (isolated && current() && publishingIntent(intent)) {
+        if (current() && intent) {
             try {
                 state = await read();
-                items.push(...retrieveRepairs({state, files, intent, targets: scope, host,
-                    sdk: validator?.capabilities.fingerprint, publish, semantic}));
+                if (current()) citations = decisionReferences({state, intent, host, sdk: validator?.capabilities.fingerprint});
             } catch { /* Optional storage never prevents normal coding. */ }
+            const conflict = citations.find(item => item.changes.length);
+            if (conflict) {
+                report();
+                const key = JSON.stringify([state.token, conflict.id, conflict.revision]);
+                if (reviewedConflict !== key) {
+                    const {decision} = state.entries.find(entry => entry.id === conflict.id).history.at(-1);
+                    const proceed = await ask({conflict: true, destination: 'Local review · v' + conflict.revision,
+                        excerpt: decision.text + ' — ' + decision.rationale, reason: conflict.changes.join('. ')});
+                    if (!proceed || !current() || (await read())?.token !== state.token) {
+                        throw new Error('Review the current requirements before starting a new request.');
+                    }
+                    reviewedConflict = key;
+                }
+            } else if (isolated && citations[0]?.shortcut) {
+                items.push(shortcutReference(citations[0]));
+            }
+            if (isolated && current()) {
+                try {
+                    items.push(...retrieveRepairs({state, files, intent, targets: scope, host,
+                        sdk: validator?.capabilities.fingerprint, publish, semantic}));
+                } catch { /* Current diagnostics are optional. */ }
+            }
         }
         if (!items.some(candidate => candidate.source === 'repair')) {
             record(item('repair', 'workspace', 'historical evidence', 10, '', 'private'),
@@ -112,7 +135,7 @@ export function createCodingContext({files, intent, targets, primary, read, curr
         let block = '';
         let shared = false;
         for (const candidate of items) {
-            const memory = candidate.source === 'repair';
+            const memory = candidate.sharing === 'ask';
             const raw = memory ? candidate.text : withoutRepairReferences(candidate.text);
             const text = maskPromptSecrets(raw, {apiKey: assistant.apiKey}).trim();
             const key = revision(text);
@@ -133,10 +156,12 @@ export function createCodingContext({files, intent, targets, primary, read, curr
             }
             if (memory) {
                 const grant = JSON.stringify([pinned, state.token, revisionOfFiles, candidate.revision, key]);
-                if (!consent) {
-                    const allowed = await ask({destination: label(assistant), excerpt: text, reason: candidate.relevance});
-                    consent = {grant, allowed};
+                if (!permissions.has(candidate.source)) {
+                    const allowed = await ask({destination: label(assistant), excerpt: text, reason: candidate.relevance,
+                        ...(candidate.source === 'shortcut preference' && {preference: true})});
+                    permissions.set(candidate.source, {grant, allowed});
                 }
+                const consent = permissions.get(candidate.source);
                 if (!consent.allowed || consent.grant !== grant || !current() || (await read().catch(() => null))?.token !== state.token) {
                     record(candidate, 'withheld', 'no current permission');
                     continue;

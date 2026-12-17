@@ -2,6 +2,7 @@ import CandidateReport from './CandidateReport';
 import FallbackRouting from './FallbackRouting';
 import {destination} from '../../utils/ai/gateway/providerProfile';
 import CodingMemory from './CodingMemory';
+import {DecisionCitations} from './DecisionMemory';
 import SavedRepair from './SavedRepair';
 import {publishingIntent, publishingTarget, publishingContext, wantsPublishingRepair} from './utils/publishingIntent';
 import {validatePublishingChange, readPublishingReport, manifestFeatureFindings} from './utils/publishingValidation';
@@ -762,6 +763,8 @@ export default function AiCodingAgentPanel({ codeEditor, response, setResponse, 
         setResponse(latest);
     }, [historyKey]);
     useEffect(() => virtualFS.notifications?.subscribe?.("snapshotSwitched", ({from, to}) => {
+        setMemoryChoices([]);
+        setContextReport(null);
         preparedRecoveryRef.current = null;
         applyingGenerationCheckpointRef.current = null;
         dispatchGenerationRecovery({type: 'reset'});
@@ -931,6 +934,7 @@ export default function AiCodingAgentPanel({ codeEditor, response, setResponse, 
     const [generationRecovery, dispatchGenerationRecovery] = useReducer(generationRecoveryReducer, initialGenerationRecovery);
     const recoveryFailure = generationRecovery.status === 'failed' ? generationRecovery.failure : null;
     const [uploadedImage, setUploadedImage] = useState(null);
+    const [memoryChoices, setMemoryChoices] = useState([]);
     const [contextReport, setContextReport] = useState(null);
     const [verificationReports, setVerificationReports] = useState([]);
     const verificationSequence = useRef(0);
@@ -1076,10 +1080,16 @@ export default function AiCodingAgentPanel({ codeEditor, response, setResponse, 
         return () => {checkpointSequenceRef.current += 1;};
     }, [isLoading, selectedAssistant?.id, historyKey]);
 
+    useEffect(() => {
+        setMemoryChoices([]);
+        setContextReport(null);
+    }, [workspace, historyKey]);
+
     const beginStreamingRequest = (requestId) => {
         let estimateStorage;
         try { estimateStorage = window.localStorage; } catch { /* Optional history. */ }
         estimatorRef.current = createCodingEstimator({assistant: selectedAssistant || {}, storage: estimateStorage});
+        setMemoryChoices([]);
         setContextReport(null);
         dispatchGenerationRecovery({type: 'start', requestId});
         streamingRequestIdRef.current = requestId;
@@ -1737,10 +1747,10 @@ export default function AiCodingAgentPanel({ codeEditor, response, setResponse, 
             approve: async repair => {
                 assertBaseline();
                 const file = repair.file;
-                if (request?.repairToken && (await saveRepairStep(request, {op: 'approved', file})).approved) return true;
+                if (request?.repairToken && (await saveRepairStep(request, {op: 'approved', file, proposal: files})).approved) return true;
                 const accepted = await approveManifestRepair(repair);
                 assertCurrent();
-                if (accepted && request?.repairToken) await saveRepairStep(request, {op: 'manifest', file});
+                if (accepted && request?.repairToken) await saveRepairStep(request, {op: 'manifest', file, proposal: files});
                 return accepted;
             },
         });
@@ -3464,6 +3474,12 @@ Rules:
             // Remember the accepted batch even if the next question arrived
             // before this IPC acknowledgement. Never attach it to a different task.
             if (!decision.comparison && task && task === currentRequestRef.current) {
+                const choices = decision.questions.flatMap((item, i) => {
+                    if (answerPaths(item, answers[i]).length || item.repairPathsByOption?.some(paths => paths.length)) return [];
+                    return [{text: answers[i].slice(0, 500), alternatives: item.options
+                        .filter(option => option !== answers[i] && !answerPaths(item, option).length).join(', ').slice(0, 500)}];
+                });
+                setMemoryChoices(previous => [...previous, ...choices]);
                 task.developerAnswers ??= [];
                 decision.questions.forEach((item, index) => {
                     task.developerAnswers.push({question: item.question, answer: answers[index]});
@@ -3479,8 +3495,8 @@ Rules:
             }));
             const snapshot = virtualFS.fs.version()?.version ?? '';
             const messages = decision.questions.flatMap(({question}, index) => [
-                {role: 'assistant', content: question, snapshot},
-                {role: 'user', content: answers[index], snapshot},
+                {role: 'assistant', content: question, snapshot, taskOnly: true},
+                {role: 'user', content: answers[index], snapshot, taskOnly: true},
             ]);
             saveConversation([...conversationRef.current, ...messages]);
         }
@@ -4252,7 +4268,7 @@ ${problemsContext}`);
         if (fileTarget.error && !retainedReview) {setError(fileTarget.error); return;}
         const requestPrompt = String(promptOverride ?? prompt).trim() || (fileTarget.code && explicitAction === 'explain'
             ? 'Explain this code.' : fileTarget.code && explicitAction === 'fix' ? 'Fix confirmed errors in this code. Preserve unrelated behavior.' : '');
-        const publishing = publishingIntent(requestPrompt, conversationRef.current) && !isNewPluginCreationRequest(requestPrompt);
+        const publishing = publishingIntent(requestPrompt, conversationRef.current.filter(message => !message.taskOnly)) && !isNewPluginCreationRequest(requestPrompt);
         const publishingRepair = publishing && wantsPublishingRepair(explicitAction, requestPrompt);
         const investigationRequest = !publishing && explicitAction === 'smart' && !isNewPluginCreationRequest(requestPrompt) && (isInvestigationPrompt(requestPrompt)
             || /^(?:please )?(?:continue|keep going|go on)[.!]?$/i.test(requestPrompt) && responseRef.current.includes('Investigation actions:'));
@@ -5908,7 +5924,7 @@ ${problemsContext}`);
         return (
             <div className={styles["ai-coding-agent-panel"]}>
                 <div className={styles["panel-content"]}>
-                    <CodingMemory key={workspace}/>
+                    <CodingMemory key={workspace} getFiles={getAllProjectFiles}/>
                     <NonIdealState
                         icon="warning-sign"
                         title="No Coding Assistants Available"
@@ -6069,7 +6085,9 @@ ${problemsContext}`);
                     {inputCapabilities.imageSupport === 'unknown' && <p>You can attach an image. The provider will check whether the selected model accepts it.</p>}
                 </FormGroup>
 
-                <CodingMemory key={workspace} busy={isLoading}/>
+                <CodingMemory key={workspace} busy={isLoading} choices={memoryChoices} getFiles={getAllProjectFiles}
+                    onChanged={() => setContextReport(null)}/>
+                {!!contextReport?.citations?.length && <DecisionCitations citations={contextReport.citations}/>}
                 {contextReport && <details>
                     <summary>Coding context · {contextReport.destination}</summary>
                     {contextReport.items.map((item, i) => <p key={i}>
