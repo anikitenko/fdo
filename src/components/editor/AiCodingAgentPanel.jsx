@@ -6090,6 +6090,9 @@ ${problemsContext}`);
                 {!!contextReport?.citations?.length && <DecisionCitations citations={contextReport.citations}/>}
                 {contextReport && <details>
                     <summary>Coding context · {contextReport.destination}</summary>
+                    {contextReport.checks?.map(check => <p key={check.id}>
+                        Repair {check.id.slice(0, 8)} v{check.revision} · {check.status} · {check.reason}
+                    </p>)}
                     {contextReport.items.map((item, i) => <p key={i}>
                         <strong>{item.source} · {item.action}</strong> · {item.reason}
                         <br/><small>{item.scope} · {item.use} · {item.bytes} bytes · revision {item.revision.slice(0, 12)}</small>

@@ -7,6 +7,7 @@ import {createStorageWorker} from './storageWorkerClient';
 import {decryptDiagnostic, encryptDiagnostic} from './osProtection';
 import {personalPreference, reviewedDecision, shortcutSchema} from '../ai/gateway/decisionMemory';
 import {registryPolicyRevision, confirmations, feedbackCommand, outcomeCommands, outcomeNote, outcomeSchema, transition} from './repairOutcomes';
+import {captureDependencies, dependencySchema, revisionLinks} from './memoryDependencies';
 import limits from './codingMemoryLimits.cjs';
 
 const note = {
@@ -19,7 +20,8 @@ const target = {...version, id: z.uuid()};
 const command = z.discriminatedUnion('op', [
     ...outcomeCommands,
     z.strictObject({op: z.literal('review'), ...version, id: z.uuid().optional(), reviewed: z.literal(true),
-        decision: reviewedDecision, manifest: z.string().optional()}),
+        decision: reviewedDecision, manifest: z.string().optional(),
+        guides: z.array(z.strictObject({path: z.string(), content: z.string()})).max(4096).optional()}),
     z.strictObject({op: z.literal('learning'), ...version, enabled: z.boolean()}),
     z.strictObject({op: z.literal('feedback'), ...target, ...feedbackCommand}),
     z.strictObject({op: z.literal('read')}),
@@ -33,12 +35,12 @@ const command = z.discriminatedUnion('op', [
 ]);
 const revision = z.strictObject({
     decision: reviewedDecision.optional(),
-    constraints: z.strictObject({host: z.string(), sdk: z.string().nullable(), policy: z.string()}).optional(),
+    constraints: z.strictObject({dependencies: dependencySchema.optional(), host: z.string(), sdk: z.string().nullable(), policy: z.string()}).optional(),
     ...note, outcome: outcomeSchema.optional(), status: z.enum(['curated', 'disabled']), revision: z.int().positive(), supersedes: z.int().positive().nullable(),
     restoredFrom: z.int().positive().optional(), updated: z.int().nonnegative(),
 });
 const envelope = z.strictObject({
-    schema: z.literal(1), scope: z.string(), id: z.uuid(), created: z.int().nonnegative(),
+    schema: z.union([z.literal(1), z.literal(2)]), scope: z.string(), id: z.uuid(), created: z.int().nonnegative(),
     history: z.array(revision).min(1).max(limits.revisions),
 });
 
@@ -59,6 +61,7 @@ function append(entry, source, status = 'curated', restoredFrom) {
     entry.history.push({kind, text, evidence, ...(outcome && {outcome}), ...(decision && {decision, constraints}), status, updated: Date.now(),
         revision: (previous || 0) + 1, supersedes: previous ?? null, ...(restoredFrom && {restoredFrom})});
     entry.history = entry.history.slice(-limits.revisions);
+    entry.schema = 2;
     return encryptDiagnostic(envelope.parse(entry));
 }
 
@@ -123,6 +126,7 @@ export function createCodingMemory(client, services) {
                 const {kind, text, evidence} = data.decision;
                 const files = data.manifest === undefined ? [] : [{path: '/package.json', content: data.manifest}];
                 source = {kind, text, evidence, decision: data.decision, constraints: {
+                    dependencies: captureDependencies(data.guides || [], []),
                     host: services?.host() || '', sdk: services?.sdk(files) || null, policy: registryPolicyRevision,
                 }};
             }
@@ -188,7 +192,9 @@ export function createCodingMemory(client, services) {
         const result = await request;
         if (pending.get(key) === request) pending.delete(key);
         if (result.entries) {
+            const links = revisionLinks(result.entries);
             for (const entry of result.entries) {
+                entry.links = links.get(entry.id) || [];
                 const outcome = entry.history.at(-1).outcome;
                 if (outcome?.claim === 'local source pass') entry.confirmations = confirmations(result.entries, outcome);
             }

@@ -4,6 +4,7 @@ import {AiCodingAgentChannels} from './channels';
 import {editorSender} from './workspaceGit';
 import {draftMemoryScope, openCodingMemory} from '../utils/persistence/codingMemory';
 import {checkPublishingWorkspace} from '../utils/plugins/publishing/publishingWorkspace';
+import {selectedCodexSkills} from '../utils/ai/codex/codexSkills';
 import {createInstalledSdkValidator} from '../utils/sdk/installedSdkValidation';
 
 const owners = new WeakMap();
@@ -56,6 +57,12 @@ export function registerCodingMemory(entry, directory) {
     memory = openCodingMemory(directory, {
         publish: checkPublishingWorkspace,
         host: () => app.getVersion(),
+        skills: assistantId => {
+            try {
+                const {settings} = require('../utils/persistence/store');
+                return selectedCodexSkills(settings.get('ai.codexSkills', []), assistantId);
+            } catch { return null; }
+        },
         sdk: files => {
             try { return createInstalledSdkValidator(files).capabilities.fingerprint; }
             catch { return null; }

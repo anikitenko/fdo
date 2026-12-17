@@ -1,3 +1,4 @@
+import {dependencyIndex} from '../../persistence/memoryDependencies';
 import {shortcutLabels} from './decisionMemory';
 import {buildSemanticEmbedding, cosineSimilarity} from '../../../ipc/ai/tools/fdo_semantic';
 import {publishingIntent, publishingOwner} from '../../../components/editor/utils/publishingIntent';
@@ -20,8 +21,9 @@ export function withoutRepairReferences(value) {
         '[prior reference withheld]');
 }
 
-export function retrieveRepairs({state, files, intent, targets, host, sdk, publish, now = Date.now(), semantic = true, onMiss}) {
-    // Local diagnostics only. Keep identifiers, source and private notes out of the report.
+export function retrieveRepairs({state, files, intent, targets, host, sdk, publish, now = Date.now(), semantic = true, onMiss,
+    capabilities, skills, onCheck}) {
+    // Local diagnostics only. Report opaque revision IDs and closed reasons without source or private notes.
     const miss = reason => {
         onMiss?.(reason);
         return [];
@@ -30,6 +32,7 @@ export function retrieveRepairs({state, files, intent, targets, host, sdk, publi
     if (!state.enabled) return miss('memory disabled');
     if (!sdk) return miss('SDK unavailable');
     if (!publishingIntent(intent)) return miss('not a publishing request');
+    const dependencies = dependencyIndex({files, targets, skills, capabilities});
     const eligible = state.entries.filter(entry => {
         const {outcome: prior, status} = entry.history.at(-1);
         return status === 'curated' && prior?.claim === 'local source pass' && prior.applied && prior.checked
@@ -37,11 +40,21 @@ export function retrieveRepairs({state, files, intent, targets, host, sdk, publi
             && !prior.rejected && !prior.reversal;
     });
     if (!eligible.length) return miss('no verified repair');
-    const compatible = eligible.filter(entry => {
+    const scoped = eligible.filter(entry => dependencies.relevant(entry.history.at(-1).outcome.dependencies));
+    if (!scoped.length) return miss('no in-scope registry findings');
+    const check = (entry, status, reason) => onCheck?.({id: entry.id,
+        revision: entry.history.at(-1).revision, status, reason});
+    let withheld = 'SDK, host or policy mismatch';
+    const compatible = scoped.filter(entry => {
         const {outcome} = entry.history.at(-1);
-        return outcome.host === host && outcome.sdk === sdk && outcome.policy === registryPolicyRevision;
+        const reason = entry.links?.some(link => link.relation === 'contradicts') ? 'conflicting evidence' :
+            dependencies.check(outcome.dependencies);
+        if (!reason && outcome.host === host && outcome.sdk === sdk && outcome.policy === registryPolicyRevision) return true;
+        withheld = reason || 'SDK, host or policy mismatch';
+        check(entry, reason === 'SDK export removed' ? 'disproved' : 'unresolved', withheld);
+        return false;
     });
-    if (!compatible.length) return miss('SDK, host or policy mismatch');
+    if (!compatible.length) return miss(withheld);
 
     const snapshot = workspaceRevision(files);
     const source = sourceRevision(files);
@@ -53,7 +66,10 @@ export function retrieveRepairs({state, files, intent, targets, host, sdk, publi
         if (!files.some(file => file.path === path && (!symbol || file.content.includes(symbol)))) return [];
         return [{path, code, symbol}];
     });
-    if (!findings.length) return miss('no in-scope registry findings');
+    if (!findings.length) {
+        for (const entry of compatible) check(entry, 'unresolved', 'no in-scope registry findings');
+        return miss('no in-scope registry findings');
+    }
     const explicit = codes.filter(code => intent.toUpperCase().includes(code));
     const tokens = words(intent);
     const query = semantic && buildSemanticEmbedding(intent);
@@ -61,12 +77,19 @@ export function retrieveRepairs({state, files, intent, targets, host, sdk, publi
     let sourceMatched = false;
     for (const entry of compatible) {
         const {revision, updated, outcome} = entry.history.at(-1);
-        if (outcome.before !== snapshot && outcome.sourceRevision !== source) continue;
+        if (outcome.before !== snapshot && outcome.sourceRevision !== source) {
+            check(entry, 'unresolved', 'source changed');
+            continue;
+        }
         sourceMatched = true;
         const matches = findings.filter(({code, symbol}) => outcome.symptoms.includes(code)
             && (!explicit.length || explicit.includes(code))
             && (!symbol || outcome.resolved.includes(symbol + ' references')));
-        if (!matches.length) continue;
+        if (!matches.length) {
+            check(entry, 'unresolved', 'diagnostics changed');
+            continue;
+        }
+        check(entry, 'confirmed', 'matching registry findings and verified source');
         const diagnostics = [...new Set(matches.map(item => item.code))];
         const resolved = resolutions.filter(item => outcome.resolved.includes(item)
             && matches.some(m => m.symbol ? item === m.symbol + ' references' : item === 'feature declarations'));
@@ -112,8 +135,9 @@ const terms = value => new Set(value.toLowerCase().match(/[\p{L}\p{N}_-]{4,}/gu)
 
 // Cite only live reviewed revisions. Private prose is resolved by the editor,
 // never interpolated into a prompt, tool invocation, task answer or trace.
-export function decisionReferences({state, intent, host, sdk}) {
+export function decisionReferences({state, intent, host, sdk, files = [], targets = [], skills = []}) {
     if (!state?.enabled || state.error || !intent || /\b(?:logs?|stdout|stderr|trace)\b/i.test(intent)) return [];
+    const dependencies = dependencyIndex({files, targets, skills});
     const query = terms(intent);
     const overlap = value => [...terms(value)].filter(term => query.has(term)).length;
     const shortcutRequest = shortcutTopic.test(intent);
@@ -127,13 +151,21 @@ export function decisionReferences({state, intent, host, sdk}) {
         const score = related ? (shortcut ? 100 : 50) : overlap(subject);
         if (!score || (score === 1 && !intent.toLowerCase().includes(text.toLowerCase()))) continue;
         const changes = [];
+        const dependency = dependencies.check(constraints?.dependencies, true);
+        if (dependency) changes.push(dependency);
+        if (related && shortcut && files.some(file => {
+            const scope = file.path.slice(0, -'AGENTS.md'.length);
+            if (!file.path.endsWith('/AGENTS.md') || !(scope === '/' || targets.some(path => path.startsWith(scope)))) return false;
+            const instruction = requestedLabel(file.content);
+            return instruction && instruction !== shortcut && shortcutTopic.test(file.content);
+        })) changes.push('Applicable guidance conflicts with the saved shortcut');
         const requested = related && requestedLabel(intent);
         const previous = shortcut || requestedLabel(text);
         if (requested && previous && requested !== previous) changes.push('Current request · ' + shortcutLabels[requested]);
         if (related && previous && /\b(?:do not|don't|stop|no longer|never|instead of)\s+(?:show(?:ing)? |use |using )?(?:both|ctrl|cmd|platform[- ]specific|platform[- ]neutral)/i.test(intent)) {
             changes.push('Request excludes a shortcut style');
         }
-        if (constraints?.sdk && constraints.sdk !== sdk) changes.push('SDK or host contract changed or unavailable');
+        if (constraints?.sdk === null || (constraints?.sdk && constraints.sdk !== sdk)) changes.push('SDK or host contract changed or unavailable');
         if (constraints?.host && constraints.host !== host) changes.push('FDO version changed');
         if (constraints?.policy && constraints.policy !== registryPolicyRevision) changes.push('Registry policy changed');
         if (overlap(reconsider) >= 2 && !requested) changes.push('Request matches the saved reconsideration criteria');

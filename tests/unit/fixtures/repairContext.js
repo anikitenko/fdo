@@ -2,12 +2,12 @@ import {publishingFixture} from '../../helpers/publishingFixture';
 import {checkPublishingWorkspace} from '../../../src/utils/plugins/publishing/publishingWorkspace';
 import {transition} from '../../../src/utils/persistence/repairOutcomes';
 
-export function repairContextFixture(sdk = 'a'.repeat(64)) {
+export function repairContextFixture(sdk = 'a'.repeat(64), suffix = '') {
     const intent = 'The archive was rejected when exporting the plugin. Please fix it.';
     const view = {path: '/src/view.ts', content: 'window.clearTimeout(1);\n'.repeat(17)};
     const files = [...Object.entries(publishingFixture()).map(([name, content]) => ({path: '/' + name, content})),
         view, {path: '/AGENTS.md', content: 'Use portable shortcut labels.'},
-        {path: '/src/AGENTS.md', content: 'Preserve public view exports.'},
+        {path: '/src/AGENTS.md', content: 'Preserve public view exports.' + suffix},
         {path: '/other/AGENTS.md', content: 'Unrelated directory instructions.'}];
     const repaired = {...view, content: view.content.replaceAll('window.', '')};
     const services = {host: () => '1.0', sdk: () => sdk, publish: checkPublishingWorkspace};

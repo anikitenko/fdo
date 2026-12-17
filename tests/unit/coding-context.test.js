@@ -22,7 +22,7 @@ test('only current source passes can match, including offline and after an unrel
     const detailed = retrieveRepairs({...ctx, intent: 'ZIP export failed DANGEROUS_RUNTIME_API in src/view.ts window'})[0];
     expect(detailed.relevance).toMatch(/diagnostic, path, symbol/);
     expect(detailed.score).toBeGreaterThan(candidate.score);
-    ctx.files.at(-2).content = 'New conventions.';
+    ctx.files.at(-1).content = 'New conventions.';
     expect(retrieveRepairs(ctx)).toHaveLength(1);
     expect(JSON.stringify(ctx.state)).toBe(original);
     expect(retrieveRepairs({...ctx, intent: 'Search plugin logs for DANGEROUS_RUNTIME_API'})).toEqual([]);
@@ -38,8 +38,7 @@ test('only current source passes can match, including offline and after an unrel
 });
 
 test('share only a previewed, structured reference, scoped guidance and redacted text', async () => {
-    const {config, ask, inspect, assemble} = setup();
-    config.files.at(-2).content += ' apiKey=sensitive-fixture';
+    const {config, ask, inspect, assemble} = setup(repairContextFixture(undefined, ' apiKey=sensitive-fixture'));
     const result = await assemble(input);
     expect(result.prompt).toContain(prompt);
     expect(result.prompt).toContain('Preserve public view exports');

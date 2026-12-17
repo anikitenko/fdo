@@ -1,6 +1,7 @@
 import {createHash} from 'node:crypto';
 import {z} from 'zod';
 import {workspaceRevision as fingerprint} from '../ai/gateway/coreTasks';
+import {captureDependencies, dependencySchema} from './memoryDependencies';
 import provenance from '../plugins/publishing/registryPolicy/provenance.json';
 
 const hash = value => createHash('sha256').update(JSON.stringify(value)).digest('hex');
@@ -16,7 +17,7 @@ const capture = z.uuid();
 export const outcomeCommands = [
     z.strictObject({op: z.literal('captureState')}),
     z.strictObject({op: z.literal('accepted'), capture, task: z.string().min(1).max(256), step,
-        before: files, changes: files, scoped: z.boolean(), protectedTests: z.boolean()}),
+        assistantId: z.string().max(256).optional(), before: files, changes: files, scoped: z.boolean(), protectedTests: z.boolean()}),
     z.strictObject({op: z.literal('checked'), capture, id: z.uuid(), revision: count,
         checks: z.partialRecord(check, status), rejected: z.boolean()}),
     z.strictObject({op: z.literal('applied'), capture, id: z.uuid(), revision: count, files}),
@@ -28,6 +29,7 @@ export const feedbackCommand = {feedback, correction: z.string().trim().max(500)
 // Keep the durable allowlist separate from the transient editor payload.
 // Neither paths nor diagnostic strings (which can contain source) go to SQLite.
 export const outcomeSchema = z.strictObject({
+    dependencies: dependencySchema.optional(),
     task: digest, step, before: digest, candidate: digest, change: digest,
     scoped: z.boolean(), protectedTests: z.boolean(), replaces: digest.optional(),
     resolved: z.array(z.enum(['window references', 'navigator references', 'feature declarations'])),
@@ -86,8 +88,10 @@ function accepted(data, entries, services) {
     const symptoms = [...new Set(initial.errors.map(error =>
         /^(DANGEROUS_RUNTIME_API|MISSING_FEATURE|MISPLACED_FEATURES|INVALID_FEATURES|UNKNOWN_FEATURE):/.exec(error)?.[1]
         || 'registry finding'))];
+    const dependencies = captureDependencies(before, changes.map(file => file.path),
+        data.assistantId ? services.skills?.(data.assistantId) ?? null : [], changes);
     const outcome = {
-        task, step, before: baseline, candidate, change: fingerprint(changes),
+        dependencies, task, step, before: baseline, candidate, change: fingerprint(changes),
         scoped: data.scoped, protectedTests: data.protectedTests, resolved,
         ...(replaces && {replaces: current(replaces).outcome.candidate}),
         sourceRevision: sourceRevision(before), policy: registryPolicyRevision, host: services.host(), sdk: services.sdk(after),

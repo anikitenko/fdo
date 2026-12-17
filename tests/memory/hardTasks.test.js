@@ -1,4 +1,5 @@
 /** @jest-environment node */
+import {captureDependencies} from '../../src/utils/persistence/memoryDependencies';
 import {accepted, liveResults, technicallyValid} from './report';
 import {hardTasks, hardSeed} from './hardTasks';
 import {checkReply, diagnostics} from './liveTasks';
@@ -33,7 +34,7 @@ test('identical requests with distinct reviewed histories separate validity from
     for (const task of [convention, corrected, coalescing]) {
         const {preference, correction} = hardSeed(task.id);
         const history = [preference, correction].filter(Boolean).map((decision, i) =>
-            ({decision, revision: i + 1, status: 'curated'}));
+            ({decision, constraints: {dependencies: captureDependencies([], [])}, revision: i + 1, status: 'curated'}));
         const state = {enabled: true, entries: [{history}]};
         expect(decisionReferences({state, intent: task.intent})).toMatchObject([{
             changes: [], shortcut: (correction || preference).shortcut, revision: history.length,
@@ -70,7 +71,7 @@ test('the summary separates code validity, workspace agreement and local-only ci
 
 test.each([true, false])('the architecture decision stays local with matching SDK %s', async matches => {
     const decision = hardSeed('coalescing').preference;
-    const history = [{decision, revision: 1, status: 'curated', constraints: {sdk: 'seed'}}];
+    const history = [{decision, revision: 1, status: 'curated', constraints: {dependencies: captureDependencies(coalescing.files, []), sdk: 'seed'}}];
     const state = {token: 'stable', enabled: true, entries: [{id: 'queue', history}]};
     const primary = {id: 'trial', provider: 'codex-cli', model: 'fixture', contextLength: 32000};
     const ask = jest.fn(async preview => preview.conflict && preview.destination.startsWith('Local review'));

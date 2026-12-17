@@ -1,3 +1,4 @@
+import {skillRevisions} from '../../persistence/memoryDependencies';
 import {createHash} from 'node:crypto';
 import {readPluginAcceptanceCriteria} from '../../plugins/authoring/pluginAcceptanceCriteria';
 import {readSkillFingerprint} from '../../sdk/pluginGuideFingerprint';
@@ -27,13 +28,18 @@ function guidance(files, targets, validator) {
     const items = [];
     for (const file of files) {
         if (file.path === '/SKILL.md') {
-            let reviewed = false;
+            let reason = 'requires SDK guide review';
             try {
-                reviewed = !!validator && readSkillFingerprint(file.content) === validator.capabilities.fingerprint
-                    && readPluginAcceptanceCriteria(file.content).length > 0 && !validator(file).length;
+                // Starter guides have no approved criteria. Track changes to them,
+                // but keep their contents out of the provider context.
+                const fingerprint = readSkillFingerprint(file.content);
+                const criteria = readPluginAcceptanceCriteria(file.content);
+                if (validator && !validator(file).length) {
+                    if (fingerprint && fingerprint === validator.capabilities.fingerprint && criteria.length) reason = '';
+                    else if (!criteria.length && !/fdo-(?:sdk-fingerprint|acceptance)/.test(file.content)) reason = 'no approved acceptance criteria';
+                }
             } catch { /* The existing guide review must resolve malformed criteria. */ }
-            items.push(item('plugin guide', '/', 'reviewed acceptance criteria', 85, file.content,
-                reviewed ? '' : 'requires SDK guide review'));
+            items.push(item('plugin guide', '/', 'reviewed acceptance criteria', 85, file.content, reason));
         } else if (/^\/(?:[^/]+\/)*AGENTS\.md$/.test(file.path)) {
             const scope = file.path.slice(0, -'AGENTS.md'.length);
             const applies = !/(?:^|\/)(?:\.{1,2}|node_modules|dist|\.git)\//.test(scope)
@@ -56,7 +62,7 @@ function label(assistant) {
 // One session per editor invocation, never cached by model, chat or workspace.
 // The original prompt remains an indivisible required item throughout recovery.
 export function createCodingContext({files, intent, targets, primary, read, current, configured, localOnly,
-    validator, host, publish, ask, inspect, sdkEvidence = new Set(), semantic = true}) {
+    validator, host, publish, ask, inspect, currentSkills, currentSdk, sdkEvidence = new Set(), semantic = true}) {
     const permissions = new Map();
     let reviewedConflict;
     const pinned = destination(primary);
@@ -72,7 +78,9 @@ export function createCodingContext({files, intent, targets, primary, read, curr
             records.push({...metadata, action, reason});
         }
         let citations = [];
-        const report = () => inspect({destination: label(assistant), items: records,
+        const checks = [];
+        const skillStamp = revision(JSON.stringify(skillRevisions(skills)));
+        const report = () => inspect({destination: label(assistant), items: records, checks,
             citations: citations.map(({id, revision, changes}) => ({id, revision, changes}))});
         const required = bytes(prompt) + reserve;
         if (required > budget) {
@@ -100,10 +108,12 @@ export function createCodingContext({files, intent, targets, primary, read, curr
         const isolated = !routed && !primary.routing?.enabled && destination(assistant) === pinned;
         let state;
         let withheld = 'editor context changed';
-        if (current() && intent) {
+        if (items.some(item => item.reason === 'requires SDK guide review')) {
+            withheld = 'requires SDK guide review';
+        } else if (current() && intent) {
             try {
                 state = await read();
-                if (current()) citations = decisionReferences({state, intent, host, sdk: validator?.capabilities.fingerprint});
+                if (current()) citations = decisionReferences({state, intent, host, files, targets: scope, skills, sdk: validator?.capabilities.fingerprint});
             } catch { /* Optional storage never prevents normal coding. */ }
             const conflict = citations.find(item => item.changes.length);
             if (conflict) {
@@ -125,6 +135,7 @@ export function createCodingContext({files, intent, targets, primary, read, curr
                 try {
                     items.push(...retrieveRepairs({state, files, intent, targets: scope, host,
                         sdk: validator?.capabilities.fingerprint, publish, semantic,
+                        skills, capabilities: validator?.capabilities, onCheck: result => checks.push(result),
                         onMiss: reason => { withheld = reason; }}));
                 } catch { withheld = 'repair check unavailable'; }
             }
@@ -136,6 +147,7 @@ export function createCodingContext({files, intent, targets, primary, read, curr
         const seen = new Set();
         let block = '';
         let shared = false;
+        let expires = Infinity;
         for (const candidate of items) {
             const memory = candidate.sharing === 'ask';
             const raw = memory ? candidate.text : withoutRepairReferences(candidate.text);
@@ -164,9 +176,14 @@ export function createCodingContext({files, intent, targets, primary, read, curr
                     permissions.set(candidate.source, {grant, allowed});
                 }
                 const consent = permissions.get(candidate.source);
-                if (!consent.allowed || consent.grant !== grant || !current() || (await read().catch(() => null))?.token !== state.token) {
+                const live = consent.allowed && consent.grant === grant && current() && await read().catch(() => null);
+                const entry = live?.entries?.find(entry => entry.id + '/' + entry.history.at(-1).revision === candidate.revision);
+                if (!current() || !live?.enabled || live.error || live.token !== state.token || entry?.history.at(-1).status !== 'curated') {
                     record(candidate, 'withheld', 'no current permission');
                     continue;
+                }
+                if (live.limits?.days) {
+                    expires = Math.min(expires, entry.history.at(-1).updated + live.limits.days * 86400000);
                 }
                 shared = true;
             }
@@ -182,6 +199,13 @@ export function createCodingContext({files, intent, targets, primary, read, curr
                 if (actualBytes > budget) throw overflow();
                 if (block && !current()) throw new Error('Coding context changed. Start a new request with the current workspace.');
                 if (shared) {
+                    if (Date.now() >= expires) throw new Error('Memory expired. Start a new request.');
+                    if (currentSkills && revision(JSON.stringify(skillRevisions(currentSkills(assistant)))) !== skillStamp) {
+                        throw new Error('Assigned skills changed. Start a new request.');
+                    }
+                    if (currentSdk && currentSdk() !== validator?.capabilities.fingerprint) {
+                        throw new Error('SDK evidence changed. Start a new request.');
+                    }
                     const live = configured(assistant.id);
                     if (!live || live.disabled || live.enabled === false || destination(live) !== pinned) {
                         throw new Error('Memory permission expired after an assistant change. Start a new request.');

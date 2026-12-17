@@ -11,7 +11,9 @@ export async function dispatchInEditor({payload, expected, localReview, destinat
         'not a publishing request', 'no verified repair', 'SDK, host or policy mismatch',
         'no in-scope registry findings', 'diagnostics changed', 'source changed',
         'editor context changed', 'repair check unavailable', 'handoff or shared draft',
-        'no current permission', 'empty or duplicate', 'context limit']);
+        'no current permission', 'empty or duplicate', 'context limit', 'dependencies unverified', 'requires SDK guide review',
+        'assigned skill changed or revoked', 'ambiguous workspace', 'source missing', 'symbol changed or removed',
+        'source unavailable', 'SDK export removed', 'test evidence changed', 'applicable guidance changed', 'conflicting evidence']);
     let questions = 0;
     function cancel(reason) {
         if (!trace.failure || reason === 'unapproved-inclusion') trace.failure = reason;

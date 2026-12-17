@@ -33,6 +33,7 @@ function Revision({item}) {
         <strong>{item.kind} · v{item.revision}{item.status === 'disabled' && ' · disabled'}</strong> · {new Date(item.updated).toLocaleString()}
         {item.restoredFrom && <small>Restored from v{item.restoredFrom}</small>}
         <p>{item.text}</p>
+        {item.supersedes && <small>Supersedes v{item.supersedes}</small>}
         {item.outcome && <Outcome value={item.outcome}/>}
         {item.decision && <DecisionDetails value={item.decision}/>}
         {!item.decision && item.evidence && <small>Evidence · {item.evidence}</small>}
@@ -49,6 +50,10 @@ function Entry({entry, submit, edit}) {
     return <details className={styles.entry}>
         <summary>{disabled && 'Disabled · '}{current.text.slice(0, 72)}{current.text.length > 72 && '…'}</summary>
         <Revision item={current}/>
+        {(current.decision || current.outcome) && !(current.outcome || current.constraints)?.dependencies?.complete &&
+            <small>Unverified dependencies · review the decision or repeat the repair checks before reuse.</small>}
+        {entry.links?.map(link => <small key={link.id}>{link.relation} · {
+            link.id.slice(0, 8)} v{link.revision}</small>)}
         {entry.confirmations > 0 && <small>Independent tasks with this local source pass · {entry.confirmations}</small>}
         {!disabled && current.decision && ['decision', 'workflow'].includes(current.kind) && <ExportDecision current={current}/>}
         {!disabled && entry.confirmations > 1 && <Button size="small" onClick={() => edit({decision: {
@@ -114,7 +119,12 @@ export default function CodingMemory({busy, choices, getFiles, onChanged}) {
         setLoading(true);
         setError('');
         try {
-            if (command.op === 'review') command.manifest = getFiles?.().find(file => file.path === '/package.json')?.content;
+            if (command.op === 'review') {
+                const files = getFiles?.() || [];
+                command.manifest = files.find(file => file.path === '/package.json')?.content;
+                command.guides = files.filter(file => file.path.endsWith('/AGENTS.md') || file.path === '/SKILL.md')
+                    .map(({path, content}) => ({path, content}));
+            }
             const result = await invoke(command.op === 'read' ? command : {...command, token: view.token});
             if (request !== sequence.current) return;
             if (result.limits) {

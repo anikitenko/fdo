@@ -247,7 +247,7 @@ Recording works independently of Gateway tracing. Recording alone makes no provi
 
 ### Using previous repairs across assistants
 
-When you request help with a publishing failure, FDO checks the current editor files, including unsaved changes. It considers only enabled local source passes for this workspace with matching host, SDK and registry policy. The source and dependencies must match the earlier failing revision. New cases tolerate documentation-only changes. Older cases require the full snapshot to match. A log search, an unsupported diagnostic or a stale case yields no reference.
+When you request help with a publishing failure, FDO checks the current editor files, including unsaved changes. It considers only enabled local source passes for this workspace with matching host, SDK and registry policy. The source and dependencies must match the earlier failing revision. Changes to unrelated documentation are allowed. FDO withholds records with unknown dependencies and checks applicable guides and assigned skills. See [when FDO can reuse coding memory](ai-memory-dependencies.md) for the checks and local review options. A log search, an unsupported diagnostic or a stale case yields no reference.
 
 FDO ranks current diagnostic, file and symbol matches first, then uses lexical overlap, local token similarity, freshness and independent confirmations. The local embedding method is versioned as `fdo-token-trigram-64-v1`. Vectors are rebuilt on lookup without a provider or a shared search index. Setting `ai.memorySemantic` to false selects lexical ranking without vectors.
 
