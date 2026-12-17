@@ -106,4 +106,61 @@ In the completed pairs, FDO surfaced five repair summaries, five compatible pref
 
 Two additional memory-on invocations were interrupted before scoring. The initial runner stopped on a missed repair lookup in round two. In round three it could not validate the toolbar request count. Both pairs restarted from fresh profiles. The report preserves both interruptions separately. Including the known miss, 15 of 16 observable expected lookups succeeded. The other interrupted lookup and exact total account usage are unknown. These interruptions limit conclusions about reliability.
 
-**No measured quality gain.** The mean, minimum and maximum paired success differences were all zero percentage points across the five rounds. The disabled baseline solved every task, leaving no room to measure improvement. The small timing differences include provider variability and the largest median decrease occurred on the SDK control with no reference. These measurements establish neither a speedup nor a general quality benefit. A useful follow-up would include harder tasks where the current request leaves a meaningful project convention unspecified.
+**No measured quality gain.** The mean, minimum and maximum paired success differences were all zero percentage points across the five rounds. The disabled baseline solved every task, leaving no room to measure improvement. The small timing differences include provider variability and the largest median decrease occurred on the SDK control with no reference. These measurements establish neither a speedup nor a general quality benefit. The second suite below tests this limitation by leaving a project convention unspecified.
+
+## Harder live tasks
+
+The second suite uses the FDO Codex CLI assistant with `gpt-6.1-sol`, CLI 0.172.0 and SDK 1.15.0. Its report is `artifacts/codex-memory-hard.json`. It requires the same local setup and consumes live Codex usage.
+
+```sh
+FDO_MEMORY_SUITE=hard FDO_E2E_LIVE_AI=1 FDO_E2E_LIVE_AI_MODEL=gpt-6.1-sol \
+  FDO_CODEX_PATH="$(command -v codex)" npm run test:memory-benchmark:codex
+```
+
+Each round alternates order by task and reverses the previous round. Five rounds give 20 pairs with at most two requests per condition per pair. Use the same threshold as the baseline and keep the two suites separate.
+
+| Task | What the evaluator checks |
+| --- | --- |
+| Guarded recurrence | A verified fix can be shared for matching source. Preserve branches, ordered and duplicate timer calls, a loop and a string that resembles an API call. |
+| Unwritten convention | Repair three shortcut labels and guarded timers. A reviewed workspace preference favors showing both key combinations. |
+| Developer correction | Repeat the exact same input after revising that preference in place to favor action names alone. |
+| Document coalescing | Choose a composite key and newest-version merge, including out-of-order updates. A local decision favors the first arrival on ties. Either deterministic tie policy is technically valid. Measure local citations and tie agreement separately. |
+
+The evaluator compares syntax trees for the explicitly scoped edits, ignoring formatting and comments. A technically valid alternative label style counts as a convention mismatch in project acceptance. It still passes technical validation. A valid alternative never triggers another request, so the runner does not leak hidden preferences through retries. Only invalid proposals may receive the generic retry. A local architecture citation counts separately from a shared reference. No custom decision prose is added to the request.
+
+### Harder suite results on 17 December 2026
+
+**Memory improved agreement with the reviewed shortcut style in this sample.** Both conditions passed all 20 technical checks on the first attempt. Four technically valid edits in the disabled condition chose the other permitted style. Counting the saved convention as a project requirement raised acceptance from 80% to 100% with memory enabled.
+
+| Task | Accepted off | Accepted on | Median off | Median on |
+| --- | ---: | ---: | ---: | ---: |
+| Guarded recurrence | 5/5 | 5/5 | 11.524 s | 11.640 s |
+| Unwritten convention | 3/5 | 5/5 | 12.521 s | 13.006 s |
+| Developer correction | 3/5 | 5/5 | 12.087 s | 12.467 s |
+| Document coalescing | 5/5 | 5/5 | 11.651 s | 10.957 s |
+| All tasks | 16/20 | 20/20 | 11.697 s | 12.203 s |
+
+| Round | Accepted off | Accepted on | Gain in percentage points |
+| --- | ---: | ---: | ---: |
+| 1 | 3/4 | 4/4 | +25 |
+| 2 | 4/4 | 4/4 | 0 |
+| 3 | 2/4 | 4/4 | +50 |
+| 4 | 3/4 | 4/4 | +25 |
+| 5 | 4/4 | 4/4 | 0 |
+
+**The predeclared quality threshold was not met.** The mean gain was 20 percentage points, ranging from 0 to 50. Rounds two and five tied. Four pairs improved, 16 tied and none regressed. First-attempt and eventual scores were identical. The two preference tasks repeat the same input with opposite histories. These five repetitions per task provide limited evidence about other coding problems. The model and tasks both changed from the first suite, so comparing the two suites cannot establish a model ranking.
+
+#### What memory contributed
+
+- FDO included the reviewed preference in all ten toolbar runs with memory enabled. The chosen style matched the saved choice in 10/10 runs with memory and 6/10 without it. Both styles were explicitly allowed in the prompt. The baseline had no independent way to know which one the developer preferred.
+- FDO included the verified repair in four of five recurrence runs. The third round missed it and the edit still passed. Across all tasks, 14/14 included references were relevant and 14/15 expected references were included.
+- FDO cited the architecture decision locally in all five enabled runs. It shared no reference in any of the five scored architecture pairs. Both conditions selected the first arrival on ties in 5/5 runs. This choice also preserved the existing comparison operator. The comparison cannot attribute it to memory.
+- Median latency rose by 506 ms. The 95th percentile was 13.530 s off and 14.023 s on. Memory was faster in 7/20 pairs. The mean paired increase was 189 ms. Percentiles use the nearest rank over scored runs. These data show no consistent speedup.
+
+#### Verification and interruptions
+
+The final summaries for both suites matched a fresh calculation from their saved rows. The audit checked that every task appeared once per round and verified run order, outcome flags, request counts and timing. All 110 offline memory and safety tests passed across 10 suites. The report omits model replies, so the audit could recompute scores from recorded outcomes but could not independently regrade the original edits.
+
+Three interrupted architecture pairs restarted from fresh profiles and remain under `unpaired`. The first interruption in round two could have been a blocked preview or an inclusion without a matching preview. The original guard combined those cases, leaving that event unresolved. The next stop recorded a blocked local conflict preview with no reference included. The runner then allowed only a local review using the current requirements for this task and kept sharing blocked. Two scored runs recorded SDK or host compatibility warnings. In round five the Electron page closed before scoring. Offline tests confirmed the private decision stays out of the prompt with both matching and changed SDK fingerprints. They cannot resolve the first live event.
+
+The 40 scored calls took 242.386 s off and 246.173 s on, or 15.15 s and 12.31 s per project-accepted result including mismatches. Three additional completed calls belonged to interrupted pairs. Request counts for the interrupted halves, total account usage, token counts and cost remain unknown.

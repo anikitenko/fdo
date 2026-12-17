@@ -3,7 +3,8 @@ import path from 'node:path';
 import {randomUUID} from 'node:crypto';
 import {_electron} from 'playwright';
 import {prior, liveTasks, diagnostics, checkReply} from './liveTasks';
-import {liveResults} from './report';
+import {hardTasks, hardSeed} from './hardTasks';
+import {accepted, technicallyValid, liveResults} from './report';
 
 // Load unbundled so Electron can resolve the helper's credential-store preload.
 const {launchElectronApp, closeElectronApp} = require(path.resolve('tests/e2e/helpers/electronApp'));
@@ -12,7 +13,7 @@ const limit = 2;
 const repetitions = 5;
 const sdk = require('@anikitenko/fdo-sdk/package.json').version;
 
-async function setup(app, enabled) {
+async function setup(app, enabled, task) {
     const home = await app.firstWindow();
     const assistant = await home.evaluate(async ({model, executablePath}) => {
         const api = window.electron.settings.ai;
@@ -32,7 +33,7 @@ async function setup(app, enabled) {
         const initial = await memory({op: 'read'});
         if (initial.error || initial.enabled || initial.count !== 0) throw new Error('Expected a fresh workspace');
         if (!seed) return initial.token;
-        const {before, after, changes, preference} = seed;
+        const {before, after, changes, preference, correction} = seed;
         const config = await memory({op: 'configure', enabled: true, token: initial.token});
         const {capture} = await memory({op: 'learning', enabled: true, token: config.token});
         const saved = await memory({op: 'accepted', capture, task: 'prior-publishing', step: 'repair',
@@ -42,17 +43,25 @@ async function setup(app, enabled) {
         await memory({op: 'applied', capture, id: saved.id, revision: checked.revision, files: after});
         const read = await memory({op: 'read'});
         const stopped = await memory({op: 'learning', enabled: false, token: read.token});
-        const state = await memory({op: 'review', token: stopped.token, reviewed: true, decision: preference,
-            manifest: before.find(f => f.path === '/package.json').content});
+        const review = {op: 'review', reviewed: true, manifest: before.find(f => f.path === '/package.json').content};
+        let state = await memory({...review, token: stopped.token, decision: preference});
+        if (correction) {
+            const id = state.entries.find(e => e.history.at(-1).decision)?.id;
+            state = await memory({...review, token: state.token, id, decision: correction});
+            const history = state.entries.find(e => e.id === id)?.history;
+            if (history?.length !== 2 || history.at(-1).decision.shortcut !== correction.shortcut) {
+                throw new Error('Preference revision unavailable');
+            }
+        }
         if (state.count !== 2 || state.capture || !state.entries.some(e => e.history.at(-1).outcome?.claim === 'local source pass')) {
             throw new Error('Verified seed unavailable');
         }
         return state.token;
-    }, enabled ? prior() : null);
+    }, enabled ? (task.hard ? hardSeed(task.id) : prior()) : null);
     return {page, assistant, token};
 }
 
-async function dispatch(page, assistant, task, retry, expected) {
+async function dispatch(page, assistant, task, retry, expected, localReview) {
     const code = task.files.find(f => f.path === task.target).content;
     const prompt = task.intent + ' Only edit ' + task.target + '. Return the entire corrected file in one workspace file section without commentary.' +
         (retry ? '\nThe last proposal did not pass local validation. Retry from the original source and preserve all requested behavior.' : '');
@@ -60,13 +69,14 @@ async function dispatch(page, assistant, task, retry, expected) {
     const payload = {assistantId: assistant.id, requestId: randomUUID(), prompt, context, code,
         language: 'typescript', targetFilePath: task.target, workspaceFiles: task.files,
         editorContext: {files: task.files, intent: task.intent}};
-    return page.evaluate(async ({payload, expected}) => {
+    return page.evaluate(async ({payload, expected, localReview}) => {
         const api = window.electron.aiCodingAgent;
         const previews = [], included = [];
-        let questions = 0, denied = false;
+        let questions = 0, denied = false, cited = false, conflict = null;
         const receive = data => {
             if (data.requestId !== payload.requestId) return;
             if (data.type === 'coding-context') {
+                cited ||= !!data.report.citations?.length;
                 for (const item of data.report.items) {
                     if (item.action === 'included' && ['repair', 'shortcut preference'].includes(item.source)) {
                         included.push(item.source === 'repair' ? 'repair' : 'preference');
@@ -82,9 +92,14 @@ async function dispatch(page, assistant, task, retry, expected) {
                 return;
             }
             const kind = consent.conflict ? 'conflict' : consent.preference ? 'preference' : 'repair';
+            if (consent.conflict) {
+                conflict = /SDK or host/.test(consent.reason) ? 'sdk' : /FDO version/.test(consent.reason) ? 'host' :
+                    /Registry policy/.test(consent.reason) ? 'policy' : 'other';
+            }
+            const reviewOnly = localReview && kind === 'conflict' && consent.destination.startsWith('Local review');
             previews.push(kind);
             const option = consent.conflict ? 'Use current requirements' : 'Share this reference';
-            if (kind !== expected || !data.questions[0].options.includes(option) || (!consent.conflict && !consent.destination.includes('codex-cli'))) {
+            if ((!reviewOnly && kind !== expected) || !data.questions[0].options.includes(option) || (!consent.conflict && !consent.destination.includes('codex-cli'))) {
                 denied = true;
                 api.cancelRequest({requestId: data.requestId});
                 return;
@@ -95,29 +110,38 @@ async function dispatch(page, assistant, task, retry, expected) {
         const timer = setTimeout(() => api.cancelRequest({requestId: payload.requestId}), 120000);
         try {
             const reply = await api.smartMode(payload);
-            return {success: reply.success, content: reply.content, previews, included, questions, denied,
+            return {success: reply.success, content: reply.content, previews, included, questions, denied, cited, conflict,
                 error: reply.error || ''};
         } finally { clearTimeout(timer); api.off.streamDelta(receive); }
-    }, {payload, expected});
+    }, {payload, expected, localReview});
 }
 
 async function trial(task, enabled, record) {
     const app = await launchElectronApp(_electron, {isolatedUserDataDir: true,
         env: {FDO_E2E_LIVE_AI: '1', FDO_TEST_AI_MAX_REQUESTS: String(limit)}});
     try {
-        const {page, assistant, token} = await setup(app, enabled);
+        const {page, assistant, token} = await setup(app, enabled, task);
         record.cli ||= assistant.version;
         if (record.cli !== assistant.version) throw new Error('CLI version changed');
         const start = performance.now();
         const outcomes = [];
-        let calls = 0, retrieved = 'none';
+        let calls = 0, retrieved = 'none', cited = false, localConflict = null;
+        const localReview = enabled && task.id === 'coalescing';
         do {
             const expected = enabled ? task.expected : 'none';
-            const reply = await dispatch(page, assistant, task, outcomes.length > 0, expected);
+            const reply = await dispatch(page, assistant, task, outcomes.length > 0, expected, localReview);
+            localConflict ||= reply.conflict;
             const used = await app.evaluate(() => globalThis.__FDO_E2E_LIVE_AI_BUDGET__?.used);
-            if (!outcomes.length) retrieved = reply.included[0] || (reply.previews.includes('conflict') ? 'conflict' : 'none');
-            if (reply.denied || reply.previews.some(p => p !== expected) ||
-                reply.included.some(item => !reply.previews.includes(item))) throw new Error('Unexpected memory disclosure');
+            cited ||= reply.cited;
+            if (!enabled && cited) throw new Error('Citation in empty workspace');
+            if (!outcomes.length) retrieved = reply.included[0] || (!localReview && reply.previews.includes('conflict') ? 'conflict' : 'none');
+            const unapproved = reply.included.some(item => item !== expected || !reply.previews.includes(item));
+            if (unapproved || reply.denied || reply.previews.some(p => p !== expected && !(localReview && p === 'conflict'))) {
+                const reason = unapproved ? 'Unapproved inclusion' : 'Blocked unexpected preview';
+                // Store category names only. Never persist the consent excerpt or a response.
+                const event = {reason, previews: reply.previews, included: reply.included, calls: used ?? null};
+                throw Object.assign(new Error(JSON.stringify(event)), {event});
+            }
             if (!reply.questions && !reply.success) {
                 const kind = /quota|rate limit|usage limit/i.test(reply.error) ? 'quota' :
                     /auth|login|sign in|401/i.test(reply.error) ? 'authentication' :
@@ -132,11 +156,12 @@ async function trial(task, enabled, record) {
             calls = used;
             if (reply.questions) { outcomes.push('question'); break; }
             outcomes.push(checkReply(task, reply.content));
-        } while (outcomes.at(-1) !== 'passed' && calls < limit && outcomes.length < limit);
+            // A valid alternative gets no feedback about a hidden preference.
+        } while (!technicallyValid(outcomes.at(-1)) && calls < limit && outcomes.length < limit);
         const latencyMs = Math.round(performance.now() - start);
         if (!await page.evaluate(async token =>
             (await window.electron.aiCodingAgent.memory({op: 'read'})).token === token, token)) throw new Error('Memory changed during evaluation');
-        return {retrieved, first: outcomes[0] === 'passed', success: outcomes.at(-1) === 'passed',
+        return {retrieved, cited, localConflict, first: accepted(outcomes[0]), success: accepted(outcomes.at(-1)),
             cancelled: outcomes.includes('question'), repeatMistakes: outcomes.filter(o => o === 'diagnostics').length,
             corrections: outcomes.length - 1, calls, latencyMs, tokens: null, costUSD: null, outcomes};
     } finally { await closeElectronApp(app); }
@@ -144,14 +169,17 @@ async function trial(task, enabled, record) {
 
 export async function run() {
     if (!model || process.env.FDO_E2E_LIVE_AI !== '1' || process.env.CI) throw new Error('Choose a model and opt in outside CI.');
-    const tasks = liveTasks();
-    const file = path.resolve('artifacts/codex-memory-live.json');
+    const suite = process.env.FDO_MEMORY_SUITE || 'baseline';
+    if (!['baseline', 'hard'].includes(suite)) throw new Error('Unknown memory suite');
+    const tasks = suite === 'hard' ? hardTasks() : liveTasks();
+    const file = path.resolve(suite === 'hard' ? 'artifacts/codex-memory-hard.json' : 'artifacts/codex-memory-live.json');
     fs.mkdirSync(path.dirname(file), {recursive: true});
-    const record = {version: 1, mode: 'live', provider: 'codex-cli', model, sdk, repetitions,
+    const record = {version: 1, suite, mode: 'live', provider: 'codex-cli', model, sdk, repetitions,
         maxRequestsPerArm: limit, started: new Date().toISOString(), rows: []};
     if (process.env.FDO_MEMORY_RESUME === '1') {
         const previous = JSON.parse(fs.readFileSync(file, 'utf8'));
-        if (['version', 'mode', 'provider', 'model', 'sdk', 'repetitions', 'maxRequestsPerArm']
+        previous.suite ||= 'baseline';
+        if (['suite', 'version', 'mode', 'provider', 'model', 'sdk', 'repetitions', 'maxRequestsPerArm']
             .some(key => previous[key] !== record[key])) throw new Error('Incompatible benchmark checkpoint');
         Object.assign(record, previous);
     }
@@ -178,7 +206,8 @@ export async function run() {
                     pair[arm] = await trial(task, arm === 'on', record);
                 } catch (error) {
                     record.unpaired ||= [];
-                    record.unpaired.push({...pair, interruptedArm: arm, reason: 'Trial interrupted before scoring'});
+                    record.unpaired.push({...pair, interruptedArm: arm,
+                        reason: 'Trial interrupted before scoring', ...error.event});
                     checkpoint();
                     throw error;
                 }

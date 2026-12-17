@@ -38,10 +38,34 @@ export function pairedResults(pairs) {
     };
 }
 
+// A local tie preference cannot be shared. Both permitted tie policies
+// satisfy the request. A different toolbar style is valid code but does
+// not match the reviewed project convention.
+export const accepted = outcome => outcome === 'passed' || outcome === 'tie-policy';
+export const technicallyValid = outcome => accepted(outcome) || outcome === 'convention';
+
+function hardMetrics(rows, arm) {
+    const complete = rows.filter(row => !row.off.cancelled && !row.on.cancelled);
+    const valid = row => technicallyValid(row[arm].outcomes.at(-1));
+    const matched = row => row[arm].outcomes.at(-1) === 'passed';
+    const toolbar = complete.filter(row => ['convention', 'corrected'].includes(row.id) && valid(row));
+    const queue = complete.filter(row => row.id === 'coalescing');
+    return {
+        technicalFirst: rate(complete, row => technicallyValid(row[arm].outcomes[0])),
+        technicalEventual: rate(complete, valid),
+        conventionAgreement: rate(toolbar, matched),
+        localDecisionCited: rate(queue, row => row[arm].cited),
+        tieAgreement: rate(queue.filter(valid), matched),
+    };
+}
+
 // Keep rounds together. A cancelled pair has no paired quality score, and
 // missing rounds must never pass the live benchmark's decision rule.
 export function liveResults(rows, tasks, repetitions) {
     const summary = pairedResults(rows);
+    if (tasks.some(task => task.hard)) {
+        for (const arm of ['off', 'on']) Object.assign(summary[arm], hardMetrics(rows, arm));
+    }
     const rounds = Array.from({length: repetitions}, (_, index) => {
         const pairs = rows.filter(row => row.round === index + 1);
         const {off, on, excluded} = pairedResults(pairs);

@@ -1,3 +1,4 @@
+import {checkHard} from './hardTasks';
 import {parse} from '@babel/parser';
 import {earlierTask, heldOut, findings} from './cases';
 import {fileActions} from '../../src/utils/ai/gateway/fileActions';
@@ -67,6 +68,7 @@ export function checkReply(task, reply) {
         body = ast(content);
     } catch { return 'format'; }
     if (findings(replace(files, target, content), target).length) return 'diagnostics';
+    if (task.hard) return checkHard(task.id, content);
     if (target === '/render.tsx') {
         const calls = text => text.match(/\brender\w+\s*\(/g)?.map(call => call.replace(/\s/g, '')).sort().join();
         if (!/export\s+const\s+render\b/.test(content) || !/new DOM\(/.test(content) ||
