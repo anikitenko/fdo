@@ -94,11 +94,21 @@ test('a concurrent update and delayed save after clear cannot win with a stale t
     expect((await run()).entries).toEqual([]);
 });
 
+test('version one workspaces retain their encrypted notes and start with automatic capture off', async () => {
+    const saved = await run(create, (await run(enable)).token);
+    db.close();
+    const legacy = new DatabaseSync(filename);
+    legacy.exec('ALTER TABLE workspaces DROP COLUMN capture; PRAGMA user_version = 1');
+    legacy.close();
+    open();
+    expect(await run()).toEqual({...saved, capture: null});
+});
+
 test('migration is atomic, a failed revision leaves the original data and token intact', async () => {
     const saved = await run(create, (await run(enable)).token);
     const other = new DatabaseSync(filename);
     try {
-        expect(other.prepare('PRAGMA user_version').get().user_version).toBe(1);
+        expect(other.prepare('PRAGMA user_version').get().user_version).toBe(2);
         other.exec("CREATE TRIGGER interrupt BEFORE UPDATE ON workspaces BEGIN SELECT RAISE(ABORT, 'sensitive error'); END");
         const failure = await run({...note, op: 'edit', id: saved.entries[0].id, text: 'Never committed'}, saved.token);
         expect(failure.error).toMatch(/unavailable/);

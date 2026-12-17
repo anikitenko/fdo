@@ -67,6 +67,7 @@ import virtualFS from "./utils/VirtualFS";
 import {createVirtualFile} from "./utils/createVirtualFile";
 import {validateAiWorkspaceCandidate} from './utils/validateAiWorkspaceCandidate';
 import {readWorkspaceRepairScope} from '../../utils/plugins/validation/workspaceRepairScope';
+import {observeRepair} from './utils/repairOutcome';
 import {applyAiWorkspaceFiles} from './utils/applyAiWorkspaceFiles';
 import {SDK_KNOWLEDGE_BASELINE_QUERY, formatSdkKnowledgeContext, shouldUseFdoSdkKnowledge} from "../../utils/sdk/fdoSdkKnowledge.js";
 import {formatExternalReferenceContext, shouldUseExternalReferenceKnowledge} from "../../utils/ai/assistant/externalReferenceKnowledge.js";
@@ -3628,7 +3629,9 @@ Rules:
 
         const verificationAttempt = ++verificationSequence.current;
         if (createSnapshot) setVerificationReports([]);
+        let outcomeChecks = [];
         const publishVerification = report => {
+            outcomeChecks = report.checks;
             verification.observe(report);
             setVerificationReports(previous => [...previous.filter(item => item.attempt !== verificationAttempt),
                 {...report, attempt: verificationAttempt}].slice(-10));
@@ -3700,6 +3703,7 @@ Rules:
         const sourceCheck = {id: 'source', label: 'Generated source rules', status: pluginValidation.errors.length ? 'failed' : 'passed',
             detail: pluginValidation.errors.join('\n')};
         publishVerification({changedPaths: files.map(file => file.path), checks: [sourceCheck]});
+        const outcome = observeRepair(requestMeta, 'workspace', existingWorkspaceFiles, files, protectTests);
         let candidateTestsFailed = false;
         let runnerUnavailable = false;
         let candidateTestResults = null;
@@ -3720,6 +3724,7 @@ Rules:
                 typecheck: window.electron.plugin?.typecheck,
                 runTests: window.electron.plugin?.runTests ? data => runCandidateTests(data, window.electron.plugin.runTests) : undefined,
                 onVerification: report => publishVerification({...report, checks: [sourceCheck, ...report.checks]}),
+                onUnavailable: check => outcome?.checked(outcomeChecks, true, check),
                 onTestFailure: (results, failure) => {
                     candidateTestsFailed = true;
                     candidateTestResults = results;
@@ -3740,6 +3745,7 @@ Rules:
             }));
         }
         prepared.assertCurrent?.();
+        outcome?.checked(outcomeChecks, pluginValidation.errors.length > 0, runnerUnavailable ? 'tests' : undefined);
         verification.finish(pluginValidation.errors.length > 0, cancelledRequestIdsRef.current.has(streamingRequestIdRef.current));
         if (pluginValidation.errors.length && (prepared.repair || requestMeta.localManifest)) {
             throw new Error('The source and manifest failed validation. No changes were applied.\n' + pluginValidation.errors.join('\n'));
@@ -3873,6 +3879,7 @@ Rules:
         const successCount = applyAiWorkspaceFiles({files, existingFiles: getAllProjectFiles(),
             write: createVirtualFile, remove: path => virtualFS.deleteFile(path, {exact: true}),
             assertScope: assertSnapshotUnchanged});
+        if (successCount) outcome?.applied(getAllProjectFiles());
         if (successCount && savedRequest) {
             savedRequest.appliedRepair = savedRequest.repairToken;
             delete savedRequest.repairToken;
@@ -3891,6 +3898,7 @@ Rules:
         setWorkspaceStage('Checking editor diagnostics');
         const problemsContext = await waitForProblemsContext({errorsOnly: true});
         if (problemsContext) {
+            outcome?.editorFailure(getAllProjectFiles());
             if (allowProblemsRetry && selectedAssistant?.id) {
                 const repairWorkspace = getAllProjectFiles();
                 const repairPaths = getProblemsRepairPaths(problemsContext, repairWorkspace);
@@ -5405,6 +5413,7 @@ ${problemsContext}`);
                 : currentRequestRef.current;
             return {success: false, mode, error};
         };
+        let outcome;
         const checkEdits = async changes => {
             const before = getAllProjectFiles();
             const scope = requestMeta.repairPaths || changes.map(file => file.path);
@@ -5413,6 +5422,8 @@ ${problemsContext}`);
             let prepared;
             try {
                 prepared = await prepareFeatureChanges(before, changes, scope);
+                outcome = observeRepair(requestMeta, 'edit', before, prepared.files);
+                let outcomeChecks = [], unavailable;
                 if (prepared.repair) {
                     const assertCurrent = () => {
                         prepared.assertCurrent();
@@ -5425,9 +5436,16 @@ ${problemsContext}`);
                         publishingReport: prepared.report, checkPublishing: window.electron.plugin?.checkPublishing,
                         build: window.electron.plugin?.build, typecheck: window.electron.plugin?.typecheck,
                         runTests: window.electron.plugin?.runTests ? data => runCandidateTests(data, window.electron.plugin.runTests) : undefined,
-                        assertActive: assertCurrent, onVerification: verification.observe,
+                        assertActive: assertCurrent,
+                        onVerification: report => {
+                            verification.observe(report);
+                            outcomeChecks = report.checks;
+                        },
+                        onTestFailure: (_, failure) => { if (failure?.runnerUnavailable) unavailable = 'tests'; },
+                        onUnavailable: check => outcome?.checked(outcomeChecks, true, check),
                     });
                     assertCurrent();
+                    outcome?.checked(outcomeChecks, errors.length > 0, unavailable);
                     verification.finish(errors.length > 0);
                     if (errors.length) return refuseCandidate(errors.join('\n') + '\nNo changes were applied.', 'manifest-validation');
                     applyAiWorkspaceFiles({files: prepared.files, existingFiles: before,
@@ -5439,6 +5457,7 @@ ${problemsContext}`);
                             else virtualFS.setFileContent(path, content);
                         },
                     });
+                    outcome?.applied(getAllProjectFiles());
                     return {success: true, mode: 'patched-with-manifest', appliedFilePaths: prepared.files.map(file => file.path)};
                 }
             } catch (error) {
@@ -5457,7 +5476,9 @@ ${problemsContext}`);
                 || currentRequestRef.current !== requestMeta) {
                 return refuseCandidate('Workspace changed during registry validation. Please retry.', 'stale-workspace');
             }
-            verification.observe({checks: [{id: 'publishing', status: result.status}]});
+            const checks = [{id: 'publishing', status: result.status}];
+            verification.observe({checks});
+            outcome?.checked(checks, result.errors.length > 0);
             if (result.errors.length) return refuseCandidate(result.detail, 'publishing');
             verification.finish(false);
             pushRequestStatus(result.detail, {phase: 'publishing'});
@@ -5539,6 +5560,7 @@ ${problemsContext}`);
                     }
                 });
 
+                outcome?.applied(getAllProjectFiles());
                 console.log('[AI Coding Agent] Search/replace patch applied successfully', {
                     blockCount: candidates.length,
                     replaceMode: groupedBlocks.size > 1
@@ -5613,6 +5635,7 @@ ${problemsContext}`);
             });
             if (targetFileContent && targetFilePath) {
                 virtualFS.setFileContent(targetFilePath, metadataPatchedText);
+                outcome?.applied(getAllProjectFiles());
                 return {
                     success: true,
                     mode: "patched-metadata-target-file",
@@ -5626,6 +5649,7 @@ ${problemsContext}`);
                 text: metadataPatchedText,
                 forceMoveMarkers: true,
             }], () => null);
+            outcome?.applied(getAllProjectFiles());
             codeEditor.focus();
             return {
                 success: true,
@@ -5694,6 +5718,7 @@ ${problemsContext}`);
             codeEditor.focus();
         }
         
+        outcome?.applied(getAllProjectFiles());
         console.log('[AI Coding Agent] Code inserted successfully', {
             replaceMode: targetFileContent ? "replace-target-file" : applyDecision.mode,
         });

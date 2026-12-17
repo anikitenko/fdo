@@ -1,5 +1,5 @@
 const {test, expect, _electron: electron} = require('@playwright/test');
-const {launchElectronApp, closeElectronApp, openEditorWithMockedIPC} = require('./helpers/electronApp');
+const {launchElectronApp, closeElectronApp} = require('./helpers/electronApp');
 
 const locations = '170:17 426:17 429:32 479:53 484:46 587:17 618:36 675:35 715:41 798:41 930:56 1013:46 1169:52 1229:56 1290:27 1313:17 1314:17'.split(' ');
 const lines = Array(1314).fill('');
@@ -26,7 +26,7 @@ test('Smart repairs the pasted ZIP report through the Gateway and confirms the a
     test.setTimeout(120000);
     const app = await launchElectronApp(electron, {isolatedUserDataDir: true});
     try {
-        const page = await app.firstWindow();
+        const home = await app.firstWindow();
         // Simulate only the Ollama endpoint. Exercise real routing, decisions,
         // normalization, snapshots, registry checks and editor writes.
         await app.evaluate((_, patches) => {
@@ -45,13 +45,15 @@ test('Smart repairs the pasted ZIP report through the Gateway and confirms the a
                 return stream ? new Response(JSON.stringify(body) + '\n', {headers: {'content-type': 'application/x-ndjson'}}) : Response.json(body);
             };
         }, patches);
-        await page.evaluate(async () => {
+        await home.evaluate(async () => {
             const api = window.electron.settings.observability;
             await api.save({...await api.get(), localTracing: true});
             await window.electron.settings.ai.addAssistant({name: 'Publishing', provider: 'ollama', model: 'fixture', purpose: 'coding',
                 defaultThinkingMode: 'off', apiKey: '', baseUrl: 'http://127.0.0.1:11434', contextLength: 131072});
         });
-        await openEditorWithMockedIPC(app, {pluginTemplate: 'blank', __useRealAssistants: true});
+        const opening = app.waitForEvent('window');
+        await home.evaluate(() => window.electron.system.openEditorWindow({name: 'Publishing E2E', template: 'blank'}));
+        const page = await opening;
         await page.waitForFunction(() => window.__editorTestApi?.getState().workspaceTreeIds.includes('/index.ts')
             && window.__editorTestApi.getState().nodeModulesLoading === false);
         await page.evaluate(source => {
@@ -69,6 +71,14 @@ test('Smart repairs the pasted ZIP report through the Gateway and confirms the a
         }));
         await expect(page.getByRole('button', {name: 'Registry publishing check failed'})).toContainText('18', {timeout: 15000});
         await page.getByRole('tab', {name: 'AI Coding Agent', exact: true}).click();
+        const toggle = page.locator('summary').filter({hasText: 'Workspace memory'});
+        await toggle.click();
+        const panel = page.getByRole('group', {name: 'Workspace memory controls'});
+        await panel.getByRole('checkbox').click();
+        await expect(panel.getByRole('switch')).not.toBeChecked();
+        await panel.getByRole('switch').click();
+        await expect(panel.getByRole('switch')).toBeChecked();
+        await toggle.click();
         await page.locator('#ai-change-mode').selectOption('apply');
         await page.locator('#prompt-input').fill(prompt);
         await page.getByRole('button', {name: 'Submit', exact: true}).click();
@@ -89,6 +99,19 @@ test('Smart repairs the pasted ZIP report through the Gateway and confirms the a
         await approve.click();
         await expect(page.getByRole('button', {name: 'Registry source check passed'}).or(error)).toBeVisible({timeout: 45000});
         expect(await error.allTextContents()).toEqual([]);
+        expect(await read()).toEqual({view: corrected, features: ['pluginDoctorReport', 'renderOnLoadDeclarativeActions']});
+        const memory = () => page.evaluate(() => window.electron.aiCodingAgent.memory({op: 'read'}));
+        await expect.poll(async () => (await memory()).entries[0]?.history.at(-1).outcome).toMatchObject({
+            claim: 'local source pass', applied: true, resolved: expect.arrayContaining(['navigator references', 'feature declarations']),
+            initial: 18, remaining: 0, checks: {publishing: 'passed', tests: 'passed'},
+        });
+        expect(JSON.stringify(await memory())).not.toMatch(/view\.ts|Ctrl \/ Cmd|discarded draft|navigator\.platform|clearTimeout/);
+        await toggle.click();
+        await panel.locator('summary').filter({hasText: 'local source pass'}).click();
+        await panel.getByLabel('Correction (optional)').fill('Keep shortcut labels portable');
+        await panel.getByRole('button', {name: 'Mark wrong'}).click();
+        await expect(panel).toContainText('stale');
+        expect((await memory()).entries[0].history.at(-1).outcome.correction).toBe('Keep shortcut labels portable');
         expect(await read()).toEqual({view: corrected, features: ['pluginDoctorReport', 'renderOnLoadDeclarativeActions']});
         const requests = await app.evaluate(() => globalThis.requests);
         expect(requests).toHaveLength(3);

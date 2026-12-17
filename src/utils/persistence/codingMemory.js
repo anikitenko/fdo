@@ -5,6 +5,7 @@ import {z} from 'zod';
 import {maskPromptSecrets} from '../ai/gateway/promptSecrets';
 import {createStorageWorker} from './storageWorkerClient';
 import {decryptDiagnostic, encryptDiagnostic} from './osProtection';
+import {confirmations, feedbackCommand, outcomeCommands, outcomeNote, outcomeSchema, transition} from './repairOutcomes';
 import limits from './codingMemoryLimits.cjs';
 
 const note = {
@@ -15,6 +16,9 @@ const note = {
 const version = {token: z.uuid().nullable()};
 const target = {...version, id: z.uuid()};
 const command = z.discriminatedUnion('op', [
+    ...outcomeCommands,
+    z.strictObject({op: z.literal('learning'), ...version, enabled: z.boolean()}),
+    z.strictObject({op: z.literal('feedback'), ...target, ...feedbackCommand}),
     z.strictObject({op: z.literal('read')}),
     z.strictObject({op: z.literal('configure'), ...version, enabled: z.boolean()}),
     z.strictObject({op: z.literal('clear'), ...version}),
@@ -25,7 +29,7 @@ const command = z.discriminatedUnion('op', [
     z.strictObject({op: z.literal('forget'), ...target}),
 ]);
 const revision = z.strictObject({
-    ...note, status: z.enum(['curated', 'disabled']), revision: z.int().positive(), supersedes: z.int().positive().nullable(),
+    ...note, outcome: outcomeSchema.optional(), status: z.enum(['curated', 'disabled']), revision: z.int().positive(), supersedes: z.int().positive().nullable(),
     restoredFrom: z.int().positive().optional(), updated: z.int().nonnegative(),
 });
 const envelope = z.strictObject({
@@ -44,7 +48,16 @@ function decode(scope, row) {
     return entry;
 }
 
-export function createCodingMemory(client) {
+function append(entry, source, status = 'curated', restoredFrom) {
+    const {kind, text, evidence, outcome} = source;
+    const previous = entry.history.at(-1)?.revision;
+    entry.history.push({kind, text, evidence, ...(outcome && {outcome}), status, updated: Date.now(),
+        revision: (previous || 0) + 1, supersedes: previous ?? null, ...(restoredFrom && {restoredFrom})});
+    entry.history = entry.history.slice(-limits.revisions);
+    return encryptDiagnostic(envelope.parse(entry));
+}
+
+export function createCodingMemory(client, services) {
     async function read(scope) {
         const {rows, ...state} = await client.request('read', {scope});
         try {
@@ -55,16 +68,36 @@ export function createCodingMemory(client) {
         }
     }
 
+    async function record(scope, data) {
+        const state = await read(scope);
+        if (state.error || !state.enabled || state.capture !== data.capture) return {};
+        const result = transition(data, state.entries, services);
+        if (!result) return {};
+        const {outcome} = result;
+        const entry = result.entry || {schema: 1, scope, id: randomUUID(), created: Date.now(), history: []};
+        const previous = entry.history.at(-1);
+        if (previous && JSON.stringify(previous.outcome) === JSON.stringify(outcome)) {
+            return {id: entry.id, revision: previous.revision};
+        }
+        const payload = append(entry, outcomeNote(outcome));
+        const saved = await client.request(previous ? 'revise' : 'create', {scope, token: state.token, id: entry.id, payload});
+        return saved === 'ok' ? {id: entry.id, revision: entry.history.at(-1).revision, changed: true} : {};
+    }
+
     async function run(scope, input) {
         const parsed = command.safeParse(input);
         if (!parsed.success) return {error: 'Invalid memory request. Check the entry and its length.'};
         const data = parsed.data;
         const {op, token, id} = data;
+        if (op === 'captureState') return client.request(op, {scope});
+        if (data.capture) return record(scope, data);
         if (op === 'read') return read(scope);
         let result;
         if (op === 'configure') {
             // Confirm protection works before authorizing the first write.
             if (data.enabled && decryptDiagnostic(encryptDiagnostic(scope)) !== scope) throw new Error();
+            result = await client.request(op, {scope, token, enabled: data.enabled});
+        } else if (op === 'learning') {
             result = await client.request(op, {scope, token, enabled: data.enabled});
         } else if (op === 'clear' || op === 'forget') {
             result = await client.request(op, {scope, token, id});
@@ -77,20 +110,24 @@ export function createCodingMemory(client) {
                 ? {schema: 1, scope, id: randomUUID(), created: now, history: []}
                 : state.entries.find(item => item.id === id);
             if (!entry) return {error: conflict};
-            const previous = entry.history.at(-1)?.revision;
+            const last = entry.history.at(-1);
             let source = data;
-            if (op === 'status') source = entry.history.at(-1);
+            if (last?.outcome && !['status', 'feedback'].includes(op)) return {error: conflict};
+            if (op === 'feedback') {
+                if (!last?.outcome || maskPromptSecrets(data.correction) !== data.correction) {
+                    return {error: 'Check the repair case and remove credentials from the correction.'};
+                }
+                const claim = data.feedback === 'helpful' ? last.outcome.claim : 'stale';
+                source = outcomeNote({...last.outcome, claim, feedback: data.feedback, correction: data.correction});
+            }
+            if (op === 'status') source = last;
             if (op === 'rollback') source = entry.history.find(item => item.revision === data.revision);
-            if (!source || data.revision && data.revision === previous) return {error: conflict};
-            const {kind, text, evidence} = source;
-            if ([text, evidence].some(value => maskPromptSecrets(value) !== value)) {
+            if (!source || data.revision && data.revision === last.revision) return {error: conflict};
+            if ([source.text, source.evidence].some(value => maskPromptSecrets(value) !== value)) {
                 return {error: 'Remove credentials from the note and evidence before saving.'};
             }
-            const status = op === 'status' ? (data.disabled ? 'disabled' : 'curated') : entry.history.at(-1)?.status || 'curated';
-            entry.history.push({kind, text, evidence, status, updated: now, revision: (previous || 0) + 1,
-                supersedes: previous ?? null, ...(op === 'rollback' && {restoredFrom: data.revision})});
-            entry.history = entry.history.slice(-limits.revisions);
-            const payload = encryptDiagnostic(envelope.parse(entry));
+            const status = op === 'status' ? (data.disabled ? 'disabled' : 'curated') : last?.status || 'curated';
+            const payload = append(entry, source, status, data.revision);
             result = await client.request(op === 'create' ? 'create' : 'revise', {scope, token, id: entry.id, payload});
         }
         if (result === 'full') return {error: 'Workspace memory is full. Forget an entry to make room.'};
@@ -98,19 +135,32 @@ export function createCodingMemory(client) {
         return read(scope);
     }
 
+    // Preserve event order across overlapping retries and editor windows.
+    // Manual writes still require the token the developer actually viewed.
+    const pending = new Map();
     return async (scope, input) => {
-        try { return await run(scope, input); }
-        catch { return {error: unavailable}; }
+        const request = (pending.get(scope) || Promise.resolve()).then(() => run(scope, input))
+            .catch(() => ({error: unavailable}));
+        pending.set(scope, request);
+        const result = await request;
+        if (pending.get(scope) === request) pending.delete(scope);
+        if (result.entries) {
+            for (const entry of result.entries) {
+                const outcome = entry.history.at(-1).outcome;
+                if (outcome?.claim === 'local source pass') entry.confirmations = confirmations(result.entries, outcome);
+            }
+        }
+        return result;
     };
 }
 
 let worker;
-export function openCodingMemory(directory) {
+export function openCodingMemory(directory, services) {
     const filename = path.join(directory, 'coding-memory.sqlite');
     worker = createStorageWorker('Coding memory', 'codingMemoryWorker.cjs', () => ({filename}));
     // Prune existing records even if the developer never reopens the panel.
     if (existsSync(filename)) worker.request('prune').catch(() => {});
-    return createCodingMemory(worker);
+    return createCodingMemory(worker, services);
 }
 export function draftMemoryScope(scope, fresh) {
     return worker.request('draft', {scope, fresh}).catch(() => null);

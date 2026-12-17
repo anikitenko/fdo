@@ -11,11 +11,28 @@ function Remove({label, onConfirm}) {
     </div> : <Button size="small" variant="minimal" intent="danger" onClick={() => setConfirm(true)}>{label}</Button>;
 }
 
+function Outcome({value}) {
+    const {initial, remaining, symptoms, before, candidate, alternatives, sdk, host, policy, feedback, correction, reversal} = value;
+    return <>
+        <small>Reply accepted · {value.step} {value.checked ? 'checked' : 'awaiting checks'} · {value.applied ? 'change applied' : 'no confirmed application'}</small>
+        <small>{symptoms.join(', ') || 'No prior registry findings'} · {initial} → {remaining}</small>
+        <small>{value.scoped ? 'Scoped repair' : 'Workspace edit'}{value.protectedTests && ' · tests protected'}</small>
+        {!!value.resolved.length && <small>Findings cleared in candidate · {value.resolved.join(', ')}</small>}
+        {value.replaces && <small>Follows repair {value.replaces.slice(0, 12)}</small>}
+        <small>Source {before.slice(0, 12)} → {candidate.slice(0, 12)}</small>
+        <small>FDO {host} · SDK {sdk?.slice(0, 12) || 'unavailable'} · policy {policy.slice(0, 12)}</small>
+        {!!alternatives.length && <small>Rejected alternatives · {alternatives.map(id => id.slice(0, 12)).join(', ')}</small>}
+        {reversal && <small>Later evidence · {reversal === 'reverted' ? 'snapshot restored' : reversal + ' failed'}</small>}
+        {feedback && <small>Developer marked {feedback}{correction && ' · ' + correction}</small>}
+    </>;
+}
+
 function Revision({item}) {
     return <div className={styles.revision}>
         <strong>{item.kind} · v{item.revision}{item.status === 'disabled' && ' · disabled'}</strong> · {new Date(item.updated).toLocaleString()}
         {item.restoredFrom && <small>Restored from v{item.restoredFrom}</small>}
         <p>{item.text}</p>
+        {item.outcome && <Outcome value={item.outcome}/>}
         {item.evidence && <small>Evidence · {item.evidence}</small>}
     </div>;
 }
@@ -24,11 +41,23 @@ function Entry({entry, submit, edit}) {
     const {history, id} = entry;
     const current = history.at(-1);
     const disabled = current.status === 'disabled';
+    const [correction, setCorrection] = useState('');
     const [compare, setCompare] = useState('');
     const earlier = history.find(item => item.revision === Number(compare));
     return <details className={styles.entry}>
         <summary>{disabled && 'Disabled · '}{current.text.slice(0, 72)}{current.text.length > 72 && '…'}</summary>
         <Revision item={current}/>
+        {entry.confirmations > 0 && <small>Independent tasks with this local source pass · {entry.confirmations}</small>}
+        {current.outcome && <>
+            <label>Correction (optional)
+                <TextArea fill rows={2} value={correction} maxLength={500} placeholder="Leave out private source and credentials"
+                    onChange={event => setCorrection(event.target.value)}/>
+            </label>
+            <div className={styles.buttons}>
+                {['helpful', 'wrong', 'obsolete'].map(feedback => <Button size="small" key={feedback}
+                    onClick={() => submit({op: 'feedback', id, feedback, correction})}>Mark {feedback}</Button>)}
+            </div>
+        </>}
         {history.length > 1 && <HTMLSelect fill aria-label="Compare with revision" value={compare}
             onChange={event => setCompare(event.target.value)}>
             <option value="">Compare with an older revision</option>
@@ -37,12 +66,12 @@ function Entry({entry, submit, edit}) {
         </HTMLSelect>}
         {earlier && <>
             <Revision item={earlier}/>
-            <Button size="small" onClick={() => submit({op: 'rollback', id, revision: earlier.revision})}>
+            {!current.outcome && <Button size="small" onClick={() => submit({op: 'rollback', id, revision: earlier.revision})}>
                 Restore v{earlier.revision} as a new revision
-            </Button>
+            </Button>}
         </>}
         <div className={styles.buttons}>
-            <Button size="small" onClick={() => edit({op: 'edit', id, kind: current.kind, text: current.text, evidence: current.evidence})}>Edit</Button>
+            {!current.outcome && <Button size="small" onClick={() => edit({op: 'edit', id, kind: current.kind, text: current.text, evidence: current.evidence})}>Edit</Button>}
             <Button size="small" onClick={() => submit({op: 'status', id, disabled: !disabled})}>{disabled ? 'Enable entry' : 'Disable entry'}</Button>
             <Remove label="Forget" onConfirm={() => submit({op: 'forget', id})}/>
         </div>
@@ -60,7 +89,7 @@ export default function CodingMemory({busy}) {
     useEffect(() => window.electron?.aiCodingAgent?.onMemoryChanged?.(() => {
         if (!section.current?.open) return;
         reset();
-        setError('Memory changed in another editor. Reload to see the current entries.');
+        setError('Memory changed in another editor or during repair. Reload to see the current entries.');
     }), []);
     if (!invoke) return null;
 
@@ -100,11 +129,15 @@ export default function CodingMemory({busy}) {
     }}>
         <summary>Workspace memory{view && <span>{view.enabled ? 'On' : 'Off'}</span>}</summary>
         <fieldset disabled={busy || loading} aria-label="Workspace memory controls">
-            <p>Keep notes on this device across assistant changes. Only notes you save here are stored. Nothing is sent to a model.</p>
+            <p>Keep notes on this device across assistant changes. Nothing is sent to a model.</p>
             {loading && <small role="status">Opening workspace memory…</small>}
             {error && <Callout intent="warning" role="alert">{error}</Callout>}
             {view && <label><input type="checkbox" checked={view.enabled}
                 onChange={event => submit({op: 'configure', enabled: event.target.checked})}/> Enable memory for this workspace</label>}
+            {view?.enabled && <label><input type="checkbox" role="switch" checked={!!view.capture}
+                onChange={event => submit({op: 'learning', enabled: event.target.checked})}/> Record checked AI repairs
+                <small>Save check results and source hashes locally. A local source pass covers registry source rules only.</small>
+            </label>}
             {limits && <small>{view.count} of {limits.entries} entries · Last {limits.revisions} revisions per entry ·
                 Entries expire {limits.days} days after their last change, even when off.</small>}
             {view?.enabled && !view.error && (draft ? <>

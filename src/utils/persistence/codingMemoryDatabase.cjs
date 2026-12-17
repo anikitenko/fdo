@@ -26,7 +26,7 @@ function openCodingMemoryDatabase(filename) {
         db.exec('PRAGMA busy_timeout = 5000; PRAGMA secure_delete = ON; PRAGMA foreign_keys = ON');
         transaction(() => {
             const version = db.prepare('PRAGMA user_version').get().user_version;
-            if (version > 1) throw new Error('Unsupported coding memory version');
+            if (version > 2) throw new Error('Unsupported coding memory version');
             if (!version) db.exec(`
                 CREATE TABLE draft_scopes (
                     sandbox TEXT PRIMARY KEY, scope TEXT NOT NULL
@@ -40,7 +40,10 @@ function openCodingMemoryDatabase(filename) {
                     PRIMARY KEY(scope, id)
                 ) STRICT;
                 CREATE INDEX expiration ON entries(updated);
-                PRAGMA user_version = 1;
+            `);
+            if (version < 2) db.exec(`
+                ALTER TABLE workspaces ADD COLUMN capture TEXT;
+                PRAGMA user_version = 2;
             `);
         });
     } catch (error) {
@@ -48,13 +51,13 @@ function openCodingMemoryDatabase(filename) {
         throw error;
     }
 
-    const state = scope => db.prepare('SELECT enabled, token FROM workspaces WHERE scope=?').get(scope)
+    const state = scope => db.prepare('SELECT enabled, token, capture FROM workspaces WHERE scope=?').get(scope)
         || {enabled: 0, token: null};
     const count = scope => db.prepare('SELECT count(*) AS n FROM entries WHERE scope=?').get(scope).n;
     function prune(now) {
         const cutoff = now - limits.days * 86400000;
         for (const {scope} of db.prepare('SELECT DISTINCT scope FROM entries WHERE updated<=?').all(cutoff)) {
-            db.prepare('UPDATE workspaces SET token=? WHERE scope=?').run(randomUUID(), scope);
+            db.prepare('UPDATE workspaces SET token=?, capture=CASE WHEN capture IS NOT NULL THEN ? END WHERE scope=?').run(randomUUID(), randomUUID(), scope);
         }
         db.prepare('DELETE FROM entries WHERE updated<=?').run(cutoff);
     }
@@ -72,19 +75,28 @@ function openCodingMemoryDatabase(filename) {
                 return generation;
             }
             const current = state(scope);
+            if (operation === 'captureState') return {capture: current.enabled && current.capture || null};
             if (operation === 'read') {
                 const rows = current.enabled ? db.prepare(
                     'SELECT id, updated, payload FROM entries WHERE scope=? ORDER BY updated DESC, id'
                 ).all(scope) : [];
-                return {enabled: !!current.enabled, token: current.token, count: count(scope), rows};
+                return {enabled: !!current.enabled, capture: current.capture || null, token: current.token, count: count(scope), rows};
             }
             // A write always consumes its read token, even for clear/disable.
             // A stale create cannot repopulate a forgotten workspace.
             if (current.token !== token) return 'stale';
             if (operation === 'configure') {
-                db.prepare(`INSERT INTO workspaces VALUES (?,?,?)
-                    ON CONFLICT(scope) DO UPDATE SET enabled=excluded.enabled, token=excluded.token`)
+                db.prepare(`INSERT INTO workspaces (scope, enabled, token) VALUES (?,?,?)
+                    ON CONFLICT(scope) DO UPDATE SET enabled=excluded.enabled, token=excluded.token, capture=NULL`)
                     .run(scope, Number(enabled), randomUUID());
+                return 'ok';
+            }
+            // Invalidate in-flight captures on deletion, without coupling successive
+            // checks in one task to unrelated note edits.
+            if (operation === 'learning') {
+                if (!current.enabled) return 'stale';
+                db.prepare('UPDATE workspaces SET capture=?, token=? WHERE scope=?')
+                    .run(enabled ? randomUUID() : null, randomUUID(), scope);
                 return 'ok';
             }
             if (operation === 'clear') {
@@ -101,7 +113,9 @@ function openCodingMemoryDatabase(filename) {
                         .run(now, payload, scope, id).changes) return 'stale';
                 } else throw new Error('Unknown memory operation');
             }
-            db.prepare('UPDATE workspaces SET token=? WHERE scope=?').run(randomUUID(), scope);
+            const rotate = current.capture && (operation === 'clear' || operation === 'forget');
+            db.prepare('UPDATE workspaces SET token=?, capture=? WHERE scope=?')
+                .run(randomUUID(), rotate ? randomUUID() : current.capture, scope);
             return 'ok';
         });
     }
