@@ -22,7 +22,7 @@ test('only current source passes can match, including offline and after an unrel
     const detailed = retrieveRepairs({...ctx, intent: 'ZIP export failed DANGEROUS_RUNTIME_API in src/view.ts window'})[0];
     expect(detailed.relevance).toMatch(/diagnostic, path, symbol/);
     expect(detailed.score).toBeGreaterThan(candidate.score);
-    ctx.files.at(-2).content = 'New conventions.';
+    ctx.files.at(-1).content = 'New conventions.';
     expect(retrieveRepairs(ctx)).toHaveLength(1);
     expect(JSON.stringify(ctx.state)).toBe(original);
     expect(retrieveRepairs({...ctx, intent: 'Search plugin logs for DANGEROUS_RUNTIME_API'})).toEqual([]);
@@ -38,8 +38,7 @@ test('only current source passes can match, including offline and after an unrel
 });
 
 test('share only a previewed, structured reference, scoped guidance and redacted text', async () => {
-    const {config, ask, inspect, assemble} = setup();
-    config.files.at(-2).content += ' apiKey=sensitive-fixture';
+    const {config, ask, inspect, assemble} = setup(repairContextFixture(undefined, ' apiKey=sensitive-fixture'));
     const result = await assemble(input);
     expect(result.prompt).toContain(prompt);
     expect(result.prompt).toContain('Preserve public view exports');
@@ -122,4 +121,22 @@ test('quoted references in conversation or a prior draft are withheld even if th
     const next = await assemble({...input, prompt: prompt + '\n' + JSON.stringify({draft: excerpt}), routed: true});
     expect(next.prompt).toContain(prompt);
     expect(next.prompt).not.toContain('17 findings to zero');
+});
+
+test.each([
+    ['SDK unavailable', {validator: undefined}],
+    ['SDK, host or policy mismatch', {host: 'changed'}],
+    ['memory unavailable', {read: async () => { throw new Error('PRIVATE'); }}],
+    ['editor context changed', {current: () => false}],
+    ['no in-scope registry findings', {targets: ['/unrelated.ts']}],
+    ['repair check unavailable', {publish: () => { throw new Error('PRIVATE'); }}],
+])('explain a withheld repair locally without changing the provider request: %s', async (reason, options) => {
+    const {assemble, inspect, ask} = setup(options);
+    const result = await assemble(input);
+    const report = inspect.mock.calls.at(-1)[0];
+    expect(report.items).toContainEqual(expect.objectContaining({source: 'repair', action: 'withheld', reason}));
+    expect(ask).not.toHaveBeenCalled();
+    expect(JSON.stringify(report)).not.toContain('PRIVATE');
+    expect(result.prompt).not.toContain(reason);
+    expect(result.prompt).not.toContain('Prior local registry');
 });

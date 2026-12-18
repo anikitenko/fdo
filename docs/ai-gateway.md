@@ -203,6 +203,8 @@ Gateway traces are encrypted in local observability storage. They exclude prompt
 
 ## Workspace memory
 
+The [paired coding benchmark](ai-memory-benchmark.md) compares locally verified outcomes with memory disabled and enabled. Its task counts are separate from the Gateway dashboard’s logical steps.
+
 In the desktop editor, open **AI Coding Agent → Workspace memory** and turn on **Enable memory for this workspace**. Choose **Add note**, select a fact, case, preference or decision, then enter a note and optional evidence such as a file, test or commit. Avoid secrets and private source. FDO rejects some recognizable credentials, but detection is incomplete.
 
 Changing assistants preserves your notes and repair cases. Records stay on this device. Only a reference you approve can be added to a coding request. FDO keeps the consent prompt and your choice out of provider messages, conversation history, repair checkpoints and Gateway traces. Enabling memory does not import previous work. Chat, installed plugins, MCP clients and web exports have no memory access.
@@ -243,9 +245,13 @@ The host processes workspace files in memory. Automatic records keep hashed task
 
 Recording works independently of Gateway tracing. Recording alone makes no provider request and applies no edit.
 
+### Reviewing guidance for a project
+
+Open **Review guidance** on a current publishing repair or a reviewed shortcut decision. Inspect the proposed rule, its audience and the evidence before approving a project edit or copying a separate reusable skill draft. See [reviewing a lesson for project use](ai-guidance-review.md) for validation, privacy and reversal.
+
 ### Using previous repairs across assistants
 
-When you request help with a publishing failure, FDO checks the current editor files, including unsaved changes. It considers only enabled local source passes for this workspace with matching host, SDK and registry policy. The source and dependencies must match the earlier failing revision. New cases tolerate documentation-only changes. Older cases require the full snapshot to match. A log search, an unsupported diagnostic or a stale case yields no reference.
+When you request help with a publishing failure, FDO checks the current editor files, including unsaved changes. It considers only enabled local source passes for this workspace with matching host, SDK and registry policy. The source and dependencies must match the earlier failing revision. Changes to unrelated documentation are allowed. FDO withholds records with unknown dependencies and checks applicable guides and assigned skills. See [when FDO can reuse coding memory](ai-memory-dependencies.md) for the checks and local review options. A log search, an unsupported diagnostic or a stale case yields no reference.
 
 FDO ranks current diagnostic, file and symbol matches first, then uses lexical overlap, local token similarity, freshness and independent confirmations. The local embedding method is versioned as `fdo-token-trigram-64-v1`. Vectors are rebuilt on lookup without a provider or a shared search index. Setting `ai.memorySemantic` to false selects lexical ranking without vectors.
 
