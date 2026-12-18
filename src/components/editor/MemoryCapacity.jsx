@@ -38,7 +38,7 @@ export default function MemoryCapacity({view, submit}) {
             </>}
             {preview.op === 'cleanup' && <p>Delete {selected.length} rejected or unfinished attempts and all their revisions. This cannot be undone.</p>}
             {preview.op === 'combine' && <>
-                <p>Supporting evidence · {entries.find(e => e.id === selected[0].id)?.text}</p>
+                <p>Supporting evidence · {entries.find(e => e.id === selected[0].id)?.history.at(-1)?.text}</p>
                 <p>Free {selected.length - 1} slots. All supporting sources, independent origins and expiry dates remain intact.
                     Disk size stays the same.</p>
                 <p>Other cases for this claim · {preview.exceptions.map(e => ref(e) +
