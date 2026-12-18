@@ -1,6 +1,7 @@
 import React, {useEffect, useRef, useState} from 'react';
 import {Button, Callout, HTMLSelect, TextArea} from '@blueprintjs/core';
 import {DecisionDetails, DecisionForm, ExportDecision, ImportDecision, PersonalDefault} from './DecisionMemory';
+import StrategyReview from './StrategyReview';
 import GuidanceReview from './GuidanceReview';
 import * as styles from './CodingMemory.module.css';
 
@@ -64,6 +65,7 @@ function Entry({entry, submit, edit, guidance}) {
         {!disabled && entry.confirmations > 1 && <Button size="small" onClick={() => edit({decision: {
             kind: 'workflow', text: current.text, evidence: entry.confirmations + ' independent local source passes',
         }})}>Review as workflow</Button>}
+        {entry.strategy && <StrategyReview entry={entry} submit={submit} Remove={Remove}/>}
         {current.outcome && <>
             <label>Correction (optional)
                 <TextArea fill rows={2} value={correction} maxLength={500} placeholder="Leave out private source and credentials"
@@ -125,7 +127,12 @@ export default function CodingMemory({busy, choices, getFiles, onChanged, guidan
         const request = ++sequence.current;
         setLoading(true);
         setError('');
+        if (command.op !== 'read') setNotice('');
         try {
+            if (command.op === 'strategyReview' || command.op === 'strategyCheck') {
+                command.files = getFiles().map(({path, content}) => ({path, content}));
+                command.assistantId = guidance?.assistantId;
+            }
             if (command.op === 'review') {
                 const files = getFiles?.() || [];
                 command.manifest = files.find(file => file.path === '/package.json')?.content;
@@ -134,12 +141,15 @@ export default function CodingMemory({busy, choices, getFiles, onChanged, guidan
             }
             const result = await invoke(command.op === 'read' ? command : {...command, token: view.token});
             if (request !== sequence.current) return;
+            if (result.reusable) setNotice('Strategy evidence matched the checked workspace snapshot.');
+            if (command.op === 'strategyReview' && result.limits && !result.error)
+                setNotice('Strategy reviewed locally. Recheck applicability before reuse.');
             if (result.limits) {
                 if (command.op !== 'read') onChanged?.();
                 setView(result);
                 edit(null);
             }
-            setError(result.error || '');
+            setError(result.error || result.reason || '');
         } catch {
             if (request === sequence.current) setError('Memory is unavailable. You can continue coding.');
         } finally {

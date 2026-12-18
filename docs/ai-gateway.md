@@ -232,6 +232,18 @@ Only a selected shortcut preset can be offered to the assistant after a separate
 
 **Preview export** on an enabled reviewed decision or workflow offers Markdown and JSON v2. Review project details before copying. Exports include only the selected fields and omit automatic records, revision history, provider settings and approvals. Use **Import JSON** to inspect a candidate. Version 2 uses `schemaVersion` set to `2` and an `entry` object. Version 1 uses `schemaVersion` set to `1` and a `decision` object with the same decision fields except the optional `shortcut` preset. Imports are untrusted drafts and require explicit review and saving. Copying a preview never writes a repository file. Project documents and plugin guides still go through the usual edit, guide review and validation steps.
 
+### Review a repair strategy
+
+[Phase 17](https://github.com/anikitenko/fdo/issues/98) adds a local review to eligible new repair cases. Enable **Workspace memory** and **Record checked AI repairs**. After applying a checked repair, open its case and expand **Repair strategy**. Inspect the conditions, checks that ran, behavior to preserve and reasons to stop. Missing checks stay visible.
+
+Choose a narrower technique or restrict it to the original source, then **Save corrected draft**. The cause starts as unknown. Only a matching registry diagnosis can be selected as a confirmed cause. Review the saved draft and select **Recheck and mark reusable**. FDO compares the current editor files with the complete applied snapshot, revalidates dependencies, and repeats the local registry check for publishing claims. **Recheck applicability** verifies a historical review against the current snapshot. If an SDK, guide, assigned skill, test or source changes, the historical review alone is insufficient.
+
+For example, replacing only the forbidden browser member in a timer cleanup loop with the permitted timer function produces a timer draft when the registry check passes. The host checks the substitution without executing plugin code. Filtering out handle zero, deduplicating handles, changing iteration order or removing cleanup can also pass publishing. Those changes do not qualify for this timer draft. A runtime check must still establish the active group and exact cancellation sequence, including repeated handles. A generic test pass does not establish that coverage.
+
+**Storage and lifecycle.** The optional version 1 strategy inside the protected case envelope has a stable ID, revision, status, case ID and supporting revision, cause, restriction and technique key. The key selects a fixed problem, technique, preconditions, invariants, exceptions and required checks. The supporting case supplies observed diagnostics and individual check results. No source, patch, provider text or extra database row is needed. Older cases remain readable without backfill. Each edit replaces the local draft and requires fresh review. Disabling and re-enabling returns it to draft. Forgetting a strategy keeps the case. Forgetting or expiring the case removes both.
+
+This review applies only to the local strategy description. It does not change Phase 16 retrieval, retry behavior, permissions, provider prompts or project files. Disable the underlying case to exclude it from existing retrieval. Guide publication still requires separate approval.
+
 ### Record checked AI repairs
 
 Turn on **Record checked AI repairs** under **Workspace memory** to capture future proposals that reach editor validation. This switch starts off, including for existing workspaces. Turning workspace memory off also turns off capture. Reopen the section or reload after an edit to see the latest evidence.

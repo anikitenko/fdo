@@ -235,3 +235,33 @@ export function learnedPatterns(before, after, targets) {
         return [];
     }
 }
+
+// For local strategy review only. A registry pass alone also accepts deleting
+// cleanup. Verify a narrow substitution without executing workspace code.
+export function timerSubstitution(before, changes) {
+    try {
+        let calls = 0;
+        for (const file of changes) {
+            const source = before.find(item => item.path === file.path)?.content;
+            if (source === file.content) continue;
+            if (!source || !/\.[cm]?[jt]sx?$/.test(file.path) || source.length > 512000) return false;
+            const tree = parse(source, {sourceType: 'module', plugins: ['typescript', 'jsx']});
+            let expected = '', offset = 0;
+            traverse(tree, {
+                CallExpression({node, scope}) {
+                    const fn = node.callee;
+                    if (fn.type !== 'MemberExpression' || fn.computed || fn.object.name !== 'window' ||
+                        fn.property.name !== 'clearTimeout' || node.arguments.length !== 1 ||
+                        scope.getBinding('window') || scope.getBinding('clearTimeout')) return;
+                    expected += source.slice(offset, fn.start) + 'clearTimeout';
+                    offset = fn.end;
+                    calls++;
+                },
+            });
+            if (expected + source.slice(offset) !== file.content) return false;
+        }
+        return calls > 0;
+    } catch {
+        return false;
+    }
+}

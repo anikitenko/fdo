@@ -118,6 +118,29 @@ test('Smart repairs the pasted ZIP report through the Gateway and confirms the a
         await toggle.click();
         const instructions = () => page.evaluate(() => window.__editorTestApi.getFileContent('/AGENTS.md'));
         const initialRule = await instructions();
+        // Review the evidence independently of guide publication and later retrieval.
+        const openStrategy = async () => {
+            await panel.locator('summary').filter({hasText: 'local source pass'}).click();
+            await panel.locator('summary').filter({hasText: 'Repair strategy'}).click();
+        };
+        await openStrategy();
+        await expect(panel.getByText(/Behavior unverified/)).toBeVisible();
+        await panel.getByLabel('Limit to the original source revision').check();
+        await panel.getByRole('button', {name: 'Save corrected draft'}).click();
+        await expect.poll(async () => (await memory()).entries[0]?.strategy?.restriction).toBe('source');
+        await openStrategy();
+        const review = panel.getByRole('button', {name: 'Recheck and mark reusable'});
+        await expect(review).toBeDisabled();
+        await panel.getByLabel('I reviewed the conditions and evidence limits').check();
+        await review.click();
+        await expect(panel).toContainText('Strategy reviewed locally');
+        await openStrategy();
+        await panel.getByRole('button', {name: 'Recheck applicability'}).click();
+        await expect(panel).toContainText('Strategy evidence matched');
+        expect((await memory()).entries[0].strategy.status).toBe('reviewed');
+        expect(await instructions()).toBe(initialRule);
+        expect(await app.evaluate(() => globalThis.requests.length)).toBe(3);
+        await panel.locator('summary').filter({hasText: 'local source pass'}).click();
         const openProposal = async () => {
             await panel.locator('summary').filter({hasText: 'local source pass'}).click();
             await panel.getByRole('button', {name: 'Review guidance'}).click();

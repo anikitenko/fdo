@@ -1,4 +1,4 @@
-import {learnedPatterns, patternSchema} from './repairPatterns';
+import {learnedPatterns, patternSchema, timerSubstitution} from './repairPatterns';
 import {createHash} from 'node:crypto';
 import {z} from 'zod';
 import {workspaceRevision as fingerprint} from '../ai/gateway/coreTasks';
@@ -8,7 +8,7 @@ import provenance from '../plugins/publishing/registryPolicy/provenance.json';
 const hash = value => createHash('sha256').update(JSON.stringify(value)).digest('hex');
 const digest = z.string().regex(/^[a-f0-9]{64}$/);
 const count = z.int().nonnegative();
-const files = z.array(z.strictObject({path: z.string().startsWith('/').max(4096), content: z.string()})).max(4096)
+export const outcomeFiles = z.array(z.strictObject({path: z.string().startsWith('/').max(4096), content: z.string()})).max(4096)
     .refine(items => new Set(items.map(item => item.path)).size === items.length);
 const step = z.enum(['workspace', 'edit', 'repair']);
 const check = z.enum(['source', 'contracts', 'publishing', 'types', 'build', 'tests', 'acceptance', 'deployment', 'security']);
@@ -18,18 +18,19 @@ const capture = z.uuid();
 export const outcomeCommands = [
     z.strictObject({op: z.literal('captureState')}),
     z.strictObject({op: z.literal('accepted'), capture, task: z.string().min(1).max(256), step,
-        assistantId: z.string().max(256).optional(), before: files, changes: files, scoped: z.boolean(), protectedTests: z.boolean()}),
+        assistantId: z.string().max(256).optional(), before: outcomeFiles, changes: outcomeFiles, scoped: z.boolean(), protectedTests: z.boolean()}),
     z.strictObject({op: z.literal('checked'), capture, id: z.uuid(), revision: count,
         checks: z.partialRecord(check, status), rejected: z.boolean()}),
-    z.strictObject({op: z.literal('applied'), capture, id: z.uuid(), revision: count, files}),
-    z.strictObject({op: z.literal('regression'), capture, files, reason: z.enum(['tests', 'editor', 'reverted']),
-        id: z.uuid().optional(), restored: files.optional()}),
+    z.strictObject({op: z.literal('applied'), capture, id: z.uuid(), revision: count, files: outcomeFiles}),
+    z.strictObject({op: z.literal('regression'), capture, files: outcomeFiles, reason: z.enum(['tests', 'editor', 'reverted']),
+        id: z.uuid().optional(), restored: outcomeFiles.optional()}),
 ];
 export const feedbackCommand = {feedback, correction: z.string().trim().max(500)};
 
 // Keep the durable allowlist separate from the transient editor payload.
 // Neither paths nor diagnostic strings (which can contain source) go to SQLite.
 export const outcomeSchema = z.strictObject({
+    timerSubstitution: z.boolean().optional(),
     dependencies: dependencySchema.optional(), patterns: z.array(patternSchema).max(8).optional(),
     task: digest, step, before: digest, candidate: digest, change: digest,
     scoped: z.boolean(), protectedTests: z.boolean(), replaces: digest.optional(),
@@ -93,6 +94,7 @@ function accepted(data, entries, services) {
         data.assistantId ? services.skills?.(data.assistantId) ?? null : [], changes);
     const patterns = learnedPatterns(before, after, changes.map(file => file.path));
     const outcome = {
+        ...(patterns.some(p => p.kind === 'timer') && {timerSubstitution: timerSubstitution(before, changes)}),
         ...(patterns.length && {patterns}), dependencies, task, step, before: baseline, candidate, change: fingerprint(changes),
         scoped: data.scoped, protectedTests: data.protectedTests, resolved,
         ...(replaces && {replaces: current(replaces).outcome.candidate}),

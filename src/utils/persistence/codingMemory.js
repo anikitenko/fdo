@@ -6,8 +6,9 @@ import {maskPromptSecrets} from '../ai/gateway/promptSecrets';
 import {createStorageWorker} from './storageWorkerClient';
 import {decryptDiagnostic, encryptDiagnostic} from './osProtection';
 import {personalPreference, reviewedDecision, shortcutSchema} from '../ai/gateway/decisionMemory';
-import {registryPolicyRevision, confirmations, feedbackCommand, outcomeCommands, outcomeNote, outcomeSchema, transition} from './repairOutcomes';
+import {registryPolicyRevision, confirmations, feedbackCommand, outcomeCommands, outcomeFiles, outcomeNote, outcomeSchema, transition} from './repairOutcomes';
 import {captureDependencies, dependencySchema, revisionLinks} from './memoryDependencies';
+import {strategySchema, strategyCommands, draftStrategy, changeStrategy, techniques} from './strategyReview';
 import limits from './codingMemoryLimits.cjs';
 
 const note = {
@@ -19,6 +20,7 @@ const version = {token: z.uuid().nullable()};
 const target = {...version, id: z.uuid()};
 const command = z.discriminatedUnion('op', [
     ...outcomeCommands,
+    ...strategyCommands(target, outcomeFiles),
     z.strictObject({op: z.literal('review'), ...version, id: z.uuid().optional(), reviewed: z.literal(true),
         decision: reviewedDecision, manifest: z.string().optional(),
         guides: z.array(z.strictObject({path: z.string(), content: z.string()})).max(4096).optional()}),
@@ -40,6 +42,7 @@ const revision = z.strictObject({
     restoredFrom: z.int().positive().optional(), updated: z.int().nonnegative(),
 });
 const envelope = z.strictObject({
+    strategy: strategySchema.optional(),
     schema: z.union([z.literal(1), z.literal(2)]), scope: z.string(), id: z.uuid(), created: z.int().nonnegative(),
     history: z.array(revision).min(1).max(limits.revisions),
 });
@@ -55,13 +58,21 @@ function decode(scope, row) {
     return entry;
 }
 
-function append(entry, source, status = 'curated', restoredFrom) {
+function append(entry, source, status = 'curated', restoredFrom, capture = false) {
     const {kind, text, evidence, outcome, decision, constraints} = source;
     const previous = entry.history.at(-1)?.revision;
     entry.history.push({kind, text, evidence, ...(outcome && {outcome}), ...(decision && {decision, constraints}), status, updated: Date.now(),
         revision: (previous || 0) + 1, supersedes: previous ?? null, ...(restoredFrom && {restoredFrom})});
     entry.history = entry.history.slice(-limits.revisions);
     entry.schema = 2;
+    if (entry.strategy) {
+        // A different case revision can never inherit an earlier review.
+        entry.strategy.revision++;
+        if (entry.strategy.status !== 'disabled') entry.strategy.status = 'draft';
+    } else if (capture && outcome?.applied) {
+        const draft = draftStrategy(entry, outcome);
+        if (draft) entry.strategy = draft;
+    }
     return encryptDiagnostic(envelope.parse(entry));
 }
 
@@ -87,7 +98,7 @@ export function createCodingMemory(client, services) {
         if (previous && JSON.stringify(previous.outcome) === JSON.stringify(outcome)) {
             return {id: entry.id, revision: previous.revision};
         }
-        const payload = append(entry, outcomeNote(outcome));
+        const payload = append(entry, outcomeNote(outcome), 'curated', undefined, true);
         const saved = await client.request(previous ? 'revise' : 'create', {scope, token: state.token, id: entry.id, payload});
         return saved === 'ok' ? {id: entry.id, revision: entry.history.at(-1).revision, changed: true} : {};
     }
@@ -109,6 +120,15 @@ export function createCodingMemory(client, services) {
             result = await client.request(op, {scope, token, enabled: data.enabled});
         } else if (op === 'clear' || op === 'forget') {
             result = await client.request(op, {scope, token, id});
+        } else if (op.startsWith('strategy')) {
+            const state = await read(scope);
+            const entry = state.entries.find(item => item.id === id);
+            if (state.error || !entry || !state.enabled || state.token !== token) return {error: state.error || conflict};
+            const response = changeStrategy(entry, state.entries, data, services);
+            if (response) return response;
+            // Preserve the original case revision, timestamp and Phase 16 score.
+            const payload = encryptDiagnostic(envelope.parse(entry));
+            result = await client.request('revise', {scope, token, id, payload});
         } else {
             const state = await read(scope);
             if (state.error) return state;
@@ -196,6 +216,7 @@ export function createCodingMemory(client, services) {
             for (const entry of result.entries) {
                 entry.links = links.get(entry.id) || [];
                 const outcome = entry.history.at(-1).outcome;
+                if (entry.strategy) entry.techniques = techniques(outcome);
                 if (outcome?.claim === 'local source pass') entry.confirmations = confirmations(result.entries, outcome);
             }
         }
