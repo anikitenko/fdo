@@ -203,7 +203,9 @@ Gateway traces are encrypted in local observability storage. They exclude prompt
 
 ## Workspace memory
 
-In the desktop editor, open **AI Coding Agent → Workspace memory** and turn on **Enable memory for this workspace**. Choose **Add note**, select a fact, case, preference, workflow or decision, then enter a note and optional evidence such as a file, test or commit. Avoid secrets and private source. FDO rejects some recognizable credentials, but detection is incomplete.
+The [paired coding benchmark](ai-memory-benchmark.md) compares locally verified outcomes with memory disabled and enabled. Its task counts are separate from the Gateway dashboard’s logical steps.
+
+In the desktop editor, open **AI Coding Agent → Workspace memory** and turn on **Enable memory for this workspace**. Choose **Add note**, select a fact, case, preference or decision, then enter a note and optional evidence such as a file, test or commit. Avoid secrets and private source. FDO rejects some recognizable credentials, but detection is incomplete.
 
 Changing assistants preserves your notes and repair cases. Records stay on this device. Only a reference you approve can be added to a coding request. FDO keeps the consent prompt and your choice out of provider messages, conversation history, repair checkpoints and Gateway traces. Enabling memory does not import previous work. Chat, installed plugins, MCP clients and web exports have no memory access.
 
@@ -213,6 +215,22 @@ Changing assistants preserves your notes and repair cases. Records stay on this 
 - Reload memory after another editor changes it. FDO rejects writes based on an older workspace version. Closing the section discards unsaved edits.
 
 The desktop host binds the editor to its workspace. When a draft is saved or deployed, the host keeps an opaque workspace ID in the local plugin registry so reopening the plugin preserves its memory. Reusing a released draft name starts a separate workspace. The profile’s separate `coding-memory.sqlite` database holds opaque workspace and entry identifiers, change times, version tokens and the workspace switches. OS-protected records contain the notes, repair cases, evidence and revision history. There is no plaintext search index. If storage or OS protection is unavailable, coding can continue without memory. Unlock the OS credential store and reload memory before retrying.
+
+### Remember a developer decision
+
+Choose **Remember this decision** in workspace memory. Start with a blank form or select an eligible answer from the latest task. Edit the summary, context, alternatives, rationale, evidence, applicability and reasons to reconsider. Each field accepts up to 500 characters. Newly answered questions stay visible in local conversation history and are excluded from subsequent requests. An unfinished repair can still resume with its own answers. Only **Save reviewed entry** creates a reusable record.
+
+- A **decision** explains a choice. A **preference** expresses what the developer wants. A **fact** should reference something the developer can verify again.
+- A **workflow** also requires preconditions, steps, expected checks and stop conditions. **Review as workflow** starts a separate draft from a checked repair with at least two independent confirmations. Review the procedure before choosing **Approve and save workflow**. FDO never runs the steps automatically.
+- **Personal default** stores one keyboard shortcut preset separately on this device. **Review workspace copy** starts a local preference using only the preset, without any project text. Saving, revising or clearing the preset leaves existing workspace copies untouched.
+
+During coding, planning and explanations, the editor displays up to three local citations from the latest enabled revisions. Matching uses words in the request and the reviewed summary and applicability, plus explicit shortcut preferences. Each citation shows the reason for the choice, with its evidence and constraints available for inspection. Ordinary notes stay outside retrieval. Editing a reviewed entry supersedes the previous revision.
+
+For example, select **Show Ctrl and Cmd together** and explain that it avoids platform detection. A later request for platform-specific shortcuts prompts a fresh choice. Choose **Use current requirements** to proceed without that preference or cancel to revise it. Changes to the recorded host, SDK contract or registry policy also trigger review. Matching is heuristic. Check the cited assumptions before relying on them.
+
+Only a selected shortcut preset can be offered to the assistant after a separate preview and consent for that request. Free-form summaries, workflow steps and rationale stay local. The same destination and routing limits apply as for repair references. No citation or preset can answer a pending question, expand scope or grant a capability. Manifest requirements are recomputed from the candidate. Approval for an additional manifest path is bound to the source proposal and corrected manifest in that repair.
+
+**Preview export** on an enabled reviewed decision or workflow offers Markdown and JSON v2. Review project details before copying. Exports include only the selected fields and omit automatic records, revision history, provider settings and approvals. Use **Import JSON** to inspect a candidate. Version 2 uses `schemaVersion` set to `2` and an `entry` object. Version 1 uses `schemaVersion` set to `1` and a `decision` object with the same decision fields except the optional `shortcut` preset. Imports are untrusted drafts and require explicit review and saving. Copying a preview never writes a repository file. Project documents and plugin guides still go through the usual edit, guide review and validation steps.
 
 ### Record checked AI repairs
 
@@ -227,9 +245,13 @@ The host processes workspace files in memory. Automatic records keep hashed task
 
 Recording works independently of Gateway tracing. Recording alone makes no provider request and applies no edit.
 
+### Reviewing guidance for a project
+
+Open **Review guidance** on a current publishing repair or a reviewed shortcut decision. Inspect the proposed rule, its audience and the evidence before approving a project edit or copying a separate reusable skill draft. See [reviewing a lesson for project use](ai-guidance-review.md) for validation, privacy and reversal.
+
 ### Using previous repairs across assistants
 
-When you request help with a publishing failure, FDO checks the current editor files, including unsaved changes. It considers only enabled local source passes for this workspace with matching host, SDK and registry policy. The source and dependencies must match the earlier failing revision. New cases tolerate documentation-only changes. Older cases require the full snapshot to match. A log search, an unsupported diagnostic or a stale case yields no reference.
+When you request help with a publishing failure, FDO checks the current editor files, including unsaved changes. It considers only enabled local source passes for this workspace with matching host, SDK and registry policy. The source and dependencies must match the earlier failing revision. Changes to unrelated documentation are allowed. FDO withholds records with unknown dependencies and checks applicable guides and assigned skills. See [when FDO can reuse coding memory](ai-memory-dependencies.md) for the checks and local review options. A log search, an unsupported diagnostic or a stale case yields no reference.
 
 FDO ranks current diagnostic, file and symbol matches first, then uses lexical overlap, local token similarity, freshness and independent confirmations. The local embedding method is versioned as `fdo-token-trigram-64-v1`. Vectors are rebuilt on lookup without a provider or a shared search index. Setting `ai.memorySemantic` to false selects lexical ranking without vectors.
 

@@ -1,5 +1,9 @@
 # AI Coding Agent reliability checks
 
+## Paired memory checks
+
+Run [the coding memory benchmark](ai-memory-benchmark.md) with `npm run test:memory-benchmark`. It exercises API and CLI dispatch locally without credentials and verifies candidate behavior separately from retrieval.
+
 ## Realistic requests versus contract regressions
 
 The default Web Tools Workbench live scenario uses a short product request and

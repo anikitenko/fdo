@@ -17,3 +17,12 @@
 .revision p, .revision small { white-space: pre-wrap; margin-top: 5px; }
 .buttons { display: flex; flex-wrap: wrap; align-items: center; gap: 6px; }
 .entry .buttons { margin-top: 8px; }
+.proposal { display: grid; gap: 8px; min-width: 0; }
+.proposal pre {
+    margin: 0;
+    padding: 8px;
+    border-left: 3px solid currentColor;
+    background: rgba(80, 135, 195, .09);
+    white-space: pre-wrap;
+    overflow-wrap: anywhere;
+}

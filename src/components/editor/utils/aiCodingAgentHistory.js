@@ -6,7 +6,8 @@ export function historyStorageKey(workspace) {
 export function normalizeHistory(messages) {
     return (Array.isArray(messages) ? messages : []).filter(message =>
         message && ['user', 'assistant', 'snapshot'].includes(message.role) && typeof message.content === 'string'
-    ).slice(-MAX_MESSAGES).map(({role, content, snapshot, appliedSnapshot}) => ({role, content: content.slice(0, MAX_CONTENT),
+    ).slice(-MAX_MESSAGES).map(({role, content, snapshot, appliedSnapshot, taskOnly}) => ({role, content: content.slice(0, MAX_CONTENT),
+        ...(taskOnly === true ? {taskOnly: true} : {}),
         ...(snapshot != null ? {snapshot: String(snapshot)} : {}),
         ...(appliedSnapshot != null ? {appliedSnapshot: String(appliedSnapshot)} : {}),
     }));
@@ -22,7 +23,7 @@ export function writeHistory(storage, key, messages) {
 export function buildHistoryContext(messages, isAllowed = () => true) {
     let remaining = 24000;
     const recent = [];
-    for (const message of normalizeHistory(messages).slice(-12).reverse()) {
+    for (const message of normalizeHistory(messages).filter(item => !item.taskOnly).slice(-12).reverse()) {
         if (!isAllowed(message.content)) continue;
         const content = message.content.slice(0, remaining);
         if (!content) break;
