@@ -10,7 +10,11 @@ const hash = value => createHash('sha256').update(JSON.stringify(value)).digest(
 const members = ['clearTimeout', 'setTimeout', 'clearInterval', 'setInterval', 'fetch', 'alert'];
 const features = ['renderOnLoadModuleAuthoring', 'renderOnLoadDeclarativeActions', 'aiDesktopSessions',
     'privilegedActionTransportPipeline', 'pluginDoctorReport'];
-const operation = z.enum([...members.map(name => 'window.' + name), ...features]);
+// Persist only opaque operation codes. Resolve the finite display vocabulary
+// when constructing a local summary, never from arbitrary stored text.
+const operations = [...members.map(name => 'window.' + name), ...features];
+const operation = z.enum(operations.map(hash));
+const code = name => name && hash(name);
 export const observationSchema = z.strictObject({
     version: z.literal(1), before: operation.optional(), after: operation.optional(),
     environment: z.string().regex(/^[a-f0-9]{64}$/),
@@ -50,7 +54,7 @@ function identify(files, errors, targets) {
 
 export function observeFindings(before, after, targets, initial, remaining) {
     return {version: 1, environment: environment(after),
-        before: identify(before, initial.errors, targets), after: identify(after, remaining.errors, targets)};
+        before: code(identify(before, initial.errors, targets)), after: code(identify(after, remaining.errors, targets))};
 }
 
 const last = entry => entry.history.at(-1);
@@ -60,7 +64,7 @@ function classify(o) {
     if (o.checks.tests === 'failed') return 'behavioral check failed';
     if (o.checks.publishing !== 'failed' || !o.observation?.after) return 'unknown';
     if (o.observation.after === o.observation.before) return 'incomplete repair';
-    return features.includes(o.observation.after) ? 'violated precondition' : 'unsupported API';
+    return features.some(name => code(name) === o.observation.after) ? 'violated precondition' : 'unsupported API';
 }
 function conditions(o) {
     const d = o.dependencies;
@@ -86,7 +90,7 @@ export function failureGroups(entries) {
         if (!o.observation || !o.sdk || !o.dependencies?.complete || entry.attribution === 'wrong') continue;
         if (o.claim === 'local source pass' && o.observation.before) successes.push(entry);
         if (kind === 'unknown' || kind.startsWith('behavioral')) continue;
-        const operation = o.observation.after;
+        const operation = operations.find(name => code(name) === o.observation.after);
         const diagnostic = features.includes(operation) ? 'MISSING_FEATURE' : 'DANGEROUS_RUNTIME_API';
         const key = hash([1, kind, operation, conditions(o), entry.attribution === 'split' ? entry.id : null]);
         if (!groups.has(key)) groups.set(key, {version: 1, kind, operation, diagnostic, host: o.host,
@@ -95,7 +99,7 @@ export function failureGroups(entries) {
     }
     return [...groups.values()].map(({members, ...group}) => {
         const cases = members.map(reference).sort((a, b) => a.id.localeCompare(b.id));
-        const counterexamples = successes.filter(e => last(e).outcome.observation.before === group.operation)
+        const counterexamples = successes.filter(e => last(e).outcome.observation.before === code(group.operation))
             .map(e => ({...reference(e), changed: conditions(last(e).outcome) !== conditions(last(members[0]).outcome)}))
             .sort((a, b) => a.id.localeCompare(b.id));
         return {...group, cases, counterexamples, revision: hash([group, cases, counterexamples]),
