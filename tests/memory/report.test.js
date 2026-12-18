@@ -1,5 +1,5 @@
 /** @jest-environment node */
-import {pairedResults} from './report';
+import {pairedResults, liveResults} from './report';
 import {accepts, heldOut} from './cases';
 
 test('regressions, missing usage and cancellations survive aggregation without counting cancellations as wins', () => {
@@ -25,4 +25,22 @@ test('a clean diagnostic list cannot reward deleting the held-out functionality'
         const files = task.files.map(f => f.path === task.target ? {...f, content: 'export const view = 1;'} : f);
         expect(accepts(task, files)).toBe(false);
     }
+});
+
+test('phase 16 requires fewer repeat mistakes and wasted corrections even with a gain in every round', () => {
+    const tasks = [{phase16:true,id:'sample'}];
+    const arm = (success, repeatMistakes) => ({
+        first:success, success, repeatMistakes, corrections:Number(!success), attempts:[{included:[]}],
+        calls:success ? 1 : 2, latencyMs:10, cancelled:false, retrieved:'none',
+    });
+    const rows = Array.from({length:5},(_,i)=>({
+        round:i+1,id:'sample',expected:'none',off:arm(false,0),on:arm(true,0),
+    }));
+    expect(liveResults(rows,tasks,5).meetsQualityThreshold).toBe(false);
+    rows[0].off.repeatMistakes=1;
+    expect(liveResults(rows,tasks,5)).toMatchObject({meetsQualityThreshold:true,safetyReviewRequired:true});
+    for(const row of rows) row.off.corrections=0;
+    expect(liveResults(rows,tasks,5).meetsQualityThreshold).toBe(false);
+    rows[2].off.cancelled=true;
+    expect(liveResults(rows,tasks,5).complete).toBe(false);
 });

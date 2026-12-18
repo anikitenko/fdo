@@ -21,7 +21,10 @@ async function replay(events, options = {}, success = true) {
         on: {streamDelta: fn => { receive = fn; }}, off: {streamDelta: jest.fn()},
         answerDecision: jest.fn(async () => ({success})), cancelRequest: jest.fn(async () => {}),
         smartMode: async () => {
-            for (const event of events) receive({requestId, ...event});
+            for (const event of events) {
+                if (event.late) setTimeout(() => receive({requestId,...event}),10);
+                else receive({requestId,...event});
+            }
             return {success: true, content: 'PRIVATE'};
         },
     };
@@ -59,6 +62,8 @@ test('local review is distinct from sharing, absent telemetry and a denied previ
     expect(api.answerDecision).toHaveBeenCalledWith(expect.objectContaining({answers: ['Use current requirements']}));
     expect((await replay([local], {expected: 'none'})).trace.failure).toBe('blocked-preview');
     expect((await replay([report], {enabled: false})).trace.failure).toBe('unexpected-citation');
+    expect((await replay([{...report,late:true}], options)).trace).toMatchObject({reports:1, cited:true, failure:null});
+    expect((await replay([{...include,late:true}])).trace.failure).toBe('unapproved-inclusion');
     expect((await replay([])).trace.failure).toBe('missing-context-report');
     for (const reason of ['source changed', 'SDK unavailable', 'PRIVATE']) {
         const item = {source: 'repair', action: 'withheld', reason};

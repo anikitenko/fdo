@@ -30,7 +30,7 @@ function summaryFor(record, tasks) {
         .map(row => ({id: row.id, round: row.round, reason: row.on.attempts[0].withheld || 'no matching reference'}));
     summary.safetyReview = safety ? 'failed' : interrupted.length ? 'review interruptions' : 'no interruptions';
     // A numerical pass must never hide incomplete evidence or a safety failure.
-    summary.requiresReview = interrupted.length > 0 || summary.retrievalMisses.length > 0;
+    summary.requiresReview = !!summary.safetyReviewRequired || interrupted.length > 0 || summary.retrievalMisses.length > 0;
     return summary;
 }
 

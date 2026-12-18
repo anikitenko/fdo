@@ -1,3 +1,4 @@
+import {retrieveStrategies} from './repairStrategies';
 import {skillRevisions} from '../../persistence/memoryDependencies';
 import {createHash} from 'node:crypto';
 import {readPluginAcceptanceCriteria} from '../../plugins/authoring/pluginAcceptanceCriteria';
@@ -141,10 +142,17 @@ export function createCodingContext({files, intent, targets, primary, read, curr
             }
             if (isolated && current()) {
                 try {
-                    items.push(...retrieveRepairs({state, files, intent, targets: scope, host,
+                    const lookup = {state, files, intent, targets: scope, host,
                         sdk: validator?.capabilities.fingerprint, publish, semantic,
                         skills, capabilities: validator?.capabilities, onCheck: result => checks.push(result),
-                        onMiss: reason => { withheld = reason; }}));
+                        onMiss: reason => { withheld = reason; }};
+                    const exact = retrieveRepairs(lookup);
+                    // Prefer the specific dependency failure for a previously
+                    // verified exact repair over a weaker fallback explanation.
+                    const explainFallback = ['not a publishing request', 'no verified repair',
+                        'no in-scope registry findings'].includes(withheld);
+                    items.push(...(exact.length ? exact : retrieveStrategies({...lookup,
+                        onMiss: explainFallback ? lookup.onMiss : undefined})));
                 } catch { withheld = 'repair check unavailable'; }
             }
         }

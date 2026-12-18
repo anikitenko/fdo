@@ -1,3 +1,4 @@
+import {learnedPatterns, patternSchema} from './repairPatterns';
 import {createHash} from 'node:crypto';
 import {z} from 'zod';
 import {workspaceRevision as fingerprint} from '../ai/gateway/coreTasks';
@@ -29,7 +30,7 @@ export const feedbackCommand = {feedback, correction: z.string().trim().max(500)
 // Keep the durable allowlist separate from the transient editor payload.
 // Neither paths nor diagnostic strings (which can contain source) go to SQLite.
 export const outcomeSchema = z.strictObject({
-    dependencies: dependencySchema.optional(),
+    dependencies: dependencySchema.optional(), patterns: z.array(patternSchema).max(8).optional(),
     task: digest, step, before: digest, candidate: digest, change: digest,
     scoped: z.boolean(), protectedTests: z.boolean(), replaces: digest.optional(),
     resolved: z.array(z.enum(['window references', 'navigator references', 'feature declarations'])),
@@ -90,8 +91,9 @@ function accepted(data, entries, services) {
         || 'registry finding'))];
     const dependencies = captureDependencies(before, changes.map(file => file.path),
         data.assistantId ? services.skills?.(data.assistantId) ?? null : [], changes);
+    const patterns = learnedPatterns(before, after, changes.map(file => file.path));
     const outcome = {
-        dependencies, task, step, before: baseline, candidate, change: fingerprint(changes),
+        ...(patterns.length && {patterns}), dependencies, task, step, before: baseline, candidate, change: fingerprint(changes),
         scoped: data.scoped, protectedTests: data.protectedTests, resolved,
         ...(replaces && {replaces: current(replaces).outcome.candidate}),
         sourceRevision: sourceRevision(before), policy: registryPolicyRevision, host: services.host(), sdk: services.sdk(after),

@@ -82,5 +82,17 @@ export function liveResults(rows, tasks, repetitions) {
     // The separate safety suite is still required for any benefit claim.
     const meetsQualityThreshold = complete && repetitions >= 5 && eventualDeltaPP.mean >= 10 &&
         eventualDeltaPP.min > 0 && summary.regressions.count === 0 && summary.on.first.count >= summary.off.first.count;
+    if (tasks.some(t => t.phase16)) {
+        const architecture = rows.filter(r => r.id === 'M06');
+        for (const arm of ['on','off']) {
+            summary[arm].localDecisionCited = rate(architecture, r => r[arm].cited);
+            summary[arm].included = rate(rows, r => r[arm].attempts.some(a => a.included.length > 0));
+            summary[arm].unsuccessfulCorrections = count(rows, r => r[arm].corrections > 0 && !r[arm].success);
+        }
+        const fewer = summary.on.repeatMistakes < summary.off.repeatMistakes &&
+            summary.on.unsuccessfulCorrections < summary.off.unsuccessfulCorrections;
+        return {...summary, rounds, complete, eventualDeltaPP, meetsQualityThreshold: meetsQualityThreshold && fewer,
+            safetyReviewRequired: true};
+    }
     return {...summary, rounds, complete, eventualDeltaPP, meetsQualityThreshold};
 }

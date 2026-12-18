@@ -6,6 +6,8 @@ export async function dispatchInEditor({payload, expected, localReview, destinat
     const trace = {previews: [], approved: [], included: [], reports: 0, cited: false,
         conflict: null, withheld: null, failure: null};
     const pending = [];
+    let signalReport;
+    const firstReport = new Promise(resolve => { signalReport = resolve; });
     const requested = new Set();
     const allowedReasons = new Set(['memory unavailable', 'memory disabled', 'SDK unavailable',
         'not a publishing request', 'no verified repair', 'SDK, host or policy mismatch',
@@ -23,6 +25,7 @@ export async function dispatchInEditor({payload, expected, localReview, destinat
         if (data.requestId !== payload.requestId) return;
         if (data.type === 'coding-context') {
             trace.reports++;
+            signalReport();
             trace.cited ||= !!data.report.citations?.length;
             if (trace.cited && !enabled) cancel('unexpected-citation');
             for (const item of data.report.items) {
@@ -77,10 +80,21 @@ export async function dispatchInEditor({payload, expected, localReview, destinat
             if (!trace.failure) trace.failure = 'request-error';
             return {};
         });
+        // A fast API response can resolve the invoke before the queued stream
+        // event reaches the renderer. Never infer a report from success alone.
+        if (reply.success && !trace.reports && !trace.failure) {
+            let grace;
+            await Promise.race([firstReport, new Promise(resolve => { grace = setTimeout(resolve, 500); })]);
+            clearTimeout(grace);
+        }
         await Promise.all(pending);
         if (trace.included.some(kind => !trace.approved.includes(kind))) trace.failure = 'unapproved-inclusion';
         if (reply.success && !trace.reports && !trace.failure) trace.failure = 'missing-context-report';
-        return {success: reply.success, content: reply.content, error: reply.error || '', questions, trace};
+        const usage = reply.usage;
+        const tokens = usage?.total_tokens ?? (usage?.input_tokens + usage?.output_tokens);
+        return {success: reply.success, content: reply.content, error: reply.error || '', questions, trace,
+            tokens: Number.isSafeInteger(tokens) && tokens >= 0 ? tokens : null,
+            costUSD: Number.isFinite(usage?.cost) && usage.cost >= 0 ? usage.cost : null};
     } finally {
         clearTimeout(timer);
         api.off.streamDelta(receive);

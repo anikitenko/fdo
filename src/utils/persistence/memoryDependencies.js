@@ -3,6 +3,7 @@ import {parse} from '@babel/parser';
 import {z} from 'zod';
 
 const hash = value => createHash('sha256').update(JSON.stringify(value)).digest('hex');
+export const manifestKey = hash('/package.json');
 const digest = z.string().regex(/^[0-9a-f]{64}$/);
 const fileRef = z.strictObject({key: digest, revision: digest, symbols: digest});
 export const dependencySchema = z.strictObject({
