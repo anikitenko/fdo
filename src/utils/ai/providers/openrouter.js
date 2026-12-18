@@ -42,6 +42,9 @@ ${JSON.stringify(options.responseSchema)}`} : input,
         {...options, api: 'chat.completions', responseSchema: nativeSchema ? options.responseSchema : undefined,
             chatProvider: nativeSchema ? {require_parameters: true} : undefined,
             chatJsonObject: jsonObjectFallback,
+            // A different free model can answer each request, including retries.
+            onResponseModel: options.model === 'openrouter/free' && process.env.FDO_E2E_LIVE_AI === '1'
+                ? globalThis.__FDO_E2E_ROUTED_MODEL__ : undefined,
             chatReasoning: reasoning},
         signal,
     );

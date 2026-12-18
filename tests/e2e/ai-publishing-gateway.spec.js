@@ -1,18 +1,7 @@
 const {test, expect, _electron: electron} = require('@playwright/test');
 const {launchElectronApp, closeElectronApp} = require('./helpers/electronApp');
 
-const locations = '170:17 426:17 429:32 479:53 484:46 587:17 618:36 675:35 715:41 798:41 930:56 1013:46 1169:52 1229:56 1290:27 1313:17 1314:17'.split(' ');
-const lines = Array(1314).fill('');
-lines[0] = "import {defineRenderOnLoadActions} from '@anikitenko/fdo-sdk';";
-lines[1] = 'export const view = defineRenderOnLoadActions({handlers: {}, bindings: [], setup: () => {';
-const findings = locations.map(location => {
-    const [line, column] = location.split(':').map(Number);
-    const platform = [479, 484, 715, 1013].includes(line);
-    lines[line - 1] = ' '.repeat(column - 1) + (platform ? 'navigator.platform; // shortcut ' + line : 'window.clearTimeout(' + line + ');');
-    return 'DANGEROUS_RUNTIME_API: view.ts:' + location + ': Reference to ' + (platform ? 'navigator' : 'window') + ' is forbidden.';
-});
-lines.push('}});');
-const original = lines.join('\n');
+const {locations, findings, lines, original} = require('../fixtures/ai/userscriptStudio.cjs');
 const corrected = original.replaceAll('window.clearTimeout', 'clearTimeout').replaceAll('navigator.platform;', "'Ctrl / Cmd';");
 const correctedLines = corrected.split('\n');
 const patches = locations.map(location => {
@@ -56,15 +45,20 @@ test('Smart repairs the pasted ZIP report through the Gateway and confirms the a
         const page = await opening;
         await page.waitForFunction(() => window.__editorTestApi?.getState().workspaceTreeIds.includes('/index.ts')
             && window.__editorTestApi.getState().nodeModulesLoading === false);
-        await page.evaluate(source => {
+        const loadFixture = () => page.evaluate(source => {
             const api = window.__editorTestApi;
             api.createFile('/package.json', JSON.stringify({name: 'publishing-example', version: '1.0.0', author: 'FDO',
                 description: 'Publishing fixture', source: 'index.ts', main: 'dist/index.cjs',
                 fdo: {compatibility: {fdo: '*', sdk: '*', api: '*', features: ['pluginDoctorReport']}}}), 'json');
             api.createFile('/index.ts', "export {view} from './view';\nexport class Example { declareCapabilities() { return []; } }", 'typescript');
             api.createFile('/view.ts', source, 'typescript');
+            // Both default guides already require a publishing check. Exercise
+            // a project where a new rule is useful, including a plain guide.
+            api.createFile('/SKILL.md', 'Keep plugin behavior portable.\n', 'markdown');
+            api.createFile('/AGENTS.md', 'Preserve unrelated files.\n', 'markdown');
             api.openTabs([{id: '/index.ts', active: true}]);
         }, original);
+        await loadFixture();
         const read = () => page.evaluate(() => ({
             view: window.__editorTestApi.getFileContent('/view.ts'),
             features: JSON.parse(window.__editorTestApi.getFileContent('/package.json')).fdo.compatibility.features,
@@ -106,12 +100,6 @@ test('Smart repairs the pasted ZIP report through the Gateway and confirms the a
             initial: 18, remaining: 0, checks: {publishing: 'passed', tests: 'passed'},
         });
         expect(JSON.stringify(await memory())).not.toMatch(/view\.ts|Ctrl \/ Cmd|discarded draft|navigator\.platform|clearTimeout/);
-        await toggle.click();
-        await panel.locator('summary').filter({hasText: 'local source pass'}).click();
-        await panel.getByLabel('Correction (optional)').fill('Keep shortcut labels portable');
-        await panel.getByRole('button', {name: 'Mark wrong'}).click();
-        await expect(panel).toContainText('stale');
-        expect((await memory()).entries[0].history.at(-1).outcome.correction).toBe('Keep shortcut labels portable');
         expect(await read()).toEqual({view: corrected, features: ['pluginDoctorReport', 'renderOnLoadDeclarativeActions']});
         const requests = await app.evaluate(() => globalThis.requests);
         expect(requests).toHaveLength(3);
@@ -125,5 +113,93 @@ test('Smart repairs the pasted ZIP report through the Gateway and confirms the a
             {mode: 'selection', outcome: 'accepted', corrections: 1, validation: 'passed'},
         ], checks: expect.arrayContaining([{id: 'publishing', status: 'passed'}])});
         expect(JSON.stringify(await trace())).not.toMatch(/view\.ts|Ctrl \/ Cmd|DANGEROUS_RUNTIME_API/);
+
+        // A one-off reply can seed a separate editable summary. Cancelling saves nothing.
+        await toggle.click();
+        const instructions = () => page.evaluate(() => window.__editorTestApi.getFileContent('/AGENTS.md'));
+        const initialRule = await instructions();
+        const openProposal = async () => {
+            await panel.locator('summary').filter({hasText: 'local source pass'}).click();
+            await panel.getByRole('button', {name: 'Review guidance'}).click();
+            await expect(panel.getByLabel('Proposed diff')).toContainText('fdo validate . --publishing --json');
+        };
+        await openProposal();
+        await panel.getByLabel('Guidance destination').selectOption('skill');
+        await expect(panel.getByLabel('Proposed diff')).toContainText('name: fdo-publishing-check');
+        await expect(panel.getByRole('button', {name: 'Copy skill draft'})).toBeDisabled();
+        await panel.getByRole('button', {name: 'Keep private'}).click();
+        expect(await instructions()).toBe(initialRule);
+        await openProposal();
+        await panel.getByLabel('Include the verification step').check();
+        await expect(panel.getByLabel('Proposed diff')).toContainText('Resolve remaining');
+        await expect(panel.getByRole('button', {name: 'Validate and apply rule'})).toBeDisabled();
+        await panel.getByLabel(/I approve only/).check();
+        await panel.getByRole('button', {name: 'Validate and apply rule'}).click();
+        await expect(panel).toContainText('Applied /AGENTS.md', {timeout: 30000});
+        expect(await instructions()).toContain('Resolve remaining');
+        await panel.getByRole('button', {name: 'Review reversal of /AGENTS.md'}).click();
+        await panel.getByLabel(/I approve only/).check();
+        await panel.getByRole('button', {name: 'Validate and reverse'}).click();
+        await expect(panel).toContainText('Reversed /AGENTS.md', {timeout: 30000});
+        expect(await instructions()).toBe(initialRule);
+        expect((await memory()).entries).toHaveLength(1);
+        expect(await app.evaluate(() => globalThis.requests.length)).toBe(3);
+        await panel.getByRole('button', {name: 'Remember this decision'}).click();
+        await panel.getByLabel('Start from a task answer').selectOption('0');
+        await expect(panel.getByRole('textbox', {name: 'Summary', exact: true})).toHaveValue('Ctrl / Cmd');
+        await panel.getByRole('button', {name: 'Cancel', exact: true}).click();
+        await toggle.click();
+        expect(JSON.stringify(await memory())).not.toContain('Ctrl / Cmd');
+
+        // Reproduce the same problem in unsaved editor models. The previous
+        // approval must not authorize another edit or reveal a prior answer.
+        await loadFixture();
+        await expect(page.getByRole('button', {name: 'Registry publishing check failed'})).toContainText('18');
+        await page.getByRole('tab', {name: /AI Coding Agent/}).click();
+        await page.locator('#ai-change-mode').selectOption('review');
+        await page.locator('#prompt-input').fill(prompt);
+        await page.getByRole('button', {name: 'Submit', exact: true}).click();
+        const consent = page.getByRole('dialog', {name: 'Share a repair reference?'});
+        await expect(consent.or(error)).toBeVisible({timeout: 15000});
+        expect(await error.allTextContents()).toEqual([]);
+        await expect(consent).toContainText('18 findings to zero');
+        await expect(consent).toContainText('127.0.0.1:11434');
+        expect(await app.evaluate(() => globalThis.requests.length)).toBe(3);
+        await consent.getByRole('button', {name: /Share this reference/}).click();
+        await expect.poll(() => app.evaluate(() => globalThis.requests[3])).toContain('18 findings to zero');
+        expect(await app.evaluate(() => globalThis.requests[3])).not.toMatch(/Which shortcut label should I use|User[^\n]*: Ctrl \/ Cmd/);
+        await expect(page.getByRole('button', {name: 'Processing...', exact: true})).toHaveCount(0, {timeout: 20000});
+        expect(await error.allTextContents()).toEqual([]);
+        expect(await read()).toEqual({view: original, features: ['pluginDoctorReport']});
+        expect(JSON.stringify(await trace())).not.toMatch(/18 findings|Prior local registry|Share this reference/);
+        await expect(page.locator('summary').filter({hasText: 'Coding context'})).toBeVisible();
+        await toggle.click();
+        await panel.locator('summary').filter({hasText: 'local source pass'}).click();
+        await panel.getByLabel('Correction (optional)').fill('Keep shortcut labels portable');
+        await panel.getByRole('button', {name: 'Mark wrong'}).click();
+        await expect(panel).toContainText('stale');
+        expect((await memory()).entries[0].history.at(-1).outcome.correction).toBe('Keep shortcut labels portable');
+        await toggle.click();
+        const state = await memory();
+        const saved = await page.evaluate(token => window.electron.aiCodingAgent.memory({
+            op: 'review', reviewed: true, token, manifest: window.__editorTestApi.getFileContent('/package.json'),
+            decision: {kind: 'decision', text: 'Use both shortcut labels', shortcut: 'both', rationale: 'Avoid platform detection',
+                alternatives: 'One label', context: 'Editor', evidence: 'View tests', applies: 'Shortcuts', reconsider: 'Native platform support'},
+        }), state.token);
+        expect(saved.error).toBeUndefined();
+        await page.locator('#ai-change-mode').selectOption('apply');
+        await page.locator('#prompt-input').fill('Use platform-specific shortcuts. ' + prompt);
+        await page.getByRole('button', {name: 'Submit', exact: true}).click();
+        const conflict = page.getByRole('dialog', {name: 'Reconsider saved decision'});
+        await expect(conflict).toContainText('current platform', {timeout: 15000});
+        await expect(conflict).toContainText('Avoid platform detection');
+        await expect(page.getByText(/Workspace decision · [a-f0-9]{8} · v1/)).toBeAttached();
+        expect(await app.evaluate(() => globalThis.requests.length)).toBe(4);
+        await conflict.getByRole('button', {name: /Use current requirements/}).click();
+        await expect(approve).toBeVisible({timeout: 20000});
+        expect(await app.evaluate(() => globalThis.requests[4])).not.toMatch(/Prior workspace choice|Avoid platform detection|Use current requirements/);
+        await page.getByRole('button', {name: 'Keep files unchanged'}).click();
+        await expect(error).toContainText('declined', {timeout: 10000});
+        expect(await read()).toEqual({view: original, features: ['pluginDoctorReport']});
     } finally { await closeElectronApp(app); }
 });

@@ -1,5 +1,7 @@
 import React, {useEffect, useRef, useState} from 'react';
 import {Button, Callout, HTMLSelect, TextArea} from '@blueprintjs/core';
+import {DecisionDetails, DecisionForm, ExportDecision, ImportDecision, PersonalDefault} from './DecisionMemory';
+import GuidanceReview from './GuidanceReview';
 import * as styles from './CodingMemory.module.css';
 
 function Remove({label, onConfirm}) {
@@ -32,12 +34,14 @@ function Revision({item}) {
         <strong>{item.kind} · v{item.revision}{item.status === 'disabled' && ' · disabled'}</strong> · {new Date(item.updated).toLocaleString()}
         {item.restoredFrom && <small>Restored from v{item.restoredFrom}</small>}
         <p>{item.text}</p>
+        {item.supersedes && <small>Supersedes v{item.supersedes}</small>}
         {item.outcome && <Outcome value={item.outcome}/>}
-        {item.evidence && <small>Evidence · {item.evidence}</small>}
+        {item.decision && <DecisionDetails value={item.decision}/>}
+        {!item.decision && item.evidence && <small>Evidence · {item.evidence}</small>}
     </div>;
 }
 
-function Entry({entry, submit, edit}) {
+function Entry({entry, submit, edit, guidance}) {
     const {history, id} = entry;
     const current = history.at(-1);
     const disabled = current.status === 'disabled';
@@ -47,7 +51,19 @@ function Entry({entry, submit, edit}) {
     return <details className={styles.entry}>
         <summary>{disabled && 'Disabled · '}{current.text.slice(0, 72)}{current.text.length > 72 && '…'}</summary>
         <Revision item={current}/>
+        {(current.decision || current.outcome) && !(current.outcome || current.constraints)?.dependencies?.complete &&
+            <small>Unverified dependencies · review the decision or repeat the repair checks before reuse.</small>}
+        {entry.links?.map(link => <small key={link.id}>{link.relation} · {
+            link.id.slice(0, 8)} v{link.revision}</small>)}
         {entry.confirmations > 0 && <small>Independent tasks with this local source pass · {entry.confirmations}</small>}
+        {!disabled && current.decision && ['decision', 'workflow'].includes(current.kind) && <ExportDecision current={current}/>}
+        {!disabled && guidance && (current.outcome?.claim === 'local source pass' ||
+            (current.decision?.kind === 'decision' && current.decision.shortcut)) &&
+            <Button size="small" onClick={() => edit({guidance: {id, reverse: false,
+                destination: current.outcome ? 'workspace' : 'plugin'}})}>Review guidance</Button>}
+        {!disabled && entry.confirmations > 1 && <Button size="small" onClick={() => edit({decision: {
+            kind: 'workflow', text: current.text, evidence: entry.confirmations + ' independent local source passes',
+        }})}>Review as workflow</Button>}
         {current.outcome && <>
             <label>Correction (optional)
                 <TextArea fill rows={2} value={correction} maxLength={500} placeholder="Leave out private source and credentials"
@@ -71,17 +87,20 @@ function Entry({entry, submit, edit}) {
             </Button>}
         </>}
         <div className={styles.buttons}>
-            {!current.outcome && <Button size="small" onClick={() => edit({op: 'edit', id, kind: current.kind, text: current.text, evidence: current.evidence})}>Edit</Button>}
+            {!current.outcome && <Button size="small" onClick={() => edit(current.decision || current.kind === 'workflow'
+                ? {id, decision: current.decision || {kind: current.kind, text: current.text, evidence: current.evidence}}
+                : {op: 'edit', id, kind: current.kind, text: current.text, evidence: current.evidence})}>Edit</Button>}
             <Button size="small" onClick={() => submit({op: 'status', id, disabled: !disabled})}>{disabled ? 'Enable entry' : 'Disable entry'}</Button>
             <Remove label="Forget" onConfirm={() => submit({op: 'forget', id})}/>
         </div>
     </details>;
 }
 
-export default function CodingMemory({busy}) {
+export default function CodingMemory({busy, choices, getFiles, onChanged, guidance}) {
     const [view, setView] = useState(null);
     const [draft, edit] = useState(null);
     const [error, setError] = useState('');
+    const [notice, setNotice] = useState('');
     const [loading, setLoading] = useState(false);
     const sequence = useRef(0);
     const invoke = window.electron?.aiCodingAgent?.memory;
@@ -96,6 +115,7 @@ export default function CodingMemory({busy}) {
     function reset() {
         sequence.current++;
         setView(null);
+        setNotice('');
         setError('');
         edit(null);
         setLoading(false);
@@ -106,9 +126,16 @@ export default function CodingMemory({busy}) {
         setLoading(true);
         setError('');
         try {
+            if (command.op === 'review') {
+                const files = getFiles?.() || [];
+                command.manifest = files.find(file => file.path === '/package.json')?.content;
+                command.guides = files.filter(file => file.path.endsWith('/AGENTS.md') || file.path === '/SKILL.md')
+                    .map(({path, content}) => ({path, content}));
+            }
             const result = await invoke(command.op === 'read' ? command : {...command, token: view.token});
             if (request !== sequence.current) return;
             if (result.limits) {
+                if (command.op !== 'read') onChanged?.();
                 setView(result);
                 edit(null);
             }
@@ -127,9 +154,9 @@ export default function CodingMemory({busy}) {
         if (event.currentTarget.open) reload();
         else reset();
     }}>
-        <summary>Workspace memory{view && <span>{view.enabled ? 'On' : 'Off'}</span>}</summary>
+        <summary>Workspace memory{choices?.length > 0 && !busy && " · Remember this decision"}{view && <span>{view.enabled ? 'On' : 'Off'}</span>}</summary>
         <fieldset disabled={busy || loading} aria-label="Workspace memory controls">
-            <p>Keep notes on this device across assistant changes. Nothing is sent to a model.</p>
+            <p>Notes and corrections stay on this device. FDO asks before sharing a shortcut preset or verified repair reference with an assistant.</p>
             {loading && <small role="status">Opening workspace memory…</small>}
             {error && <Callout intent="warning" role="alert">{error}</Callout>}
             {view && <label><input type="checkbox" checked={view.enabled}
@@ -140,10 +167,20 @@ export default function CodingMemory({busy}) {
             </label>}
             {limits && <small>{view.count} of {limits.entries} entries · Last {limits.revisions} revisions per entry ·
                 Entries expire {limits.days} days after their last change, even when off.</small>}
-            {view?.enabled && !view.error && (draft ? <>
+            {notice && !draft && <Callout intent="success">{notice}</Callout>}
+            {view?.enabled && !view.error && (draft?.guidance ?
+                <GuidanceReview draft={draft.guidance} editor={guidance} token={view.token} invoke={invoke} busy={busy}
+                    cancel={() => edit(null)} done={message => {
+                        setNotice(message);
+                        onChanged?.();
+                        edit(null);
+                        reload();
+                    }}/> : draft?.decision ?
+                <DecisionForm draft={draft} edit={edit} submit={submit} choices={choices}/> :
+                draft?.importing ? <ImportDecision edit={edit}/> : draft ? <>
                 <HTMLSelect aria-label="Memory type" value={draft.kind}
                     onChange={event => edit({...draft, kind: event.target.value})}
-                    options={['fact', 'case', 'preference', 'workflow', 'decision']}/>
+                    options={['fact', 'case', 'preference', 'decision']}/>
                 <label>Note
                     <TextArea fill rows={4} maxLength={limits.text} value={draft.text}
                         onChange={event => edit({...draft, text: event.target.value})}/>
@@ -158,9 +195,23 @@ export default function CodingMemory({busy}) {
                     <Button size="small" onClick={() => {edit(null); setError('');}}>Cancel</Button>
                 </div>
             </> : <>
-                <Button size="small" disabled={view.count >= limits.entries}
-                    onClick={() => edit({op: 'create', kind: 'fact', text: '', evidence: ''})}>Add note</Button>
-                {view.entries.map(entry => <Entry key={entry.id + view.token} entry={entry} submit={submit} edit={edit}/>)}
+                <div className={styles.buttons}>
+                    <Button size="small" intent="primary" disabled={view.count >= limits.entries}
+                        onClick={() => edit({decision: {kind: 'decision'}})}>Remember this decision</Button>
+                    <Button size="small" disabled={view.count >= limits.entries}
+                        onClick={() => edit({op: 'create', kind: 'fact', text: '', evidence: ''})}>Add note</Button>
+                    <Button size="small" disabled={view.count >= limits.entries}
+                        onClick={() => edit({importing: true})}>Import JSON</Button>
+                </div>
+                {guidance && ['workspace', 'plugin'].map(destination => {
+                    const path = destination === 'workspace' ? '/AGENTS.md' : '/SKILL.md';
+                    return getFiles().some(file => file.path === path && file.content.includes('<!-- fdo-guidance-v1 ')) &&
+                        <Button key={path} size="small" onClick={() => edit({guidance: {destination, reverse: true}})}>
+                            Review reversal of {path}
+                        </Button>;
+                })}
+                <PersonalDefault edit={edit} invoke={invoke}/>
+                {view.entries.map(entry => <Entry key={entry.id + view.token} entry={entry} submit={submit} edit={edit} guidance={guidance}/>)}
             </>)}
             <div className={styles.buttons}>
                 <Button size="small" variant="minimal" icon="refresh" onClick={reload}>Reload memory</Button>

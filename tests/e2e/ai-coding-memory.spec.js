@@ -69,3 +69,48 @@ test('local notes stay in the editor, survive reload and can be restored and for
         expect(await read(editor)).toMatchObject({enabled: false, count: 0, entries: []});
     } finally { await closeElectronApp(app); }
 });
+
+test('review a decision, preview curated exports and inspect imports without writing automatically', async () => {
+    test.setTimeout(90000);
+    const app = await launchElectronApp(_electron, {isolatedUserDataDir: true});
+    try {
+        const home = await app.firstWindow();
+        const opening = app.waitForEvent('window');
+        await home.evaluate(() => window.electron.system.openEditorWindow({name: 'Decision memory', template: 'blank'}));
+        const editor = await opening;
+        await editor.getByRole('tab', {name: 'AI Coding Agent', exact: true}).click();
+        await editor.locator('summary').filter({hasText: 'Workspace memory'}).click();
+        const panel = editor.getByRole('group', {name: 'Workspace memory controls'});
+        const button = name => panel.getByRole('button', {name, exact: true});
+        await panel.getByRole('checkbox').click();
+        await button('Remember this decision').click();
+        await panel.getByLabel('Shortcut preference').selectOption('both');
+        const fields = {Summary: 'Show both modifiers', Context: 'Editor', 'Alternatives considered': 'Platform detection',
+            Rationale: 'Avoid platform detection', 'Supporting evidence': 'Shortcut test', 'Applies when': 'Keyboard shortcuts',
+            'Reconsider when': 'Native shortcuts required'};
+        for (const [label, value] of Object.entries(fields)) await panel.getByLabel(label, {exact: true}).fill(value);
+        await button('Save reviewed entry').click();
+        await panel.locator('summary').filter({hasText: 'Show both modifiers'}).click();
+        await panel.locator('summary').filter({hasText: 'Preview export'}).click();
+        await expect(panel.getByLabel('Export preview')).toHaveValue(/## Rationale/);
+        await panel.getByLabel('Export format').selectOption('json');
+        const json = await panel.getByLabel('Export preview').inputValue();
+        expect(JSON.parse(json)).toMatchObject({schemaVersion: 2, entry: {shortcut: 'both', text: fields.Summary}});
+        expect(json).not.toMatch(/history|scope|constraints|revision|approval/);
+        await button('Import JSON').click();
+        await panel.getByLabel('Decision or workflow JSON').fill(json);
+        await button('Review import').click();
+        await expect(panel).toContainText('Untrusted import');
+        await expect(panel.getByLabel('Rationale')).toHaveValue(fields.Rationale);
+        await button('Cancel').click();
+        await expect(panel).toContainText('1 of 32');
+        await panel.locator('summary').filter({hasText: 'Personal default'}).click();
+        await panel.getByLabel('Shortcut preference').selectOption('neutral');
+        await button('Save personal default').click();
+        await button('Review workspace copy').click();
+        await expect(panel.getByLabel('Entry type')).toHaveValue('preference');
+        await expect(panel.getByLabel('Summary')).toHaveValue('Use a platform-neutral shortcut label');
+        await button('Cancel').click();
+        await expect(panel).toContainText('1 of 32');
+    } finally { await closeElectronApp(app); }
+});

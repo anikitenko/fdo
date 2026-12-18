@@ -177,3 +177,14 @@ test('AI Gateway requires current declared and granted permissions and cannot ta
     expect(call({...done, op: 'complete'})).toEqual({ok: true, task: null});
     expect(store.inspect(owner).request).toBe(options.request);
 });
+
+test('identical manifest contents cannot carry approval to another source proposal', () => {
+    const job = openRepair(store, context, options);
+    job.checkpoint({completed: proposal, pending: []});
+    const file = {path: '/package.json', content: '{}'};
+    const token = repairCommand(store, context, {op: 'manifest', file, token: job.token, proposal});
+    const approved = proposal => repairCommand(restart(), context, {op: 'approved', file, token, proposal}).approved;
+    expect(approved(proposal)).toBe(true);
+    expect(approved([files[0]])).toBe(false);
+    expect(() => repairCommand(store, context, {op: 'validate', token, proposal: [files[0], file]})).toThrow(/authorized paths/);
+});

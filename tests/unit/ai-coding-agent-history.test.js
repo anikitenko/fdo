@@ -37,3 +37,14 @@ test('sends bounded recent context while excluding out-of-scope entries', () => 
     expect(context.length).toBeLessThan(24500);
     expect(context).toContain('current files are authoritative');
 });
+
+test('one-off answers remain visible locally and stay out of subsequent provider context after reload', () => {
+    const history = [{role: 'user', content: 'Fix the labels'},
+        {role: 'assistant', content: 'Which shortcut?', taskOnly: true},
+        {role: 'user', content: 'Use Ctrl / Cmd', taskOnly: true}];
+    writeHistory(localStorage, 'test', history);
+    const restored = readHistory(localStorage, 'test');
+    expect(restored).toEqual(history);
+    expect(buildHistoryContext(restored)).toContain('Fix the labels');
+    expect(buildHistoryContext(restored)).not.toMatch(/shortcut|Ctrl/);
+});
