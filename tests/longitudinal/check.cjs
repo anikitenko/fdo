@@ -5,7 +5,7 @@ const fs = require('node:fs');
 const os = require('node:os');
 const path = require('node:path');
 const {task, plan} = require('./fixtures.cjs');
-const {loadHost, train, trial, profile, workspace} = require('./host.cjs');
+const {loadHost, train, trial, profile, workspace, digest} = require('./host.cjs');
 const {execute, manifest, result} = require('./run.cjs');
 const {grade} = require('./hidden.cjs');
 const {report} = require('./report.cjs');
@@ -145,7 +145,16 @@ test('restart preserves prior cells and interruptions, rejects a different manif
         for (const name of fs.readdirSync(dir)) {
             assert.doesNotMatch(fs.readFileSync(path.join(dir, name), 'utf8'), /R-8|function run|sendtrain|window\.clearTimeout|\bwest\b/);
         }
-        write('manifest.json', {...read('manifest.json'), host: 'different'});
+        const saved = read('manifest.json');
+        const database = require.resolve('../../src/utils/persistence/codingMemoryDatabase.cjs');
+        const sqlite = digest(fs.readFileSync(database));
+        assert.ok(saved.implementation.includes(sqlite), 'Missing SQLite implementation fingerprint');
+        const implementation = saved.implementation.map(hash => hash === sqlite ? digest('previous SQLite implementation') : hash);
+        write('manifest.json', {...saved, implementation});
+        await assert.rejects(execute(dir, true, 1), /Resume manifest mismatch/);
+        assert.deepEqual(read('observations.json'), current);
+
+        write('manifest.json', {...saved, host: 'different'});
         await assert.rejects(execute(dir, true, 1), /mismatch/);
     } finally { fs.rmSync(base, {recursive: true, force: true}); }
 });

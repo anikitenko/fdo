@@ -19,7 +19,10 @@ function manifest(api) {
     for (const [file, expected] of Object.entries(frozen)) {
         if (digest(fs.readFileSync(file)) !== expected) throw Error('Study inputs changed. Register a new version.');
     }
-    const implementation = ['host.cjs','report.cjs','run.cjs'].map(f => digest(fs.readFileSync(path.join(__dirname, f))));
+    // host.cjs loads SQLite directly, outside the esbuild inputs hashed by loadHost().
+    const implementation = [
+        './host.cjs', './report.cjs', './run.cjs', '../../src/utils/persistence/codingMemoryDatabase.cjs',
+    ].map(file => digest(fs.readFileSync(require.resolve(file))));
     return {protocol, frozen, implementation, host: api.fingerprint, order: digest(JSON.stringify(plan())),
         runtime: process.version, compiler: require('registry-typescript').version, bundler: require('esbuild').version,
         packages: digest(fs.readFileSync('package-lock.json')), live: false};
