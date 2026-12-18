@@ -117,7 +117,7 @@ export function registerCodingMemory(entry, directory) {
                 const peer = owners.get(other);
                 if (!peer || await peer.scope !== scope || other.isDestroyed()) continue;
                 peer.version++;
-                if (['forget', 'clear', 'configure', 'learning'].includes(command.op)) {
+                if (['forget', 'clear', 'configure', 'learning', 'cleanup', 'retention'].includes(command.op)) {
                     peer.journal.clear();
                     peer.pendingGuide = undefined;
                 }

@@ -206,7 +206,8 @@ export function createCodingContext({files, intent, targets, primary, read, curr
                     continue;
                 }
                 if (live.limits?.days) {
-                    expires = Math.min(expires, entry.history.at(-1).updated + live.limits.days * 86400000);
+                    const deadline = live.capacity?.records.find(record => record.id === entry.id)?.expires;
+                    expires = Math.min(expires, deadline ?? entry.history.at(-1).updated + live.limits.days * 86400000);
                 }
                 shared = true;
             }

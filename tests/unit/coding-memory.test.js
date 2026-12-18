@@ -98,7 +98,13 @@ test('version one workspaces retain their encrypted notes and start with automat
     const saved = await run(create, (await run(enable)).token);
     db.close();
     const legacy = new DatabaseSync(filename);
-    legacy.exec('ALTER TABLE workspaces DROP COLUMN capture; PRAGMA user_version = 1');
+    legacy.exec(`ALTER TABLE workspaces DROP COLUMN capture;
+        ALTER TABLE workspaces DROP COLUMN policy;
+        DROP INDEX expiration;
+        ALTER TABLE entries DROP COLUMN slot;
+        ALTER TABLE entries DROP COLUMN expires;
+        CREATE INDEX expiration ON entries(updated);
+        PRAGMA user_version = 1`);
     legacy.close();
     open();
     expect(await run()).toEqual({...saved, capture: null});
@@ -108,7 +114,7 @@ test('migration is atomic, a failed revision leaves the original data and token 
     const saved = await run(create, (await run(enable)).token);
     const other = new DatabaseSync(filename);
     try {
-        expect(other.prepare('PRAGMA user_version').get().user_version).toBe(2);
+        expect(other.prepare('PRAGMA user_version').get().user_version).toBe(3);
         other.exec("CREATE TRIGGER interrupt BEFORE UPDATE ON workspaces BEGIN SELECT RAISE(ABORT, 'sensitive error'); END");
         const failure = await run({...note, op: 'edit', id: saved.entries[0].id, text: 'Never committed'}, saved.token);
         expect(failure.error).toMatch(/unavailable/);

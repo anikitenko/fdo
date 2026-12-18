@@ -37,6 +37,13 @@ test('local notes stay in the editor, survive reload and can be restored and for
         await panel.getByRole('textbox', {name: 'Note', exact: true}).fill('Show both labels');
         await button('Save note').click();
         await expect(panel).toContainText('Show both labels');
+        await panel.locator('summary').filter({hasText: 'Manage memory'}).click();
+        await panel.getByLabel(/Days for authored/).selectOption('60');
+        await button('Preview retention').click();
+        await expect(panel).toContainText('1 existing sources affected');
+        expect((await read(editor)).policy.authored).toBe(90);
+        await button('Confirm changes').click();
+        await expect.poll(async () => (await read(editor)).policy.authored).toBe(60);
         const profile = await app.evaluate(({app}) => app.getPath('userData'));
         const bytes = fs.readFileSync(path.join(profile, 'coding-memory.sqlite'));
         for (const value of ['Unique shortcut rationale', 'Show both labels', 'shortcut-fixture.ts']) {

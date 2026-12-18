@@ -1,6 +1,7 @@
 import React, {useEffect, useRef, useState} from 'react';
 import {Button, Callout, HTMLSelect, TextArea} from '@blueprintjs/core';
 import {DecisionDetails, DecisionForm, ExportDecision, ImportDecision, PersonalDefault} from './DecisionMemory';
+import MemoryCapacity from './MemoryCapacity';
 import StrategyReview from './StrategyReview';
 import GuidanceReview from './GuidanceReview';
 import * as styles from './CodingMemory.module.css';
@@ -200,8 +201,10 @@ export default function CodingMemory({busy, choices, getFiles, onChanged, guidan
                 onChange={event => submit({op: 'learning', enabled: event.target.checked})}/> Record checked AI repairs
                 <small>Save check results and source hashes locally. A local source pass covers registry source rules only.</small>
             </label>}
-            {limits && <small>{view.count} of {limits.entries} entries · Last {limits.revisions} revisions per entry ·
-                Entries expire {limits.days} days after their last change, even when off.</small>}
+            {limits && <small>{view.count} of {limits.entries} slots · Last {limits.revisions} revisions per entry ·
+                Retention continues while memory is off.</small>}
+            {view?.capacity?.skipped && <small>Last capture skipped · {view.capacity.skipped}</small>}
+            {view?.capacity && !draft && <MemoryCapacity key={view.token} view={view} submit={submit}/>}
             {notice && !draft && <Callout intent="success">{notice}</Callout>}
             {view?.enabled && !view.error && (draft?.guidance ?
                 <GuidanceReview draft={draft.guidance} editor={guidance} token={view.token} invoke={invoke} busy={busy}
