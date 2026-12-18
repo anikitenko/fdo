@@ -130,3 +130,31 @@ test('resume validates every saved pair before writing the report or starting an
     }
     expect(trial).not.toHaveBeenCalled();
 });
+
+test('automatic model selection cannot establish a single-model accuracy gain', async () => {
+    const trial = async (task,enabled) => enabled ? pass() : {
+        ...await pass(), outcomes:['format'], first:false, success:false,
+    };
+    const run = {file, tasks:[tasks[1]], metadata:{...metadata,repetitions:5}, trial};
+    expect((await runPairs(run)).summary.meetsQualityThreshold).toBe(true);
+    const routed = await runPairs({...run, metadata:{...run.metadata,routing:'automatic'}});
+    expect(routed.summary).toMatchObject({complete:true,automaticRouting:true,meetsQualityThreshold:false});
+});
+
+test('the router audit retains unavailable calls and distinguishes model switches from missing IDs', async () => {
+    const {audit} = require('../evaluation/runner/audit.cjs');
+    const tasks = require('../evaluation/phase16/plan.json').evaluation.map(({id}) => ({id,phase16:true,expected:'none'}));
+    const trial = async (task,enabled) => {
+        const unavailable = task.id === 'M01' && enabled;
+        const routes = enabled ? ['test/a:free','test/b:free'] : [null];
+        return {...await pass(), calls:routes.length, attempts:[{routes,reports:1,included:[],previews:[],
+            ...(unavailable && {unavailable:'response'})}],first:!unavailable,success:!unavailable,
+            cancelled:unavailable,outcomes:[unavailable?'unavailable':'passed']};
+    };
+    const options = {file,tasks,metadata:{...metadata,suite:'evaluation',provider:'openrouter',model:'openrouter/free',
+        repetitions:5,maxRequestsPerArm:4,routing:'automatic'},trial};
+    await runPairs(options);
+    const resumed = await runPairs({...options,resume:true,trial:jest.fn()});
+    expect(audit(resumed)).toMatchObject({scored:35,metrics:{on:{unavailable:5,questions:0}},
+        routing:{switched:40,unknownCalls:40,comparable:0}});
+});

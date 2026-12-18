@@ -8,8 +8,45 @@ const arms = ['off', 'on'];
 const total = (rows, field) => rows.reduce((n, r) => n + Number(r[field]), 0);
 const count = (rows, predicate) => rows.filter(predicate).length;
 
+// Count response model IDs separately from scored edits. Retries can change
+// the model within one arm and calls can fail before any model is reported.
+function auditRouting(rows) {
+    const models = new Map();
+    let unknownCalls = 0,
+        switched = 0,
+        different = 0,
+        comparable = 0;
+    for (const row of rows) {
+        const initial = arms.map((key) => {
+            const arm = row[key];
+            const observations = arm.attempts.flatMap((t) => t.routes);
+            assert.ok(observations.length <= arm.calls);
+            const known = observations.filter((id) => id !== null);
+            for (const id of known) {
+                assert.match(id, /^[a-z0-9._~-]+\/[a-z0-9._~-]+(?::free)?$/i);
+                assert.notEqual(id, 'openrouter/free');
+                models.set(id, (models.get(id) || 0) + 1);
+            }
+            unknownCalls += arm.calls - known.length;
+            if (new Set(known).size > 1) switched++;
+            return arm.attempts[0].routes[0];
+        });
+        if (initial.every(Boolean)) {
+            comparable++;
+            if (initial[0] !== initial[1]) different++;
+        }
+    }
+    return {models: Object.fromEntries(models), unknownCalls, switched, comparable, different};
+}
+
 function audit(record) {
     const {rows, summary, model} = record;
+    const automatic = record.provider === 'openrouter' && model === 'openrouter/free';
+    if (automatic) {
+        assert.equal(record.routing, 'automatic');
+        assert.equal(summary.automaticRouting, true);
+        assert.equal(summary.meetsQualityThreshold, false);
+    } else assert.match(model, /^[a-z0-9._-]+(?:\/[a-z0-9._-]+:free)?$/i);
     assert.equal(record.suite, 'evaluation');
     assert.ok(['codex-cli', 'openrouter'].includes(record.provider));
     assert.equal(record.repetitions, plan.rounds);
@@ -31,7 +68,13 @@ function audit(record) {
             assert.ok(Number.isInteger(arm.calls) && Number.isFinite(arm.latencyMs) && arm.latencyMs > 0);
             assert.equal(arm.first, arm.outcomes[0] === 'passed');
             assert.equal(arm.success, arm.outcomes.at(-1) === 'passed');
-            assert.equal(arm.cancelled, arm.outcomes.includes('question'));
+            const unavailable = arm.outcomes.includes('unavailable');
+            if (unavailable) {
+                const last = arm.attempts.at(-1);
+                assert.ok(automatic && last.reports > 0 && last.routes.length > 0 && !last.failure);
+                assert.ok(['response','empty','gateway'].includes(last.unavailable));
+            }
+            assert.equal(arm.cancelled, arm.outcomes.includes('question') || unavailable);
             assert.equal(arm.corrections, arm.attempts.length - 1);
             assert.equal(arm.repeatMistakes, Number(arm.corrections && arm.outcomes[0] === arm.outcomes[1]));
             assert.equal(arm.retrieved, arm.attempts[0].included[0] || 'none');
@@ -64,6 +107,8 @@ function audit(record) {
         metrics[key] = {
             delivered: successes,
             cancelled: s.cancelled,
+            unavailable: count(all, a => a.outcomes.includes('unavailable')),
+            questions: count(all, a => a.outcomes.includes('question')),
             reportedTokens: total(
                 all.filter((a) => Number.isFinite(a.tokens)),
                 'tokens',
@@ -116,6 +161,7 @@ function audit(record) {
     );
     return {
         model,
+        ...(automatic && {routing: auditRouting(rows)}),
         scored: scored.length,
         metrics,
         byTask,
@@ -131,7 +177,6 @@ module.exports = {audit};
 if (require.main === module) {
     for (const file of process.argv.slice(2)) {
         const record = JSON.parse(fs.readFileSync(file, 'utf8'));
-        assert.match(record.model, /^[a-z0-9._-]+(?:\/[a-z0-9._-]+:free)?$/i);
         console.log(JSON.stringify(audit(record)));
     }
 }

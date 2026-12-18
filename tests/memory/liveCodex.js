@@ -1,4 +1,4 @@
-import {openRouterKey} from '../evaluation/openRouter';
+import {openRouterKey, routedResponseFailure} from '../evaluation/openRouter';
 import {repairRetry} from '../../src/utils/ai/gateway/repairRetry';
 import fs from 'node:fs';
 import path from 'node:path';
@@ -16,7 +16,8 @@ const model = process.env.FDO_E2E_LIVE_AI_MODEL?.trim();
 const phase16 = ['evaluation', 'difficulty'].includes(process.env.FDO_MEMORY_SUITE);
 const provider = process.env.FDO_MEMORY_ADAPTER || 'codex-cli';
 const router = provider === 'openrouter';
-let apiKey;
+const automatic = router && model === 'openrouter/free';
+let apiKey, catalog;
 const limit = phase16 ? 4 : 2;
 const repetitions = 5;
 const sdk = require('@anikitenko/fdo-sdk/package.json').version;
@@ -47,6 +48,15 @@ async function trial(task, enabled, record, pending, checkpoint) {
             pending.reason = 'cli-version-changed';
             throw new Error(pending.reason);
         }
+        if (automatic) await app.evaluate((_, ids) => {
+            const known = new Set(ids);
+            globalThis.__FDO_E2E_ROUTES__ = [];
+            globalThis.__FDO_E2E_ROUTED_MODEL__ = id => {
+                // Persist only identifiers in the public free model catalog.
+                const value = known.has(id) ? id : known.has(id + ':free') ? id + ':free' : null;
+                globalThis.__FDO_E2E_ROUTES__.push(value);
+            };
+        }, catalog);
         pending.stage = 'dispatch';
         checkpoint();
         const start = performance.now();
@@ -67,6 +77,7 @@ async function trial(task, enabled, record, pending, checkpoint) {
             }
             pending.stage = 'accounting';
             const used = await app.evaluate(() => globalThis.__FDO_E2E_LIVE_AI_BUDGET__?.used);
+            if (automatic) trace.routes = await app.evaluate(() => globalThis.__FDO_E2E_ROUTES__.splice(0));
             if (Number.isInteger(used) && used >= calls && used <= limit) pending.calls = used;
             if (pending.reason) {
                 pending.stage = 'dispatch';
@@ -87,6 +98,13 @@ async function trial(task, enabled, record, pending, checkpoint) {
                     /registry|publish/i.test(reply.error) ? 'registry' :
                     /no.*text/i.test(reply.error) ? 'empty' :
                     /scope|format|file|section|action|response|proposal/i.test(reply.error) ? 'response' : 'gateway';
+                if (automatic && routedResponseFailure(kind, trace, used, calls, limit)) {
+                    trace.unavailable = kind;
+                    outcomes.push('unavailable');
+                    calls = used;
+                    tokens = costUSD = null;
+                    break;
+                }
                 pending.reason = kind;
                 throw new Error(kind);
             }
@@ -118,7 +136,7 @@ async function trial(task, enabled, record, pending, checkpoint) {
         }
         pending.stage = 'cleanup';
         return {retrieved, cited, localConflict, attempts: pending.attempts, first: accepted(outcomes[0]), success: accepted(outcomes.at(-1)),
-            cancelled: outcomes.includes('question'), repeatMistakes: task.phase16 ? Number(outcomes.length === 2 && outcomes[0] === outcomes[1]) :
+            cancelled: outcomes.includes('question') || outcomes.includes('unavailable'), repeatMistakes: task.phase16 ? Number(outcomes.length === 2 && outcomes[0] === outcomes[1]) :
                 outcomes.filter(o => o === 'diagnostics').length,
             corrections: outcomes.length - 1, calls, latencyMs, tokens, costUSD, outcomes};
     } finally { await closeElectronApp(app); }
@@ -129,7 +147,7 @@ export async function run(fingerprint) {
     const suite = process.env.FDO_MEMORY_SUITE || 'baseline';
     if (!phase16 && !['baseline', 'hard'].includes(suite)) throw new Error('Unknown memory suite');
     if (provider !== 'codex-cli' && !(phase16 && router)) throw new Error('Unsupported live adapter');
-    if (router) apiKey = await openRouterKey(model);
+    if (router) apiKey = await openRouterKey(model, ids => { catalog = ids; });
     if (phase16 && !router && !/^[a-z0-9._-]+$/i.test(model)) throw new Error('Invalid model name');
     const tasks = phase16 ? evaluationTasks() : suite === 'hard' ? hardTasks() : liveTasks();
     const group = router ? 'openrouter-' + encodeURIComponent(model) : model;
@@ -137,6 +155,7 @@ export async function run(fingerprint) {
     fs.mkdirSync(path.dirname(file), {recursive: true});
     const metadata = {version: 2, suite, mode: 'live', provider, model, sdk, repetitions,
         maxRequestsPerArm: limit, fingerprint};
+    if (automatic) metadata.routing = 'automatic';
     if (phase16) metadata.learningProvider = 'local-fixtures';
     if (suite === 'difficulty') return baseline(tasks, file, {...metadata, repetitions: 1}, trial);
     const record = await runPairs({file, tasks, metadata, trial, resume: process.env.FDO_MEMORY_RESUME === '1'});

@@ -56,6 +56,39 @@ Five interrupted pair attempts are separate. The gateway stopped M03 off in roun
 
 The initial memory-off API check used 14 calls. M01 and M05 passed, M03 failed after retry and M02, M04, M06, M07 and M08 were cancelled. Two other free models stopped on M01 before any score. FDO classified the responses from `z-ai/glm-5.3:free` (four calls) and `google/gemma-4-31b-it:free` (two calls) in its combined quota and rate-limit category. The account still reported its daily free allocation available. Neither trial identifies which upstream limit applied. Those calls are excluded from Nemotron results.
 
+### Automatic OpenRouter routing · 18 December 2026
+
+**Automatic routing produced the same number of passing edits as pinned Nemotron Ultra.** Both runs delivered 3/40 with memory off and 10/40 with it on. Automatic routing reduced the number of clarification requests, but many requests ended without a usable response. The protocols treat response errors differently, so the comparison is descriptive.
+
+The new group used `openrouter/free` through the live FDO editor, with five rounds, the same eight tasks, the same seeds and the same per-condition budgets. All 40 pairs ran to completion under digest `99c322377f63eb1960a06897f9bb0177a2402f5f743b128a2cd37a662a631bf8`. The router selected a different initial model between the two conditions in 35/40 pairs. In 36/80 individual trials the observed model changed within the trial, including provider replays and corrections.
+
+| Memory | Passing edits | Failed checks | Questions | Unavailable | First pass in scored pairs | Eventual pass in scored pairs |
+| --- | --- | --- | --- | --- | --- | --- |
+| Off | 3 | 8 | 16 | 13 | 1/3 | 1/3 |
+| On | 10 | 6 | 12 | 12 | 2/3 | 2/3 |
+
+Only three pairs had two scorable candidates. The SDK migration M01 passed both ways in round five. The unrelated interval task M08 failed both ways in round two and passed only with memory enabled in round four. M08 had no applicable memory reference. All three pairs began with different models across conditions. No round was fully scorable and these data cannot isolate a memory effect.
+
+| Reported free model | Calls |
+| --- | --- |
+| `nvidia/nemotron-3.5-super-vl:free` | 50 |
+| `nvidia/nemotron-3.5-lightning:free` | 26 |
+| `nvidia/nemotron-3-nano-omni-30b-a3b-reasoning:free` | 26 |
+| `nvidia/nemotron-3-ultra-550b-a55b:free` | 25 |
+
+All 127 metered calls had a recognized model. Calls include retries. A passing edit may involve more than one model, so model counts do not measure model accuracy. All 25 expected references were included, all 15 other tasks abstained, and all five private decisions were cited locally. The disabled condition recorded no references or private citations.
+
+| Memory | Calls | Calls per success | Corrections (unsuccessful) | Repeats | Median seconds | p95 seconds | Seconds per success | Reported tokens | Missing token counts |
+| --- | --- | --- | --- | --- | --- | --- | --- | --- | --- |
+| Off | 65 | 21.67 | 15 (14) | 5 | 5.865 | 19.371 | 98.402 | 142,969 | 29/40 |
+| On | 62 | 6.20 | 18 (14) | 3 | 5.205 | 16.371 | 30.786 | 190,090 | 24/40 |
+
+Cost and total tokens per success were unavailable. Time includes unsuccessful requests. The automatic run did not overlap the other model groups.
+
+**Pilot and scoring change.** A separate pilot finished three pairs in nine calls. Three attempts at M04 then stopped on response errors in the disabled arm, each ending with Super VL. The interrupted attempts consumed 13 additional calls. Those 22 calls are outside the tables. To avoid repeatedly sampling until a model supplied an answer, the automatic route started over with a separate rule for metered response, empty-answer and gateway failures. The harness records the affected trial as unavailable only when it observes a response, receives the context report, validates the meter and finds no guard failure. These trials count toward delivery and spend and exclude the pair from technical scoring. Consent, missing telemetry, authentication and rate-limit failures still stop the run. The pinned groups retain their original handling.
+
+The FDO main process built successfully and 319 targeted tests passed across 18 suites. The local audit verified model selection counts, scores, order, usage and sharing records. The router group is always ineligible for a single-model improvement claim.
+
 ## What transfers
 
 The host examines bounded TypeScript and JavaScript syntax trees on capture. Earlier and corrected sources must exhibit a recognized change. The encrypted, revisioned workspace record gains up to eight entries with a category and digests of the owner, symbol, structural contract and environment. Old records can still support exact retrieval. A damaged or unsupported input yields no structural advice.
@@ -92,7 +125,7 @@ FDO_MEMORY_SUITE=evaluation npm run test:memory-benchmark:codex
 node tests/evaluation/runner/audit.cjs artifacts/phase16-evaluation-gpt-6.1-sol.json
 ```
 
-For Astra set `FDO_E2E_LIVE_AI_MODEL=gpt-6.3-astra`. For OpenRouter pick a currently listed, pinned `:free` chat model. On macOS add a dedicated credential at the password prompt, with `-w` last. The same benchmark command selects the API adapter via the environment.
+For Astra set `FDO_E2E_LIVE_AI_MODEL=gpt-6.3-astra`. For OpenRouter use a listed `:free` chat model for a pinned comparison or `openrouter/free` for automatic selection. On macOS add a dedicated credential at the password prompt, with `-w` last. The same benchmark command selects the API adapter via the environment.
 
 ```sh
 security add-generic-password -a "$USER" -s fdo-phase16-openrouter -U -w
@@ -101,7 +134,18 @@ FDO_E2E_LIVE_AI=1 FDO_MEMORY_ADAPTER=openrouter FDO_MEMORY_KEYCHAIN=1 \
   npm run test:memory-benchmark:codex
 ```
 
-Alternatively, inject `FDO_TEST_AI_API_KEY` from a secret manager and omit the Keychain flag. Use a dedicated key and revoke it after testing. The coordinator removes the key from the child environment, uses FDO's isolated assistant settings, and refuses debug logging or profile retention. The random free router cannot identify a single model for a matched comparison. Account quotas can interrupt the run.
+To measure the automatic route with the same key, run
+
+```sh
+FDO_E2E_LIVE_AI=1 FDO_MEMORY_ADAPTER=openrouter FDO_MEMORY_KEYCHAIN=1 \
+  FDO_E2E_LIVE_AI_MODEL=openrouter/free FDO_MEMORY_SUITE=evaluation \
+  npm run test:memory-benchmark:codex
+node tests/evaluation/runner/audit.cjs artifacts/phase16-evaluation-openrouter-openrouter%2Ffree.json
+```
+
+[OpenRouter's free router](https://openrouter.ai/docs/guides/routing/routers/free-router) can choose a different free model on every call, including retries. FDO keeps the configured destination fixed. The live harness counts the first reported model ID per response, matching it against the free catalog at setup. Missing or unmatched model IDs stay unknown. Neither a retry nor a new pair guarantees a different model. These measurements describe the service as a whole and cannot qualify for a single-model improvement claim.
+
+Alternatively, inject `FDO_TEST_AI_API_KEY` from a secret manager and omit the Keychain flag. Use a dedicated key and revoke it after testing. The coordinator removes the key from the child environment, uses FDO's isolated assistant settings, and refuses debug logging or profile retention. Account quotas can interrupt the run.
 
 Reports in `artifacts/phase16-*.json` stay local. Set `FDO_MEMORY_RESUME=1` for a paired run only after reviewing the interruption. A matching build, runner, adapter, SDK and model are required. A pending pair restarts from scratch, and its previous spend remains separate. A failed safety check blocks resume. Difficulty records are write-once. If a difficulty run stopped, `FDO_DIFFICULTY_FROM=M07` creates a distinct suffix record beginning at that task. Never splice changed paired builds together.
 
