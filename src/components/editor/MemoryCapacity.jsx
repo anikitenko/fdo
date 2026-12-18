@@ -16,7 +16,7 @@ export default function MemoryCapacity({view, submit}) {
     const changed = records.filter(r => rules[r.kind] !== policy[r.kind]);
     const selected = preview?.ids && records.filter(r => preview.ids.includes(r.id));
     const full = count >= limits.entries || records.length >= limits.sources;
-    return <details>
+    return <details data-memory="capacity">
         <summary>Manage memory · {count}/{limits.entries} slots · {near.length} expiring within a week</summary>
         <p>{records.length}/{limits.sources} sources · {Math.ceil(bytes / 1024)} KiB of protected history ·
             {entries.filter(e => e.strategy).length} strategies · {failures.length} failure groups ·

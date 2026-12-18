@@ -37,7 +37,12 @@ test('local notes stay in the editor, survive reload and can be restored and for
         await panel.getByRole('textbox', {name: 'Note', exact: true}).fill('Show both labels');
         await button('Save note').click();
         await expect(panel).toContainText('Show both labels');
-        await panel.locator('summary').filter({hasText: 'Manage memory'}).click();
+        const health = panel.locator('summary').filter({hasText: 'Memory health'});
+        await health.focus();
+        await health.press('Enter');
+        await expect(panel).toContainText('1 source');
+        await button('Review capacity and cleanup').press('Enter');
+        await expect(panel.locator('summary').filter({hasText: 'Manage memory'})).toBeFocused();
         await panel.getByLabel(/Days for authored/).selectOption('60');
         await button('Preview retention').click();
         await expect(panel).toContainText('1 existing sources affected');

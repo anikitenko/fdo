@@ -310,3 +310,9 @@ The journal is scoped to the bound editor and capture session. It stores only op
 ### Measuring learning over time
 
 The [offline learning study](ai-learning-study.md) compares memory and retry feedback in four matched conditions, including a change of SDK and a switch between scripted solvers. It uses separate histories, a versioned manifest and redacted results. Its outcomes cannot clear the earlier evaluation gates.
+
+### Inspecting memory health and study results
+
+In the Coding Assistant open **Workspace memory → Memory health**. The snapshot covers the current editor workspace. A slot may hold several sources. Revisions are retained versions of those sources. Usage counts distinct tasks while discovery counts follow verified publishing roots. Neither frequency nor approval proves an improvement. Inspect an entry to see the latest applicable checks, historical citations, inclusions and the available correction and review controls. Reload after changes from another editor. There is no reconstruction of deleted history or dependency on tracing.
+
+**Measured outcomes** opens a local JSON file up to 4 MiB. Choose a Phase 12 scripted v1 report, a baseline, hard or evaluation live v2 paired report, or the offline learning study’s `report.json`. The view reads only display metrics, keeps datasets separate and starts no trial. Benchmark figures belong to the file, even when workspace history is off. Dates use study start when available and otherwise the local file modification date. Files older than 90 days are flagged. Missing measurements remain unavailable. The four-arm table is the numeric alternative to the study curve. A numerical threshold alone never resolves a safety review.

@@ -26,3 +26,12 @@
     white-space: pre-wrap;
     overflow-wrap: anywhere;
 }
+
+.memory details > p, .memory details > label { margin-block: 6px; }
+.memory details select, .memory input[type=file] { max-width: 100%; display: block; }
+.metrics { overflow: auto; max-height: 330px; margin-block: 8px; }
+.metrics table { width: 100%; font-variant-numeric: tabular-nums; border-collapse: collapse; }
+.metrics th, .metrics td { text-align: left; padding: 5px 8px; border-bottom: 1px solid #8397ac66; }
+.metrics caption { text-align: left; font-weight: 600; padding-block: 6px; }
+.curve { margin: 10px 0; }
+.curve svg { display: block; width: 100%; max-width: 450px; }

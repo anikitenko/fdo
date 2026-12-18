@@ -1,6 +1,7 @@
 import React, {useEffect, useRef, useState} from 'react';
 import {Button, Callout, HTMLSelect, TextArea} from '@blueprintjs/core';
 import {DecisionDetails, DecisionForm, ExportDecision, ImportDecision, PersonalDefault} from './DecisionMemory';
+import MemoryHealth from './MemoryHealth';
 import MemoryCapacity from './MemoryCapacity';
 import StrategyReview from './StrategyReview';
 import GuidanceReview from './GuidanceReview';
@@ -50,7 +51,7 @@ function Entry({entry, submit, edit, guidance}) {
     const [correction, setCorrection] = useState('');
     const [compare, setCompare] = useState('');
     const earlier = history.find(item => item.revision === Number(compare));
-    return <details className={styles.entry}>
+    return <details data-memory={id} className={styles.entry}>
         <summary>{disabled && 'Disabled · '}{current.text.slice(0, 72)}{current.text.length > 72 && '…'}</summary>
         <Revision item={current}/>
         {current.outcome && <small>Case {id.slice(0, 8)} v{current.revision}</small>}
@@ -124,7 +125,7 @@ function Entry({entry, submit, edit, guidance}) {
     </details>;
 }
 
-export default function CodingMemory({busy, choices, getFiles, onChanged, guidance}) {
+export default function CodingMemory({context, busy, choices, getFiles, onChanged, guidance}) {
     const [view, setView] = useState(null);
     const [draft, edit] = useState(null);
     const [error, setError] = useState('');
@@ -138,6 +139,18 @@ export default function CodingMemory({busy, choices, getFiles, onChanged, guidan
         reset();
         setError('Memory changed in another editor or during repair. Reload to see the current entries.');
     }), []);
+    useEffect(() => {
+        const expires = Math.min(...(view?.capacity?.records || []).map(r => r.expires));
+        if (!Number.isFinite(expires)) return;
+        let timer;
+        function checkExpiry() {
+            const remaining = expires - Date.now();
+            if (remaining > 0) timer = setTimeout(checkExpiry, Math.min(remaining, 2147483647));
+            else { reset(); reload(); }
+        }
+        checkExpiry();
+        return () => clearTimeout(timer);
+    }, [view]);
     if (!invoke) return null;
 
     function reset() {
@@ -172,7 +185,7 @@ export default function CodingMemory({busy, choices, getFiles, onChanged, guidan
                 setNotice('Strategy reviewed locally. Recheck applicability before reuse.');
             if (result.limits) {
                 if (command.op !== 'read') onChanged?.();
-                setView(result);
+                setView({...result, refreshed: Date.now()});
                 edit(null);
             }
             setError(result.error || result.reason || '');
@@ -203,6 +216,8 @@ export default function CodingMemory({busy, choices, getFiles, onChanged, guidan
             </label>}
             {limits && <small>{view.count} of {limits.entries} slots · Last {limits.revisions} revisions per entry ·
                 Retention continues while memory is off.</small>}
+            {view && !draft && <MemoryHealth key={view.token} view={view} context={context}
+                section={section} refreshed={view.refreshed}/>}
             {view?.capacity?.skipped && <small>Last capture skipped · {view.capacity.skipped}</small>}
             {view?.capacity && !draft && <MemoryCapacity key={view.token} view={view} submit={submit}/>}
             {notice && !draft && <Callout intent="success">{notice}</Callout>}

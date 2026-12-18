@@ -937,6 +937,7 @@ export default function AiCodingAgentPanel({ codeEditor, response, setResponse, 
     const [uploadedImage, setUploadedImage] = useState(null);
     const [memoryChoices, setMemoryChoices] = useState([]);
     const [contextReport, setContextReport] = useState(null);
+    useEffect(() => window.electron?.aiCodingAgent?.onMemoryChanged?.(() => setContextReport(null)), [workspace]);
     const [verificationReports, setVerificationReports] = useState([]);
     const verificationSequence = useRef(0);
     const [verificationAttemptFloor, setVerificationAttemptFloor] = useState(0);
@@ -6107,7 +6108,7 @@ ${problemsContext}`);
                     {inputCapabilities.imageSupport === 'unknown' && <p>You can attach an image. The provider will check whether the selected model accepts it.</p>}
                 </FormGroup>
 
-                <CodingMemory key={workspace} guidance={guidanceEditor} busy={!!(isLoading || skillReview || decision)} choices={memoryChoices} getFiles={getAllProjectFiles}
+                <CodingMemory key={workspace} context={contextReport} guidance={guidanceEditor} busy={!!(isLoading || skillReview || decision)} choices={memoryChoices} getFiles={getAllProjectFiles}
                     onChanged={() => {
                         setContextReport(null);
                         void window.electron.aiCodingAgent.memory({op: 'sourceChanged'});
