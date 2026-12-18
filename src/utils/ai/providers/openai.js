@@ -72,6 +72,7 @@ async function* chatCompletionRequest(client, conversation, options, signal) {
         ...(options.chatProvider ? {provider: options.chatProvider} : {}),
     }, {signal});
     if (!options.stream) {
+        options.onResponseModel?.(response.model);
         const choice = response.choices[0];
         const text = choice.message.content || '';
         const usage = tokenUsage(response.usage);
@@ -89,7 +90,12 @@ async function* chatCompletionRequest(client, conversation, options, signal) {
     }
     let text = '', reason, usage, reasoningChars = 0;
     const calls = new Map();
+    let observeModel = options.onResponseModel;
     for await (const event of response) {
+        if (observeModel && event.model) {
+            observeModel(event.model);
+            observeModel = undefined;
+        }
         const choice = event.choices?.[0];
         if (choice?.delta?.content) { text += choice.delta.content; yield {type: 'content', content: choice.delta.content}; }
         // Reasoning deltas are decoded so a reasoning-only stream is visible
