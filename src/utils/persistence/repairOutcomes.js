@@ -1,3 +1,4 @@
+import {observationSchema, observeFindings} from './failureGroups';
 import {learnedPatterns, patternSchema, timerSubstitution} from './repairPatterns';
 import {createHash} from 'node:crypto';
 import {z} from 'zod';
@@ -30,6 +31,7 @@ export const feedbackCommand = {feedback, correction: z.string().trim().max(500)
 // Keep the durable allowlist separate from the transient editor payload.
 // Neither paths nor diagnostic strings (which can contain source) go to SQLite.
 export const outcomeSchema = z.strictObject({
+    observation: observationSchema.optional(),
     timerSubstitution: z.boolean().optional(),
     dependencies: dependencySchema.optional(), patterns: z.array(patternSchema).max(8).optional(),
     task: digest, step, before: digest, candidate: digest, change: digest,
@@ -94,6 +96,7 @@ function accepted(data, entries, services) {
         data.assistantId ? services.skills?.(data.assistantId) ?? null : [], changes);
     const patterns = learnedPatterns(before, after, changes.map(file => file.path));
     const outcome = {
+        observation: observeFindings(before, after, changes.map(file => file.path), initial, remaining),
         ...(patterns.some(p => p.kind === 'timer') && {timerSubstitution: timerSubstitution(before, changes)}),
         ...(patterns.length && {patterns}), dependencies, task, step, before: baseline, candidate, change: fingerprint(changes),
         scoped: data.scoped, protectedTests: data.protectedTests, resolved,

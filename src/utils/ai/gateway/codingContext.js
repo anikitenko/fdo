@@ -1,3 +1,5 @@
+import {matchingFailures} from '../../persistence/failureGroups';
+import {registryPolicyRevision} from '../../persistence/repairOutcomes';
 import {retrieveStrategies} from './repairStrategies';
 import {skillRevisions} from '../../persistence/memoryDependencies';
 import {createHash} from 'node:crypto';
@@ -82,8 +84,9 @@ export function createCodingContext({files, intent, targets, primary, read, curr
         }
         let citations = [];
         const checks = [];
+        let failures = [];
         const skillStamp = revision(JSON.stringify(skillRevisions(skills)));
-        const report = () => inspect({destination: label(assistant), items: records, checks,
+        const report = () => inspect({destination: label(assistant), items: records, checks, ...(failures.length && {failures}),
             citations: citations.map(({id, revision, changes}) => ({id, revision, changes}))});
         const required = bytes(prompt) + reserve;
         if (required > budget) {
@@ -153,6 +156,7 @@ export function createCodingContext({files, intent, targets, primary, read, curr
                         'no in-scope registry findings'].includes(withheld);
                     items.push(...(exact.length ? exact : retrieveStrategies({...lookup,
                         onMiss: explainFallback ? lookup.onMiss : undefined})));
+                    failures = matchingFailures(lookup, registryPolicyRevision);
                 } catch { withheld = 'repair check unavailable'; }
             }
         }

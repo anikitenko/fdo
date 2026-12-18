@@ -52,6 +52,7 @@ function Entry({entry, submit, edit, guidance}) {
     return <details className={styles.entry}>
         <summary>{disabled && 'Disabled · '}{current.text.slice(0, 72)}{current.text.length > 72 && '…'}</summary>
         <Revision item={current}/>
+        {current.outcome && <small>Case {id.slice(0, 8)} v{current.revision}</small>}
         {(current.decision || current.outcome) && !(current.outcome || current.constraints)?.dependencies?.complete &&
             <small>Unverified dependencies · review the decision or repeat the repair checks before reuse.</small>}
         {entry.links?.map(link => <small key={link.id}>{link.relation} · {
@@ -65,6 +66,13 @@ function Entry({entry, submit, edit, guidance}) {
         {!disabled && entry.confirmations > 1 && <Button size="small" onClick={() => edit({decision: {
             kind: 'workflow', text: current.text, evidence: entry.confirmations + ' independent local source passes',
         }})}>Review as workflow</Button>}
+        {entry.failure && <small>Attribution · {entry.failure.kind} · {entry.failure.attribution}</small>}
+        {!disabled && current.outcome?.rejected && <div className={styles.buttons}>
+            {Object.entries({split: 'Split from group', wrong: 'Attribution wrong', automatic: 'Restore grouping'})
+                .filter(([key]) => key !== entry.attribution && (key !== 'automatic' || entry.attribution))
+                .map(([attribution, label]) => <Button size="small" key={attribution}
+                    onClick={() => submit({op: 'attribute', id, attribution})}>{label}</Button>)}
+        </div>}
         {entry.strategy && <StrategyReview entry={entry} submit={submit} Remove={Remove}/>}
         {current.outcome && <>
             <label>Correction (optional)
@@ -221,6 +229,14 @@ export default function CodingMemory({busy, choices, getFiles, onChanged, guidan
                         </Button>;
                 })}
                 <PersonalDefault edit={edit} invoke={invoke}/>
+                {view.failures?.map(group => <details key={group.revision}>
+                    <summary>{group.kind} · {group.operation} · {group.occurrences} tasks</summary>
+                    <small>{group.diagnostic} · host {group.host} · SDK {group.sdk.slice(0, 10)} · policy {group.policy.slice(0, 10)}</small>
+                    {group.cases.map(ref => <small key={ref.id}>Case {ref.id.slice(0, 8)} v{ref.revision}
+                        {ref.strategy && ' · strategy ' + ref.strategy.id.slice(0, 8) + ' v' + ref.strategy.revision}</small>)}
+                    {group.counterexamples.map(ref => <small key={ref.id}>Review successful repair {ref.id.slice(0, 8)} v{ref.revision}
+                        {ref.changed && ' · conditions changed'}</small>)}
+                </details>)}
                 {view.entries.map(entry => <Entry key={entry.id + view.token} entry={entry} submit={submit} edit={edit} guidance={guidance}/>)}
             </>)}
             <div className={styles.buttons}>

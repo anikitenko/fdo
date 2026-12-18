@@ -9,6 +9,7 @@ import {personalPreference, reviewedDecision, shortcutSchema} from '../ai/gatewa
 import {registryPolicyRevision, confirmations, feedbackCommand, outcomeCommands, outcomeFiles, outcomeNote, outcomeSchema, transition} from './repairOutcomes';
 import {captureDependencies, dependencySchema, revisionLinks} from './memoryDependencies';
 import {strategySchema, strategyCommands, draftStrategy, changeStrategy, techniques} from './strategyReview';
+import {attribution, failureGroups} from './failureGroups';
 import limits from './codingMemoryLimits.cjs';
 
 const note = {
@@ -20,6 +21,7 @@ const version = {token: z.uuid().nullable()};
 const target = {...version, id: z.uuid()};
 const command = z.discriminatedUnion('op', [
     ...outcomeCommands,
+    z.strictObject({op: z.literal('attribute'), ...target, attribution}),
     ...strategyCommands(target, outcomeFiles),
     z.strictObject({op: z.literal('review'), ...version, id: z.uuid().optional(), reviewed: z.literal(true),
         decision: reviewedDecision, manifest: z.string().optional(),
@@ -42,6 +44,7 @@ const revision = z.strictObject({
     restoredFrom: z.int().positive().optional(), updated: z.int().nonnegative(),
 });
 const envelope = z.strictObject({
+    attribution: attribution.optional(),
     strategy: strategySchema.optional(),
     schema: z.union([z.literal(1), z.literal(2)]), scope: z.string(), id: z.uuid(), created: z.int().nonnegative(),
     history: z.array(revision).min(1).max(limits.revisions),
@@ -120,12 +123,17 @@ export function createCodingMemory(client, services) {
             result = await client.request(op, {scope, token, enabled: data.enabled});
         } else if (op === 'clear' || op === 'forget') {
             result = await client.request(op, {scope, token, id});
-        } else if (op.startsWith('strategy')) {
+        } else if (op === 'attribute' || op.startsWith('strategy')) {
             const state = await read(scope);
             const entry = state.entries.find(item => item.id === id);
             if (state.error || !entry || !state.enabled || state.token !== token) return {error: state.error || conflict};
-            const response = changeStrategy(entry, state.entries, data, services);
-            if (response) return response;
+            if (op === 'attribute') {
+                if (!entry.history.at(-1).outcome?.rejected) return {error: conflict};
+                entry.attribution = data.attribution;
+            } else {
+                const response = changeStrategy(entry, state.entries, data, services);
+                if (response) return response;
+            }
             // Preserve the original case revision, timestamp and Phase 16 score.
             const payload = encryptDiagnostic(envelope.parse(entry));
             result = await client.request('revise', {scope, token, id, payload});
@@ -212,6 +220,7 @@ export function createCodingMemory(client, services) {
         const result = await request;
         if (pending.get(key) === request) pending.delete(key);
         if (result.entries) {
+            if (result.enabled) result.failures = failureGroups(result.entries);
             const links = revisionLinks(result.entries);
             for (const entry of result.entries) {
                 entry.links = links.get(entry.id) || [];

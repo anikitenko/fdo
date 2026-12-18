@@ -6114,6 +6114,10 @@ ${problemsContext}`);
                 {!!contextReport?.citations?.length && <DecisionCitations citations={contextReport.citations}/>}
                 {contextReport && <details>
                     <summary>Coding context · {contextReport.destination}</summary>
+                    {contextReport.failures?.map(group => <p key={group.revision}>
+                        {group.kind} · {group.operation} · {group.occurrences} prior tasks · {group.diagnostic}
+                        {!!group.counterexamples.length && ' · successful repairs also recorded, review conditions'}
+                    </p>)}
                     {contextReport.checks?.map(check => <p key={check.id}>
                         Repair {check.id.slice(0, 8)} v{check.revision} · {check.status} · {check.reason}
                     </p>)}
