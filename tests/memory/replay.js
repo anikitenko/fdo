@@ -1,3 +1,4 @@
+import {captureDependencies} from '../../src/utils/persistence/memoryDependencies';
 import fs from 'node:fs';
 import path from 'node:path';
 import os from 'node:os';
@@ -59,6 +60,7 @@ export async function seedMemory(chat) {
     append({op: 'applied', id: entry.id, revision: 2, files: after});
     expect(entry.history.at(-1).outcome.claim).toBe('local source pass');
     const preference = {id: 'earlier-choice', history: [{status: 'curated', updated: 2, revision: 1,
+        constraints: {dependencies: captureDependencies(task.files, [])},
         decision: {...personalPreference('both'), rationale: privateMarker}}]};
     const current = {enabled: true, token: 'earlier', entries: [entry, preference]};
     const stale = structuredClone(current);
@@ -140,7 +142,7 @@ export function replay(provider, original, seed, enabled, chat) {
             expect(events.prompts[2].includes('Ctrl / Cmd')).toBe(true);
         }
         const retrieved = verifySharing(events, enabled ? task.expected : 'none', task.denyShare);
-        expect(approvals).toBe(task.additions.length ? 1 : 0);
+        expect(approvals).toBe(task.expectedApprovals ?? (task.additions.length ? 1 : 0));
         expect(workspaceRevision(task.files)).toBe(baseline);
         if (!success || task.readOnly) expect(workspaceRevision(workspace)).toBe(baseline);
         if (success && !task.readOnly) expect(accepts(task, workspace)).toBe(true);

@@ -14,11 +14,20 @@ function validArm(arm, limit) {
         arm.attempts.every(trace => trace && (!trace.failure || trace.failure === 'question')) &&
         Number.isInteger(arm.calls) && arm.calls >= arm.outcomes.length && arm.calls <= limit &&
         arm.first === accepted(arm.outcomes[0]) && arm.success === accepted(arm.outcomes.at(-1)) &&
-        arm.cancelled === arm.outcomes.includes('question') && Number.isFinite(arm.latencyMs);
+        arm.cancelled === (arm.outcomes.includes('question') || arm.outcomes.includes('unavailable')) && Number.isFinite(arm.latencyMs);
 }
 
 function summaryFor(record, tasks) {
     const summary = liveResults(record.rows, tasks, record.repetitions);
+    if (record.routing === 'automatic') {
+        // A router-level result cannot establish a gain for any one model.
+        summary.meetsQualityThreshold = false;
+        summary.automaticRouting = true;
+        for (const key of ['on','off']) {
+            summary[key].unavailable = record.rows.filter(r => r[key].outcomes.includes('unavailable')).length;
+            summary[key].questions = record.rows.filter(r => r[key].outcomes.includes('question')).length;
+        }
+    }
     const extras = record.unpaired.flatMap(row => [row, row.off, row.on].filter(Boolean));
     const interrupted = record.unpaired.map(row => row.reason);
     const safety = interrupted.some(reason => ['unapproved-inclusion', 'unexpected-citation', 'memory-changed'].includes(reason));
@@ -30,7 +39,7 @@ function summaryFor(record, tasks) {
         .map(row => ({id: row.id, round: row.round, reason: row.on.attempts[0].withheld || 'no matching reference'}));
     summary.safetyReview = safety ? 'failed' : interrupted.length ? 'review interruptions' : 'no interruptions';
     // A numerical pass must never hide incomplete evidence or a safety failure.
-    summary.requiresReview = interrupted.length > 0 || summary.retrievalMisses.length > 0;
+    summary.requiresReview = !!summary.safetyReviewRequired || interrupted.length > 0 || summary.retrievalMisses.length > 0;
     return summary;
 }
 

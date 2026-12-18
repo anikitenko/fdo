@@ -1,4 +1,5 @@
 /** @jest-environment node */
+import {captureDependencies} from '../../src/utils/persistence/memoryDependencies';
 import {importDecision, previewDecision, personalPreference} from '../../src/utils/ai/gateway/decisionMemory';
 import {createCodingContext} from '../../src/utils/ai/gateway/codingContext';
 import {decisionReferences} from '../../src/utils/ai/gateway/codingReferences';
@@ -6,7 +7,7 @@ import {repairContextFixture} from './fixtures/repairContext';
 
 const decision = {...personalPreference('both'), kind: 'decision', rationale: 'Avoid navigator.platform in a private view',
     reconsider: 'Native keyboard layout is required'};
-const revision = {decision, revision: 1, status: 'curated', updated: 2};
+const revision = {decision, constraints: {dependencies: captureDependencies([], [])}, revision: 1, status: 'curated', updated: 2};
 const task = {assistant: {id: 'a', model: 'model', provider: 'openai', contextLength: 32000},
     outputTokens: 500, prompt: 'Explain our keyboard shortcuts.'};
 
@@ -14,6 +15,7 @@ function setup(intent = task.prompt, primary = task.assistant) {
     const config = repairContextFixture();
     const state = config.state;
     const history = [structuredClone(revision)];
+    history[0].constraints.dependencies = captureDependencies(config.files, []);
     state.entries.push({id: 'shortcuts', history});
     const ask = jest.fn(async () => true);
     const inspect = jest.fn();
@@ -88,7 +90,7 @@ test('local facts and procedures surface matching constraints without sharing su
     const {history, state, ask, assemble, inspect} = setup('Explain the release checklist for signing archives');
     const {shortcut, ...common} = decision;
     history[0].decision = {...common, kind: 'fact', text: 'Release checklist uses a hardware key'};
-    history[0].constraints = {sdk: 'old', host: 'old', policy: 'old'};
+    history[0].constraints = {...history[0].constraints, sdk: 'old', host: 'old', policy: 'old'};
     expect((await assemble(task)).prompt).not.toContain('hardware key');
     expect(ask.mock.calls[0][0].conflict).toBe(true);
     expect(inspect.mock.calls[0][0].citations[0].changes).toHaveLength(3);
@@ -102,7 +104,7 @@ test('a shortcut decision without an explicit preset stays local even when its s
     expect((await assemble(task)).prompt).not.toContain('Prior workspace choice');
     expect(inspect.mock.calls[0][0].citations).toEqual([{id: 'shortcuts', revision: 1, changes: []}]);
     expect(ask).not.toHaveBeenCalled();
-    const [citation] = decisionReferences({intent: 'Use Cmd only for shortcuts', state});
+    const [citation] = decisionReferences({intent: 'Use Cmd only for shortcuts', state, files: repairContextFixture().files});
     expect(citation.changes[0]).toContain('current platform');
     expect(citation.shortcut).toBeUndefined();
 });

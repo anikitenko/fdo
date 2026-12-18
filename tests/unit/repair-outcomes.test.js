@@ -72,6 +72,7 @@ test('#64 keeps an incremental 17 → 5 change separate from a local source pass
     expect(await read()).toEqual(pending);
     await apply(clean, 0);
     const state = await read();
+    expect(find(state, clean.id).links).toContainEqual({relation: 'supersedes', id: partial.id, revision: 3});
     expect(latest(find(state, clean.id))).toMatchObject({claim: 'local source pass', applied: true, initial: 5, remaining: 0,
         checks: {tests: 'not-run'}, resolved: ['window references'], replaces: latest(find(state, partial.id)).candidate,
         alternatives: [latest(find(state, rejected.id)).candidate]});
@@ -89,7 +90,8 @@ test('duplicate resume and completion do not reinforce, a distinct confirmed tas
     expect(await read()).toEqual(once);
     const second = await check(0, {task: 'second'});
     await apply(second, 0);
-    expect(find(await read(), first.id).confirmations).toBe(2);
+    expect(find(await read(), first.id)).toMatchObject({schema: 2, confirmations: 2,
+        links: [{relation: 'supports', id: second.id, revision: 3}]});
     await memory({op: 'regression', capture, reason: 'tests', files: workspace(5)});
     expect(find(await read(), first.id).confirmations).toBe(2);
     await memory({op: 'regression', capture, reason: 'tests', files: workspace(0)});
@@ -97,7 +99,14 @@ test('duplicate resume and completion do not reinforce, a distinct confirmed tas
     const stale = state.entries.find(entry => latest(entry).claim === 'stale');
     expect(latest(stale).reversal).toBe('tests');
     expect(stale.history.at(-2).outcome.claim).toBe('local source pass');
-    expect(state.entries.find(entry => entry !== stale).confirmations).toBe(1);
+    const remaining = state.entries.find(entry => entry !== stale);
+    expect(remaining.confirmations).toBe(1);
+    expect(remaining.links).toEqual([{relation: 'contradicts', id: stale.id, revision: 4}]);
+    const reopened = createCodingMemory({request: db.execute}, services);
+    expect(find(await reopened('one', {op: 'read'}), remaining.id).links).toEqual(remaining.links);
+    await update({op: 'forget', id: stale.id});
+    expect(find(await reopened('one', {op: 'read'}), remaining.id).links).toEqual([]);
+    expect(encryptDiagnostic.mock.calls.some(([entry]) => entry.links)).toBe(false);
 });
 
 test('only a return from exact applied source to its own baseline is an attributable revert', async () => {
@@ -184,4 +193,30 @@ test('after a storage restart, only this editor workspace can supply the checked
     const {token} = await reopened('one', {op: 'read'});
     await reopened('one', {op: 'feedback', feedback: 'obsolete', correction: '', id: receipt.id, token});
     expect(await references('one')).toEqual([]);
+});
+
+test('a late validation cannot replace a newer correction', async () => {
+    const pending = await accept(0);
+    const state = await update({op: 'feedback', id: pending.id, feedback: 'wrong', correction: 'Tests still fail'});
+    expect(latest(state.entries[0]).claim).toBe('stale');
+    await memory({op: 'checked', capture, id: pending.id, revision: pending.revision,
+        checks: {publishing: 'passed'}, rejected: false});
+    expect(await read()).toEqual(state);
+});
+
+test('a schema 1 record can be reviewed, but migration cannot invent dependencies', async () => {
+    const receipt = await check(0);
+    await apply(receipt, 0);
+    const {rows, token} = db.execute('read', {scope: 'one'});
+    const entry = JSON.parse(Buffer.from(rows[0].payload));
+    entry.schema = 1;
+    for (const item of entry.history) delete item.outcome.dependencies;
+    expect(db.execute('revise', {scope: 'one', id: entry.id, token, payload: encryptDiagnostic(entry)})).toBe('ok');
+    expect((await read()).entries[0].schema).toBe(1);
+    const state = await update({op: 'feedback', id: entry.id, feedback: 'helpful', correction: ''});
+    expect(state.entries[0].schema).toBe(2);
+    const onMiss = jest.fn();
+    expect(retrieveRepairs({state, files: workspace(17), targets: ['/private-view.ts'],
+        intent: 'Fix the ZIP export failure', sdk: services.sdk(), host: services.host(), publish: services.publish, onMiss})).toEqual([]);
+    expect(onMiss).toHaveBeenCalledWith('dependencies unverified');
 });
