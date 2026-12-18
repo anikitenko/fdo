@@ -1,5 +1,11 @@
 /** @jest-environment node */
 import fs from 'node:fs';
+import {randomUUID} from 'node:crypto';
+import {proposeGuidance} from '../../src/utils/ai/gateway/guidanceProposals';
+import {personalPreference} from '../../src/utils/ai/gateway/decisionMemory';
+import {createInstalledSdkValidator} from '../../src/utils/sdk/installedSdkValidation';
+import {captureDependencies} from '../../src/utils/persistence/memoryDependencies';
+import {registryPolicyRevision} from '../../src/utils/persistence/repairOutcomes';
 import {heldOut} from './cases';
 import {seedMemory, replay} from './replay';
 import {pairedResults} from './report';
@@ -61,3 +67,30 @@ afterAll(() => {
     fs.mkdirSync('artifacts', {recursive: true});
     fs.writeFileSync('artifacts/coding-memory-benchmark.json', json + '\n');
 });
+
+// Keep the phase 15 comparison out of the original phase 12 scorecard.
+// Only the approved project rule crosses into the two fresh evaluation profiles.
+test.each(adapters)('%s • compare a reviewed shortcut rule on held-out publishing tasks', async provider => {
+    const files = [{path: '/hint.test.ts', content: "import {test} from 'node:test'; test('label', () => {});"}];
+    const validator = createInstalledSdkValidator(files);
+    const sdk = validator.capabilities.fingerprint;
+    const guide = {path: '/SKILL.md', content: '<!-- fdo-sdk-fingerprint: ' + sdk + ' -->\n<!-- fdo-acceptance -->\n~~~json\n' +
+        JSON.stringify([{id: 'shortcut', description: 'Verify the label', testFile: '/hint.test.ts', testName: 'label'}]) + '\n~~~'};
+    files.push(guide);
+    const id = randomUUID(), token = randomUUID();
+    const revision = {revision: 1, status: 'curated',
+        decision: {...personalPreference('neutral'), kind: 'decision', rationale: 'PRIVATE_TRAINING_NOTE'},
+        constraints: {sdk, host: '1.0', policy: registryPolicyRevision, dependencies: captureDependencies(files, [])}};
+    const proposal = proposeGuidance({op: 'guidance', id, token, files, destination: 'plugin', reverse: false, detailed: false},
+        {token, enabled: true, entries: [{id, links: [], history: [revision]}]}, {host: () => '1.0', validator: () => validator});
+    expect(proposal.draftOnly).toBe(false);
+    for (const id of ['shifted', 'recurrence']) {
+        const task = heldOut().find(item => item.id === id);
+        // A rejected first answer cannot carry its manifest permission into retry.
+        const compare = extra => replay(provider, {...task, neutral: true, expected: 'none',
+            expectedApprovals: task.additions.length ? (extra ? 1 : 2) : 0,
+            files: [...task.files, files[0], {...guide, content: guide.content + extra}]}, null, false, mockChat);
+        expect(await compare('')).toMatchObject({success: false, retrieved: 'none'});
+        expect(await compare(proposal.delta)).toMatchObject({first: true, success: true, retrieved: 'none'});
+    }
+}, 90000);

@@ -124,6 +124,35 @@ test('missing models with no compatible alternatives do not suggest unverified v
         .rejects.toThrow('No free image-capable chat alternatives were confirmed');
 });
 
+test.each([false,true])('the live free route reports a response model once (stream=%s)', async stream => {
+    const model = 'vendor/one:free';
+    const spy = jest.fn();
+    const original = process.env.FDO_E2E_LIVE_AI;
+    const previous = globalThis.__FDO_E2E_ROUTED_MODEL__;
+    const sse = [{model, choices:[{index:0,delta:{content:'OK'}}]},
+        {model, choices:[{index:0,delta:{},finish_reason:'stop'}]}]
+        .map(chunk => 'data: ' + JSON.stringify(chunk) + '\n\n').join('') + 'data: [DONE]\n\n';
+    const fetchImpl = jest.fn(async () => stream ?
+        new Response(sse, {headers:{'content-type':'text/event-stream'}}) :
+        Response.json({model,choices:[{message:{content:'OK', role:'assistant'},finish_reason:'stop'}]}));
+    try {
+        globalThis.__FDO_E2E_ROUTED_MODEL__ = spy;
+        for (const [live, requested] of [['0',options.model],['1',model],['1',options.model]]) {
+            process.env.FDO_E2E_LIVE_AI = live;
+            const result = await new AiProviderClient({...options,model:requested,fetchImpl}).chat('Build',{stream});
+            if (stream) await consume(result);
+            expect(spy).toHaveBeenCalledTimes(live === '1' && requested === options.model ? 1 : 0);
+        }
+        expect(spy).toHaveBeenCalledWith(model);
+        expect(JSON.parse(fetchImpl.mock.calls.at(-1)[1].body).model).toBe('openrouter/free');
+    } finally {
+        if (original === undefined) delete process.env.FDO_E2E_LIVE_AI;
+        else process.env.FDO_E2E_LIVE_AI = original;
+        if (previous === undefined) delete globalThis.__FDO_E2E_ROUTED_MODEL__;
+        else globalThis.__FDO_E2E_ROUTED_MODEL__ = previous;
+    }
+});
+
 test('OpenRouter adapter forces Chat Completions on the OpenRouter endpoint with the official OpenAI client', async () => {
     const content = 'export const answer = 42;';
     const sse = [{choices: [{index: 0, delta: {role: 'assistant', content}}]},

@@ -142,7 +142,7 @@ export function replay(provider, original, seed, enabled, chat) {
             expect(events.prompts[2].includes('Ctrl / Cmd')).toBe(true);
         }
         const retrieved = verifySharing(events, enabled ? task.expected : 'none', task.denyShare);
-        expect(approvals).toBe(task.additions.length ? 1 : 0);
+        expect(approvals).toBe(task.expectedApprovals ?? (task.additions.length ? 1 : 0));
         expect(workspaceRevision(task.files)).toBe(baseline);
         if (!success || task.readOnly) expect(workspaceRevision(workspace)).toBe(baseline);
         if (success && !task.readOnly) expect(accepts(task, workspace)).toBe(true);

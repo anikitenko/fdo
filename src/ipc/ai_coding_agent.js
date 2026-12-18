@@ -985,7 +985,7 @@ function runCodingPrompt(event, requestId, assistantInfo, prompt, options) {
         executeCodingPrompt(metrics, event, requestId, assistantInfo, prompt, options));
 }
 
-async function executeCodingPrompt(metrics, event, requestId, assistantInfo, prompt, { image = null, workspace = false, workspaceFiles, repairPaths, repairRecoveryPath, refreshGuideFingerprint, userRequirements, generationCheckpoint, repairTask, investigationStep = false, maxOutputTokens, developerAnswers, smartRequest, pluginId, responseMode, target, source, reviewWorkspace, originalTask, newPlugin, editorContext } = {}) {
+async function executeCodingPrompt(metrics, event, requestId, assistantInfo, prompt, { image = null, workspace = false, workspaceFiles, repairPaths, repairRecoveryPath, refreshGuideFingerprint, userRequirements, generationCheckpoint, repairTask, investigationStep = false, maxOutputTokens, developerAnswers, smartRequest, pluginId, responseMode, target, source, reviewWorkspace, originalTask, newPlugin, editorContext, contextTarget } = {}) {
     registerActiveCodingRequest(requestId, {answers: developerAnswers});
     const validatedPaths = new Set();
     let stopObservingSender = () => {};
@@ -1133,7 +1133,8 @@ async function executeCodingPrompt(metrics, event, requestId, assistantInfo, pro
             let validator;
             try { validator = createInstalledSdkValidator(files); } catch { /* No SDK-backed references. */ }
             const assemble = createCodingContext({
-                files, intent, sdkEvidence, targets: repairPaths || (target ? [target] : []), primary: assistantInfo,
+                files, intent, sdkEvidence, primary: assistantInfo,
+                targets: repairPaths || (target ? [target] : files.some(file => file.path === contextTarget) ? [contextTarget] : []),
                 semantic: settings.get('ai.memorySemantic', true) !== false,
                 currentSkills: assistant => assistant.provider === 'codex-cli'
                     ? selectedCodexSkills(settings.get('ai.codexSkills', []), assistant.id) : [],
@@ -2293,7 +2294,7 @@ async function handleSmartMode(event, data) {
         const assistantInfo = selectCodingAssistant(assistantId, data.routing);
         const fullPrompt = buildSmartModePrompt({ prompt, code, language, context, investigation:investigation===true });
         console.log('[AI Coding Agent Backend] Sending to coding backend');
-        return await runCodingPrompt(event, requestId, assistantInfo, fullPrompt, investigation===true ? {investigationStep:true,maxOutputTokens:Number.isInteger(maxOutputTokens)?Math.max(800,Math.min(3000,maxOutputTokens)):3000} : {editorContext: data.editorContext, smartRequest: prompt, workspaceFiles: data.workspaceFiles, pluginId: data.pluginId, newPlugin: data.newPlugin});
+        return await runCodingPrompt(event, requestId, assistantInfo, fullPrompt, investigation===true ? {investigationStep:true,maxOutputTokens:Number.isInteger(maxOutputTokens)?Math.max(800,Math.min(3000,maxOutputTokens)):3000} : {editorContext: data.editorContext, contextTarget: data.targetFilePath, smartRequest: prompt, workspaceFiles: data.workspaceFiles, pluginId: data.pluginId, newPlugin: data.newPlugin});
     } catch (error) {
         console.error('[AI Coding Agent Backend] Error in handleSmartMode', error);
         sendCodingEvent(event, AiCodingAgentChannels.on_off.STREAM_ERROR, {

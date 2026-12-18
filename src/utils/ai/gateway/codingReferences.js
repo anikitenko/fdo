@@ -1,3 +1,4 @@
+import {stripStrategies} from './repairStrategies';
 import {dependencyIndex} from '../../persistence/memoryDependencies';
 import {shortcutLabels} from './decisionMemory';
 import {buildSemanticEmbedding, cosineSimilarity} from '../../../ipc/ai/tools/fdo_semantic';
@@ -16,7 +17,7 @@ const day = 86400000;
 // Strip a quoted reference before handling another provider turn, even when
 // embedded in a previous response, a draft, or JSON-encoded conversation.
 export function withoutRepairReferences(value) {
-    return value.replace(/Prior workspace choice v\d+ · (?:Show Ctrl and Cmd together|Show only the shortcut for the current platform|Use a platform-neutral shortcut label)\.(?: Cite this choice if relevant\. Current requirements and permissions take precedence\.)?/g,
+    return stripStrategies(value).replace(/Prior workspace choice v\d+ · (?:Show Ctrl and Cmd together|Show only the shortcut for the current platform|Use a platform-neutral shortcut label)\.(?: Cite this choice if relevant\. Current requirements and permissions take precedence\.)?/g,
         '[prior choice withheld]').replace(/Prior local registry source check for [A-Z_, ]{1,180} went from \d+ findings to zero\.(?: Findings cleared for [a-z, ]{1,100}\.)?(?: Signing, upload and runtime behavior remain unverified\.)?/g,
         '[prior reference withheld]');
 }
@@ -138,12 +139,16 @@ export function agentsScope(path, targets) {
     if (scope === '/' || targets.some(target => target.startsWith(scope))) return scope;
 }
 
+export function shortcutInstruction(content) {
+    return shortcutTopic.test(content) ? requestedLabel(content) : undefined;
+}
+
 function effectiveShortcutLabels(files, targets) {
     const rules = [];
     for (const file of files) {
         const scope = agentsScope(file.path, targets);
-        if (!scope || !shortcutTopic.test(file.content)) continue;
-        const label = requestedLabel(file.content);
+        if (!scope) continue;
+        const label = shortcutInstruction(file.content);
         if (label) rules.push({scope, label});
     }
     // A closer file overrides only topics it actually addresses. Each target

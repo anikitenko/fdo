@@ -4,6 +4,7 @@ import {AiCodingAgentChannels} from './channels';
 import {editorSender} from './workspaceGit';
 import {draftMemoryScope, openCodingMemory} from '../utils/persistence/codingMemory';
 import {checkPublishingWorkspace} from '../utils/plugins/publishing/publishingWorkspace';
+import {proposeGuidance} from '../utils/ai/gateway/guidanceProposals';
 import {selectedCodexSkills} from '../utils/ai/codex/codexSkills';
 import {createInstalledSdkValidator} from '../utils/sdk/installedSdkValidation';
 
@@ -54,7 +55,8 @@ export async function editorWorkspaceId(event, name) {
 
 export function registerCodingMemory(entry, directory) {
     editorEntry = entry;
-    memory = openCodingMemory(directory, {
+    const services = {
+        validator: createInstalledSdkValidator,
         publish: checkPublishingWorkspace,
         host: () => app.getVersion(),
         skills: assistantId => {
@@ -67,7 +69,8 @@ export function registerCodingMemory(entry, directory) {
             try { return createInstalledSdkValidator(files).capabilities.fingerprint; }
             catch { return null; }
         },
-    });
+    };
+    memory = openCodingMemory(directory, services);
     ipcMain.handle(AiCodingAgentChannels.MEMORY, async (event, command) => {
         const win = BrowserWindow.fromWebContents(event.sender);
         const owner = owners.get(win);
@@ -81,6 +84,17 @@ export function registerCodingMemory(entry, directory) {
         if (command?.op === 'sourceChanged') {
             owner.version++;
             return {};
+        }
+        if (command?.op === 'guidance') {
+            const access = editorContextAccess(event);
+            const state = await access?.read();
+            if (!state || !access.current()) return denied;
+            try {
+                return {proposal: proposeGuidance(command, state, services)};
+            } catch (error) {
+                return {error: error.name === 'GuidanceError' ? error.message :
+                    'Cannot verify the current workspace, SDK or guidance. No changes were made.'};
+            }
         }
         const result = await memory(scope, command);
         if (result.changed || (command?.op !== 'read' && result.token && result.token !== command?.token)) {

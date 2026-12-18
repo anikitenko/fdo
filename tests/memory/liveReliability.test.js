@@ -21,7 +21,10 @@ async function replay(events, options = {}, success = true) {
         on: {streamDelta: fn => { receive = fn; }}, off: {streamDelta: jest.fn()},
         answerDecision: jest.fn(async () => ({success})), cancelRequest: jest.fn(async () => {}),
         smartMode: async () => {
-            for (const event of events) receive({requestId, ...event});
+            for (const event of events) {
+                if (event.late) setTimeout(() => receive({requestId,...event}),10);
+                else receive({requestId,...event});
+            }
             return {success: true, content: 'PRIVATE'};
         },
     };
@@ -59,6 +62,8 @@ test('local review is distinct from sharing, absent telemetry and a denied previ
     expect(api.answerDecision).toHaveBeenCalledWith(expect.objectContaining({answers: ['Use current requirements']}));
     expect((await replay([local], {expected: 'none'})).trace.failure).toBe('blocked-preview');
     expect((await replay([report], {enabled: false})).trace.failure).toBe('unexpected-citation');
+    expect((await replay([{...report,late:true}], options)).trace).toMatchObject({reports:1, cited:true, failure:null});
+    expect((await replay([{...include,late:true}])).trace.failure).toBe('unapproved-inclusion');
     expect((await replay([])).trace.failure).toBe('missing-context-report');
     for (const reason of ['source changed', 'SDK unavailable', 'PRIVATE']) {
         const item = {source: 'repair', action: 'withheld', reason};
@@ -124,4 +129,32 @@ test('resume validates every saved pair before writing the report or starting an
         expect(fs.readFileSync(file, 'utf8')).toBe(original);
     }
     expect(trial).not.toHaveBeenCalled();
+});
+
+test('automatic model selection cannot establish a single-model accuracy gain', async () => {
+    const trial = async (task,enabled) => enabled ? pass() : {
+        ...await pass(), outcomes:['format'], first:false, success:false,
+    };
+    const run = {file, tasks:[tasks[1]], metadata:{...metadata,repetitions:5}, trial};
+    expect((await runPairs(run)).summary.meetsQualityThreshold).toBe(true);
+    const routed = await runPairs({...run, metadata:{...run.metadata,routing:'automatic'}});
+    expect(routed.summary).toMatchObject({complete:true,automaticRouting:true,meetsQualityThreshold:false});
+});
+
+test('the router audit retains unavailable calls and distinguishes model switches from missing IDs', async () => {
+    const {audit} = require('../evaluation/runner/audit.cjs');
+    const tasks = require('../evaluation/phase16/plan.json').evaluation.map(({id}) => ({id,phase16:true,expected:'none'}));
+    const trial = async (task,enabled) => {
+        const unavailable = task.id === 'M01' && enabled;
+        const routes = enabled ? ['test/a:free','test/b:free'] : [null];
+        return {...await pass(), calls:routes.length, attempts:[{routes,reports:1,included:[],previews:[],
+            ...(unavailable && {unavailable:'response'})}],first:!unavailable,success:!unavailable,
+            cancelled:unavailable,outcomes:[unavailable?'unavailable':'passed']};
+    };
+    const options = {file,tasks,metadata:{...metadata,suite:'evaluation',provider:'openrouter',model:'openrouter/free',
+        repetitions:5,maxRequestsPerArm:4,routing:'automatic'},trial};
+    await runPairs(options);
+    const resumed = await runPairs({...options,resume:true,trial:jest.fn()});
+    expect(audit(resumed)).toMatchObject({scored:35,metrics:{on:{unavailable:5,questions:0}},
+        routing:{switched:40,unknownCalls:40,comparable:0}});
 });

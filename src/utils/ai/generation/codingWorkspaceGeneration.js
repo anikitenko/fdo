@@ -1,3 +1,4 @@
+import {repairRetry} from '../gateway/repairRetry';
 import {RecoveryLimitError} from '../gateway/recoveryBudget';
 import {CodingDecisionError} from './codingDecision';
 import {RepairOrderChanged} from './repairDecision';
@@ -1963,12 +1964,13 @@ Return 1–${MAX_SPLIT_REFERENCES} helper references total, with at most ${maxHe
     if (unchangedOwners.length) {
         const reason = `The repair repeated diagnostic files unchanged: ${unchangedOwners.join(', ')}. The reported errors remain unresolved; no dependency contract changed to resolve them.`;
         onValidation({kind: 'source', paths: unchangedOwners, reason, repairAvailable: allowUnchangedRepairRetry});
-        if (!allowUnchangedRepairRetry) throw new Error(`${reason} No changes from this request were applied.`);
+        const retry = repairRetry({outcomes: ['unchanged'], remainingCalls: Number(allowUnchangedRepairRetry)});
+        if (!retry) throw new Error(`${reason} No changes from this request were applied.`);
         onStage({label: 'Repair response left reported errors unchanged; requesting one focused correction.'});
         const merged = new Map(existingFiles.map(file => [file.path, file]));
         completedSources.forEach(file => merged.set(file.path, file));
         const corrected = await generateStagedWorkspace({
-            prompt: `${prompt}\n\n${reason}\nInspect the reported types and SDK declarations. Correct the cause without casts, suppressions or removing behavior.`,
+            prompt: `${prompt}\n\n${reason}\n${retry}`,
             request, startCompactRepairTrace, reviewSkill, validatePlan, sdkFingerprint, guideProposalOptions, workspaceFiles: [...merged.values()], repairPaths: unchangedOwners, allowUnchangedRepairRetry: false,
             streamFiles, getEvidence, validateFile, validateRepairFile, onRepairPathsAdded, onStage, onValidation, onPlanValidation, onFileValidated, onFileCompleted, assertActive, assertBudget,
         });

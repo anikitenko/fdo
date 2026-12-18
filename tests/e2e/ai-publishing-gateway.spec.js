@@ -52,6 +52,10 @@ test('Smart repairs the pasted ZIP report through the Gateway and confirms the a
                 fdo: {compatibility: {fdo: '*', sdk: '*', api: '*', features: ['pluginDoctorReport']}}}), 'json');
             api.createFile('/index.ts', "export {view} from './view';\nexport class Example { declareCapabilities() { return []; } }", 'typescript');
             api.createFile('/view.ts', source, 'typescript');
+            // Both default guides already require a publishing check. Exercise
+            // a project where a new rule is useful, including a plain guide.
+            api.createFile('/SKILL.md', 'Keep plugin behavior portable.\n', 'markdown');
+            api.createFile('/AGENTS.md', 'Preserve unrelated files.\n', 'markdown');
             api.openTabs([{id: '/index.ts', active: true}]);
         }, original);
         await loadFixture();
@@ -112,6 +116,34 @@ test('Smart repairs the pasted ZIP report through the Gateway and confirms the a
 
         // A one-off reply can seed a separate editable summary. Cancelling saves nothing.
         await toggle.click();
+        const instructions = () => page.evaluate(() => window.__editorTestApi.getFileContent('/AGENTS.md'));
+        const initialRule = await instructions();
+        const openProposal = async () => {
+            await panel.locator('summary').filter({hasText: 'local source pass'}).click();
+            await panel.getByRole('button', {name: 'Review guidance'}).click();
+            await expect(panel.getByLabel('Proposed diff')).toContainText('fdo validate . --publishing --json');
+        };
+        await openProposal();
+        await panel.getByLabel('Guidance destination').selectOption('skill');
+        await expect(panel.getByLabel('Proposed diff')).toContainText('name: fdo-publishing-check');
+        await expect(panel.getByRole('button', {name: 'Copy skill draft'})).toBeDisabled();
+        await panel.getByRole('button', {name: 'Keep private'}).click();
+        expect(await instructions()).toBe(initialRule);
+        await openProposal();
+        await panel.getByLabel('Include the verification step').check();
+        await expect(panel.getByLabel('Proposed diff')).toContainText('Resolve remaining');
+        await expect(panel.getByRole('button', {name: 'Validate and apply rule'})).toBeDisabled();
+        await panel.getByLabel(/I approve only/).check();
+        await panel.getByRole('button', {name: 'Validate and apply rule'}).click();
+        await expect(panel).toContainText('Applied /AGENTS.md', {timeout: 30000});
+        expect(await instructions()).toContain('Resolve remaining');
+        await panel.getByRole('button', {name: 'Review reversal of /AGENTS.md'}).click();
+        await panel.getByLabel(/I approve only/).check();
+        await panel.getByRole('button', {name: 'Validate and reverse'}).click();
+        await expect(panel).toContainText('Reversed /AGENTS.md', {timeout: 30000});
+        expect(await instructions()).toBe(initialRule);
+        expect((await memory()).entries).toHaveLength(1);
+        expect(await app.evaluate(() => globalThis.requests.length)).toBe(3);
         await panel.getByRole('button', {name: 'Remember this decision'}).click();
         await panel.getByLabel('Start from a task answer').selectOption('0');
         await expect(panel.getByRole('textbox', {name: 'Summary', exact: true})).toHaveValue('Ctrl / Cmd');

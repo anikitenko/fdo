@@ -5919,12 +5919,33 @@ ${problemsContext}`);
         );
     }
 
+    const guidanceEditor = {
+        assistantId: selectedAssistant?.id,
+        getFiles: getAllProjectFiles,
+        scope: () => JSON.stringify([virtualFS.sandboxName, virtualFS.fs.snapshotSwitchRevision || 0]),
+        baseline: () => validationWorkspaceKey(getAllProjectFiles()),
+        assertScope: assertSnapshotUnchanged,
+        checkpoint: createWorkspaceRestorePoint,
+        write: (path, content) => virtualFS.setFileContent(path, content),
+        async validate(files, workspaceFiles, assertActive) {
+            const plugin = window.electron.plugin;
+            let passed = false;
+            const errors = await validateAiWorkspaceCandidate({
+                files, workspaceFiles, readWorkspace: getAllProjectFiles, assertActive,
+                checkPublishing: plugin?.checkPublishing, typecheck: plugin?.typecheck, build: plugin?.build,
+                runTests: plugin?.runTests ? data => runCandidateTests(data, plugin.runTests) : undefined,
+                onVerification: report => { passed = report.checks.some(check => check.id === 'tests' && check.status === 'passed'); },
+            });
+            return !errors.length && passed;
+        },
+    };
+
     // Show message if no assistants available
     if (assistants.length === 0) {
         return (
             <div className={styles["ai-coding-agent-panel"]}>
                 <div className={styles["panel-content"]}>
-                    <CodingMemory key={workspace} getFiles={getAllProjectFiles}/>
+                    <CodingMemory key={workspace} guidance={guidanceEditor} getFiles={getAllProjectFiles}/>
                     <NonIdealState
                         icon="warning-sign"
                         title="No Coding Assistants Available"
@@ -6085,8 +6106,11 @@ ${problemsContext}`);
                     {inputCapabilities.imageSupport === 'unknown' && <p>You can attach an image. The provider will check whether the selected model accepts it.</p>}
                 </FormGroup>
 
-                <CodingMemory key={workspace} busy={isLoading} choices={memoryChoices} getFiles={getAllProjectFiles}
-                    onChanged={() => setContextReport(null)}/>
+                <CodingMemory key={workspace} guidance={guidanceEditor} busy={!!(isLoading || skillReview || decision)} choices={memoryChoices} getFiles={getAllProjectFiles}
+                    onChanged={() => {
+                        setContextReport(null);
+                        void window.electron.aiCodingAgent.memory({op: 'sourceChanged'});
+                    }}/>
                 {!!contextReport?.citations?.length && <DecisionCitations citations={contextReport.citations}/>}
                 {contextReport && <details>
                     <summary>Coding context · {contextReport.destination}</summary>
