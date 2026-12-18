@@ -84,7 +84,8 @@ export function captureDependencies(files, targets, skills = [], changes) {
 export function dependencyIndex({files, targets, skills = [], capabilities}) {
     const current = new Map(files.map(file => [hash(file.path), file]));
     const requested = new Set(targets.map(hash));
-    const live = new Set(skillRevisions(skills));
+    const revisions = skillRevisions(skills);
+    const live = new Set(revisions);
     const scope = guideScope(targets);
     const guides = guidance(files);
     const api = capabilities?.api && new Set(capabilities.api.map(item => hash(item.name)));
@@ -117,7 +118,11 @@ export function dependencyIndex({files, targets, skills = [], capabilities}) {
         if (!sameGuidance(refs.guidance, guides, new Set([...scope, ...refs.guideScope]))) return 'applicable guidance changed';
         return null;
     }
-    return {relevant, check};
+    // Capture and lookup both sort the revisions, so assignment order is immaterial.
+    function sameSkills(saved) {
+        return saved.length === revisions.length && saved.every((key, i) => key === revisions[i]);
+    }
+    return {relevant, check, sameSkills};
 }
 
 // The workspace is bounded to 32 records. Rebuild from decrypted live revisions
