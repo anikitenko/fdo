@@ -6,9 +6,10 @@ import {maskPromptSecrets} from '../ai/gateway/promptSecrets';
 import {createStorageWorker} from './storageWorkerClient';
 import {decryptDiagnostic, encryptDiagnostic} from './osProtection';
 import {personalPreference, reviewedDecision, shortcutSchema} from '../ai/gateway/decisionMemory';
-import {registryPolicyRevision, confirmations, feedbackCommand, outcomeCommands, outcomeFiles, outcomeNote, outcomeSchema, transition} from './repairOutcomes';
+import {registryPolicyRevision, feedbackCommand, outcomeCommands, outcomeFiles, outcomeNote, outcomeSchema, transition} from './repairOutcomes';
 import {captureDependencies, dependencySchema, revisionLinks} from './memoryDependencies';
 import {strategySchema, strategyCommands, draftStrategy, changeStrategy, techniques} from './strategyReview';
+import {guideSchema, repairEvidence} from './evidenceLineage';
 import {attribution, failureGroups} from './failureGroups';
 import limits from './codingMemoryLimits.cjs';
 
@@ -21,6 +22,7 @@ const version = {token: z.uuid().nullable()};
 const target = {...version, id: z.uuid()};
 const command = z.discriminatedUnion('op', [
     ...outcomeCommands,
+    z.strictObject({op: z.literal('linkGuidance'), ...target}),
     z.strictObject({op: z.literal('attribute'), ...target, attribution}),
     ...strategyCommands(target, outcomeFiles),
     z.strictObject({op: z.literal('review'), ...version, id: z.uuid().optional(), reviewed: z.literal(true),
@@ -44,6 +46,7 @@ const revision = z.strictObject({
     restoredFrom: z.int().positive().optional(), updated: z.int().nonnegative(),
 });
 const envelope = z.strictObject({
+    guides: guideSchema.optional(),
     attribution: attribution.optional(),
     strategy: strategySchema.optional(),
     schema: z.union([z.literal(1), z.literal(2)]), scope: z.string(), id: z.uuid(), created: z.int().nonnegative(),
@@ -90,10 +93,10 @@ export function createCodingMemory(client, services) {
         }
     }
 
-    async function record(scope, data) {
+    async function record(scope, data, trace) {
         const state = await read(scope);
         if (state.error || !state.enabled || state.capture !== data.capture) return {};
-        const result = transition(data, state.entries, services);
+        const result = transition(data, state.entries, services, trace);
         if (!result) return {};
         const {outcome} = result;
         const entry = result.entry || {schema: 1, scope, id: randomUUID(), created: Date.now(), history: []};
@@ -106,13 +109,13 @@ export function createCodingMemory(client, services) {
         return saved === 'ok' ? {id: entry.id, revision: entry.history.at(-1).revision, changed: true} : {};
     }
 
-    async function run(scope, input) {
+    async function run(scope, input, receipt) {
         const parsed = command.safeParse(input);
         if (!parsed.success) return {error: 'Invalid memory request. Check the entry and its length.'};
         const data = parsed.data;
         const {op, token, id} = data;
         if (op === 'captureState') return client.request(op, {scope});
-        if (data.capture) return record(scope, data);
+        if (data.capture) return record(scope, data, receipt?.trace);
         if (op === 'read') return read(scope);
         let result;
         if (op === 'configure') {
@@ -123,11 +126,17 @@ export function createCodingMemory(client, services) {
             result = await client.request(op, {scope, token, enabled: data.enabled});
         } else if (op === 'clear' || op === 'forget') {
             result = await client.request(op, {scope, token, id});
-        } else if (op === 'attribute' || op.startsWith('strategy')) {
+        } else if (op === 'linkGuidance' || op === 'attribute' || op.startsWith('strategy')) {
             const state = await read(scope);
             const entry = state.entries.find(item => item.id === id);
             if (state.error || !entry || !state.enabled || state.token !== token) return {error: state.error || conflict};
-            if (op === 'attribute') {
+            if (op === 'linkGuidance') {
+                const guide = receipt?.guide;
+                if (!guide || guide.id !== id || guide.token !== token ||
+                    guide.revision !== entry.history.at(-1).revision) return {error: conflict};
+                entry.guides = [...(entry.guides || []).filter(g => g.digest !== guide.digest),
+                    {revision: guide.revision, digest: guide.digest}].slice(-8);
+            } else if (op === 'attribute') {
                 if (!entry.history.at(-1).outcome?.rejected) return {error: conflict};
                 entry.attribution = data.attribution;
             } else {
@@ -210,23 +219,28 @@ export function createCodingMemory(client, services) {
     // Preserve event order across overlapping retries and editor windows.
     // Manual writes still require the token the developer actually viewed.
     const pending = new Map();
-    return async (scope, input) => {
+    return async (scope, input, receipt) => {
         const isPersonal = ['personalRead', 'personalSave'].includes(input?.op);
         if (scope === personalScope) return {error: conflict};
         const key = isPersonal ? personalScope : scope;
-        const request = (pending.get(key) || Promise.resolve()).then(() => isPersonal ? personal(input) : run(scope, input))
+        const request = (pending.get(key) || Promise.resolve()).then(() => isPersonal ? personal(input) : run(scope, input, receipt))
             .catch(() => ({error: unavailable}));
         pending.set(key, request);
         const result = await request;
         if (pending.get(key) === request) pending.delete(key);
         if (result.entries) {
-            if (result.enabled) result.failures = failureGroups(result.entries);
             const links = revisionLinks(result.entries);
             for (const entry of result.entries) {
                 entry.links = links.get(entry.id) || [];
+            }
+            if (result.enabled) result.failures = failureGroups(result.entries);
+            for (const entry of result.entries) {
                 const outcome = entry.history.at(-1).outcome;
                 if (entry.strategy) entry.techniques = techniques(outcome);
-                if (outcome?.claim === 'local source pass') entry.confirmations = confirmations(result.entries, outcome);
+                if (outcome?.claim === 'local source pass') {
+                    entry.evidenceSummary = repairEvidence(result.entries, outcome);
+                    entry.confirmations = entry.evidenceSummary.roots.length;
+                }
             }
         }
         return result;

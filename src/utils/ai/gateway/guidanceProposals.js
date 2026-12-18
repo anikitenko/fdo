@@ -3,6 +3,7 @@ import {z} from 'zod';
 import {parseCodexSkill} from '../codex/codexSkills';
 import {readSkillFingerprint} from '../../sdk/pluginGuideFingerprint';
 import {readPluginAcceptanceCriteria, validatePluginAcceptanceCriteria} from '../../plugins/authoring/pluginAcceptanceCriteria';
+import {evidenceSummary} from '../../persistence/evidenceLineage';
 import {dependencyIndex} from '../../persistence/memoryDependencies';
 import {registryPolicyRevision} from '../../persistence/repairOutcomes';
 import {workspaceRevision} from './coreTasks';
@@ -108,7 +109,7 @@ function evidenceFor(entry, state, files, services, capabilities, assistantId) {
         return !index.check({...result.dependencies, sources: []});
     }
     if (!verified(entry) || !services.publish(files).valid) throw new GuidanceError(unavailable);
-    const seen = new Set();
+    const candidates = [];
     for (const item of state.entries) {
         const {outcome: result, revision, status} = current(item);
         if (!result || status !== 'curated') continue;
@@ -120,10 +121,14 @@ function evidenceFor(entry, state, files, services, capabilities, assistantId) {
         }
         if (result.change !== outcome.change || result.sourceRevision !== outcome.sourceRevision) continue;
         if (!verified(item)) evidence.exceptions.push(ref + ' · excluded from confirmation');
-        else if (!seen.has(result.task)) {
-            evidence.successes.push(ref);
-            seen.add(result.task);
-        }
+        else candidates.push(item);
+    }
+    const summary = evidenceSummary(state.entries, candidates);
+    evidence.successes = summary.roots.map(ref => ref.id.slice(0, 8) + ' v' + ref.revision);
+    evidence.uses = summary.uses;
+    evidence.validations = summary.validations.length;
+    for (const ref of summary.unresolved) {
+        evidence.exceptions.push(ref.id.slice(0, 8) + ' v' + ref.revision + ' · no qualifying origin');
     }
     return evidence;
 }

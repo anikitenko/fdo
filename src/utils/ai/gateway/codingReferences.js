@@ -1,3 +1,4 @@
+import {evidenceSummary, sameClaim} from '../../persistence/evidenceLineage';
 import {stripStrategies} from './repairStrategies';
 import {dependencyIndex} from '../../persistence/memoryDependencies';
 import {shortcutLabels} from './decisionMemory';
@@ -113,7 +114,8 @@ export function retrieveRepairs({state, files, intent, targets, host, sdk, publi
         const lexical = [...words(description)].filter(word => tokens.has(word)).length / Math.max(1, tokens.size);
         const similarity = semantic ? Math.max(0, cosineSimilarity(query, buildSemanticEmbedding(description))) : 0;
         const freshness = 1 / (1 + Math.max(0, now - updated) / day);
-        const reuse = Math.min(5, entry.confirmations || 1);
+        const peers = compatible.filter(e => sameClaim(e.history.at(-1).outcome, outcome));
+        const reuse = Math.min(5, evidenceSummary(state.entries, peers).roots.length);
         const score = exact * 10 + lexical + similarity + freshness + reuse / 5;
         ranked.push({source: 'repair', scope: 'workspace', revision: entry.id + '/' + revision,
             use: 'historical evidence', priority: 10, sharing: 'ask', text, bytes: Buffer.byteLength(text),

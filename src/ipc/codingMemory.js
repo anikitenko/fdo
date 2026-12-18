@@ -4,6 +4,7 @@ import {AiCodingAgentChannels} from './channels';
 import {editorSender} from './workspaceGit';
 import {draftMemoryScope, openCodingMemory} from '../utils/persistence/codingMemory';
 import {checkPublishingWorkspace} from '../utils/plugins/publishing/publishingWorkspace';
+import {evidenceJournal, guideDigest} from '../utils/persistence/evidenceLineage';
 import {proposeGuidance} from '../utils/ai/gateway/guidanceProposals';
 import {selectedCodexSkills} from '../utils/ai/codex/codexSkills';
 import {createInstalledSdkValidator} from '../utils/sdk/installedSdkValidation';
@@ -21,7 +22,9 @@ export function editorContextAccess(event) {
     const current = () => !!owner && !win.isDestroyed() && owner.version === version
         && editorSender(event, win, editorEntry) && event.senderFrame.url === owner.url;
     if (!current()) return;
-    return {owner, current, async read() {
+    return {owner, current, dispatch(key, capture, trace) {
+        if (current()) owner.journal.dispatch(key, capture, trace);
+    }, async read() {
         const scope = await owner.scope;
         if (!scope || !current()) return;
         const state = await memory(scope, {op: 'read'});
@@ -39,7 +42,7 @@ export function bindCodingMemory(win, url, plugin, fresh = false) {
         ? plugin.editorWorkspaceId || hash(['installed', id, plugin.home])
         : draftMemoryScope(hash(['sandbox', id]), fresh);
     const scope = Promise.resolve(generation).then(key => key && hash(['editor', id, key]));
-    owners.set(win, {id, generation, scope, version: 0, url: new URL(url).href});
+    owners.set(win, {id, generation, scope, journal: evidenceJournal(), version: 0, url: new URL(url).href});
 }
 
 // Only a bound editor can carry its opaque workspace ID into a host registration.
@@ -90,19 +93,34 @@ export function registerCodingMemory(entry, directory) {
             const state = await access?.read();
             if (!state || !access.current()) return denied;
             try {
-                return {proposal: proposeGuidance(command, state, services)};
+                const proposal = proposeGuidance(command, state, services);
+                owner.pendingGuide = undefined;
+                if (!proposal.reverse && !proposal.draftOnly && proposal.delta) {
+                    const target = command.files.find(f => f.path === proposal.path);
+                    owner.pendingGuide = {token: state.token, id: command.id, revision: proposal.evidence.revision,
+                        digest: guideDigest(target.content + proposal.delta)};
+                }
+                return {proposal};
             } catch (error) {
                 return {error: error.name === 'GuidanceError' ? error.message :
                     'Cannot verify the current workspace, SDK or guidance. No changes were made.'};
             }
         }
-        const result = await memory(scope, command);
+        // The renderer can correlate a request but cannot submit ancestry or a digest.
+        const receipt = command?.op === 'accepted' ?
+            {trace: owner.journal.read(command.attemptId, command.capture)} : {guide: owner.pendingGuide};
+        if (command?.op === 'linkGuidance') owner.pendingGuide = undefined;
+        const result = await memory(scope, command, receipt);
         if (result.changed || (command?.op !== 'read' && result.token && result.token !== command?.token)) {
             // Invalidate other open views without broadcasting IDs, notes or evidence.
             for (const other of BrowserWindow.getAllWindows()) {
                 const peer = owners.get(other);
                 if (!peer || await peer.scope !== scope || other.isDestroyed()) continue;
                 peer.version++;
+                if (['forget', 'clear', 'configure', 'learning'].includes(command.op)) {
+                    peer.journal.clear();
+                    peer.pendingGuide = undefined;
+                }
                 if (other === win && !result.changed) continue;
                 if (other.webContents.getURL() === peer.url) other.webContents.send(AiCodingAgentChannels.MEMORY_CHANGED);
             }

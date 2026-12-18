@@ -60,7 +60,9 @@ export default function GuidanceReview({draft, editor, token, invoke, busy, canc
                 done('Draft copied. Review it in AI Extensions before installing, assigning or enabling it.');
             } else {
                 const version = await applyGuidance({proposal, editor, approvedPath: proposal.path, refresh: request, current});
-                done((reverse ? 'Reversed ' : 'Applied ') + proposal.path + ' · Restore point ' + version);
+                const linked = reverse || await invoke({op: 'linkGuidance', id, token}).catch(() => null);
+                done((reverse ? 'Reversed ' : 'Applied ') + proposal.path + ' · Restore point ' + version +
+                    (!linked || linked.error ? ' · Source link unavailable. Future uses will have unknown ancestry.' : ''));
             }
         } catch (failure) {
             setError(failure.message);
@@ -83,6 +85,7 @@ export default function GuidanceReview({draft, editor, token, invoke, busy, canc
                 <small>Source revision v{evidence.revision} · FDO {evidence.host} · SDK {evidence.sdk.slice(0, 12)} · policy {evidence.policy.slice(0, 12)}</small>
                 <small>{evidence.shortcut ? 'Reviewed workspace decision' :
                     evidence.successes.length + ' independent local source ' + (evidence.successes.length === 1 ? 'pass' : 'passes') + ' · ' + evidence.successes.join(', ')}</small>
+                {!evidence.shortcut && <small>{evidence.uses} observed tasks · {evidence.validations} distinct behavioral checks</small>}
                 <small>{evidence.failed} failed or rejected attempts · {evidence.exceptions.join(', ') || 'No recorded exceptions'}</small>
             </>}
             {reverse && <small>SDK {proposal.sdk.slice(0, 12)} · Remove only the unchanged addition shown below.</small>}

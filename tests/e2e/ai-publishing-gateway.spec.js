@@ -97,6 +97,7 @@ test('Smart repairs the pasted ZIP report through the Gateway and confirms the a
         const memory = () => page.evaluate(() => window.electron.aiCodingAgent.memory({op: 'read'}));
         await expect.poll(async () => (await memory()).entries[0]?.history.at(-1).outcome).toMatchObject({
             claim: 'local source pass', applied: true, resolved: expect.arrayContaining(['navigator references', 'feature declarations']),
+            lineage: {version: 1, complete: true, edges: []},
             initial: 18, remaining: 0, checks: {publishing: 'passed', tests: 'passed'},
         });
         expect(JSON.stringify(await memory())).not.toMatch(/view\.ts|Ctrl \/ Cmd|discarded draft|navigator\.platform|clearTimeout/);
@@ -160,6 +161,7 @@ test('Smart repairs the pasted ZIP report through the Gateway and confirms the a
         await panel.getByRole('button', {name: 'Validate and apply rule'}).click();
         await expect(panel).toContainText('Applied /AGENTS.md', {timeout: 30000});
         expect(await instructions()).toContain('Resolve remaining');
+        expect((await memory()).entries[0].guides).toEqual([{revision: 3, digest: expect.stringMatching(/^[0-9a-f]{64}$/)}]);
         await panel.getByRole('button', {name: 'Review reversal of /AGENTS.md'}).click();
         await panel.getByLabel(/I approve only/).check();
         await panel.getByRole('button', {name: 'Validate and reverse'}).click();

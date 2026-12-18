@@ -57,7 +57,24 @@ function Entry({entry, submit, edit, guidance}) {
             <small>Unverified dependencies · review the decision or repeat the repair checks before reuse.</small>}
         {entry.links?.map(link => <small key={link.id}>{link.relation} · {
             link.id.slice(0, 8)} v{link.revision}</small>)}
-        {entry.confirmations > 0 && <small>Independent tasks with this local source pass · {entry.confirmations}</small>}
+        {entry.evidenceSummary && <details>
+            <summary>{entry.evidenceSummary.uses} uses · {entry.confirmations} independent discoveries · {entry.evidenceSummary.validations.length} behavioral checks</summary>
+            {['roots', 'unresolved', 'contrary'].map(key => <small key={key}>{key} · {entry.evidenceSummary[key]
+                .map(ref => ref.id.slice(0, 8) + ' v' + ref.revision).join(', ') || 'none'}</small>)}
+            {entry.evidenceSummary.validations.map(v => <small key={v.claim + v.test}>
+                Behavior {v.claim.slice(0, 8)} · test {v.test.slice(0, 8)}</small>)}
+        </details>}
+        {current.outcome && <details>
+            <summary>Evidence history for this attempt</summary>
+            <small>{current.outcome.lineage?.complete ? 'Recorded at dispatch' : 'Incomplete or legacy record'} · Inclusion indicates possible influence only.</small>
+            {current.outcome.validations?.map(v => <small key={v.claim + v.test}>
+                Checked locally · behavior {v.claim.slice(0, 8)} · test {v.test.slice(0, 8)}</small>)}
+            {current.outcome.lineage?.edges.map((link, i) => <small key={i}>
+                {link.kind} · {link.id.slice(0, 8)} v{link.revision} · {link.stages.join(', ')}
+                {link.derived && ' · revision ' + link.derived.slice(0, 10)}
+                {link.strategy && ' · strategy ' + link.strategy.id.slice(0, 8) + ' v' + link.strategy.revision}
+            </small>)}
+        </details>}
         {!disabled && current.decision && ['decision', 'workflow'].includes(current.kind) && <ExportDecision current={current}/>}
         {!disabled && guidance && (current.outcome?.claim === 'local source pass' ||
             (current.decision?.kind === 'decision' && current.decision.shortcut)) &&
@@ -230,7 +247,7 @@ export default function CodingMemory({busy, choices, getFiles, onChanged, guidan
                 })}
                 <PersonalDefault edit={edit} invoke={invoke}/>
                 {view.failures?.map(group => <details key={group.revision}>
-                    <summary>{group.kind} · {group.operation} · {group.occurrences} tasks</summary>
+                    <summary>{group.kind} · {group.operation} · {group.occurrences} tasks · {group.discoveries} independent discoveries</summary>
                     <small>{group.diagnostic} · host {group.host} · SDK {group.sdk.slice(0, 10)} · policy {group.policy.slice(0, 10)}</small>
                     {group.cases.map(ref => <small key={ref.id}>Case {ref.id.slice(0, 8)} v{ref.revision}
                         {ref.strategy && ' · strategy ' + ref.strategy.id.slice(0, 8) + ' v' + ref.strategy.revision}</small>)}

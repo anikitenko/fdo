@@ -863,7 +863,8 @@ export default function AiCodingAgentPanel({ codeEditor, response, setResponse, 
                     .map(name => virtualFS.notifications?.subscribe?.(name, changed));
                 if (owner) owner.contextBaseline = baseline;
                 try {
-                    result = await agent[method]({...data, editorContext: {files, intent: owner?.userPrompt || data.userRequirements
+                    result = await agent[method]({...data, editorContext: {files, attemptId: owner?.requestId || data.requestId,
+                        resumed: !!data.repairTask?.resume, intent: owner?.userPrompt || data.userRequirements
                         || data.instruction || data.error || data.prompt || ''}});
                 } finally { dispose.forEach(fn => fn?.()); }
             }
@@ -4204,7 +4205,7 @@ ${problemsContext}`);
         setRepairDetails(null); setResponse(''); responseRef.current = '';
         pendingAutoFileCreateRef.current = false; expectWorkspaceApplyRef.current = false;
         requestSnapshotRef.current = {revision: virtualFS.fs.snapshotSwitchRevision || 0, workspace};
-        const task = {action: 'plan', userPrompt: request, prompt: request, assistantId: selectedAssistant?.id,
+        const task = {requestId, action: 'plan', userPrompt: request, prompt: request, assistantId: selectedAssistant?.id,
             repairPaths: repair.paths, explicitRepairPaths: repair.paths, generationBaseline: baseline, repairBaseline: baseline, findings,
             requiredInteractionPaths: repair.interactionPaths, developerAnswers: [...answers], decisionPaths: repair.added};
         currentRequestRef.current = task;

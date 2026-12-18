@@ -1133,7 +1133,8 @@ async function executeCodingPrompt(metrics, event, requestId, assistantInfo, pro
             let validator;
             try { validator = createInstalledSdkValidator(files); } catch { /* No SDK-backed references. */ }
             const assemble = createCodingContext({
-                files, intent, sdkEvidence, primary: assistantInfo,
+                files, intent, sdkEvidence, primary: assistantInfo, resumed: editorContext.resumed,
+                dispatch: (capture, trace) => access.dispatch(editorContext.attemptId || requestId, capture, trace),
                 targets: repairPaths || (target ? [target] : files.some(file => file.path === contextTarget) ? [contextTarget] : []),
                 semantic: settings.get('ai.memorySemantic', true) !== false,
                 currentSkills: assistant => assistant.provider === 'codex-cli'
@@ -1647,6 +1648,7 @@ async function runProviderAttempt(event, requestId, assistantInfo, prompt, {imag
             onProviderDispatch = (size, retry) => {
                 context.verify(size - (image?.length || 0));
                 admit?.(size, retry);
+                context.dispatched?.();
             };
             return format(context.prompt);
         };

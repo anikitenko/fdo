@@ -1,3 +1,4 @@
+import {evidenceSummary} from '../../persistence/evidenceLineage';
 import {dependencyIndex, manifestKey} from '../../persistence/memoryDependencies';
 import {currentPatterns} from '../../persistence/repairPatterns';
 import {registryPolicyRevision} from '../../persistence/repairOutcomes';
@@ -129,7 +130,7 @@ export function retrieveStrategies({
             const score = similarity(match, prior) + Number(feature) + 1 / (1 + Math.max(0, now - updated) / 86400000);
             candidates.push({
                 key,
-                task: outcome.task,
+                entry,
                 score,
                 report,
                 revision: entry.id + '/' + revision,
@@ -151,10 +152,9 @@ export function retrieveStrategies({
         return false;
     });
     for (const item of ranked) {
-        const independent = new Set(
-            ranked.filter((c) => c.text === item.text && c.key === item.key).map((c) => c.task),
-        );
-        item.score += Math.min(4, independent.size) / 4;
+        const candidates = ranked.filter(c => c.text === item.text && c.key === item.key).map(c => c.entry);
+        const independent = evidenceSummary(state.entries, candidates).roots.length;
+        item.score += Math.min(4, independent) / 4;
     }
     const best = ranked.sort((a, b) => b.score - a.score || a.revision.localeCompare(b.revision))[0];
     if (!best) return [];

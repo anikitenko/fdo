@@ -1,3 +1,4 @@
+import {dispatchEvidence, guideDigest} from '../../persistence/evidenceLineage';
 import {matchingFailures} from '../../persistence/failureGroups';
 import {registryPolicyRevision} from '../../persistence/repairOutcomes';
 import {retrieveStrategies} from './repairStrategies';
@@ -67,7 +68,7 @@ function label(assistant) {
 // One session per editor invocation, never cached by model, chat or workspace.
 // The original prompt remains an indivisible required item throughout recovery.
 export function createCodingContext({files, intent, targets, primary, read, current, configured, localOnly,
-    validator, host, publish, ask, inspect, currentSkills, currentSdk, sdkEvidence = new Set(), semantic = true}) {
+    validator, host, publish, ask, inspect, dispatch, resumed, currentSkills, currentSdk, sdkEvidence = new Set(), semantic = true}) {
     const permissions = new Map();
     let reviewedConflict;
     const pinned = destination(primary);
@@ -82,6 +83,7 @@ export function createCodingContext({files, intent, targets, primary, read, curr
         function record({text, ...metadata}, action, reason) {
             records.push({...metadata, action, reason});
         }
+        const previews = new Set();
         let citations = [];
         const checks = [];
         let failures = [];
@@ -191,6 +193,7 @@ export function createCodingContext({files, intent, targets, primary, read, curr
             if (memory) {
                 const grant = JSON.stringify([pinned, state.token, revisionOfFiles, candidate.revision, key]);
                 if (!permissions.has(candidate.source)) {
+                    previews.add(candidate.revision);
                     const allowed = await ask({destination: label(assistant), excerpt: text, reason: candidate.relevance,
                         ...(candidate.source === 'shortcut preference' && {preference: true})});
                     permissions.set(candidate.source, {grant, allowed});
@@ -214,6 +217,19 @@ export function createCodingContext({files, intent, targets, primary, read, curr
         report();
         return {
             prompt: prompt + block,
+            dispatched() {
+                try {
+                    if (!dispatch || !state?.enabled || !state.capture || !current()) return;
+                    const guides = new Map();
+                    for (const file of files) {
+                        if (file.path !== '/SKILL.md' && !agentsScope(file.path, scope)) continue;
+                        if (!file.content.includes('fdo-guidance-v1') &&
+                            !file.content.includes('Run fdo validate . --publishing --json before publishing.')) continue;
+                        guides.set(revision(withoutGuidanceMarker(file.content)), {digest: guideDigest(file.content)});
+                    }
+                    dispatch(state.capture, dispatchEvidence({state, records, citations, failures, previews, guides, resumed}));
+                } catch { /* Unknown ancestry cannot prevent coding. */ }
+            },
             verify(actualBytes) {
                 assertLocal(assistant, localOnly() || primary.routing?.localOnly || assistant.localOnly);
                 if (actualBytes > budget) throw overflow();

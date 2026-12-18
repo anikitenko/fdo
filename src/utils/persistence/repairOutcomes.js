@@ -1,3 +1,4 @@
+import {checkedBehavior, combineEvidence, lineageSchema, validationSchema} from './evidenceLineage';
 import {observationSchema, observeFindings} from './failureGroups';
 import {learnedPatterns, patternSchema, timerSubstitution} from './repairPatterns';
 import {createHash} from 'node:crypto';
@@ -18,7 +19,7 @@ const feedback = z.enum(['helpful', 'wrong', 'obsolete']);
 const capture = z.uuid();
 export const outcomeCommands = [
     z.strictObject({op: z.literal('captureState')}),
-    z.strictObject({op: z.literal('accepted'), capture, task: z.string().min(1).max(256), step,
+    z.strictObject({op: z.literal('accepted'), capture, attemptId: z.string().max(256).optional(), task: z.string().min(1).max(256), step,
         assistantId: z.string().max(256).optional(), before: outcomeFiles, changes: outcomeFiles, scoped: z.boolean(), protectedTests: z.boolean()}),
     z.strictObject({op: z.literal('checked'), capture, id: z.uuid(), revision: count,
         checks: z.partialRecord(check, status), rejected: z.boolean()}),
@@ -31,6 +32,7 @@ export const feedbackCommand = {feedback, correction: z.string().trim().max(500)
 // Keep the durable allowlist separate from the transient editor payload.
 // Neither paths nor diagnostic strings (which can contain source) go to SQLite.
 export const outcomeSchema = z.strictObject({
+    lineage: lineageSchema.optional(), validations: validationSchema.optional(),
     observation: observationSchema.optional(),
     timerSubstitution: z.boolean().optional(),
     dependencies: dependencySchema.optional(), patterns: z.array(patternSchema).max(8).optional(),
@@ -57,7 +59,7 @@ const active = entry => current(entry).status !== 'disabled';
 
 const results = (checks = {}) => Object.fromEntries(check.options.map(id => [id, checks[id] || 'not-run']));
 
-function accepted(data, entries, services) {
+function accepted(data, entries, services, trace) {
     const {before, changes, step} = data;
     const merged = new Map(before.map(file => [file.path, file]));
     for (const file of changes) merged.set(file.path, file);
@@ -73,7 +75,13 @@ function accepted(data, entries, services) {
     const entry = siblings.find(item => current(item).outcome.candidate === candidate);
     if (entry && (!active(entry) || current(entry).outcome.applied || current(entry).outcome.claim === 'stale')) return;
 
-    if (entry) return {entry, outcome: current(entry).outcome};
+    const previous = siblings.map(e => current(e).outcome.lineage);
+    const lineage = trace && combineEvidence([trace, ...previous]);
+    if (entry) {
+        const prior = current(entry).outcome;
+        return {entry, outcome: prior.lineage && lineage ?
+            {...prior, lineage: combineEvidence([prior.lineage, lineage])} : prior};
+    }
     const initial = services.publish(before);
     const remaining = services.publish(after);
     // Describe only differences the registry actually observed. Never copy
@@ -96,6 +104,7 @@ function accepted(data, entries, services) {
         data.assistantId ? services.skills?.(data.assistantId) ?? null : [], changes);
     const patterns = learnedPatterns(before, after, changes.map(file => file.path));
     const outcome = {
+        ...(lineage && {lineage}),
         observation: observeFindings(before, after, changes.map(file => file.path), initial, remaining),
         ...(patterns.some(p => p.kind === 'timer') && {timerSubstitution: timerSubstitution(before, changes)}),
         ...(patterns.length && {patterns}), dependencies, task, step, before: baseline, candidate, change: fingerprint(changes),
@@ -112,8 +121,8 @@ function accepted(data, entries, services) {
     return {entry, outcome};
 }
 
-export function transition(data, entries, services) {
-    if (data.op === 'accepted') return accepted(data, entries, services);
+export function transition(data, entries, services, trace) {
+    if (data.op === 'accepted') return accepted(data, entries, services, trace);
     if (data.op === 'checked' || data.op === 'applied') {
         const entry = entries.find(item => item.id === data.id);
         if (!entry || !active(entry) || current(entry).revision !== data.revision) return;
@@ -128,7 +137,8 @@ export function transition(data, entries, services) {
         const clean = prior.initial > 0 && prior.remaining === 0 && prior.checks.publishing === 'passed'
             && !Object.values(prior.checks).includes('failed')
             && services.publish(data.files).valid;
-        return {entry, outcome: {...prior, applied: true, appliedAt: Date.now(), claim: clean ? 'local source pass' : 'candidate'}};
+        const validations = checkedBehavior(data.files, prior.checks);
+        return {entry, outcome: {...prior, ...(validations.length && {validations}), applied: true, appliedAt: Date.now(), claim: clean ? 'local source pass' : 'candidate'}};
     }
     const source = fingerprint(data.files);
     const restored = data.reason === 'reverted' && data.restored && fingerprint(data.restored);
@@ -148,12 +158,4 @@ export function outcomeNote(outcome) {
     return {kind: 'case', outcome,
         text: claim + ' · ' + approach + ' ' + stage + ' · registry findings ' + initial + ' → ' + remaining,
         evidence: Object.entries(checks).map(([id, result]) => id + ' ' + result).join(' · ')};
-}
-
-// Recompute from surviving independent tasks so forgetting or contradicting
-// one repair also removes its contribution to the count.
-export function confirmations(entries, outcome) {
-    return new Set(entries.filter(active).map(entry => current(entry).outcome).filter(other =>
-        other?.claim === 'local source pass' && other.change === outcome.change && other.sdk === outcome.sdk
-        && other.host === outcome.host && other.policy === outcome.policy).map(other => other.task)).size;
 }
