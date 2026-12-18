@@ -72,8 +72,10 @@ export default function AiCodingDecisionDialog({decision, generation, onAnswer, 
             <header className={styles['decision-header']}>
                 <span className={styles['decision-icon']}><Icon icon={current ? 'chat' : 'tick-circle'} size={18}/></span>
                 <div><strong id="decision-title">{decision.memoryConsent?.conflict ? 'Reconsider saved decision' :
+                    decision.memoryConsent?.library ? 'Share a library lesson?' :
                     decision.memoryConsent?.preference ? 'Share a shortcut preference?' : decision.memoryConsent ? 'Share a repair reference?' : current ? 'Developer input' : 'Review your answers'}</strong>
-                    <div>{decision.memoryConsent?.conflict ? 'The saved choice stays local.' : decision.memoryConsent ? 'Only for this request and its retries on this assistant.' : current ? 'The assistant is waiting for your answers.' : 'The assistant will continue once you submit.'}</div>
+                    <div>{decision.memoryConsent?.conflict ? 'The saved choice stays local.' :
+                        decision.memoryConsent?.library ? 'Only for this dispatch. Withdrawal cannot recall a sent excerpt.' : decision.memoryConsent ? 'Only for this request and its retries on this assistant.' : current ? 'The assistant is waiting for your answers.' : 'The assistant will continue once you submit.'}</div>
                 </div>
                 <span aria-live="polite">{current ? `Question ${index + 1} of ${questions.length}` : `${answers.length} answered`}</span>
             </header>

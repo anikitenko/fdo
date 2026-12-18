@@ -1,6 +1,7 @@
 import React, {useEffect, useRef, useState} from 'react';
 import {Button, Callout, HTMLSelect, TextArea} from '@blueprintjs/core';
 import {DecisionDetails, DecisionForm, ExportDecision, ImportDecision, PersonalDefault} from './DecisionMemory';
+import EngineeringLibrary from './EngineeringLibrary';
 import MemoryHealth from './MemoryHealth';
 import MemoryCapacity from './MemoryCapacity';
 import StrategyReview from './StrategyReview';
@@ -21,6 +22,7 @@ function Outcome({value}) {
     return <>
         <small>Reply accepted · {value.step} {value.checked ? 'checked' : 'awaiting checks'} · {value.applied ? 'change applied' : 'no confirmed application'}</small>
         <small>{symptoms.join(', ') || 'No prior registry findings'} · {initial} → {remaining}</small>
+        {value.lineage?.external && <small>Library assisted · no new discovery · {value.validations?.length || 0} independent local behavior checks</small>}
         <small>{value.scoped ? 'Scoped repair' : 'Workspace edit'}{value.protectedTests && ' · tests protected'}</small>
         {!!value.resolved.length && <small>Findings cleared in candidate · {value.resolved.join(', ')}</small>}
         {value.replaces && <small>Follows repair {value.replaces.slice(0, 12)}</small>}
@@ -168,7 +170,7 @@ export default function CodingMemory({context, busy, choices, getFiles, onChange
         setError('');
         if (command.op !== 'read') setNotice('');
         try {
-            if (command.op === 'strategyReview' || command.op === 'strategyCheck') {
+            if (['strategyReview', 'strategyCheck', 'lessonPreview', 'publishLesson'].includes(command.op)) {
                 command.files = getFiles().map(({path, content}) => ({path, content}));
                 command.assistantId = guidance?.assistantId;
             }
@@ -189,6 +191,7 @@ export default function CodingMemory({context, busy, choices, getFiles, onChange
                 edit(null);
             }
             setError(result.error || result.reason || '');
+            return result;
         } catch {
             if (request === sequence.current) setError('Memory is unavailable. You can continue coding.');
         } finally {
@@ -218,6 +221,7 @@ export default function CodingMemory({context, busy, choices, getFiles, onChange
                 Retention continues while memory is off.</small>}
             {view && !draft && <MemoryHealth key={'health-' + view.token} view={view} context={context}
                 section={section} refreshed={view.refreshed}/>}
+            {view?.library && !draft && <EngineeringLibrary key={'library-' + view.token} view={view} submit={submit}/>}
             {view?.capacity?.skipped && <small>Last capture skipped · {view.capacity.skipped}</small>}
             {view?.capacity && !draft && <MemoryCapacity key={view.token} view={view} submit={submit}/>}
             {notice && !draft && <Callout intent="success">{notice}</Callout>}

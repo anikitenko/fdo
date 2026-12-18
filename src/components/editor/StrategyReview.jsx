@@ -4,6 +4,14 @@ import * as styles from './CodingMemory.module.css';
 
 // Version 1 uses closed templates. These descriptions never become provider context.
 const templates = {
+    pagination: {
+        problem: 'Token pagination ends on an empty page',
+        technique: 'Follow continuation tokens with cycle and cancellation checks',
+        when: 'An optional string token controls continuation and empty pages are allowed.',
+        preserve: 'Keep item order, reject repeated tokens and honor cancellation around every fetch.',
+        stop: 'The operation uses offsets, an empty page ends the stream or the token contract changes.',
+        checks: ['types', 'tests'],
+    },
     timer: {
         problem: 'Browser timer access rejected',
         technique: 'Use the permitted timer function directly',

@@ -50,7 +50,7 @@ export function capacityView(entries, rows, now) {
         const slot = rows[i].slot && rows.some(r => r.id !== id && r.slot === rows[i].slot) ? rows[i].slot : null;
         const {revision, outcome, status, decision} = last(entry);
         const kind = category(entry);
-        bytes += payload.byteLength;
+        bytes += payload.byteLength + (rows[i].contribution?.byteLength || 0);
         const removable = kind === 'attempts' && status === 'curated' && !entry.attribution &&
             !entry.strategy && !outcome.feedback && !outcome.applied &&
             (outcome.rejected || updated <= now - day);

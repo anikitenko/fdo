@@ -6,7 +6,7 @@ import {registryPolicyRevision} from './repairOutcomes';
 
 // The version fixes the meaning of each technique and its checklist. Only
 // these identifiers and a reference to the protected case survive capture.
-const technique = z.enum(['timer', 'feature', 'object', 'binding', 'array', 'registry']);
+const technique = z.enum(['pagination', 'timer', 'feature', 'object', 'binding', 'array', 'registry']);
 const restriction = z.enum(['contract', 'source']);
 const cause = z.enum(['unknown', 'forbidden-global', 'feature-declaration']);
 export const strategySchema = z.strictObject({
@@ -19,9 +19,10 @@ const registryPass = o => o.claim === 'local source pass' && o.initial > 0 && o.
     o.checks.publishing === 'passed';
 
 export function techniques(o) {
-    if (!o?.applied || !o.checked || o.rejected || o.reversal || o.claim === 'stale' ||
+    if (o?.lineage?.external || !o?.applied || !o.checked || o.rejected || o.reversal || o.claim === 'stale' ||
         Object.values(o.checks).some(s => s === 'failed' || s === 'blocked')) return [];
     const options = [];
+    if (o.pagination && o.checks.types === 'passed' && o.checks.tests === 'passed') options.push('pagination');
     const registry = registryPass(o);
     for (const {kind} of o.patterns || []) {
         if (kind === 'timer') {

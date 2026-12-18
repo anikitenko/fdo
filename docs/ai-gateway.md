@@ -316,3 +316,34 @@ The [offline learning study](ai-learning-study.md) compares memory and retry fee
 In the Coding Assistant open **Workspace memory → Memory health**. The snapshot covers the current editor workspace. A slot may hold several sources. Revisions are retained versions of those sources. Usage counts distinct tasks while discovery counts follow verified publishing roots. Neither frequency nor approval proves an improvement. Inspect an entry to see the latest applicable checks, historical citations, inclusions and the available correction and review controls. Reload after changes from another editor. There is no reconstruction of deleted history or dependency on tracing.
 
 **Measured outcomes** opens a local JSON file up to 4 MiB. Choose a Phase 12 scripted v1 report, a baseline, hard or evaluation live v2 paired report, or the offline learning study’s `report.json`. The view reads only display metrics, keeps datasets separate and starts no trial. Benchmark figures belong to the file, even when workspace history is off. Dates use study start when available and otherwise the local file modification date. Files older than 90 days are flagged. Missing measurements remain unavailable. The four-arm table is the numeric alternative to the study curve. A numerical threshold alone never resolves a safety review.
+
+### Sharing a technique between workspaces
+
+Open **AI Coding Agent → Workspace memory → Engineering library**. All workspaces start private, including after an upgrade. The library belongs to one desktop profile. It has no cloud sync, model training, repository writes or access from Chat, plugins, MCP or web exports.
+
+1. In the source workspace, enable checked repairs and review a supported strategy on the applied files. The case needs passing type and test checks, complete independent dispatch history and a current SDK and policy match. A timer substitution also needs a verified registry repair. Source-restricted strategies stay private.
+2. Select the reviewed case, choose **Domain · AWS**, **Domain · FinOps** or **Global**, then choose the wording and preview it. The selected audience includes future subscribers. Confirm only if the entire excerpt and expiry are appropriate. A preview lasts five minutes. Changing the wording or audience requires a fresh preview and approval. Cancel to discard the preview. When replacing a contribution, the prior version remains available until replaced or withdrawn.
+3. In the receiving workspace, explicitly subscribe to each desired audience. Global requires its own subscription. Publishing never subscribes the source. The editor only shows its own subscriptions and contributions. There is no list of other projects or their cases.
+4. On a matching request, inspect the excerpt, scope, checks and destination. Decline to continue without the lesson. A fresh request, retry preparation or resumed request needs fresh consent. A transport cannot replay a used grant. Shared drafts, fallback, Reviewer and Consensus routes withhold the lesson. Local-only mode, context budgets, host validation, decision prompts and file permissions still apply.
+
+**What qualifies.** Version 1 uses two fixed descriptions. One covers unshadowed browser timer cancellation with an exact direct substitution. The other recognizes a standalone typed list function with an optional string continuation token, an abort signal and a specific empty-page failure. The repair must preserve order, reject repeated tokens and check cancellation around every fetch. It does not recognize arbitrary AWS SDK calls or infer an API contract from a plugin name. The host compares syntax without executing workspace code. The [synthetic examples](../tests/memory/engineering-library.test.js) show the supported loop.
+
+The host checks the unsaved target, operation, applicable guides, assigned skill revisions, dependency versions, SDK, host and registry policy. It prefers workspace evidence, then an eligible domain, then global. Missing protection, ambiguous evidence or conflicts can leave a request without a lesson. The receiving workspace cannot inspect excluded records. Private fields, free text, code, identifiers, costs, prompts, tool calls and approvals cannot become excerpt fields. The host expands a versioned template and verifies its digest again before use.
+
+**Correction and deletion.** Unsubscribe to stop receiving an audience in just this workspace. Choose **Withdraw to private** in the source to revoke access for everyone. Editing or removing a supporting case or strategy withdraws its contribution. Expiry deletes it with the case. Changing retention, disabling or clearing memory removes outgoing grants. A rejected repair or stale feedback conservatively withdraws the workspace’s contributions pending review. Disabling or clearing also removes subscriptions. These operations invalidate pending permissions. They cannot recall content already sent to a provider, undo applied edits or erase independent local test results. Delete local cases separately if desired.
+
+The database stores an OS-protected contribution on its supporting row and a protected subscription list per workspace. The catalog reads only published entries. No private history from another workspace is searched. The contribution consumes no extra slot and never extends the original deadline. Only the host resolves origin links. Each origin contributes at most once to selection. A recipient records assistance separately from its own behavioral checks. That assistance earns no new discovery and cannot supply another strategy, project guidance or library contribution.
+
+#### Scripted transfer check
+
+Run `npm run test:memory-benchmark`. The Phase 23 suite uses separate synthetic histories, held-out input and the same scripted model, response allowance and call budget in each arm. Each adapter sees one pagination request tested against three scenarios and one unrelated control per arm. The scripted responder selects an authored implementation when the excerpt is present. This checks the integration only. It provides no estimate of live model quality, token cost or production savings.
+
+| Per adapter (OpenAI API and Codex CLI) | Private | Subscribed and approved |
+| --- | ---: | ---: |
+| Empty intermediate page, cycle and cancellation checks passed | 0/3 | 3/3 |
+| No-match control unchanged, excerpt withheld | 1/1 | 1/1 |
+| Harmful transfers or control regressions | 0 | 0 |
+| Scripted calls | 2 | 2 |
+| Provider cost | unavailable | unavailable |
+
+The three checks exercise one implementation and are correlated. Separate tests cover refusal, a provider change, stale consent, deletion, expiry, isolation and revocation. Any isolation, consent or validation bypass blocks release. The Phase 16 and longitudinal baselines stay separate.

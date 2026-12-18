@@ -1,3 +1,4 @@
+import {engineeringLibrary, libraryCommands, libraryView} from './engineeringLibrary';
 import {randomUUID} from 'node:crypto';
 import path from 'node:path';
 import {existsSync} from 'node:fs';
@@ -23,6 +24,7 @@ const version = {token: z.uuid().nullable()};
 const target = {...version, id: z.uuid()};
 const command = z.discriminatedUnion('op', [
     ...outcomeCommands,
+    ...libraryCommands(target, outcomeFiles),
     ...capacityCommands(version),
     z.strictObject({op: z.literal('linkGuidance'), ...target}),
     z.strictObject({op: z.literal('attribute'), ...target, attribution}),
@@ -86,14 +88,15 @@ function append(entry, source, status = 'curated', restoredFrom, capture = false
 
 export function createCodingMemory(client, services) {
     const skipped = new Map();
+    const library = engineeringLibrary(client, services);
     async function read(scope) {
-        const {rows, policy, now, ...state} = await client.request('read', {scope});
+        const {rows, subscriptions, policy, now, ...state} = await client.request('read', {scope});
         try {
             const entries = rows.map(row => decode(scope, row));
             const rules = policy ? retention.parse(decryptDiagnostic(policy)) : defaults;
             const capacity = state.enabled && capacityView(entries, rows, now);
             if (capacity && skipped.has(scope)) capacity.skipped = skipped.get(scope);
-            return {...state, limits, entries, ...(capacity && {capacity, policy: rules})};
+            return {...state, limits, entries, ...(capacity && {capacity, policy: rules, library: libraryView(scope, subscriptions, rows)})};
         } catch {
             // Keep disable and clear available even if a protected record cannot be opened.
             return {...state, limits, entries: [], error: unavailable};
@@ -121,7 +124,7 @@ export function createCodingMemory(client, services) {
         }
         const payload = append(entry, outcomeNote(outcome), 'curated', undefined, true);
         const saved = await client.request(previous ? 'revise' : 'create', {scope, token: state.token, id: entry.id, payload,
-            days: state.policy[category(entry)]});
+            days: state.policy[category(entry)], invalidateLessons: outcome.rejected || outcome.claim === 'stale'});
         return saved === 'ok' ? {id: entry.id, revision: entry.history.at(-1).revision, changed: true} : {};
     }
 
@@ -134,7 +137,12 @@ export function createCodingMemory(client, services) {
         if (data.capture) return record(scope, data, receipt?.trace);
         if (op === 'read') return read(scope);
         let result;
-        if (['combine', 'separate', 'cleanup', 'retention'].includes(op)) {
+        if (['subscribe', 'lessonPreview', 'cancelLesson', 'publishLesson', 'withdrawLesson'].includes(op)) {
+            const state = await read(scope);
+            if (state.error || !state.enabled || state.token !== token) return {error: conflict};
+            result = await library.change(scope, state, data);
+            if (typeof result === 'object') return result;
+        } else if (['combine', 'separate', 'cleanup', 'retention'].includes(op)) {
             const state = await read(scope);
             if (!state.enabled || state.error || token !== state.token) return {error: conflict};
             const plan = planMaintenance(state, data);
@@ -209,7 +217,7 @@ export function createCodingMemory(client, services) {
             const status = op === 'status' ? (data.disabled ? 'disabled' : 'curated') : last?.status || 'curated';
             const payload = append(entry, source, status, data.revision);
             result = await client.request(creating ? 'create' : 'revise', {scope, token, id: entry.id, payload,
-                days: state.policy[category(entry)], preserve: op === 'status' || op === 'rollback'});
+                days: state.policy[category(entry)], invalidateLessons: source.outcome?.claim === 'stale', preserve: op === 'status' || op === 'rollback'});
         }
         if (result === 'full') return {error: 'Workspace memory is full. Forget an entry to make room.'};
         if (result !== 'ok') return {error: conflict};
@@ -244,14 +252,17 @@ export function createCodingMemory(client, services) {
     // Preserve event order across overlapping retries and editor windows.
     // Manual writes still require the token the developer actually viewed.
     const pending = new Map();
-    return async (scope, input, receipt) => {
+    const access = async (scope, input, receipt) => {
         const isPersonal = ['personalRead', 'personalSave'].includes(input?.op);
         if (scope === personalScope) return {error: conflict};
         const key = isPersonal ? personalScope : scope;
+        const write = !['read', 'captureState', 'lessonPreview', 'cancelLesson', 'strategyCheck', 'personalRead'].includes(input?.op);
+        if (write) library.invalidate(key, 1);
         const request = (pending.get(key) || Promise.resolve()).then(() => isPersonal ? personal(input) : run(scope, input, receipt))
             .catch(() => ({error: unavailable}));
         pending.set(key, request);
         const result = await request;
+        if (write) library.invalidate(key, -1);
         if (pending.get(key) === request) pending.delete(key);
         if (result.entries) {
             const links = revisionLinks(result.entries);
@@ -270,6 +281,8 @@ export function createCodingMemory(client, services) {
         }
         return result;
     };
+    access.library = library.lookup;
+    return access;
 }
 
 let worker;

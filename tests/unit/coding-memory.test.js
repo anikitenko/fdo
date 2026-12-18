@@ -98,7 +98,10 @@ test('version one workspaces retain their encrypted notes and start with automat
     const saved = await run(create, (await run(enable)).token);
     db.close();
     const legacy = new DatabaseSync(filename);
-    legacy.exec(`ALTER TABLE workspaces DROP COLUMN capture;
+    legacy.exec(`DROP INDEX contributions;
+        ALTER TABLE entries DROP COLUMN contribution;
+        ALTER TABLE workspaces DROP COLUMN subscriptions;
+        ALTER TABLE workspaces DROP COLUMN capture;
         ALTER TABLE workspaces DROP COLUMN policy;
         DROP INDEX expiration;
         ALTER TABLE entries DROP COLUMN slot;
@@ -110,11 +113,24 @@ test('version one workspaces retain their encrypted notes and start with automat
     expect(await run()).toEqual({...saved, capture: null});
 });
 
+test('v3 upgrades preserve notes without authorizing any subscription or contribution', async () => {
+    const saved = await run(create, (await run(enable)).token);
+    db.close();
+    const legacy = new DatabaseSync(filename);
+    legacy.exec(`DROP INDEX contributions;
+        ALTER TABLE entries DROP COLUMN contribution;
+        ALTER TABLE workspaces DROP COLUMN subscriptions;
+        PRAGMA user_version = 3`);
+    legacy.close();
+    open();
+    expect(await run()).toEqual({...saved, library: {audiences: [], outgoing: []}});
+});
+
 test('migration is atomic, a failed revision leaves the original data and token intact', async () => {
     const saved = await run(create, (await run(enable)).token);
     const other = new DatabaseSync(filename);
     try {
-        expect(other.prepare('PRAGMA user_version').get().user_version).toBe(3);
+        expect(other.prepare('PRAGMA user_version').get().user_version).toBe(4);
         other.exec("CREATE TRIGGER interrupt BEFORE UPDATE ON workspaces BEGIN SELECT RAISE(ABORT, 'sensitive error'); END");
         const failure = await run({...note, op: 'edit', id: saved.entries[0].id, text: 'Never committed'}, saved.token);
         expect(failure.error).toMatch(/unavailable/);

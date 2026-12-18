@@ -49,13 +49,22 @@ test('local notes stay in the editor, survive reload and can be restored and for
         expect((await read(editor)).policy.authored).toBe(90);
         await button('Confirm changes').click();
         await expect.poll(async () => (await read(editor)).policy.authored).toBe(60);
+        const library = panel.locator('summary').filter({hasText: 'Engineering library'});
+        await expect(library).toContainText('0 subscriptions');
+        await library.press('Enter');
+        await button('Subscribe to Domain · FinOps').click();
+        await expect(library).toContainText('1 subscription');
         const profile = await app.evaluate(({app}) => app.getPath('userData'));
         const bytes = fs.readFileSync(path.join(profile, 'coding-memory.sqlite'));
-        for (const value of ['Unique shortcut rationale', 'Show both labels', 'shortcut-fixture.ts']) {
+        for (const value of ['Unique shortcut rationale', 'Show both labels', 'shortcut-fixture.ts', 'FinOps']) {
             expect(bytes.includes(value)).toBe(false);
         }
         await editor.reload();
         await open();
+        await expect(library).toContainText('1 subscription');
+        await library.press('Enter');
+        await button('Unsubscribe from Domain · FinOps').click();
+        await expect(library).toContainText('0 subscriptions');
         await panel.locator('summary').filter({hasText: 'Show both labels'}).click();
         await panel.getByLabel('Compare with revision').selectOption('1');
         await expect(panel).toContainText('Unique shortcut rationale');

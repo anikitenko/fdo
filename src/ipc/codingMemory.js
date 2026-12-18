@@ -24,6 +24,11 @@ export function editorContextAccess(event) {
     if (!current()) return;
     return {owner, current, dispatch(key, capture, trace) {
         if (current()) owner.journal.dispatch(key, capture, trace);
+    }, async library(token, lookup) {
+        const scope = await owner.scope;
+        if (!scope || !current()) return;
+        const result = await memory.library(scope, token, lookup);
+        if (current()) return result;
     }, async read() {
         const scope = await owner.scope;
         if (!scope || !current()) return;

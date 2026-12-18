@@ -1140,7 +1140,7 @@ async function executeCodingPrompt(metrics, event, requestId, assistantInfo, pro
                 currentSkills: assistant => assistant.provider === 'codex-cli'
                     ? selectedCodexSkills(settings.get('ai.codexSkills', []), assistant.id) : [],
                 currentSdk: () => createInstalledSdkValidator(files).capabilities.fingerprint,
-                read: access.read, current: access.current, host: app.getVersion(), validator, publish: checkPublishingWorkspace,
+                read: access.read, library: access.library, current: access.current, host: app.getVersion(), validator, publish: checkPublishingWorkspace,
                 configured: id => assistantRecords(settings, 'coding').find(item => item.id === id),
                 localOnly: () => settings.get('ai.localOnly', false) === true,
                 ask: async preview => {

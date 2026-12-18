@@ -1,3 +1,4 @@
+import {pageRepair} from './pageContract';
 import {checkedBehavior, combineEvidence, lineageSchema, validationSchema} from './evidenceLineage';
 import {observationSchema, observeFindings} from './failureGroups';
 import {learnedPatterns, patternSchema, timerSubstitution} from './repairPatterns';
@@ -34,7 +35,7 @@ export const feedbackCommand = {feedback, correction: z.string().trim().max(500)
 export const outcomeSchema = z.strictObject({
     lineage: lineageSchema.optional(), validations: validationSchema.optional(),
     observation: observationSchema.optional(),
-    timerSubstitution: z.boolean().optional(),
+    pagination: z.literal(true).optional(), timerSubstitution: z.boolean().optional(),
     dependencies: dependencySchema.optional(), patterns: z.array(patternSchema).max(8).optional(),
     task: digest, step, before: digest, candidate: digest, change: digest,
     scoped: z.boolean(), protectedTests: z.boolean(), replaces: digest.optional(),
@@ -104,7 +105,7 @@ function accepted(data, entries, services, trace) {
         data.assistantId ? services.skills?.(data.assistantId) ?? null : [], changes);
     const patterns = learnedPatterns(before, after, changes.map(file => file.path));
     const outcome = {
-        ...(lineage && {lineage}),
+        ...(lineage && {lineage}), ...(pageRepair(before, changes) && {pagination: true}),
         observation: observeFindings(before, after, changes.map(file => file.path), initial, remaining),
         ...(patterns.some(p => p.kind === 'timer') && {timerSubstitution: timerSubstitution(before, changes)}),
         ...(patterns.length && {patterns}), dependencies, task, step, before: baseline, candidate, change: fingerprint(changes),

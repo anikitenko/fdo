@@ -88,7 +88,7 @@ export function failureGroups(entries) {
         if (status !== 'curated' || !o) continue;
         const kind = classify(o);
         if (o.rejected || o.reversal) entry.failure = {kind, attribution: entry.attribution || 'automatic'};
-        if (!o.observation || !o.sdk || !o.dependencies?.complete || entry.attribution === 'wrong') continue;
+        if (o.lineage?.external || !o.observation || !o.sdk || !o.dependencies?.complete || entry.attribution === 'wrong') continue;
         if (o.claim === 'local source pass' && o.observation.before) successes.push(entry);
         if (kind === 'unknown' || kind.startsWith('behavioral')) continue;
         const operation = operations.find(name => code(name) === o.observation.after);

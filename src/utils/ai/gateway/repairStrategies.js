@@ -1,3 +1,5 @@
+import {paginationIntent, pageContract} from '../../persistence/pageContract';
+import {lessonText} from '../../persistence/lessonText';
 import {evidenceSummary} from '../../persistence/evidenceLineage';
 import {dependencyIndex, manifestKey} from '../../persistence/memoryDependencies';
 import {currentPatterns} from '../../persistence/repairPatterns';
@@ -62,13 +64,34 @@ export function retrieveStrategies({
         /\b(logs?|stdout|stderr|read.only|explain only|do not edit)\b/i.test(intent)
     )
         return [];
+    const dependencies = dependencyIndex({files, targets, skills, capabilities});
+    if (targets.length === 1 && paginationIntent(intent) && pageContract(files.find(f => f.path === targets[0]))) {
+        const pages = state.entries.filter(e => {
+            const item = e.history.at(-1);
+            return item.status === 'curated' && item.outcome?.pagination;
+        });
+        if (pages.some(e => e.history.at(-1).outcome.claim === 'stale' || e.history.at(-1).outcome.rejected)) return [];
+        for (const entry of pages) {
+            const {revision, outcome} = entry.history.at(-1);
+            const refs = outcome.dependencies;
+            if (!verified(outcome) || outcome.lineage?.external || entry.strategy?.status !== 'reviewed' ||
+                entry.strategy.technique !== 'pagination' || entry.strategy.caseRevision !== revision ||
+                outcome.sdk !== sdk || outcome.host !== host || outcome.policy !== registryPolicyRevision ||
+                !refs?.complete || !dependencies.sameSkills(refs.skills) || !dependencies.relevant(refs) ||
+                dependencies.check(refs)) continue;
+            const text = lessonText('pagination', true);
+            const relevance = 'reviewed workspace pagination contract and matching dependencies';
+            onCheck?.({id: entry.id, revision, status: 'confirmed', reason: relevance});
+            return [{source: 'repair', scope: 'workspace', revision: entry.id + '/' + revision, use: 'historical evidence',
+                priority: 10, sharing: 'ask', text, bytes: Buffer.byteLength(text), relevance}];
+        }
+    }
     const entries = state.entries.filter((entry) => {
         const {status, outcome} = entry.history.at(-1);
-        return status === 'curated' && outcome?.checked && outcome.patterns?.length;
+        return status === 'curated' && !outcome?.lineage?.external && outcome?.checked && outcome.patterns?.length;
     });
     if (!entries.length) return [];
     const live = currentPatterns(files, targets);
-    const dependencies = dependencyIndex({files, targets, skills, capabilities});
     const candidates = [];
     const veto = new Set();
     let registry;
