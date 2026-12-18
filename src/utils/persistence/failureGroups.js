@@ -123,6 +123,7 @@ export function matchingFailures({state, files, intent, targets, host, sdk, skil
         group.sdk === sdk && group.policy === policy && group.cases.every(ref => {
             const o = last(state.entries.find(e => e.id === ref.id)).outcome;
             const sources = o.dependencies.sources.filter(source => source.key !== owner);
-            return o.observation.environment === stamp && !index.check({...o.dependencies, sources});
+            return o.observation.environment === stamp && index.sameSkills(o.dependencies.skills) &&
+                !index.check({...o.dependencies, sources});
         }));
 }
