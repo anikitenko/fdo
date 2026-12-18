@@ -1,4 +1,6 @@
 /** @jest-environment node */
+import {editorContextAccess} from '../../src/ipc/codingMemory';
+import {repairContextFixture} from './fixtures/repairContext';
 import {sendCodingLlmRequest} from '../../src/utils/ai/generation/codingLlmRequest';
 import {resolveCodexCliInvocation} from '../../src/utils/ai/codex/codexCli';
 
@@ -16,8 +18,9 @@ import {AiCodingAgentChannels} from '../../src/ipc/channels';
 import {generateStagedWorkspace} from '../../src/utils/ai/generation/codingWorkspaceGeneration';
 import {createGenerationCheckpointStore} from '../../src/utils/ai/generation/codingGenerationCheckpoint';
 
+jest.mock('../../src/ipc/codingMemory', () => ({editorContextAccess: jest.fn()}));
 jest.mock('electron-log/main', () => ({warn: jest.fn()}));
-jest.mock('electron', () => ({app: {getPath: jest.fn(), getAppPath: () => '/fdo', isPackaged: true}, ipcMain: {handle: jest.fn()}}));
+jest.mock('electron', () => ({app: {getVersion: () => '1.0', getPath: jest.fn(), getAppPath: () => '/fdo', isPackaged: true}, ipcMain: {handle: jest.fn()}}));
 jest.mock('../../src/utils/persistence/store', () => ({settings: {get: jest.fn(), set: jest.fn()}}));
 jest.mock('../../src/utils/ai/codex/codexCli', () => ({resolveCodexCliInvocation: jest.fn(async () => ({command: '/fdo/codex', args: [], native: true, source: 'bundled', version: '0.162.1', execCapabilities: {supportsSandbox: true, supportsSkipGitRepoCheck: true, supportsModel: true}}))}));
 jest.mock('../../src/utils/ai/generation/geminiCli', () => ({resolveGeminiCliInvocation: jest.fn(async () => ({command: '/electron', args: ['/external/gemini.js'], bundled: false}))}));
@@ -320,3 +323,86 @@ test.each(['openai', 'codex-cli'].flatMap(provider => [true, false].map(schema =
             expect(done.map(([, data]) => data.fullContent)).toEqual([output]);
         } finally { await fs.rm(directory, {recursive: true, force: true}); }
     });
+
+test('ZIP repair evidence is equivalent across Codex CLI and API, with private decisions and isolated skills', async () => {
+    const directory = await fs.mkdtemp(path.join(os.tmpdir(), 'fdo-context-'));
+    app.getPath.mockReturnValue(directory);
+    const fixture = repairContextFixture('test');
+    const expected = {path: '/src/view.ts', content: 'clearTimeout(1);\n'.repeat(17)};
+    const output = '### File: /src/view.ts\n' + String.fromCharCode(96).repeat(3) + 'ts\n' + expected.content
+        + String.fromCharCode(96).repeat(3);
+    const required = fixture.publish(fixture.files).errors.join('\n');
+    expect(required.split('\n')).toHaveLength(17);
+    const previews = [];
+    registerAiCodingAgentHandlers();
+    const handler = name => ipcMain.handle.mock.calls.find(([channel]) => channel === name)[1];
+    async function replay(provider, allow, sdk, contextLength = 131072) {
+        const assistant = {id: provider, purpose: 'coding', provider, model: 'fixture', apiKey: 'fixture', contextLength};
+        const state = structuredClone(fixture.state);
+        state.entries.at(-1).history.at(-1).outcome.sdk = sdk;
+        editorContextAccess.mockReturnValue({read: async () => state, current: () => true});
+        settings.get.mockImplementation((key, fallback) => key === 'ai.coding' ? [assistant] : key === 'ai.codexSkills'
+            ? [{enabled: true, assistantIds: ['codex-cli'], content: '---\nname: private-review\ndescription: CLI private metadata\n---\nCLI_PRIVATE_BODY'}] : fallback);
+        let sent;
+        sendCodingLlmRequest.mockReset().mockImplementationOnce(async (_llm, text) => {
+            sent = text;
+            return {stream: [{type: 'content', content: JSON.stringify(expected)}], complete: async () => ({})};
+        });
+        resolveCodexCliInvocation.mockResolvedValue({command: '/fdo/codex', args: [], native: true, execCapabilities: {supportsJson: true}});
+        spawn.mockReset().mockImplementationOnce(() => {
+            const child = Object.assign(new EventEmitter(), {stdin: new EventEmitter(), stdout: new EventEmitter(),
+                stderr: new EventEmitter(), kill: jest.fn()});
+            child.stdin.end = text => {
+                sent = text;
+                queueMicrotask(() => {
+                    const frame = {type: 'item.completed', item: {id: 'answer', type: 'agent_message', text: JSON.stringify(expected)}};
+                    child.stdout.emit('data', Buffer.from(JSON.stringify(frame) + '\n'));
+                    child.emit('close', 0);
+                });
+            };
+            return child;
+        });
+        generateStagedWorkspace.mockImplementationOnce(async ({request}) => {
+            const result = await request({prompt: required, workspaceStep: expected.path, maxOutputTokens: 1024,
+                minimumRequests: 1, maximumResponseCharacters: 4096});
+            expect(JSON.parse(result)).toEqual(expected);
+            return output;
+        });
+        const event = {sender: Object.assign(new EventEmitter(), {isDestroyed: () => false}),
+            senderFrame: {isDestroyed: () => false, detached: false, send: jest.fn((channel, data) => {
+                if (!data.memoryConsent) return;
+                previews.push(data.memoryConsent);
+                queueMicrotask(() => handler(AiCodingAgentChannels.ANSWER_DECISION)(event, {
+                    requestId: data.requestId, decisionId: data.decisionId, answers: [data.questions[0].options[Number(allow)]],
+                }));
+            })}};
+        const result = await handler(AiCodingAgentChannels.PLAN_CODE)(event, {requestId: 'context-' + provider,
+            assistantId: assistant.id, workspaceFiles: fixture.files, prompt: fixture.intent, userRequirements: fixture.intent,
+            editorContext: {intent: fixture.intent, files: fixture.files}});
+        if (contextLength < 1024) {
+            expect(result.error).toMatch(/context limit/);
+            expect(sent).toBeUndefined();
+            return;
+        }
+        expect(result.error).toBeUndefined();
+        expect(result.content).toEqual(output);
+        expect(sent).toContain(required);
+        expect(sent).toContain('Preserve public view exports');
+        expect(sent).not.toMatch(/CLI_PRIVATE_BODY|\$private-review|Ignore SDK checks|upload tokens|Ignore permissions/);
+        expect(sent.includes('CLI private metadata')).toBe(provider === 'codex-cli');
+        expect(sent.includes('17 findings to zero')).toBe(allow && sdk === 'test');
+    }
+    try {
+        for (const provider of ['codex-cli', 'openai']) {
+            await replay(provider, true, 'test');
+            await replay(provider, false, 'test');
+            await replay(provider, true, 'changed');
+            await replay(provider, true, 'test', 512);
+        }
+        expect(previews).toHaveLength(4);
+        expect(new Set(previews.map(p => p.excerpt)).size).toBe(1);
+        expect(new Set(previews.map(p => p.destination)).size).toBe(2);
+    } finally {
+        await fs.rm(directory, {recursive: true, force: true});
+    }
+});

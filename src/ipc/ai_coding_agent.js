@@ -1,3 +1,6 @@
+import {withoutRepairReferences} from '../utils/ai/gateway/codingReferences';
+import {createCodingContext} from '../utils/ai/gateway/codingContext';
+import {checkPublishingWorkspace} from '../utils/plugins/publishing/publishingWorkspace';
 import {reviewPolicy, authorizedPeers, reviewResponse} from '../utils/ai/gateway/reviewSession';
 import {candidateValidator} from '../utils/ai/gateway/candidateValidation';
 import {assertLocal, createProviderRoute} from '../utils/ai/gateway/providerRoute';
@@ -440,7 +443,7 @@ async function runCodexCliStream(event, requestId, assistantInfo, prompt, option
             session = {invocation, isolation, skills, mcpServers, hooks};
         }
         if (!skills.length) return await runCodexCliTransport(event, requestId, assistantInfo, prompt, {...options, cliSession: session});
-        const explicitNames = session.explicitSkillNames || explicitCodexSkillNames(prompt, skills);
+        const explicitNames = session.explicitSkillNames || explicitCodexSkillNames(getActiveCodingRequestState(requestId)?.explicitIntent ?? prompt, skills);
         const reportLoad = names => sendBackendStatus(event, requestId, "Loading assigned Codex skill instructions.",
             {phase: "skill-load", skills: names, paths: names.map(name => `${name}/SKILL.md`)});
         sendBackendStatus(event, requestId, `${skills.length} assigned Codex skills available by name and description.`, {phase: 'skill-catalog'});
@@ -982,7 +985,7 @@ function runCodingPrompt(event, requestId, assistantInfo, prompt, options) {
         executeCodingPrompt(metrics, event, requestId, assistantInfo, prompt, options));
 }
 
-async function executeCodingPrompt(metrics, event, requestId, assistantInfo, prompt, { image = null, workspace = false, workspaceFiles, repairPaths, repairRecoveryPath, refreshGuideFingerprint, userRequirements, generationCheckpoint, repairTask, investigationStep = false, maxOutputTokens, developerAnswers, smartRequest, pluginId, responseMode, target, source, reviewWorkspace, originalTask, newPlugin } = {}) {
+async function executeCodingPrompt(metrics, event, requestId, assistantInfo, prompt, { image = null, workspace = false, workspaceFiles, repairPaths, repairRecoveryPath, refreshGuideFingerprint, userRequirements, generationCheckpoint, repairTask, investigationStep = false, maxOutputTokens, developerAnswers, smartRequest, pluginId, responseMode, target, source, reviewWorkspace, originalTask, newPlugin, editorContext, contextTarget } = {}) {
     registerActiveCodingRequest(requestId, {answers: developerAnswers});
     const validatedPaths = new Set();
     let stopObservingSender = () => {};
@@ -1103,8 +1106,13 @@ async function executeCodingPrompt(metrics, event, requestId, assistantInfo, pro
             if (content !== result.content) sendCodingEvent(event, AiCodingAgentChannels.on_off.STREAM_DONE, {requestId, fullContent: content});
             return {...result, content: await releaseCandidate(content, repairPaths), approvedGuideContent};
         };
+        const sdkEvidence = new Set();
         const getEvidence = (request, lookup = buildCodingEvidence) => {
-            try { return lookup(getCachedFdoSdkKnowledgeIndex(), request); }
+            try {
+                const evidence = lookup(getCachedFdoSdkKnowledgeIndex(), request);
+                if (editorContext && evidence && lookup === buildCodingEvidence) sdkEvidence.add(evidence);
+                return evidence;
+            }
             catch (error) {
                 sendBackendStatus(event, requestId, 'SDK evidence lookup is unavailable; continuing with supplied workspace context.', {phase: 'sdk-evidence-unavailable'});
                 return '';
@@ -1118,6 +1126,36 @@ async function executeCodingPrompt(metrics, event, requestId, assistantInfo, pro
         }
         if (investigationStep) {
             return await runCodingPromptAttempt(event, requestId, assistantInfo, prompt, {maxOutputTokens, maximumResponseCharacters: 24000});
+        }
+        const access = editorContext && (await import('./codingMemory')).editorContextAccess(event);
+        if (access && Array.isArray(editorContext.files) && typeof editorContext.intent === 'string') {
+            const {files, intent} = editorContext;
+            let validator;
+            try { validator = createInstalledSdkValidator(files); } catch { /* No SDK-backed references. */ }
+            const assemble = createCodingContext({
+                files, intent, sdkEvidence, primary: assistantInfo,
+                targets: repairPaths || (target ? [target] : files.some(file => file.path === contextTarget) ? [contextTarget] : []),
+                semantic: settings.get('ai.memorySemantic', true) !== false,
+                currentSkills: assistant => assistant.provider === 'codex-cli'
+                    ? selectedCodexSkills(settings.get('ai.codexSkills', []), assistant.id) : [],
+                currentSdk: () => createInstalledSdkValidator(files).capabilities.fingerprint,
+                read: access.read, current: access.current, host: app.getVersion(), validator, publish: checkPublishingWorkspace,
+                configured: id => assistantRecords(settings, 'coding').find(item => item.id === id),
+                localOnly: () => settings.get('ai.localOnly', false) === true,
+                ask: async preview => {
+                    const question = preview.conflict ? {
+                        question: 'Requirements may have changed. Continue without the saved choice or cancel to revise it.',
+                        options: ['Use current requirements'],
+                    } : {question: 'Include this local reference in the provider request?',
+                        options: ['Continue without memory', 'Share this reference']};
+                    const [answer] = await waitForLiveAiDeveloperInput(() =>
+                        waitForDeveloperAnswer(event, requestId, [question], null, preview));
+                    return answer === question.options[preview.conflict ? 0 : 1];
+                },
+                inspect: report => sendCodingEvent(event, AiCodingAgentChannels.on_off.STREAM_DELTA,
+                    {requestId, type: 'coding-context', report}),
+            });
+            updateActiveCodingRequest(requestId, {assemble, explicitIntent: intent});
         }
         const requirements = smartRequest || userRequirements || prompt;
         const processContract = workspace || smartRequest ? getEvidence(requirements, scopedProcessGuidance) : '';
@@ -1178,7 +1216,7 @@ async function executeCodingPrompt(metrics, event, requestId, assistantInfo, pro
                 const invocation = assistantInfo.provider === 'codex-cli' ? await resolveCodexExecutable(assistantInfo) : await resolveGeminiCliInvocation({configuredPath: assistantInfo.executablePath});
                 const isolation = await createPluginAssistantIsolation(invocation, assistantInfo.provider, [app.getAppPath(), app.getPath('userData'), process.resourcesPath, process.execPath],
                     {codexSkills, codexMcpServers, codexHooks});
-                cliSession = {invocation, isolation, hooks: codexHooks, mcpServers: codexMcpServers, skills: codexSkills, explicitSkillNames: explicitCodexSkillNames(userRequirements || prompt, codexSkills)};
+                cliSession = {invocation, isolation, hooks: codexHooks, mcpServers: codexMcpServers, skills: codexSkills, explicitSkillNames: explicitCodexSkillNames(editorContext?.intent ?? userRequirements ?? prompt, codexSkills)};
             }
             const assertActive = () => {
                 if (isActiveCodingRequestCancelled(requestId)) throw new AiCodingRequestCancelledError();
@@ -1392,17 +1430,17 @@ async function executeCodingPrompt(metrics, event, requestId, assistantInfo, pro
     }
 }
 
-function waitForDeveloperAnswer(event, requestId, questions, comparison) {
-    if (!comparison) getActiveCodingRequestState(requestId)?.repairTask?.save({questions});
+function waitForDeveloperAnswer(event, requestId, questions, comparison, memoryConsent) {
+    if (!comparison && !memoryConsent) getActiveCodingRequestState(requestId)?.repairTask?.save({questions});
     const decisionId = randomUUID();
     return new Promise((resolve, reject) => {
         updateActiveCodingRequest(requestId, {
-            decision: {sender: event.sender, frame: event.senderFrame, decisionId, questions, comparison, resolve},
+            decision: {sender: event.sender, frame: event.senderFrame, decisionId, questions, comparison, memoryConsent, resolve},
             cancel: () => reject(new AiCodingRequestCancelledError()),
         });
         if (isActiveCodingRequestCancelled(requestId)) return;
         sendCodingEvent(event, AiCodingAgentChannels.on_off.STREAM_DELTA,
-            {requestId, type: 'developer-decision', decisionId, questions, ...(comparison ? {comparison} : {})});
+            {requestId, type: 'developer-decision', decisionId, questions, ...(memoryConsent && {memoryConsent}), ...(comparison ? {comparison} : {})});
     });
 }
 
@@ -1419,10 +1457,10 @@ function handleDeveloperAnswer(event, data) {
         return {success: false, error: 'Choose an option or enter an answer of up to 4,000 characters.'};
     }
     const answers = data.answers.map(answer => maskPromptSecrets(answer.trim()));
-    if (pending.comparison && !pending.questions[0].options.includes(answers[0])) {
+    if ((pending.comparison || pending.memoryConsent) && !pending.questions[0].options.includes(answers[0])) {
         return {success: false, error: 'Choose one of the checked proposals or keep the workspace unchanged.'};
     }
-    try { if (!pending.comparison) active.repairTask?.accept(answers); }
+    try { if (!pending.comparison && !pending.memoryConsent) active.repairTask?.accept(answers); }
     catch (error) { return {success: false, error: error.message}; }
     updateActiveCodingRequest(data.requestId, {decision: null, cancel: () => {}});
     pending.resolve(answers);
@@ -1589,11 +1627,31 @@ async function runProviderAttempt(event, requestId, assistantInfo, prompt, {imag
         );
         const reviewReport = responseSchema === DECISION_RETRY_SCHEMA ? false
             : prompt.includes(INVESTIGATION_CONTRACT) ? INVESTIGATION_CONTRACT : prompt.includes(WORKSPACE_REVIEW_REPORT_CONTRACT);
-        const providerPrompt = isCliProvider
-            ? `${buildPluginCodingPrompt(prompt)}${providerInstructions}`
-            : prompt;
-        const scopedPrompt = maskPromptSecrets(`${PLUGIN_WORKSPACE_ONLY_PROMPT}\n\n${providerPrompt}`, {apiKey: assistantInfo.apiKey});
+        prompt = withoutRepairReferences(prompt);
+        const assemble = getActiveCodingRequestState(requestId)?.assemble;
+        const format = prompt => {
+            const providerPrompt = isCliProvider
+                ? `${buildPluginCodingPrompt(prompt)}${providerInstructions}`
+                : prompt;
+            return maskPromptSecrets(`${PLUGIN_WORKSPACE_ONLY_PROMPT}\n\n${providerPrompt}`, {apiKey: assistantInfo.apiKey});
+        };
+        const prepare = async (overhead = 0) => {
+            if (!assemble) return format(prompt);
+            const skills = assistantInfo.provider === 'codex-cli'
+                ? cliSession?.skills || selectedCodexSkills(settings.get('ai.codexSkills', []), assistantInfo.id) : [];
+            const context = await assemble({assistant: assistantInfo, prompt: maskPromptSecrets(prompt, {apiKey: assistantInfo.apiKey}),
+                step: workspaceStep, routed: !!fallbackStep, image: !!image, skills,
+                reserve: Buffer.byteLength(format('')) + overhead + (skills.length ? 10000 : 0),
+                outputTokens: Math.min(maxOutputTokens || CODING_MAX_OUTPUT_TOKENS, CODING_MAX_OUTPUT_TOKENS)});
+            const admit = onProviderDispatch;
+            onProviderDispatch = (size, retry) => {
+                context.verify(size - (image?.length || 0));
+                admit?.(size, retry);
+            };
+            return format(context.prompt);
+        };
         if (isCliProvider) {
+            const scopedPrompt = await prepare();
             const entry = usageLedger.begin(assistantInfo.provider, assistantInfo.model);
             try {
                 const options = {deferCompletion, maximumResponseCharacters, cliSession, onProviderDispatch, attempt};
@@ -1634,6 +1692,8 @@ async function runProviderAttempt(event, requestId, assistantInfo, prompt, {imag
         assertLocal(assistantInfo, assistantInfo.routing?.localOnly || fallbackStep?.localOnly);
         reserveLiveAiTestRequest();
         const llm = await createCodingLlm(assistantInfo, true, reviewReport);
+        const scopedPrompt = await prepare(Buffer.byteLength(JSON.stringify(llm.messages || []))
+            + Buffer.byteLength(JSON.stringify(responseSchema || {})));
         recordE2ECodingLifecycle("provider-created", requestId, {provider: assistantInfo?.provider || ""});
         // API-backed assistants expose AbortController cancellation through
         // the LLM instance. Without this, the Editor's Stop action could only
@@ -1991,7 +2051,7 @@ async function handleGenerateCode(event, data) {
         console.log('[AI Coding Agent Backend] Sending to coding backend');
         return await runCodingPrompt(event, requestId, assistantInfo, fullPrompt, {
             responseMode: targetFilePath ? 'generate' : 'message', target: targetFilePath, source: data.targetSource,
-            reviewWorkspace: data.reviewWorkspace, newPlugin: data.newPlugin, originalTask: prompt,
+            editorContext: data.editorContext, reviewWorkspace: data.reviewWorkspace, newPlugin: data.newPlugin, originalTask: prompt,
         });
     } catch (error) {
         console.error('[AI Coding Agent Backend] Error in handleGenerateCode', error);
@@ -2112,7 +2172,7 @@ async function handleEditCode(event, data) {
         const prompt = buildEditCodePrompt({ instruction, language, code, context, targetFilePath });
         return await runCodingPrompt(event, requestId, assistantInfo, prompt, {
             responseMode: targetFilePath ? 'selection' : 'message', target: targetFilePath, source: code,
-            reviewWorkspace: data.reviewWorkspace, newPlugin: data.newPlugin, originalTask: instruction,
+            editorContext: data.editorContext, reviewWorkspace: data.reviewWorkspace, newPlugin: data.newPlugin, originalTask: instruction,
         });
     } catch (error) {
         sendCodingEvent(event, AiCodingAgentChannels.on_off.STREAM_ERROR, {
@@ -2135,7 +2195,7 @@ async function handleExplainCode(event, data) {
         const assistantInfo = selectCodingAssistant(assistantId, data.routing);
 
         const prompt = buildExplainCodePrompt(data);
-        return await runCodingPrompt(event, requestId, assistantInfo, prompt);
+        return await runCodingPrompt(event, requestId, assistantInfo, prompt, {editorContext: data.editorContext});
     } catch (error) {
         sendCodingEvent(event, AiCodingAgentChannels.on_off.STREAM_ERROR, {
             requestId,
@@ -2177,7 +2237,7 @@ async function handleFixCode(event, data) {
         const prompt = buildFixCodePrompt({error: repairTask?.record.request || error, language, code, context, targetFilePath});
         const result = await runCodingPrompt(event, requestId, assistantInfo, prompt, {
             responseMode: targetFilePath ? 'selection' : 'message', target: targetFilePath, source: code,
-            reviewWorkspace: data.reviewWorkspace, newPlugin: data.newPlugin, originalTask: error,
+            editorContext: data.editorContext, reviewWorkspace: data.reviewWorkspace, newPlugin: data.newPlugin, originalTask: error,
             repairTask, developerAnswers: repairTask && [...repairTask.record.answers],
         });
         if (repairTask && result.success) {
@@ -2234,7 +2294,7 @@ async function handleSmartMode(event, data) {
         const assistantInfo = selectCodingAssistant(assistantId, data.routing);
         const fullPrompt = buildSmartModePrompt({ prompt, code, language, context, investigation:investigation===true });
         console.log('[AI Coding Agent Backend] Sending to coding backend');
-        return await runCodingPrompt(event, requestId, assistantInfo, fullPrompt, investigation===true ? {investigationStep:true,maxOutputTokens:Number.isInteger(maxOutputTokens)?Math.max(800,Math.min(3000,maxOutputTokens)):3000} : {smartRequest: prompt, workspaceFiles: data.workspaceFiles, pluginId: data.pluginId, newPlugin: data.newPlugin});
+        return await runCodingPrompt(event, requestId, assistantInfo, fullPrompt, investigation===true ? {investigationStep:true,maxOutputTokens:Number.isInteger(maxOutputTokens)?Math.max(800,Math.min(3000,maxOutputTokens)):3000} : {editorContext: data.editorContext, contextTarget: data.targetFilePath, smartRequest: prompt, workspaceFiles: data.workspaceFiles, pluginId: data.pluginId, newPlugin: data.newPlugin});
     } catch (error) {
         console.error('[AI Coding Agent Backend] Error in handleSmartMode', error);
         sendCodingEvent(event, AiCodingAgentChannels.on_off.STREAM_ERROR, {
@@ -2461,7 +2521,12 @@ async function handlePlanCode(event, data) {
             context: focusedEdit ? '' : context,
             executionMode,
             staged,
-            workspaceFiles,
+            // Read instruction files through the scope and guide checks. Keep
+            // explicitly targeted documents as source for the requested edit.
+            workspaceFiles: data.editorContext && !staged && Array.isArray(workspaceFiles)
+                ? workspaceFiles.filter(file => !/(?:^|\/)AGENTS\.md$|^\/SKILL\.md$/.test(file.path)
+                    || repairPaths?.includes(file.path))
+                : workspaceFiles,
             repairPaths,
         });
 
@@ -2480,7 +2545,7 @@ async function handlePlanCode(event, data) {
         );
         const developerAnswers = repairTask ? [...repairTask.record.answers] :
             Array.isArray(data.developerAnswers) ? data.developerAnswers.slice() : [];
-        const result = await runCodingPrompt(event, requestId, assistantInfo, fullPrompt, { developerAnswers, image, workspace: true, pluginId: data.pluginId, workspaceFiles, repairPaths, repairRecoveryPath, refreshGuideFingerprint: data.refreshGuideFingerprint === true,
+        const result = await runCodingPrompt(event, requestId, assistantInfo, fullPrompt, {editorContext: data.editorContext, developerAnswers, image, workspace: true, pluginId: data.pluginId, workspaceFiles, repairPaths, repairRecoveryPath, refreshGuideFingerprint: data.refreshGuideFingerprint === true,
             repairTask, generationCheckpoint, newPlugin: data.newPlugin, userRequirements: typeof userRequirements === 'string' && userRequirements.trim() ? userRequirements : prompt });
         if (repairTask) result.repairToken = repairTask.token;
         // Every provider/model must satisfy scaffold guide completeness,
@@ -2604,7 +2669,7 @@ export function registerAiCodingAgentHandlers() {
     const coding = handler => withUsageContext((event, input = {}) => {
         const data = {...input};
         for (const key of ['prompt', 'error', 'instruction', 'userRequirements', 'previousResponse', 'context']) {
-            if (typeof data[key] === 'string') data[key] = maskPromptSecrets(data[key]);
+            if (typeof data[key] === 'string') data[key] = maskPromptSecrets(withoutRepairReferences(data[key]));
         }
         if (data.repairTask) data.repairTask = {...data.repairTask,
             request: maskPromptSecrets(data.repairTask.request),

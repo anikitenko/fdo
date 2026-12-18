@@ -2,6 +2,7 @@ import CandidateReport from './CandidateReport';
 import FallbackRouting from './FallbackRouting';
 import {destination} from '../../utils/ai/gateway/providerProfile';
 import CodingMemory from './CodingMemory';
+import {DecisionCitations} from './DecisionMemory';
 import SavedRepair from './SavedRepair';
 import {publishingIntent, publishingTarget, publishingContext, wantsPublishingRepair} from './utils/publishingIntent';
 import {validatePublishingChange, readPublishingReport, manifestFeatureFindings} from './utils/publishingValidation';
@@ -67,6 +68,7 @@ import virtualFS from "./utils/VirtualFS";
 import {createVirtualFile} from "./utils/createVirtualFile";
 import {validateAiWorkspaceCandidate} from './utils/validateAiWorkspaceCandidate';
 import {readWorkspaceRepairScope} from '../../utils/plugins/validation/workspaceRepairScope';
+import {observeRepair} from './utils/repairOutcome';
 import {applyAiWorkspaceFiles} from './utils/applyAiWorkspaceFiles';
 import {SDK_KNOWLEDGE_BASELINE_QUERY, formatSdkKnowledgeContext, shouldUseFdoSdkKnowledge} from "../../utils/sdk/fdoSdkKnowledge.js";
 import {formatExternalReferenceContext, shouldUseExternalReferenceKnowledge} from "../../utils/ai/assistant/externalReferenceKnowledge.js";
@@ -761,6 +763,8 @@ export default function AiCodingAgentPanel({ codeEditor, response, setResponse, 
         setResponse(latest);
     }, [historyKey]);
     useEffect(() => virtualFS.notifications?.subscribe?.("snapshotSwitched", ({from, to}) => {
+        setMemoryChoices([]);
+        setContextReport(null);
         preparedRecoveryRef.current = null;
         applyingGenerationCheckpointRef.current = null;
         dispatchGenerationRecovery({type: 'reset'});
@@ -838,7 +842,31 @@ export default function AiCodingAgentPanel({ codeEditor, response, setResponse, 
         const approved = currentRouting?.enabled || currentRouting?.localOnly;
         const invoke = async data => {
             const owner = currentRequestRef.current;
-            const result = await window.electron.aiCodingAgent[method](data);
+            const agent = window.electron.aiCodingAgent;
+            let result;
+            if (!agent.memory || method === 'routeJudge' || data.investigation) {
+                result = await agent[method](data);
+            } else {
+                // Use current models, including unsaved edits. Detached retry drafts
+                // must never stand in for the developer's current workspace.
+                const files = getAllProjectFiles();
+                const baseline = validationWorkspaceKey(files);
+                const snapshot = virtualFS.fs.snapshotSwitchRevision;
+                let invalid = false;
+                const changed = () => {
+                    if (invalid || (snapshot === virtualFS.fs.snapshotSwitchRevision &&
+                        baseline === validationWorkspaceKey(getAllProjectFiles()))) return;
+                    invalid = true;
+                    Promise.resolve(agent.memory({op: 'sourceChanged'})).catch(() => {});
+                };
+                const dispose = ['fileContentChanged', 'fileCreated', 'fileRemoved', 'workspacePathsChanged', 'snapshotSwitched']
+                    .map(name => virtualFS.notifications?.subscribe?.(name, changed));
+                if (owner) owner.contextBaseline = baseline;
+                try {
+                    result = await agent[method]({...data, editorContext: {files, intent: owner?.userPrompt || data.userRequirements
+                        || data.instruction || data.error || data.prompt || ''}});
+                } finally { dispose.forEach(fn => fn?.()); }
+            }
             if (owner && currentRequestRef.current === owner && !data.investigation && method !== 'routeJudge') {
                 owner.gatewayTraceId = result?.gatewayTraceId;
             }
@@ -906,6 +934,8 @@ export default function AiCodingAgentPanel({ codeEditor, response, setResponse, 
     const [generationRecovery, dispatchGenerationRecovery] = useReducer(generationRecoveryReducer, initialGenerationRecovery);
     const recoveryFailure = generationRecovery.status === 'failed' ? generationRecovery.failure : null;
     const [uploadedImage, setUploadedImage] = useState(null);
+    const [memoryChoices, setMemoryChoices] = useState([]);
+    const [contextReport, setContextReport] = useState(null);
     const [verificationReports, setVerificationReports] = useState([]);
     const verificationSequence = useRef(0);
     const [verificationAttemptFloor, setVerificationAttemptFloor] = useState(0);
@@ -1050,10 +1080,17 @@ export default function AiCodingAgentPanel({ codeEditor, response, setResponse, 
         return () => {checkpointSequenceRef.current += 1;};
     }, [isLoading, selectedAssistant?.id, historyKey]);
 
+    useEffect(() => {
+        setMemoryChoices([]);
+        setContextReport(null);
+    }, [workspace, historyKey]);
+
     const beginStreamingRequest = (requestId) => {
         let estimateStorage;
         try { estimateStorage = window.localStorage; } catch { /* Optional history. */ }
         estimatorRef.current = createCodingEstimator({assistant: selectedAssistant || {}, storage: estimateStorage});
+        setMemoryChoices([]);
+        setContextReport(null);
         dispatchGenerationRecovery({type: 'start', requestId});
         streamingRequestIdRef.current = requestId;
         streamProgressRef.current = createAiCodingStreamProgress();
@@ -1349,6 +1386,10 @@ export default function AiCodingAgentPanel({ codeEditor, response, setResponse, 
                 applyingGenerationCheckpointRef.current = data.checkpoint.id;
                 return;
             }
+            if (data.type === 'coding-context') {
+                setContextReport(data.report);
+                return;
+            }
             if (data.type === 'candidate-report') {
                 setCandidateReport(data.report);
                 return;
@@ -1362,7 +1403,7 @@ export default function AiCodingAgentPanel({ codeEditor, response, setResponse, 
                 setResponse('');
                 investigationWait.current?.(true);
                 // Keep question text out of lifecycle logs and drafts out of the timeline.
-                setActivityEntries(entries => [...entries, ...data.questions.map(({question}, index) => ({
+                if (!data.memoryConsent) setActivityEntries(entries => [...entries, ...data.questions.map(({question}, index) => ({
                     id: `question:${data.requestId}:${data.decisionId}:${index}`,
                     message: question,
                     metadata: {phase: 'developer-question', requestId: data.requestId, decisionId: data.decisionId, index},
@@ -1706,10 +1747,10 @@ export default function AiCodingAgentPanel({ codeEditor, response, setResponse, 
             approve: async repair => {
                 assertBaseline();
                 const file = repair.file;
-                if (request?.repairToken && (await saveRepairStep(request, {op: 'approved', file})).approved) return true;
+                if (request?.repairToken && (await saveRepairStep(request, {op: 'approved', file, proposal: files})).approved) return true;
                 const accepted = await approveManifestRepair(repair);
                 assertCurrent();
-                if (accepted && request?.repairToken) await saveRepairStep(request, {op: 'manifest', file});
+                if (accepted && request?.repairToken) await saveRepairStep(request, {op: 'manifest', file, proposal: files});
                 return accepted;
             },
         });
@@ -3424,15 +3465,21 @@ Rules:
         assertSnapshotUnchanged();
         const {requestId, decisionId} = decision;
         const task = currentRequestRef.current;
-        const decisionBaseline = decision.comparison ? task?.reviewBaseline : task?.repairBaseline;
+        const decisionBaseline = decision.memoryConsent ? task?.contextBaseline : decision.comparison ? task?.reviewBaseline : task?.repairBaseline;
         if (decisionBaseline && decisionBaseline !== validationWorkspaceKey(getAllProjectFiles())) {
             throw new Error('Source changed while the question was open. Stop and start a fresh repair.');
         }
         const result = await window.electron.aiCodingAgent.answerDecision({requestId, decisionId, answers});
-        if (result?.success && panelMountedRef.current && !cancelledRequestIdsRef.current.has(requestId)) {
+        if (!decision.memoryConsent && result?.success && panelMountedRef.current && !cancelledRequestIdsRef.current.has(requestId)) {
             // Remember the accepted batch even if the next question arrived
             // before this IPC acknowledgement. Never attach it to a different task.
             if (!decision.comparison && task && task === currentRequestRef.current) {
+                const choices = decision.questions.flatMap((item, i) => {
+                    if (answerPaths(item, answers[i]).length || item.repairPathsByOption?.some(paths => paths.length)) return [];
+                    return [{text: answers[i].slice(0, 500), alternatives: item.options
+                        .filter(option => option !== answers[i] && !answerPaths(item, option).length).join(', ').slice(0, 500)}];
+                });
+                setMemoryChoices(previous => [...previous, ...choices]);
                 task.developerAnswers ??= [];
                 decision.questions.forEach((item, index) => {
                     task.developerAnswers.push({question: item.question, answer: answers[index]});
@@ -3448,8 +3495,8 @@ Rules:
             }));
             const snapshot = virtualFS.fs.version()?.version ?? '';
             const messages = decision.questions.flatMap(({question}, index) => [
-                {role: 'assistant', content: question, snapshot},
-                {role: 'user', content: answers[index], snapshot},
+                {role: 'assistant', content: question, snapshot, taskOnly: true},
+                {role: 'user', content: answers[index], snapshot, taskOnly: true},
             ]);
             saveConversation([...conversationRef.current, ...messages]);
         }
@@ -3628,7 +3675,9 @@ Rules:
 
         const verificationAttempt = ++verificationSequence.current;
         if (createSnapshot) setVerificationReports([]);
+        let outcomeChecks = [];
         const publishVerification = report => {
+            outcomeChecks = report.checks;
             verification.observe(report);
             setVerificationReports(previous => [...previous.filter(item => item.attempt !== verificationAttempt),
                 {...report, attempt: verificationAttempt}].slice(-10));
@@ -3700,6 +3749,7 @@ Rules:
         const sourceCheck = {id: 'source', label: 'Generated source rules', status: pluginValidation.errors.length ? 'failed' : 'passed',
             detail: pluginValidation.errors.join('\n')};
         publishVerification({changedPaths: files.map(file => file.path), checks: [sourceCheck]});
+        const outcome = observeRepair(requestMeta, 'workspace', existingWorkspaceFiles, files, protectTests);
         let candidateTestsFailed = false;
         let runnerUnavailable = false;
         let candidateTestResults = null;
@@ -3720,6 +3770,7 @@ Rules:
                 typecheck: window.electron.plugin?.typecheck,
                 runTests: window.electron.plugin?.runTests ? data => runCandidateTests(data, window.electron.plugin.runTests) : undefined,
                 onVerification: report => publishVerification({...report, checks: [sourceCheck, ...report.checks]}),
+                onUnavailable: check => outcome?.checked(outcomeChecks, true, check),
                 onTestFailure: (results, failure) => {
                     candidateTestsFailed = true;
                     candidateTestResults = results;
@@ -3740,6 +3791,7 @@ Rules:
             }));
         }
         prepared.assertCurrent?.();
+        outcome?.checked(outcomeChecks, pluginValidation.errors.length > 0, runnerUnavailable ? 'tests' : undefined);
         verification.finish(pluginValidation.errors.length > 0, cancelledRequestIdsRef.current.has(streamingRequestIdRef.current));
         if (pluginValidation.errors.length && (prepared.repair || requestMeta.localManifest)) {
             throw new Error('The source and manifest failed validation. No changes were applied.\n' + pluginValidation.errors.join('\n'));
@@ -3873,6 +3925,7 @@ Rules:
         const successCount = applyAiWorkspaceFiles({files, existingFiles: getAllProjectFiles(),
             write: createVirtualFile, remove: path => virtualFS.deleteFile(path, {exact: true}),
             assertScope: assertSnapshotUnchanged});
+        if (successCount) outcome?.applied(getAllProjectFiles());
         if (successCount && savedRequest) {
             savedRequest.appliedRepair = savedRequest.repairToken;
             delete savedRequest.repairToken;
@@ -3891,6 +3944,7 @@ Rules:
         setWorkspaceStage('Checking editor diagnostics');
         const problemsContext = await waitForProblemsContext({errorsOnly: true});
         if (problemsContext) {
+            outcome?.editorFailure(getAllProjectFiles());
             if (allowProblemsRetry && selectedAssistant?.id) {
                 const repairWorkspace = getAllProjectFiles();
                 const repairPaths = getProblemsRepairPaths(problemsContext, repairWorkspace);
@@ -4214,7 +4268,7 @@ ${problemsContext}`);
         if (fileTarget.error && !retainedReview) {setError(fileTarget.error); return;}
         const requestPrompt = String(promptOverride ?? prompt).trim() || (fileTarget.code && explicitAction === 'explain'
             ? 'Explain this code.' : fileTarget.code && explicitAction === 'fix' ? 'Fix confirmed errors in this code. Preserve unrelated behavior.' : '');
-        const publishing = publishingIntent(requestPrompt, conversationRef.current) && !isNewPluginCreationRequest(requestPrompt);
+        const publishing = publishingIntent(requestPrompt, conversationRef.current.filter(message => !message.taskOnly)) && !isNewPluginCreationRequest(requestPrompt);
         const publishingRepair = publishing && wantsPublishingRepair(explicitAction, requestPrompt);
         const investigationRequest = !publishing && explicitAction === 'smart' && !isNewPluginCreationRequest(requestPrompt) && (isInvestigationPrompt(requestPrompt)
             || /^(?:please )?(?:continue|keep going|go on)[.!]?$/i.test(requestPrompt) && responseRef.current.includes('Investigation actions:'));
@@ -5405,6 +5459,7 @@ ${problemsContext}`);
                 : currentRequestRef.current;
             return {success: false, mode, error};
         };
+        let outcome;
         const checkEdits = async changes => {
             const before = getAllProjectFiles();
             const scope = requestMeta.repairPaths || changes.map(file => file.path);
@@ -5413,6 +5468,8 @@ ${problemsContext}`);
             let prepared;
             try {
                 prepared = await prepareFeatureChanges(before, changes, scope);
+                outcome = observeRepair(requestMeta, 'edit', before, prepared.files);
+                let outcomeChecks = [], unavailable;
                 if (prepared.repair) {
                     const assertCurrent = () => {
                         prepared.assertCurrent();
@@ -5425,9 +5482,16 @@ ${problemsContext}`);
                         publishingReport: prepared.report, checkPublishing: window.electron.plugin?.checkPublishing,
                         build: window.electron.plugin?.build, typecheck: window.electron.plugin?.typecheck,
                         runTests: window.electron.plugin?.runTests ? data => runCandidateTests(data, window.electron.plugin.runTests) : undefined,
-                        assertActive: assertCurrent, onVerification: verification.observe,
+                        assertActive: assertCurrent,
+                        onVerification: report => {
+                            verification.observe(report);
+                            outcomeChecks = report.checks;
+                        },
+                        onTestFailure: (_, failure) => { if (failure?.runnerUnavailable) unavailable = 'tests'; },
+                        onUnavailable: check => outcome?.checked(outcomeChecks, true, check),
                     });
                     assertCurrent();
+                    outcome?.checked(outcomeChecks, errors.length > 0, unavailable);
                     verification.finish(errors.length > 0);
                     if (errors.length) return refuseCandidate(errors.join('\n') + '\nNo changes were applied.', 'manifest-validation');
                     applyAiWorkspaceFiles({files: prepared.files, existingFiles: before,
@@ -5439,6 +5503,7 @@ ${problemsContext}`);
                             else virtualFS.setFileContent(path, content);
                         },
                     });
+                    outcome?.applied(getAllProjectFiles());
                     return {success: true, mode: 'patched-with-manifest', appliedFilePaths: prepared.files.map(file => file.path)};
                 }
             } catch (error) {
@@ -5457,7 +5522,9 @@ ${problemsContext}`);
                 || currentRequestRef.current !== requestMeta) {
                 return refuseCandidate('Workspace changed during registry validation. Please retry.', 'stale-workspace');
             }
-            verification.observe({checks: [{id: 'publishing', status: result.status}]});
+            const checks = [{id: 'publishing', status: result.status}];
+            verification.observe({checks});
+            outcome?.checked(checks, result.errors.length > 0);
             if (result.errors.length) return refuseCandidate(result.detail, 'publishing');
             verification.finish(false);
             pushRequestStatus(result.detail, {phase: 'publishing'});
@@ -5539,6 +5606,7 @@ ${problemsContext}`);
                     }
                 });
 
+                outcome?.applied(getAllProjectFiles());
                 console.log('[AI Coding Agent] Search/replace patch applied successfully', {
                     blockCount: candidates.length,
                     replaceMode: groupedBlocks.size > 1
@@ -5613,6 +5681,7 @@ ${problemsContext}`);
             });
             if (targetFileContent && targetFilePath) {
                 virtualFS.setFileContent(targetFilePath, metadataPatchedText);
+                outcome?.applied(getAllProjectFiles());
                 return {
                     success: true,
                     mode: "patched-metadata-target-file",
@@ -5626,6 +5695,7 @@ ${problemsContext}`);
                 text: metadataPatchedText,
                 forceMoveMarkers: true,
             }], () => null);
+            outcome?.applied(getAllProjectFiles());
             codeEditor.focus();
             return {
                 success: true,
@@ -5694,6 +5764,7 @@ ${problemsContext}`);
             codeEditor.focus();
         }
         
+        outcome?.applied(getAllProjectFiles());
         console.log('[AI Coding Agent] Code inserted successfully', {
             replaceMode: targetFileContent ? "replace-target-file" : applyDecision.mode,
         });
@@ -5848,12 +5919,33 @@ ${problemsContext}`);
         );
     }
 
+    const guidanceEditor = {
+        assistantId: selectedAssistant?.id,
+        getFiles: getAllProjectFiles,
+        scope: () => JSON.stringify([virtualFS.sandboxName, virtualFS.fs.snapshotSwitchRevision || 0]),
+        baseline: () => validationWorkspaceKey(getAllProjectFiles()),
+        assertScope: assertSnapshotUnchanged,
+        checkpoint: createWorkspaceRestorePoint,
+        write: (path, content) => virtualFS.setFileContent(path, content),
+        async validate(files, workspaceFiles, assertActive) {
+            const plugin = window.electron.plugin;
+            let passed = false;
+            const errors = await validateAiWorkspaceCandidate({
+                files, workspaceFiles, readWorkspace: getAllProjectFiles, assertActive,
+                checkPublishing: plugin?.checkPublishing, typecheck: plugin?.typecheck, build: plugin?.build,
+                runTests: plugin?.runTests ? data => runCandidateTests(data, plugin.runTests) : undefined,
+                onVerification: report => { passed = report.checks.some(check => check.id === 'tests' && check.status === 'passed'); },
+            });
+            return !errors.length && passed;
+        },
+    };
+
     // Show message if no assistants available
     if (assistants.length === 0) {
         return (
             <div className={styles["ai-coding-agent-panel"]}>
                 <div className={styles["panel-content"]}>
-                    <CodingMemory key={workspace}/>
+                    <CodingMemory key={workspace} guidance={guidanceEditor} getFiles={getAllProjectFiles}/>
                     <NonIdealState
                         icon="warning-sign"
                         title="No Coding Assistants Available"
@@ -6014,7 +6106,22 @@ ${problemsContext}`);
                     {inputCapabilities.imageSupport === 'unknown' && <p>You can attach an image. The provider will check whether the selected model accepts it.</p>}
                 </FormGroup>
 
-                <CodingMemory key={workspace} busy={isLoading}/>
+                <CodingMemory key={workspace} guidance={guidanceEditor} busy={!!(isLoading || skillReview || decision)} choices={memoryChoices} getFiles={getAllProjectFiles}
+                    onChanged={() => {
+                        setContextReport(null);
+                        void window.electron.aiCodingAgent.memory({op: 'sourceChanged'});
+                    }}/>
+                {!!contextReport?.citations?.length && <DecisionCitations citations={contextReport.citations}/>}
+                {contextReport && <details>
+                    <summary>Coding context · {contextReport.destination}</summary>
+                    {contextReport.checks?.map(check => <p key={check.id}>
+                        Repair {check.id.slice(0, 8)} v{check.revision} · {check.status} · {check.reason}
+                    </p>)}
+                    {contextReport.items.map((item, i) => <p key={i}>
+                        <strong>{item.source} · {item.action}</strong> · {item.reason}
+                        <br/><small>{item.scope} · {item.use} · {item.bytes} bytes · revision {item.revision.slice(0, 12)}</small>
+                    </p>)}
+                </details>}
                 <FallbackRouting primary={selectedAssistant} assistants={assistants} value={currentRouting}
                     onChange={value => setRouting({...value, workspace})} busy={isLoading} status={handoff}/>
                 {candidateReport && <CandidateReport report={candidateReport}/>}

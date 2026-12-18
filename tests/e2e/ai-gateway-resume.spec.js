@@ -1,11 +1,11 @@
 const {test, expect, _electron: electron} = require('@playwright/test');
-const {launchElectronApp, closeElectronApp, openEditorWithMockedIPC} = require('./helpers/electronApp');
+const {launchElectronApp, closeElectronApp} = require('./helpers/electronApp');
 
 for (const pause of ['decision', 'validation']) test(`editor reload at ${pause} resumes the repair without replaying work`, async () => {
     test.setTimeout(120000);
     const app = await launchElectronApp(electron, {isolatedUserDataDir: true});
     try {
-        const page = await app.firstWindow();
+        const home = await app.firstWindow();
         await app.evaluate(() => {
             globalThis.repairCalls = 0;
             globalThis.maskSeen = false;
@@ -24,16 +24,28 @@ for (const pause of ['decision', 'validation']) test(`editor reload at ${pause} 
                     : Response.json(body);
             };
         });
-        await page.evaluate(() => window.electron.settings.ai.addAssistant({name: 'Gateway fixture', provider: 'ollama',
+        await home.evaluate(() => window.electron.settings.ai.addAssistant({name: 'Gateway fixture', provider: 'ollama',
             purpose: 'coding', model: 'test-model', defaultThinkingMode: 'off', apiKey: '',
             baseUrl: 'http://127.0.0.1:11434', contextLength: 65536}));
-        await openEditorWithMockedIPC(app, {pluginTemplate: 'blank', __useRealAssistants: true});
+        const opening = app.waitForEvent('window');
+        await home.evaluate(() => window.electron.system.openEditorWindow({name: 'Resume E2E', template: 'blank'}));
+        const page = await opening;
         const open = async () => {
             await page.waitForFunction(() => window.__editorTestApi?.getState().workspaceTreeIds.includes('/index.ts')
                 && window.__editorTestApi.getState().nodeModulesLoading === false);
             await page.getByRole('tab', {name: 'AI Coding Agent', exact: true}).click();
         };
         await open();
+        const memory = () => page.evaluate(() => window.electron.aiCodingAgent.memory({op: 'read'}));
+        // Model an existing project without a guide, as in the imported fixture.
+        // Fresh sandbox templates otherwise require a separate SDK guide review.
+        await page.evaluate(async () => {
+            window.__editorTestApi.deleteFile('/SKILL.md');
+            window.__editorTestApi.createSnapshot();
+            const invoke = window.electron.aiCodingAgent.memory;
+            const state = await invoke({op: 'configure', token: null, enabled: true});
+            await invoke({op: 'learning', token: state.token, enabled: true});
+        });
         const read = () => page.evaluate(() => window.__editorTestApi.getFileContent('/index.ts'));
         const source = await read();
         await app.evaluate((_, source) => {globalThis.repairSource = '// Reviewed\n' + source;}, source);
@@ -44,13 +56,14 @@ for (const pause of ['decision', 'validation']) test(`editor reload at ${pause} 
             .filter({hasText: 'Which comment should I add?'});
         const error = page.getByTestId('ai-coding-error');
         await expect(dialog.or(error)).toBeVisible({timeout: 20000});
-        await expect(error).toHaveCount(0);
+        expect(await error.allTextContents()).toEqual([]);
         const saved = page.getByTestId('saved-repair');
         const answer = dialog.getByRole('button', {name: /Reviewed/});
         if (pause === 'validation') {
             await answer.click();
             await expect(saved).toContainText('Source ready for local verification', {timeout: 20000});
         }
+        expect((await memory()).count).toBe(0);
         await page.reload();
         await open();
         expect(await read()).toBe(source);
@@ -69,9 +82,16 @@ for (const pause of ['decision', 'validation']) test(`editor reload at ${pause} 
         }
         await page.waitForFunction(() => window.__editorTestApi.getFileContent('/index.ts').includes('// Reviewed')
             || document.querySelector('[data-testid="ai-coding-error"]'), undefined, {timeout: 60000});
-        await expect(error).toHaveCount(0);
+        expect(await error.allTextContents()).toEqual([]);
+        // Running the sandbox render test selects Test and adds status text to the AI tab.
+        await page.getByRole('tab', {name: /AI Coding Agent/}).click({timeout: 5000});
         await expect(page.locator('#code-editor').getByText('Repair complete', {exact: true})).toBeVisible({timeout: 20000});
         await expect(saved).toHaveCount(0);
+        await expect.poll(async () => (await memory()).entries[0]?.history.at(-1).outcome).toMatchObject({
+            step: 'repair', checked: true, applied: true, claim: 'candidate', initial: 0, remaining: 0,
+        });
+        expect((await memory()).count).toBe(1);
+        expect(JSON.stringify(await memory())).not.toMatch(/sensitive-fixture|Reviewed|index\.ts/);
         expect((await read()).match(/\/\/ Reviewed/g)).toHaveLength(1);
         expect(await app.evaluate(() => globalThis.repairCalls)).toBe(2);
         expect(await app.evaluate(() => globalThis.maskSeen)).toBe(true);

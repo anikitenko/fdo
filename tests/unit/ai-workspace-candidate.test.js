@@ -80,7 +80,9 @@ test.each(['stop', 'edit', 'snapshot'])('discards candidate when %s happens duri
 });
 
 test('compiler failure or missing bridge never authorizes writes', async () => {
-    await expect(validateAiWorkspaceCandidate(context({build: undefined}))).rejects.toThrow('compiler is unavailable');
+    const onUnavailable = jest.fn();
+    await expect(validateAiWorkspaceCandidate(context({build: undefined, onUnavailable}))).rejects.toThrow('compiler is unavailable');
+    expect(onUnavailable).toHaveBeenCalledWith('build');
     await expect(validateAiWorkspaceCandidate(context({build: async () => {throw new Error('IPC disconnected');}}))).rejects.toThrow('IPC disconnected');
 });
 

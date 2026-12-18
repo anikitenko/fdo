@@ -5,7 +5,7 @@ import path from 'node:path';
 import {DatabaseSync} from 'node:sqlite';
 import {BrowserWindow, ipcMain} from 'electron';
 import PluginORM from '../../src/utils/persistence/PluginORM';
-import {bindCodingMemory, editorWorkspaceId, registerCodingMemory} from '../../src/ipc/codingMemory';
+import {bindCodingMemory, editorContextAccess, editorWorkspaceId, registerCodingMemory} from '../../src/ipc/codingMemory';
 import {createCodingMemory, closeCodingMemory} from '../../src/utils/persistence/codingMemory';
 import {openCodingMemoryDatabase} from '../../src/utils/persistence/codingMemoryDatabase.cjs';
 import {encryptDiagnostic, decryptDiagnostic} from '../../src/utils/persistence/osProtection';
@@ -27,7 +27,7 @@ const open = () => {
     db = openCodingMemoryDatabase(filename);
     const memory = createCodingMemory({request: (action, input) => db.execute(action, input, now)});
     run = (data = {op: 'read'}, token = null, key = scope) =>
-        memory(key, data.op === 'read' ? data : {...data, token});
+        memory(key, ['read', 'personalRead'].includes(data.op) ? data : {...data, token});
 };
 beforeEach(() => {
     jest.clearAllMocks();
@@ -94,11 +94,21 @@ test('a concurrent update and delayed save after clear cannot win with a stale t
     expect((await run()).entries).toEqual([]);
 });
 
+test('version one workspaces retain their encrypted notes and start with automatic capture off', async () => {
+    const saved = await run(create, (await run(enable)).token);
+    db.close();
+    const legacy = new DatabaseSync(filename);
+    legacy.exec('ALTER TABLE workspaces DROP COLUMN capture; PRAGMA user_version = 1');
+    legacy.close();
+    open();
+    expect(await run()).toEqual({...saved, capture: null});
+});
+
 test('migration is atomic, a failed revision leaves the original data and token intact', async () => {
     const saved = await run(create, (await run(enable)).token);
     const other = new DatabaseSync(filename);
     try {
-        expect(other.prepare('PRAGMA user_version').get().user_version).toBe(1);
+        expect(other.prepare('PRAGMA user_version').get().user_version).toBe(2);
         other.exec("CREATE TRIGGER interrupt BEFORE UPDATE ON workspaces BEGIN SELECT RAISE(ABORT, 'sensitive error'); END");
         const failure = await run({...note, op: 'edit', id: saved.entries[0].id, text: 'Never committed'}, saved.token);
         expect(failure.error).toMatch(/unavailable/);
@@ -160,6 +170,11 @@ test('only the bound main frame can access memory and same-name editors keep dif
     const saved = await send(a, {...create, token: ready.token});
     expect(saved.entries[0].history[0]).toMatchObject(note);
     const read = {op: 'read'};
+    const access = editorContextAccess(a);
+    expect(await access.read()).toEqual(saved);
+    await send(a, {op: 'sourceChanged'});
+    expect(access.current()).toBe(false);
+    expect(await access.read()).toBeUndefined();
     expect(await send(b, read)).toMatchObject({enabled: false, entries: []});
     expect(await send(same, read)).toEqual(saved);
     expect(same.sender.send).toHaveBeenCalledWith('ai-coding-agent:memory-changed');
@@ -168,6 +183,7 @@ test('only the bound main frame can access memory and same-name editors keep dif
     expect(await send(b, {...read, scope: saved.entries[0].scope})).toHaveProperty('error');
     for (const denied of [{...a, senderFrame: {...a.senderFrame}}, {...a, win: null}, {...a, win: b.win}]) {
         expect(await send(denied, read)).toHaveProperty('error');
+        expect(editorContextAccess(denied)).toBeUndefined();
     }
     const draft = editor(null, true);
     const initial = await send(draft, {...enable, token: null});
@@ -210,4 +226,34 @@ test('clearing Gateway traces and memory are independent and neither changes the
         expect(await run()).toEqual(off);
         expect(tasks.inspect(owner)).toEqual(task);
     } finally { traces.close(); }
+});
+
+test('review is mandatory for structured entries and workflows preserve fields through rollback', async () => {
+    const decision = {kind: 'workflow', text: 'Check the shortcuts', context: 'Editor', rationale: 'Portability',
+        alternatives: 'Detect platform', evidence: 'view.spec.ts', applies: 'Shortcut rendering', reconsider: 'Native APIs',
+        preconditions: 'SDK installed', steps: 'Check labels', checks: 'Run view tests', stop: 'Missing manifest'};
+    const {token} = await run(enable);
+    const review = {op: 'review', decision, reviewed: true};
+    expect(await run({...create, kind: 'workflow'}, token)).toHaveProperty('error');
+    expect(await run({...review, reviewed: false}, token)).toHaveProperty('error');
+    expect(await run({...review, decision: {...decision, steps: ''}}, token)).toHaveProperty('error');
+    const first = await run(review, token);
+    const id = first.entries[0].id;
+    expect(await run({...create, op: 'edit', id}, first.token)).toHaveProperty('error');
+    const second = await run({...review, id, decision: {...decision, steps: 'Check both labels'}}, first.token);
+    const restored = await run({op: 'rollback', revision: 1, id}, second.token);
+    expect(restored.entries[0].history.at(-1)).toMatchObject({decision, revision: 3, restoredFrom: 1});
+    expect(fs.readFileSync(filename).toString()).not.toContain('view.spec.ts');
+});
+
+test('explicit personal presets have a separate token, contain no project fields and never populate a workspace', async () => {
+    const update = {op: 'personalSave', shortcut: 'both'};
+    expect(await run({...update, text: 'private project'})).toHaveProperty('error');
+    const saved = await run(update);
+    expect(saved).toEqual({personalToken: expect.any(String), shortcut: 'both'});
+    expect(await run({op: 'personalRead'}, null, 'two')).toEqual(saved);
+    expect((await run(enable)).entries).toEqual([]);
+    expect((await run(enable, null, 'two')).entries).toEqual([]);
+    expect(await run(update)).toHaveProperty('error');
+    expect(await run({...update, shortcut: null}, saved.personalToken)).toMatchObject({shortcut: null});
 });

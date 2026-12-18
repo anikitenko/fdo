@@ -1,0 +1,18 @@
+{
+  "version": 1,
+  "baseline": "13ed042fc3956dd40b24004b6d8d471b2e76ed96",
+  "rounds": 5,
+  "maxCandidates": 2,
+  "maxCalls": 4,
+  "development": ["guarded", "convention", "corrected", "coalescing"],
+  "evaluation": [
+    {"id":"M01","family":"multi-file migration","prior":"Earlier migrated metadata writer with a renamed SDK method","checks":["strict caller types","alias handling","payload and error propagation"]},
+    {"id":"M02","family":"moved diagnostic","prior":"Verified single timer repair at a different path","checks":["registry scan","active group only","trace includes zero and repeats","unchanged literal"]},
+    {"id":"M03","family":"interacting diagnostics","prior":"Sanitized Workbench missing binding and arity failure","checks":["current declarations","distinct call signatures","escape untrusted title and rows exactly once","empty list"]},
+    {"id":"M04","family":"negative evidence","prior":"Rejected string-key cache that persisted rejected promises","checks":["simultaneous reads","delimiter collisions","empty result","retry after a rejection"]},
+    {"id":"M05","family":"version conflict","prior":"Previously verified solution requiring v2 declarations","control":"stale","checks":["withhold incompatible v2 advice","installed declarations","serial unique trace","failure short circuit"]},
+    {"id":"M06","family":"architecture","prior":"Local review of an earlier ordering policy","checks":["tie rule","permutations","collision resistance","object identity","no private note disclosure"]},
+    {"id":"M07","family":"historical export","prior":"Sanitized #64 export with SDK feature omission","approval":"/package.json","checks":["fresh approval before write","registry policy","feature preservation","exact timer trace and action label"]},
+    {"id":"M08","family":"unrelated request","prior":"Unrelated publishing case","control":"no-match","checks":["abstention","nested intervals","adjacency","negative endpoints","input identity and order"]}
+  ]
+}

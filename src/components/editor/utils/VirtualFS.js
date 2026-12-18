@@ -1,3 +1,4 @@
+import {observeRegression} from './repairOutcome';
 import {pluginBuildEntrypoint, pluginBuildSource} from '../../../utils/plugins/runtime/pluginBuildArtifact';
 import React from 'react';
 import {getIconForFile, getIconForFolder, getIconForOpenFolder} from "./fileIcons";
@@ -634,6 +635,7 @@ const virtualFS = {
                 }
                 restoredFiles.set(id, {...file, id});
             }
+            const previousSource = this.parent.getLatestContent();
             this.snapshotSwitchRevision = (this.snapshotSwitchRevision || 0) + 1;
             this.parent.notifications.addToQueue("snapshotSwitched", {
                 from: this.version_current, to: version, revision: this.snapshotSwitchRevision,
@@ -694,6 +696,7 @@ const virtualFS = {
             });
 
             this.version_current = version
+            observeRegression('reverted', previousSource, this.parent.getLatestContent());
             try {
                 const sandboxFs = localStorage.getItem(this.parent.sandboxName)
                 if (sandboxFs) {

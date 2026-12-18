@@ -13,7 +13,7 @@ const fingerprint = files => JSON.stringify(files.map(({path, content}) => [path
 
 // Compile a detached candidate, including retained dependencies. Never mutate
 // editor models while awaiting a build, and never apply over concurrent edits.
-export async function validateAiWorkspaceCandidate({files, workspaceFiles, readWorkspace, checkPublishing, publishingReport, newPlugin, build, typecheck, runTests, staticOnly = false, requiredInteractionPaths = [], requiredTestRuns = [], onTestStart, onTestFailure, assertActive, checkpoint, onVerification = () => {}}) {
+export async function validateAiWorkspaceCandidate({files, workspaceFiles, readWorkspace, checkPublishing, publishingReport, newPlugin, build, typecheck, runTests, staticOnly = false, requiredInteractionPaths = [], requiredTestRuns = [], onTestStart, onTestFailure, assertActive, checkpoint, onUnavailable, onVerification = () => {}}) {
     const report = {
         changedPaths: files.map(file => file.path),
         checks: [
@@ -28,6 +28,7 @@ export async function validateAiWorkspaceCandidate({files, workspaceFiles, readW
         ],
     };
     const emit = () => { try { onVerification(JSON.parse(JSON.stringify(report))); } catch { /* Observation cannot authorize or block application. */ } };
+    let unavailable;
     const update = (id, status, detail = '') => {
         Object.assign(report.checks.find(check => check.id === id), {status, detail: String(detail).slice(0, 12000)});
         emit();
@@ -92,6 +93,7 @@ export async function validateAiWorkspaceCandidate({files, workspaceFiles, readW
         else {
             update('types', 'running');
             if (typeof typecheck !== 'function') {
+                unavailable = 'types';
                 //noinspection ExceptionCaughtLocallyJS
                 throw new Error('Plugin TypeScript checker is unavailable. No generated files were applied.');
             }
@@ -116,6 +118,7 @@ export async function validateAiWorkspaceCandidate({files, workspaceFiles, readW
         else {
             update('build', 'running');
             if (typeof build !== 'function') {
+                unavailable = 'build';
                 //noinspection ExceptionCaughtLocallyJS
                 throw new Error('Plugin compiler is unavailable. No generated files were applied.');
             }
@@ -199,5 +202,6 @@ export async function validateAiWorkspaceCandidate({files, workspaceFiles, readW
             check.status = 'blocked'; check.detail = 'An earlier verification step did not complete successfully.';
         });
         emit();
+        if (unavailable) onUnavailable?.(unavailable);
     }
 }
