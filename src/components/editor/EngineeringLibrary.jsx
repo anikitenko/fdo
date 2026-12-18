@@ -24,9 +24,10 @@ function Contribution({entry, current, submit}) {
     return <details>
         <summary>{entry.strategy.technique} · case {id.slice(0,8)} · {current ? label(current.audience) : 'Private'}</summary>
         {current && <>
-            <Record record={current}/>
+            {current.stale ? <p>Contract changed. Sharing stopped. Withdraw this lesson and review a new repair.</p> :
+                <Record record={current}/>}
             <button type="button" onClick={() => submit({op: 'withdrawLesson', id})}>Withdraw to private</button>
-            <p>The published version stays available until replaced or withdrawn.</p>
+            {!current.stale && <p>The published version stays available until replaced or withdrawn.</p>}
         </>}
         <label>Proposed audience
             <select value={audience} onChange={e => {cancel(); select(e.target.value);}}>
@@ -40,7 +41,7 @@ function Contribution({entry, current, submit}) {
                 <option value="false">Concise</option>
             </select>
         </label>
-        {audience !== 'Private' && !preview && <button type="button" onClick={async () => {
+        {!current?.stale && audience !== 'Private' && !preview && <button type="button" onClick={async () => {
             const result = await submit({op: 'lessonPreview', ...fields});
             if (result?.preview) show(result);
         }}>Preview lesson</button>}
@@ -59,7 +60,7 @@ function Contribution({entry, current, submit}) {
 export default function EngineeringLibrary({view, submit}) {
     const {audiences, outgoing} = view.library;
     const reviewed = view.entries.filter(e => e.strategy?.status === 'reviewed' &&
-        ['timer','pagination'].includes(e.strategy.technique));
+        ['timer', 'pagination', 'retry', 'coalescing'].includes(e.strategy.technique));
     return <details>
         <summary>Engineering library · {audiences.length} subscription{audiences.length !== 1 && 's'} · {outgoing.length} contribution{outgoing.length !== 1 && 's'}</summary>
         <p>Private by default. Subscribe to receive matching lessons in this workspace. Each provider dispatch needs permission.</p>
@@ -70,7 +71,7 @@ export default function EngineeringLibrary({view, submit}) {
                 {active ? 'Unsubscribe from ' : 'Subscribe to '}{label(scope)}
             </button>;
         })}
-        <p>Contributing is separate. Review a tested timer or pagination strategy to preview a fixed lesson.
+        <p>Contributing is separate. Review a tested timer, pagination, retry or coalescing strategy to preview a fixed lesson.
             Editing the source case, changing retention or disabling memory withdraws affected lessons.
             Withdrawal cannot recall content already sent to a provider.</p>
         {reviewed.map(entry => <Contribution key={entry.id} entry={entry} submit={submit}

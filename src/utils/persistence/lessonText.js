@@ -1,6 +1,18 @@
 // Both review and dispatch expand the same closed, versioned vocabulary.
 // No captured strings (including versions, IDs and names) are interpolated.
 const templates = {
+    retry: [
+        'Transient read failures. Limit retries to three total attempts.',
+        'Back off exponentially, honor longer server delays within budget, stop on cancellation and preserve the last error.',
+        'Read retry v1 requires an idempotent GET with explicit retry ownership. Exclude writes, SDK retries, invalid input and permission failures.',
+        'Check throttling, exhaustion and cancellation during backoff.',
+    ],
+    coalescing: [
+        'Duplicate in-flight reads. Share only equivalent work within one read client.',
+        'Separate tenant, account, region, time window and canonical filters. Evict on settlement and cancel each caller independently.',
+        'Read sharing v1 requires immutable GET results and in-flight freshness. Exclude writes and uncertain identity or ownership.',
+        'Check concurrency, window isolation, rejection recovery and cancellation.',
+    ],
     pagination: [
         'Empty intermediate page. Follow the continuation token, even with no items.',
         'Keep item order, reject repeated tokens and respect cancellation before and after each fetch.',

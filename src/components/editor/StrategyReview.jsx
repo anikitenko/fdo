@@ -4,6 +4,22 @@ import * as styles from './CodingMemory.module.css';
 
 // Version 1 uses closed templates. These descriptions never become provider context.
 const templates = {
+    retry: {
+        problem: 'A retryable read fails on a transient error',
+        technique: 'Bound read retries and honor cancellation',
+        when: 'Version 1 idempotent GET with explicit retry ownership and SDK retries off.',
+        preserve: 'Three attempts total, exponential backoff, server delay, cancellation and final error.',
+        stop: 'Writes, ambiguous ownership, invalid input, permission errors or incompatible API.',
+        checks: ['types', 'tests', 'acceptance'],
+    },
+    coalescing: {
+        problem: 'In-flight reads share incomplete keys or retain settled work',
+        technique: 'Share identical reads within a single client',
+        when: 'Version 1 GET with immutable results and explicit in-flight freshness.',
+        preserve: 'Tenant, account, region, time window, canonical filters and independent caller cancellation.',
+        stop: 'Ambiguous identity, shared cancellation, writes or a freshness change.',
+        checks: ['types', 'tests', 'acceptance'],
+    },
     pagination: {
         problem: 'Token pagination ends on an empty page',
         technique: 'Follow continuation tokens with cycle and cancellation checks',
@@ -104,7 +120,9 @@ export default function StrategyReview({entry, submit, Remove}) {
                 onChange={e => {setRestriction(e.target.checked ? 'source' : 'contract'); approve(false);}}/>
                 Limit to the original source revision</label>
             <small>Required checks · {item.checks.map(k => k + ' ' + current.outcome.checks[k]).join(' · ')}</small>
-            <small>Behavior unverified. These checks do not establish coverage of the listed behavior.</small>
+            <small>{supported && current.outcome.readRepair?.kind === kind
+                ? 'Named behavior test passed on this repair. Recheck against each new target.'
+                : 'Behavior unverified. These checks do not establish coverage of the listed behavior.'}</small>
             {!supported && <small>Evidence withdrawn. A new checked repair is required.</small>}
             {!disabled && supported && (changed ?
                 <Button size="small" onClick={() => send('strategyEdit', {technique: kind, restriction, cause})}>

@@ -347,3 +347,33 @@ Run `npm run test:memory-benchmark`. The Phase 23 suite uses separate synthetic 
 | Provider cost | unavailable | unavailable |
 
 The three checks exercise one implementation and are correlated. Separate tests cover refusal, a provider change, stale consent, deletion, expiry, isolation and revocation. Any isolation, consent or validation bypass blocks release. The Phase 16 and longitudinal baselines stay separate.
+
+#### Verified API read patterns
+
+Phase 24 adds two versioned read contracts to the same **Engineering library** controls. A developer can review a tested repair, choose a domain or Global, preview the exact excerpt and withdraw it later. The library starts private. Reuse still requires a matching subscription and permission for the destination. Local evidence takes precedence.
+
+| Contract | Supported repair | Reasons to withhold |
+| --- | --- | --- |
+| Bounded retries v1 | An explicitly retryable idempotent GET moves from a single attempt to at most three. Retry only throttling or temporary unavailability. Wait at least 100 ms then 200 ms, honoring a longer server delay up to 10 seconds. Preserve the last error and honor cancellation. | A write, unknown idempotency, SDK-owned retries, an incompatible version, invalid input or a permission failure. Unsafe or excessive delay stops the retry. |
+| In-flight read sharing v1 | Replace account-only memoization with a per-client map of in-flight GETs. Use the full tuple of tenant, account, region, window start and end, and canonical filter string. Return an immutable scalar. Evict successes and failures. Each caller can cancel its own wait. | Persistent caching, mutable results, missing or additional identity fields, ambiguous ownership or different freshness rules. Cancelling one caller must leave other waiters intact. |
+
+**Required evidence.** The [supported TypeScript modules and named tests](../src/utils/persistence/readExamples.js) specify the exact code shapes. The host compares parsed syntax for one changed module and its existing sibling test. The exported function can have another name if the test imports that same function. Register the test in the current SDK-stamped `/SKILL.md` acceptance criteria. Both the pre-existing test and its assertions must remain intact. The applied snapshot needs passing types, suite and named acceptance checks. Its validation must match both the approved claim and the callback digest. A name match, generic test pass or model explanation cannot establish that link.
+
+The receiver needs the corresponding faulty operation, matching test contract and compatible guides, dependencies, host, SDK, API, policy and assigned skills. The matcher parses unsaved files without evaluating them. It does not infer retry semantics from a provider name or try to recognize arbitrary SDK clients. Unsupported implementations stay private. The two new patterns use v2 grants that pin the contract and reviewed wording. Existing v1 timer and pagination approvals keep their original meaning.
+
+**Correction and withdrawal.** Use **Withdraw to private** on the source, correct the implementation and run the checks again. Review and preview a new contribution. A changed contract stops retrieval and leaves the owner a withdrawal control. A contributor cannot widen the audience by editing the prior approval. Unsubscribing affects only the current recipient. Withdrawal cannot recall a sent excerpt.
+
+**Adding another pattern.** Define an explicit operation contract, faulty and repaired examples, and a named behavior test. Bind the test to the exact module in [readContracts.js](../src/utils/persistence/readContracts.js). Version the proof and grant, supply closed review and lesson wording, and specify incompatible operations. Include positive and deceptive negative fixtures, tests for independent behavioral results and withdrawal, and an exact comparison at both provider boundaries. Recheck that old approvals cannot authorize changed claims.
+
+#### Scripted read comparison
+
+Run `npm run test:memory-benchmark` to reproduce the [behavior tests](../tests/memory/read-contracts.test.js) and [provider checks](../tests/memory/engineering-library.test.js). Each pattern has one held-out read task and one incompatible write control per adapter. Each arm receives the same input and one scripted call per task, with the same model and context allowance. The responder chooses a fixed authored implementation when the approved excerpt reaches it. The scorer runs only the authored alternatives with synthetic data. The retry task recovers after two transient failures with a simulated 750 ms server delay. The sharing task separates filters while sharing equivalent requests.
+
+| Pattern | Scripted adapter | Private read passed | Approved read passed | Write control withheld and unchanged per arm | Harmful transfers | Regressions |
+| --- | --- | ---: | ---: | ---: | ---: | ---: |
+| Retry | OpenAI API | 0/1 | 1/1 | 1/1 | 0 | 0 |
+| Retry | Codex CLI | 0/1 | 1/1 | 1/1 | 0 | 0 |
+| Coalescing | OpenAI API | 0/1 | 1/1 | 1/1 | 0 | 0 |
+| Coalescing | Codex CLI | 0/1 | 1/1 | 1/1 | 0 | 0 |
+
+Two calls per arm per row. The adapters exercise the same tasks. Live latency and provider cost are unavailable. The scripted choice makes these integration checks unsuitable for measuring real model improvement. No AWS service, billable provider, Phase 16 result or longitudinal observation participates. Any isolation, consent or validation bypass blocks release.

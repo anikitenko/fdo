@@ -1,3 +1,4 @@
+import {readTarget, verifiedRead} from '../../persistence/readContracts';
 import {paginationIntent, pageContract} from '../../persistence/pageContract';
 import {lessonText} from '../../persistence/lessonText';
 import {evidenceSummary} from '../../persistence/evidenceLineage';
@@ -65,22 +66,26 @@ export function retrieveStrategies({
     )
         return [];
     const dependencies = dependencyIndex({files, targets, skills, capabilities});
-    if (targets.length === 1 && paginationIntent(intent) && pageContract(files.find(f => f.path === targets[0]))) {
-        const pages = state.entries.filter(e => {
+    const read = readTarget(files, targets, sdk, intent);
+    const pagination = targets.length === 1 && paginationIntent(intent) && pageContract(files.find(f => f.path === targets[0]));
+    if (read || pagination) {
+        const kind = read?.kind || 'pagination';
+        const related = state.entries.filter(e => {
             const item = e.history.at(-1);
-            return item.status === 'curated' && item.outcome?.pagination;
+            return item.status === 'curated' && (read ? item.outcome?.readRepair?.kind === kind : item.outcome?.pagination);
         });
-        if (pages.some(e => e.history.at(-1).outcome.claim === 'stale' || e.history.at(-1).outcome.rejected)) return [];
-        for (const entry of pages) {
+        if (related.some(e => e.history.at(-1).outcome.claim === 'stale' || e.history.at(-1).outcome.rejected)) return [];
+        for (const entry of related) {
             const {revision, outcome} = entry.history.at(-1);
             const refs = outcome.dependencies;
+            if (read && (verifiedRead(outcome) !== kind || read.environment !== outcome.readRepair.environment)) continue;
             if (!verified(outcome) || outcome.lineage?.external || entry.strategy?.status !== 'reviewed' ||
-                entry.strategy.technique !== 'pagination' || entry.strategy.caseRevision !== revision ||
+                entry.strategy.technique !== kind || entry.strategy.caseRevision !== revision ||
                 outcome.sdk !== sdk || outcome.host !== host || outcome.policy !== registryPolicyRevision ||
                 !refs?.complete || !dependencies.sameSkills(refs.skills) || !dependencies.relevant(refs) ||
                 dependencies.check(refs)) continue;
-            const text = lessonText('pagination', true);
-            const relevance = 'reviewed workspace pagination contract and matching dependencies';
+            const text = lessonText(kind, true);
+            const relevance = 'reviewed workspace ' + kind + ' contract and matching dependencies';
             onCheck?.({id: entry.id, revision, status: 'confirmed', reason: relevance});
             return [{source: 'repair', scope: 'workspace', revision: entry.id + '/' + revision, use: 'historical evidence',
                 priority: 10, sharing: 'ask', text, bytes: Buffer.byteLength(text), relevance}];

@@ -1,3 +1,4 @@
+import {readKind, verifiedRead} from './readContracts';
 import {randomUUID} from 'node:crypto';
 import {z} from 'zod';
 import {workspaceRevision} from '../ai/gateway/coreTasks';
@@ -6,7 +7,7 @@ import {registryPolicyRevision} from './repairOutcomes';
 
 // The version fixes the meaning of each technique and its checklist. Only
 // these identifiers and a reference to the protected case survive capture.
-const technique = z.enum(['pagination', 'timer', 'feature', 'object', 'binding', 'array', 'registry']);
+const technique = z.enum([...readKind.options, 'pagination', 'timer', 'feature', 'object', 'binding', 'array', 'registry']);
 const restriction = z.enum(['contract', 'source']);
 const cause = z.enum(['unknown', 'forbidden-global', 'feature-declaration']);
 export const strategySchema = z.strictObject({
@@ -22,6 +23,8 @@ export function techniques(o) {
     if (o?.lineage?.external || !o?.applied || !o.checked || o.rejected || o.reversal || o.claim === 'stale' ||
         Object.values(o.checks).some(s => s === 'failed' || s === 'blocked')) return [];
     const options = [];
+    const read = verifiedRead(o);
+    if (read) options.push(read);
     if (o.pagination && o.checks.types === 'passed' && o.checks.tests === 'passed') options.push('pagination');
     const registry = registryPass(o);
     for (const {kind} of o.patterns || []) {
@@ -62,6 +65,7 @@ export function strategyProblem(entry, entries, files, assistantId, services) {
         const skills = assistantId ? services.skills(assistantId) : [];
         if (!skills) return 'Assigned skills are unavailable.';
         const index = dependencyIndex({files, targets: [], skills, capabilities});
+        if (outcome.readRepair && !index.sameSkills(outcome.dependencies.skills)) return 'Assigned skills changed.';
         // The full candidate digest above covers applied files. The stored
         // source refs describe their pre-repair bytes (as in guidance review).
         const reason = index.check({...outcome.dependencies, sources: []});
