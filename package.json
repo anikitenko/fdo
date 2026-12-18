@@ -56,6 +56,8 @@
     "test:editor:unit": "node scripts/run-jest.cjs tests/unit/editor-snapshot-state.test.js tests/components/editor/EditorPage.test.jsx tests/components/editor/EditorChromeStatus.test.jsx tests/components/snapshots/SnapshotToolbarActions.test.jsx tests/components/snapshots/SnapshotPanel.test.jsx --runInBand",
     "test:editor:e2e": "playwright test tests/e2e/snapshots.e2e.spec.js",
     "test:router": "node scripts/run-jest.cjs tests/router-regression.test.js --runInBand",
+    "study:learning": "node tests/longitudinal/run.cjs",
+    "test:learning": "node --test tests/longitudinal/check.cjs",
     "test:memory-benchmark:codex": "node scripts/benchmark-codex-memory.cjs",
     "test:memory-benchmark": "node scripts/run-jest.cjs --runInBand tests/memory/ tests/unit/coding-memory.test.js tests/unit/coding-context.test.js tests/unit/decision-memory.test.js tests/unit/ai-gateway-tasks.test.js tests/unit/ai-manifest-repair.test.js",
     "test:fdo-benchmark": "node scripts/run-jest.cjs tests/fdo-retrieval-benchmark.test.js --runInBand",
