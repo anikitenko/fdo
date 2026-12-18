@@ -216,7 +216,7 @@ export default function CodingMemory({context, busy, choices, getFiles, onChange
             </label>}
             {limits && <small>{view.count} of {limits.entries} slots · Last {limits.revisions} revisions per entry ·
                 Retention continues while memory is off.</small>}
-            {view && !draft && <MemoryHealth key={view.token} view={view} context={context}
+            {view && !draft && <MemoryHealth key={'health-' + view.token} view={view} context={context}
                 section={section} refreshed={view.refreshed}/>}
             {view?.capacity?.skipped && <small>Last capture skipped · {view.capacity.skipped}</small>}
             {view?.capacity && !draft && <MemoryCapacity key={view.token} view={view} submit={submit}/>}
