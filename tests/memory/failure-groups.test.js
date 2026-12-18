@@ -18,17 +18,18 @@ const source = content => ({path: '/private.ts', content});
 const files = content => [...Object.entries(publishingFixture()).map(([name, text]) =>
     ({path: '/' + name, content: text})), source(content)];
 const original = 'window.clearTimeout(0)';
-let db, memory, sdk, directory, capture;
+let db, memory, sdk, directory, capture, assigned;
 function open() {
     db = openCodingMemoryDatabase(path.join(directory, 'cases.sqlite'));
     memory = createCodingMemory({request: db.execute}, {publish: checkPublishingWorkspace,
-        sdk: () => sdk, host: () => '1', skills: () => []});
+        sdk: () => sdk, host: () => '1', skills: () => assigned});
 }
 const read = () => memory('one', {op: 'read'});
 const send = async command => memory('one', {token: (await read()).token, ...command});
 beforeEach(async () => {
     directory = fs.mkdtempSync(path.join(os.tmpdir(), 'failures-'));
     sdk = 'a'.repeat(64);
+    assigned = [];
     open();
     await send({op: 'configure', enabled: true});
     capture = (await send({op: 'learning', enabled: true})).capture;
@@ -45,6 +46,29 @@ async function record(task, content, publishing = 'failed', assistantId = 'first
     if (publishing === 'passed') await memory('one', {op: 'applied', id, revision, capture, files: files(content)});
     return id;
 }
+test('only the group with the complete current skill revisions applies, regardless of assignment order', async () => {
+    const build = {name: 'build', content: 'Check output'};
+    const deploy = {name: 'deploy', content: 'Review artifacts'};
+    const none = await record('none', 'window.clearTimeout(1)');
+    assigned = [build];
+    const one = await record('one', 'window.clearTimeout(1)');
+    assigned = [build, deploy];
+    const both = await record('both', 'window.clearTimeout(1)');
+    const state = await read();
+    expect(state.failures).toHaveLength(3);
+    const lookup = {state, sdk, host: '1', files: files(original), intent: 'Fix publishing failure',
+        targets: ['/private.ts'], publish: checkPublishingWorkspace};
+    const matches = skills => matchingFailures({...lookup, skills}, registryPolicyRevision)
+        .flatMap(group => group.cases.map(item => item.id));
+
+    expect(matches([])).toEqual([none]);
+    expect(matches([build])).toEqual([one]);
+    expect(matches([deploy, build])).toEqual([both]);
+    expect(matches([deploy])).toEqual([]);
+    expect(matches([build, {...deploy, content: 'Updated instructions'}])).toEqual([]);
+    expect(matches([build, deploy, {name: 'test', content: 'Check coverage'}])).toEqual([]);
+});
+
 test('group verified operations across restart, preserve exceptions and withdraw corrected evidence', async () => {
     const a = await record('a', 'window.clearTimeout(1)');
     expect(await record('a', 'window.clearTimeout(1)')).toBe(a);
