@@ -1,0 +1,21 @@
+import React from 'react';
+import {FdoStatusBadge} from './FdoControls';
+
+// Task headers, Live activity and other task surfaces use the same vocabulary.
+export function statusTone(status) {
+    switch (status) {
+        case 'Running': return 'active';
+        case 'Ready for review':
+        case 'Approval needed': return 'review';
+        case 'Completed':
+        case 'Finished': return 'success';
+        case 'Repair needed': return 'warning';
+        case 'Needs attention':
+        case 'Failed': return 'danger';
+        default: return 'neutral';
+    }
+}
+
+export function FdoTaskStatus({status, icon, className}) {
+    return <FdoStatusBadge tone={statusTone(status)} icon={icon} className={className}>{status}</FdoStatusBadge>;
+}

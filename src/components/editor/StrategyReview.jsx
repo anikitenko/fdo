@@ -1,3 +1,4 @@
+import {FdoDisclosure} from '../common/FdoDisclosure';
 import React, {useState} from 'react';
 import {Button, HTMLSelect} from '@blueprintjs/core';
 import * as styles from './CodingMemory.module.css';
@@ -80,7 +81,7 @@ const templates = {
     },
 };
 
-export default function StrategyReview({entry, submit, Remove}) {
+export default function StrategyReview({entry, submit, Remove, expanded}) {
     const {strategy, techniques} = entry;
     const current = entry.history.at(-1);
     const [kind, setKind] = useState(strategy.technique);
@@ -94,8 +95,7 @@ export default function StrategyReview({entry, submit, Remove}) {
         restriction !== strategy.restriction || strategy.caseRevision !== current.revision;
     const send = (op, fields) => submit({op, id: entry.id, strategyId: strategy.id,
         strategyRevision: strategy.revision, ...fields});
-    return <details className={styles.revision}>
-        <summary>Repair strategy · {strategy.status} · v{strategy.revision}</summary>
+    return <FdoDisclosure className={styles.revision} defaultOpen={expanded} summary={<>Repair strategy · {strategy.status} · v{strategy.revision}</>}>
         <div className={styles.proposal}>
             <small>Local only · case {strategy.caseId.slice(0, 8)} v{strategy.caseRevision}</small>
             <strong>{item.problem}</strong>
@@ -141,5 +141,5 @@ export default function StrategyReview({entry, submit, Remove}) {
                 <Remove label="Forget strategy" onConfirm={() => send('strategyForget')}/>
             </div>
         </div>
-    </details>;
+    </FdoDisclosure>;
 }

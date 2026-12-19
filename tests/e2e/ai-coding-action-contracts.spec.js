@@ -74,7 +74,7 @@ test('explicit modes preserve their target, reply contract and Changes preferenc
             window.__editorTestApi.createFile('/index.ts', 'export const value = 1;');
             window.__editorTestApi.setEditorPosition(1, 1);
         });
-        await page.getByRole('tab', {name: 'AI Coding Agent', exact: true}).click();
+        await page.getByRole('tab', {name: 'AI Coding Assistant', exact: true}).click({modifiers: ['Shift']});
         const action = page.locator('#action-select'), input = page.locator('#prompt-input');
         const submit = page.getByRole('button', {name: 'Submit', exact: true});
         await action.selectOption('explain');
@@ -82,18 +82,18 @@ test('explicit modes preserve their target, reply contract and Changes preferenc
         await input.fill('Explain how to create /README.md. Focus on the supplied export.');
         await submit.click();
         await expect(page.getByTestId('ai-agent-working-dots')).toBeVisible();
-        const status = page.getByRole('dialog', {name: 'AI Coding Agent status'});
+        const status = page.getByRole('dialog', {name: 'AI Coding Assistant status'});
         const liveActivity = status.getByRole('list', {name: 'Coding activity'});
         await expect(liveActivity).toContainText('Thinking Codex started reasoning.');
         const readSearchGroup = liveActivity.getByTestId('ai-activity-group').filter({hasText: 'Read 3 files, ran 1 search'});
-        await expect(readSearchGroup.locator('summary')).toHaveText('Read 3 files, ran 1 search');
+        await expect(readSearchGroup.locator('[data-fdo-trigger]')).toHaveText('Read 3 files, ran 1 search');
         const [timelineWidth, summaryWidth] = await Promise.all([
             liveActivity.evaluate(list => list.clientWidth),
-            readSearchGroup.locator('summary').evaluate(summary => summary.getBoundingClientRect().width),
+            readSearchGroup.locator('[data-fdo-trigger]').evaluate(summary => summary.getBoundingClientRect().width),
         ]);
         expect(summaryWidth).toBeGreaterThan(timelineWidth * 0.9);
-        await expect(readSearchGroup).not.toHaveAttribute('open');
-        await readSearchGroup.locator('summary').evaluate(summary => summary.click());
+        await expect(readSearchGroup).toHaveAttribute('data-expanded', 'false');
+        await readSearchGroup.locator('[data-fdo-trigger]').evaluate(summary => summary.click());
         await expect(readSearchGroup).toContainText('/src/components/editor/AiCodingAgentPanel.jsx');
         await expect(readSearchGroup.locator('code')).toHaveCount(4);
         await expect(readSearchGroup).toContainText('Searched for “SEARCH|search|REPLACE”.');
@@ -105,7 +105,7 @@ test('explicit modes preserve their target, reply contract and Changes preferenc
         await app.evaluate(() => globalThis.reportCodingActivityThrough(20));
         const distanceFromLatest = () => liveActivity.evaluate(list => list.scrollHeight - list.clientHeight - list.scrollTop);
         await expect(liveActivity).toContainText('Processing step 20.');
-        await expect(readSearchGroup).toHaveAttribute('open', '');
+        await expect(readSearchGroup).toHaveAttribute('data-expanded', 'true');
         await expect(readSearchGroup.locator('code')).toHaveCount(4);
         await expect.poll(distanceFromLatest).toBeLessThanOrEqual(1);
         await liveActivity.evaluate(list => {list.scrollTop = 0;});
@@ -120,8 +120,8 @@ test('explicit modes preserve their target, reply contract and Changes preferenc
         await expect.poll(distanceFromLatest).toBeLessThanOrEqual(1);
         await app.evaluate(() => globalThis.reportLongCodingActivity());
         const longActivityGroup = liveActivity.getByTestId('ai-activity-group').filter({hasText: 'Read 1 file, ran 1 search'});
-        await expect(longActivityGroup.locator('summary')).toHaveText('Read 1 file, ran 1 search');
-        await longActivityGroup.locator('summary').click();
+        await expect(longActivityGroup.locator('[data-fdo-trigger]')).toHaveText('Read 1 file, ran 1 search');
+        await longActivityGroup.locator('[data-fdo-trigger]').click();
         await expect(longActivityGroup).toContainText(longPath);
         await expect(longActivityGroup).toContainText(longQuery);
         await expect(status.locator('p[aria-atomic="true"]')).toContainText(longStatus);
@@ -157,9 +157,9 @@ test('explicit modes preserve their target, reply contract and Changes preferenc
             .filter({hasText: 'Waiting for response 3 updates · 30s elapsed'});
         const reasoningStatusGroup = liveActivity.getByTestId('ai-activity-group')
             .filter({hasText: 'Model reasoning 3 updates · 30s elapsed'});
-        await expect(waitingStatusGroup.locator('summary'))
+        await expect(waitingStatusGroup.locator('[data-fdo-trigger]'))
             .toContainText('Waiting for response 3 updates · 30s elapsed');
-        await expect(reasoningStatusGroup.locator('summary'))
+        await expect(reasoningStatusGroup.locator('[data-fdo-trigger]'))
             .toContainText('Model reasoning 3 updates · 30s elapsed');
         const activeRow = liveActivity.locator('[data-active="true"]');
         await expect(activeRow).toHaveCount(1);
@@ -167,25 +167,25 @@ test('explicit modes preserve their target, reply contract and Changes preferenc
         await expect(activeRow.locator('[aria-label="Working"]')).toHaveCount(0);
         const alignment = await liveActivity.evaluate(list => {
             const rows = [...list.children];
-            const heading = row => row.querySelector('summary') || row.firstElementChild;
+            const heading = row => row.querySelector('[data-fdo-trigger] > span') || row.firstElementChild;
             const columns = row => {
                 const [rail, chevron, icon, content] = heading(row).children;
                 return [rail, chevron, icon, content].map(element => element.getBoundingClientRect().left);
             };
-            return [columns(rows[0]), columns(rows.find(row => row.querySelector('summary')))];
+            return [columns(rows[0]), columns(rows.find(row => row.querySelector('[data-fdo-trigger] > span')))];
         });
         alignment[0].forEach((left, index) => expect(Math.abs(left - alignment[1][index])).toBeLessThan(1));
-        const contentLeft = await reasoningStatusGroup.locator('summary > div').evaluate(element => element.getBoundingClientRect().left);
-        await reasoningStatusGroup.locator('summary').click();
+        const contentLeft = await reasoningStatusGroup.locator('[data-fdo-trigger] > span > span:last-child').evaluate(element => element.getBoundingClientRect().left);
+        await reasoningStatusGroup.locator('[data-fdo-trigger]').click();
         const expandedAlignment = await reasoningStatusGroup.evaluate(element => ({
-            content: element.querySelector('summary > div').getBoundingClientRect().left,
+            content: element.querySelector('[data-fdo-trigger] > span > span:last-child').getBoundingClientRect().left,
             details: element.querySelector('ol').getBoundingClientRect().left,
         }));
         expect(Math.abs(expandedAlignment.content - contentLeft)).toBeLessThan(1);
         expect(Math.abs(expandedAlignment.details - contentLeft)).toBeLessThan(1);
-        await reasoningStatusGroup.locator('summary').click();
+        await reasoningStatusGroup.locator('[data-fdo-trigger]').click();
         const animatedStyle = await activeRow.evaluate(element => {
-            const heading = element.querySelector('summary') || element.firstElementChild;
+            const heading = element.querySelector('[data-fdo-trigger] > span') || element.firstElementChild;
             const rail = getComputedStyle(heading.children[0], '::after');
             const icon = getComputedStyle(heading.children[2]);
             const label = getComputedStyle(heading.querySelector('strong'));
@@ -203,48 +203,55 @@ test('explicit modes preserve their target, reply contract and Changes preferenc
         expect(Math.abs(animatedStyle.railHeight - animatedStyle.contentHeight)).toBeLessThan(1);
         expect(animatedStyle.shadow).toBe('none');
         expect(animatedStyle.background).toBe('rgba(0, 0, 0, 0)');
-        await longActivityGroup.locator('summary').click();
+        await longActivityGroup.locator('[data-fdo-trigger]').click();
         await liveActivity.evaluate(list => { list.scrollTop = list.scrollHeight; });
         await activeRow.scrollIntoViewIfNeeded();
-        await liveActivity.screenshot({path: testInfo.outputPath('activity-dark.png'), animations: 'disabled'});
-        const theme = await liveActivity.evaluate(list => {
-            const darkAncestors = [];
-            for (let node = list.parentElement; node; node = node.parentElement) {
-                if (node.classList.contains('bp6-dark')) darkAncestors.push(node);
-            }
-            const darkText = getComputedStyle(list).getPropertyValue('--activity-text').trim();
-            const darkHighlight = getComputedStyle(list).getPropertyValue('--activity-text-highlight').trim();
-            list.__themeTest = {darkAncestors, css: list.getAttribute('style')};
-            darkAncestors.forEach(node => node.classList.remove('bp6-dark'));
-            list.style.color = '#1c2733';
-            list.style.backgroundColor = '#fff';
-            list.style.width = '260px';
-            return {darkText, darkHighlight, lightText: getComputedStyle(list).getPropertyValue('--activity-text').trim(),
-                lightHighlight: getComputedStyle(list).getPropertyValue('--activity-text-highlight').trim()};
-        });
-        expect(theme.darkText).not.toBe(theme.lightText);
-        const contrast = (foreground, background) => {
-            const luminance = hex => {
-                const channels = hex.match(/[0-9a-f]{2}/gi).map(value => parseInt(value, 16) / 255)
-                    .map(value => value <= .04045 ? value / 12.92 : ((value + .055) / 1.055) ** 2.4);
-                return channels[0] * .2126 + channels[1] * .7152 + channels[2] * .0722;
-            };
-            const values = [luminance(foreground), luminance(background)].sort((a, b) => b - a);
-            return (values[0] + .05) / (values[1] + .05);
+        const appearance = page.getByLabel('AI Coding Assistant appearance');
+        const originalTheme = await appearance.inputValue();
+        const originalWidth = await liveActivity.evaluate(list => list.style.width);
+        // Resolve light-dark() in the real assistant scheme. Custom properties
+        // themselves contain CSS expressions, not the rendered RGB colors.
+        const palette = async theme => {
+            await appearance.selectOption(theme);
+            await expect(status).toHaveAttribute('data-bp-color-scheme', theme);
+            return liveActivity.evaluate(list => {
+                const sample = document.createElement('span');
+                list.append(sample);
+                const resolve = token => {
+                    sample.style.color = 'var(' + token + ')';
+                    return getComputedStyle(sample).color;
+                };
+                const result = {
+                    ink: resolve('--activity-text'), highlight: resolve('--activity-text-highlight'),
+                    background: getComputedStyle(list.closest('[role=dialog]')).backgroundColor,
+                };
+                sample.remove();
+                return result;
+            });
         };
-        for (const color of [theme.darkText, theme.darkHighlight]) expect(contrast(color, '#2f343c')).toBeGreaterThanOrEqual(4.5);
-        for (const color of [theme.lightText, theme.lightHighlight]) expect(contrast(color, '#ffffff')).toBeGreaterThanOrEqual(4.5);
+        const dark = await palette('dark');
+        await liveActivity.screenshot({path: testInfo.outputPath('activity-dark.png'), animations: 'disabled'});
+        const light = await palette('light');
+        expect(dark.ink).not.toBe(light.ink);
+        const luminance = rgb => {
+            const channels = rgb.match(/\d+/g).map(value => Number(value) / 255)
+                .map(value => value <= .04045 ? value / 12.92 : ((value + .055) / 1.055) ** 2.4);
+            return channels[0] * .2126 + channels[1] * .7152 + channels[2] * .0722;
+        };
+        for (const {ink, highlight, background} of [dark, light]) {
+            for (const color of [ink, highlight]) {
+                const [bright, dim] = [luminance(color), luminance(background)].sort((a,b) => b - a);
+                expect((bright + .05) / (dim + .05)).toBeGreaterThanOrEqual(4.5);
+            }
+        }
+        await liveActivity.evaluate(list => { list.style.width = '260px'; });
         await activeRow.scrollIntoViewIfNeeded();
         await liveActivity.screenshot({path: testInfo.outputPath('activity-light-narrow.png'), animations: 'disabled'});
-        await liveActivity.evaluate(list => {
-            list.__themeTest.darkAncestors.forEach(node => node.classList.add('bp6-dark'));
-            if (list.__themeTest.css === null) list.removeAttribute('style');
-            else list.setAttribute('style', list.__themeTest.css);
-            delete list.__themeTest;
-        });
+        await liveActivity.evaluate((list, width) => { list.style.width = width; }, originalWidth);
+        await appearance.selectOption(originalTheme);
         await page.emulateMedia({reducedMotion: 'reduce'});
         const reducedMotionStyle = await activeRow.evaluate(element => {
-            const heading = element.querySelector('summary') || element.firstElementChild;
+            const heading = element.querySelector('[data-fdo-trigger] > span') || element.firstElementChild;
             const rail = getComputedStyle(heading.children[0], '::before');
             const highlight = getComputedStyle(heading.children[0], '::after');
             const label = getComputedStyle(heading.querySelector('strong'));
@@ -261,7 +268,7 @@ test('explicit modes preserve their target, reply contract and Changes preferenc
         expect(await textOverflow()).toEqual({horizontalOverflow: [], outOfBoundsText: []});
         const viewportViolations = () => status.evaluate(element => {
             const bounds = element.getBoundingClientRect();
-            const close = element.querySelector('button[aria-label="Close AI Coding Agent status"]').getBoundingClientRect();
+            const close = element.querySelector('button[aria-label="Close AI Coding Assistant status"]').getBoundingClientRect();
             return {
                 left: bounds.left < 0,
                 top: bounds.top < 0,
@@ -317,25 +324,32 @@ test('explicit modes preserve their target, reply contract and Changes preferenc
         await page.emulateMedia({reducedMotion: 'reduce'});
         expect(await status.getByRole('progressbar').evaluate(el => getComputedStyle(el, '::after').animationName)).toBe('none');
         await page.emulateMedia({reducedMotion: 'no-preference'});
-        await status.getByRole('button', {name: 'Close AI Coding Agent status'}).click();
+        await status.getByRole('button', {name: 'Close AI Coding Assistant status'}).click();
         await app.evaluate(() => globalThis.finishCodingActivityReply());
         await expect(page.getByText('Explanation Ready', {exact: true})).toBeVisible();
         await expect(page.getByTestId('ai-agent-working-dots')).toHaveCount(0);
+        const section = name => page.getByRole('navigation', {name: 'Task sections'}).getByRole('button', {name, exact: true}).click();
+        await section('Activity');
         await expect(page.getByText(/^Last request activity/)).toBeVisible();
+        await section('Conversation');
         await expect(page.getByTestId('ai-coding-response')).toContainText('exports a constant');
         await expect(page.getByRole('button', {name: 'Apply proposed changes'})).toHaveCount(0);
         await action.selectOption('edit');
         await expect(page.locator('#ai-change-mode')).toHaveValue('apply');
+        const settings = () => page.getByRole('button', {name: 'Agent settings', exact: true}).click();
+        await settings();
+        await expect(page.getByTestId('ai-action-contract')).toBeVisible();
         await expect(page.getByTestId('ai-action-contract')).toContainText('Open file /index.ts');
+        await section('Conversation');
         await input.fill('Keep the exported value equal to one.');
         await submit.click();
         await expect(page.locator('#code-editor').getByText('No Changes Proposed', {exact: true})).toBeVisible();
-        await status.getByRole('button', {name: 'Close AI Coding Agent status'}).click();
+        await status.getByRole('button', {name: 'Close AI Coding Assistant status'}).click();
         await action.selectOption('generate');
         await input.fill('Generate an exported value.');
         await submit.click();
         await expect(page.locator('#code-editor').getByText('Clarify the Proposal', {exact: true})).toBeVisible();
-        await status.getByRole('button', {name: 'Close AI Coding Agent status'}).click();
+        await status.getByRole('button', {name: 'Close AI Coding Assistant status'}).click();
         await expect(page.getByRole('button', {name: 'Apply proposed changes'})).toHaveCount(0);
         expect(await page.evaluate(() => window.__editorTestApi.getFileContent('/index.ts'))).toBe('export const value = 1;');
         const calls = await app.evaluate(() => globalThis.__actionCalls);
@@ -343,6 +357,7 @@ test('explicit modes preserve their target, reply contract and Changes preferenc
         expect(calls[0]).toMatchObject({targetFilePath: '/index.ts', code: 'export const value = 1;'});
         expect(calls[0].prompt).toContain('Focus on the supplied export');
         expect(calls[1]).toMatchObject({targetFilePath: '/index.ts', code: 'export const value = 1;'});
+        await settings();
         await page.getByTestId('ai-action-contract').scrollIntoViewIfNeeded();
         await page.screenshot({path: testInfo.outputPath('action-contracts.png')});
     } finally {await closeElectronApp(app);}
@@ -371,13 +386,15 @@ test('incomplete module notice fits the panel and resumes the original plan with
         }, checkpointId);
         const page = await openEditorWithMockedIPC(app, {__useRealAssistants: true});
         await page.waitForFunction(() => window.__editorTestApi?.getState().nodeModulesLoading === false);
-        await app.evaluate(({BrowserWindow}) => BrowserWindow.getFocusedWindow().setContentSize(1100, 900));
+        await app.evaluate(({BrowserWindow}, url) => {
+            BrowserWindow.getAllWindows().find(w => w.webContents.getURL() === url).setContentSize(1100, 900);
+        }, page.url());
         const gutter = await page.locator('[class*="gutter-row-editor-terminal"]').boundingBox();
         await page.mouse.move(gutter.x + gutter.width / 2, gutter.y + gutter.height / 2);
         await page.mouse.down();
         await page.mouse.move(gutter.x + gutter.width / 2, 170, {steps: 12});
         await page.mouse.up();
-        await page.getByRole('tab', {name: 'AI Coding Agent', exact: true}).click();
+        await page.getByRole('tab', {name: 'AI Coding Assistant', exact: true}).click({modifiers: ['Shift']});
         await page.locator('#action-select').selectOption('plan');
         await page.locator('#prompt-input').fill(requirements);
         await page.getByRole('button', {name: 'Submit', exact: true}).click();
@@ -388,11 +405,11 @@ test('incomplete module notice fits the panel and resumes the original plan with
         await notice.getByText('Incomplete file response').click();
         await page.mouse.move(1, 1);
         await notice.screenshot({path: testInfo.outputPath('incomplete-file.png'), animations: 'disabled'});
-        await notice.locator('summary').click();
+        await notice.locator('[data-fdo-trigger]').click();
         await notice.evaluate(el => {el.style.maxWidth = '280px';});
         await notice.scrollIntoViewIfNeeded();
         await page.mouse.move(1, 1);
-        const fits = await notice.evaluate(el => [el, el.querySelector('pre'), el.querySelector('details')]
+        const fits = await notice.evaluate(el => [el, el.querySelector('pre'), el.querySelector('[data-fdo-disclosure]')]
             .every(node => node.scrollWidth <= node.clientWidth + 1));
         expect(fits).toBe(true);
         await notice.screenshot({path: testInfo.outputPath('incomplete-file-narrow.png')});

@@ -1,5 +1,7 @@
+import {FdoDisclosure} from '../common/FdoDisclosure';
 import React, {useEffect, useRef, useState} from 'react';
 import {learningReport} from './utils/learningReports';
+import {StudyChart} from './LearningCharts';
 import * as styles from './CodingMemory.module.css';
 
 const last = entry => entry.history.at(-1);
@@ -41,7 +43,7 @@ function Curve({points}) {
     </figure>;
 }
 
-export function ReportView({report}) {
+export function ReportView({report, interactive = false}) {
     const [index, select] = useState(0);
     const s = report.sections[index];
     const fields = ['Technical success','Preference agreement','ms / success','USD / success'];
@@ -56,7 +58,7 @@ export function ReportView({report}) {
         </label>}
         <p role="status">{s.labels.join(' · ')}</p>
         {s.sample && <p>{s.sample} · {s.uncertainty}</p>}
-        {s.curve && <Curve points={s.curve}/>}
+        {s.curve && (interactive ? <StudyChart key={index} checkpoints={s.checkpoints}/> : <Curve points={s.curve}/>)}
         <div className={styles.metrics} role="region" aria-label="Comparison table" tabIndex={0}>
             <table><caption>{s.title}</caption>
                 <thead><tr>{columns.map(h => <th key={h} scope="col">{h}</th>)}</tr></thead>
@@ -67,7 +69,7 @@ export function ReportView({report}) {
         </div>
     </>;
 }
-function Benchmarks() {
+export function Benchmarks({expanded}) {
     const [data, set] = useState(null);
     const seq = useRef(0);
     async function open(event) {
@@ -85,27 +87,27 @@ function Benchmarks() {
             if (id === seq.current) set({error: true});
         }
     }
-    return <details>
-        <summary>Measured outcomes · local reports</summary>
+    return <FdoDisclosure defaultOpen={expanded} summary="Measured outcomes · local reports">
         <p>Choose a redacted benchmark JSON file up to 4 MiB. Results belong to that study. Opening a file runs no experiment.</p>
         <label>Benchmark report<input type="file" accept=".json,application/json" onChange={open}/></label>
         {data?.error && <p role="alert">Unsupported, inconsistent or unreadable report.</p>}
         {data?.stale && <p role="alert">Stale report · file or study date is over 90 days old or unavailable.</p>}
-        {data?.report && <ReportView key={data.id} report={data.report}/>}
-    </details>;
+        {data?.report && <ReportView key={data.id} report={data.report} interactive={expanded}/>}
+    </FdoDisclosure>;
 }
 
-export default function MemoryHealth({view, context, section, refreshed}) {
+export default function MemoryHealth({view, context, section, refreshed, navigate}) {
     const h = health(view);
     function inspect(id) {
+        if (navigate) return navigate(id === 'capacity' ? 'capacity' : 'memory', id);
         const target = section.current.querySelector('[data-memory="' + id + '"]');
         if (!target) return;
-        target.open = true;
-        target.querySelector('summary')?.focus();
+        const trigger = target.querySelector('[data-fdo-trigger]');
+        if (trigger?.getAttribute('aria-expanded') === 'false') trigger.click();
+        trigger?.focus();
     }
     return <>
-        <details>
-            <summary>Memory health · current workspace</summary>
+        <FdoDisclosure summary="Memory health · current workspace">
             {!h ? <p>History unavailable. Memory is off or protected records cannot be opened.</p> : <>
                 <p role="status">Refreshed {new Date(refreshed).toLocaleString()} · {view.count}/{view.limits.entries} slots · {h.sources} {h.sources === 1 ? 'source' : 'sources'} · {h.revisions} retained revisions</p>
                 <p>{h.verified} verified · {h.pending} strategies awaiting review · {h.stale} stale · {h.conflicts} conflicting · {h.disabled} disabled · {h.expiring} expire within seven days</p>
@@ -127,7 +129,7 @@ export default function MemoryHealth({view, context, section, refreshed}) {
                     </p>;
                 })}
             </>}
-        </details>
-        <Benchmarks/>
+        </FdoDisclosure>
+        {!navigate && <Benchmarks/>}
     </>;
 }

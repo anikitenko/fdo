@@ -1,0 +1,98 @@
+/* The editor, monitor, detached host and portal container all opt in here.
+   Never style the IDE through a global Blueprint theme or body selector. */
+.theme {
+    composes: host from "../common/FdoFeedback.module.css";
+    --coding-bg: var(--fdo-bg);
+    --coding-rail: var(--fdo-rail);
+    --coding-code: var(--fdo-code);
+    --coding-entry: var(--fdo-entry);
+    --coding-hover: var(--fdo-hover);
+    --coding-line: var(--fdo-line);
+    --coding-ink: var(--fdo-ink);
+    --coding-body: var(--fdo-body);
+    --coding-muted: var(--fdo-muted);
+    --coding-accent: var(--fdo-accent);
+    --coding-fill: var(--fdo-fill);
+    --coding-on-fill: var(--fdo-on-fill);
+    --coding-tint: var(--fdo-tint);
+    --coding-violet: var(--fdo-violet);
+    --coding-warning: var(--fdo-warning);
+    --coding-danger: var(--fdo-danger);
+    --coding-good: var(--fdo-good);
+    --coding-blue: var(--fdo-blue);
+    --coding-mono: var(--fdo-mono);
+    --coding-font: var(--fdo-font);
+    color: var(--coding-ink);
+    font: var(--fdo-text);
+    accent-color: var(--coding-accent);
+    -webkit-font-smoothing: antialiased;
+}
+.theme[data-bp-color-scheme="light"] { color-scheme: light; }
+.theme[data-bp-color-scheme="dark"] { color-scheme: dark; }
+.theme * { scrollbar-width: thin; scrollbar-color: var(--coding-muted) transparent; }
+.theme :is(button, input, textarea, select, a, [tabindex="0"]):focus-visible {
+    outline: 2px solid var(--fdo-focus);
+    outline-offset: -2px;
+}
+.theme :is(button, select, input, textarea) {
+    transition: background-color .13s ease, border-color .13s ease, color .13s ease;
+}
+@media (prefers-reduced-motion: reduce) {
+    .theme *, .theme *::before, .theme *::after {
+        transition-duration: 0s !important;
+        animation-duration: .01ms !important;
+        animation-iteration-count: 1 !important;
+        scroll-behavior: auto !important;
+    }
+}
+
+/* Neutralize the editor's inherited bp6-dark controls even in a light dock. */
+.theme[data-bp-color-scheme] :global(.bp6-input),
+.theme[data-bp-color-scheme] :global(.bp6-html-select select) {
+    background-color: var(--coding-entry);
+    color: var(--coding-ink);
+    border-radius: var(--fdo-radius);
+    box-shadow: inset 0 0 0 1px var(--coding-line);
+}
+.theme[data-bp-color-scheme] :global(.bp6-input::placeholder),
+.theme[data-bp-color-scheme] :global(.bp6-text-muted) { color: var(--coding-muted); }
+.theme[data-bp-color-scheme] :global(.bp6-heading),
+.theme[data-bp-color-scheme] :global(.bp6-label),
+.theme[data-bp-color-scheme] :global(.bp6-control) { color: var(--coding-ink); }
+.theme[data-bp-color-scheme] :global(.bp6-button) {
+    border-radius: var(--fdo-radius);
+    font: var(--fdo-label);
+    max-width: 100%;
+}
+.theme[data-bp-color-scheme] :global(.bp6-button:not([data-fdo-trigger]):not([class*="bp6-intent-"]):not(:disabled)) {
+    color: var(--coding-ink);
+    border-color: var(--coding-line);
+}
+.theme[data-bp-color-scheme] :global(.bp6-button:not([data-fdo-trigger]):not([class*="bp6-intent-"]):not(.bp6-minimal):not(:disabled)) {
+    background: var(--coding-entry);
+    box-shadow: inset 0 0 0 1px var(--coding-line);
+}
+.theme[data-bp-color-scheme] :global(.bp6-button:not([data-fdo-trigger]):not([class*="bp6-intent-"]):is(:hover,.bp6-active):not(:disabled)) {
+    background: var(--coding-tint);
+    color: var(--coding-accent);
+}
+.theme[data-bp-color-scheme] :global(.bp6-button.bp6-intent-primary:not(.bp6-minimal):not(.bp6-outlined):enabled) {
+    background: var(--coding-fill);
+    color: var(--coding-on-fill);
+    box-shadow: none;
+    font-weight: 600;
+}
+.theme :global(.bp6-button.bp6-intent-primary:enabled:hover) { filter: brightness(1.06); }
+.theme :global(.bp6-button:not(:disabled) .bp6-icon) { color: inherit; }
+.theme :global(.bp6-alert-footer) { flex-wrap: wrap; gap: 6px; }
+.theme :global(.bp6-overlay-backdrop) { background: #060a1352; backdrop-filter: blur(3px); }
+.theme :global(.bp6-menu), .theme :global(.bp6-popover-content) {
+    background: var(--coding-entry);
+    color: var(--coding-ink);
+    border-radius: 9px;
+}
+.theme :global(.bp6-menu-item:not(.bp6-disabled)) { color: var(--coding-ink); }
+.theme :global(.bp6-menu-item:not(.bp6-disabled):is(:hover,.bp6-active)) {
+    background: var(--coding-tint);
+    color: var(--coding-accent);
+}

@@ -1,3 +1,7 @@
+import {FdoTaskStatus} from '../common/FdoTaskStatus';
+import {FdoActivityTimer} from '../common/FdoActivityTimer';
+import * as design from './AssistantDesign.module.css';
+import {AssistantMark} from './AssistantConversation';
 import AiCodingProgress from '../ai/AiCodingProgress';
 import {Callout, Classes, Divider, Intent, PopoverNext as Popover, ProgressBar, Tab, Tabs} from "@blueprintjs/core";
 import React from "react";
@@ -9,11 +13,12 @@ import PropTypes from 'prop-types';
 import * as styles from "./EditorPage.module.css";
 import {AppToaster} from "../AppToaster.jsx";
 import {v4 as uuidv4} from 'uuid';
-import AiCodingAgentPanel from "./AiCodingAgentPanel.jsx";
+import AiTaskWorkspace from "./AiTaskWorkspace.jsx";
 import AiAssistantWindow from './AiAssistantWindow';
 import {formatElapsedDuration} from '../../utils/presentation/formatElapsedDuration';
 import FdoAiMark from '../ai/FdoAiMark';
 import {FdoPetActivity} from '../common/FdoPet';
+import {taskStatus} from './utils/assistantTasks';
 import AiCodingActivity from './AiCodingActivity';
 
 function formatHistoryTimestamp(ts) {
@@ -59,24 +64,33 @@ const STATUS_POPOVER_MIDDLEWARE = {
     },
 };
 
-const ActivityStatusPopover = ({activity, label, testId, stageTiming = false, onClose}) => (
-    <div className={styles["ai-agent-status-popover"]} data-testid={testId} role="dialog" aria-label={`${label} status`}>
+const ActivityStatusPopover = ({activity, label, testId, theme, onClose}) => {
+    // The log describes the last run even when a new unsent draft is open.
+    const [, state] = taskStatus(activity, {lastRun: true});
+    return <div className={styles["ai-agent-status-popover"] + (theme ? ' ' + design.theme + ' ' + styles.assistantActivity : '')}
+         data-bp-color-scheme={theme} data-testid={testId} role="dialog" aria-label={`${label} status`}>
+        {theme && <header className={styles.activityHeader}>
+            <AssistantMark size={18}/>
+            <strong>{activity.isLoading ? "Live activity" : "Last request activity"}</strong>
+            <FdoTaskStatus status={state}/>
+        </header>}
         <button type="button" className={styles["ai-agent-status-popover-close"]}
                 aria-label={`Close ${label} status`} title="Close" onClick={onClose}>
             <svg width="12" height="12" viewBox="0 0 12 12" aria-hidden="true" focusable="false">
                 <path d="M3 3l6 6M9 3l-6 6" fill="none" stroke="currentColor" strokeWidth="1.5" strokeLinecap="round"/>
             </svg>
         </button>
-        {!stageTiming && <div className={styles["ai-agent-status-popover-heading"]}>
+        {!theme && <div className={styles["ai-agent-status-popover-heading"]}>
             <strong>{activity.error ? `${label} Error` : (activity.isLoading ? activity.stage || "Working on your request" : activity.stage || "Finished")}</strong>
             {!activity.error && <time>{formatElapsedDuration(activity.elapsedMs)} elapsed</time>}
         </div>}
         <div className={styles["ai-agent-status-content"]}>
-            {stageTiming
-                ? <div className={styles["ai-agent-status-current"]}>
+            {theme
+                ? <div className={styles["ai-agent-status-current"]} data-error={!!activity.error}>
+                    {activity.taskTitle && <div className={styles.activityTask} title={activity.taskTitle}>{activity.taskTitle}</div>}
                     <AiCodingProgress stage={activity.error ? `${label} Error` : activity.stage || (activity.isLoading ? "Working on your request" : "Finished")}
                         status={activity.error || activity.latestStatus} elapsedMs={activity.stageElapsedMs}
-                        generation={activity.generation} verification={activity.verification}
+                        generation={activity.generation} verification={activity.verification} active={activity.isLoading}
                         showUnverified={!activity.isLoading && activity.showUnverified}/>
                 </div>
                 : <>
@@ -84,28 +98,36 @@ const ActivityStatusPopover = ({activity, label, testId, stageTiming = false, on
                     {activity.isLoading && <AiTimeEstimate text={activity.estimate} details={activity.estimateDetails} progress={activity.estimateProgress}/>}
                 </>}
             {activity.entries?.length > 0 && <>
-                <Divider/>
-                <strong>{activity.isLoading ? "Live activity" : "Last request activity"}</strong>
-                <AiCodingActivity entries={activity.entries} running={activity.isLoading}
+                {!theme && <><Divider/>
+                    <strong>{activity.isLoading ? "Live activity" : "Last request activity"}</strong></>}
+                <AiCodingActivity key={JSON.stringify([activity.taskId, activity.runId])}
+                    entries={activity.entries} running={activity.isLoading}
                     highlightActive={!activity.guideReviewPending && !activity.error}
                     awaitingUser={activity.guideReviewPending} requestStopped={activity.requestStopped}/>
             </>}
         </div>
-    </div>
-);
+    </div>;
+};
 
-const ActivityTabTitle = ({activity, label, id, openRequest = 0, onLayoutChange}) => {
+const ActivityTabTitle = ({activity, label, id, theme, openRequest = 0, onLayoutChange}) => {
     const [isOpen, setIsOpen] = useState(false);
+    const trigger = useRef(null);
+    const keyboardOpen = useRef(false);
     const hasHistory = id === "ai-agent" && activity.entries?.length > 0;
     const statusVisible = activity.isLoading || isOpen || hasHistory;
     // Blueprint measures the indicator on parent updates, but closing this
     // popover changes the tab width through local state alone.
     useLayoutEffect(() => {onLayoutChange?.();}, [statusVisible, onLayoutChange]);
+    useLayoutEffect(() => {
+        // A stale tray activation must not reopen another task's completed log.
+        keyboardOpen.current = false;
+        setIsOpen(false);
+    }, [activity.taskId]);
     useEffect(() => {
         if (id === "ai-agent" && activity.isLoading && !activity.detached && !activity.guideReviewPending) {
             setIsOpen(true);
         }
-    }, [id, activity.isLoading, activity.detached]);
+    }, [id, activity.taskId, activity.isLoading, activity.detached]);
     useEffect(() => {
         if (activity.guideReviewPending) setIsOpen(false);
     }, [activity.guideReviewPending]);
@@ -113,18 +135,21 @@ const ActivityTabTitle = ({activity, label, id, openRequest = 0, onLayoutChange}
         if (openRequest && !activity.guideReviewPending) setIsOpen(true);
     }, [openRequest]);
     useEffect(() => {
-        if (!activity.isLoading && activity.hasValidationRecovery) setIsOpen(false);
-    }, [activity.isLoading, activity.hasValidationRecovery]);
-    const lastRunningActivity = useRef(activity);
-    if (activity.isLoading) lastRunningActivity.current = activity;
-    const displayedActivity = activity.isLoading ? activity : {...activity, elapsedMs: lastRunningActivity.current.elapsedMs,
-        stageElapsedMs: activity.stageElapsedMs ?? lastRunningActivity.current.stageElapsedMs};
+        // The completed activity log must not obscure the docked review toolbar.
+        if (activity.detached || (!activity.isLoading && (activity.hasValidationRecovery || activity.needsReview))) setIsOpen(false);
+    }, [activity.isLoading, activity.detached, activity.hasValidationRecovery, activity.needsReview]);
+    // AI elapsed time already belongs to a task and run. Build and Test
+    // operations each have a single local timer that resets on completion.
+    const operationClock = useRef(0);
+    if (id !== 'ai-agent' && activity.isLoading) operationClock.current = activity.elapsedMs;
+    const displayedActivity = id === 'ai-agent' || activity.isLoading ? activity : {...activity, elapsedMs: operationClock.current};
     return (
     <span className={styles["ai-agent-tab-title"]}>
         {id === 'ai-agent' && (activity.isLoading
             ? <FdoPetActivity size={24} testId={`${id}-working-dots`}/>
             : <FdoAiMark size={20}/>)}
         <span>{label}</span>
+        {activity.needsCount > 0 && <span title="Tasks needing attention"> · Needs you ({activity.needsCount})</span>}
         {statusVisible && (
             <span
                 onClick={(event) => event.stopPropagation()}
@@ -132,6 +157,11 @@ const ActivityTabTitle = ({activity, label, id, openRequest = 0, onLayoutChange}
                 onKeyDown={(event) => {
                     // Keep button activation from selecting its parent tab.
                     if (event.key === "Enter" || event.key === " ") event.stopPropagation();
+                    if (event.key === 'Escape' && isOpen && event.target === trigger.current) {
+                        event.preventDefault();
+                        event.stopPropagation();
+                        setIsOpen(false);
+                    }
                 }}
                 ref={(node) => {
                     if (!node) return;
@@ -145,12 +175,13 @@ const ActivityTabTitle = ({activity, label, id, openRequest = 0, onLayoutChange}
                 }}
             >
                 <Popover
-                    content={<ActivityStatusPopover activity={displayedActivity} label={label} testId={`${id}-status-popover`} stageTiming={id === "ai-agent"} onClose={() => setIsOpen(false)}/>}
+                    content={<ActivityStatusPopover activity={displayedActivity} label={label} testId={`${id}-status-popover`} theme={theme} onClose={() => setIsOpen(false)}/>}
                     isOpen={isOpen && !activity.guideReviewPending}
                     onInteraction={nextOpen => setIsOpen(nextOpen && !activity.guideReviewPending)}
                     interactionKind="click"
                     popupKind="dialog"
-                    autoFocus={id === "ai-agent" ? false : undefined}
+                    autoFocus={id === "ai-agent" ? keyboardOpen.current : undefined}
+                    onClosed={() => { keyboardOpen.current = false; }}
                     enforceFocus={id === "ai-agent" ? false : undefined}
                     canEscapeKeyClose={true}
                     shouldReturnFocusOnClose={!activity.guideReviewPending}
@@ -159,31 +190,19 @@ const ActivityTabTitle = ({activity, label, id, openRequest = 0, onLayoutChange}
                     positioningStrategy="fixed"
                     // Native buttons already synthesize clicks for Enter/Space.
                     targetProps={{onKeyDown: undefined}}
-                    popoverClassName={styles["ai-agent-status-popover-surface"]}
+                    popoverClassName={styles["ai-agent-status-popover-surface"] + (theme ? ' ' + styles.assistantSurface : '')}
                     usePortal={true}
                 >
-                    <button
-                        type="button"
-                        disabled={!!activity.guideReviewPending}
-                        aria-label={hasHistory && !activity.isLoading ? "Reopen Live activity" : `Show ${label} status`}
-                        title={hasHistory ? "Live activity" : undefined}
-                        className={`${styles["ai-agent-status-trigger"]} ${id === "ai-agent" ? styles["ai-agent-status-trigger-with-time"] : ""}`}
-                        aria-describedby={id === "ai-agent" ? `${id}-overall-elapsed` : undefined}
-                        data-testid={`${id}-status-trigger`}
-                    >
-                        {id !== 'ai-agent' && (activity.isLoading ? <ActivityDots testId={`${id}-working-dots`}/> : <span aria-hidden="true">•</span>)}
-                        {id === "ai-agent" && (
-                            <>
-                                <time id={`${id}-overall-elapsed`} className={styles["ai-agent-overall-elapsed"]}
-                                    aria-label={`Total elapsed time: ${formatElapsedDuration(displayedActivity.elapsedMs)}`}>
-                                    {formatElapsedDuration(displayedActivity.elapsedMs, {compact: true})}
-                                </time>
-                                <svg className={styles["ai-agent-status-chevron"]} width="10" height="10" viewBox="0 0 10 10" aria-hidden="true">
-                                    <path d="m2 4 3 3 3-3" fill="none" stroke="currentColor" strokeWidth="1.5" strokeLinecap="round" strokeLinejoin="round"/>
-                                </svg>
-                            </>
-                        )}
-                    </button>
+                    {id === 'ai-agent' ? <FdoActivityTimer ref={trigger}
+                        onClickCapture={event => { keyboardOpen.current = event.detail === 0 && !isOpen; }}
+                        label={hasHistory && !activity.isLoading ? 'Reopen Live activity' : `Show ${label} status`}
+                        elapsedMs={activity.elapsedMs} disabled={!!activity.guideReviewPending}
+                        title={hasHistory ? 'Live activity' : undefined} data-testid={`${id}-status-trigger`}
+                        className={design.theme} data-bp-color-scheme={theme}/>
+                        : <button type="button" aria-label={`Show ${label} status`}
+                            className={styles['ai-agent-status-trigger']} data-testid={`${id}-status-trigger`}>
+                            {activity.isLoading ? <ActivityDots testId={`${id}-working-dots`}/> : <span aria-hidden="true">•</span>}
+                        </button>}
                 </Popover>
             </span>
         )}
@@ -199,8 +218,9 @@ const BuildOutputTerminalComponent = ({selectedTabId, setSelectedTabId, codeEdit
     const [buildOutput, setBuildOutput] = useState(virtualFS.build.getHistory(80, "build"));
     const [testOutput, setTestOutput] = useState(virtualFS.build.getHistory(80, "test"));
     const [buildOutputIntent, setBuildOutputIntent] = useState("primary");
-    const [codingAiResponse, setCodingAiResponse] = useState("");
     const [activityOpenRequest, setActivityOpenRequest] = useState(0);
+    const assistantWindow = useRef(null);
+    const [assistantTheme, setAssistantTheme] = useState('light');
     const [testRecoveryHost, setTestRecoveryHost] = useState(null);
     const [selectionFocusRequest, setSelectionFocusRequest] = useState(0);
     const [deploymentReviewRequest,setDeploymentReviewRequest]=useState(null);
@@ -309,7 +329,13 @@ const BuildOutputTerminalComponent = ({selectedTabId, setSelectedTabId, codeEdit
                     key={"horizontal"}
                     vertical={false}
                     fill={true}
-                    onChange={setSelectedTabId} selectedTabId={selectedTabId}
+                    onChange={(id, previous, event) => {
+                        setSelectedTabId(id);
+                        if (id === 'ai-agent') {
+                            if (event?.shiftKey) assistantWindow.current?.dock();
+                            else assistantWindow.current?.open();
+                        }
+                    }} selectedTabId={selectedTabId}
                 >
                     <Tab id="problems" title="Problems" tagContent={totalMarkers} tagProps={
                         {
@@ -326,15 +352,15 @@ const BuildOutputTerminalComponent = ({selectedTabId, setSelectedTabId, codeEdit
                     />
                     <Tab
                         id="ai-agent"
-                        title={<ActivityTabTitle label="AI Coding Agent" id="ai-agent" onLayoutChange={refreshTabLayout} activity={aiActivity} openRequest={activityOpenRequest}/>}
+                        title={<ActivityTabTitle label="AI Coding Assistant" id="ai-agent" theme={assistantTheme} onLayoutChange={refreshTabLayout} activity={aiActivity} openRequest={activityOpenRequest}/>}
                     />
                 </Tabs>
                 <Divider/>
             </div>
-            {selectedTabId === 'tests' && <div className={styles['test-validation-recovery']} ref={setTestRecoveryHost}/>}
+            {selectedTabId === 'tests' && <div className={styles['test-validation-recovery'] + ' ' + design.theme} data-bp-color-scheme={assistantTheme} ref={setTestRecoveryHost}/>}
             {selectedTabId !== "ai-agent" && aiActivity.error && !(selectedTabId === 'tests' && aiActivity.hasValidationRecovery) && (
                 <div
-                    className={styles["ai-agent-activity-summary"]}
+                    className={styles["ai-agent-activity-summary"] + ' ' + design.theme} data-bp-color-scheme={assistantTheme}
                     role="button"
                     tabIndex={0}
                     onClick={() => setSelectedTabId("ai-agent")}
@@ -344,7 +370,7 @@ const BuildOutputTerminalComponent = ({selectedTabId, setSelectedTabId, codeEdit
                             setSelectedTabId("ai-agent");
                         }
                     }}
-                    title="Open AI Coding Agent"
+                    title="Open AI Coding Assistant"
                 >
                     <Callout
                         style={{margin: "10px", borderRadius: "5px"}}
@@ -352,7 +378,7 @@ const BuildOutputTerminalComponent = ({selectedTabId, setSelectedTabId, codeEdit
                         icon="error"
                     >
                     <div className={Classes.HEADING}>
-                        AI Coding Agent Error
+                        AI Coding Assistant Error
                     </div>
                     <div>{aiActivity.error}</div>
                     </Callout>
@@ -361,10 +387,11 @@ const BuildOutputTerminalComponent = ({selectedTabId, setSelectedTabId, codeEdit
             {selectedTabId === "problems" && (<ProblemsPanel markers={markers}/>)}
             {selectedTabId === "output" && (<OutputPanel intent={buildOutputIntent} entries={buildOutput} revealOnMount emptyMessage="Build output will be here..." />)}
             {selectedTabId === "tests" && (<OutputPanel entries={testOutput} revealOnMount emptyMessage="Test output will be here..." />)}
-            <AiAssistantWindow visible={selectedTabId === 'ai-agent'} focusRequest={activityOpenRequest + selectionFocusRequest} onReturnToTab={() => setSelectedTabId('ai-agent')}>
-                {({eventDocument}) => <AiCodingAgentPanel codeEditor={codeEditor} response={codingAiResponse}
+            <AiAssistantWindow onAppearanceChange={setAssistantTheme} windowActions={assistantWindow} visible={selectedTabId === 'ai-agent'} focusRequest={activityOpenRequest + selectionFocusRequest} onReturnToTab={() => setSelectedTabId('ai-agent')}>
+                {({eventDocument, shellCommands, commandRef, monitor, showAssistant}) => <AiTaskWorkspace commandRef={commandRef} monitor={monitor} showAssistant={showAssistant} key={virtualFS.sandboxName} workspace={virtualFS.sandboxName}
+                                    codeEditor={codeEditor} shellCommands={shellCommands} activityOpenRequest={activityOpenRequest}
+                                    visible={selectedTabId === 'ai-agent' || eventDocument !== document}
                                     gitDraft={gitDraft} testRecoveryHost={testRecoveryHost} selectionFocusRequest={selectionFocusRequest} deploymentReviewRequest={deploymentReviewRequest}
-                                    setResponse={setCodingAiResponse}
                                     onActivityChange={setAiActivity}
                                     eventDocument={eventDocument}
                                     onShowTests={() => setSelectedTabId('tests')}/>}

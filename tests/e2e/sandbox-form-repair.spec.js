@@ -84,7 +84,7 @@ test('Review & repair discovers old SDK form hazards and rejects an unchanged re
             api.createFile('/package.json',JSON.stringify({name:'form-fixture',version:'1.0.0',main:'index.ts'}),'json');
             api.createFile('/index.ts',index);api.createFile('/view.ts',bad);
         },{bad,index});
-        await page.getByRole('tab',{name:'AI Coding Agent',exact:true}).click();
+        await page.getByRole('tab',{name:'AI Coding Assistant',exact:true}).click({modifiers: ['Shift']});
         await page.getByRole('button',{name:'Review & repair',exact:true}).click();
         await expect.poll(()=>page.evaluate(()=>({source:window.__editorTestApi.getFileContent('/view.ts'),
             error:document.querySelector('[data-testid="ai-coding-error"]')?.textContent||''})),{timeout:15000}).toEqual({source:good,error:''});

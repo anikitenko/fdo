@@ -160,7 +160,7 @@ test("editor remains clickable after triggering metadata icon quick fix", async 
   });
   expect(triggerOk).toBeTruthy();
 
-  await editorWindow.getByRole("tab", { name: "AI Coding Agent" }).click();
+  await editorWindow.getByRole("tab", { name: "AI Coding Assistant" }).click({modifiers: ['Shift']});
   await expect(editorWindow.locator('text=AI Coding Assistant')).toBeVisible({ timeout: 10000 });
 });
 

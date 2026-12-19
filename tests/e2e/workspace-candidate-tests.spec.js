@@ -82,7 +82,7 @@ for (const mode of ['direct', 'compiler repair', 'diagnose implementation', 'sha
             await page.evaluate(() => window.__editorTestApi.createFile('/logic.test.ts',
                 'import {test} from "node:test"; import assert from "node:assert/strict"; import {value} from "./logic"; test("required value", () => assert.equal(value(), 2));', 'typescript'));
         }
-        await page.getByRole('tab', {name: 'AI Coding Agent'}).click();
+        await page.getByRole('tab', {name: 'AI Coding Assistant'}).click({modifiers: ['Shift']});
         await page.getByLabel('Changes', {exact: true}).selectOption('apply');
         await page.locator('#prompt-input').fill(mount ? 'Create a status control in /logic.ts and verify mounting it with tests.' :
             singleFile ? 'Create /logic.ts exporting a function value returning 2.' : 'Create /logic.ts exporting value = 2 and /logic.test.ts verifying the value.');
@@ -222,7 +222,7 @@ for (const fixture of ['descriptor', 'serialized transport', 'missing DOM method
         await home.evaluate(() => window.electron.settings.ai.addAssistant({name: 'Fixture test', provider: 'cloudflare', purpose: 'coding',
             model: '@cf/test/model', accountId: 'b'.repeat(32), apiKey: 'test-token'}));
         const page = await openEditorWithMockedIPC(app, {__useRealAssistants: true});
-        await page.getByRole('tab', {name: 'AI Coding Agent'}).click();
+        await page.getByRole('tab', {name: 'AI Coding Assistant'}).click({modifiers: ['Shift']});
         await page.getByLabel('Changes', {exact: true}).selectOption('apply');
         await page.locator('#prompt-input').fill('Create /actions.ts and /render.test.ts testing a status button that shows Ready when clicked.');
         await page.locator('#action-select').selectOption('plan');

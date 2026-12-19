@@ -1,3 +1,12 @@
+import {GuideReview} from './GuideReview';
+import {FdoDialog} from '../common/FdoFeedback';
+import {FdoButton} from '../common/FdoControls';
+import {FdoActionBar} from '../common/FdoActionBar';
+import {FdoDisclosure} from '../common/FdoDisclosure';
+import useAssistantPolicy from './useAssistantPolicy';
+import {AssistantSettings, RunApproval, SettingsTabs} from './AssistantSettings';
+import ContextInspector from './ContextInspector';
+import {modes, previewContext, profileName} from './utils/assistantPolicy';
 import CandidateReport from './CandidateReport';
 import FallbackRouting from './FallbackRouting';
 import {destination} from '../../utils/ai/gateway/providerProfile';
@@ -18,6 +27,7 @@ import {pluginGuideRecoveryMetadata} from '../../utils/ai/assistant/pluginGuideR
 import {generationRecoveryReducer, initialGenerationRecovery} from './utils/aiGenerationRecoveryState';
 import AiCodingProgress, {FileProgress} from '../ai/AiCodingProgress';
 import AiCodingVerification, {displayableVerificationChecks} from '../ai/AiCodingVerification';
+import {FdoMarkdown} from '../common/FdoMarkdown';
 import {formatElapsedDuration} from '../../utils/presentation/formatElapsedDuration';
 import {isClassificationOnly} from '../../utils/ai/assistant/aiCodingClassification';
 import {pluginTestsVerificationCheck} from '../../utils/ai/assistant/aiCodingVerification';
@@ -43,18 +53,23 @@ import {rasterImagePreview} from './utils/rasterImagePreview';
 import PluginAuthoringContract from '../plugin/PluginAuthoringContract';
 import {workspaceAuthoringContract} from '../../utils/sdk/pluginAuthoringContract';
 
-import {historyStorageKey, normalizeHistory, readHistory, writeHistory, buildHistoryContext} from "./utils/aiCodingAgentHistory";
+import {NewTask, Execution, Checks, ChangeReview, Handoff, SavedFileReply, VerificationAttempts} from './AssistantFlow';
+import {previewChanges} from './utils/assistantReview';
+import {AssistantComposer, AssistantMark, ConversationStart} from './AssistantConversation';
+import {FdoOptionList, fdoOptionId} from '../common/FdoOptionList';
+import {FdoEmptyState} from '../common/FdoSections';
+import {FdoMessageBubble} from '../common/FdoMessageBubble';
+import {initialTask, taskHistoryKey, rememberTask, taskName} from "./utils/assistantTasks";
+import {normalizeHistory, readHistory, writeHistory, buildHistoryContext} from "./utils/aiCodingAgentHistory";
 import {
     Button,
     Callout,
-    Card,
+    Icon,
     Alert,
     Dialog,
     FormGroup,
     HTMLSelect,
     KeyComboTag,
-    Menu,
-    MenuItem,
     NonIdealState,
     Spinner,
     Tag,
@@ -62,8 +77,6 @@ import {
     useHotkeys,
 } from "@blueprintjs/core";
 import * as styles from "./AiCodingAgentPanel.module.css";
-import * as styles2 from "../ai-chat/MarkdownRenderer.module.scss";
-import Markdown from "markdown-to-jsx";
 import virtualFS from "./utils/VirtualFS";
 import {createVirtualFile} from "./utils/createVirtualFile";
 import {validateAiWorkspaceCandidate} from './utils/validateAiWorkspaceCandidate';
@@ -127,9 +140,6 @@ import {findWorkspaceHtmlIssues} from '../../utils/plugins/validation/workspaceH
 import runHostPluginTests from "./utils/runTests.js";
 import {AI_CODING_ACTIONS, allowsWorkspaceIntent, resolveFileActionTarget, actionOutcome, fileActionScopeError, codingResponseKind} from './utils/aiCodingAgentActions';
 
-import hljs from "../../assets/js/hljs/highlight.min"
-import "../../assets/css/hljs/xt256.min.css"
-
 import classnames from "classnames";
 import {AppToaster} from "../AppToaster.jsx";
 import {isAiCodingOutputLimitError} from "../../utils/ai/assistant/aiCodingOutputRecovery";
@@ -141,10 +151,6 @@ function authoringContractForEditor() {
     return workspaceAuthoringContract({'/package.json': packageText});
 }
 export {isAiCodingOutputLimitError} from "../../utils/ai/assistant/aiCodingOutputRecovery";
-
-if (typeof hljs?.configure === "function") {
-    hljs.configure({ ignoreUnescapedHTML: true });
-}
 
 const AI_ACTIONS = AI_CODING_ACTIONS.map(({label, value}) => ({label, value}));
 
@@ -208,6 +214,7 @@ function AiCodingRequestProgress({stage, status, elapsedMs, generation, verifica
 }
 
 function FloatingExecutionProgress({stage, status, stageElapsedMs, elapsedMs, generation, verification, entries, awaitingUser, error, expanded, setExpanded}) {
+    const timelineId = React.useId();
     const active = !awaitingUser && !error;
     return <section className={styles["floating-progress"]} data-testid="ai-coding-request-progress" aria-label="Execution progress">
         <header className={styles["floating-progress-header"]}>
@@ -216,13 +223,13 @@ function FloatingExecutionProgress({stage, status, stageElapsedMs, elapsedMs, ge
             <time aria-live="off">{formatElapsedDuration(elapsedMs, {compact: true})} total</time>
             <Button size="small" variant="minimal" icon={expanded ? "chevron-up" : "chevron-down"}
                 aria-label={expanded ? "Collapse execution progress" : "Expand execution progress"}
-                aria-expanded={expanded} onClick={() => setExpanded(value => !value)}/>
+                aria-expanded={expanded} aria-controls={timelineId} onClick={() => setExpanded(value => !value)}/>
         </header>
         <div className={styles["floating-progress-summary"]}>
             <AiCodingProgress stage={stage} status={expanded ? status : ""} elapsedMs={stageElapsedMs}
                 generation={generation} active={active} showIndeterminate stageTime/>
         </div>
-        <div className={styles["floating-progress-activity"]} hidden={!expanded}>
+        <div id={timelineId} className={styles["floating-progress-activity"]} hidden={!expanded}>
             <div className={styles["floating-progress-activity-title"]}>Live activity</div>
             <AiCodingActivity entries={entries} running highlightActive={active} awaitingUser={awaitingUser}/>
             <AiCodingVerification report={verification}/>
@@ -726,14 +733,20 @@ export function buildSmartModeGuidance({
     };
 }
 
-export default function AiCodingAgentPanel({ codeEditor, response, setResponse, onActivityChange, onShowTests, testRecoveryHost = null, eventDocument = document, selectionFocusRequest = 0, deploymentReviewRequest = null, gitDraft = null }) {
+export default function AiCodingAgentPanel({ taskId = initialTask, taskActive = true, taskVisible = true, taskSection = 'Conversation', knowledge, backToTask, knowledgeAttention, settingsTarget,
+    memoryDraft, writeGate, workspaceBusy = false, onNavigate, codeEditor, response, setResponse, onActivityChange, onShowTests, testRecoveryHost = null, eventDocument = document, selectionFocusRequest = 0, deploymentReviewRequest = null, gitDraft = null }) {
     const scheduleUiFrame = callback => (eventDocument.defaultView || window).requestAnimationFrame(callback);
-    const historyKey = historyStorageKey(virtualFS.sandboxName);
+    const historyKey = taskHistoryKey(virtualFS.sandboxName, taskId);
+    const proposalBaseline = useRef(null);
     const [conversation, setConversation] = useState(() => readHistory(localStorage, historyKey));
     const conversationRef = useRef(conversation);
     const workspaceReviewInProgressRef = useRef(false);
     const requestSnapshotRef = useRef(null);
     const appliedSnapshotRef = useRef(null);
+    const restorePointRef = useRef(null);
+    const appliedWorkspace = useRef(null);
+    const [checkStatus, setCheckStatus] = useState('');
+    const [checkingProposal, setCheckingProposal] = useState(false);
     const assertSnapshotUnchanged = () => {
         if (!panelMountedRef.current) throw new Error("The AI panel was closed. No further AI edits were applied.");
         const started = requestSnapshotRef.current;
@@ -747,12 +760,18 @@ export default function AiCodingAgentPanel({ codeEditor, response, setResponse, 
         const normalized = normalizeHistory(messages);
         conversationRef.current = normalized;
         setConversation(normalized);
-        try { writeHistory(localStorage, historyKey, normalized); setHistoryWarning(""); }
+        try {
+            writeHistory(localStorage, historyKey, normalized);
+            rememberTask(localStorage, virtualFS.sandboxName, taskId, normalized.length > 0);
+            setHistoryWarning("");
+        }
         catch { setHistoryWarning("Conversation is available for this session, but could not be saved on this device."); }
     };
     useEffect(() => {
         resetActivity();
         const restored = readHistory(localStorage, historyKey);
+        setVerificationAttemptFloor(verificationSequence.current);
+        setVerificationReports([]);
         setConversation(restored);
         conversationRef.current = restored;
         const last = restored[restored.length - 1];
@@ -763,13 +782,21 @@ export default function AiCodingAgentPanel({ codeEditor, response, setResponse, 
         setResponse(latest);
     }, [historyKey]);
     useEffect(() => virtualFS.notifications?.subscribe?.("snapshotSwitched", ({from, to}) => {
+        restorePointRef.current = null;
+        appliedWorkspace.current = null;
+        setResponseApplied(false);
+        setVerificationAttemptFloor(verificationSequence.current);
+        setCheckStatus('');
+        updateValidationRecovery(null);
+        if (!submitInFlightRef.current) setError(null);
         setMemoryChoices([]);
         setContextReport(null);
+        policy.clearReceipts();
         preparedRecoveryRef.current = null;
         applyingGenerationCheckpointRef.current = null;
         dispatchGenerationRecovery({type: 'reset'});
         refreshGenerationCheckpoint();
-        saveConversation([...conversationRef.current, {role: "snapshot", snapshot: to,
+        if (taskId === initialTask || conversationRef.current.length) saveConversation([...conversationRef.current, {role: "snapshot", snapshot: to,
             content: `Switched from snapshot ${from} to ${to}. Earlier edits may have been rolled back; use the restored files for the next request.`}]);
         setResponse("");
         responseRef.current = "";
@@ -784,7 +811,7 @@ export default function AiCodingAgentPanel({ codeEditor, response, setResponse, 
         }
     }), [historyKey]);
     useEffect(() => virtualFS.notifications?.subscribe?.('liveUiApplied', ({message, historySaved}) => {
-        saveConversation(historySaved ? readHistory(localStorage, historyKey) : [...conversationRef.current, message]);
+        if (taskId === initialTask) saveConversation(historySaved ? readHistory(localStorage, historyKey) : [...conversationRef.current, message]);
         setResponse(''); responseRef.current = ''; setOperationSummary(null);
         if (submitInFlightRef.current) {
             setError('Workspace changed in Live UI. The earlier request cannot apply further edits; send a new request using the current files.');
@@ -817,18 +844,22 @@ export default function AiCodingAgentPanel({ codeEditor, response, setResponse, 
     }, [isLoading]);
 
     useEffect(() => {
+        if (writeGate) return;
         virtualFS.aiCodingBusy = isLoading;
         window.electron?.aiCodingAgent?.setActivity?.(isLoading);
         return () => {virtualFS.aiCodingBusy = false;};
     }, [isLoading]);
     useEffect(() => () => {
-        window.electron?.aiCodingAgent?.setActivity?.(false);
+        if (!writeGate) window.electron?.aiCodingAgent?.setActivity?.(false);
     }, []);
     const [error, setError] = useState(null);
     const [repairDetails, setRepairDetails] = useState(null);
-    const [autoApply, setAutoApply] = useState(true);
+    const [autoApply, setAutoApply] = useState(taskId === initialTask);
     const [assistants, setAssistants] = useState([]);
-    const [selectedAssistant, setSelectedAssistant] = useState(null);
+    const [legacyAssistant, setLegacyAssistant] = useState(null);
+    const policy = useAssistantPolicy(virtualFS.sandboxName, assistants, !!writeGate, settingsTarget);
+    const selectedAssistant = writeGate ? policy.team.primary || assistants.find(a => a.default) || assistants[0] : legacyAssistant;
+    const setSelectedAssistant = writeGate ? policy.choose : setLegacyAssistant;
     const [routing, setRouting] = useState(null);
     const [candidateReport, setCandidateReport] = useState(null);
     const [handoff, setHandoff] = useState('');
@@ -839,7 +870,8 @@ export default function AiCodingAgentPanel({ codeEditor, response, setResponse, 
     useEffect(() => { setRouting(null); setHandoff(''); setCandidateReport(null); }, [primary, workspace]);
     useEffect(() => { if (isLoading) { setHandoff(''); setCandidateReport(null); } }, [isLoading]);
     const invokeCoding = (method, payload) => {
-        const approved = currentRouting?.enabled || currentRouting?.localOnly;
+        const routed = writeGate ? policy.active.current?.routing : currentRouting;
+        const approved = routed?.inspect || routed?.enabled || routed?.localOnly;
         const invoke = async data => {
             const owner = currentRequestRef.current;
             const agent = window.electron.aiCodingAgent;
@@ -874,8 +906,8 @@ export default function AiCodingAgentPanel({ codeEditor, response, setResponse, 
             return result;
         };
         if (!approved || payload.assistantId !== selectedAssistant?.id) return invoke(payload);
-        const data = {...payload, routing: currentRouting};
-        if (!currentRouting.enabled || !['reviewer', 'consensus'].includes(currentRouting.mode) ||
+        const data = {...payload, routing: routed};
+        if (!routed.enabled || !['reviewer', 'consensus'].includes(routed.mode) ||
             payload.investigation || method === 'routeJudge' || method === 'explainCode') return invoke(data);
         const baseline = getAllProjectFiles();
         const key = validationWorkspaceKey(baseline);
@@ -940,6 +972,7 @@ export default function AiCodingAgentPanel({ codeEditor, response, setResponse, 
     useEffect(() => window.electron?.aiCodingAgent?.onMemoryChanged?.(() => setContextReport(null)), [workspace]);
     const [verificationReports, setVerificationReports] = useState([]);
     const verificationSequence = useRef(0);
+    const verificationRun = useRef(0);
     const [verificationAttemptFloor, setVerificationAttemptFloor] = useState(0);
     const [decision, setDecision] = useState(null);
     const pendingDecision = useRef(null);
@@ -982,10 +1015,12 @@ export default function AiCodingAgentPanel({ codeEditor, response, setResponse, 
     const [responseApplied, setResponseApplied] = useState(false);
     const [requestStatusEntries, setRequestStatusEntries] = useState([]);
     const [activityEntries, setActivityEntries] = useState([]);
+    const [runProfile, setRunProfile] = useState(null);
     const [progressExpanded, setProgressExpanded] = useState(true);
     const [fileProgress, setFileProgress] = useState(null);
     function resetActivity() {
         setActivityEntries([]);
+        setRunProfile(null);
         setFileProgress(null);
         setProgressExpanded(true);
     }
@@ -1034,6 +1069,7 @@ export default function AiCodingAgentPanel({ codeEditor, response, setResponse, 
     }, [selectionFocusRequest, eventDocument]);
     const promptBlurTimeoutRef = useRef(null);
     const [mentionState, setMentionState] = useState(null);
+    const mentionListId = React.useId();
     const lastPluginTraceToastRef = useRef({key: "", at: 0});
 
     const runPluginTests = async ({offerRepair = false} = {}) => {
@@ -1051,8 +1087,9 @@ export default function AiCodingAgentPanel({ codeEditor, response, setResponse, 
                 .filter(test => test.file && test.name && !test.skipped && !test.todo).map(({file, name}) => ({file, name}))});
         };
         const attempt = ++verificationSequence.current;
+        const run = verificationRun.current;
         const publish = check => setVerificationReports(previous => [...previous.filter(report => report.attempt !== attempt),
-            {attempt, changedPaths: [], checks: [check]}].slice(-10));
+            {attempt, run, changedPaths: [], checks: [check]}].slice(-10));
         publish({id: 'tests', label: 'Plugin tests', status: 'running'});
         try {
             const result = await runHostPluginTests();
@@ -1069,11 +1106,12 @@ export default function AiCodingAgentPanel({ codeEditor, response, setResponse, 
     const refreshGenerationCheckpoint = async () => {
         const sequence = ++checkpointSequenceRef.current;
         const workspaceId = virtualFS.sandboxName;
+        if (taskId !== initialTask && !applyingGenerationCheckpointRef.current) return;
         if (!workspaceId || !window.electron.aiCodingAgent.getGenerationCheckpoint) return;
         try {
             const result = await window.electron.aiCodingAgent.getGenerationCheckpoint({workspaceId, workspaceFiles: getAllProjectFiles()});
             if (sequence !== checkpointSequenceRef.current || workspaceId !== virtualFS.sandboxName) return;
-            setSavedGenerationCheckpoint(result.checkpoint || null);
+            setSavedGenerationCheckpoint(taskId === initialTask || result.checkpoint?.id === applyingGenerationCheckpointRef.current ? result.checkpoint || null : null);
             setCheckpointError(result.success ? '' : result.error);
         } catch (error) {if (sequence === checkpointSequenceRef.current && workspaceId === virtualFS.sandboxName) setCheckpointError(error.message);}
     };
@@ -1088,6 +1126,7 @@ export default function AiCodingAgentPanel({ codeEditor, response, setResponse, 
     }, [workspace, historyKey]);
 
     const beginStreamingRequest = (requestId) => {
+        setRunProfile({assistant: selectedAssistant, autonomy: profileName(policy.value), collaboration: modes[policy.value.mode]});
         let estimateStorage;
         try { estimateStorage = window.localStorage; } catch { /* Optional history. */ }
         estimatorRef.current = createCodingEstimator({assistant: selectedAssistant || {}, storage: estimateStorage});
@@ -1185,7 +1224,7 @@ export default function AiCodingAgentPanel({ codeEditor, response, setResponse, 
 
     const scrollPanelToBottomIfNearEnd = () => {
         const container = panelContentRef.current;
-        if (!container) return;
+        if (!container || taskSection === 'Review') return;
 
         const distanceFromBottom = container.scrollHeight - container.scrollTop - container.clientHeight;
         if (distanceFromBottom <= 120) {
@@ -1217,7 +1256,7 @@ export default function AiCodingAgentPanel({ codeEditor, response, setResponse, 
     const applyAssistants = allAssistants => {
         const codingAssistants = allAssistants.filter(a => a.purpose === 'coding');
         setAssistants(codingAssistants);
-        setSelectedAssistant(current => codingAssistants.find(a => a.id === current?.id)
+        setLegacyAssistant(current => codingAssistants.find(a => a.id === current?.id)
             || codingAssistants.find(a => a.default) || codingAssistants[0] || null);
     };
     const reloadAssistants = async () => {
@@ -1297,9 +1336,10 @@ export default function AiCodingAgentPanel({ codeEditor, response, setResponse, 
         return fileProgress && currentGeneration.total === fileProgress.total
             ? {...currentGeneration, completed: fileProgress.completed} : currentGeneration;
     }, [currentGeneration, fileProgress]);
-    const currentVerification = useMemo(() => verificationReports.filter(report => report.attempt > Math.max(
-        verificationAttemptFloor, currentStreamStage?.verificationFloor || 0)).at(-1),
+    const currentReports = useMemo(() => verificationReports.filter(report => report.attempt > Math.max(
+        verificationAttemptFloor, currentStreamStage?.verificationFloor || 0)),
     [verificationReports, verificationAttemptFloor, currentStreamStage]);
+    const currentVerification = currentReports.at(-1);
     // The tab re-renders this panel when it receives an activity update.
     // Sample time on the timer so those renders cannot change progress by themselves.
     const estimateData = isLoading && !workspaceStage.startsWith('Checking') ? estimatorRef.current?.estimate(sampledAt) : null;
@@ -1309,7 +1349,7 @@ export default function AiCodingAgentPanel({ codeEditor, response, setResponse, 
         ? 'Checking the workspace. Any required repairs may add time.'
         : estimateData?.text || 'Finish estimate unavailable until file generation is underway.';
     useEffect(() => {
-        if (isLoading) window.electron?.aiCodingAgent?.setActivity?.(true, {
+        if (!writeGate && isLoading) window.electron?.aiCodingAgent?.setActivity?.(true, {
             stage: progressStage, progress: estimateProgress, estimate: finishEstimate,
         });
     }, [isLoading, progressStage, estimateProgress, finishEstimate]);
@@ -1333,20 +1373,45 @@ export default function AiCodingAgentPanel({ codeEditor, response, setResponse, 
             ? measuredStreamStatus || (String(latestProgressPhase || "").startsWith("investigation-") ? latestRequestStatus : "")
             : "")
             : measuredStreamStatus || latestRequestStatus;
+    const responseIsReviewReport = /^\*\*Workspace review (?:completed|partially completed|could not complete)\*\*/.test(response || "");
+    const responseHasWorkspaceFiles = shouldApplyAiResponseToWorkspace(response || '');
+    const responseRequestsChanges = shouldAutoApplySingleFileResponse({
+        action: currentRequestRef.current?.action,
+        prompt: currentRequestRef.current?.userPrompt || currentRequestRef.current?.prompt || '',
+    });
+    const responseIsReadOnly = currentRequestRef.current?.requestedAction === 'explain'
+        || currentRequestRef.current?.requestedAction === 'generate' && !currentRequestRef.current?.targetFilePath
+        || currentRequestRef.current?.action !== 'plan' && !responseRequestsChanges;
+    const hasCode = responseHasWorkspaceFiles || (responseRequestsChanges && codingResponseKind(response || '') === 'changes');
+    const responseHasUnappliedCode = !responseApplied && hasCode;
     const responseNeedsVerification = !isLoading && !error && operationSummary?.title !== "AI Request Stopped"
-        && !blockIncompleteGeneration && !!response && (shouldApplyAiResponseToWorkspace(response)
-        || (shouldAutoApplySingleFileResponse({action: currentRequestRef.current?.action,
-            prompt: currentRequestRef.current?.userPrompt || currentRequestRef.current?.prompt || ''})
-            && codingResponseKind(response) === 'changes'));
+        && !blockIncompleteGeneration && !!response && hasCode;
+    // A restored conversation is a record of earlier work. It carries neither
+    // the request scope nor the baseline needed to apply an edit.
+    const proposal = !!(writeGate && currentRequestRef.current && proposalBaseline.current &&
+        (!isLoading || checkingProposal) && !responseIsReadOnly && !responseIsReviewReport &&
+        !blockIncompleteGeneration && !!response && !responseApplied &&
+        (responseHasUnappliedCode || currentRequestRef.current.action === 'plan'));
 
+    // File references, skill mentions and selected code are part of the prompt.
+    const unusedDraft = !prompt && !conversation.length && !response && !uploadedImage && !error &&
+        !isLoading && !activityEntries.length && !savedGenerationCheckpoint && !validationRecovery &&
+        !policy.locked && !policy.pending && !Object.keys(policy.rows[2]).length &&
+        !composerMode && !autoApply && action === 'smart' && !gitDraft && !deploymentReviewRequest;
+    const runId = currentRequestRef.current?.requestId || streamingRequestIdRef.current;
     useEffect(() => {
         if (typeof onActivityChange !== "function") {
             return;
         }
 
         onActivityChange({
+            unusedDraft, runId,
             hasValidationRecovery: !!validationRecovery,
-            guideReviewPending: !!(skillReview || decision),
+            guideReviewPending: !!(skillReview || decision || manifestApproval || policy.pending),
+            taskTitle: taskName(conversation.find(message => message.role === 'user')?.content || prompt),
+            hasHistory: conversation.length > 0,
+            hasDraft: !!prompt.trim() && !isLoading,
+            needsReview: proposal && !checkingProposal && !error && operationSummary?.title !== 'AI Request Stopped',
             requestStopped: !isLoading && operationSummary?.title === "AI Request Stopped",
             isLoading,
             hasResponse,
@@ -1364,7 +1429,7 @@ export default function AiCodingAgentPanel({ codeEditor, response, setResponse, 
             entries: activityEntries,
             detached: eventDocument !== document,
         });
-    }, [onActivityChange, validationRecovery, skillReview, decision, isLoading, hasResponse, streamStatus, error, requestElapsedMs, stageElapsedMs, progressStage, operationSummary, finishEstimate, estimateDetails, estimateProgress, currentVerification, responseNeedsVerification, displayedGeneration, activityEntries, eventDocument]);
+    }, [onActivityChange, unusedDraft, runId, policy.pending, manifestApproval, proposal, checkingProposal, conversation, prompt, validationRecovery, skillReview, decision, isLoading, hasResponse, streamStatus, error, requestElapsedMs, stageElapsedMs, progressStage, operationSummary, finishEstimate, estimateDetails, estimateProgress, currentVerification, responseNeedsVerification, displayedGeneration, activityEntries, eventDocument]);
 
     const operations = useMemo(() => activityEntries.filter(entry => entry.metadata.operation), [activityEntries]);
     const history = useMemo(() => activityEntries.filter(entry => !entry.metadata.operation), [activityEntries]);
@@ -1386,6 +1451,10 @@ export default function AiCodingAgentPanel({ codeEditor, response, setResponse, 
                 if (data.checkpoint.workspaceId !== virtualFS.sandboxName) return;
                 setSavedGenerationCheckpoint(data.checkpoint);
                 applyingGenerationCheckpointRef.current = data.checkpoint.id;
+                return;
+            }
+            if (data.type === 'context-receipt') {
+                policy.inspect({...data.receipt, kind: requestAttemptRef.current > 1 && data.receipt.kind === 'Initial request' ? 'Retry' : data.receipt.kind});
                 return;
             }
             if (data.type === 'coding-context') {
@@ -1525,11 +1594,7 @@ export default function AiCodingAgentPanel({ codeEditor, response, setResponse, 
                 // eligible to apply workspace edits.
                 return;
             }
-            const match = data.requestId === streamingRequestIdRef.current;
-            if (!match) {
-                console.warn("[AI Coding Agent] Stream done mismatch", data.requestId);
-                return;
-            }
+            if (data.requestId !== streamingRequestIdRef.current) return;
             // ALWAYS clear timeout FIRST (critical to prevent timeout errors)
             clearRequestTimeout();
             flushStreamContent();
@@ -1552,6 +1617,7 @@ export default function AiCodingAgentPanel({ codeEditor, response, setResponse, 
         };
 
         const handleStreamError = (data) => {
+            if (data.requestId !== streamingRequestIdRef.current) return;
             console.error('[AI Coding Agent] Stream error', data);
             // Keep a useful partial reply visible when the provider reports an
             // error such as max_output_tokens immediately after a delta.
@@ -1699,7 +1765,7 @@ export default function AiCodingAgentPanel({ codeEditor, response, setResponse, 
         return result.value;
     };
     useEffect(() => {
-        if (isLoading || !virtualFS.sandboxName || !window.electron.aiCodingAgent.gatewayTask) return;
+        if (taskId !== initialTask || isLoading || !virtualFS.sandboxName || !window.electron.aiCodingAgent.gatewayTask) return;
         let active = true;
         const refresh = () => gatewayTask({op: 'inspect'}).then(task => {
             if (active) { setSavedRepair(task); setRepairReadError(''); }
@@ -1793,7 +1859,7 @@ export default function AiCodingAgentPanel({ codeEditor, response, setResponse, 
     const updateMentionSuggestions = (text, cursorIndex) => {
         const skillMention = detectCodexSkillMention(text, cursorIndex);
         const mention = skillMention || detectWorkspaceMention(text, cursorIndex);
-        if (!mention || (!skillMention && !mention.query.trim())) {
+        if (!mention) {
             setMentionState(null);
             return;
         }
@@ -1812,7 +1878,7 @@ export default function AiCodingAgentPanel({ codeEditor, response, setResponse, 
         setMentionState((existing) => ({
             ...mention,
             suggestions,
-            selectedIndex: existing && existing.start === mention.start
+            selectedIndex: existing && existing.start === mention.start && existing.query === mention.query
                 ? Math.min(existing.selectedIndex || 0, suggestions.length - 1)
                 : 0,
         }));
@@ -1835,11 +1901,10 @@ export default function AiCodingAgentPanel({ codeEditor, response, setResponse, 
     };
 
     const renderRepairDetails = () => repairDetails && repairDetails.message === error && (
-        <details>
-            <summary>Technical details</summary>
+        <FdoDisclosure summary="Technical details">
             <code>{repairDetails.code}</code> · {repairDetails.path}
             {repairDetails.limit && <div>Reached the {repairDetails.limit} limit.</div>}
-        </details>
+        </FdoDisclosure>
     );
 
     const renderErrorContent = (value) => {
@@ -2409,6 +2474,11 @@ export default function AiCodingAgentPanel({ codeEditor, response, setResponse, 
             const created = virtualFS.fs.create(previousVersion, tabs, { quiet: true });
             if (!created.error) {
                 appliedSnapshotRef.current = created.version;
+                restorePointRef.current = previousVersion;
+                if (writeGate) {
+                    appliedWorkspace.current = validationWorkspaceKey(getAllProjectFiles());
+                    setCheckStatus('');
+                }
                 const applied = currentRequestRef.current?.appliedRepair;
                 if (applied) {
                     delete currentRequestRef.current.appliedRepair;
@@ -3041,7 +3111,7 @@ Rules:
                     )
                 ) &&
                 (applyActionRef.current === "fix" || applyActionRef.current === "edit" || applyActionRef.current === "generate");
-            if (shouldRetrySingleFile) {
+            if (shouldRetrySingleFile && policy.allowRetry()) {
                 try {
                     singleFileRetryInFlightRef.current = true;
                     const retryResult = await rerunSingleFileAsExecutableResponse(contentToApply);
@@ -3073,7 +3143,7 @@ Rules:
             appliedFilePaths: insertResult.appliedFilePaths,
             mentionedFilePaths,
         });
-        if (partialApplySummary && !multiFileRetryInFlightRef.current) {
+        if (partialApplySummary && !multiFileRetryInFlightRef.current && policy.allowRetry()) {
             try {
                 multiFileRetryInFlightRef.current = true;
                 const retryResult = await rerunMultiFileAsExecutableResponse({
@@ -3299,7 +3369,7 @@ Rules:
     };
 
     const handlePanelKeyDown = (event) => {
-        if (!isLoading && mentionState?.suggestions?.length && (mentionState.kind !== 'skill' || event.target === promptInputRef.current)) {
+        if (!isLoading && mentionState?.suggestions?.length && event.target === promptInputRef.current) {
             if (event.key === "ArrowDown") {
                 event.preventDefault();
                 setMentionState((existing) => existing ? {
@@ -3333,95 +3403,6 @@ Rules:
             if (isLoading) {
                 handleStopRequest();
             }
-        }
-    };
-
-    const hotkeyConfigs = useMemo(() => ([
-        {
-            combo: shortcutCombos.submit,
-            label: "Submit request",
-            allowInInput: true,
-            preventDefault: true,
-            onKeyDown: () => {
-                if (!isLoading && (prompt.trim() || ['explain', 'fix'].includes(action) && getContext().trim()) && selectedAssistant) {
-                    handleSubmit();
-                }
-            },
-        },
-        {
-            combo: shortcutCombos.stop,
-            label: "Stop request",
-            allowInInput: true,
-            preventDefault: true,
-            onKeyDown: () => {
-                if (isLoading) {
-                    handleStopRequest();
-                }
-            },
-        },
-        {
-            combo: shortcutCombos.autoApply,
-            label: "Toggle Make changes / Review first",
-            allowInInput: true,
-            preventDefault: true,
-            onKeyDown: () => {
-                if (!isLoading) {
-                    if (action !== 'explain') setAutoApply((value) => !value);
-                }
-            },
-        },
-        {
-            combo: shortcutCombos.refine,
-            label: "Refine response",
-            allowInInput: true,
-            preventDefault: true,
-            onKeyDown: () => {
-                if (!isLoading && response) {
-                    handleRefine();
-                }
-            },
-        },
-        {
-            combo: shortcutCombos.insert,
-            label: /* language=TEXT */ "Insert into editor",
-            allowInInput: true,
-            preventDefault: true,
-            onKeyDown: () => {
-                if (!isLoading && response && !autoApply && action !== "plan") {
-                    handleApplyResponse();
-                }
-            },
-        },
-        {
-            combo: shortcutCombos.execute,
-            label: "Execute plan",
-            allowInInput: true,
-            preventDefault: true,
-            onKeyDown: () => {
-                if (!isLoading && response && action === "plan") {
-                    handleExecutePlan();
-                }
-            },
-        },
-        {
-            combo: shortcutCombos.clear,
-            label: "Clear response",
-            allowInInput: true,
-            preventDefault: true,
-            onKeyDown: () => {
-                if (!isLoading && response) {
-                    clearResponse();
-                }
-            },
-        },
-    ]), [shortcutCombos, isLoading, prompt, selectedAssistant, response, autoApply, action, blockIncompleteGeneration, eventDocument]);
-
-    const { handleKeyDown: handleHotkeyKeyDown, handleKeyUp: handleHotkeyKeyUp } = useHotkeys(hotkeyConfigs, {document: eventDocument});
-
-    const handlePanelKeyDownWithHotkeys = (event) => {
-        handlePanelKeyDown(event);
-        if (!event.defaultPrevented) {
-            handleHotkeyKeyDown(event);
         }
     };
 
@@ -3570,7 +3551,26 @@ Rules:
         }
         return true;
     };
-    const handleExecutePlan = async () => {
+    const withWriter = run => writeGate ? writeGate(taskId, run, () =>
+        setError('Another task is working on this workspace. Wait for it to finish, then try again.')) : run();
+    const latestDraft = useRef(null);
+    latestDraft.current = {prompt, action, autoApply, uploadedImage, response, mentionSkills};
+    const authorize = (start, {title = 'Workspace task', text, readOnly, writes} = {}) => policy.request({
+        title, readOnly, writes, start, onError: setError,
+        describe: () => ({text: text ?? latestDraft.current.prompt, draft: text == null ? latestDraft.current : {
+            response: latestDraft.current.response, skills: latestDraft.current.mentionSkills, image: latestDraft.current.uploadedImage},
+            files: validationWorkspaceKey(getAllProjectFiles()), messages: conversationRef.current, selection: getSelectedCode(), target: getCurrentFilePath(),
+            revision: virtualFS.fs.snapshotSwitchRevision || 0}),
+    });
+    const applyCurrentProposal = run => authorize(() => withWriter(() => {
+        if (proposalBaseline.current !== null && proposalBaseline.current !== validationWorkspaceKey(getAllProjectFiles())) {
+            setError('Workspace files changed since this proposal. Send a new request against the current files before applying.');
+            return;
+        }
+        return run();
+    }), {title: 'Validate and apply proposal', text: response, writes: true});
+    const handleExecutePlan = () => applyCurrentProposal(executeCurrentPlan);
+    const executeCurrentPlan = async () => {
         if (currentRequestRef.current?.requestedAction === 'explain') return;
         try {assertActionResponseApplicable(response);} catch (failure) {setError(failure.message); return;}
         if (blockIncompleteGeneration) return;
@@ -3670,19 +3670,20 @@ Rules:
             if (savedRequest && snapshot?.version && !snapshot.error) {
                 await saveRepairStep(savedRequest, {op: 'snapshot', snapshot: previousSnapshot, next: repairSnapshot()});
             }
-            if (!snapshot) {
+            if (!snapshot || snapshot.error) {
                 throw new Error('Failed to create snapshot before applying plan');
             }
         }
 
         const verificationAttempt = ++verificationSequence.current;
-        if (createSnapshot) setVerificationReports([]);
+        const run = verificationRun.current;
+        if (!writeGate && createSnapshot) setVerificationReports([]);
         let outcomeChecks = [];
         const publishVerification = report => {
             outcomeChecks = report.checks;
             verification.observe(report);
             setVerificationReports(previous => [...previous.filter(item => item.attempt !== verificationAttempt),
-                {...report, attempt: verificationAttempt}].slice(-10));
+                {...report, attempt: verificationAttempt, run}].slice(-10));
             recordCodingLifecycle('workspace-verification', {attempt: verificationAttempt, ...report});
         };
         const parsedPlan = parseAiWorkspacePlanResponse(planResponse);
@@ -3820,7 +3821,7 @@ Rules:
             }
             const progressRetry = candidateTestsFailed && !allowTestRetry && allowProgressTestRetry
                 && hasStrictTestRepairProgress(previousTestResults, candidateTestResults);
-            if ((candidateTestsFailed ? (allowTestRetry || progressRetry) : allowValidationRetry) && selectedAssistant?.id) {
+            if ((candidateTestsFailed ? (allowTestRetry || progressRetry) : allowValidationRetry) && selectedAssistant?.id && policy.allowRetry()) {
                 if (!retainedProposal) {
                     throw new Error(`Automatic repair stopped: validation errors could not be mapped to specific candidate workspace files. No additional AI request was sent and no generated files were applied. Review these diagnostics before requesting a broader change: ${pluginValidation.errors.join(' ; ')}`);
                 }
@@ -3947,7 +3948,7 @@ Rules:
         const problemsContext = await waitForProblemsContext({errorsOnly: true});
         if (problemsContext) {
             outcome?.editorFailure(getAllProjectFiles());
-            if (allowProblemsRetry && selectedAssistant?.id) {
+            if (allowProblemsRetry && selectedAssistant?.id && policy.allowRetry()) {
                 const repairWorkspace = getAllProjectFiles();
                 const repairPaths = getProblemsRepairPaths(problemsContext, repairWorkspace);
                 if (!repairPaths.length) {
@@ -4019,7 +4020,9 @@ ${problemsContext}`);
         return { successCount, errorCount, errorDetails };
     };
     
-    const handleRepairFailedValidation = async (approvedAdditionalPaths = [], displayedRecovery = null, recheck = false, approvedPreview = null, observation = '') => {
+    const handleRepairFailedValidation = (...args) => authorize(() => withWriter(() => repairValidation(...args)),
+        {title: 'Repair failed validation', text: validationRecoveryRef.current?.originalPrompt, writes: true});
+    const repairValidation = async (approvedAdditionalPaths = [], displayedRecovery = null, recheck = false, approvedPreview = null, observation = '') => {
         let retained = validationRecoveryRef.current;
         if (!retained || submitInFlightRef.current || isLoading) return;
         const newEvidence = observation.trim().slice(0, 1500);
@@ -4186,7 +4189,9 @@ ${problemsContext}`);
         }
     };
 
-    const resumeSavedRepair = async () => {
+    const resumeSavedRepair = () => authorize(() => withWriter(runSavedRepair),
+        {title: 'Resume saved repair', text: savedRepair?.request, writes: true});
+    const runSavedRepair = async () => {
         if (!savedRepair || savedRepair.reason || submitInFlightRef.current || isLoading) return;
         const {request, repair, id, sequence, answers, findings, workspace} = savedRepair;
         const token = {id, sequence};
@@ -4203,6 +4208,14 @@ ${problemsContext}`);
         };
         submitInFlightRef.current = true;
         setIsOperationActive(true); setIsLoading(true); setError(null); setOperationSummary(null);
+        // A resumed task can have no response text. Its diff belongs to this
+        // snapshot, even if a previous request used this panel before recovery.
+        proposalBaseline.current = baseline;
+        appliedWorkspace.current = null;
+        appliedSnapshotRef.current = null;
+        restorePointRef.current = null;
+        setResponseApplied(false);
+        setCheckStatus('');
         setRepairDetails(null); setResponse(''); responseRef.current = '';
         pendingAutoFileCreateRef.current = false; expectWorkspaceApplyRef.current = false;
         requestSnapshotRef.current = {revision: virtualFS.fs.snapshotSwitchRevision || 0, workspace};
@@ -4245,7 +4258,8 @@ ${problemsContext}`);
             if (!result.successCount || result.errorCount) throw new Error(result.errorDetails.join('\n') || 'No files applied.');
             const persisted = persistSnapshotAfterApply(repairSnapshot());
             if (!persisted || persisted.error) throw new Error('Files applied, but the final snapshot could not be saved.');
-            setOperationSummary({intent: 'success', title: 'Repair complete', message: `Applied ${result.successCount} verified file(s).`});
+            setOperationSummary({intent: 'success', title: 'Repair complete', resumed: true,
+                message: `Applied ${result.successCount} verified file(s).`});
             setResponseApplied(true);
         } catch (failure) {
             if (!cancelledRequestIdsRef.current.has(requestId)) setError(failure.message);
@@ -4255,7 +4269,14 @@ ${problemsContext}`);
         }
     };
 
-    const handleSubmit = async ({prompt: promptOverride, action: actionOverride, autoApply: autoApplyOverride, migrateGuide = false, repairRecoveryPath,
+    const handleSubmit = options => {
+        const readOnly = (options?.action ?? action) === 'explain';
+        return authorize(() => readOnly ? submitTask(options) : withWriter(() => submitTask(options)), {
+            readOnly, text: options?.prompt, title: readOnly ? 'Read-only request' : 'Workspace task',
+            writes: !readOnly && (options?.autoApply ?? autoApplyRef.current),
+        });
+    };
+    const submitTask = async ({prompt: promptOverride, action: actionOverride, autoApply: autoApplyOverride, migrateGuide = false, repairRecoveryPath,
         retainedReview = null, reviewRecoveryMode = null} = {}) => {
         if (submitInFlightRef.current) return;
         if (selectedAssistant?.provider === "codex-cli" && selectedAssistant.codexRuntime?.source === "unavailable") {setError("Connect Codex CLI or select another assistant."); return;}
@@ -4297,6 +4318,7 @@ ${problemsContext}`);
 
         setGuideRecovery(null);
         const projectFiles = getAllProjectFiles();
+        if (writeGate) proposalBaseline.current = validationWorkspaceKey(projectFiles);
         const previousResponse = isClassificationOnly(response) ? '' : response;
         const followUpMode = shouldTreatAsAiCodingFollowUp({
             prompt: requestPrompt,
@@ -4324,6 +4346,7 @@ ${problemsContext}`);
         startPendingFiles(preservePendingFilesOnRetryRef.current);
         preservePendingFilesOnRetryRef.current = false;
         // Reset once for the user's operation, not for internal repair requests.
+        verificationRun.current += 1;
         setVerificationAttemptFloor(verificationSequence.current);
         workspaceReviewInProgressRef.current = reviewRequest;
         setMentionState(null);
@@ -4334,6 +4357,9 @@ ${problemsContext}`);
         const priorConversation = conversationRef.current;
         requestSnapshotRef.current = {revision: virtualFS.fs.snapshotSwitchRevision || 0, workspace: virtualFS.sandboxName};
         appliedSnapshotRef.current = null;
+        restorePointRef.current = null;
+        appliedWorkspace.current = null;
+        setCheckStatus('');
         const userMessage = {role: "user", content: requestPrompt, snapshot: virtualFS.fs.version()?.version ?? ""};
         saveConversation([...priorConversation, userMessage]);
         setRequestStatusEntries([]);
@@ -5294,8 +5320,10 @@ ${problemsContext}`);
                 } else if (requestAction === 'generate' && !fileTarget.path) {
                     setOperationSummary({intent: 'primary', title: 'Code Draft Ready', message: 'Your files are unchanged. Copy the draft, or open a plugin file and submit again to apply it. Use Plan Code to create workspace files.'});
                 } else if (!requestAutoApply) {
-                    const kind = codingResponseKind(result.content || responseRef.current);
-                    const hasProposal = shouldAutoApplySingleFileResponse({action: effectiveAction, prompt: requestPrompt}) && kind === 'changes';
+                    const answer = result.content || responseRef.current || '';
+                    const workspaceProposal = effectiveAction === 'plan' && shouldApplyAiResponseToWorkspace(answer);
+                    const kind = workspaceProposal ? 'changes' : codingResponseKind(answer);
+                    const hasProposal = workspaceProposal || (shouldAutoApplySingleFileResponse({action: effectiveAction, prompt: requestPrompt}) && kind === 'changes');
                     setOperationSummary({intent: kind === 'ambiguous' ? 'warning' : 'primary',
                         title: kind === 'ambiguous' ? 'Clarify the Proposal' : hasProposal ? 'Changes Ready for Review' : 'Answer Ready',
                         message: kind === 'ambiguous' ? 'Your files are unchanged. Ask for one complete implementation or use Plan Code for a workspace change.'
@@ -5399,7 +5427,8 @@ ${problemsContext}`);
         updateMentionSuggestions(nextValue, selectionStart);
     };
 
-    const handleApplyResponse = async () => {
+    const handleApplyResponse = () => applyCurrentProposal(applyCurrentResponse);
+    const applyCurrentResponse = async () => {
         if (currentRequestRef.current?.requestedAction === 'explain') return;
         if (blockIncompleteGeneration) return;
         try {if (!await checkSavedGenerationBeforeApply()) return;} catch (error) {setError(error.message); return;}
@@ -5779,6 +5808,9 @@ ${problemsContext}`);
     };
 
     const clearResponse = ({preserveRecovery = false} = {}) => {
+        setResponseApplied(false);
+        if (!preserveRecovery) setVerificationAttemptFloor(verificationSequence.current);
+        setCheckStatus('');
         preservePendingFilesOnRetryRef.current = false;
         if (!preserveRecovery) {dispatchGenerationRecovery({type: 'reset'}); preparedRecoveryRef.current = null; updateValidationRecovery(null); setReviewRecovery(null);}
         setRepairNotice(null);
@@ -5814,6 +5846,102 @@ ${problemsContext}`);
         currentFilePath: getCurrentFilePath(), currentFileContent: getContext()});
     const liveActionContract = AI_CODING_ACTIONS.find(item => item.value === action);
     const canSubmitPrompt = !!prompt.trim() || ['explain', 'fix'].includes(action) && !!liveFileTarget.code.trim();
+    const canSend = taskSection === 'Conversation' && !isLoading && canSubmitPrompt && !liveFileTarget.error && !!selectedAssistant;
+    const hotkeyConfigs = useMemo(() => ([
+        {
+            combo: shortcutCombos.submit,
+            label: "Submit request",
+            allowInInput: true,
+            preventDefault: true,
+            onKeyDown: event => {
+                if (!event.repeat && canSend) {
+                    handleSubmit();
+                }
+            },
+        },
+        {
+            combo: shortcutCombos.stop,
+            label: "Stop request",
+            allowInInput: true,
+            preventDefault: true,
+            onKeyDown: () => {
+                if (isLoading) {
+                    handleStopRequest();
+                }
+            },
+        },
+        {
+            combo: shortcutCombos.autoApply,
+            label: "Toggle Make changes / Review first",
+            allowInInput: true,
+            preventDefault: true,
+            onKeyDown: () => {
+                if (!isLoading) {
+                    if (action !== 'explain') setAutoApply((value) => !value);
+                }
+            },
+        },
+        {
+            combo: shortcutCombos.refine,
+            label: "Refine response",
+            allowInInput: true,
+            preventDefault: true,
+            onKeyDown: () => {
+                if (!isLoading && response) {
+                    handleRefine();
+                }
+            },
+        },
+        {
+            combo: shortcutCombos.insert,
+            label: writeGate ? "Review proposed changes" : "Insert into editor",
+            allowInInput: true,
+            preventDefault: true,
+            onKeyDown: () => {
+                if (!isLoading && response && !autoApply && action !== "plan") {
+                    if (writeGate) {
+                        if (proposal) onNavigate?.('Review');
+                    } else handleApplyResponse();
+                }
+            },
+        },
+        {
+            combo: shortcutCombos.execute,
+            label: writeGate ? "Review plan" : "Execute plan",
+            allowInInput: true,
+            preventDefault: true,
+            onKeyDown: () => {
+                if (!isLoading && response && action === "plan") {
+                    if (writeGate) {
+                        if (proposal) onNavigate?.('Review');
+                    } else handleExecutePlan();
+                }
+            },
+        },
+        {
+            combo: shortcutCombos.clear,
+            label: "Clear response",
+            allowInInput: true,
+            preventDefault: true,
+            onKeyDown: () => {
+                if (!isLoading && response) {
+                    clearResponse();
+                }
+            },
+        },
+    ]), [shortcutCombos, canSend, isLoading, prompt, selectedAssistant, response, autoApply, action, blockIncompleteGeneration, eventDocument, proposal, writeGate, onNavigate]);
+
+    const { handleKeyDown: handleHotkeyKeyDown, handleKeyUp: handleHotkeyKeyUp } = useHotkeys(hotkeyConfigs, {document: eventDocument});
+
+    const handlePanelKeyDownWithHotkeys = (event) => {
+        if (event.nativeEvent.isComposing || event.keyCode === 229 || event.target.closest?.('[role=dialog], [role=alertdialog], dialog')) return;
+        if (writeGate && !['Conversation', 'Review'].includes(taskSection)) return;
+        handlePanelKeyDown(event);
+        if (!event.defaultPrevented) {
+            handleHotkeyKeyDown(event);
+        }
+    };
+
     const liveProblemsContext = getProblemsContext();
     const liveEffectiveAction = resolveAiCodingAgentAction({
         requestedAction: liveCreateProjectFiles ? "plan" : action,
@@ -5894,17 +6022,88 @@ ${problemsContext}`);
         })
         : null;
     const mentionMenuVisible = !isLoading && !!mentionState?.suggestions?.length;
-    const responseIsReviewReport = /^\*\*Workspace review (?:completed|partially completed|could not complete)\*\*/.test(response || "");
-    const responseHasWorkspaceFiles = shouldApplyAiResponseToWorkspace(response || '');
-    const responseRequestsChanges = shouldAutoApplySingleFileResponse({
-        action: currentRequestRef.current?.action,
-        prompt: currentRequestRef.current?.userPrompt || currentRequestRef.current?.prompt || '',
+
+    const go = onNavigate || (() => {});
+    const setupView = taskSection === 'New task';
+    const executionView = taskSection === 'Agent execution';
+    const changes = useMemo(() => {
+        if (!writeGate || (isLoading && !checkingProposal)) return [];
+        if (responseApplied && appliedWorkspace.current && proposalBaseline.current) {
+            const before = new Map(JSON.parse(proposalBaseline.current).map(f => [f.path, f.content]));
+            return JSON.parse(appliedWorkspace.current).filter(f => before.get(f.path) !== f.content)
+                .map(f => ({...f, before: before.get(f.path) || ''}));
+        }
+        return previewChanges(response, proposalBaseline.current, currentRequestRef.current?.targetFilePath);
+    }, [response, isLoading, checkingProposal, writeGate, responseApplied]);
+    const stale = !!proposal && !!proposalBaseline.current && validationWorkspaceKey(getAllProjectFiles()) !== proposalBaseline.current;
+    const undo = () => withWriter(() => {
+        if (workspaceBusy || virtualFS.fs.version()?.version !== appliedSnapshotRef.current ||
+            validationWorkspaceKey(getAllProjectFiles()) !== appliedWorkspace.current) {
+            setCheckStatus('The workspace changed after this edit. Review Snapshots to restore an earlier version safely.');
+            return;
+        }
+        requestConversationSnapshot(restorePointRef.current);
     });
-    const responseIsReadOnly = currentRequestRef.current?.requestedAction === 'explain'
-        || currentRequestRef.current?.requestedAction === 'generate' && !currentRequestRef.current?.targetFilePath
-        || currentRequestRef.current?.action !== 'plan' && !responseRequestsChanges;
-    const responseHasUnappliedCode = !responseApplied && (responseHasWorkspaceFiles
-        || (responseRequestsChanges && codingResponseKind(response || '') === 'changes'));
+    // Local preview only. No dispatch, recovery checkpoint, evidence capture or
+    // write. Applying a proposal always runs the full validation pipeline again.
+    const checkProposal = () => withWriter(async () => {
+        const baseline = proposalBaseline.current;
+        const snapshot = getAllProjectFiles();
+        if (!baseline || validationWorkspaceKey(snapshot) !== baseline) {
+            setCheckStatus('The workspace changed. Request a fresh proposal.');
+            return;
+        }
+        setCheckingProposal(true);
+        setIsOperationActive(true);
+        setCheckStatus('Running local checks on a copy of the workspace…');
+        const attempt = ++verificationSequence.current;
+        const run = verificationRun.current;
+        try {
+            const plugin = window.electron.plugin;
+            const errors = await validateAiWorkspaceCandidate({
+                files: changes.map(({path, content}) => ({path, content})), workspaceFiles: snapshot,
+                readWorkspace: getAllProjectFiles, assertActive: assertSnapshotUnchanged,
+                requiredInteractionPaths: currentRequestRef.current?.requiredInteractionPaths || [],
+                checkPublishing: plugin.checkPublishing, typecheck: plugin.typecheck, build: plugin.build,
+                runTests: plugin.runTests ? data => runCandidateTests(data, plugin.runTests) : undefined,
+                onVerification: report => setVerificationReports(previous => [
+                    ...previous.filter(item => item.attempt !== attempt), {...report, attempt, run},
+                ].slice(-10)),
+            });
+            assertSnapshotUnchanged();
+            setCheckStatus(errors.length ? errors.join('\n') : 'Local checks finished. Review the results below. Applying reruns validation.');
+        } catch (failure) {setCheckStatus(failure.message);}
+        finally {setCheckingProposal(false); setIsOperationActive(false);}
+    });
+    const requestChanges = () => {
+        go('Conversation');
+        if (!prompt.trim()) handleRefine();
+    };
+    const attachSelection = () => {
+        const selected = getSelectedCode();
+        if (selected) setPrompt(value => [value.trimEnd(), 'Selected code from ' + getCurrentFilePath() + ':\n' + selected].filter(Boolean).join('\n\n'));
+    };
+    const conversationView = taskSection === 'Conversation';
+    const reviewView = taskSection === 'Review';
+    const reviewable = !!writeGate && (proposal || responseApplied);
+    const showingDiff = reviewView && reviewable && changes.length > 0;
+    const workspacePlan = currentRequestRef.current?.action === 'plan' || expectWorkspaceApplyRef.current || responseHasWorkspaceFiles;
+    const restoredReply = writeGate && !currentRequestRef.current && !!response && !isLoading && !runProfile;
+    const restoredApplied = restoredReply && conversation.at(-1)?.appliedSnapshot != null;
+    const savedFileReplies = useMemo(() => new Set(writeGate ? conversation.filter(message =>
+        message.role === 'assistant' && !message.taskOnly && shouldApplyAiResponseToWorkspace(message.content)) : []),
+    [conversation, writeGate]);
+    // Keep the assistant's introduction. Structured file bodies belong in the diff.
+    const payloadStart = reviewable && changes.length ?
+        response?.search(/^[ \t]*(?:###\s+(?:File:\s+)?\/|\x60{3}|\/\/\s*(?:FILE:|SOLUTION\b)|<{7}\s*SEARCH)/im) : -1;
+    const proposalIntro = payloadStart > 0 ? response.slice(0, payloadStart).trim() : '';
+    useEffect(() => {
+        if (reviewView && panelContentRef.current) panelContentRef.current.scrollTop = 0;
+    }, [reviewView]);
+    const activityView = taskSection === 'Activity';
+    const settingsView = taskSection === 'Agent settings' && policy.page === 'General';
+    const editPolicy = page => {policy.setPage(page); go('Agent settings');};
+    const memoryView = taskSection === 'Memory & Knowledge';
 
     // Show loading state while fetching assistants
     if (loadingAssistants) {
@@ -5923,6 +6122,9 @@ ${problemsContext}`);
 
     const guidanceEditor = {
         assistantId: selectedAssistant?.id,
+        withWrite: writeGate && (write => writeGate(taskId, write, () => {
+            throw new Error('Another task is changing this workspace. Review guidance again when it finishes.');
+        })),
         getFiles: getAllProjectFiles,
         scope: () => JSON.stringify([virtualFS.sandboxName, virtualFS.fs.snapshotSwitchRevision || 0]),
         baseline: () => validationWorkspaceKey(getAllProjectFiles()),
@@ -5942,15 +6144,24 @@ ${problemsContext}`);
         },
     };
 
+    if (memoryView) return taskActive && <CodingMemory draftStore={memoryDraft} key={workspace + ':' + knowledge?.serial} expanded
+        workspace={virtualFS.pluginName || workspace} startPage={knowledge?.page} revision={knowledge?.revision} attention={knowledgeAttention}
+        back={backToTask || (() => go('Conversation'))}
+        context={contextReport} guidance={guidanceEditor} busy={!!(workspaceBusy || isLoading || skillReview || decision)}
+        choices={memoryChoices} getFiles={getAllProjectFiles} onChanged={() => {
+            setContextReport(null);
+            void window.electron.aiCodingAgent.memory({op: 'sourceChanged'});
+        }}/>;
+
     // Show message if no assistants available
     if (assistants.length === 0) {
         return (
             <div className={styles["ai-coding-agent-panel"]}>
                 <div className={styles["panel-content"]}>
-                    <CodingMemory key={workspace} guidance={guidanceEditor} getFiles={getAllProjectFiles}/>
-                    <NonIdealState
+                    {!writeGate && <CodingMemory key={workspace} busy={workspaceBusy} guidance={guidanceEditor} getFiles={getAllProjectFiles}/>}
+                    <FdoEmptyState
                         icon="warning-sign"
-                        title="No Coding Assistants Available"
+                        heading="h2" title="No Coding Assistants Available"
                         description={
                             <div>
                                 <p>No AI coding assistants found.</p>
@@ -5966,20 +6177,78 @@ ${problemsContext}`);
         );
     }
 
-    const showFloatingProgress = isLoading && eventDocument !== document;
+    const promptField = (
+                    <div className={classnames(styles["prompt-input-wrap"], !writeGate && isLoading && styles["prompt-running"])}>
+                        <TextArea
+                            id="prompt-input"
+                            inputRef={promptInputRef}
+                            value={prompt}
+                            onChange={handlePromptChange}
+                            onClick={handlePromptCursorActivity}
+                            onKeyUp={handlePromptCursorActivity}
+                            onBlur={() => {
+                                clearPromptBlurTimeout();
+                                promptBlurTimeoutRef.current = setTimeout(() => {
+                                    setMentionState(null);
+                                }, 120);
+                            }}
+                            onFocus={handlePromptCursorActivity}
+                            aria-label={writeGate ? promptLabel : undefined}
+                            aria-autocomplete="list"
+                            aria-haspopup="listbox"
+                            aria-controls={mentionMenuVisible ? mentionListId : undefined}
+                            aria-activedescendant={mentionMenuVisible ? fdoOptionId(mentionListId, mentionState.selectedIndex) : undefined}
+                            placeholder={writeGate ? (conversation.length ? "Ask a follow-up or suggest a change…" : "Describe a task or ask a question…") : promptPlaceholder}
+                            fill
+                            rows={writeGate ? 1 : 4}
+                            readOnly={isLoading}
+                            aria-describedby={mentionMenuVisible ? mentionListId + '-hint' : isLoading && !writeGate ? "prompt-running-hint" : undefined}
+                        />
+                        {isLoading && !writeGate && <p id="prompt-running-hint" className={styles["prompt-running-hint"]}>
+                            Your request is running. You can select and copy the text. Stop the run to edit it.
+                        </p>}
+                        {mentionMenuVisible && <div className={styles["mention-menu-shell"]}>
+                            <FdoOptionList id={mentionListId} className={styles["mention-menu"]}
+                                label={mentionState.kind === 'skill' ? 'Codex skill suggestions' : 'Workspace file suggestions'}
+                                items={mentionState.suggestions} selectedIndex={mentionState.selectedIndex}
+                                getKey={item => item.token} getLabel={item => item.path || item.title}
+                                onSelect={item => {
+                                    clearPromptBlurTimeout();
+                                    applyMentionSuggestion(item.insertText);
+                                }}
+                                renderOption={item => <>
+                                    <Icon icon={item.type === 'skill' ? 'learning' : item.type === 'special' ? 'citation' : 'document'}
+                                        size={14} aria-hidden="true"/>
+                                    {item.type === 'skill' ? <span className={styles['skill-menu-content']}>
+                                        {renderMentionTitle(item)}
+                                        {item.subtitle && <span className={styles['skill-menu-description']}>{item.subtitle}</span>}
+                                    </span> : <>
+                                        {renderMentionTitle(item)}
+                                        {item.subtitle && <span className={styles["mention-menu-path"]}>{item.subtitle}</span>}
+                                    </>}
+                                </>}/>
+                            <p id={mentionListId + '-hint'} className={styles['mention-hint']}>
+                                {mentionState.kind === 'skill' ? 'Tab or click to insert a skill · Esc to dismiss. Variables remain plain text.'
+                                    : 'Tab or Enter to insert a file · Esc to dismiss.'}
+                            </p>
+                        </div>}
+                    </div>
+    );
+    const emptyThread = !conversation.length && !response && !isLoading && !error;
+    const dialogsVisible = taskActive && taskVisible;
+    const showFloatingProgress = taskActive && (conversationView || reviewView) && isLoading && eventDocument !== document;
     const activityTimeline = hasActivity && <>
         <AiCodingActivity entries={operations} running={isLoading}
             highlightActive={!decision && !skillReview && !error && !!activityEntries.at(-1)?.metadata.operation}
             awaitingUser={!!(decision || skillReview) && !!activityEntries.at(-1)?.metadata.operation}
             requestStopped={!isLoading && operationSummary?.title === "AI Request Stopped" && !!activityEntries.at(-1)?.metadata.operation}/>
-        {history.length > 0 && <details className={styles["request-progress-details"]}>
-        <summary>{isLoading ? "Live activity" : eventDocument !== document ? "Reopen Live activity" : "Last request activity"} ({history.length})</summary>
+        {history.length > 0 && <FdoDisclosure className={styles["request-progress-details"]} summary={<>{isLoading ? "Live activity" : eventDocument !== document ? "Reopen Live activity" : "Last request activity"} ({history.length})</>}>
         {!isLoading && fileProgress && <FileProgress generation={fileProgress}/>}
         <AiCodingActivity entries={history} running={isLoading}
             highlightActive={!decision && !skillReview && !error && !activityEntries.at(-1)?.metadata.operation}
             awaitingUser={!!(decision || skillReview) && !activityEntries.at(-1)?.metadata.operation}
             requestStopped={!isLoading && operationSummary?.title === "AI Request Stopped" && !activityEntries.at(-1)?.metadata.operation}/>
-    </details>}</>;
+    </FdoDisclosure>}</>;
     const requestProgress = <AiCodingRequestProgress
         stage={progressStage} status={streamStatus} elapsedMs={stageElapsedMs}
         generation={displayedGeneration} verification={currentVerification}/>;
@@ -5999,6 +6268,11 @@ ${problemsContext}`);
     if (validationRecovery?.needsGuideReview) validationRepairLabel = additionalValidationPaths.length
         ? 'Authorize listed files, revise SKILL.md and resume repair' : 'Revise SKILL.md and resume repair';
 
+    const retryApproval = !isLoading && validationRecovery?.paths.length && !additionalValidationPaths.length &&
+        !validationRecovery.needsGuideReview && !validationRecovery.needsDiagnosis && !validationRecovery.reviewTestSetup &&
+        !validationRecovery.runnerUnavailable && !validationRecovery.repairRecoveryPath && !validationRecovery.appliedWorkspace &&
+        !validationRecovery.diagnosisCheckpoint && selectedAssistant && !workspaceBusy
+        ? {paths: validationRecovery.paths, run: () => handleRepairFailedValidation([], validationRecovery)} : null;
     const renderValidationRecovery = compact => validationRecovery && <AiValidationRecoveryPanel
         recovery={validationRecovery} repairLabel={validationRepairLabel} help={recoveryHelp}
         additionalPaths={additionalValidationPaths} compact={compact} busy={isLoading} hasAssistant={!!selectedAssistant} error={error}
@@ -6007,7 +6281,7 @@ ${problemsContext}`);
         onDiscard={() => updateValidationRecovery(null)}/>;
 
     return (
-        <div className={styles["panel-viewport"]}>
+        <div className={classnames(styles["panel-viewport"], writeGate && styles.workbench)}>
         <div
             className={styles["ai-coding-agent-panel"]}
             ref={panelContentRef}
@@ -6016,16 +6290,22 @@ ${problemsContext}`);
             onKeyUp={handleHotkeyKeyUp}
             tabIndex={0}
         >
-            <div className={styles["panel-header"]}>
+            {(!writeGate || settingsView) && <div className={styles["panel-header"]}>
                 <FdoPet label="FDO pet · Focus request field" eventDocument={eventDocument}
-                        onClick={() => promptInputRef.current?.focus()}/>
+                        onClick={() => {
+                            if (promptInputRef.current) promptInputRef.current.focus();
+                            else {
+                                go('Conversation');
+                                scheduleUiFrame(() => promptInputRef.current?.focus());
+                            }
+                        }}/>
                 <AiUsagePopover surface="coding" />
                 <Button
                     size="small"
                     disabled={isLoading}
                     onClick={() => setIsResetConversationOpen(true)}
                 >
-                    Reset workspace conversation
+                    {taskId === initialTask ? 'Reset workspace conversation' : 'Reset task conversation'}
                 </Button>
                 <div className={styles["panel-header-tags"]}>
                     <Tag minimal intent="success">
@@ -6035,52 +6315,116 @@ ${problemsContext}`);
                         Beta
                     </Tag>
                 </div>
-            </div>
+            </div>}
 
-            <div className={styles["panel-content"]}>
-            {!showFloatingProgress && activityTimeline}
-            <section aria-label="Conversation history" data-testid="ai-conversation-history" className={styles["conversation-history"]}>
+            <div className={classnames(styles["panel-content"], writeGate && emptyThread && conversationView && styles.newConversation)}>
+            {writeGate && taskSection === 'Agent settings' && <SettingsTabs policy={policy}/>}
+            {writeGate && taskSection === 'Agent settings' && !settingsView && <AssistantSettings policy={policy}
+                workspace={virtualFS.pluginName || workspace} task={taskName(conversation[0]?.content || prompt)} readOnly={action === 'explain'} busy={isLoading}/>}
+            {setupView && <NewTask goal={prompt} setGoal={setPrompt} action={action} setAction={setAction}
+                autoApply={autoApply} setAutoApply={setAutoApply} files={getAllProjectFiles()} path={getCurrentFilePath()}
+                skills={mentionSkills} model={{assistant: selectedAssistant, assistants, choose: setSelectedAssistant}}
+                workspace={virtualFS.pluginName || workspace} selection={liveSelectedCode} attachSelection={attachSelection}
+                routing={modes[policy.value.mode]} autonomy={profileName(policy.value)} editPolicy={editPolicy}
+                error={liveFileTarget.error || error} busy={isLoading || !!liveFileTarget.error}
+                inspect={() => go('Context')} start={() => {
+                    go('Agent execution');
+                    void handleSubmit();
+                }}/>}
+            {taskSection === 'Checks' && <Checks reports={verificationReports} current={stale ? null : currentVerification || null}/>}
+            {executionView && <Execution entries={activityEntries} running={isLoading} approval={retryApproval}
+                stopped={operationSummary?.title === 'AI Request Stopped'} pending={!!(skillReview || decision || manifestApproval || policy.pending)}
+                stage={progressStage} status={streamStatus} elapsed={runProfile || isLoading ? requestElapsedMs : null} error={error}
+                summary={restoredApplied ? {title: 'Changes applied', message: 'Saved in snapshot ' + conversation.at(-1).appliedSnapshot} : operationSummary}
+                generation={displayedGeneration} assistant={runProfile?.assistant} stop={handleStopRequest} go={go}
+                canReview={proposal} applied={responseApplied} completed={!!response || conversation.length > 0} checks={currentReports.length}
+                feedback={response && !isLoading ? requestChanges : null}
+                retry={error || validationRecovery || generationRecovery.status === 'cancelled' ? () => go('Conversation') : null}
+                attempt={runProfile ? requestAttempt : 0} setup={taskId === initialTask ? 'Conversation' : 'New task'}>
+                {runProfile && <p>{runProfile.autonomy} · {runProfile.collaboration}{policy.active.current?.retries ? ' · Repair attempt used' : ''}</p>}
+                {handoff && <p role="status">{handoff}</p>}
+                {candidateReport && <CandidateReport report={candidateReport}/>}
+                {repairNotice && <p>{repairNotice.message}</p>}
+            </Execution>}
+            {reviewView && reviewable && <ChangeReview changes={changes}
+                stale={stale} applied={responseApplied} ready={proposal && !checkingProposal} onRevise={requestChanges}
+                onDiscard={() => {clearResponse(); go('Conversation');}}
+                onCheck={proposal && changes.length && !workspaceBusy && !validationRecovery ? checkProposal : null}
+                checkStatus={checkStatus} onApply={workspacePlan ? handleExecutePlan : handleApplyResponse}
+                onCopy={workspacePlan ? handleCopyPlan : null}
+                onRestore={responseApplied && restorePointRef.current && !workspaceBusy ? undo : null}>
+                {response && !showingDiff && <FdoMarkdown content={response}/>}
+                {currentReports.length > 0 && <FdoDisclosure defaultOpen resetKey={reviewView} className={styles.reviewChecks}
+                    data-testid="workspace-verification-report" summary={<>Verification · {currentReports.length} {currentReports.length === 1 ? 'attempt' : 'attempts'}</>}>
+                    <VerificationAttempts reports={currentReports} current={stale ? null : currentVerification}/>
+                </FdoDisclosure>}
+                {response && showingDiff && <FdoDisclosure variant="compact" summary="Full assistant response">
+                    <div data-testid="ai-coding-response"><SavedFileReply content={response}/></div>
+                </FdoDisclosure>}
+                {conversation.at(-1)?.appliedSnapshot != null && <p>Applied as snapshot {conversation.at(-1).appliedSnapshot}</p>}
+            </ChangeReview>}
+            {writeGate && emptyThread && conversationView && <ConversationStart file={liveFileTarget.path}
+                onFocus={() => promptInputRef.current?.focus()} onReview={handleWorkspaceReview} disabled={!selectedAssistant}/>}
+            {activityView && isLoading && requestProgress}
+            {activityView && !hasActivity && !isLoading && <FdoEmptyState icon="timeline-events" title="No activity yet"
+                description="Run a request in Conversation to see its progress and verification results here."/>}
+            {(!writeGate || activityView) && !showFloatingProgress && activityTimeline}
+            {activityView && isLoading && <Button text="Stop" icon="stop" intent="danger" onClick={handleStopRequest}/>}
+            <div className={styles.taskSection} hidden={!conversationView}>
+            {(!writeGate || conversation.length > 0 || historyWarning) && <section aria-label="Conversation history" data-testid="ai-conversation-history" className={styles["conversation-history"]}>
 
-                <details className={styles['request-help']} open={eventDocument === document}>
-                <summary>Conversation history{conversation.length ? ` (${conversation.length})` : ''}</summary>
-                <p className={styles["conversation-note"]}>FDO keeps this plugin’s chat on this computer so you can return to it later. Recent messages are sent to your selected AI assistant with follow-up requests.</p>
+                <FdoDisclosure className={styles['request-help']} defaultOpen={!!writeGate || eventDocument === document} hideTrigger={!!writeGate} summary={<>Conversation history{conversation.length ? ` (${conversation.length})` : ''}</>}>
+                <p hidden={!!writeGate} className={styles["conversation-note"]}>FDO keeps this plugin’s chat on this computer so you can return to it later. Recent messages are sent to your selected AI assistant with follow-up requests.</p>
                 {historyWarning && <Callout intent="warning">{historyWarning}</Callout>}
-                {conversation.map((message, index) => message.role === "assistant" && index === conversation.length - 1 && message.content === response ? null : (
-                    <details key={index} open={message.role === "user"} className={styles["conversation-message"]}>
-                        <summary>
+                {conversation.map((message, index) => {
+                    if (message.role === 'assistant' && index === conversation.length - 1 && message.content === response) return null;
+                    const snapshot = message.snapshot != null && (
+                        <div className={styles.snapshot}>
+                            <Button
+                                variant="minimal"
+                                size="small"
+                                icon="history"
+                                text={`Snapshot: ${message.snapshot}`}
+                                title={`Switch to snapshot ${message.snapshot}`}
+                                onClick={() => requestConversationSnapshot(message.snapshot)}
+                                disabled={isLoading}
+                            />
+                            {message.appliedSnapshot != null && <small>{` → Applied: ${message.appliedSnapshot}`}</small>}
+                        </div>
+                    );
+                    const content = <FdoMarkdown content={message.content}/>;
+                    const filePayload = savedFileReplies.has(message);
+                    if (writeGate && (message.role === 'user' || message.taskOnly)) {
+                        const label = message.role === 'assistant' ? 'Question' : 'Your answer';
+                        return <div key={index} data-role={message.role} className={styles['conversation-message']}>
+                            <FdoMessageBubble speaker={message.role} label={message.taskOnly ? label : undefined} footer={snapshot}>
+                                {message.taskOnly ? message.content : content}
+                            </FdoMessageBubble>
+                        </div>;
+                    }
+                    return <FdoDisclosure key={index} data-role={message.role} defaultOpen={(!filePayload && !!writeGate) || message.role === "user"} className={styles["conversation-message"]} summary={<>
                             <span className={styles["message-heading"]}>
+                                {writeGate && message.role === 'assistant' && <AssistantMark size={18}/>}
                                 <strong>{message.role === "snapshot" ? "Snapshot switch" : message.role === "user" ? "You" : "Assistant"}</strong>
                                 <span className={styles["message-expand"]}>Show message</span>
                                 <span className={styles["message-collapse"]}>Collapse</span>
                             </span>
-                            <span className={styles["message-preview"]}>{message.content.replace(/\s+/g, " ")}</span>
-                        </summary>
+                            <span className={styles["message-preview"]}>{filePayload ? 'Workspace files · View response' : message.content.replace(/\s+/g, " ")}</span>
+                        </>}>
                         <div className={styles["message-content"]}>
-                        {message.snapshot != null && (
-                            <div>
-                                <Button
-                                    variant="minimal"
-                                    size="small"
-                                    icon="history"
-                                    text={`Snapshot: ${message.snapshot}`}
-                                    title={`Switch to snapshot ${message.snapshot}`}
-                                    onClick={() => requestConversationSnapshot(message.snapshot)}
-                                    disabled={isLoading}
-                                />
-                                {message.appliedSnapshot != null && <small>{` → Applied: ${message.appliedSnapshot}`}</small>}
-                            </div>
-                        )}
-                        <Markdown options={{disableParsingRawHTML: true}}>{message.content}</Markdown>
+                            {snapshot}
+                            {filePayload ? <SavedFileReply content={message.content}/> : content}
                         </div>
-                    </details>
-                ))}
-                </details>
-            </section>
-
+                    </FdoDisclosure>;
+                })}
+                </FdoDisclosure>
+            </section>}
+            </div>
+            <div className={styles.taskSection} hidden={!!writeGate && !settingsView}>
                 <FormGroup label="AI Assistant" labelFor="assistant-select">
                     <div style={{display: 'flex', alignItems: 'center', gap: '8px'}}>
                     <div style={{flex: 1, minWidth: 0}}>
-                    <HTMLSelect
+                    {writeGate ? <strong>{selectedAssistant?.name} · {selectedAssistant?.model}</strong> : <HTMLSelect
                         id="assistant-select"
                         disabled={isLoading}
                         value={selectedAssistant?.id || ""}
@@ -6096,7 +6440,7 @@ ${problemsContext}`);
                                 {assistant.default ? ' ★' : ''}
                             </option>
                         ))}
-                    </HTMLSelect>
+                    </HTMLSelect>}
                     </div>
                     <Button text="Reload" icon="refresh" aria-label="Reload AI assistants" title="Reload AI assistants from Settings"
                         disabled={isLoading || refreshingAssistants} loading={refreshingAssistants}
@@ -6108,14 +6452,23 @@ ${problemsContext}`);
                     {inputCapabilities.imageSupport === 'unknown' && <p>You can attach an image. The provider will check whether the selected model accepts it.</p>}
                 </FormGroup>
 
-                <CodingMemory key={workspace} context={contextReport} guidance={guidanceEditor} busy={!!(isLoading || skillReview || decision)} choices={memoryChoices} getFiles={getAllProjectFiles}
+            </div>
+                {!writeGate && <CodingMemory key={workspace} context={contextReport} guidance={guidanceEditor} busy={!!(workspaceBusy || isLoading || skillReview || decision)} choices={memoryChoices} getFiles={getAllProjectFiles}
                     onChanged={() => {
                         setContextReport(null);
                         void window.electron.aiCodingAgent.memory({op: 'sourceChanged'});
-                    }}/>
+                    }}/>}
+            <div className={styles.taskSection} hidden={!!writeGate && taskSection !== 'Context'}>
+                {taskSection === 'Context' && <ContextInspector policy={policy} go={go} running={isLoading} report={contextReport}
+                    draft={previewContext({prompt, selection: liveSelectedCode, path: getCurrentFilePath(), image: uploadedImage,
+                        files: getAllProjectFiles(), skills: mentionSkills, assistants, assistant: selectedAssistant})}
+                    backLabel={conversation.length || taskId === initialTask ? 'Conversation' : 'Back to task'}
+                    back={() => go(conversation.length || taskId === initialTask ? 'Conversation' : 'New task')}>
+                    {contextReport?.failures?.map(group => <p key={group.revision}>{group.kind} · {group.operation} · {group.occurrences} prior tasks · {group.diagnostic}</p>)}
+                    {contextReport?.checks?.map(check => <p key={check.id}>Repair {check.id.slice(0, 8)} v{check.revision} · {check.status} · {check.reason}</p>)}
+                </ContextInspector>}
                 {!!contextReport?.citations?.length && <DecisionCitations citations={contextReport.citations}/>}
-                {contextReport && <details>
-                    <summary>Coding context · {contextReport.destination}</summary>
+                {!writeGate && contextReport && <FdoDisclosure resetKey={taskSection === 'Context'} defaultOpen={taskSection === 'Context'} summary={<>Coding context · {contextReport.destination}</>}>
                     {contextReport.failures?.map(group => <p key={group.revision}>
                         {group.kind} · {group.operation} · {group.occurrences} prior tasks · {group.diagnostic}
                         {!!group.counterexamples.length && ' · successful repairs also recorded, review conditions'}
@@ -6127,20 +6480,23 @@ ${problemsContext}`);
                         <strong>{item.source} · {item.action}</strong> · {item.reason}
                         <br/><small>{item.scope} · {item.use} · {item.bytes} bytes · revision {item.revision.slice(0, 12)}</small>
                     </p>)}
-                </details>}
-                <FallbackRouting primary={selectedAssistant} assistants={assistants} value={currentRouting}
-                    onChange={value => setRouting({...value, workspace})} busy={isLoading} status={handoff}/>
-                {candidateReport && <CandidateReport report={candidateReport}/>}
+                </FdoDisclosure>}
+                {!writeGate && <FallbackRouting primary={selectedAssistant} assistants={assistants} value={currentRouting}
+                    onChange={value => setRouting({...value, workspace})} busy={isLoading} status={handoff}/>}
+                {handoff && writeGate && !executionView && <p role="status" data-testid="ai-provider-handoff">{handoff}</p>}
+                {candidateReport && !executionView && <CandidateReport report={candidateReport}/>}
 
+            </div>
+            <div className={styles.taskSection} hidden={!!writeGate && !settingsView}>
                 <FormGroup label="Action" labelFor="action-select">
-                    <HTMLSelect
+                    {!writeGate && <HTMLSelect
                         id="action-select"
                         disabled={isLoading}
                         value={action}
                         onChange={(e) => {setAction(e.target.value); if (preparedRecoveryRef.current) {preparedRecoveryRef.current = null; dispatchGenerationRecovery({type: 'reset'}); setOperationSummary(null);}}}
                         options={AI_ACTIONS}
                         fill
-                    />
+                    />}
                     <div className={styles['action-contract']} data-testid="ai-action-contract">
                         <p>{liveActionContract?.description}</p>
                         <p>{action === 'smart' ? 'Questions return an answer. Explicit change requests use the Changes setting.'
@@ -6153,8 +6509,7 @@ ${problemsContext}`);
                     onAsk={prepareDeploymentReview} onManage={()=>virtualFS.notifications.addToQueue('openLiveUiDeployment',{workspaceId:virtualFS.sandboxName})} onOpenSource={()=>{const file=virtualFS.getTreeObjectItemById('/package.json');if(file){virtualFS.setTreeObjectItemSelectedSilent('/package.json');virtualFS.tabs.add(file);virtualFS.notifications.addToQueue('fileSelected',file);}}}/>
 
                 {smartModeGuidance && !mentionMenuVisible && (
-                    <details className={styles['request-help']} open={eventDocument === document || ['warning', 'danger'].includes(smartModeGuidance.intent)}>
-                    <summary>Smart Mode guidance</summary>
+                    <FdoDisclosure className={styles['request-help']} resetKey={smartModeGuidance.intent} defaultOpen={eventDocument === document || ['warning', 'danger'].includes(smartModeGuidance.intent)} summary={<>{writeGate ? 'Agent guidance' : 'Smart Mode guidance'}</>}>
                     <Callout
                         intent={smartModeGuidance.intent}
                         icon={smartModeGuidance.icon}
@@ -6176,10 +6531,12 @@ ${problemsContext}`);
                             </div>
                         </div>
                     </Callout>
-                    </details>
+                    </FdoDisclosure>
                 )}
 
-                {action === "plan" && (
+            </div>
+            <div className={styles.taskSection} hidden={!conversationView}>
+                {!writeGate && action === "plan" && (
                     <FormGroup label="UI Mockup (Optional)" labelInfo="Upload an image for AI to analyze">
                         <input
                             ref={fileInputRef}
@@ -6240,82 +6597,16 @@ ${problemsContext}`);
                     </FormGroup>
                 )}
 
-                <FormGroup label={isLoading ? "Current request" : promptLabel} labelFor="prompt-input"
+                {!writeGate && <FormGroup label={isLoading ? "Current request" : promptLabel} labelFor="prompt-input"
                     labelInfo={isLoading ? "In progress" : undefined}
                     helperText={!isLoading && selectedAssistant?.provider === 'codex-cli' && mentionSkills.some(skill => skill.enabled && skill.assistantIds?.includes(selectedAssistant.id))
                         ? 'Type $ to choose an assigned skill. Ordinary $variables remain plain text.' : undefined}>
-                    <div className={classnames(styles["prompt-input-wrap"], isLoading && styles["prompt-running"])}>
-                        <TextArea
-                            id="prompt-input"
-                            inputRef={promptInputRef}
-                            value={prompt}
-                            onChange={handlePromptChange}
-                            onClick={handlePromptCursorActivity}
-                            onKeyUp={handlePromptCursorActivity}
-                            onBlur={() => {
-                                clearPromptBlurTimeout();
-                                promptBlurTimeoutRef.current = setTimeout(() => {
-                                    setMentionState(null);
-                                }, 120);
-                            }}
-                            onFocus={handlePromptCursorActivity}
-                            placeholder={promptPlaceholder}
-                            fill
-                            rows={4}
-                            readOnly={isLoading}
-                            aria-describedby={isLoading ? "prompt-running-hint" : undefined}
-                        />
-                        {isLoading && <p id="prompt-running-hint" className={styles["prompt-running-hint"]}>
-                            Your request is running. You can select and copy the text. Stop the run to edit it.
-                        </p>}
-                        {!isLoading && mentionState?.suggestions?.length > 0 && (
-                            <div className={styles["mention-menu-shell"]}>
-                                <div
-                                    className={styles["mention-menu-a11y"]}
-                                    role="listbox"
-                                    aria-label={mentionState.kind === 'skill' ? 'Codex skill suggestions' : 'Workspace file suggestions'}
-                                >
-                                    <Menu className={styles["mention-menu"]}>
-                                        {mentionState.suggestions.map((item, index) => (
-                                            <div
-                                                key={item.token}
-                                                role="option"
-                                                aria-selected={index === mentionState.selectedIndex}
-                                                aria-label={item.title}
-                                            >
-                                                <MenuItem
-                                                    icon={item.type === 'skill' ? 'learning' : item.type === "special" ? "citation" : "document"}
-                                                    multiline={item.type === 'skill'}
-                                                    className={item.type === 'skill' ? styles['skill-menu-item'] : undefined}
-                                                    text={item.type === 'skill' ? <span className={styles['skill-menu-content']}>
-                                                        <span className={styles['skill-menu-name']}>{renderMentionTitle(item)}</span>
-                                                        {item.subtitle && <span className={styles['skill-menu-description']}>{item.subtitle}</span>}
-                                                    </span> : renderMentionTitle(item)}
-                                                    labelElement={item.type !== 'skill' && item.subtitle ? (
-                                                        <span className={styles["mention-menu-path"]}>
-                                                            {item.subtitle}
-                                                        </span>
-                                                    ) : null}
-                                                    active={index === mentionState.selectedIndex}
-                                                    onMouseDown={(event) => {
-                                                        event.preventDefault();
-                                                        clearPromptBlurTimeout();
-                                                        applyMentionSuggestion(item.insertText);
-                                                    }}
-                                                />
-                                            </div>
-                                        ))}
-                                    </Menu>
-                                    {mentionState.kind === 'skill' && <p style={{fontSize: 12, padding: '4px 8px', margin: 0}}>Tab or click to insert a skill · Esc to dismiss. Variables remain plain text.</p>}
-                                </div>
-                            </div>
-                        )}
-                    </div>
-                </FormGroup>
+                    {promptField}
+                </FormGroup>}
 
-                {selectionGuidance && !mentionMenuVisible && (
-                    <details className={styles['request-help']} open={eventDocument === document || ['warning', 'danger'].includes(selectionGuidance.intent)}>
-                    <summary>Code selection guidance</summary>
+                {writeGate && liveFileTarget.error && <Callout intent="warning">{liveFileTarget.error}</Callout>}
+                {selectionGuidance && (!writeGate || ['warning', 'danger'].includes(selectionGuidance.intent)) && !mentionMenuVisible && (
+                    <FdoDisclosure className={styles['request-help']} resetKey={selectionGuidance.intent} defaultOpen={eventDocument === document || ['warning', 'danger'].includes(selectionGuidance.intent)} summary="Code selection guidance">
                     <Callout
                         intent={selectionGuidance.intent}
                         icon={selectionGuidance.icon}
@@ -6326,7 +6617,7 @@ ${problemsContext}`);
                             {selectionGuidance.message}
                         </div>
                     </Callout>
-                    </details>
+                    </FdoDisclosure>
                 )}
 
                 {intentHint && !mentionMenuVisible && (
@@ -6341,13 +6632,15 @@ ${problemsContext}`);
                     </Callout>
                 )}
 
+            </div>
+            <div className={styles.taskSection} hidden={!!writeGate && !settingsView}>
                 <FormGroup label="Changes" labelFor="ai-change-mode">
-                    <HTMLSelect id="ai-change-mode" value={action === 'explain' ? 'review' : autoApply ? "apply" : "review"}
+                    {!writeGate && <HTMLSelect id="ai-change-mode" value={action === 'explain' ? 'review' : autoApply ? "apply" : "review"}
                         onChange={(event) => setAutoApply(event.target.value === "apply")} disabled={isLoading || action === 'explain'}
                         options={[
                             {label: "Make changes", value: "apply"},
                             {label: "Review first", value: "review"},
-                        ]}/>
+                        ]}/>}
                     {!mentionMenuVisible && <div style={{marginTop: "8px", fontSize: "12px"}}>
                         {action === 'explain' ? 'Explain Code only returns an answer. Your Changes preference is retained for other actions.' : autoApply
                             ? "Requested edits are applied and saved with a restore point. Questions leave your files unchanged."
@@ -6378,8 +6671,7 @@ ${problemsContext}`);
                     </div>}
                 </FormGroup>
 
-                <details className={styles['request-help']} open={eventDocument === document}>
-                <summary>Keyboard shortcuts</summary>
+                <FdoDisclosure className={styles['request-help']} defaultOpen={eventDocument === document} summary="Keyboard shortcuts">
                 {!mentionMenuVisible && (
                 <Callout intent="primary" icon="key-command" className={styles["shortcut-hint"]}>
                     <div className={styles["shortcut-list"]}>
@@ -6387,14 +6679,16 @@ ${problemsContext}`);
                         <span className={styles["shortcut-item"]}><KeyComboTag combo={shortcutCombos.stop} /> stop</span>
                         <span className={styles["shortcut-item"]}><KeyComboTag combo={shortcutCombos.autoApply} /> change mode</span>
                         <span className={styles["shortcut-item"]}><KeyComboTag combo={shortcutCombos.refine} /> refine</span>
-                        <span className={styles["shortcut-item"]}><KeyComboTag combo={shortcutCombos.insert} /> insert</span>
-                        <span className={styles["shortcut-item"]}><KeyComboTag combo={shortcutCombos.execute} /> execute plan</span>
+                        <span className={styles["shortcut-item"]}><KeyComboTag combo={shortcutCombos.insert} /> {writeGate ? 'review proposed changes' : 'insert'}</span>
+                        <span className={styles["shortcut-item"]}><KeyComboTag combo={shortcutCombos.execute} /> {writeGate ? 'review plan' : 'execute plan'}</span>
                         <span className={styles["shortcut-item"]}><KeyComboTag combo={shortcutCombos.clear} /> clear</span>
                     </div>
                 </Callout>
                 )}
 
-                </details>
+                </FdoDisclosure>
+            </div>
+            <div className={styles.taskSection} hidden={!conversationView}>
                 {!isLoading && <SavedRepair task={savedRepair} error={repairReadError} assistant={selectedAssistant}
                     discard={discardSavedRepair} resume={resumeSavedRepair}
                     readFile={path => getAllProjectFiles().find(file => file.path === path)?.content || ''}
@@ -6412,28 +6706,31 @@ ${problemsContext}`);
                     {generationRecovery.status === 'prepared' ? 'Edit the prompt and Submit when ready. No provider request has been sent.' : 'A new generation attempt is running against your current workspace. You can stop it at any time.'}
                     {generationRecovery.status === 'prepared' && <Button text="Discard recovery draft" onClick={() => {setPrompt(''); clearResponse();}}/>}
                 </Callout>}
-                {verificationReports.length > 0 && <details data-testid="workspace-verification-report">
-                    <summary>Verification · {verificationReports.length} attempt(s)</summary>
+            </div>
+                {!writeGate && verificationReports.length > 0 && <FdoDisclosure defaultOpen={reviewView} resetKey={reviewView} className={reviewView ? styles.reviewChecks : undefined} data-testid="workspace-verification-report" summary={<>Verification · {verificationReports.length} {verificationReports.length === 1 ? 'attempt' : 'attempts'}</>}>
                     {verificationReports.map((report, index) => <section key={report.attempt} aria-label={`Verification attempt ${index + 1}`}>
-                        <strong>Attempt {index + 1}</strong>
-                        <p>Changed files: {report.changedPaths.join(', ')}</p>
+                        {(!showingDiff || verificationReports.length > 1) && <>
+                            <strong>Attempt {index + 1}</strong>
+                            <p>Changed files: {report.changedPaths.join(', ')}</p>
+                        </>}
                         <ul>{displayableVerificationChecks(report).map(check => <li key={check.id}>
-                            {check.label}: <strong>{check.status}</strong>
-                            {check.detail && <details><summary>Details</summary><pre style={{whiteSpace: 'pre-wrap'}}>{check.detail}</pre></details>}
+                            <span>{check.label}: </span><strong data-result={check.status}>{check.status}</strong>
+                            {check.detail && <FdoDisclosure summary="Details"><pre style={{whiteSpace: 'pre-wrap'}}>{check.detail}</pre></FdoDisclosure>}
                         </li>)}</ul>
                     </section>)}
-                </details>}
+                </FdoDisclosure>}
+            <div className={styles.taskSection} hidden={!conversationView && !reviewView}>
                 <div className={`${styles["action-buttons"]} ${eventDocument !== document ? styles['floating-actions'] : ''}`}>
-                    <Button
+                    {!writeGate && conversationView && <Button
                         intent="primary"
                         text={isLoading ? "Processing..." : composerMode === "refine" ? "Continue Thread" : "Submit"}
                         icon={isLoading ? <Spinner size={16} /> : "send-message"}
                         onClick={handleSubmit}
-                        disabled={isLoading || !canSubmitPrompt || !!liveFileTarget.error || !selectedAssistant}
+                        disabled={!canSend}
                         fill
                         title={shortcutCombos.submit}
-                    />
-                    {isLoading && (
+                    />}
+                    {isLoading && !checkingProposal && (!writeGate || reviewView) && (
                         <Button
                             intent="danger"
                             text="Stop"
@@ -6442,7 +6739,7 @@ ${problemsContext}`);
                             title={shortcutCombos.stop}
                         />
                     )}
-                    {response && !responseIsReadOnly && !blockIncompleteGeneration && !responseIsReviewReport && !responseApplied && (currentRequestRef.current?.action === "plan" || expectWorkspaceApplyRef.current || responseHasWorkspaceFiles) && (
+                    {!writeGate && response && !responseIsReadOnly && !blockIncompleteGeneration && !responseIsReviewReport && !responseApplied && (currentRequestRef.current?.action === "plan" || expectWorkspaceApplyRef.current || responseHasWorkspaceFiles) && (
                         <>
                             <Button
                                 text="Copy Plan"
@@ -6454,26 +6751,26 @@ ${problemsContext}`);
                                 text="Apply proposed changes"
                                 icon="play"
                                 onClick={handleExecutePlan}
-                                disabled={isLoading}
+                                disabled={isLoading || stale}
                                 title={shortcutCombos.execute}
                             />
                         </>
                     )}
-                    {response && !responseIsReadOnly && !blockIncompleteGeneration && !responseIsReviewReport && currentRequestRef.current?.action !== "plan" && !expectWorkspaceApplyRef.current && !responseHasWorkspaceFiles
+                    {!writeGate && response && !responseIsReadOnly && !blockIncompleteGeneration && !responseIsReviewReport && currentRequestRef.current?.action !== "plan" && !expectWorkspaceApplyRef.current && !responseHasWorkspaceFiles
                         && !responseApplied && responseHasUnappliedCode && (
                         <Button
                             text="Apply proposed changes"
                             icon="insert"
                             onClick={handleApplyResponse}
-                            disabled={isLoading}
+                            disabled={isLoading || stale}
                             title={shortcutCombos.insert}
                         />
                     )}
-                    {responseIsReviewReport && (
+                    {!writeGate && responseIsReviewReport && (
                         <Button text="Review again" icon="refresh" disabled={isLoading}
                             onClick={() => handleWorkspaceReview(false)} />
                     )}
-                    {response && (
+                    {!writeGate && response && (
                         <Button
                             text="Refine Response"
                             icon="lightbulb"
@@ -6482,7 +6779,7 @@ ${problemsContext}`);
                             title={shortcutCombos.refine}
                         />
                     )}
-                    {response && (
+                    {!writeGate && response && (
                         <Button
                             text="Clear"
                             icon="cross"
@@ -6533,11 +6830,10 @@ ${problemsContext}`);
                                 <p>{recoveryFailure.resumable ? 'Validated files are saved in a checkpoint.' : 'This attempt has no resumable checkpoint.'} Retrying starts a new request with fewer features.</p>
                                 <Button text="Retry with smaller scope" icon="refresh" disabled={isLoading || !!(savedGenerationCheckpoint && !savedGenerationCheckpoint.canResume)} onClick={handleSmallerScopeRetry}/>
                             </>}
-                            <details>
-                                <summary>Technical details</summary>
+                            <FdoDisclosure summary="Technical details">
                                 <dl><dt>Code</dt><dd><code>{recoveryFailure.code}</code></dd><dt>Stage</dt><dd>{recoveryFailure.stage}</dd></dl>
                                 <pre>{error}</pre>
-                            </details>
+                            </FdoDisclosure>
                         </Callout> : <>{renderErrorContent(error)}{renderRepairDetails()}</>}
                         {!recoveryFailure && isAiCodingOutputLimitError(error) && response && (
                             <Button
@@ -6551,7 +6847,10 @@ ${problemsContext}`);
                     </div>
                 )}
 
-                {operationSummary && (
+                {writeGate && conversationView && operationSummary?.title === 'Explanation Ready' && !error ?
+                    <div className={styles.readOnlyReply}><Icon icon="shield" size={13}/><span>Explanation Ready</span> · Read only</div> :
+                    operationSummary && (!writeGate || error || operationSummary.intent === 'warning' ||
+                        operationSummary.intent === 'danger' || (!reviewable && operationSummary.title !== 'Answer Ready')) && (
                     <div className={styles["operation-summary"]}
                         data-testid={error && !recoveryFailure && operationSummary.message === error ? "ai-coding-error" : undefined}
                         role={error && !recoveryFailure && operationSummary.message === error ? "alert" : undefined}>
@@ -6577,34 +6876,51 @@ ${problemsContext}`);
                     <Callout className={styles["repair-notice"]} intent="warning" icon="wrench" title={isLoading ? "Why another AI pass?" : "Repair pass details"} data-testid="ai-coding-repair-notice">
                         <p>{repairNotice.message}</p>
                         <p>Repair scope: {repairNotice.paths.join(', ')}</p>
-                        <details>
-                            <summary>Errors that triggered this repair</summary>
+                        <FdoDisclosure summary="Errors that triggered this repair">
                             <pre>{repairNotice.diagnostics.join('\n')}</pre>
-                        </details>
+                        </FdoDisclosure>
                     </Callout>
                 )}
 
-                {response && (
+                {response && (!writeGate || conversationView) && (
                     <div className={styles["response-container"]}>
-                        <h4>Response:</h4>
-                        {!isLoading && <AiCodingVerification report={currentVerification} showUnverified={responseNeedsVerification}/>}
-                        {conversation[conversation.length - 1]?.appliedSnapshot != null && <p>Applied as snapshot {conversation[conversation.length - 1].appliedSnapshot}</p>}
-                        <Card data-testid="ai-coding-response" className={styles["response-card"]}>
-                            <AiCodingResponse content={response} streaming={isLoading && !responseIsReviewReport} />
-                        </Card>
+                        {writeGate ? <div className={styles.agentLine}><AssistantMark size={19}/><strong>FDO</strong><small>Assistant</small></div> : <h4>Response:</h4>}
+                        {!writeGate && !isLoading && <AiCodingVerification report={currentVerification} showUnverified={responseNeedsVerification}/>}
+                        {conversation.at(-1)?.appliedSnapshot != null && <p>Applied as snapshot {conversation.at(-1).appliedSnapshot}</p>}
+                        {writeGate && reviewable && changes.length > 0 ?
+                            <div data-testid="ai-coding-response">
+                                <FdoMarkdown content={proposalIntro || (responseApplied ?
+                                    'The workspace was updated. You can inspect the changes in Review.' :
+                                    'I prepared a proposal. Review the diff before applying it to the workspace.')}/>
+                            </div> :
+                            <div data-testid="ai-coding-response">
+                                {restoredReply && responseHasWorkspaceFiles ?
+                                    <FdoDisclosure summary="Saved workspace response"><SavedFileReply content={response}/></FdoDisclosure> :
+                                    <FdoMarkdown content={response} streaming={isLoading && !responseIsReviewReport}/>}
+                            </div>}
                     </div>
                 )}
-
-                {!response && !error && !isLoading && (
-                    <NonIdealState
+                {writeGate && conversationView && (isLoading || response || responseApplied || hasActivity) &&
+                    <Handoff running={isLoading} stage={progressStage} changes={changes} ready={proposal} applied={responseApplied} stale={stale}
+                        appliedLabel={operationSummary?.resumed ? operationSummary.title : undefined}
+                        report={currentVerification} memory={contextReport?.items?.length || 0} go={go} hasActivity={hasActivity}/>}
+                {writeGate && conversationView && response && !isLoading && !proposal &&
+                    <div className={styles.replyActions}>
+                        {responseIsReviewReport && <FdoButton onClick={() => handleWorkspaceReview(false)}>Review again</FdoButton>}
+                        <FdoButton title={shortcutCombos.refine} onClick={handleRefine}><Icon icon="chat" size={12}/>Refine Response</FdoButton>
+                        <FdoButton title={shortcutCombos.clear} onClick={clearResponse}>Clear</FdoButton>
+                    </div>}
+                {(!writeGate ? !response : reviewView && !reviewable) && !error && !isLoading && (
+                    <FdoEmptyState
                         icon="code"
-                        title="AI Coding Assistant"
-                        description="Select an action and provide a prompt to get AI-powered coding assistance."
+                        title={reviewView ? 'Nothing to review yet' : 'AI Coding Assistant'}
+                        description={reviewView ? 'Proposals and verification results for this task will appear here.' : 'Select an action and provide a prompt to get AI-powered coding assistance.'}
                     />
                 )}
             </div>
+            </div>
             <Alert
-                isOpen={isResetConversationOpen}
+                isOpen={dialogsVisible && isResetConversationOpen}
                 intent="warning"
                 icon="trash"
                 cancelButtonText="Cancel"
@@ -6614,6 +6930,13 @@ ${problemsContext}`);
                 onCancel={() => setIsResetConversationOpen(false)}
                 onConfirm={() => {
                     resetActivity();
+                    setVerificationAttemptFloor(verificationSequence.current);
+                    setVerificationReports([]);
+                    setResponseApplied(false);
+                    policy.clearReceipts();
+                    setContextReport(null);
+                    setCandidateReport(null);
+                    setHandoff('');
                     saveConversation([]);
                     setResponse("");
                     responseRef.current = "";
@@ -6624,11 +6947,12 @@ ${problemsContext}`);
                 }}
             >
                 <p>
-                    This removes the saved AI conversation for the current plugin workspace from this device.
+                    {writeGate ? "This removes only this task’s saved conversation from this device." : "This removes the saved AI conversation for the current plugin workspace from this device."}
                     It does not delete files, snapshots, or provider-side data.
                 </p>
             </Alert>
-            {manifestApproval && <Alert isOpen icon="document" intent="primary"
+            <RunApproval policy={policy} active={dialogsVisible} onEdit={() => editPolicy(policy.value.mode === 'solo' ? 'Autonomy' : 'Collaboration')}/>
+            {dialogsVisible && manifestApproval && <Alert isOpen icon="document" intent="primary"
                 confirmButtonText="Include /package.json" cancelButtonText="Keep files unchanged"
                 canEscapeKeyCancel onConfirm={() => finishManifestApproval(true)} onCancel={() => finishManifestApproval(false)}>
                 <strong>Include /package.json in this repair?</strong>
@@ -6639,48 +6963,39 @@ ${problemsContext}`);
                     <li key={feature}><code>{feature}</code> used at <code>{location}</code></li>)}</ul>
                 <p>FDO will validate both changes together. This grants no permissions. Declining leaves all files unchanged.</p>
             </Alert>}
-            {decision && <AiCodingDecisionDialog key={decision.decisionId} decision={decision} generation={fileProgress}
+            {decision && <AiCodingDecisionDialog visible={dialogsVisible} key={decision.decisionId} eventDocument={eventDocument} decision={decision} generation={fileProgress}
                 onAnswer={answerDecision} onStop={handleStopRequest}/>}
-            <Dialog isOpen={!!skillReview} title={skillReview?.proposal ? "Fix plugin guide draft" : "Review plugin guide"} canEscapeKeyClose={false} canOutsideClickClose={false} isCloseButtonShown={false} className={styles["guide-review-dialog"]}>
+            <FdoDialog isOpen={dialogsVisible && !!skillReview} title={skillReview?.proposal ? "Fix plugin guide draft" : "Review plugin guide"} canEscapeKeyClose={false} canOutsideClickClose={false} isCloseButtonShown={false} className={styles["guide-review-dialog"]}>
                 <div className={styles["guide-review-body"]}>
                     {skillReview?.proposal ? <Callout intent="warning" title="The guide draft needs correction">
                         The assistant could not create a valid guide draft. This JSON is an intermediate format, not SKILL.md. FDO converts its purpose, modules, conventions, verified examples, and acceptance criteria into the Markdown guide. After correction, you will review the actual SKILL.md and approve it before implementation continues.
                     </Callout> : <Callout intent="primary" title="Your approval is needed">Review or edit SKILL.md, the plugin’s implementation guide. The assistant is paused until you approve. Compatibility checks cover SDK contracts; approval confirms your intended behavior.</Callout>}
                     {skillReview?.proposal && <p data-testid="guide-proposal-recovery">Valid sections have been preserved. Ask the assistant to fix the failed sections, or edit the JSON using the field-specific errors below. Validating this draft does not approve SKILL.md.</p>}
-                    <label htmlFor="plugin-guide-editor"><strong>{skillReview?.proposal ? "Structured guide draft (JSON)" : "SKILL.md"}</strong></label>
-                    <textarea id="plugin-guide-editor" disabled={!!skillReviewAction} aria-label="Plugin guide" value={skillReview?.content || ''} rows={18} maxLength={skillReview?.proposal ? 20000 : 16000}
-                        style={{width: '100%', fontFamily: 'monospace'}}
-                        onChange={event => { setSkillReviewError(''); setSkillReviewFeedback(''); setSkillReview(current => ({...current, content: event.target.value, report: null})); }} />
-                    {skillReview?.report ? <section aria-label="Guide compatibility report">
-                        <h4>SDK compatibility</h4><details><summary>Contract details</summary><p>Contract source: <code>{skillReview.report.source}</code></p>
-                        <p>SDK {skillReview.report.sdkVersion || 'version unavailable'} · {skillReview.report.migrationRequired ? 'Guide migration / first approval required' : 'Guide matches this SDK'}</p>
-                        {skillReview.report.fingerprint && <p>Contract fingerprint: <code>{skillReview.report.fingerprint}</code></p>}</details>
-                        {skillReview.report.acceptanceCriteria?.length > 0 && <section aria-label="Acceptance criteria">
-                            <strong>Approval includes these acceptance criteria</strong>
-                            <ul>{skillReview.report.acceptanceCriteria.map(item => <li key={item.id}>{item.description} — {item.testFile}: {item.testName}</li>)}</ul>
-                        </section>}
-                        <p>{skillReview.report.unchecked}</p>
-                        <ul>{(skillReview.report.findings || []).map((finding, index) => <li key={index}>
-                            <strong>{finding.status === 'verified' ? 'API exists' : finding.status === 'conflict' ? 'Conflict' : 'Not verified'}: {finding.reference}</strong>
-                            {finding.line && ` (line ${finding.line})`} — {finding.message} {finding.correction}
-                        </li>)}</ul>
-                    </section> : !skillReviewFeedback && <p>{skillReview?.proposal ? 'Draft validation checks its structure, planned paths, and SDK contracts.' : 'Current edits have not been checked. Approval will validate them again.'}</p>}
+                    <GuideReview guide={skillReview} busy={!!skillReviewAction} rows={18}
+                        onEdit={content => {
+                            setSkillReviewError('');
+                            setSkillReviewFeedback('');
+                            setSkillReview(current => ({...current, content, report: null}));
+                        }}/>
                 </div>
                 <div className={styles["guide-review-footer"]}>
                     {skillReviewAction && <p role="status">{skillReviewAction === 'check' ? 'Checking compatibility…' : skillReviewAction === 'retry' ? 'Requesting another attempt…' : 'Validating your approval…'}</p>}
                     {skillReviewFeedback && <Callout intent="success" role="status">{skillReviewFeedback}</Callout>}
                     {skillReviewError && <Callout intent="danger" role="alert" className={styles["guide-review-error"]}>{skillReviewError}</Callout>}
-                    <div className={styles["guide-review-actions"]}>
-                        <Button disabled={!!skillReviewAction} loading={skillReviewAction === 'check'} onClick={() => handleGuideReviewAction('check')}>{skillReview?.proposal ? 'Check draft' : 'Check compatibility'}</Button>
-                        {skillReview?.proposal && <Button disabled={!!skillReviewAction} loading={skillReviewAction === 'retry'} onClick={() => handleGuideReviewAction('retry')}>Retry failed step</Button>}
-                        <Button onClick={handleStopRequest}>Stop and revise request</Button>
-                        <Button intent="primary" disabled={!!skillReviewAction} loading={skillReviewAction === 'approve'} data-testid="approve-plugin-guide" onClick={() => handleGuideReviewAction('approve')}>{skillReview?.proposal ? "Validate edited proposal" : "Approve and continue"}</Button>
-                    </div>
-                    <small>Checking keeps this review open. Stopping returns you to your request. {skillReview?.proposal ? 'Validating continues to guide approval.' : 'Approving resumes implementation with this guide.'}</small>
+                    <FdoActionBar label="Plugin guide approval" scope={skillReview?.proposal ?
+                        'Validate the draft, then review SKILL.md before implementation.' :
+                        'Checking keeps this review open. Approving resumes implementation with this guide.'}
+                        primary={<FdoButton primary disabled={!!skillReviewAction} loading={skillReviewAction === 'approve'}
+                            data-testid="approve-plugin-guide" onClick={() => handleGuideReviewAction('approve')}>
+                            {skillReview?.proposal ? "Validate edited proposal" : "Approve and continue"}</FdoButton>}>
+                        <FdoButton disabled={!!skillReviewAction} loading={skillReviewAction === 'check'} onClick={() => handleGuideReviewAction('check')}>{skillReview?.proposal ? 'Check draft' : 'Check compatibility'}</FdoButton>
+                        {skillReview?.proposal && <FdoButton disabled={!!skillReviewAction} loading={skillReviewAction === 'retry'} onClick={() => handleGuideReviewAction('retry')}>Retry failed step</FdoButton>}
+                        <FdoButton onClick={handleStopRequest}>Stop and revise request</FdoButton>
+                    </FdoActionBar>
                 </div>
-            </Dialog>
+            </FdoDialog>
             <Dialog
-                isOpen={isImagePreviewOpen}
+                isOpen={dialogsVisible && isImagePreviewOpen}
                 onClose={() => setIsImagePreviewOpen(false)}
                 title={imageName || "Reference image"}
                 style={{width: "min(960px, calc(100vw - 32px))"}}
@@ -6694,28 +7009,47 @@ ${problemsContext}`);
             stageElapsedMs={stageElapsedMs} elapsedMs={requestElapsedMs} generation={displayedGeneration}
             verification={currentVerification} entries={activityEntries} awaitingUser={!!(decision || skillReview)} error={!!error}
             expanded={progressExpanded} setExpanded={setProgressExpanded}/>}
+        {writeGate && conversationView && <AssistantComposer
+            loading={isLoading} onStop={handleStopRequest} onSend={handleSubmit} shortcut={shortcutCombos.submit}
+            disabled={!canSend} refine={composerMode === 'refine'}
+            assistant={selectedAssistant} assistants={assistants} choose={setSelectedAssistant}
+            selection={liveSelectedCode} attachSelection={attachSelection}
+            attachment={action === 'plan' ? {
+                inputRef: fileInputRef, upload: handleImageUpload, preview: imagePreview, name: imageName,
+                open: () => setIsImagePreviewOpen(true), remove: handleRemoveImage,
+                unsupported: inputCapabilities.imageSupport === 'unsupported',
+            } : null}
+            action={action} changeAction={e => {
+                setAction(e.target.value);
+                if (preparedRecoveryRef.current) {
+                    preparedRecoveryRef.current = null;
+                    dispatchGenerationRecovery({type: 'reset'});
+                    setOperationSummary(null);
+                }
+            }} autoApply={autoApply} setAutoApply={setAutoApply}
+            onMention={() => {
+                const text = prompt + (prompt && !/\s$/.test(prompt) ? ' @' : '@');
+                setPrompt(text);
+                updateMentionSuggestions(text, text.length);
+                scheduleUiFrame(() => {
+                    promptInputRef.current?.focus();
+                    promptInputRef.current?.setSelectionRange(text.length, text.length);
+                });
+            }}
+            onKeyDown={event => {
+                if (event.nativeEvent.isComposing || event.keyCode === 229) return;
+                if (event.target === promptInputRef.current && event.key === 'Enter' && !event.shiftKey &&
+                    !event.ctrlKey && !event.metaKey && !event.altKey && !mentionMenuVisible) {
+                    event.preventDefault();
+                    if (!event.repeat && canSend) handleSubmit();
+                    return;
+                }
+                handlePanelKeyDownWithHotkeys(event);
+            }} onKeyUp={handleHotkeyKeyUp}>
+            {promptField}
+        </AssistantComposer>}
         </div>
     );
 }
 
 // Avoid reparsing/highlighting a growing codebase on every chunk or timer tick.
-// Plain text is also safe while Markdown fences and HTML fragments are incomplete.
-const AiCodingResponse = React.memo(function AiCodingResponse({content, streaming}) {
-    if (streaming) return <pre className={styles["streaming-response"]}>{content}</pre>;
-    return <Markdown options={{disableParsingRawHTML: true, overrides: {code: SyntaxHighlightedCode}}}
-        className={classnames(styles2["markdown-body"], "markdown-body")}>{content}</Markdown>;
-});
-
-function SyntaxHighlightedCode(props) {
-    const ref = React.useRef(null);
-
-    React.useEffect(() => {
-        if (ref.current && props.className?.includes('lang-') && typeof hljs !== "undefined") {
-            // hljs won't reprocess the element unless this attribute is removed
-            ref.current.removeAttribute('data-highlighted');
-            hljs.highlightElement(ref.current);
-        }
-    }, [props.className, props.children]);
-
-    return <code {...props} ref={ref}/>;
-}

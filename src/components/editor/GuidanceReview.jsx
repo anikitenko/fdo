@@ -9,7 +9,7 @@ const audience = {
     skill: 'Reusable technique for other projects · review separately in AI Extensions',
 };
 
-export default function GuidanceReview({draft, editor, token, invoke, busy, cancel, done}) {
+export default function GuidanceReview({draft, editor, token, invoke, busy, cancel, done, keepPrivate}) {
     const [destination, choose] = useState(draft.destination);
     const [detailed, setDetailed] = useState(false);
     const [proposal, show] = useState(null);
@@ -39,12 +39,13 @@ export default function GuidanceReview({draft, editor, token, invoke, busy, canc
         approve(false);
         setError('');
         setWorking(false);
+        if (busy) return;
         request().then(value => {
             if (current()) show(value);
             else if (n === sequence.current) setError('The editor changed. Start another review.');
         }).catch(failure => { if (n === sequence.current) setError(failure.message); });
         return () => { sequence.current++; };
-    }, [destination, detailed, token, editor.assistantId]);
+    }, [destination, detailed, token, editor.assistantId, id, reverse, busy]);
     const skill = destination === 'skill';
     const evidence = proposal?.evidence;
     const existing = proposal?.existing;
@@ -59,10 +60,12 @@ export default function GuidanceReview({draft, editor, token, invoke, busy, canc
                 await navigator.clipboard.writeText(proposal.delta);
                 done('Draft copied. Review it in AI Extensions before installing, assigning or enabling it.');
             } else {
-                const version = await applyGuidance({proposal, editor, approvedPath: proposal.path, refresh: request, current});
-                const linked = reverse || await invoke({op: 'linkGuidance', id, token}).catch(() => null);
+                const write = () => applyGuidance({proposal, editor, approvedPath: proposal.path, refresh: request, current});
+                const version = await (editor.withWrite ? editor.withWrite(write) : write());
+                const source = reverse ? proposal.sourceId : id;
+                const linked = !source || await invoke({op: 'linkGuidance', id: source, token}).catch(() => null);
                 done((reverse ? 'Reversed ' : 'Applied ') + proposal.path + ' · Restore point ' + version +
-                    (!linked || linked.error ? ' · Source link unavailable. Future uses will have unknown ancestry.' : ''));
+                    (!linked || linked.error ? ' · Source link unavailable. Check the current guide before reuse.' : ''));
             }
         } catch (failure) {
             setError(failure.message);
@@ -70,8 +73,9 @@ export default function GuidanceReview({draft, editor, token, invoke, busy, canc
             setWorking(false);
         }
     }
-    return <div className={styles.proposal}>
+    return <div className={styles.proposal} data-reverse={reverse}>
         <strong>{reverse ? 'Review reversal' : 'Review guidance'}</strong>
+        {busy && <small>Review will refresh when the workspace is idle.</small>}
         {!reverse && draft.destination === 'workspace' && <HTMLSelect aria-label="Guidance destination"
             value={destination} disabled={working} onChange={e => { approve(false); choose(e.target.value); }}>
             <option value="workspace">Workspace rule</option>
@@ -85,7 +89,7 @@ export default function GuidanceReview({draft, editor, token, invoke, busy, canc
                 <small>Source revision v{evidence.revision} · FDO {evidence.host} · SDK {evidence.sdk.slice(0, 12)} · policy {evidence.policy.slice(0, 12)}</small>
                 <small>{evidence.shortcut ? 'Reviewed workspace decision' :
                     evidence.successes.length + ' independent local source ' + (evidence.successes.length === 1 ? 'pass' : 'passes') + ' · ' + evidence.successes.join(', ')}</small>
-                {!evidence.shortcut && <small>{evidence.uses} observed tasks · {evidence.validations} distinct behavioral checks</small>}
+                {!evidence.shortcut && <small>{evidence.uses} observed {evidence.uses === 1 ? 'task' : 'tasks'} · {evidence.validations} distinct behavioral checks</small>}
                 <small>{evidence.failed} failed or rejected attempts · {evidence.exceptions.join(', ') || 'No recorded exceptions'}</small>
             </>}
             {reverse && <small>SDK {proposal.sdk.slice(0, 12)} · Remove only the unchanged addition shown below.</small>}
@@ -109,6 +113,10 @@ export default function GuidanceReview({draft, editor, token, invoke, busy, canc
                 </>}
             </>}
         </>}
-        <Button onClick={() => { sequence.current++; cancel(); }}>{reverse || working ? 'Cancel' : 'Keep private'}</Button>
+        <Button onClick={() => {
+            if (!reverse && !working && keepPrivate) return keepPrivate();
+            sequence.current++;
+            cancel();
+        }}>{reverse || working ? 'Cancel' : 'Keep private'}</Button>
     </div>;
 }

@@ -1,0 +1,107 @@
+.start {
+    display: flex;
+    flex-direction: column;
+    align-items: center;
+    justify-content: center;
+    gap: 9px;
+    padding: 16px;
+    text-align: center;
+}
+.start h2 { font: 600 clamp(18px, 3.4cqw, 25px)/1.25 system-ui, sans-serif; color: var(--coding-ink); letter-spacing: -.65px; margin: 7px 0 0; }
+.start p { margin: 0 0 10px; color: var(--coding-muted); }
+.start small { display: flex; align-items: center; gap: 5px; margin-top: 10px; color: var(--coding-muted); overflow-wrap: anywhere; }
+.quick, .tools { display: flex; align-items: center; gap: 6px; flex-wrap: wrap; }
+.quick { justify-content: center; gap: 9px; }
+.quick button, .picker {
+    display: inline-flex;
+    align-items: center;
+    gap: 6px;
+    color: inherit;
+    background: transparent;
+    border: 0;
+    border-radius: 7px;
+    padding: 6px;
+    margin: 0;
+    font: 500 12px/1.45 system-ui, sans-serif;
+    cursor: pointer;
+    min-width: 0;
+}
+.quick button {
+    border: 1px solid var(--coding-line);
+    background: var(--coding-entry);
+    box-shadow: 0 1px 3px #0c182908;
+    padding: 9px 13px;
+    border-radius: 9px;
+    gap: 8px;
+}
+.quick button :global(.bp6-icon), .tools .picker:first-of-type { color: var(--coding-accent); }
+.quick button:last-child :global(.bp6-icon) { color: var(--coding-violet); }
+.quick button:enabled:hover, .picker:has(select:enabled):hover { background: var(--coding-rail); }
+.composer {
+    background: var(--coding-entry);
+    color: var(--coding-ink);
+    border: 1px solid color-mix(in srgb, var(--coding-line) 85%, var(--coding-muted));
+    border-radius: 13px;
+    box-shadow: 0 2px 6px #00000008, 0 6px 20px #00000004;
+    margin: 4px var(--pad, 14px) 15px;
+    padding: 10px 10px 8px;
+    z-index: 2;
+}
+.composer:focus-within {
+    border-color: var(--coding-accent);
+    box-shadow: 0 0 0 3px color-mix(in srgb, var(--coding-accent) 10%, transparent);
+}
+.composer textarea:global(.bp6-input) {
+    background: transparent !important;
+    border: 0 !important;
+    color: var(--coding-ink) !important;
+    box-shadow: none !important;
+    font: 13px/1.55 system-ui, sans-serif;
+    resize: none;
+    padding: 2px 6px;
+    field-sizing: content;
+    min-height: 42px;
+    max-height: min(25cqh, 112px);
+    width: 100%;
+}
+.tools { gap: 2px; }
+.picker { position: relative; max-width: min(27cqw, 220px); }
+.picker span { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.picker select { cursor: pointer; position: absolute; inset: 0; width: 100%; height: 100%; opacity: 0; }
+.picker:focus-within { outline: 2px solid var(--coding-violet); }
+.picker select:disabled, .picker:has(select:disabled) { cursor: default; }
+.tools .send { margin-inline-start: auto; }
+.quick button:disabled { opacity: .55; cursor: default; }
+@container (max-height: 400px) {
+    .start { padding: 5px; }
+    .start > svg, .start p, .start small { display: none; }
+    .start h2 { font-size: 16px; margin: 0; }
+    .quick button { padding: 5px 8px; }
+    .composer { margin-block: 2px 7px; padding: 5px 7px; }
+    .composer textarea:global(.bp6-input) { min-height: 28px; }
+}
+@container (max-width: 460px) {
+    .tools .picker { font-size: 11px; padding-inline: 3px; gap: 3px; }
+    .tools .picker :global(.bp6-icon:first-child) { display: none; }
+    .tools .picker:nth-of-type(2) { max-width: 19cqw; }
+    .tools .picker:nth-of-type(3) { max-width: 30cqw; }
+    .tools button[data-variant] { width: var(--fdo-control-sm); height: var(--fdo-control-sm); }
+    .composer { margin-inline: 7px; }
+}
+
+.attachment, .attachment button:first-child {
+    display: flex;
+    gap: var(--fdo-space-2);
+    align-items: center;
+    min-width: 0;
+}
+.attachment button:first-child {
+    border: 1px solid var(--fdo-line);
+    background: var(--fdo-rail);
+    color: var(--fdo-ink);
+    padding: var(--fdo-space-1);
+    border-radius: var(--fdo-radius);
+    cursor: pointer;
+}
+.attachment img { max-width: 54px; max-height: 36px; border-radius: 4px; }
+.attachment span { white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }

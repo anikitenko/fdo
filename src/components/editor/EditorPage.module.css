@@ -480,6 +480,20 @@
     overflow: hidden;
 }
 
+/* Leave the user's drag-adjusted split intact and restore the normal terminal
+   when the assistant moves to its own window or another tab is selected. */
+.inner-editor-terminal-grid:has([data-assistant-layout="split"]) {
+    grid-template-rows: minmax(0, 1fr) 2px min(640px, max(60%, min(364px, 78%)));
+}
+.inner-editor-terminal-grid:has([data-assistant-layout="expanded"]) {
+    grid-template-rows: 0 0 minmax(0, 1fr) !important;
+}
+.inner-editor-terminal-grid:has([data-assistant-layout="expanded"]) > :is(:first-child, .gutter-row-editor-terminal) {
+    visibility: hidden;
+}
+.terminal-output-console:has([data-assistant-layout]) { padding: 0; }
+.terminal-output-console:has([data-assistant-layout]) .build-output-tabs-container { padding-block: 0; }
+
 .build-output-terminal {
     display: flex;
     flex-direction: column;
@@ -533,6 +547,12 @@
     z-index: 10;
     padding: 8px;
 }
+.build-output-tabs-container :global(.bp6-tab-list) {
+    overflow-x: auto;
+    scrollbar-width: thin;
+    scroll-padding-inline: 4px;
+}
+.build-output-tabs-container :global(.bp6-tab) { flex-shrink: 0; }
 
 /* Decorative activity, not a percentage: stays mounted across AI stages. */
 .ai-activity-glow {
@@ -626,30 +646,6 @@
 .ai-agent-status-trigger:hover,
 .ai-agent-status-trigger[aria-expanded="true"] {
     background: rgba(138, 187, 255, .16);
-}
-
-.ai-agent-status-trigger-with-time {
-    width: auto;
-    height: 24px;
-    gap: 6px;
-    padding: 0 8px;
-    border: 1px solid rgba(138, 187, 255, .25);
-    border-radius: 12px;
-    background: rgba(138, 187, 255, .08);
-}
-
-.ai-agent-status-chevron {
-    opacity: .7;
-}
-
-.ai-agent-status-trigger[aria-expanded="true"] .ai-agent-status-chevron {
-    transform: rotate(180deg);
-}
-
-.ai-agent-overall-elapsed {
-    font-size: 11px;
-    font-variant-numeric: tabular-nums;
-    white-space: nowrap;
 }
 
 .ai-agent-status-trigger:focus-visible {
@@ -776,12 +772,13 @@
 }
 
 .ai-agent-activity-summary {
+    background: var(--coding-bg);
     cursor: pointer;
     outline: none;
 }
 
 .ai-agent-activity-summary:focus-visible :global(.bp6-callout) {
-    outline: 2px solid #2d72d2;
+    outline: 2px solid var(--coding-blue);
     outline-offset: 2px;
 }
 
@@ -908,3 +905,82 @@
 .fileTypeChoices { display: flex; flex-wrap: wrap; gap: 5px; margin-top: 12px; }
 .fileDestination { overflow-wrap: anywhere; margin: 14px 0; }
 .quickFileResults { max-height: 360px; overflow: auto; margin-top: 12px; }
+
+/* The AI tab alone opts into the assistant appearance. The Build and Test
+   status popovers keep the IDE's native Blueprint presentation. */
+.assistantSurface:global(.bp6-popover),
+.assistantSurface:global(.bp6-popover) :global(.bp6-popover-content) {
+    border-radius: 13px;
+    background: transparent;
+}
+.assistantSurface:global(.bp6-popover) { box-shadow: 0 12px 40px #060a1330; }
+.ai-agent-status-popover.assistantActivity {
+    color: var(--coding-ink);
+    background: var(--coding-bg);
+    border: 1px solid var(--coding-line);
+    border-radius: 13px;
+    padding: 0;
+    container: live / inline-size;
+}
+.activityHeader {
+    display: flex;
+    flex-wrap: wrap;
+    align-items: center;
+    gap: 6px 9px;
+    padding: 11px 43px 11px 14px;
+    background: var(--coding-rail);
+    border-bottom: 1px solid var(--coding-line);
+    flex-shrink: 0;
+}
+.activityHeader strong { font-size: 13px; font-weight: 600; }
+.activityHeader > [data-tone] { margin-inline-start: auto; }
+.assistantActivity .ai-agent-status-popover-close {
+    top: 9px;
+    right: 10px;
+    border-radius: 6px;
+    width: 27px;
+    height: 27px;
+    color: var(--coding-muted);
+    opacity: 1;
+}
+.assistantActivity .ai-agent-status-popover-close:hover { color: var(--coding-ink); background: var(--coding-hover); }
+.assistantActivity .ai-agent-status-current {
+    padding: 12px 15px;
+    border-bottom: 1px solid var(--coding-line);
+    color: var(--coding-ink);
+}
+.activityTask {
+    overflow-wrap: anywhere;
+    display: -webkit-box;
+    -webkit-box-orient: vertical;
+    -webkit-line-clamp: 2;
+    overflow: hidden;
+    font-size: 12px;
+    margin-bottom: 7px;
+    color: var(--coding-muted);
+}
+.assistantActivity .ai-agent-status-current strong { color: var(--coding-accent); }
+.assistantActivity .ai-agent-status-current p {
+    opacity: 1;
+    color: var(--coding-body);
+    margin: 6px 0 0;
+}
+.assistantActivity .ai-agent-status-current[data-error=true] strong { color: var(--coding-danger); }
+.assistantActivity .ai-agent-status-current[data-error=true] p {
+    border-radius: 7px;
+    background: color-mix(in srgb, var(--coding-danger) 7%, var(--coding-bg));
+    padding: 8px 10px;
+    max-height: 7.5em;
+}
+.assistantActivity .ai-agent-status-content > ol {
+    min-height: min(166px, 30vh);
+    padding: 2px 9px 9px;
+    margin: 0;
+    scrollbar-gutter: auto;
+}
+@container live (max-width: 335px) {
+    .activityHeader { padding: 9px 38px 9px 10px; gap: 5px; }
+    .activityHeader strong { font-size: 12px; }
+    .activityHeader > [data-tone] { padding: 2px 5px; }
+    .assistantActivity .ai-agent-status-current { padding: 10px; }
+}

@@ -25,7 +25,7 @@ test('Live UI hands committed source to AI without replacing the prompt or losin
         await home.evaluate(() => window.electron.system.openEditorWindow({name: 'AI selection utility', template: 'utility'}));
         const editor = await opening;
         await editor.waitForFunction(() => window.__editorTestApi?.getState().workspaceTreeIds.includes('/render.tsx'));
-        await editor.getByRole('tab', {name: 'AI Coding Agent'}).click();
+        await editor.getByRole('tab', {name: 'AI Coding Assistant'}).click({modifiers: ['Shift']});
         const target = editor.getByRole('region', {name: 'Plugin target compatibility'});
         await expect(target.getByText(/Supported FDO:/)).toBeVisible();
         await target.getByText(/Supported FDO:/).click();
@@ -39,7 +39,7 @@ test('Live UI hands committed source to AI without replacing the prompt or losin
         const visual = await previewOpening;
         await visual.getByRole('button', {name: 'button · Inspect JSON', exact: true}).click();
         await visual.getByRole('button', {name: 'Edit with AI', exact: true}).click();
-        await expect(editor.getByRole('tab', {name: 'AI Coding Agent'})).toHaveAttribute('aria-selected', 'true');
+        await expect(editor.getByRole('tab', {name: 'AI Coding Assistant'})).toHaveAttribute('aria-selected', 'true');
         await expect.poll(() => editor.evaluate(() => window.__editorTestApi.getState().activeTabId)).toBe('/render.tsx');
         await expect(editor.getByText('Selection ready', {exact: true})).toBeVisible();
         await expect(editor.locator('#prompt-input')).toHaveValue('Make this label clearer while keeping the existing behavior.');

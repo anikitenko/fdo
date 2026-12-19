@@ -1,0 +1,80 @@
+.plugin { height: 100%; overflow: auto; padding: 15px var(--inset); }
+.files h3 { font: 600 12px/1.5 var(--fdo-mono); color: var(--fdo-ink); margin-block: 10px 6px; overflow-wrap: anywhere; }
+.flow { color: var(--coding-ink); line-height: 1.5; width: 100%; max-width: 960px; margin-inline: auto; min-width: 0; overflow-wrap: anywhere; }
+.flow h3 { font-size: 13px; color: inherit; margin: 16px 0 8px; display: flex; align-items: center; gap: 6px; }
+.flow p { margin: 10px 0; }
+.flow fieldset { padding: 0; border: 0; min-width: 0; margin: 0; }
+.flow :where(pre:not([class])), .flow :where(code:not(pre > code)) { font: 12px/1.55 ui-monospace, monospace; color: var(--coding-ink); background: var(--coding-rail); box-shadow: none; }
+.flow :where(code:not(pre > code)) { border-radius: 5px; padding: 3px 5px; }
+.flow :where(pre:not([class])) { padding: 12px; max-height: 38vh; border-radius: 8px; overflow: auto; white-space: pre-wrap; }
+.chips, .flow footer, .row, .meta, .step, .trail, .handoff {
+    display: flex; align-items: center; gap: 9px; flex-wrap: wrap;
+}
+.meta, .hint { color: var(--coding-muted); font-size: 12px; }
+.meta { justify-content: space-between; margin-bottom: 10px; }
+.flow button:where(:not([data-variant], [data-fdo-trigger])), .trail button:where(:not([data-variant], [data-fdo-trigger])) {
+    display: inline-flex; align-items: center; gap: 6px; min-height: 30px;
+    border: 1px solid var(--coding-line); border-radius: 7px; background: var(--coding-entry);
+    padding: 6px 10px; cursor: pointer; color: inherit; font: var(--fdo-label);
+}
+.flow button:where(:not([data-variant], [data-fdo-trigger])):hover, .trail button:where(:not([data-variant], [data-fdo-trigger])):hover { background: var(--coding-rail); }
+.flow button:where(:not([data-variant], [data-fdo-trigger]))[aria-pressed=true] { background: color-mix(in srgb,var(--coding-accent) 10%,transparent); color: var(--coding-accent); border-color: var(--coding-accent); }
+.flow button:where(:not([data-variant], [data-fdo-trigger])):disabled { opacity: .5; cursor: default; }
+.intervention { border: 1px solid var(--coding-line); border-left: 3px solid var(--fdo-warning); background: var(--coding-rail); margin: 14px 0; padding: 14px; border-radius: 9px; }
+.intervention > strong { color: var(--fdo-warning); }
+.flow footer {
+    position: sticky; bottom: 0; z-index: 1; margin-top: 16px; padding-block: 10px;
+    border-top: 1px solid var(--coding-line); background: var(--coding-bg);
+}
+.flow footer button:last-child { margin-left: auto; }
+.field { display: flex; flex-direction: column; margin-block: 14px; gap: 6px; font-size: 12.5px; font-weight: 600; }
+.field textarea, .field input, .flow select {
+    background: var(--coding-entry); color: var(--coding-ink); font: 400 13px/1.55 system-ui, sans-serif;
+    border: 1px solid var(--coding-line); border-radius: 8px; padding: 9px 11px;
+}
+.field textarea { resize: vertical; }
+.promptLabel { display: flex; align-items: center; justify-content: space-between; }
+.promptLabel button { min-height: 0; padding: 0; background: transparent; border: none; color: var(--coding-violet); }
+.field textarea:focus, .field input:focus { outline: 2px solid color-mix(in srgb, var(--coding-accent) 25%, transparent); border-color: var(--coding-accent); }
+.flow select { margin-left: auto; max-width: 70%; padding: 4px; font-size: 12px; }
+.rows { border-block: 1px solid var(--coding-line); margin: 14px 0; }
+.rows > * + * { border-top: 1px solid var(--coding-line); }
+.flow .row, .flow button.row { width: 100%; min-height: 41px; padding: 7px 3px; font-size: 12.5px; color: var(--coding-muted); margin: 0; }
+.flow button.row { border-width: 1px 0 0; border-radius: 0; background: transparent; }
+.flow .row strong { color: var(--coding-ink); font-weight: 550; }
+.flow .row > strong + span, .row code + span { margin-left: auto; }
+.references { display: grid; grid-template-columns: repeat(auto-fit, minmax(min(196px, 100%), 1fr)); gap: 7px; padding: 12px; max-height: 190px; overflow: auto; background: var(--coding-rail); }
+.references input { accent-color: var(--coding-accent); margin-right: 7px; }
+.steps { margin-block: 12px; }
+.steps > div { border-bottom: 1px solid var(--fdo-line); }
+.step { flex: 1; min-width: 0; padding: 4px 0; }
+.step strong { font-weight: 550; }
+.step strong::first-letter { text-transform: uppercase; }
+.step small { margin-left: auto; font-size: 11px; color: var(--fdo-muted); }
+.step > span { display: grid; place-items: center; width: 22px; height: 22px; border-radius: 50%; background: var(--fdo-rail); color: var(--fdo-muted); }
+.steps [data-status=running] .step > span { background: var(--fdo-fill); color: var(--fdo-on-fill); }
+.steps [data-status=running] .step :is(strong,small) { color: var(--fdo-accent); }
+.steps [data-status="needs you"] .step :is(small,span) { color: var(--fdo-warning); }
+.steps [data-status=failed] .step :is(small,span) { color: var(--fdo-danger); }
+.log { padding: 6px 12px; margin: 3px 0 6px 10px; border-left: 2px solid var(--coding-line); color: var(--coding-muted); font-size: 12px; }
+.log p { margin: 5px 0; }
+.approval textarea { font: 12px/1.55 ui-monospace, monospace; }
+.trail { gap: var(--fdo-space-2); margin-top: var(--fdo-space-2); }
+.trail button:where(:not([data-variant], [data-fdo-trigger])) { border: 0; padding: 4px; color: var(--fdo-muted); background: transparent; }
+.trail .memory { color: var(--fdo-violet); }
+.handoff {
+    --tone: var(--fdo-accent);
+    padding: var(--fdo-space-3) var(--fdo-space-4);
+    border: 1px solid color-mix(in srgb, var(--tone) 27%, var(--fdo-line));
+    background: color-mix(in srgb, var(--tone) 6%, var(--fdo-bg));
+    border-radius: var(--fdo-radius-panel);
+    margin: var(--fdo-space-2) 0;
+}
+.handoff[data-stale=true] { --tone: var(--fdo-warning); }
+.handoff > :first-child { color: var(--tone); }
+.handoff > div { flex: 1; min-width: min(125px, 100%); }
+.handoff small { display: block; overflow-wrap: anywhere; color: var(--fdo-muted); margin-top: 3px; font: 11px/1.5 var(--fdo-mono); }
+.diff { overflow: auto; margin: 14px 0; padding: 10px 0; font: 12px/1.55 ui-monospace, monospace; border-radius: 8px; background: var(--coding-rail); max-height: 45vh; }
+.diff > div { white-space: pre; min-width: max-content; padding-inline: 12px; }
+.diff [data-line=add] { background: light-dark(#dff7ec,#163630); color: light-dark(#11664a,#8af3cf); }
+.diff [data-line=remove] { background: light-dark(#ffe7ec,#43202b); color: light-dark(#9c2238,#ffacb7); }

@@ -1,0 +1,60 @@
+import {FdoDisclosure} from '../common/FdoDisclosure';
+import {FdoSectionHeader} from '../common/FdoSections';
+import React, {useState} from 'react';
+import {FdoButton, FdoSegmentedControl} from '../common/FdoControls';
+import {Icon} from '@blueprintjs/core';
+import {label, modes} from './utils/assistantPolicy';
+import * as s from './AssistantSettings.module.css';
+
+export default function ContextInspector({policy, draft, back, backLabel, running, report, go, children}) {
+    const [tab, select] = useState(0);
+    const [choice, choose] = useState('');
+    const history = policy.receipts;
+    const selected = choice === 'draft' ? draft : history.find(item => item.id === choice) || history.at(-1) || draft;
+    const items = selected.items || [];
+    const inside = items.filter(item => item.action === 'included');
+    const outside = items.filter(item => !['included', 'pending'].includes(item.action));
+    const tabs = ['Included ' + inside.length, 'Kept out ' + outside.length, 'Request text'];
+    const route = policy.value.mode;
+    return <section className={s.settings} aria-label="Context inspector">
+        <FdoSectionHeader title={selected.draft ? 'Before dispatch' : 'Context inspector'}
+            meta={selected.bytes.toLocaleString('en-US') + ' bytes · UTF-8'}/>
+        <div className={s.target}><Icon icon="arrow-top-right" size={14}/>
+            <strong>{selected.destination}</strong>
+            {selected.draft && route !== 'solo' && <small>{modes[route]} · {label(policy.team.secondary)}</small>}
+            {!!history.length && <select aria-label="Inspect request" value={selected.draft ? 'draft' : selected.id}
+                onChange={e => choose(e.target.value)}>
+                <option value="draft">Current draft</option>
+                {history.map((receipt,i) => <option key={receipt.id} value={receipt.id}>{receipt.kind} · {i + 1}</option>)}
+            </select>}
+        </div>
+        <FdoSegmentedControl label="Inspect sources" className={s.choices} items={tabs}
+            value={tabs[tab]} onChange={name => select(tabs.indexOf(name))}/>
+        {tab === 2 ? <pre>{selected.text || 'No request text yet.'}</pre> :
+            <div key={selected.id || 'draft'}>{(tab ? outside : inside).map((row,i) =>
+                <FdoDisclosure key={row.source + i} className={s.source} summary={<>
+                        <Icon icon={row.action === 'local' ? 'lock' : 'document'} size={13}/>
+                        <strong>{row.source}</strong><small>{row.scope || row.action}</small>
+                        {Number.isFinite(row.bytes) && <code>{row.bytes.toLocaleString('en-US')} B</code>}
+                    </>}>
+                    <div><p>{row.reason || row.use}</p>
+                        {row.revision && <small>Revision {String(row.revision).slice(0, 16)}</small>}
+                        {row.text && <pre>{row.text}</pre>}
+                        {['repair','library','decision'].includes(row.source) &&
+                            <button onClick={() => go('Memory & Knowledge', row.source === 'library' ?
+                                {page: 'patterns'} : {page: 'map', revision: row.revision})}>Trace source</button>}
+                    </div>
+                </FdoDisclosure>)}</div>}
+        <p className={s.hint}>{selected.draft ? 'Preview of selected inputs. The gateway assembles the final prompt, including guidance and retrieval, at dispatch.' :
+            'Filtered prompt at dispatch. Byte count excludes image data and transport overhead. Private evidence and secret values are masked.'}
+            {selected.truncated && ' Only the first part is shown.'}</p>
+        {items.filter(item => item.action === 'pending').map(item => <p className={s.hint} key={item.source}>{item.reason}</p>)}
+        {report && <FdoDisclosure summary={<>Coding context · {report.destination}</>}>
+            {report.items.map((item,i) => <p key={i}>{item.source} · {item.action} · {item.reason} · {item.bytes} bytes</p>)}</FdoDisclosure>}
+        {children}
+        <footer><FdoButton onClick={back}>{backLabel}</FdoButton>
+            <FdoButton onClick={() => {policy.setPage('Collaboration'); go('Agent settings');}}>Collaboration</FdoButton>
+            {(running || !!history.length) && <FdoButton primary onClick={() => go('Agent execution')}>View execution</FdoButton>}
+        </footer>
+    </section>;
+}

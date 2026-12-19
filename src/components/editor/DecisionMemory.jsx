@@ -1,3 +1,4 @@
+import {FdoDisclosure} from '../common/FdoDisclosure';
 import React, {useEffect, useState} from 'react';
 import {Button, Callout, HTMLSelect, TextArea} from '@blueprintjs/core';
 import {decisionFields, decisionRows, importDecision, personalPreference, previewDecision,
@@ -78,8 +79,7 @@ export function ExportDecision({current}) {
     const [format, setFormat] = useState('markdown');
     const [message, setMessage] = useState('');
     const value = previewDecision(current)[format];
-    return <details>
-        <summary>Preview export</summary>
+    return <FdoDisclosure summary="Preview export">
         <HTMLSelect aria-label="Export format" value={format} onChange={e => {setFormat(e.target.value); setMessage('');}}>
             <option value="markdown">Markdown</option><option value="json">JSON v2</option>
         </HTMLSelect>
@@ -89,7 +89,7 @@ export function ExportDecision({current}) {
             try { await navigator.clipboard.writeText(value); setMessage('Copied'); }
             catch { setMessage('Select and copy the preview manually.'); }
         }}>Copy preview</Button> {message}
-    </details>;
+    </FdoDisclosure>;
 }
 
 export function PersonalDefault({edit, invoke}) {
@@ -105,8 +105,7 @@ export function PersonalDefault({edit, invoke}) {
             select(result.shortcut || '');
         } catch { setError('Personal defaults are unavailable.'); }
     }
-    return <details onToggle={e => {if (e.currentTarget.open) load({op: 'personalRead'});}}>
-        <summary>Personal default</summary>
+    return <FdoDisclosure onExpandedChange={open => {if (open) load({op: 'personalRead'});}} summary="Personal default">
         <small>Available across workspaces on this device. Only this preset is saved. Review a copy in each workspace to use it. Select no preference to clear it.</small>
         {error && <small role="alert">{error}</small>}
         {view && <>
@@ -120,7 +119,7 @@ export function PersonalDefault({edit, invoke}) {
                     onClick={() => edit({decision: personalPreference(choice)})}>Review workspace copy</Button>}
             </div>
         </>}
-    </details>;
+    </FdoDisclosure>;
 }
 
 // Resolve citations only in the owning editor. Invalidate them on changes
@@ -143,7 +142,7 @@ export function DecisionCitations({citations}) {
             <strong>Workspace {current.kind} · {id.slice(0, 8)} · v{revision}</strong>
             <p>{current.text} — {current.decision.rationale}</p>
             {changes.map(reason => <small key={reason}>Reconsider · {reason}</small>)}
-            <details><summary>Applicability and evidence</summary><DecisionDetails value={current.decision}/></details>
+            <FdoDisclosure summary="Applicability and evidence"><DecisionDetails value={current.decision}/></FdoDisclosure>
             <small>Check against the current request, SDK and policy. This grants no permissions.</small>
         </div>;
     });

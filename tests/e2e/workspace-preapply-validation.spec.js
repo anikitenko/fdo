@@ -47,7 +47,7 @@ for (const outcome of ['success', 'stop', 'edit', 'failure']) {
                 const state = window.__editorTestApi?.getState();
                 return state?.currentVersion && !state.nodeModulesLoading && state.workspaceTreeIds.includes('/index.ts');
             });
-            await page.getByRole('tab', {name: 'AI Coding Agent'}).click();
+            await page.getByRole('tab', {name: 'AI Coding Assistant'}).click({modifiers: ['Shift']});
             await expect(page.locator('#action-select')).toBeVisible();
             await page.evaluate(() => window.__editorTestApi.createFile('/logic.ts', 'export const value = 1;', 'typescript'));
             await page.getByLabel('Changes', {exact: true}).selectOption('apply');

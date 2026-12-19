@@ -32,14 +32,14 @@ test.afterEach(async () => {
   allowedErrorToasts = [];
 });
 
-test.describe('AI Coding Agent Tab', () => {
-  const aiAgentTab = () => editorWindow.getByRole('tab', { name: 'AI Coding Agent' });
+test.describe('AI Coding Assistant Tab', () => {
+  const aiAgentTab = () => editorWindow.getByRole('tab', { name: 'AI Coding Assistant' });
   const actionSelect = () => editorWindow.locator('#action-select');
   const promptInput = () => editorWindow.locator('#prompt-input');
   const submitButton = () => editorWindow.locator('button:has-text("Submit")');
 
   const openAiAgentPanel = async () => {
-    await aiAgentTab().click();
+    await aiAgentTab().click({modifiers: ['Shift']});
     const assistants = await editorWindow.evaluate(async () => {
       try {
         return await window.electron.settings.ai.getAssistants();
@@ -191,15 +191,15 @@ test.describe('AI Coding Agent Tab', () => {
     return prompts;
   };
 
-  test('should display AI Coding Agent tab in the bottom panel', async () => {
+  test('should display AI Coding Assistant tab in the bottom panel', async () => {
     await expect(aiAgentTab()).toBeVisible({ timeout: 10000 });
   });
 
-  test('should switch to AI Coding Agent tab when clicked', async () => {
+  test('should switch to AI Coding Assistant tab when clicked', async () => {
     await openAiAgentPanel();
   });
 
-  test('should display action dropdown in AI Coding Agent panel', async () => {
+  test('should display action dropdown in AI Coding Assistant panel', async () => {
     const ready = await openAiAgentPanel();
     if (!ready) return;
     
@@ -208,13 +208,13 @@ test.describe('AI Coding Agent Tab', () => {
     expect(selectedValue).toBe('smart');
   });
 
-  test('should display prompt textarea in AI Coding Agent panel', async () => {
+  test('should display prompt textarea in AI Coding Assistant panel', async () => {
     const ready = await openAiAgentPanel();
     if (!ready) return;
     await expect(promptInput()).toBeVisible({ timeout: 10000 });
   });
 
-  test('should display submit button in AI Coding Agent panel', async () => {
+  test('should display submit button in AI Coding Assistant panel', async () => {
     const ready = await openAiAgentPanel();
     if (!ready) return;
     await expect(submitButton()).toBeVisible({ timeout: 10000 });
@@ -271,8 +271,8 @@ test.describe('AI Coding Agent Tab', () => {
     await expect(nonIdealState).toBeVisible({ timeout: 5000 });
   });
 
-  test('should switch between tabs (Problems, Output, AI Coding Agent)', async () => {
-    for (const name of ['Problems', 'Build', 'AI Coding Agent']) {
+  test('should switch between tabs (Problems, Output, AI Coding Assistant)', async () => {
+    for (const name of ['Problems', 'Build', 'AI Coding Assistant']) {
       const tab = editorWindow.getByRole('tab', {name: new RegExp(`^${name}(?:\\s|$)`)});
       await tab.click();
       await expect(tab).toHaveAttribute('aria-selected', 'true');

@@ -1,0 +1,34 @@
+.list {
+    composes: tokens from "./FdoTokens.module.css";
+    min-height: 0;
+    padding: 7px;
+    background: var(--fdo-entry);
+    overflow: auto;
+    overscroll-behavior: contain;
+    scroll-padding: 7px;
+}
+.list:empty { padding: 0; }
+.list > [role=option] {
+    display: flex;
+    align-items: center;
+    gap: var(--fdo-space-3);
+    width: 100%;
+    padding: 12px 11px;
+    border: 0;
+    border-radius: var(--fdo-radius);
+    color: var(--fdo-body);
+    background: transparent;
+    text-align: start;
+    font: 13px/1.45 var(--fdo-font);
+    overflow-wrap: anywhere;
+    cursor: pointer;
+}
+.list > [aria-selected=false]:hover { background: var(--fdo-rail); }
+.list > [aria-selected=true] {
+    color: var(--fdo-accent);
+    background: color-mix(in srgb, var(--fdo-accent) 12%, var(--fdo-entry));
+    box-shadow: inset 3px 0 var(--fdo-accent);
+}
+@media (forced-colors: active) {
+    .list > [aria-selected=true] { outline: 2px solid Highlight; outline-offset: -2px; }
+}

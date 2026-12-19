@@ -44,6 +44,80 @@ test('Show IDE uses the native focus bridge and reports failure in the companion
 });
 afterEach(() => {jest.restoreAllMocks();});
 const layout = visible => <AiAssistantWindow visible={visible}>{props => <Panel {...props}/>}</AiAssistantWindow>;
+describe('assistant appearance', () => {
+    const key = 'fdo.aiCodingAgent.appearance';
+    const label = 'AI Coding Assistant appearance';
+    const oldBridge = window.electron.aiCodingAgent;
+    afterEach(() => {
+        window.electron.aiCodingAgent = oldBridge;
+        window.localStorage.removeItem(key);
+    });
+
+    test('native changes beat late snapshots and follow the mounted assistant across documents', async () => {
+        let resolveSnapshot, notify;
+        const unsubscribe = jest.fn();
+        const bridge = {
+            getNativeTheme: () => new Promise(resolve => {resolveSnapshot = resolve;}),
+            onNativeThemeChanged: jest.fn(callback => {notify = callback; return unsubscribe;})
+        };
+        window.electron.aiCodingAgent = bridge;
+        const editorDark = document.body.classList.contains('bp6-dark');
+        const {unmount} = render(layout(true));
+        const input = screen.getByLabelText('Draft');
+        const surface = input.closest('[data-bp-color-scheme]');
+        expect(screen.getByLabelText(label)).toHaveValue('system');
+        act(() => notify('dark'));
+        await act(async () => resolveSnapshot('light'));
+        expect(surface.dataset.bpColorScheme).toBe('dark');
+        fireEvent.change(screen.getByLabelText(label), {target: {value: 'light'}});
+        expect(surface.dataset.bpColorScheme).toBe('light');
+        fireEvent.click(screen.getByRole('button', {name: 'Open assistant window'}));
+        const floating = within(popup.document.body);
+        const selector = floating.getByLabelText(label);
+        expect(selector).toHaveValue('light');
+        act(() => {notify('light'); notify('dark');});
+        expect(surface.dataset.bpColorScheme).toBe('light');
+        fireEvent.change(selector, {target: {value: 'system'}});
+        expect(surface.dataset.bpColorScheme).toBe('dark');
+        expect(popup.document.body).toHaveClass('bp6-dark');
+        fireEvent.click(floating.getByRole('button', {name: 'Review guide'}));
+        const dialog = await floating.findByRole('dialog');
+        act(() => notify('light'));
+        expect(dialog.closest('[data-bp-color-scheme]').dataset.bpColorScheme).toBe('light');
+        expect(popup.document.body).not.toHaveClass('bp6-dark');
+        act(() => popup.nativeClose());
+        expect(screen.getByLabelText('Draft')).toBe(input);
+        expect(document.body.classList.contains('bp6-dark')).toBe(editorDark);
+        expect(document.body).not.toHaveAttribute('data-bp-color-scheme');
+        expect(bridge.onNativeThemeChanged).toHaveBeenCalledTimes(1);
+        unmount();
+        expect(unsubscribe).toHaveBeenCalledTimes(1);
+    });
+
+    test('invalid values fall back to System and explicit preferences survive remount', async () => {
+        window.localStorage.setItem(key, 'unexpected');
+        window.electron.aiCodingAgent = {getNativeTheme: jest.fn().mockRejectedValue(new Error('unavailable'))};
+        const mount = render(layout(true));
+        expect(screen.getByLabelText(label)).toHaveValue('system');
+        fireEvent.change(screen.getByLabelText(label), {target: {value: 'dark'}});
+        mount.unmount();
+        render(layout(true));
+        expect(screen.getByLabelText(label)).toHaveValue('dark');
+        expect(screen.getByLabelText('Draft').closest('[data-bp-color-scheme]').dataset.bpColorScheme).toBe('dark');
+    });
+
+    test('preferences sync across editors without overriding the native signal', async () => {
+        window.electron.aiCodingAgent = {getNativeTheme: jest.fn().mockResolvedValue('dark')};
+        render(layout(true));
+        const surface = screen.getByLabelText('Draft').closest('[data-bp-color-scheme]');
+        await waitFor(() => expect(surface.dataset.bpColorScheme).toBe('dark'));
+        act(() => window.dispatchEvent(new StorageEvent('storage', {key, newValue: 'light'})));
+        expect(surface.dataset.bpColorScheme).toBe('light');
+        act(() => window.dispatchEvent(new StorageEvent('storage', {key, newValue: 'system'})));
+        expect(surface.dataset.bpColorScheme).toBe('dark');
+        expect(window.electron.aiCodingAgent.getNativeTheme).toHaveBeenCalledTimes(1);
+    });
+});
 test('the floating assistant retains its mounted draft and routes dialogs into its own document', async () => {
     const {rerender} = render(layout(true));
     const input = screen.getByLabelText('Draft');
@@ -96,4 +170,27 @@ test('unmount closes the floating window and does not keep polling', () => {
     expect(popup.close).toHaveBeenCalled();
     expect(jest.getTimerCount()).toBe(0);
     jest.useRealTimers();
+});
+
+test('moving between documents restores scroll positions after Chromium removes the scroll boxes', () => {
+    const {rerender} = render(layout(true));
+    const input = screen.getByLabelText('Draft');
+    const append = jest.spyOn(popup.document.body, 'appendChild');
+    append.mockImplementation(function(node) {
+        const result = Node.prototype.appendChild.call(this, node);
+        if (node.contains(input)) input.scrollTop = input.scrollLeft = 0;
+        return result;
+    });
+    input.scrollTop = 80;
+    input.scrollLeft = 25;
+    fireEvent.click(screen.getByRole('button', {name: 'Open assistant window'}));
+    expect(input.scrollTop).toBe(80);
+    expect(input.scrollLeft).toBe(25);
+    input.scrollTop = 174;
+    rerender(layout(false));
+    act(() => popup.nativeClose());
+    input.scrollTop = 0;
+    rerender(layout(true));
+    expect(input.scrollTop).toBe(174);
+    append.mockRestore();
 });
