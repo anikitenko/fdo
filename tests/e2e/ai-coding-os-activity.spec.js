@@ -6,7 +6,7 @@ test('OS activity reaches the main-window editor used by live AI tests', async (
     try {
         const editor = await openEditorWithMockedIPC(app);
         await editor.getByRole('tab', {name: 'AI Coding Assistant', exact: true}).click({modifiers: ['Shift']});
-        await expect(editor.getByRole('heading', {name: 'No Coding Assistants Available', exact: true})).toBeVisible();
+        await expect(editor.getByRole('heading', {name: 'Set up the AI Coding Assistant', exact: true})).toBeVisible();
         const nativeTitle = () => app.evaluate(({BrowserWindow}) => BrowserWindow.getAllWindows()
             .find(window => window.webContents.getURL().includes('#/editor'))?.getTitle());
         const before = await nativeTitle();

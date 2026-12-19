@@ -306,8 +306,8 @@ function selectCodingAssistant(assistantId, routing) {
     const list = assistantRecords(settings, 'coding');
     const selected = assistantId ? list.find(a => a.id === assistantId) : list.find(a => a.default) || list[0];
     if (!selected) throw new Error(assistantId
-        ? "The selected AI Coding assistant no longer exists. Select an assistant again in the Editor."
-        : "No AI Coding assistant found. Please add one in Settings → AI Assistants.");
+        ? "The selected AI Coding Assistant no longer exists. Choose another assistant in the editor."
+        : "No AI Coding Assistant found. Add one in Settings → AI Assistants.");
     if (routing?.inspect && routing.primary !== providerDestination(selected)) {
         throw new Error('The assistant configuration changed. Review the destination before sending again.');
     }

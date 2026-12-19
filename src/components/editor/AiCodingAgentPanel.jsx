@@ -4308,7 +4308,7 @@ ${problemsContext}`);
         
         // Validate assistant is selected
         if (!selectedAssistant) {
-            setError("No coding assistant selected. Please select one from the dropdown or add one in Settings.");
+            setError("Choose a provider for the AI Coding Assistant or add one in Settings → AI Assistants.");
             return;
         }
         if (uploadedImage && inputCapabilities.imageSupport === 'unsupported') {
@@ -6161,11 +6161,10 @@ ${problemsContext}`);
                     {!writeGate && <CodingMemory key={workspace} busy={workspaceBusy} guidance={guidanceEditor} getFiles={getAllProjectFiles}/>}
                     <FdoEmptyState
                         icon="warning-sign"
-                        heading="h2" title="No Coding Assistants Available"
+                        heading="h2" title="Set up the AI Coding Assistant"
                         description={
                             <div>
-                                <p>No AI coding assistants found.</p>
-                                <p>Please add a coding assistant in Settings → AI Assistants.</p>
+                                <p>Add an assistant for coding in Settings → AI Assistants, then reload the list here.</p>
                                 {assistantLoadError && <p>{assistantLoadError}</p>}
                             </div>
                         }

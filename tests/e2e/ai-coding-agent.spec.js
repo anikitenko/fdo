@@ -36,7 +36,7 @@ test.describe('AI Coding Assistant Tab', () => {
   const aiAgentTab = () => editorWindow.getByRole('tab', { name: 'AI Coding Assistant' });
   const actionSelect = () => editorWindow.locator('#action-select');
   const promptInput = () => editorWindow.locator('#prompt-input');
-  const submitButton = () => editorWindow.locator('button:has-text("Submit")');
+  const submitButton = () => editorWindow.getByRole('button', {name: 'Submit', exact: true});
 
   const openAiAgentPanel = async () => {
     await aiAgentTab().click({modifiers: ['Shift']});
@@ -47,10 +47,10 @@ test.describe('AI Coding Assistant Tab', () => {
         return { __error: error?.message || String(error) };
       }
     });
-    await expect(editorWindow.locator('text=AI Coding Assistant')).toBeVisible({ timeout: 10000 });
+    await expect(aiAgentTab()).toHaveAttribute('aria-selected', 'true');
     const hasAssistants = Array.isArray(assistants) && assistants.some((assistant) => assistant?.purpose === 'coding');
     if (!hasAssistants) {
-      await expect(editorWindow.locator('text=No Coding Assistants Available')).toBeVisible({ timeout: 10000 });
+      await expect(editorWindow.getByRole('heading', {name: 'Set up the AI Coding Assistant', exact: true})).toBeVisible({ timeout: 10000 });
       return false;
     }
     await expect(actionSelect(), `assistants=${JSON.stringify(assistants)}`).toBeVisible({ timeout: 10000 });
@@ -262,13 +262,11 @@ test.describe('AI Coding Assistant Tab', () => {
     expect(selectedValue).toBe('generate');
   });
 
-  test('should display NonIdealState when no response', async () => {
+  test('should show the conversation starting point before the first request', async () => {
     const ready = await openAiAgentPanel();
     if (!ready) return;
     
-    // Check if NonIdealState is displayed
-    const nonIdealState = editorWindow.locator('text=Select an action and provide a prompt');
-    await expect(nonIdealState).toBeVisible({ timeout: 5000 });
+    await expect(editorWindow.getByRole('heading', {name:'What would you like to work on?'})).toBeVisible();
   });
 
   test('should switch between tabs (Problems, Output, AI Coding Assistant)', async () => {
