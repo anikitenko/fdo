@@ -1,3 +1,4 @@
+const {openTaskSection} = require('./helpers/assistantNavigation');
 const {test, expect, _electron: electron} = require('@playwright/test');
 const {launchElectronApp, closeElectronApp, openEditorWithMockedIPC} = require('./helpers/electronApp');
 
@@ -34,7 +35,7 @@ test('an approved fallback receives only the interrupted repair with its answer'
         await openEditorWithMockedIPC(app, {pluginTemplate: 'blank', __useRealAssistants: true});
         await page.waitForFunction(() => window.__editorTestApi?.getState().workspaceTreeIds.includes('/index.ts')
             && window.__editorTestApi.getState().nodeModulesLoading === false);
-        await page.getByRole('tab', {name: 'AI Coding Agent', exact: true}).click();
+        await page.getByRole('tab', {name: 'AI Coding Assistant', exact: true}).click({modifiers: ['Shift']});
         const source = await page.evaluate(() => {
             const api = window.__editorTestApi;
             api.createFile('/package.json', JSON.stringify({name: 'fallback-fixture', version: '1.0.0', author: 'FDO',
@@ -44,27 +45,43 @@ test('an approved fallback receives only the interrupted repair with its answer'
             return api.getFileContent('/index.ts');
         });
         await app.evaluate((_, source) => {globalThis.expectedSource = '// Reviewed\n' + source;}, source);
-        const panel = page.locator('details').filter({has: page.locator('summary').filter({hasText: 'Provider fallback'})}).last();
-        await panel.locator('summary').click();
-        await panel.getByLabel('Only use local Ollama endpoints').check();
-        await panel.getByLabel('Add fallback assistant').selectOption({index: 1});
-        const consent = panel.getByLabel(/Allow sharing/);
-        await expect(consent).not.toBeChecked();
-        await expect(panel).toContainText('Backup');
-        await expect(panel).toContainText('workspace code');
-        await consent.check();
-        await panel.getByRole('button', {name: 'Remove Backup'}).click();
-        await panel.getByLabel('Add fallback assistant').selectOption({index: 1});
-        await expect(consent).not.toBeChecked();
-        await consent.check();
+        await page.getByRole('button', {name: 'Agent settings', exact: true}).click();
+        await page.getByRole('button', {name: 'Collaboration', exact: true}).click();
+        const panel = page.getByRole('region', {name: 'Collaboration settings'});
+        await panel.getByLabel('Collaboration mode', {exact:true}).selectOption('fallback');
+        await panel.getByLabel('Local models only', {exact: true}).selectOption('true');
+        await panel.getByLabel('Secondary assistant', {exact: true}).selectOption({index: 1});
+        await expect(panel.getByRole('button', {name: 'Inherit Secondary assistant'})).toBeVisible();
+        await panel.getByRole('button', {name: 'Inherit Secondary assistant'}).click();
+        await expect(panel.getByLabel('Secondary assistant', {exact: true})).toHaveValue('');
+        await panel.getByLabel('Secondary assistant', {exact: true}).selectOption({index: 1});
+        await page.getByRole('button', {name: 'Conversation', exact: true}).click();
         await page.locator('#ai-change-mode').selectOption('apply');
         await page.locator('#prompt-input').fill('WORKSPACE_REPAIR_PATHS: ["/index.ts"]\nAdd the selected comment. apiKey=sensitive-fixture');
         await page.getByRole('button', {name: 'Submit', exact: true}).click();
+        const consent = page.getByRole('dialog', {name: 'Review sharing for this run'});
+        await expect(consent).toContainText('workspace code');
+        await consent.getByRole('button', {name: 'Review request'}).click();
+        await expect(consent).not.toContainText('sensitive-fixture');
+        expect(await app.evaluate(() => globalThis.attempts)).toEqual([]);
+        await consent.getByRole('button', {name: 'Share once & run'}).click();
         await page.getByRole('dialog', {name: 'Developer input', exact: true}).getByRole('button', {name: /Reviewed/}).click();
+        await openTaskSection(page, 'Context');
         const handoff = page.getByTestId('ai-provider-handoff');
         await expect(handoff).toContainText('Backup', {timeout: 15000});
         await expect(handoff).toContainText('attempt 3');
         await expect(handoff).toContainText('tokens reserved');
+        await expect(page.getByLabel('Inspect request', {exact: true})).toBeVisible();
+        await page.getByRole('button', {name: 'Request text', exact: true}).click();
+        const inspector = page.getByRole('region', {name: 'Context inspector'});
+        await expect(inspector).not.toContainText('sensitive-fixture');
+        await expect(inspector).toContainText('Backup');
+        const attempts = inspector.getByLabel('Inspect request', {exact:true});
+        await expect(attempts.locator('option')).toHaveCount(4);
+        await attempts.selectOption({index:1});
+        await expect(inspector).toContainText('Primary');
+        await expect(inspector).not.toContainText('sensitive-fixture');
+        await page.getByRole('navigation', {name:'Task sections'}).getByRole('button', {name: 'Conversation', exact: true}).click();
         await expect(page.locator('#code-editor').getByText(/^Applied as snapshot /)).toBeVisible({timeout: 30000});
         await expect(page.getByText('Registry source check · Failed', {exact: true})).toHaveCount(0);
         expect(await app.evaluate(() => globalThis.attempts)).toEqual([
@@ -84,8 +101,12 @@ test('an approved fallback receives only the interrupted repair with its answer'
             {model: 'second', outcome: 'accepted', fallback: 'Provider temporarily unavailable', corrections: 0},
         ]});
         expect(JSON.stringify(tasks)).not.toMatch(/sensitive-fixture|Reviewed|index\.ts/);
+        const editorHash = await page.evaluate(() => location.hash);
         await page.reload();
-        await page.getByRole('tab', {name: 'AI Coding Agent', exact: true}).click();
-        await expect(page.locator('summary').filter({hasText: 'Provider fallback'})).toContainText('Off');
+        await page.evaluate(route => {if (!location.hash.startsWith('#/editor')) location.hash = route;}, editorHash);
+        await page.getByRole('tab', {name: /AI Coding Assistant/}).click({modifiers: ['Shift'], timeout: 10000});
+        await page.getByRole('button', {name: 'Agent settings', exact: true}).click();
+        await page.getByRole('button', {name: 'Collaboration', exact: true}).click();
+        await expect(page.getByLabel('Collaboration mode', {exact:true})).toHaveValue('solo');
     } finally { await closeElectronApp(app); }
 });

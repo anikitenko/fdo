@@ -1,3 +1,5 @@
+import {AssistantInput} from './AssistantInput';
+import {FdoDisclosure} from '../common/FdoDisclosure';
 import React, {useState} from 'react';
 import {Button, HTMLSelect} from '@blueprintjs/core';
 import * as styles from './CodingMemory.module.css';
@@ -80,7 +82,7 @@ const templates = {
     },
 };
 
-export default function StrategyReview({entry, submit, Remove}) {
+export default function StrategyReview({entry, submit, Remove, expanded}) {
     const {strategy, techniques} = entry;
     const current = entry.history.at(-1);
     const [kind, setKind] = useState(strategy.technique);
@@ -94,8 +96,7 @@ export default function StrategyReview({entry, submit, Remove}) {
         restriction !== strategy.restriction || strategy.caseRevision !== current.revision;
     const send = (op, fields) => submit({op, id: entry.id, strategyId: strategy.id,
         strategyRevision: strategy.revision, ...fields});
-    return <details className={styles.revision}>
-        <summary>Repair strategy · {strategy.status} · v{strategy.revision}</summary>
+    return <FdoDisclosure className={styles.revision} defaultOpen={expanded} summary={<>Repair strategy · {strategy.status} · v{strategy.revision}</>}>
         <div className={styles.proposal}>
             <small>Local only · case {strategy.caseId.slice(0, 8)} v{strategy.caseRevision}</small>
             <strong>{item.problem}</strong>
@@ -116,7 +117,7 @@ export default function StrategyReview({entry, submit, Remove}) {
             <p><b>Applies when</b> · {item.when}</p>
             <p><b>Preserve</b> · {item.preserve}</p>
             <p><b>Stop if</b> · {item.stop}</p>
-            <label><input type="checkbox" checked={restriction === 'source'} disabled={disabled || !supported}
+            <label><AssistantInput type="checkbox" checked={restriction === 'source'} disabled={disabled || !supported}
                 onChange={e => {setRestriction(e.target.checked ? 'source' : 'contract'); approve(false);}}/>
                 Limit to the original source revision</label>
             <small>Required checks · {item.checks.map(k => k + ' ' + current.outcome.checks[k]).join(' · ')}</small>
@@ -129,7 +130,7 @@ export default function StrategyReview({entry, submit, Remove}) {
                     Save corrected draft
                 </Button> : strategy.status === 'reviewed' ?
                 <Button size="small" onClick={() => send('strategyCheck')}>Recheck applicability</Button> : <>
-                    <label><input type="checkbox" checked={approved} onChange={e => approve(e.target.checked)}/>
+                    <label><AssistantInput type="checkbox" checked={approved} onChange={e => approve(e.target.checked)}/>
                         I reviewed the conditions and evidence limits</label>
                     <Button size="small" disabled={!approved} intent="primary"
                         onClick={() => send('strategyReview', {reviewed: true})}>Recheck and mark reusable</Button>
@@ -141,5 +142,5 @@ export default function StrategyReview({entry, submit, Remove}) {
                 <Remove label="Forget strategy" onConfirm={() => send('strategyForget')}/>
             </div>
         </div>
-    </details>;
+    </FdoDisclosure>;
 }

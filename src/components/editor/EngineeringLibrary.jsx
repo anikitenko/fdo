@@ -1,3 +1,4 @@
+import {FdoDisclosure} from '../common/FdoDisclosure';
 import React, {useState} from 'react';
 
 const scopes = ['AWS', 'FinOps', 'Global'];
@@ -21,8 +22,7 @@ function Contribution({entry, current, submit}) {
         if (preview) submit({op: 'cancelLesson', preview: preview.preview});
         show(null);
     }
-    return <details>
-        <summary>{entry.strategy.technique} · case {id.slice(0,8)} · {current ? label(current.audience) : 'Private'}</summary>
+    return <FdoDisclosure summary={<>{entry.strategy.technique} · case {id.slice(0,8)} · {current ? label(current.audience) : 'Private'}</>}>
         {current && <>
             {current.stale ? <p>Contract changed. Sharing stopped. Withdraw this lesson and review a new repair.</p> :
                 <Record record={current}/>}
@@ -54,15 +54,14 @@ function Contribution({entry, current, submit}) {
             }}>Approve this exact lesson and audience</button>
             <button type="button" onClick={cancel}>Cancel preview</button>
         </>}
-    </details>;
+    </FdoDisclosure>;
 }
 
-export default function EngineeringLibrary({view, submit}) {
+export default function EngineeringLibrary({view, submit, expanded}) {
     const {audiences, outgoing} = view.library;
     const reviewed = view.entries.filter(e => e.strategy?.status === 'reviewed' &&
         ['timer', 'pagination', 'retry', 'coalescing'].includes(e.strategy.technique));
-    return <details>
-        <summary>Engineering library · {audiences.length} subscription{audiences.length !== 1 && 's'} · {outgoing.length} contribution{outgoing.length !== 1 && 's'}</summary>
+    return <FdoDisclosure defaultOpen={expanded} summary={<>Engineering library · {audiences.length} subscription{audiences.length !== 1 && 's'} · {outgoing.length} contribution{outgoing.length !== 1 && 's'}</>}>
         <p>Private by default. Subscribe to receive matching lessons in this workspace. Each provider dispatch needs permission.</p>
         {scopes.map(scope => {
             const active = audiences.includes(scope);
@@ -76,5 +75,5 @@ export default function EngineeringLibrary({view, submit}) {
             Withdrawal cannot recall content already sent to a provider.</p>
         {reviewed.map(entry => <Contribution key={entry.id} entry={entry} submit={submit}
             current={outgoing.find(record => record.id === entry.id)}/>)}
-    </details>;
+    </FdoDisclosure>;
 }

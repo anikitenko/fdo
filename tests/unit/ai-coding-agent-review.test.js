@@ -9,7 +9,7 @@ import {
     includeWorkspaceStyleFindings,
 } from "../../src/components/editor/utils/aiCodingAgentReview";
 
-describe("AI Coding Agent workspace review prompts", () => {
+describe("AI Coding Assistant workspace review prompts", () => {
     const styleFiles = [
         {path: '/index.ts', content: 'import {render} from "./view"; export const renderPlugin = render;'},
         {path: '/view.ts', content: 'import css from "./styles.css"; export const render = () => `<div class="panel">Content</div>`;'},

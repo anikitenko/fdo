@@ -4,7 +4,7 @@ import {checkPublishingWorkspace} from '../utils/plugins/publishing/publishingWo
 import {reviewPolicy, authorizedPeers, reviewResponse} from '../utils/ai/gateway/reviewSession';
 import {candidateValidator} from '../utils/ai/gateway/candidateValidation';
 import {assertLocal, createProviderRoute} from '../utils/ai/gateway/providerRoute';
-import {fitsStep, providerProfile} from '../utils/ai/gateway/providerProfile';
+import {destination as providerDestination, fitsStep, providerProfile} from '../utils/ai/gateway/providerProfile';
 import {maskPromptSecrets} from '../utils/ai/gateway/promptSecrets';
 import {gatewayTasks} from '../utils/ai/gateway/aiGateway';
 import {openRepair, repairCommand} from '../utils/ai/gateway/repairTasks';
@@ -76,7 +76,7 @@ import {spawn} from "node:child_process";
 import { resolveCodexCliInvocation } from "../utils/ai/codex/codexCli.js";
 import {resolveGeminiCliInvocation} from "../utils/ai/generation/geminiCli.js";
 import {CodingDecisionError, DECISION_RETRY_SCHEMA, runWithDeveloperDecisions} from '../utils/ai/generation/codingDecision';
-import {randomUUID} from "node:crypto";
+import {createHash, randomUUID} from "node:crypto";
 import { extractCodexExecution, createCodexAnswerReader, extractCodexJsonProgress, extractCodexJsonToolActivity, extractCodexJsonReasoningActivity, extractCodexJsonFileRead, isCodexJsonTurnStarted, isLikelyCodexJsonEventStream } from "../utils/ai/codex/codexCliJson.js";
 import {lookup} from 'node:dns/promises';
 import {codexHostsUnresolved, codexRoutingError, shouldRetryCodexWithoutJsonEarly} from "../utils/ai/codex/codexCliRetryPolicy.js";
@@ -306,8 +306,11 @@ function selectCodingAssistant(assistantId, routing) {
     const list = assistantRecords(settings, 'coding');
     const selected = assistantId ? list.find(a => a.id === assistantId) : list.find(a => a.default) || list[0];
     if (!selected) throw new Error(assistantId
-        ? "The selected AI Coding assistant no longer exists. Select an assistant again in the Editor."
-        : "No AI Coding assistant found. Please add one in Settings → AI Assistants.");
+        ? "The selected AI Coding Assistant no longer exists. Choose another assistant in the editor."
+        : "No AI Coding Assistant found. Add one in Settings → AI Assistants.");
+    if (routing?.inspect && routing.primary !== providerDestination(selected)) {
+        throw new Error('The assistant configuration changed. Review the destination before sending again.');
+    }
     const localOnly = settings.get('ai.localOnly', false) === true || selected.localOnly === true || routing?.localOnly === true;
     assertLocal(selected, localOnly);
     return {...assistantCredentials(settings, 'coding', selected), routing: {...routing, localOnly}};
@@ -1028,7 +1031,8 @@ async function executeCodingPrompt(metrics, event, requestId, assistantInfo, pro
                     {phase: 'provider-handoff', ...info, usage});
             },
         });
-        updateActiveCodingRequest(requestId, {gateway, recovery, route, metrics, mode, target, repairTask, holdCandidate: !!policy});
+        updateActiveCodingRequest(requestId, {gateway, recovery, route, metrics, mode, target, repairTask, holdCandidate: !!policy,
+            inspection: assistantInfo.routing?.inspect ? {steps: new Set(), sequence: 0} : null});
         const assertReviewActive = () => {
             const state = getActiveCodingRequestState(requestId);
             if (!state || state.cancelled) throw new AiCodingRequestCancelledError();
@@ -1636,6 +1640,32 @@ async function runProviderAttempt(event, requestId, assistantInfo, prompt, {imag
                 : prompt;
             return maskPromptSecrets(`${PLUGIN_WORKSPACE_ONLY_PROMPT}\n\n${providerPrompt}`, {apiKey: assistantInfo.apiKey});
         };
+        // Capture only a bounded, filtered text copy on the originating editor's
+        // stream, after admission. Never attach the transport or persist a receipt.
+        const inspection = getActiveCodingRequestState(requestId)?.inspection;
+        let sources;
+        const receipt = (body, retry) => {
+            if (!inspection) return;
+            const step = workspaceStep || 'task';
+            const key = JSON.stringify([step, assistantInfo.id]);
+            const kind = retry || inspection.steps.has(key) ? 'Retry' : fallbackStep ? 'Handoff' :
+                inspection.sequence ? 'Step' : 'Initial request';
+            inspection.steps.add(key);
+            inspection.sequence++;
+            const safe = maskPromptSecrets(withoutRepairReferences(body), {apiKey: assistantInfo.apiKey});
+            const bytes = Buffer.byteLength(body);
+            const items = [{source: 'Filtered prompt', action: 'included', scope: step, bytes,
+                reason: 'Text prepared for this provider, including gateway instructions.'}, ...(sources || [])];
+            if (image) items.push({source: 'Reference image', action: 'included', reason: 'Image data travels separately.'});
+            items.push({source: 'Authentication', action: 'local', reason: 'Transport credentials are excluded from prompt inspection.'});
+            if (isCliProvider) for (const skill of cliSession?.skills || []) {
+                items.push({source: '$' + skill.name, action: 'included', reason: 'Assigned CLI skill',
+                    revision: createHash('sha256').update(JSON.stringify([skill.name, skill.content])).digest('hex')});
+            }
+            sendCodingEvent(event, AiCodingAgentChannels.on_off.STREAM_DELTA, {requestId, type: 'context-receipt',
+                receipt: {id: randomUUID(), kind, destination: [assistantInfo.name, assistantInfo.provider, assistantInfo.model].filter(Boolean).join(' · '),
+                    bytes, items, text: safe.slice(0, 48000), truncated: safe.length > 48000}});
+        };
         const prepare = async (overhead = 0) => {
             if (!assemble) return format(prompt);
             const skills = assistantInfo.provider === 'codex-cli'
@@ -1644,6 +1674,7 @@ async function runProviderAttempt(event, requestId, assistantInfo, prompt, {imag
                 step: workspaceStep, routed: !!fallbackStep, image: !!image, skills,
                 reserve: Buffer.byteLength(format('')) + overhead + (skills.length ? 10000 : 0),
                 outputTokens: Math.min(maxOutputTokens || CODING_MAX_OUTPUT_TOKENS, CODING_MAX_OUTPUT_TOKENS)});
+            sources = context.inspection;
             const admit = onProviderDispatch;
             onProviderDispatch = (size, retry) => {
                 context.verify(size - (image?.length || 0));
@@ -1656,7 +1687,8 @@ async function runProviderAttempt(event, requestId, assistantInfo, prompt, {imag
             const scopedPrompt = await prepare();
             const entry = usageLedger.begin(assistantInfo.provider, assistantInfo.model);
             try {
-                const options = {deferCompletion, maximumResponseCharacters, cliSession, onProviderDispatch, attempt};
+                const options = {deferCompletion, maximumResponseCharacters, cliSession, attempt,
+                    onProviderDispatch: (size, retry) => {onProviderDispatch?.(size, retry); receipt(scopedPrompt, retry);}};
                 const result = assistantInfo.provider === 'codex-cli'
                     ? await runCodexCliStream(event, requestId, assistantInfo, scopedPrompt, {...options,
                         recoverySchema: responseSchema === DECISION_RETRY_SCHEMA || responseSchema?.properties?.outcome?.enum?.includes('missing-sdk-api')
@@ -1787,6 +1819,7 @@ async function runProviderAttempt(event, requestId, assistantInfo, prompt, {imag
             throw new Error('The fallback cannot accept this complete step. No workspace content was sent to it.');
         }
         onProviderDispatch?.(inputBytes);
+        receipt(scopedPrompt);
         const metrics = getActiveCodingRequestState(requestId)?.metrics;
         let account = metrics?.accounting();
         const resp = await Promise.race([
@@ -1799,6 +1832,7 @@ async function runProviderAttempt(event, requestId, assistantInfo, prompt, {imag
                     if (isActiveCodingRequestCancelled(requestId)) throw new AiCodingRequestCancelledError();
                     reserveLiveAiTestRequest();
                     onProviderDispatch?.(inputBytes, true);
+                    receipt(scopedPrompt, true);
                     account = metrics?.accounting();
                     recordE2ECodingLifecycle("provider-routing-retry", requestId, {reason, nativeSchemaFallback});
                     sendBackendStatus(event, requestId, reason === "mandatory-reasoning"

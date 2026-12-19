@@ -139,12 +139,12 @@ Without a schema, known method names still appear but input/output types are
 `unknown`. Standalone projects should export normal interfaces or use explicit
 `client<MyContract>` types; host-generated globals are editor support.
 
-The AI coding agent receives the same public catalogue, availability status and
+The AI Coding Assistant receives the same public catalogue, availability status and
 generated declarations, and candidate TypeScript checks use those declarations.
 Provider descriptions are untrusted data, never agent instructions. No provider
 source, call arguments, results, environment or credentials are supplied.
 
-### Registration decorators and the AI coding agent
+### Registration decorators and the AI Coding Assistant
 
 When the installed SDK exports `handler` and `sharedFunction` with legacy
 `MethodDecorator` declarations, the agent receives their actual signatures and

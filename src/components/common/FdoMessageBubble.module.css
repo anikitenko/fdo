@@ -1,0 +1,54 @@
+.bubble {
+    composes: tokens from "./FdoTokens.module.css";
+    --tone: var(--fdo-accent);
+    box-sizing: border-box;
+    display: block;
+    min-width: 0;
+    width: fit-content;
+    max-width: min(90%, 590px);
+    margin-inline-end: auto;
+    padding: 11px 15px;
+    border-radius: 14px 14px 14px 4px;
+    border: 1px solid color-mix(in srgb, var(--tone) 19%, var(--fdo-line));
+    background: color-mix(in srgb, var(--tone) 6%, var(--fdo-bg));
+    color: var(--fdo-ink);
+    font: 13px/1.5 var(--fdo-font);
+    overflow-wrap: anywhere;
+    text-align: start;
+    user-select: text;
+}
+.bubble > p { margin: 0; }
+.bubble pre { max-width: 100%; overflow: auto; }
+.bubble[data-speaker="user"] {
+    --tone: var(--fdo-violet);
+    margin-inline: auto 0;
+    border-radius: 14px 14px 4px 14px;
+}
+.bubble[data-compact=true] {
+    padding: 8px 11px;
+    font-size: 12px;
+    line-height: 1.45;
+    max-width: 94%;
+}
+.header, .detail { display: flex; flex-wrap: wrap; align-items: center; gap: 5px; }
+.header { margin-bottom: 4px; color: var(--tone); font-size: 11px; line-height: 1.45; }
+.header strong { color: inherit; font-weight: 600; }
+.detail { margin-inline-start: auto; padding-inline-start: 6px; color: var(--fdo-muted); gap: 3px; }
+.pending { color: var(--fdo-warning); font-weight: 600; }
+.text { display: block; white-space: pre-wrap; }
+.footer { margin-top: 5px; color: var(--fdo-muted); font-size: 11px; }
+
+.exchange { margin: 5px 3px; min-width: 0; }
+.exchange [data-fdo-trigger] .bubble { max-width: 100%; }
+.exchange [data-fdo-trigger]:hover .bubble { border-color: var(--tone); }
+.exchange [data-fdo-panel] { margin-top: 6px; }
+.exchange [data-fdo-trigger] .header :global(.bp6-icon) { color: var(--tone); }
+.exchange[data-expanded=true] .detail :global(.bp6-icon) { transform: rotate(180deg); }
+.hide, .exchange[data-expanded=true] .show { display: none; }
+.exchange[data-expanded=true] .hide { display: inline; }
+@media (prefers-reduced-motion: no-preference) {
+    .exchange .detail :global(.bp6-icon) { transition: transform .14s ease; }
+}
+@media (forced-colors: active) {
+    .bubble { border-color: CanvasText; }
+}

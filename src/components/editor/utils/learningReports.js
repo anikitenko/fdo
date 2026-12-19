@@ -70,13 +70,20 @@ function longitudinal(input) {
             return m.version + ' / ' + m.adapter;
         });
         const labels = ['Scripted · inconclusive for model quality'];
-        const rows = [], curve = [];
+        const rows = [], curve = [], checkpoints = [];
         let negative = false;
         for (const step of steps) {
             const {arms: values, effects} = pair.checkpoints[step];
             const n = values['00'].n;
             total += n;
             curve.push(arms.map(a => n ? values[a].successes / n : null));
+            checkpoints.push({step, n, policies: ['memoryFixed', 'memoryAdaptive'].map((key, retry) => {
+                const on = values['1' + retry].successes, off = values['0' + retry].successes;
+                const {regressions, interval95, mean} = effects[key];
+                const both = off - regressions, neither = n - on - regressions;
+                if (both < 0 || both > on || neither < 0) throw Error();
+                return {on, off, both, neither, regressions, wins: on - both, interval95, mean};
+            })});
             for (const a of arms) {
                 const value = values[a];
                 const d = a[1] === '0' ? effects.memoryFixed : effects.memoryAdaptive;
@@ -89,7 +96,7 @@ function longitudinal(input) {
             }
         }
         if (negative) labels.push('Regression or negative transfer recorded');
-        return {title: names.join(' → '), rows, curve, labels};
+        return {title: names.join(' → '), rows, curve, checkpoints, labels};
     });
     if (total !== data.completeQuartets || total * 4 + data.interrupted + data.unsafe + data.missing > data.expected) throw Error();
     return {title: data.study + ' · scripted · ' + total + ' complete quartets', sections,

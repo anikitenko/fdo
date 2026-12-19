@@ -1,0 +1,120 @@
+.plugin { height: 100%; overflow: auto; padding: 15px var(--inset); }
+/* The panel viewport owns the size container, while plugins have a separate scroller. */
+.stage, .plugin > .flow:has(> .stage) { display: flex; flex-direction: column; }
+.stage { width: 100%; max-width: 960px; margin-inline: auto; min-height: calc(100cqh - 30px); }
+.plugin > .flow:has(> .stage) { min-height: 100%; }
+.plugin .stage { min-height: 0; flex: 1 0 auto; }
+.stage > :first-child { flex: 1 0 auto; }
+.files h3 { font: 600 12px/1.5 var(--fdo-mono); color: var(--fdo-ink); margin-block: 10px 6px; overflow-wrap: anywhere; }
+.flow { color: var(--coding-ink); line-height: 1.5; width: 100%; max-width: 960px; margin-inline: auto; min-width: 0; overflow-wrap: anywhere; }
+.flow h3 { font-size: 13px; color: inherit; margin: 16px 0 8px; display: flex; align-items: center; gap: 6px; }
+.flow p { margin: 10px 0; }
+.flow fieldset { padding: 0; border: 0; min-width: 0; margin: 0; }
+.flow :where(pre:not([class])), .flow :where(code:not(pre > code)) { font: 12px/1.55 ui-monospace, monospace; color: var(--coding-ink); background: var(--coding-rail); box-shadow: none; }
+.flow :where(code:not(pre > code)) { border-radius: 5px; padding: 3px 5px; }
+.flow :where(pre:not([class])) { padding: 12px; max-height: 38vh; border-radius: 8px; overflow: auto; white-space: pre-wrap; }
+.chips, .flow footer, .row, .meta, .step, .trail, .handoff {
+    display: flex; align-items: center; gap: 9px; flex-wrap: wrap;
+}
+.meta, .hint { color: var(--coding-muted); font-size: 12px; }
+.meta { justify-content: space-between; margin-bottom: 10px; }
+.flow button:where(:not([data-variant], [data-fdo-trigger])), .trail button:where(:not([data-variant], [data-fdo-trigger])) {
+    display: inline-flex; align-items: center; gap: 6px; min-height: 30px;
+    border: 1px solid var(--coding-line); border-radius: 7px; background: var(--coding-entry);
+    padding: 6px 10px; cursor: pointer; color: inherit; font: var(--fdo-label);
+}
+.flow button:where(:not([data-variant], [data-fdo-trigger])):hover, .trail button:where(:not([data-variant], [data-fdo-trigger])):hover { background: var(--coding-rail); }
+.flow button:where(:not([data-variant], [data-fdo-trigger]))[aria-pressed=true] { background: color-mix(in srgb,var(--coding-accent) 10%,transparent); color: var(--coding-accent); border-color: var(--coding-accent); }
+.flow button:where(:not([data-variant], [data-fdo-trigger])):disabled { opacity: .5; cursor: default; }
+.intervention { border: 1px solid var(--coding-line); border-left: 3px solid var(--fdo-warning); background: var(--coding-rail); margin: 14px 0; padding: 14px; border-radius: 9px; }
+.intervention > strong { color: var(--fdo-warning); }
+.flow footer {
+    position: sticky; bottom: 0; z-index: 1; margin-top: 16px; padding-block: 10px;
+    border-top: 1px solid var(--coding-line); background: var(--coding-bg);
+}
+.flow footer button:last-child { margin-left: auto; }
+.starters { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: var(--fdo-space-2); margin-top: var(--fdo-space-4); }
+.flow .starters button[data-variant] {
+    justify-content: flex-start; gap: 10px; padding: 8px 14px; min-height: clamp(40px, 8cqh, 58px);
+    border-radius: 10px; font: var(--fdo-text); font-weight: 500; text-align: start;
+}
+.starters button[aria-pressed=false] > :first-child { color: var(--fdo-violet); }
+.flow .starters button[aria-pressed=true] {
+    color: var(--fdo-accent); background: var(--fdo-tint); border-color: currentColor; font-weight: 600;
+}
+@container (max-width: 430px) {
+    .flow .starters button[data-variant] { justify-content: center; padding-inline: 4px; gap: 5px; flex-wrap: wrap; font-size: 12px; }
+}
+.flow .prompt > textarea { font: var(--fdo-text); padding: 10px 12px; border-radius: 10px; }
+.prompt button[data-variant=quiet] { min-height: 24px; padding: 2px 5px; color: var(--fdo-violet); }
+.flow .row select {
+    background: var(--fdo-entry); color: var(--fdo-ink); font: var(--fdo-label);
+    border: 1px solid var(--fdo-line); border-radius: var(--fdo-radius); padding: 4px 8px;
+    margin-left: auto; max-width: 70%; min-height: var(--fdo-control-sm); text-overflow: ellipsis;
+}
+.flow .row select:enabled:hover { border-color: var(--fdo-accent); }
+.flow .row select:disabled { opacity: .65; }
+.rows { border-block: 1px solid var(--coding-line); margin: 14px 0; }
+.rows > * + * { border-top: 1px solid var(--coding-line); }
+.flow .row, .flow button.row { width: 100%; min-height: 41px; padding: 7px 3px; font-size: 12.5px; color: var(--coding-muted); margin: 0; }
+.flow button.row { border-width: 1px 0 0; border-radius: 0; background: transparent; }
+.flow button.row > :first-child { color: var(--fdo-violet); }
+.plugin fieldset > .rows { margin-block: 4px 10px; }
+.flow .row strong { color: var(--coding-ink); font-weight: 550; }
+.flow .row > strong + span, .row code + span { margin-left: auto; }
+.references { display: grid; grid-template-columns: repeat(auto-fit, minmax(min(196px, 100%), 1fr)); gap: 7px; padding: 12px; max-height: 190px; overflow: auto; background: var(--coding-rail); }
+.references input { accent-color: var(--coding-accent); margin-right: 7px; }
+.steps { margin-block: 12px; }
+.steps > div { position: relative; --step-color: var(--fdo-muted); }
+.steps > div:not(:last-child)::before {
+    content: ""; position: absolute; inset-inline-start: 20px; top: 37px; bottom: -6px;
+    width: 1px; background: var(--fdo-line); pointer-events: none;
+}
+.step { flex: 1; min-width: 0; padding: 5px 0; font: var(--fdo-text); }
+.steps > div > .step { padding: 9px 29px 9px 8px; }
+.step strong { font-weight: 550; }
+.step strong::first-letter { text-transform: uppercase; }
+.step small { margin-left: auto; font: var(--fdo-caption); color: var(--step-color); }
+.step > span {
+    display: grid; place-items: center; width: 25px; height: 25px; border-radius: 50%;
+    color: var(--step-color); background: color-mix(in srgb, var(--step-color) 11%, var(--fdo-bg));
+}
+.steps [data-status=recorded] { --step-color: var(--fdo-accent); }
+.steps [data-status="needs you"] { --step-color: var(--fdo-warning); }
+.steps [data-status=failed] { --step-color: var(--fdo-danger); }
+.steps [data-status=running] .step > span { background: var(--fdo-fill); color: var(--fdo-on-fill); }
+.steps [data-status=running] .step :is(strong,small) { color: var(--fdo-accent); }
+.log {
+    padding: 6px 12px; margin: 0 0 6px 42px; border: 1px solid var(--fdo-line); border-radius: var(--fdo-radius);
+    background: var(--fdo-code); color: var(--fdo-body); font: var(--fdo-caption);
+}
+.log p { margin: 5px 0; }
+.flow .approval textarea {
+    font: 12px/1.65 var(--fdo-mono); background: var(--fdo-code); color: var(--fdo-body);
+    padding: 12px 14px; border-radius: 10px;
+}
+.plugin .chips > code { color: var(--fdo-body); padding: 5px 8px; border-radius: 6px; }
+.guideSummary {
+    display: flex; flex-wrap: wrap; gap: var(--fdo-space-2) var(--fdo-space-4);
+    margin-block: var(--fdo-space-4); font: var(--fdo-caption); color: var(--fdo-muted);
+}
+.guideSummary dd { margin: 0; font: var(--fdo-label); color: var(--fdo-ink); }
+.trail { gap: var(--fdo-space-2); margin-top: var(--fdo-space-2); }
+.trail button:where(:not([data-variant], [data-fdo-trigger])) { border: 0; padding: 4px; color: var(--fdo-muted); background: transparent; }
+.trail .memory { color: var(--fdo-violet); }
+.handoff {
+    --tone: var(--fdo-accent);
+    padding: var(--fdo-space-3) var(--fdo-space-4);
+    border: 1px solid color-mix(in srgb, var(--tone) 27%, var(--fdo-line));
+    background: color-mix(in srgb, var(--tone) 6%, var(--fdo-bg));
+    border-radius: var(--fdo-radius-panel);
+    margin: var(--fdo-space-2) 0;
+}
+.handoff[data-stale=true] { --tone: var(--fdo-warning); }
+.handoff > :first-child { color: var(--tone); }
+.handoff > div { flex: 1; min-width: min(125px, 100%); }
+.handoff small { display: block; overflow-wrap: anywhere; color: var(--fdo-muted); margin-top: 3px; font: 11px/1.5 var(--fdo-mono); }
+.diff { overflow: auto; margin: 14px 0; padding: 10px 0; font: 12px/1.55 ui-monospace, monospace; border-radius: 8px; background: var(--coding-rail); max-height: 45vh; }
+.diff > div { white-space: pre; min-width: max-content; padding-inline: 12px; }
+.diff [data-line=add] { background: light-dark(#dff7ec,#163630); color: light-dark(#11664a,#8af3cf); }
+.diff [data-line=remove] { background: light-dark(#ffe7ec,#43202b); color: light-dark(#9c2238,#ffacb7); }

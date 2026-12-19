@@ -123,7 +123,7 @@ describe('CodeDeployActions snapshot UI', () => {
     expect(runTests).toHaveBeenCalled();
   });
 
-  test('Run Tests switches away from AI Coding Agent to show test output', async () => {
+  test('Run Tests switches away from AI Coding Assistant to show test output', async () => {
     const setSelectedTabId = jest.fn();
     render(<CodeDeployActions setSelectedTabId={setSelectedTabId} currentSelectedTabId="ai-agent" pluginDirectory="/tmp/plugin" />);
 
@@ -133,7 +133,7 @@ describe('CodeDeployActions snapshot UI', () => {
     expect(runTests).toHaveBeenCalled();
   });
 
-  test('Compile switches away from AI Coding Agent to show build output', async () => {
+  test('Compile switches away from AI Coding Assistant to show build output', async () => {
     const setSelectedTabId = jest.fn();
     render(<CodeDeployActions setSelectedTabId={setSelectedTabId} currentSelectedTabId="ai-agent" pluginDirectory="/tmp/plugin" />);
     fireEvent.click(screen.getByRole('button', {name: 'Compile', exact: true}));

@@ -21,7 +21,7 @@ test.each(['darwin', 'win32', 'linux'])('%s tray uses the shared logo and opens 
     expect(window.webContents.send).toHaveBeenCalledWith(AiCodingAgentChannels.OPEN_ACTIVITY);
     controller.update([[window, {title: 'Editor'}], [window, {title: 'Tools'}]]);
     expect(Tray).toHaveBeenCalledTimes(1);
-    expect(nativeTray.setToolTip).toHaveBeenLastCalledWith('FDO — 2 AI coding agents are working');
+    expect(nativeTray.setToolTip).toHaveBeenLastCalledWith('FDO — 2 AI Coding Assistants are working');
     if (platform !== 'darwin') {
         nativeTray.emit('click');
         expect(window.focus).toHaveBeenCalledTimes(2);
@@ -45,7 +45,7 @@ test.each(['darwin', 'win32', 'linux'])('%s tray shows phase, file progress and 
     const window = {isDestroyed: () => false};
     controller.update([[window, {title: 'Editor', progress: {stage: 'Generating /a&b.ts', progress: '3 of 8 files', estimate: 'Timing is still unpredictable'}}]]);
     const items = nativeTray.setContextMenu.mock.calls[0][0];
-    expect(items.map(item => item.label)).toEqual(expect.arrayContaining(['Generating /a&&b.ts', '3 of 8 files', 'Timing is still unpredictable', 'Open coding agent']));
+    expect(items.map(item => item.label)).toEqual(expect.arrayContaining(['Generating /a&&b.ts', '3 of 8 files', 'Timing is still unpredictable', 'Open AI Coding Assistant']));
     expect(items.find(item => item.label === '3 of 8 files').enabled).toBe(false);
     expect(nativeTray.setToolTip).toHaveBeenLastCalledWith('FDO — Generating /a&b.ts · 3 of 8 files');
     controller.update([[window, {title: 'Editor', progress: {stage: 'Running tests'}}]]);

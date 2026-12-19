@@ -1,0 +1,151 @@
+import React, {useEffect, useId, useState} from 'react';
+import {createRoot} from 'react-dom/client';
+import {Popover} from '@blueprintjs/core';
+import '@blueprintjs/core/lib/css/blueprint.css';
+import {FdoIconButton} from '../../src/components/common/FdoIconButton';
+import {FdoActivityTimer} from '../../src/components/common/FdoActivityTimer';
+import {FdoTaskStatus} from '../../src/components/common/FdoTaskStatus';
+import {FdoButton, FdoSegmentedControl} from '../../src/components/common/FdoControls';
+import {FdoDisclosure} from '../../src/components/common/FdoDisclosure';
+import {FdoMetric} from '../../src/components/common/FdoMetric';
+import {FdoField} from '../../src/components/common/FdoField';
+import {FdoOptionList, fdoOptionId} from '../../src/components/common/FdoOptionList';
+import {FdoApprovalPanel} from '../../src/components/common/FdoApprovalPanel';
+import {FdoActionBar} from '../../src/components/common/FdoActionBar';
+import {FdoVerificationSummary} from '../../src/components/common/FdoVerificationSummary';
+import {FdoMarkdown} from '../../src/components/common/FdoMarkdown';
+import {FdoCodeBlock} from '../../src/components/common/FdoCodeBlock';
+import {FdoQuestionAnswer} from '../../src/components/common/FdoMessageBubble';
+import {FdoProgress, FdoNotification} from '../../src/components/common/FdoFeedback';
+import {FdoSectionHeader} from '../../src/components/common/FdoSections';
+import {FdoSectionNav} from '../../src/components/common/FdoSectionNav';
+import * as theme from '../../src/components/editor/AssistantDesign.module.css';
+import './gallery.css';
+
+function Options() {
+    const id = useId();
+    const [query, setQuery] = useState('');
+    const [index, setIndex] = useState(0);
+    const items = ['costs.ts', 'costs.test.ts', 'report.ts', 'index.ts', 'manifest.json', 'SKILL.md']
+        .filter(item => item.toLowerCase().includes(query.toLowerCase()));
+    function pick(value) {setQuery(value); setIndex(0);}
+    return <>
+        <FdoField label="Find a file" description="Use the arrow keys and Enter.">
+            <input type="search" role="combobox" aria-expanded="true" aria-controls={id}
+                aria-activedescendant={items[index] && fdoOptionId(id,index)} value={query}
+                onChange={event => pick(event.target.value)}
+                onKeyDown={event => {
+                    if (event.nativeEvent.isComposing) return;
+                    if (event.key === 'Escape') pick('');
+                    if (!items.length) return;
+                    if (event.key === 'Enter') pick(items[index]);
+                    if (['ArrowDown', 'ArrowUp'].includes(event.key)) {
+                        event.preventDefault();
+                        setIndex((index + items.length + (event.key === 'ArrowDown' ? 1 : -1)) % items.length);
+                    }
+                }}/>
+        </FdoField>
+        <FdoOptionList id={id} label="Files" items={items} selectedIndex={index} onSelect={pick}
+            renderOption={file => file}/>
+        {!items.length && <p role="status">No matching files. Press Escape to clear.</p>}
+    </>;
+}
+
+function Gallery() {
+    const [section, setSection] = useState('Conversation');
+    const [mode, setMode] = useState('System');
+    const [osDark, setDark] = useState(matchMedia('(prefers-color-scheme: dark)').matches);
+    const [open, setOpen] = useState(false);
+    const [review, setReview] = useState('');
+    const [goal, setGoal] = useState('Keep zero-cost AWS services');
+    const [elapsed, setElapsed] = useState(42000);
+    const [running, setRunning] = useState(true);
+    useEffect(() => {
+        const media = matchMedia('(prefers-color-scheme: dark)');
+        const sync = () => setDark(media.matches);
+        media.addEventListener('change', sync);
+        return () => media.removeEventListener('change', sync);
+    }, []);
+    useEffect(() => {
+        if (!running) return;
+        const timer = setInterval(() => setElapsed(value => value + 1000), 1000);
+        return () => clearInterval(timer);
+    }, [running]);
+    const dark = mode === 'System' ? osDark : mode === 'Dark';
+    const themeProps = {className:theme.theme + (dark ? ' bp6-dark' : ''), 'data-bp-color-scheme':dark ? 'dark' : 'light'};
+    return <div {...themeProps} id="surface">
+        <div className="sheet">
+            <header className="topline">
+                <div><span className="brand">FDO &nbsp; / &nbsp; DESIGN SYSTEM</span>
+                    <h1>Component gallery</h1></div>
+                <FdoSegmentedControl label="Appearance" items={['System','Light','Dark']} value={mode} onChange={setMode}/>
+            </header>
+            <p className="intro">AI Coding Assistant · Interactive examples using local sample data. No files or settings are changed.</p>
+            <div className="specimens">
+                <section className="sample wide">
+                    <FdoSectionHeader title="Section navigation" meta="FdoSectionNav"/>
+                    <FdoSectionNav label="Task sections" value={section} onChange={setSection}
+                        items={['Conversation', 'New task', 'Agent execution', 'Review', 'Checks', 'Context', 'Activity'].map(label => ({label}))}
+                        utilities={[{label:'Memory & Knowledge', icon:'learning'}, {label:'Agent settings', icon:'cog'}]}/>
+                    <p aria-live="polite">Selected section · {section}</p>
+                </section>
+                <section className="sample wide">
+                    <FdoSectionHeader title="Live activity" meta="FdoActivityTimer · FdoTaskStatus"/>
+                    <div className="stack">
+                        <FdoTaskStatus status={running ? 'Running' : 'Stopped'} icon={running ? 'refresh' : 'stop'}/>
+                        <Popover usePortal={false} placement="bottom-start" popupKind="dialog"
+                            targetProps={{onKeyDown:undefined}} content={<div role="dialog" aria-label="Live activity" className="log">
+                                <FdoSectionHeader title="Live activity"/>
+                                <p>Read costs.ts and costs.test.ts</p><FdoProgress label="Files checked" value={2} max={3} active={running}/>
+                                <p>{running ? 'Checking the monthly report…' : 'Checks stopped'}</p>
+                            </div>}>
+                            <FdoActivityTimer elapsedMs={elapsed}/>
+                        </Popover>
+                        <FdoIconButton icon={running ? 'stop' : 'play'} variant={running ? 'danger' : 'primary'}
+                            label={running ? 'Stop' : 'Resume'} onClick={() => setRunning(!running)}/>
+                        <FdoTaskStatus status="Approval needed" icon="help"/>
+                        <FdoTaskStatus status="Completed" icon="tick-circle"/>
+                        <FdoTaskStatus status="Repair needed" icon="wrench"/>
+                        <FdoTaskStatus status="Failed" icon="error"/>
+                    </div>
+                </section>
+                <section className="sample"><FdoSectionHeader title="Conversation"/>
+                    <FdoQuestionAnswer question="How should we handle a zero cost?" answer="Keep the service in the report."/>
+                    <FdoMarkdown content="The current filter drops **free services**. Keep every row with a defined `amount`."/>
+                    <FdoCodeBlock language="typescript" code="return rows.filter(row => row.amount != null);"/>
+                    <FdoDisclosure summary="Changed files" variant="compact" expanded={open} onExpandedChange={setOpen}>
+                        <p>costs.ts · costs.test.ts</p>
+                    </FdoDisclosure>
+                </section>
+                <section className="sample"><FdoSectionHeader title="Task setup"/>
+                    <FdoField label="Task description" source="Task override" error={!goal.trim() && 'Enter a task description.'}>
+                        <input value={goal} onChange={e => setGoal(e.target.value)}/>
+                    </FdoField><Options/>
+                </section>
+                <section className="sample"><FdoSectionHeader title="Review a change"/>
+                    <FdoApprovalPanel label="File approval" scope="Only costs.ts and its regression test are in scope."
+                        primary={<FdoButton primary disabled={!!review} onClick={()=>setReview('Approved in this example')}>Approve example</FdoButton>}
+                        actions={<FdoButton onClick={()=>setReview('')}>Reset</FdoButton>}>
+                        <FdoVerificationSummary report={{checks:[
+                            {id:'types',label:'TypeScript',status:'passed'},
+                            {id:'tests',label:'Regression test',status:'passed'},
+                            {id:'deployment',label:'Deployment',status:'not-run',detail:'No deployment requested.'},
+                        ]}}/>
+                        {review && <FdoNotification intent="success">{review}</FdoNotification>}
+                    </FdoApprovalPanel>
+                </section>
+                <section className="sample"><FdoSectionHeader title="Knowledge and controls"/>
+                    <div className="stack">
+                        <FdoMetric label="Checked repairs" value={18} tone="knowledge" detail="Last four weeks"/>
+                        <FdoMetric label="Conflicts" value={0}/>
+                    </div>
+                    <FdoActionBar label="Action states" primary={<FdoButton loading>Checking…</FdoButton>}>
+                        <FdoButton disabled>Disabled</FdoButton>
+                        <FdoButton variant="danger" disabled={!goal} onClick={()=>setGoal('')}>Clear goal</FdoButton>
+                    </FdoActionBar>
+                </section>
+            </div>
+        </div>
+    </div>;
+}
+createRoot(document.getElementById('gallery')).render(<Gallery/>);

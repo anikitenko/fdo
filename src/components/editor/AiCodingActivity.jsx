@@ -1,5 +1,7 @@
+import {FdoDisclosure} from '../common/FdoDisclosure';
 import React, {useLayoutEffect, useRef, useState} from "react";
 import {Icon} from "@blueprintjs/core";
+import {FdoQuestionAnswer} from '../common/FdoMessageBubble';
 import {formatElapsedDuration} from "../../utils/presentation/formatElapsedDuration";
 import * as styles from "./AiCodingActivity.module.css";
 
@@ -36,11 +38,11 @@ function ActivityRowHeading({icon, active, attention, children}) {
         <span className={styles.icon}>
             <ActivityIcon icon={icon}/>
         </span>
-        <div className={styles.content}>
+        <span className={styles.content}>
             {active && <span className={styles.srOnly}>Working: </span>}
             {children}
             {attention && <span className={styles.meta}>Action required</span>}
-        </div>
+        </span>
     </>;
 }
 
@@ -306,20 +308,8 @@ const AiCodingActivity = React.memo(function AiCodingActivity({entries = [], run
             const itemProps = {className: styles["activity-row"], "data-state": state, "data-active": active ? "true" : undefined};
             if (row.kind === "question") {
                 const {id, message, answer} = row.entry;
-                const heading = <ActivityRowHeading icon="help" attention={attention}>
-                    <strong className={styles.primary}>Question</strong>{" "}
-                    <span className={styles.description}>{message}</span>
-                    {answer != null ? <span className={styles.viewAnswer}>View answer</span>
-                        : !attention && <span className={styles.meta}>Unanswered</span>}
-                </ActivityRowHeading>;
                 return <li key={id} {...itemProps}>
-                    {answer == null ? <div className={styles.heading}>{heading}</div> :
-                        <details className={styles.group} onToggle={({currentTarget}) => {
-                            if (currentTarget.open) currentTarget.scrollIntoView?.({block: "center", inline: "nearest"});
-                        }}>
-                            <summary className={styles.heading}>{heading}</summary>
-                            <div className={styles.answer}><strong>Your answer</strong>{answer}</div>
-                        </details>}
+                    <FdoQuestionAnswer question={message} answer={answer} pending={attention}/>
                 </li>;
             }
             if (row.kind === "execution") {
@@ -327,41 +317,38 @@ const AiCodingActivity = React.memo(function AiCodingActivity({entries = [], run
                 let verb = state === "failed" ? "Failed" : state === "cancelled" ? "Cancelled" : op.state === "pending" ? "Pending" : "Ran";
                 if (op.state === "running" && state !== "cancelled") verb = running ? (op.background ? "Background run" : "Running") : "Started";
                 const icon = attention ? "warning-sign" : state === "failed" ? "error" : ["running", "pending"].includes(op.state) ? "cog" : state === "cancelled" ? "ban-circle" : "tick-circle";
-                return <li key={op.id} {...itemProps}><details className={styles.group}>
-                    <summary className={styles.heading}><ActivityRowHeading icon={icon} active={active} attention={attention}>
+                return <li key={op.id} {...itemProps}><FdoDisclosure className={styles.group} variant="activity" triggerClassName={styles.heading} summary={<><ActivityRowHeading icon={icon} active={active} attention={attention}>
                         <strong className={styles.primary}>{verb}</strong> <span className={styles.description}>{op.label}</span>
                         {Number.isFinite(op.durationMs) && <span className={styles.meta}>{formatElapsedDuration(op.durationMs, {compact: true})} elapsed</span>}
-                    </ActivityRowHeading></summary>
+                    </ActivityRowHeading></>}>
                     <div className={styles.executionDetails}>
                         {op.command && <pre className={styles.executionDetail}>{op.command}</pre>}
                         {op.output && <pre className={styles.executionDetail}>{op.output}</pre>}
                         {Number.isInteger(op.exitCode) && <span>Exit code {op.exitCode}</span>}
                         {!op.command && !op.output && !Number.isInteger(op.exitCode) && <span>{row.entry.message}</span>}
                     </div>
-                </details></li>;
+                </FdoDisclosure></li>;
             }
             if (row.kind === "status-group") {
                 const [icon] = activityKind(row.phase);
                 const {label, count, elapsedMs} = statusGroupSummary(row.phase, row.entries);
                 return <li key={`status:${row.phase}:${row.id}`} {...itemProps}>
-                    <details className={styles.group} data-testid="ai-activity-group">
-                        <summary className={styles.heading}><ActivityRowHeading icon={attention ? "warning-sign" : state === "failed" ? "error" : state === "cancelled" ? "ban-circle" : icon} active={active} attention={attention}>
+                    <FdoDisclosure className={styles.group} data-testid="ai-activity-group" variant="activity" triggerClassName={styles.heading} summary={<><ActivityRowHeading icon={attention ? "warning-sign" : state === "failed" ? "error" : state === "cancelled" ? "ban-circle" : icon} active={active} attention={attention}>
                             <strong className={styles.primary}>{label}</strong>{" "}
                             <span className={styles.meta}>{count} updates{Number.isFinite(elapsedMs) && <> · <time aria-label={`${formatElapsedDuration(elapsedMs)} elapsed`}>{formatElapsedDuration(elapsedMs, {compact: true})} elapsed</time></>}</span>
-                        </ActivityRowHeading></summary>
+                        </ActivityRowHeading></>}>
                         <ol className={styles["group-details"]}>
                             {row.entries.map(entry => <li key={entry.id} className={styles["group-detail"]}>{entry.message}</li>)}
                         </ol>
-                    </details>
+                    </FdoDisclosure>
                 </li>;
             }
             if (row.kind === "group") {
                 const summary = operationSummary(row.operations);
                 return <li key={`group:${row.id}`} {...itemProps}>
-                    <details className={styles.group} data-testid="ai-activity-group">
-                        <summary className={styles.heading}><ActivityRowHeading icon={attention ? "warning-sign" : state === "cancelled" ? "ban-circle" : "eye-open"} active={active} attention={attention}>
+                    <FdoDisclosure className={styles.group} data-testid="ai-activity-group" variant="activity" triggerClassName={styles.heading} summary={<><ActivityRowHeading icon={attention ? "warning-sign" : state === "cancelled" ? "ban-circle" : "eye-open"} active={active} attention={attention}>
                             <strong className={styles.primary}>{summary}</strong>
-                        </ActivityRowHeading></summary>
+                        </ActivityRowHeading></>}>
                         <ol className={styles["group-details"]}>
                             {row.operations.flatMap(operationDetails).map(detail => (
                                 <li key={detail.id} className={styles["group-detail"]}>
@@ -369,7 +356,7 @@ const AiCodingActivity = React.memo(function AiCodingActivity({entries = [], run
                                 </li>
                             ))}
                         </ol>
-                    </details>
+                    </FdoDisclosure>
                 </li>;
             }
             if (row.kind === "operation") {
