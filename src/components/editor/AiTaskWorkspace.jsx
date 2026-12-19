@@ -278,7 +278,7 @@ export default function AiTaskWorkspace({workspace, eventDocument = document, vi
                         return <button key={task.id} type="button" className={styles.item} title={task.label}
                             aria-current={task === current && !utility ? 'true' : undefined}
                             onClick={() => select(task.id, task === current && utility ? 'Conversation' : undefined)}>
-                            <span>{task.label}<small><Icon icon={icon} size={12}/>{status}</small></span>
+                            <span><span className={styles.itemTitle}>{task.label}</span><small><Icon icon={icon} size={12}/>{status}</small></span>
                         </button>;
                     })}
                 </FdoDisclosure>)}
@@ -292,7 +292,7 @@ export default function AiTaskWorkspace({workspace, eventDocument = document, vi
             <div className={styles.top}>
                 {collapsed && <button type="button" className={styles.toggle} aria-label="Show tasks"
                     onClick={() => setCollapsed(false)}><Icon icon="drawer-left" size={15}/></button>}
-                <strong className={styles.name} title={current.label}>{utility ? current.section : current.label}</strong>
+                <h1 className={styles.name} title={current.label}>{utility ? current.section : current.label}</h1>
                 {!utility && <FdoTaskStatus className={styles.status} status={status} icon={icon}/>}
                 <select className={styles.compact} aria-label="Switch task" value={activeId} onChange={e => select(e.target.value)}>
                     {groups.map((name,i) => grouped[i].length > 0 && <optgroup key={name} label={name}>

@@ -66,6 +66,9 @@ for (const pause of ['decision', 'validation']) test(`editor reload at ${pause} 
         expect((await memory()).count).toBe(0);
         await page.reload();
         await open();
+        const task = page.getByLabel('Switch task').locator('option:checked');
+        await expect(task).toContainText('Add the selected comment');
+        await expect(task).not.toContainText(/WORKSPACE_REPAIR_PATHS|sensitive-fixture/);
         expect(await read()).toBe(source);
         if (pause === 'decision') {
             await expect(saved).toContainText('Waiting for your answer', {timeout: 15000});

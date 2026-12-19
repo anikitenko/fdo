@@ -78,6 +78,9 @@ for (const mode of ['reviewer', 'consensus']) {
             await page.getByRole('button', {name: 'Conversation', exact: true}).click();
             await page.locator('#ai-change-mode').selectOption('apply');
             await page.locator('#prompt-input').fill('WORKSPACE_REPAIR_PATHS: ["/index.ts"]\nKeep zero-cost AWS services visible. apiKey=sensitive-fixture');
+            const title = 'Keep zero-cost AWS services visible';
+            await expect(page.getByLabel('Switch task').locator('option:checked')).toContainText(title);
+            await expect(page.getByLabel('Switch task').locator('option:checked')).not.toContainText(/WORKSPACE_REPAIR_PATHS|sensitive-fixture/);
             await page.getByRole('button', {name: 'Submit', exact: true}).click();
             const consent = page.getByRole('dialog', {name: 'Review sharing for this run'});
             await expect(consent).toContainText('workspace code');
@@ -121,6 +124,14 @@ for (const mode of ['reviewer', 'consensus']) {
             await dialog.screenshot({path: test.info().outputPath(mode === 'reviewer' ? 'reviewer-feedback.png' : 'finops-compare.png'), scale:'css'});
             await confirm.click();
             await expect(page.locator('#code-editor').getByText(/^Applied as snapshot /)).toBeVisible({timeout: 30000});
+            const heading = page.locator('h1[title="Keep zero-cost AWS services visible"]');
+            await expect(heading).toHaveText(title);
+            const history = page.getByTestId('ai-conversation-history');
+            await expect(history).not.toContainText('WORKSPACE_REPAIR_PATHS');
+            await history.getByRole('button', {name:'Repair scope · 1 file'}).click();
+            await expect(history.getByText('/index.ts', {exact:true})).toBeVisible();
+            if (await heading.isVisible()) await heading.locator('..').screenshot({
+                path:test.info().outputPath('scoped-task-title.png'), scale:'css'});
             expect(await read()).toBe(mode === 'reviewer'
                 ? '// Primary draft\n' + source.replace('if (!amount)', 'if (amount == null)')
                 : '// Second draft\n' + source.replace('if (!amount)', 'if (typeof amount !== "number")'));
@@ -129,6 +140,7 @@ for (const mode of ['reviewer', 'consensus']) {
                 const applied = await read();
                 await app.evaluate(() => {globalThis.explainOnly = true;});
                 await page.locator('#prompt-input').fill('Explain how a zero amount is handled in the AWS spend report.');
+                await expect(heading).toHaveText(title);
                 await page.locator('#action-select').selectOption('explain');
                 const submit = page.getByRole('button', {name: 'Submit', exact: true});
                 await submit.click();

@@ -33,6 +33,14 @@ The screenshots show isolated test workspaces and deterministic provider respons
 
 Use **AI Coding Assistant** in user-facing text. Existing filenames, IPC identifiers, logging prefixes and stored preferences retain their compatibility names.
 
+### Task names
+
+Raw routing directives, JSON, approval answers and clipped prompt prefixes are an anti-pattern for task names. Derive a short local label from the first substantive user request. Use the same label in the heading, task list, compact picker, Commands, settings and Live activity. Keep it stable when the developer types a follow-up. The heading and sidebar allow two lines before truncation.
+
+For example, a repair scoped to `/index.ts` with the goal “Keep zero-cost AWS services visible” uses that goal as its title. **Repair scope · 1 file** exposes the path in Conversation. A file-only request becomes **Repair index.ts**. Exclude recognized secret values from the title. Rebuild labels from saved history without changing the original prompt, requesting a second model response or storing a separate copy.
+
+![The task heading wraps the developer's goal beside the completed status](assets/assistant/scoped-task-title.png)
+
 ## Shared language and states
 
 [Color and type tokens](../src/components/common/FdoTokens.module.css) are scoped to components. [AssistantDesign](../src/components/editor/AssistantDesign.module.css) applies them to the task workspace, monitor, companion window and portals. Keep other FDO screens independent. The System, Light and Dark picker is temporary. Move it to shared settings at the first rollout beyond the assistant, as tracked by [#116](https://github.com/anikitenko/fdo/issues/116). System follows Electron nativeTheme without changing the OS appearance or forcing an application theme.

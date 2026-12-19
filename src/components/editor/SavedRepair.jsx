@@ -1,3 +1,4 @@
+import {repairRequest, taskName} from './utils/assistantTaskTitle';
 import {FdoDisclosure} from '../common/FdoDisclosure';
 import React from 'react';
 import {Button, Icon, Tag} from '@blueprintjs/core';
@@ -13,7 +14,8 @@ export default function SavedRepair({task, error, assistant, resume, recover, di
     const needsProvider = !!task?.pending.length;
     const reason = error || task?.reason;
     const usage = repair?.usage;
-    const request = task?.request.replace(/^WORKSPACE_REPAIR_PATHS:[^\n]*\n/, '').trim() || task?.request;
+    const scope = task && repairRequest(task.request);
+    const request = scope ? scope.body || taskName(task.request) : task?.request;
     return <section className={styles.card} aria-label="Saved repair" data-testid="saved-repair">
         <header className={styles.heading}>
             <Icon icon={reason ? 'warning-sign' : 'history'} intent={reason ? 'warning' : 'primary'}/>

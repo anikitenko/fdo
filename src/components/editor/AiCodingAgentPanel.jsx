@@ -59,7 +59,8 @@ import {AssistantComposer, AssistantMark, ConversationStart} from './AssistantCo
 import {FdoOptionList, fdoOptionId} from '../common/FdoOptionList';
 import {FdoEmptyState} from '../common/FdoSections';
 import {FdoMessageBubble} from '../common/FdoMessageBubble';
-import {initialTask, taskHistoryKey, rememberTask, taskName} from "./utils/assistantTasks";
+import {initialTask, taskHistoryKey, rememberTask} from "./utils/assistantTasks";
+import {repairRequest, taskTitleFromHistory} from "./utils/assistantTaskTitle";
 import {normalizeHistory, readHistory, writeHistory, buildHistoryContext} from "./utils/aiCodingAgentHistory";
 import {
     Button,
@@ -1398,6 +1399,7 @@ export default function AiCodingAgentPanel({ taskId = initialTask, taskActive = 
         !isLoading && !activityEntries.length && !savedGenerationCheckpoint && !validationRecovery &&
         !policy.locked && !policy.pending && !Object.keys(policy.rows[2]).length &&
         !composerMode && !autoApply && action === 'smart' && !gitDraft && !deploymentReviewRequest;
+    const taskTitle = useMemo(() => taskTitleFromHistory(conversation, prompt), [conversation, prompt]);
     const runId = currentRequestRef.current?.requestId || streamingRequestIdRef.current;
     useEffect(() => {
         if (typeof onActivityChange !== "function") {
@@ -1408,7 +1410,7 @@ export default function AiCodingAgentPanel({ taskId = initialTask, taskActive = 
             unusedDraft, runId,
             hasValidationRecovery: !!validationRecovery,
             guideReviewPending: !!(skillReview || decision || manifestApproval || policy.pending),
-            taskTitle: taskName(conversation.find(message => message.role === 'user')?.content || prompt),
+            taskTitle,
             hasHistory: conversation.length > 0,
             hasDraft: !!prompt.trim() && !isLoading,
             needsReview: proposal && !checkingProposal && !error && operationSummary?.title !== 'AI Request Stopped',
@@ -1429,7 +1431,7 @@ export default function AiCodingAgentPanel({ taskId = initialTask, taskActive = 
             entries: activityEntries,
             detached: eventDocument !== document,
         });
-    }, [onActivityChange, unusedDraft, runId, policy.pending, manifestApproval, proposal, checkingProposal, conversation, prompt, validationRecovery, skillReview, decision, isLoading, hasResponse, streamStatus, error, requestElapsedMs, stageElapsedMs, progressStage, operationSummary, finishEstimate, estimateDetails, estimateProgress, currentVerification, responseNeedsVerification, displayedGeneration, activityEntries, eventDocument]);
+    }, [onActivityChange, taskTitle, unusedDraft, runId, policy.pending, manifestApproval, proposal, checkingProposal, conversation, prompt, validationRecovery, skillReview, decision, isLoading, hasResponse, streamStatus, error, requestElapsedMs, stageElapsedMs, progressStage, operationSummary, finishEstimate, estimateDetails, estimateProgress, currentVerification, responseNeedsVerification, displayedGeneration, activityEntries, eventDocument]);
 
     const operations = useMemo(() => activityEntries.filter(entry => entry.metadata.operation), [activityEntries]);
     const history = useMemo(() => activityEntries.filter(entry => !entry.metadata.operation), [activityEntries]);
@@ -6319,7 +6321,7 @@ ${problemsContext}`);
             <div className={classnames(styles["panel-content"], writeGate && emptyThread && conversationView && styles.newConversation)}>
             {writeGate && taskSection === 'Agent settings' && <SettingsTabs policy={policy}/>}
             {writeGate && taskSection === 'Agent settings' && !settingsView && <AssistantSettings policy={policy}
-                workspace={virtualFS.pluginName || workspace} task={taskName(conversation[0]?.content || prompt)} readOnly={action === 'explain'} busy={isLoading}/>}
+                workspace={virtualFS.pluginName || workspace} task={taskTitle} readOnly={action === 'explain'} busy={isLoading}/>}
             {setupView && <NewTask goal={prompt} setGoal={setPrompt} action={action} setAction={setAction}
                 autoApply={autoApply} setAutoApply={setAutoApply} files={getAllProjectFiles()} path={getCurrentFilePath()}
                 skills={mentionSkills} model={{assistant: selectedAssistant, assistants, choose: setSelectedAssistant}}
@@ -6391,13 +6393,19 @@ ${problemsContext}`);
                             {message.appliedSnapshot != null && <small>{` → Applied: ${message.appliedSnapshot}`}</small>}
                         </div>
                     );
-                    const content = <FdoMarkdown content={message.content}/>;
+                    const scope = message.role === 'user' && !message.taskOnly ? repairRequest(message.content) : null;
+                    const display = scope ? scope.body || 'Workspace repair' : message.content;
+                    const content = <FdoMarkdown content={display}/>;
                     const filePayload = savedFileReplies.has(message);
                     if (writeGate && (message.role === 'user' || message.taskOnly)) {
                         const label = message.role === 'assistant' ? 'Question' : 'Your answer';
                         return <div key={index} data-role={message.role} className={styles['conversation-message']}>
                             <FdoMessageBubble speaker={message.role} label={message.taskOnly ? label : undefined} footer={snapshot}>
                                 {message.taskOnly ? message.content : content}
+                                {!!scope?.files.length && <FdoDisclosure variant="compact"
+                                    summary={'Repair scope · ' + scope.files.length + (scope.files.length === 1 ? ' file' : ' files')}>
+                                    <ul>{scope.files.map((path, i) => <li key={i}><code>{path}</code></li>)}</ul>
+                                </FdoDisclosure>}
                             </FdoMessageBubble>
                         </div>;
                     }
@@ -6408,7 +6416,7 @@ ${problemsContext}`);
                                 <span className={styles["message-expand"]}>Show message</span>
                                 <span className={styles["message-collapse"]}>Collapse</span>
                             </span>
-                            <span className={styles["message-preview"]}>{filePayload ? 'Workspace files · View response' : message.content.replace(/\s+/g, " ")}</span>
+                            <span className={styles["message-preview"]}>{filePayload ? 'Workspace files · View response' : display.replace(/\s+/g, " ")}</span>
                         </>}>
                         <div className={styles["message-content"]}>
                             {snapshot}

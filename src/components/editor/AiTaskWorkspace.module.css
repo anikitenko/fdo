@@ -113,7 +113,17 @@
     white-space: nowrap;
 }
 .top { padding: 15px var(--inset) 6px; gap: 9px; }
-.name { font: var(--fdo-title); letter-spacing: -.5px; }
+.name { margin: 0; font: var(--fdo-title); letter-spacing: -.5px; }
+.name, .itemTitle {
+    display: -webkit-box;
+    -webkit-line-clamp: 2;
+    -webkit-box-orient: vertical;
+    overflow: hidden;
+    overflow-wrap: anywhere;
+    white-space: normal;
+    text-wrap: pretty;
+}
+.itemTitle { line-height: 1.4; }
 .status { flex: none; }
 .top .dismiss { color: var(--coding-muted); }
 .top .next { margin-inline-start: auto; font-size: 12px; }

@@ -38,6 +38,11 @@ test('the original history remains accessible and saved task IDs are scoped to a
     rememberTask(localStorage, 'a', otherId, true);
     rememberTask(localStorage, 'a', otherId, true);
     expect(restoreTasks('a').map(t => t.label)).toEqual(['Workspace conversation', 'Inspect costs']);
+    writeHistory(localStorage, taskHistoryKey('a', otherId), [
+        {role: 'user', taskOnly: true, content: 'Approve once'},
+        {role: 'user', content: 'WORKSPACE_REPAIR_PATHS: ["/index.ts"]\nPlease keep zero-cost AWS services visible.'},
+    ]);
+    expect(restoreTasks('a')[1].label).toBe('Keep zero-cost AWS services visible');
     expect(restoreTasks('b').map(t => t.id)).toEqual([initialTask]);
     rememberTask(localStorage, 'a', otherId, false);
     expect(restoreTasks('a')).toHaveLength(1);

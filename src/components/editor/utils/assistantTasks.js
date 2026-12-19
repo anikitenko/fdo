@@ -1,4 +1,6 @@
 import {historyStorageKey, readHistory} from './aiCodingAgentHistory';
+import {taskTitleFromHistory} from './assistantTaskTitle';
+export {taskName} from './assistantTaskTitle';
 
 export const initialTask = 'workspace';
 export const groups = ['Needs you', 'In progress', 'Drafts', 'Completed'];
@@ -29,16 +31,12 @@ function readIds(storage, workspace) {
     return [];
 }
 
-export function taskName(text) {
-    return text?.trim().split(/\r?\n/)[0].slice(0, 72) || '';
-}
-
 export function restoreTasks(workspace) {
     const ids = workspace ? readIds(localStorage, workspace) : [];
     return [initialTask, ...ids].map(id => {
         const history = readHistory(localStorage, taskHistoryKey(workspace, id));
         return {id, section: 'Conversation', mounted: id === initialTask,
-            label: taskName(history.find(entry => entry.role === 'user')?.content) ||
+            label: taskTitleFromHistory(history) ||
                 (id === initialTask ? 'Workspace conversation' : 'Saved task'),
             activity: {hasHistory: history.length > 0}};
     });
