@@ -161,7 +161,8 @@ test("editor remains clickable after triggering metadata icon quick fix", async 
   expect(triggerOk).toBeTruthy();
 
   await editorWindow.getByRole("tab", { name: "AI Coding Assistant" }).click({modifiers: ['Shift']});
-  await expect(editorWindow.locator('text=AI Coding Assistant')).toBeVisible({ timeout: 10000 });
+  await expect(editorWindow.getByRole('tab', {name: 'AI Coding Assistant'})).toHaveAttribute('aria-selected', 'true');
+  await expect(editorWindow.getByRole('navigation', {name: 'Task sections'})).toBeVisible();
 });
 
 test("tree and tab interactions stay responsive after applying metadata icon quick fix", async () => {

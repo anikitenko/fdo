@@ -82,13 +82,16 @@ for (const mode of ['direct', 'compiler repair', 'diagnose implementation', 'sha
             await page.evaluate(() => window.__editorTestApi.createFile('/logic.test.ts',
                 'import {test} from "node:test"; import assert from "node:assert/strict"; import {value} from "./logic"; test("required value", () => assert.equal(value(), 2));', 'typescript'));
         }
+        // These scenarios exercise a bounded automatic retry. Guided defaults require approval.
+        await page.evaluate(() => localStorage.setItem('fdo:assistant-policy:v1', JSON.stringify({retry: true})));
         await page.getByRole('tab', {name: 'AI Coding Assistant'}).click({modifiers: ['Shift']});
         await page.getByLabel('Changes', {exact: true}).selectOption('apply');
         await page.locator('#prompt-input').fill(mount ? 'Create a status control in /logic.ts and verify mounting it with tests.' :
             singleFile ? 'Create /logic.ts exporting a function value returning 2.' : 'Create /logic.ts exporting value = 2 and /logic.test.ts verifying the value.');
         await page.locator('#action-select').selectOption('plan');
         await page.getByRole('button', {name: 'Submit', exact: true}).click();
-        if (diagnoseRepair || singleFile) {
+        if (diagnoseRepair || singleFile || sourceRepair) {
+            // Compiler repair consumes the one automatic retry before the test failure.
             const recovery = page.getByTestId('validation-recovery');
             await expect(recovery.getByRole('button', {name: 'Repair failed validation'})).toBeVisible();
             await expect(page.getByRole('tab', {name: /^Test/})).toHaveAttribute('aria-selected', 'true');
@@ -131,7 +134,7 @@ for (const mode of ['direct', 'compiler repair', 'diagnose implementation', 'sha
             await recovery.getByRole('button', {name: 'Repair failed validation'}).click();
         }
         await expect.poll(() => app.evaluate(() => globalThis.__candidateTestResults.length), {timeout: 60000}).toBe(singleFile ? 3 : 2);
-        await expect(page.getByRole('button', {name: /Processing/})).toHaveCount(0, {timeout: 30000});
+        await expect.poll(() => page.evaluate(() => window.__editorTestApi.getFileContent('/logic.ts')), {timeout: 30000}).toContain(mount ? '<button>Status</button>' : 'value = () => 2');
         const state = await app.evaluate(() => ({requests: globalThis.__candidateTestRequests, results: globalThis.__candidateTestResults}));
         expect(state.requests).toHaveLength(sourceRepair || singleFile ? 3 : 2);
         expect(state.requests.at(-1).repairPaths).toEqual(['/logic.ts']);

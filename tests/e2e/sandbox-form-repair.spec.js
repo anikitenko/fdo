@@ -84,11 +84,13 @@ test('Review & repair discovers old SDK form hazards and rejects an unchanged re
             api.createFile('/package.json',JSON.stringify({name:'form-fixture',version:'1.0.0',main:'index.ts'}),'json');
             api.createFile('/index.ts',index);api.createFile('/view.ts',bad);
         },{bad,index});
+        // These scenarios exercise a bounded automatic retry. Guided defaults require approval.
+        await page.evaluate(() => localStorage.setItem('fdo:assistant-policy:v1', JSON.stringify({retry: true})));
         await page.getByRole('tab',{name:'AI Coding Assistant',exact:true}).click({modifiers: ['Shift']});
         await page.getByRole('button',{name:'Review & repair',exact:true}).click();
         await expect.poll(()=>page.evaluate(()=>({source:window.__editorTestApi.getFileContent('/view.ts'),
             error:document.querySelector('[data-testid="ai-coding-error"]')?.textContent||''})),{timeout:15000}).toEqual({source:good,error:''});
-        try{await expect(page.getByTestId('ai-coding-response')).toContainText('Workspace changes were applied.');}
+        try{await expect(page.getByTestId('ai-coding-response')).toContainText('The workspace was updated. You can inspect the changes in Review.');}
         catch(failure){throw new Error(failure.message+'\nRepair scopes:\n'+JSON.stringify(await app.evaluate(()=>globalThis.__formRepair.requests.map(request=>({paths:request.paths,diagnostics:request.prompt.slice(request.prompt.indexOf('Problems panel diagnostics:'),request.prompt.indexOf('Problems panel diagnostics:')+1500)}))))+'\nEntry markers:\n'+JSON.stringify(await page.evaluate(()=>window.__editorTestApi.getModelMarkers('/index.ts'))));}
         const state=await app.evaluate(()=>globalThis.__formRepair);
         expect(state.analyses).toBe(1);expect(state.requests).toHaveLength(2);
