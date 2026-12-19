@@ -8,6 +8,9 @@ import {openCodingMemoryDatabase} from '../../src/utils/persistence/codingMemory
 import {createCodingContext} from '../../src/utils/ai/gateway/codingContext';
 import {createInstalledSdkValidator} from '../../src/utils/sdk/installedSdkValidation';
 import {editorContextAccess} from '../../src/ipc/codingMemory';
+import {readExamples, readTest} from '../../src/utils/persistence/readExamples';
+import {readRepair, readTarget} from '../../src/utils/persistence/readContracts';
+import {acceptance, heldOut, requests} from './readFixtures';
 import {lessonText} from '../../src/utils/persistence/lessonText';
 import {publishingFixture} from '../helpers/publishingFixture';
 import {fileActions} from '../../src/utils/ai/gateway/fileActions';
@@ -119,12 +122,12 @@ async function approve(audience) {
     const saved = await send(aws, 'publishLesson', {...fields, preview: result.preview, approved: true});
     expect(saved.library).toMatchObject({audiences: [], outgoing: [{text: result.text, expires: result.expires}]});
 }
-async function capture(scope, trace = {version: 1, origin: randomUUID(), complete: true, edges: []}) {
+async function capture(scope, trace = {version: 1, origin: randomUUID(), complete: true, edges: []},
+    before = files(scope), current = files(scope, fixed), checks = {types: 'passed', tests: 'passed'}) {
     const capture = (await read(scope)).capture;
-    const current = files(scope, fixed);
-    const {id} = await memory(scope, {capture, op: 'accepted', task: randomUUID(), before: files(scope),
+    const {id} = await memory(scope, {capture, op: 'accepted', task: randomUUID(), before,
         changes: current.slice(-1), step: 'repair', scoped: true, protectedTests: true}, {trace});
-    await memory(scope, {op: 'checked', capture, id, revision: 1, checks: {types: 'passed', tests: 'passed'}, rejected: false});
+    await memory(scope, {op: 'checked', capture, id, revision: 1, checks, rejected: false});
     await memory(scope, {op: 'applied', capture, id, revision: 2, files: current});
     return (await read(scope)).entries.find(e => e.id === id);
 }
@@ -284,13 +287,17 @@ test('full workspaces publish in place without renewing evidence or dropping pri
 
 async function run(provider, scope, code = broken, denyShare = false) {
     const task = {files: files(scope, code), intent, target, denyShare};
-    const events = {prompts: [], transports: [], previews: [], questions: 0};
     // Deliberately simple scripted repair. Both arms see identical input
     // and budgets. The responder sees only the actual outgoing prompt.
     function reply(prompt, input) {
         const candidate = prompt.includes('Follow the continuation token') ? fixed.replace('collect','readCosts') : input.code;
         return JSON.stringify({path: target, content: candidate});
     }
+    return dispatchTask(provider, scope, task, reply);
+}
+
+async function dispatchTask(provider, scope, task, reply) {
+    const events = {prompts: [], transports: [], previews: [], questions: 0};
     const request = session(provider, await read(scope), dir, task, events, mockChat, reply);
     const trace = [];
     editorContextAccess.mockReturnValue({...access(scope), dispatch: (...args) => trace.push(args)});
@@ -400,4 +407,180 @@ test('corruption or injected text is withheld without a preview or an existence 
     expect(JSON.stringify(inspect.mock.calls)).not.toMatch(/PrivateCustomerZZ|private-aws-origin|123456789012/);
     expect((await read(aws)).error).toMatch(/unavailable/);
     expect((await send(aws, 'clear')).entries).toEqual([]);
+});
+
+
+const checks = {types: 'passed', tests: 'passed', acceptance: 'passed'};
+function readFiles(kind, scope, repaired = false) {
+    const example = readExamples[kind];
+    const name = scope === aws ? example.name : 'fetchReport';
+    const code = (repaired ? example.after : example.before).replace(example.name, name);
+    const criteria = [{id: kind, testName: example.testName, testFile: '/reads.test.ts', description: example.testName}];
+    const guide = '<!-- fdo-sdk-fingerprint: ' + sdk + ' -->\n<!-- fdo-acceptance -->\n~~~json\n' +
+        JSON.stringify(criteria) + '\n~~~';
+    return [...files(scope).slice(0, -1), {path: '/SKILL.md', content: guide},
+        {path: '/reads.test.ts', content: readTest(example, 'pages', name)},
+        {path: target, content: (scope === aws ? '// ' + marker + '\n' : '') + code}];
+}
+
+async function reviewRead(kind, scope) {
+    const before = readFiles(kind, scope), applied = readFiles(kind, scope, true);
+    await acceptance(kind, true);
+    const entry = await capture(scope, undefined, before, applied, checks);
+    expect(entry.strategy).toMatchObject({technique: kind, status: 'draft'});
+    const state = await send(scope, 'strategyReview', {id: entry.id, strategyId: entry.strategy.id,
+        strategyRevision: 1, reviewed: true, files: applied});
+    expect(state.entries.find(e => e.id === entry.id).strategy.status).toBe('reviewed');
+    return {id: entry.id, audience: 'FinOps', detailed: true, files: applied};
+}
+
+async function contribute(kind) {
+    const fields = await reviewRead(kind, aws);
+    const expected = lessonText(kind, true);
+    const preview = await send(aws, 'lessonPreview', fields);
+    expect(preview.text).toBe(expected);
+    const state = await send(aws, 'publishLesson', {...fields, preview: preview.preview, approved: true});
+    expect(state.library.outgoing).toMatchObject([{text: expected, audience: 'FinOps'}]);
+    return fields.id;
+}
+
+function recipient(kind) {
+    const files = readFiles(kind, finops);
+    return {files, intent: requests[kind], validator: createInstalledSdkValidator(files)};
+}
+
+describe.each(['retry', 'coalescing'])('%s v1', kind => {
+    const expected = lessonText(kind, true);
+    test('no promotion from passing types and generic tests, or a misleading test or repair', async () => {
+        const before = readFiles(kind, aws), applied = readFiles(kind, aws, true);
+        const generic = await capture(aws, undefined, before, applied);
+        expect(generic.strategy).toBeUndefined();
+        expect(generic.history.at(-1).outcome.readRepair.kind).toBe(kind);
+        const change = applied.at(-1);
+        expect(readRepair(before, [{...change, content: change.content.replace('GET', 'POST')}], sdk)).toBeUndefined();
+        expect(readRepair(before, [change, applied.at(-2)], sdk)).toBeUndefined();
+        for (const test of [before.at(-2).content.replace('./pages', './unrelated'),
+            before.at(-2).content.replace('assert.equal(calls, 3)', 'assert.equal(1, 1)')]) {
+            const fake = structuredClone(before);
+            fake.at(-2).content = test;
+            expect(readRepair(fake, [change], sdk)).toBeUndefined();
+        }
+        const noProof = await capture(other, undefined, before, applied, {...checks, acceptance: 'failed'});
+        expect(noProof.strategy).toBeUndefined();
+    });
+
+    test('rejects ambiguous, incompatible, conflicting or unsafe transfers and prefers reviewed local work', async () => {
+        await contribute(kind);
+        await subscribe(finops, 'FinOps');
+        const options = recipient(kind);
+        const ask = jest.fn(async () => true);
+        const changed = replace => options.files.map(f => f.path === target ? {...f, content: replace(f.content)} : f);
+        const near = [
+            changed(s => s.replace('GET', 'POST')), changed(s => s.replace("'v1'", "'v2'")),
+            changed(s => kind === 'retry' ? s.replace('sdkRetries: 0', 'sdkRetries: 2') : s.replace('in-flight', 'persistent')),
+            changed(s => kind === 'retry' ? s.replace('idempotent: true', 'idempotent: boolean') : s.replace('region:', 'zone:')),
+        ];
+        for (const files of near) expect(readTarget(files, [target], sdk, options.intent)).toBeUndefined();
+        const ambiguous = [...options.files, {path: '/pages.js', content: 'export function fetchReport() {}'}];
+        expect(readTarget(ambiguous, [target], sdk, options.intent)).toBeUndefined();
+        const guide = {path: '/AGENTS.md', content: 'Never retry or share requests'};
+        const dependency = structuredClone(options.files);
+        dependency[0].content = dependency[0].content.replace('1.9.1', '1.9.2');
+        for (const [change, request] of [
+            ...near.map(files => [{files}]), [{files: [...options.files, guide]}], [{files: dependency}],
+            [{host: '2.0'}], [{validator: Object.assign(() => [], {capabilities: {fingerprint: 'a'.repeat(64)}})}],
+            [{intent: options.intent + ' after permission denied'}], [{targets: [target, '/index.ts']}],
+            [{}, {skills: [{name: 'rule', content: 'stop'}]}], [{}, {routed: true}],
+        ]) expect((await prepare(finops, {...options, ...change, ask}, request)).prompt).not.toContain(expected);
+        expect(ask).not.toHaveBeenCalled();
+        await reviewRead(kind, finops);
+        const local = await prepare(finops, options);
+        expect(local.prompt).toContain('"source":"repair","scope":"workspace"');
+        expect(local.prompt).not.toContain('"source":"library"');
+    });
+
+    test('a superseded contract can be withdrawn without changing legacy grants or granting access', async () => {
+        const id = await contribute(kind);
+        const fields = choice();
+        const {preview} = await send(aws, 'lessonPreview', fields);
+        await send(aws, 'publishLesson', {...fields, preview, approved: true});
+        const raw = db.execute('read', {scope: aws});
+        const grant = key => JSON.parse(Buffer.from(raw.rows.find(row => row.id === key).contribution));
+        expect(grant(source.id).version).toBe(1);
+        expect(grant(id).version).toBe(2);
+        db.execute('publishLesson', {scope: aws, id, token: raw.token,
+            payload: Buffer.from(JSON.stringify({...grant(id), contract: 'b'.repeat(64), content: 'a'.repeat(64)}))});
+        const owner = await read(aws);
+        expect(owner.library.outgoing.find(e => e.id === id)).toEqual({id, audience: 'FinOps', stale: true});
+        await subscribe(finops, 'AWS', 'FinOps');
+        expect((await prepare(finops, recipient(kind))).prompt).not.toContain(expected);
+        expect((await prepare()).prompt).toContain(text);
+        const withdrawn = await send(aws, 'withdrawLesson', {id});
+        expect(withdrawn.library.outgoing).toMatchObject([{id: source.id, text}]);
+    });
+
+    test('restart, provider switch, unsaved edits, withdrawal, pending consent and deletion', async () => {
+        const id = await contribute(kind);
+        await subscribe(finops, 'FinOps');
+        db.close();
+        open();
+        const options = recipient(kind);
+        const switched = await prepare(finops, {...options, configured: () => ({...assistant, model: 'other'})});
+        expect(switched.prompt).toContain(expected);
+        expect(() => switched.verify(2500)).toThrow(/assistant change/);
+        const edited = recipient(kind);
+        const pending = await prepare(finops, edited);
+        edited.files.at(-1).content += '\n// changed';
+        expect(() => pending.verify(2500)).toThrow(/permission/);
+        const revoked = await prepare(finops, options);
+        await send(aws, 'withdrawLesson', {id});
+        expect(() => revoked.verify(2500)).toThrow(/permission/);
+        expect((await prepare(finops, options)).prompt).not.toContain(expected);
+        const fields = {id, files: readFiles(kind, aws, true), audience: 'FinOps', detailed: true};
+        const {preview} = await send(aws, 'lessonPreview', fields);
+        await send(aws, 'publishLesson', {...fields, preview, approved: true});
+        const ask = jest.fn(async () => {
+            await send(aws, 'forget', {id});
+            return true;
+        });
+        expect((await prepare(finops, {...options, ask})).prompt).not.toContain(expected);
+        expect(ask).toHaveBeenCalledTimes(1);
+        expect((await prepare(finops, options)).prompt).not.toContain(expected);
+    });
+
+    test.each(['openai','codex-cli'])('%s paired transfer, no-match, refusal and exact provider boundary', async provider => {
+        const id = await contribute(kind);
+        const repaired = readFiles(kind, finops, true).at(-1).content;
+        const original = readFiles(kind, finops).at(-1).content;
+        const control = original.replace('GET', 'POST');
+        const line = JSON.stringify({source: 'library', scope: 'Domain · FinOps', evidence: expected});
+        async function request(scope, code, denyShare = false) {
+            const files = readFiles(kind, scope);
+            files.at(-1).content = code;
+            const task = {files, intent: requests[kind], target, denyShare};
+            const events = await dispatchTask(provider, scope, task, (prompt, input) =>
+                JSON.stringify({path: target, content: prompt.includes(line) ? repaired : input.code}));
+            expect(JSON.stringify(events)).not.toContain(id);
+            return events;
+        }
+        for (const shared of [false, true]) {
+            await subscribe(finops, ...(shared ? ['FinOps'] : []));
+            const result = await request(finops, original);
+            expect(result.prompts[0].split(line)).toHaveLength(shared ? 2 : 1);
+            expect(result.previews).toEqual(shared ? [expect.objectContaining({library: true, excerpt: expected,
+                destination: expect.stringContaining(provider)})] : []);
+            expect(result.result.content).toBe(shared ? repaired : original);
+            expect(await heldOut(kind, result.result.content === repaired)).toBe(shared);
+            const noMatch = await request(finops, control);
+            expect(noMatch.previews).toHaveLength(0);
+            expect(noMatch.result.content).toBe(control);
+            expect(noMatch.prompts[0]).not.toContain(expected);
+        }
+        const refused = await request(finops, original, true);
+        expect(refused.previews).toHaveLength(1);
+        expect(refused.prompts[0]).not.toContain(expected);
+        const excluded = await request(other, original);
+        expect(excluded.previews).toHaveLength(0);
+        expect(excluded.prompts[0]).not.toContain(expected);
+    }, 60000);
 });

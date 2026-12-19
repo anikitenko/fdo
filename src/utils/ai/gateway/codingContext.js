@@ -243,6 +243,7 @@ export function createCodingContext({files, intent, targets, primary, read, libr
         report();
         return {
             prompt: prompt + block,
+            inspection: records,
             dispatched() {
                 try {
                     if (!dispatch || !state?.enabled || !state.capture || !current()) return;

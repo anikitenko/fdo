@@ -1,3 +1,5 @@
+import {AssistantInput} from './AssistantInput';
+import {FdoDisclosure} from '../common/FdoDisclosure';
 import React, {useEffect, useRef, useState} from 'react';
 import {Button, Callout, HTMLSelect, TextArea} from '@blueprintjs/core';
 import {DecisionDetails, DecisionForm, ExportDecision, ImportDecision, PersonalDefault} from './DecisionMemory';
@@ -6,6 +8,8 @@ import MemoryHealth from './MemoryHealth';
 import MemoryCapacity from './MemoryCapacity';
 import StrategyReview from './StrategyReview';
 import GuidanceReview from './GuidanceReview';
+import KnowledgeWorkspace from './KnowledgeWorkspace';
+import {proposals} from './utils/assistantKnowledge';
 import * as styles from './CodingMemory.module.css';
 
 function Remove({label, onConfirm}) {
@@ -46,30 +50,27 @@ function Revision({item}) {
     </div>;
 }
 
-function Entry({entry, submit, edit, guidance}) {
+function Entry({entry, submit, edit, guidance, go, selected}) {
     const {history, id} = entry;
     const current = history.at(-1);
     const disabled = current.status === 'disabled';
     const [correction, setCorrection] = useState('');
     const [compare, setCompare] = useState('');
     const earlier = history.find(item => item.revision === Number(compare));
-    return <details data-memory={id} className={styles.entry}>
-        <summary>{disabled && 'Disabled · '}{current.text.slice(0, 72)}{current.text.length > 72 && '…'}</summary>
+    return <FdoDisclosure resetKey={selected} defaultOpen={selected || undefined} data-memory={id} className={styles.entry} summary={<>{disabled && 'Disabled · '}{current.text.slice(0, 72)}{current.text.length > 72 && '…'}</>}>
         <Revision item={current}/>
         {current.outcome && <small>Case {id.slice(0, 8)} v{current.revision}</small>}
         {(current.decision || current.outcome) && !(current.outcome || current.constraints)?.dependencies?.complete &&
             <small>Unverified dependencies · review the decision or repeat the repair checks before reuse.</small>}
         {entry.links?.map(link => <small key={link.id}>{link.relation} · {
             link.id.slice(0, 8)} v{link.revision}</small>)}
-        {entry.evidenceSummary && <details>
-            <summary>{entry.evidenceSummary.uses} uses · {entry.confirmations} independent discoveries · {entry.evidenceSummary.validations.length} behavioral checks</summary>
+        {entry.evidenceSummary && <FdoDisclosure summary={<>{entry.evidenceSummary.uses} uses · {entry.confirmations} independent discoveries · {entry.evidenceSummary.validations.length} behavioral checks</>}>
             {['roots', 'unresolved', 'contrary'].map(key => <small key={key}>{key} · {entry.evidenceSummary[key]
                 .map(ref => ref.id.slice(0, 8) + ' v' + ref.revision).join(', ') || 'none'}</small>)}
             {entry.evidenceSummary.validations.map(v => <small key={v.claim + v.test}>
                 Behavior {v.claim.slice(0, 8)} · test {v.test.slice(0, 8)}</small>)}
-        </details>}
-        {current.outcome && <details>
-            <summary>Evidence history for this attempt</summary>
+        </FdoDisclosure>}
+        {current.outcome && <FdoDisclosure summary="Evidence history for this attempt">
             <small>{current.outcome.lineage?.complete ? 'Recorded at dispatch' : 'Incomplete or legacy record'} · Inclusion indicates possible influence only.</small>
             {current.outcome.validations?.map(v => <small key={v.claim + v.test}>
                 Checked locally · behavior {v.claim.slice(0, 8)} · test {v.test.slice(0, 8)}</small>)}
@@ -78,11 +79,12 @@ function Entry({entry, submit, edit, guidance}) {
                 {link.derived && ' · revision ' + link.derived.slice(0, 10)}
                 {link.strategy && ' · strategy ' + link.strategy.id.slice(0, 8) + ' v' + link.strategy.revision}
             </small>)}
-        </details>}
+        </FdoDisclosure>}
         {!disabled && current.decision && ['decision', 'workflow'].includes(current.kind) && <ExportDecision current={current}/>}
-        {!disabled && guidance && (current.outcome?.claim === 'local source pass' ||
+        {go && <Button size="small" variant="minimal" icon="diagram-tree" onClick={() => go('map', id)}>View on map</Button>}
+        {!disabled && guidance && (!go || proposals([entry]).length > 0) && (current.outcome?.claim === 'local source pass' ||
             (current.decision?.kind === 'decision' && current.decision.shortcut)) &&
-            <Button size="small" onClick={() => edit({guidance: {id, reverse: false,
+            <Button size="small" onClick={() => go ? go('inbox', id) : edit({guidance: {id, reverse: false,
                 destination: current.outcome ? 'workspace' : 'plugin'}})}>Review guidance</Button>}
         {!disabled && entry.confirmations > 1 && <Button size="small" onClick={() => edit({decision: {
             kind: 'workflow', text: current.text, evidence: entry.confirmations + ' independent local source passes',
@@ -97,7 +99,7 @@ function Entry({entry, submit, edit, guidance}) {
         {entry.strategy && <StrategyReview entry={entry} submit={submit} Remove={Remove}/>}
         {current.outcome && <>
             <label>Correction (optional)
-                <TextArea fill rows={2} value={correction} maxLength={500} placeholder="Leave out private source and credentials"
+                <AssistantInput as={TextArea} fill rows={2} value={correction} maxLength={500} placeholder="Leave out private source and credentials"
                     onChange={event => setCorrection(event.target.value)}/>
             </label>
             <div className={styles.buttons}>
@@ -124,20 +126,48 @@ function Entry({entry, submit, edit, guidance}) {
             <Button size="small" onClick={() => submit({op: 'status', id, disabled: !disabled})}>{disabled ? 'Enable entry' : 'Disable entry'}</Button>
             <Remove label="Forget" onConfirm={() => submit({op: 'forget', id})}/>
         </div>
-    </details>;
+    </FdoDisclosure>;
 }
 
-export default function CodingMemory({context, busy, choices, getFiles, onChanged, guidance}) {
+export default function CodingMemory({draftStore, context, busy, choices, getFiles, onChanged, guidance, expanded = false, workspace, back, startPage, revision, attention}) {
+    // The ref lives only for this editor workspace. No private text goes to storage.
+    const localDraft = useRef(null);
+    const store = draftStore || localDraft;
+    const [page, setPage] = useState(startPage || (store.current ? 'memory' : 'map'));
+    const [target, setTarget] = useState(revision ? {revision} : null);
     const [view, setView] = useState(null);
-    const [draft, edit] = useState(null);
+    const [draft, setDraft] = useState(() => store.current?.form || null);
+    const revisionOf = (state, id) => id && state?.entries?.find(entry => entry.id === id)?.history.at(-1)?.revision;
+    function edit(form) {
+        const saved = store.current;
+        // Keep only editable notes and decisions. Approvals never survive a refresh.
+        store.current = form && (form.decision || form.op === 'edit' || form.op === 'create') ?
+            {form, revision: saved?.form.id === form.id ? saved?.revision : revisionOf(view, form.id)} : null;
+        setDraft(form);
+    }
     const [error, setError] = useState('');
     const [notice, setNotice] = useState('');
     const [loading, setLoading] = useState(false);
     const sequence = useRef(0);
     const invoke = window.electron?.aiCodingAgent?.memory;
     const section = useRef(null);
+    useEffect(() => {
+        if (expanded && invoke) reload();
+        return () => { sequence.current++; };
+    }, [expanded, invoke]);
+    function go(next, id) {
+        if (page === next && !id) return;
+        if (!store.current) setDraft(null);
+        setPage(next);
+        setTarget(id);
+    }
+    useEffect(() => {
+        if (!target || !section.current) return;
+        const record = [...section.current.querySelectorAll('[data-memory]')].find(el => el.dataset.memory === target);
+        record?.querySelector('[data-fdo-trigger]')?.focus();
+    }, [target, page]);
     useEffect(() => window.electron?.aiCodingAgent?.onMemoryChanged?.(() => {
-        if (!section.current?.open) return;
+        if (!expanded && section.current?.dataset.expanded !== 'true') return;
         reset();
         setError('Memory changed in another editor or during repair. Reload to see the current entries.');
     }), []);
@@ -153,18 +183,20 @@ export default function CodingMemory({context, busy, choices, getFiles, onChange
         checkExpiry();
         return () => clearTimeout(timer);
     }, [view]);
-    if (!invoke) return null;
+    if (!invoke) return expanded ? <Callout>Local memory is unavailable. <Button onClick={back}>Back to task</Button></Callout> : null;
 
     function reset() {
         sequence.current++;
         setView(null);
         setNotice('');
         setError('');
-        edit(null);
+        setDraft(store.current?.form || null);
         setLoading(false);
     }
 
+    const conflict = !!draft?.id && revisionOf(view, draft.id) !== store.current?.revision;
     async function submit(command) {
+        if (conflict && (command.op === 'edit' || command.op === 'review')) return;
         const request = ++sequence.current;
         setLoading(true);
         setError('');
@@ -188,7 +220,14 @@ export default function CodingMemory({context, busy, choices, getFiles, onChange
             if (result.limits) {
                 if (command.op !== 'read') onChanged?.();
                 setView({...result, refreshed: Date.now()});
-                edit(null);
+                const saved = store.current;
+                if (saved?.form.id && !result.error && result.enabled && !revisionOf(result, saved.form.id)) {
+                    edit(null);
+                    setNotice('The source is no longer available. Its draft was removed.');
+                } else if (!result.error && !result.reason &&
+                    (command === draft || (draft?.decision && command.op === 'review') || command.op === 'clear')) {
+                    edit(null);
+                } else if (!saved) setDraft(null);
             }
             setError(result.error || result.reason || '');
             return result;
@@ -201,49 +240,66 @@ export default function CodingMemory({context, busy, choices, getFiles, onChange
 
     const reload = () => submit({op: 'read'});
     const limits = view?.limits;
-    return <details ref={section} className={styles.memory} onKeyDown={event => event.stopPropagation()} onToggle={event => {
-        if (event.target !== event.currentTarget) return;
-        if (event.currentTarget.open) reload();
-        else reset();
-    }}>
-        <summary>Workspace memory{choices?.length > 0 && !busy && " · Remember this decision"}{view && <span>{view.enabled ? 'On' : 'Off'}</span>}</summary>
+    const done = message => {
+        setNotice(message);
+        onChanged?.();
+        if (!store.current) setDraft(null);
+        reload();
+    };
+    const feedback = <>
+        {loading && <small role="status">Opening workspace memory…</small>}
+        {error && <Callout intent="warning" role="alert">{error}</Callout>}
+        {notice && !draft && <Callout intent="success">{notice}</Callout>}
+    </>;
+    const groups = view?.failures?.map(group => <FdoDisclosure key={group.revision} defaultOpen={expanded || undefined} summary={<>{group.kind} · {group.operation} · {group.occurrences} tasks · {group.discoveries} independent discoveries</>}>
+        <small>{group.diagnostic} · host {group.host} · SDK {group.sdk.slice(0, 10)} · policy {group.policy.slice(0, 10)}</small>
+        {group.cases.map(ref => <small key={ref.id}>Case {ref.id.slice(0, 8)} v{ref.revision}
+            {ref.strategy && ' · strategy ' + ref.strategy.id.slice(0, 8) + ' v' + ref.strategy.revision}</small>)}
+        {group.counterexamples.map(ref => <small key={ref.id}>Review successful repair {ref.id.slice(0, 8)} v{ref.revision}
+            {ref.changed && ' · conditions changed'}</small>)}
+    </FdoDisclosure>);
+    const controls = <>
         <fieldset disabled={busy || loading} aria-label="Workspace memory controls">
             <p>Notes and corrections stay on this device. FDO asks before sharing a shortcut preset or verified repair reference with an assistant.</p>
-            {loading && <small role="status">Opening workspace memory…</small>}
-            {error && <Callout intent="warning" role="alert">{error}</Callout>}
-            {view && <label><input type="checkbox" checked={view.enabled}
+            {!expanded && feedback}
+            {view && <label><AssistantInput type="checkbox" checked={view.enabled}
                 onChange={event => submit({op: 'configure', enabled: event.target.checked})}/> Enable memory for this workspace</label>}
-            {view?.enabled && <label><input type="checkbox" role="switch" checked={!!view.capture}
+            {view?.enabled && <label><AssistantInput type="checkbox" role="switch" checked={!!view.capture}
                 onChange={event => submit({op: 'learning', enabled: event.target.checked})}/> Record checked AI repairs
                 <small>Save check results and source hashes locally. A local source pass covers registry source rules only.</small>
             </label>}
             {limits && <small>{view.count} of {limits.entries} slots · Last {limits.revisions} revisions per entry ·
                 Retention continues while memory is off.</small>}
             {view && !draft && <MemoryHealth key={'health-' + view.token} view={view} context={context}
-                section={section} refreshed={view.refreshed}/>}
-            {view?.library && !draft && <EngineeringLibrary key={'library-' + view.token} view={view} submit={submit}/>}
+                section={section} navigate={expanded ? go : undefined} refreshed={view.refreshed}/>}
+            {!expanded && view?.library && !draft && <EngineeringLibrary key={'library-' + view.token} view={view} submit={submit}/>}
             {view?.capacity?.skipped && <small>Last capture skipped · {view.capacity.skipped}</small>}
-            {view?.capacity && !draft && <MemoryCapacity key={view.token} view={view} submit={submit}/>}
-            {notice && !draft && <Callout intent="success">{notice}</Callout>}
-            {view?.enabled && !view.error && (draft?.guidance ?
+            {!expanded && view?.capacity && !draft && <MemoryCapacity key={view.token} view={view} submit={submit}/>}
+            {view?.enabled && !view.error && (conflict ? <Callout intent="warning">
+                This entry changed while you were editing. Compare the current revision with your draft before saving.
+                <p>Current revision · {view.entries.find(entry => entry.id === draft.id)?.history.at(-1)?.text}</p>
+                <p>Your draft · {draft.text || draft.decision?.text}</p>
+                <div className={styles.buttons}>
+                    <Button onClick={() => {
+                        store.current = null;
+                        edit({...draft});
+                    }}>Continue editing my draft</Button>
+                    <Button onClick={() => edit(null)}>Discard draft</Button>
+                </div>
+            </Callout> : draft?.guidance ?
                 <GuidanceReview draft={draft.guidance} editor={guidance} token={view.token} invoke={invoke} busy={busy}
-                    cancel={() => edit(null)} done={message => {
-                        setNotice(message);
-                        onChanged?.();
-                        edit(null);
-                        reload();
-                    }}/> : draft?.decision ?
+                    cancel={() => edit(null)} done={done}/> : draft?.decision ?
                 <DecisionForm draft={draft} edit={edit} submit={submit} choices={choices}/> :
                 draft?.importing ? <ImportDecision edit={edit}/> : draft ? <>
                 <HTMLSelect aria-label="Memory type" value={draft.kind}
                     onChange={event => edit({...draft, kind: event.target.value})}
                     options={['fact', 'case', 'preference', 'decision']}/>
                 <label>Note
-                    <TextArea fill rows={4} maxLength={limits.text} value={draft.text}
+                    <AssistantInput as={TextArea} fill rows={4} maxLength={limits.text} value={draft.text}
                         onChange={event => edit({...draft, text: event.target.value})}/>
                 </label>
                 <label>Evidence (optional)
-                    <TextArea fill rows={2} maxLength={limits.evidence} placeholder="File, symbol, test or commit" value={draft.evidence}
+                    <AssistantInput as={TextArea} fill rows={2} maxLength={limits.evidence} placeholder="File, symbol, test or commit" value={draft.evidence}
                         onChange={event => edit({...draft, evidence: event.target.value})}/>
                 </label>
                 <small>Leave out credentials and private source.</small>
@@ -260,7 +316,7 @@ export default function CodingMemory({context, busy, choices, getFiles, onChange
                     <Button size="small" disabled={view.count >= limits.entries}
                         onClick={() => edit({importing: true})}>Import JSON</Button>
                 </div>
-                {guidance && ['workspace', 'plugin'].map(destination => {
+                {!expanded && guidance && ['workspace', 'plugin'].map(destination => {
                     const path = destination === 'workspace' ? '/AGENTS.md' : '/SKILL.md';
                     return getFiles().some(file => file.path === path && file.content.includes('<!-- fdo-guidance-v1 ')) &&
                         <Button key={path} size="small" onClick={() => edit({guidance: {destination, reverse: true}})}>
@@ -268,20 +324,46 @@ export default function CodingMemory({context, busy, choices, getFiles, onChange
                         </Button>;
                 })}
                 <PersonalDefault edit={edit} invoke={invoke}/>
-                {view.failures?.map(group => <details key={group.revision}>
-                    <summary>{group.kind} · {group.operation} · {group.occurrences} tasks · {group.discoveries} independent discoveries</summary>
-                    <small>{group.diagnostic} · host {group.host} · SDK {group.sdk.slice(0, 10)} · policy {group.policy.slice(0, 10)}</small>
-                    {group.cases.map(ref => <small key={ref.id}>Case {ref.id.slice(0, 8)} v{ref.revision}
-                        {ref.strategy && ' · strategy ' + ref.strategy.id.slice(0, 8) + ' v' + ref.strategy.revision}</small>)}
-                    {group.counterexamples.map(ref => <small key={ref.id}>Review successful repair {ref.id.slice(0, 8)} v{ref.revision}
-                        {ref.changed && ' · conditions changed'}</small>)}
-                </details>)}
-                {view.entries.map(entry => <Entry key={entry.id + view.token} entry={entry} submit={submit} edit={edit} guidance={guidance}/>)}
+                {!expanded && groups}
+                {view.entries.map(entry => <Entry key={entry.id + view.token} entry={entry} submit={submit} edit={edit} guidance={guidance}
+                    go={expanded ? go : undefined} selected={expanded && target === entry.id}/>)}
             </>)}
             <div className={styles.buttons}>
-                <Button size="small" variant="minimal" icon="refresh" onClick={reload}>Reload memory</Button>
+                {!expanded && <Button size="small" variant="minimal" icon="refresh" onClick={reload}>Reload memory</Button>}
                 {!!view?.count && !draft && <Remove key={view.token} label="Clear workspace memory" onConfirm={() => submit({op: 'clear'})}/>}
             </div>
         </fieldset>
-    </details>;
+    </>;
+    if (!expanded) {
+        return <FdoDisclosure ref={section} defaultOpen={expanded} className={styles.memory} onKeyDown={event => event.stopPropagation()} onExpandedChange={open => open ? reload() : reset()} summary={<>Workspace memory{choices?.length > 0 && !busy && " · Remember this decision"}{view && <span>{view.enabled ? 'On' : 'Off'}</span>}</>}>
+            {controls}
+        </FdoDisclosure>;
+    }
+    const patterns = view?.entries?.filter(e => e.strategy) || [];
+    const failures = view?.entries?.filter(e => e.failure || e.attribution) || [];
+    return <KnowledgeWorkspace {...{page, target, go, back, workspace, attention, view, context, guidance, invoke, submit, done, feedback, reload}}
+        busy={busy || loading}>
+        <div className={styles.memory} ref={section}>
+            {page === 'memory' ? controls : view?.enabled && !view.error && <fieldset disabled={busy || loading}>
+                {page === 'capacity' && <MemoryCapacity key={view.token} view={view} submit={submit} expanded/>}
+                {page === 'patterns' && <>
+                    <p>Review local strategies against the current workspace, SDK, policy and assigned skills before reuse.</p>
+                    {view.library && <EngineeringLibrary key={view.token} view={view} submit={submit} expanded/>}
+                    {!patterns.length && <p>No checked repairs have produced a local strategy yet.</p>}
+                    {patterns.map(entry => <div key={entry.id + view.token}>
+                        <strong>{entry.history.at(-1).text}</strong>
+                        <small>{entry.confirmations || 0} independent publishing discoveries</small>
+                        <StrategyReview entry={entry} submit={submit} Remove={Remove} expanded={entry.id === target || patterns.length === 1}/>
+                        <Button size="small" onClick={() => go('map', entry.id)}>View on map</Button>
+                    </div>)}
+                </>}
+                {page === 'failures' && <>
+                    <p>Groups match recorded SDK, policy, environment, tests, guidance and complete skill revisions. Check current eligibility before reuse.</p>
+                    {groups?.length ? groups : <p>No matching failure groups yet.</p>}
+                    {failures.map(entry => <Entry key={entry.id + view.token} {...{entry, submit, go}}
+                        selected={entry.id === target} edit={edit}/>)}
+                </>}
+            </fieldset>}
+        </div>
+    </KnowledgeWorkspace>;
 }

@@ -12,7 +12,7 @@ process capability allowlists do not imply that every permitted CLI must be inst
 promise about a particular surface, not a copy of the FDO or SDK package version.
 
 The host API, handshake and capability-schema versions are explicitly maintained
-in this definition. Live UI and the AI Coding Agent receive them automatically
+in this definition. Live UI and the AI Coding Assistant receive them automatically
 through the host-owned authoring context; they do not infer them from package
 versions. The definition is bundled with FDO and changes take effect after a
 rebuild/restart. See [version sources and generated default ranges](PLUGIN_COMPATIBILITY.md#where-versions-and-default-ranges-come-from)
@@ -175,7 +175,7 @@ express availability, never permission grants or platform-specific readiness.
 - Supported authoring metadata majors are separate from runtime API majors.
   Live UI's preview is static; it does not execute or certify plugin backends.
 
-## Live UI and the AI Coding Agent
+## Live UI and the AI Coding Assistant
 
 Both tools show the installed FDO, SDK, runtime API, handshake and capability
 schema alongside the workspace's supported FDO range. A missing declaration is

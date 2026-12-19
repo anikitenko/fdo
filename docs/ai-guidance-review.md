@@ -1,6 +1,6 @@
 # Reviewing a lesson for project use
 
-[Phase 15](https://github.com/anikitenko/fdo/issues/90) adds **Review guidance** to eligible entries in the AI Coding Agent’s **Workspace memory** panel. Opening a review runs local checks. It makes no model request. A success count never authorizes a write.
+[Phase 15](https://github.com/anikitenko/fdo/issues/90) adds **Review guidance** to eligible entries in the AI Coding Assistant’s **Workspace memory** panel. Opening a review runs local checks. It makes no model request. A success count never authorizes a write.
 
 ## Choose the audience
 
@@ -30,7 +30,7 @@ The approved addition includes a Markdown comment with a digest of the prior con
 
 ## Scripted comparison
 
-The [phase 12 harness](ai-memory-benchmark.md) compares two held-out publishing cases, recurrence and a shifted toolbar, before and after adding a reviewed neutral shortcut rule. It runs the production Smart Mode paths for OpenAI and Codex CLI with scripted transports, fresh profiles and memory disabled during evaluation. Only the project rule changes within each pair. The comparison uses a separate assertion and leaves the original phase 12 scorecard and [phase 16 evaluation set](ai-memory-evaluation.md) unchanged.
+The [phase 12 harness](ai-memory-benchmark.md) compares two held-out publishing cases, recurrence and a shifted toolbar, before and after adding a reviewed neutral shortcut rule. It runs the production Agent mode paths for OpenAI and Codex CLI with scripted transports, fresh profiles and memory disabled during evaluation. Only the project rule changes within each pair. The comparison uses a separate assertion and leaves the original phase 12 scorecard and [phase 16 evaluation set](ai-memory-evaluation.md) unchanged.
 
 All four scripted comparisons failed the neutral-label requirement before the rule and passed it on the first attempt afterward. The scripted responder explicitly recognizes that rule. This checks delivery and behavior under a controlled response. It provides no estimate of live model quality or technical accuracy.
 

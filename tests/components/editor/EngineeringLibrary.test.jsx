@@ -31,3 +31,18 @@ test('private defaults and subscriptions are separate from editing and approving
     expect(submit).toHaveBeenLastCalledWith({op: 'publishLesson', audience: 'FinOps', detailed: true,
         approved: true, preview: 'once', id: 'a'});
 });
+
+test.each(['retry','coalescing'])('owners can withdraw an obsolete %s contract without reusing it', kind => {
+    const submit = jest.fn();
+    const outgoing = [{id: 'old', audience: 'FinOps', stale: true}];
+    const view = {library: {audiences: [], outgoing}, entries: [
+        {id: 'old', strategy: {status: 'reviewed', technique: kind}},
+    ]};
+    render(<EngineeringLibrary view={view} submit={submit}/>);
+    fireEvent.click(screen.getByText(/Engineering library/));
+    fireEvent.click(screen.getByText(/case old/));
+    expect(screen.getByText(/Sharing stopped/)).toBeTruthy();
+    expect(screen.queryByText('Preview lesson')).toBeNull();
+    fireEvent.click(screen.getByRole('button', {name: 'Withdraw to private'}));
+    expect(submit).toHaveBeenCalledWith({op: 'withdrawLesson', id: 'old'});
+});

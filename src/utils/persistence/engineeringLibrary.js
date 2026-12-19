@@ -7,6 +7,7 @@ import {registryPolicyRevision} from './repairOutcomes';
 import {captureDependencies, skillRevisions} from './memoryDependencies';
 import {currentPatterns, timerSubstitution} from './repairPatterns';
 import {pageContract, paginationIntent} from './pageContract';
+import {readKind, readStamp, readTarget} from './readContracts';
 import {lessonText} from './lessonText';
 
 const hash = value => createHash('sha256').update(JSON.stringify(value)).digest('hex');
@@ -15,13 +16,17 @@ const audiences = z.array(audience).max(3).refine(values => new Set(values).size
 const membership = z.strictObject({scope: z.string(), audiences});
 const digest = z.string().regex(/^[0-9a-f]{64}$/);
 const selection = {audience, detailed: z.boolean()};
-const grant = z.strictObject({
-    version: z.literal(1), scope: z.string(), id: z.uuid(), revision: z.int().positive(),
+const common = {
+    scope: z.string(), id: z.uuid(), revision: z.int().positive(),
     strategy: z.uuid(), strategyRevision: z.int().positive(), origin: z.uuid(), expires: z.int().positive(),
-    kind: z.enum(['timer', 'pagination']), conditions: digest, content: digest, ...selection,
-});
+    conditions: digest, content: digest, ...selection,
+};
+const grant = z.discriminatedUnion('version', [
+    z.strictObject({...common, version: z.literal(1), kind: z.enum(['timer', 'pagination'])}),
+    z.strictObject({...common, version: z.literal(2), kind: readKind, contract: digest}),
+]);
 const last = e => e.history.at(-1);
-const unavailable = {error: 'Review a current, independent, tested timer or pagination strategy first.'};
+const unavailable = {error: 'Review a current, independent, tested strategy with a supported contract first.'};
 
 export function libraryCommands(target, files) {
     const fields = {...target, ...selection, files, assistantId: z.string().min(1).max(256).optional()};
@@ -47,15 +52,20 @@ function describe({kind, detailed, audience, expires}) {
 
 function openGrant(row) {
     const record = grant.parse(decryptDiagnostic(row.contribution));
-    if (row.scope !== record.scope || row.id !== record.id || row.expires !== record.expires ||
-        record.content !== hash(describe(record).text)) throw new Error();
+    if (row.scope !== record.scope || row.id !== record.id || row.expires !== record.expires) throw new Error();
+    if (record.version === 2 && record.contract !== readStamp(record.kind)) return {...record, stale: true};
+    if (record.content !== hash(describe(record).text)) throw new Error();
     return record;
 }
 
 // Only the owner sees outgoing reviews. The catalog is never a renderer command.
 export function libraryView(scope, input, rows) {
     return {audiences: subscriptions(scope, input), outgoing: rows.filter(row => row.contribution)
-        .map(row => ({id: row.id, ...describe(openGrant({...row, scope}))}))};
+        .map(row => {
+            const record = openGrant({...row, scope});
+            if (record.stale) return {id: row.id, audience: record.audience, stale: true};
+            return {id: row.id, ...describe(record)};
+        })};
 }
 
 function conditions(files, refs, host, sdk) {
@@ -72,7 +82,7 @@ function eligible(entry) {
     const o = last(entry).outcome;
     const s = entry.strategy;
     return s?.status === 'reviewed' && s.restriction === 'contract' && s.caseRevision === last(entry).revision &&
-        last(entry).status === 'curated' && ['pagination','timer'].includes(s.technique) &&
+        last(entry).status === 'curated' && ['pagination', 'timer', ...readKind.options].includes(s.technique) &&
         techniques(o).includes(s.technique) && o.lineage?.complete && !o.lineage.external &&
         !o.lineage.edges.some(edge => edge.stages.includes('included')) && o.dependencies?.complete &&
         o.checks.types === 'passed' && o.checks.tests === 'passed' && o.policy === registryPolicyRevision;
@@ -83,9 +93,9 @@ function match({intent, targets, files, sdk, host, skills, publish}) {
         /\b(?:logs?|trace|stdout|stderr|read.only|explain|never|avoid|instead|stop|only|not|offset|reverse)\b|n't/i.test(intent)) return;
     const file = files.find(f => f.path === targets[0]);
     if (!file) return;
-    let kind;
-    if (paginationIntent(intent) && pageContract(file)) kind = 'pagination';
-    else if (publishingIntent(intent) && currentPatterns(files, targets).some(p => p.kind === 'timer') &&
+    let kind = readTarget(files, targets, sdk, intent)?.kind;
+    if (!kind && paginationIntent(intent) && pageContract(file)) kind = 'pagination';
+    else if (!kind && publishingIntent(intent) && currentPatterns(files, targets).some(p => p.kind === 'timer') &&
         timerSubstitution(files, [{...file, content: file.content.replaceAll('window.clearTimeout(', 'clearTimeout(')}]) &&
         publish(files).errors.some(e => /^DANGEROUS_RUNTIME_API: .*: Reference to window is forbidden\.$/.test(e))) kind = 'timer';
     if (!kind) return;
@@ -94,6 +104,7 @@ function match({intent, targets, files, sdk, host, skills, publish}) {
 }
 
 function related(o, kind) {
+    if (readKind.options.includes(kind)) return o?.readRepair?.kind === kind;
     return kind === 'pagination' ? o?.pagination : o?.patterns?.some(p => p.kind === 'timer');
 }
 
@@ -131,7 +142,8 @@ export function engineeringLibrary(client, services) {
         const kind = entry.strategy.technique;
         if (state.entries.some(e => last(e).status === 'curated' && related(last(e).outcome, kind) &&
             (last(e).outcome.rejected || last(e).outcome.claim === 'stale'))) return unavailable;
-        const record = grant.parse({version: 1, scope, id, revision: last(entry).revision, strategy: entry.strategy.id,
+        const version = readKind.options.includes(kind) ? {version: 2, contract: readStamp(kind)} : {version: 1};
+        const record = grant.parse({...version, scope, id, revision: last(entry).revision, strategy: entry.strategy.id,
             strategyRevision: entry.strategy.revision, origin: o.lineage.origin, kind, audience, detailed,
             conditions: conditions(files, o.dependencies, o.host, o.sdk), content: hash(lessonText(kind, detailed)),
             expires: state.capacity.records.find(r => r.id === id).expires});
@@ -162,6 +174,7 @@ export function engineeringLibrary(client, services) {
         for (const row of catalog.grants) {
             try {
                 const record = openGrant(row);
+                if (record.stale) continue;
                 if (!allowed.includes(record.audience) || record.kind !== target.kind ||
                     record.conditions !== target.stamp || record.expires <= catalog.now) continue;
                 const old = candidates.get(record.origin);

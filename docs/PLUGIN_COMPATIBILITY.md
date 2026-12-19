@@ -60,7 +60,7 @@ For host maintainers, change feature names in `contracts/plugin-host.json` first
 ## Where versions and default ranges come from
 
 The example above is illustrative; `>=1.0.3 <2.0.0` is not a hardcoded runtime
-value. The host supplies the facts used by Live UI and the AI Coding Agent:
+value. The host supplies the facts used by Live UI and the AI Coding Assistant:
 
 | Value | Authoritative source |
 | --- | --- |
@@ -71,7 +71,7 @@ value. The host supplies the facts used by Live UI and the AI Coding Agent:
 
 `pluginAuthoringHost()` collects these facts. `workspaceAuthoringContract()`
 provides them, the existing declaration and `defaultRequirements` to Live UI over
-IPC and to the AI Coding Agent in its host-owned authoring context. UI code and
+IPC and to the AI Coding Assistant in its host-owned authoring context. UI code and
 generated plugins must consume that context rather than copy example versions.
 
 `defaultPluginRequirements(host)` implements a fixed **range policy** using those

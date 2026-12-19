@@ -100,7 +100,15 @@ export function registerCodingMemory(entry, directory) {
             try {
                 const proposal = proposeGuidance(command, state, services);
                 owner.pendingGuide = undefined;
-                if (!proposal.reverse && !proposal.draftOnly && proposal.delta) {
+                if (proposal.reverse && !proposal.draftOnly && proposal.delta) {
+                    const digest = guideDigest(command.files.find(f => f.path === proposal.path).content);
+                    const source = state.entries.find(e => e.guides?.some(g => g.digest === digest));
+                    if (source) {
+                        proposal.sourceId = source.id;
+                        owner.pendingGuide = {token: state.token, id: source.id, reverse: true,
+                            revision: source.guides.find(g => g.digest === digest).revision};
+                    }
+                } else if (!proposal.reverse && !proposal.draftOnly && proposal.delta) {
                     const target = command.files.find(f => f.path === proposal.path);
                     owner.pendingGuide = {token: state.token, id: command.id, revision: proposal.evidence.revision,
                         digest: guideDigest(target.content + proposal.delta)};

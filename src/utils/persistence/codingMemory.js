@@ -27,6 +27,8 @@ const command = z.discriminatedUnion('op', [
     ...libraryCommands(target, outcomeFiles),
     ...capacityCommands(version),
     z.strictObject({op: z.literal('linkGuidance'), ...target}),
+    z.strictObject({op: z.literal('guidanceChoice'), ...target, revision: z.int().positive(),
+        choice: z.enum(['private', 'reopened'])}),
     z.strictObject({op: z.literal('attribute'), ...target, attribution}),
     ...strategyCommands(target, outcomeFiles),
     z.strictObject({op: z.literal('review'), ...version, id: z.uuid().optional(), reviewed: z.literal(true),
@@ -50,6 +52,8 @@ const revision = z.strictObject({
     restoredFrom: z.int().positive().optional(), updated: z.int().nonnegative(),
 });
 const envelope = z.strictObject({
+    reviews: z.array(z.strictObject({revision: z.int().positive(), updated: z.int().nonnegative(),
+        action: z.enum(['private', 'reopened', 'applied', 'reversed'])})).max(16).optional(),
     guides: guideSchema.optional(),
     attribution: attribution.optional(),
     strategy: strategySchema.optional(),
@@ -157,16 +161,30 @@ export function createCodingMemory(client, services) {
             result = await client.request(op, {scope, token, enabled: data.enabled});
         } else if (op === 'clear' || op === 'forget') {
             result = await client.request(op, {scope, token, id});
-        } else if (op === 'linkGuidance' || op === 'attribute' || op.startsWith('strategy')) {
+        } else if (op === 'linkGuidance' || op === 'guidanceChoice' || op === 'attribute' || op.startsWith('strategy')) {
             const state = await read(scope);
             const entry = state.entries.find(item => item.id === id);
             if (state.error || !entry || !state.enabled || state.token !== token) return {error: state.error || conflict};
-            if (op === 'linkGuidance') {
+            if (op === 'linkGuidance' || op === 'guidanceChoice') {
+                const last = entry.history.at(-1);
                 const guide = receipt?.guide;
-                if (!guide || guide.id !== id || guide.token !== token ||
-                    guide.revision !== entry.history.at(-1).revision) return {error: conflict};
-                entry.guides = [...(entry.guides || []).filter(g => g.digest !== guide.digest),
-                    {revision: guide.revision, digest: guide.digest}].slice(-8);
+                let action = data.choice;
+                let revision = data.revision;
+                if (op === 'guidanceChoice') {
+                    if (last.status !== 'curated' || last.revision !== revision ||
+                        !(last.decision?.shortcut || last.outcome?.claim === 'local source pass')) return {error: conflict};
+                } else {
+                    if (!guide || guide.id !== id || guide.token !== token) return {error: conflict};
+                    revision = guide.revision;
+                    action = guide.reverse ? 'reversed' : 'applied';
+                    // Keep ancestry even after removal. Restoring a snapshot can restore this guide.
+                    if (!guide.reverse) {
+                        if (revision !== last.revision) return {error: conflict};
+                        entry.guides = [...(entry.guides || []).filter(g => g.digest !== guide.digest),
+                            {revision, digest: guide.digest}].slice(-8);
+                    }
+                }
+                entry.reviews = [...(entry.reviews || []), {revision, updated: Date.now(), action}].slice(-16);
             } else if (op === 'attribute') {
                 if (!entry.history.at(-1).outcome?.rejected) return {error: conflict};
                 entry.attribution = data.attribution;

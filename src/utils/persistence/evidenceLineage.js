@@ -97,6 +97,12 @@ export function dispatchEvidence({state, records, citations, failures, previews,
     return combineEvidence([{version: 1, origin: randomUUID(), complete, edges, ...(external && {external})}]);
 }
 
+export function behaviorDigest(callback) {
+    const syntax = JSON.stringify(callback, (key, value) =>
+        /^(start|end|loc|extra|.*Comments)$/.test(key) ? undefined : value);
+    return guideDigest(syntax);
+}
+
 // Only a passing named acceptance execution qualifies. Hash the callback
 // syntax, ignoring formatting and the test's name, to deduplicate copies.
 export function checkedBehavior(files, checks) {
@@ -112,9 +118,7 @@ export function checkedBehavior(files, checks) {
                 c.arguments[0]?.value === item.testName);
             const callback = calls[0]?.arguments.at(-1);
             if (calls.length !== 1 || !['ArrowFunctionExpression', 'FunctionExpression'].includes(callback?.type)) return [];
-            const syntax = JSON.stringify(callback, (key, value) =>
-                /^(start|end|loc|extra|.*Comments)$/.test(key) ? undefined : value);
-            return [{claim: guideDigest(item.description.trim()), test: guideDigest(syntax)}];
+            return [{claim: guideDigest(item.description.trim()), test: behaviorDigest(callback)}];
         });
     } catch { return []; }
 }

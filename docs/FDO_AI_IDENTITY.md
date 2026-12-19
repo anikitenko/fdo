@@ -52,7 +52,7 @@ Reduced-motion preferences disable animation. Forced-color mode uses the system 
 
 While coding work is active, the same mark appears in the macOS menu bar,
 Windows notification area, or a supported Linux tray. Its menu opens active
-editors, selects the AI Coding Agent tab, and opens its progress popover;
+editors, selects the AI Coding Assistant tab, and opens its progress popover;
 the icon disappears when the final operation ends, including cancellation,
 window closure, or renderer failure. Existing Dock/taskbar indicators remain.
 The tray uses a monochrome macOS template for automatic light/dark adaptation
