@@ -63,6 +63,26 @@ describe('SnapshotToolbarActions', () => {
     });
   });
 
+  test('a failed save emits one danger toast and no snapshotSaved notification', async () => {
+    render(<Wrapper><SnapshotToolbarActions /></Wrapper>);
+    const toaster = await AppToaster;
+    toaster.show.mockClear();
+    const events = jest.spyOn(virtualFS.notifications, 'addToQueue');
+    jest.spyOn(Storage.prototype, 'setItem').mockImplementation(() => {
+      throw new DOMException('Storage full', 'QuotaExceededError');
+    });
+
+    await act(async () => {
+      fireEvent.click(screen.getByRole('button', {name: /Snapshot/i}));
+      await jest.advanceTimersByTimeAsync(500);
+    });
+
+    expect(toaster.show).toHaveBeenCalledTimes(1);
+    expect(toaster.show).toHaveBeenCalledWith(expect.objectContaining({intent: 'danger'}));
+    expect(events.mock.calls.map(([name]) => name)).not.toContain('snapshotSaved');
+    expect(screen.getByRole('button', {name: /Snapshot/i})).toBeEnabled();
+  });
+
   test('hotkey mod+shift+s triggers snapshot', async () => {
     const model = require('monaco-editor').editor.createModel('A', 'plaintext', require('monaco-editor').Uri.file('/a.ts'));
     virtualFS.createFile('/a.ts', model);

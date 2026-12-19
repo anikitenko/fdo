@@ -1,0 +1,66 @@
+.report {
+    display: grid;
+    grid-template-columns: minmax(0, 1fr);
+    gap: 10px;
+    margin: 8px 0 0;
+    font-size: 13px;
+    line-height: 1.5;
+    overflow-wrap: anywhere;
+}
+.candidate {
+    padding: 8px 12px;
+    border: 1px solid var(--coding-line);
+    border-radius: 10px;
+    background: var(--coding-entry);
+    min-width: 0;
+}
+.candidate[data-selected=true] { border-color: var(--coding-accent); background: var(--coding-tint); }
+.report .candidate .pick {
+    display: flex;
+    width: 100%;
+    align-items: center;
+    gap: 8px;
+    padding: 4px 0;
+    border: 0;
+    border-radius: 5px;
+    text-align: left;
+    color: var(--coding-ink);
+    font: inherit;
+    background: transparent;
+}
+.report .candidate button.pick { cursor: pointer; min-height: 32px; }
+.report .candidate:has(button.pick:enabled:hover) { border-color: var(--coding-accent); }
+.pick strong { flex: 1; min-width: 0; overflow-wrap: anywhere; }
+.pick > :first-child:not(strong) { color: var(--coding-accent); }
+.conflict { display: inline-flex; gap: 6px; align-items: center; color: var(--coding-warning); font-size: 12px; }
+.file, .checks { font-size: 12px; margin-top: 8px; }
+.file [data-fdo-trigger] { font: 12px/1.5 var(--coding-mono); }
+.checks [data-fdo-trigger] { color: var(--coding-muted); }
+.checks div { padding: 5px 0; border-bottom: 1px solid var(--coding-line); }
+.checks [data-result=failed], .candidate [role=alert] { color: var(--coding-danger); }
+.report .candidate .file pre {
+    max-height: min(24vh, 230px);
+    overflow: auto;
+    white-space: pre-wrap;
+    overflow-wrap: anywhere;
+    font: 12px/1.55 var(--coding-mono);
+    margin: 8px 0 0;
+    padding: 6px 0;
+    background: var(--coding-code);
+    border: 1px solid var(--coding-line);
+    border-radius: 8px;
+}
+.file pre span { display: block; padding: 1px 10px; background: color-mix(in srgb, currentColor 8%, transparent); }
+.file [data-change=added] { color: var(--coding-good); }
+.file [data-change=removed] { color: var(--coding-danger); }
+.finding {
+    border-left: 3px solid var(--coding-warning);
+    background: var(--coding-rail);
+    padding: 12px 14px;
+    border-radius: 8px;
+}
+.finding p { margin: 4px 0 0; }
+@media (max-width: 480px) {
+    .report .candidate .pick { flex-wrap: wrap; }
+    .pick strong { flex-basis: 75%; }
+}

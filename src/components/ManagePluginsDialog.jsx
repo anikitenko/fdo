@@ -59,6 +59,7 @@ import {
     STORAGE_JSON_CAPABILITY,
     SYSTEM_AI_ASSISTANTS_LIST_CAPABILITY,
     SYSTEM_AI_CAPABILITY,
+    AI_GATEWAY_HISTORY, AI_GATEWAY_TASKS,
     SYSTEM_AI_REQUEST_CAPABILITY, AI_INSPECT, AI_INTERACT, AI_LAUNCH, AI_DESKTOP,
 } from "../utils/plugins/security/pluginCapabilities";
 import {getPluginTrustTier} from "../utils/plugins/security/pluginTrustTier";
@@ -1683,56 +1684,18 @@ const SelectPluginPanel = ({
             requireConfirmation: null,
         },
     ]), []);
-    const aiCapabilityChildren = useMemo(() => ([
-        {
-            id: "ai-assistants-list",
-            title: "List assistants",
-            kind: "capability",
-            category: "AI",
-            description: "Allows plugin UI to list host-configured assistants for user selection.",
-            fallback: false,
-            userDefined: false,
-            capability: SYSTEM_AI_ASSISTANTS_LIST_CAPABILITY,
-            baseCapability: SYSTEM_AI_CAPABILITY,
-            allowedRoots: [],
-            allowedCwdRoots: [],
-            allowedOperationTypes: [],
-            allowedExecutables: [],
-            allowedEnvKeys: [],
-            timeoutCeilingMs: null,
-            requireConfirmation: null,
-        },
-        {
-            id: "ai-request",
-            title: "Send AI requests",
-            kind: "capability",
-            category: "AI",
-            description: "Allows plugin backend to route host AI tasks to a selected assistant.",
-            fallback: false,
-            userDefined: false,
-            capability: SYSTEM_AI_REQUEST_CAPABILITY,
-            baseCapability: SYSTEM_AI_CAPABILITY,
-            allowedRoots: [],
-            allowedCwdRoots: [],
-            allowedOperationTypes: [],
-            allowedExecutables: [],
-            allowedEnvKeys: [],
-            timeoutCeilingMs: null,
-            requireConfirmation: null,
-        },
-        ...[AI_INSPECT, AI_LAUNCH, AI_INTERACT, AI_DESKTOP].map(capability => ({
-            id: capability, capability, baseCapability: SYSTEM_AI_CAPABILITY,
-            title: capability === AI_DESKTOP ? "Control desktop apps" : capability === AI_LAUNCH ? "Launch isolated browser" : capability === AI_INSPECT ? "Inspect a browser tab" : "Interact with a browser tab",
-            description: capability === AI_DESKTOP ? "Share desktop content with Codex through an assigned MCP server. Approve sharing and actions individually or allow them for one app session." : capability === AI_LAUNCH
-                ? "Request a temporary Firefox or WebKit window. You choose and approve the page in FDO. Includes inspection."
-                : capability === AI_INSPECT
-                ? "Share a selected tab’s page structure and control labels with an assistant after approval. Includes AI requests."
-                : "Allow requests to click buttons in the selected tab. Each click needs approval. Includes inspection.",
-            kind: "capability", category: "AI", fallback: false, userDefined: false,
+    const aiCapabilityChildren = useMemo(() => [
+        SYSTEM_AI_ASSISTANTS_LIST_CAPABILITY, SYSTEM_AI_REQUEST_CAPABILITY, AI_GATEWAY_HISTORY, AI_GATEWAY_TASKS,
+        AI_INSPECT, AI_LAUNCH, AI_INTERACT, AI_DESKTOP,
+    ].map(capability => {
+        const {title, description} = getCapabilityPresentation(capability);
+        return {
+            id: capability, capability, title, description, baseCapability: SYSTEM_AI_CAPABILITY,
+            kind: 'capability', category: 'AI', fallback: false, userDefined: false,
             allowedRoots: [], allowedCwdRoots: [], allowedOperationTypes: [], allowedExecutables: [], allowedEnvKeys: [],
-            timeoutCeilingMs: null, requireConfirmation: true,
-        })),
-    ]), []);
+            timeoutCeilingMs: null, requireConfirmation: [AI_INSPECT, AI_LAUNCH, AI_INTERACT, AI_DESKTOP].includes(capability) || null,
+        };
+    }), []);
     const scopeCapabilitiesByBase = useMemo(() => {
         return BASE_PRIVILEGED_CAPABILITIES.reduce((groups, baseCapability) => {
             groups[baseCapability] = scopeCapabilities.filter((item) => item.baseCapability === baseCapability);

@@ -1,3 +1,4 @@
+import {GATEWAY_HANDLER, pluginGateway} from '../../ai/gateway/aiGateway';
 import {watchRegistryPlugin} from '../security/registryVerificationWatch';
 import {createSharedLogicBroker} from './sharedLogicBroker.cjs';
 import {confirmDesktopAction} from './confirmDesktopAction.cjs';
@@ -426,6 +427,7 @@ const PluginManager = {
         return this.pluginDiagnosticsByPlugin?.[id] || null;
     },
     async resolveBackendBridgeResponse(pluginId, payload = {}, correlationId = "") {
+        const caller = this.loadedPlugins?.[pluginId];
         const normalizedHandler = String(payload?.handler || "").trim();
         if (normalizedHandler === PLUGIN_TRAY_HANDLER) return pluginTray.request(pluginId, payload?.content);
         const grantedCapabilities = this.loadedPlugins?.[pluginId]?.grantedCapabilities || [];
@@ -435,6 +437,10 @@ const PluginManager = {
             : [];
         const requestPayload = payload?.content && typeof payload.content === "object" ? payload.content : {};
 
+        if (normalizedHandler === GATEWAY_HANDLER) {
+            return pluginGateway({pluginId, declared: declaredCapabilities, granted: caller?.grantedCapabilities || [],
+                current: () => !!caller?.ready && this.loadedPlugins?.[pluginId] === caller}, requestPayload);
+        }
         if (normalizedHandler === FDO_AI_LIST_ASSISTANTS_HANDLER_ID) {
             return await handleHostAiAssistantsListRequest(requestPayload, {
                 pluginId,

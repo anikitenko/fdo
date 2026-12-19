@@ -11,6 +11,7 @@ import {organizationRegistries} from '../../system/organizationRegistries';
 import {inspectReleaseArchive} from '../publishing/registryPolicy/release-archive';
 import {MAX_ARCHIVE_BYTES} from '../publishing/registryPolicy/source-archive';
 import {verifyRegistryPluginDirectory} from '../../system/registryPluginVerification';
+import {HOST_PLUGIN_FEATURE_FLAGS} from '../../sdk/pluginHostContract';
 import {inspectSourcePluginCompatibility} from '../../sdk/pluginCompatibilityHost';
 import {assertPluginCompatibility} from '../../sdk/pluginCompatibility';
 
@@ -114,7 +115,9 @@ async function prepareRelease({id, version, registryId}, {pluginsDir, store, nor
     onProgress({phase: 'downloading', name, action, installedVersion: previousVersion || null});
     const bytes = await (connection && download === downloadRegistryArchive ? download(release, fetch, origin) : download(release));
     onProgress({phase: 'verifying'});
-    const archive = await inspect(bytes);
+    // Existing signed releases can predate feature declarations. Check each
+    // inferred requirement against this host without rewriting the signed source.
+    const archive = await inspect(bytes, undefined, HOST_PLUGIN_FEATURE_FLAGS);
     if (!archive.embeddedSigning || !archive.proposal || archive.proposal.pluginId !== id || archive.proposal.metadata.version !== version)
         throw new Error('Archive identity does not match the requested registry release.');
     onProgress({phase: 'verifying', name: archive.proposal.metadata.name});

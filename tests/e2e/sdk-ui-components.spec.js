@@ -85,16 +85,25 @@ test('bundled frontend UI mounts under plugin CSP, restores focus and disposes p
         const initialCleanups = await frame.locator('main').evaluate(()=>window.__sdkUiTest.cleanups.length);
         const diagnostics = await frame.locator('main').evaluate(()=>({error:window.__sdkUiTest.error,controllers:window.__sdkUiTest.controllers?.length,states:window.__sdkUiTest.controllers?.map(c=>c.getState())}));
         expect(diagnostics, JSON.stringify(diagnostics)).toMatchObject({controllers:3});
+        // The entire transition can finish between a Playwright click and the
+        // next IPC round trip. Observe the opening event on the exact target.
+        await frame.locator('main').evaluate(root => {
+            const fades = window.__sdkUiTest.fades = new WeakSet();
+            root.addEventListener('transitionstart', event => {
+                if (event.propertyName === 'opacity' && !event.pseudoElement) fades.add(event.target);
+            });
+        });
+        const expectFade = locator => expect.poll(() => locator.evaluate(node => window.__sdkUiTest.fades.has(node))).toBe(true);
         const dialog = frame.getByRole('dialog', {name:'SDK settings'});
         await frame.getByRole('button',{name:'Open dialog',exact:true}).click();
         await expect(dialog).toBeVisible();
-        expect(await dialog.evaluate(node=>node.getAnimations().some(animation=>animation.transitionProperty==='opacity'))).toBe(true);
+        await expectFade(dialog);
         expect(await dialog.evaluate(node=>node.contains(document.activeElement))).toBe(true);
         await dialog.press('Escape'); await expect(dialog).toBeHidden();
         await expect(frame.getByRole('button',{name:'Open dialog',exact:true})).toBeFocused();
         await frame.getByRole('button',{name:'Open popover',exact:true}).click();
         await expect(frame.getByRole('region',{name:'SDK details'})).toBeVisible();
-        expect(await frame.getByRole('region',{name:'SDK details'}).evaluate(node=>node.getAnimations().some(animation=>animation.transitionProperty==='opacity'))).toBe(true);
+        await expectFade(frame.getByRole('region',{name:'SDK details'}));
         await frame.getByRole('region',{name:'SDK details'}).press('Escape');
         await expect(frame.getByRole('region',{name:'SDK details'})).toBeHidden();
         await expect(frame.locator('#toast-feedback')).toBeVisible();

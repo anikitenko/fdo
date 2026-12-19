@@ -123,6 +123,7 @@ contextBridge.exposeInMainWorld('electron', {
         },
     },
     aiChat: {
+        gatewayTask: data => ipcRenderer.invoke(AiChatChannels.GATEWAY_TASK, data),
         getSessions: () => ipcRenderer.invoke(AiChatChannels.SESSIONS_GET),
         listSessions: () => ipcRenderer.invoke(AiChatChannels.SESSIONS_LIST),
         getSession: id => ipcRenderer.invoke(AiChatChannels.SESSION_GET, id),
@@ -151,6 +152,21 @@ contextBridge.exposeInMainWorld('electron', {
         }
     },
     aiCodingAgent: {
+        getNativeTheme: () => ipcRenderer.invoke(AiCodingAgentChannels.GET_NATIVE_THEME),
+        onNativeThemeChanged: callback => {
+            const listener = (_event, theme) => {
+                if (theme === 'light' || theme === 'dark') callback(theme);
+            };
+            ipcRenderer.on(AiCodingAgentChannels.NATIVE_THEME_CHANGED, listener);
+            return () => ipcRenderer.removeListener(AiCodingAgentChannels.NATIVE_THEME_CHANGED, listener);
+        },
+        onMemoryChanged: callback => {
+            const listener = () => callback();
+            ipcRenderer.on(AiCodingAgentChannels.MEMORY_CHANGED, listener);
+            return () => ipcRenderer.removeListener(AiCodingAgentChannels.MEMORY_CHANGED, listener);
+        },
+        memory: command => ipcRenderer.invoke(AiCodingAgentChannels.MEMORY, command),
+        gatewayTask: data => ipcRenderer.invoke(AiCodingAgentChannels.GATEWAY_TASK, data),
         setActivity: (active, progress) => ipcRenderer.send(AiCodingAgentChannels.SET_ACTIVITY, active === true, progress),
         onOpenActivity: callback => {
             const listener = () => callback();
@@ -203,6 +219,9 @@ contextBridge.exposeInMainWorld('electron', {
             test: config => ipcRenderer.invoke(SettingsChannels.observability.TEST, config),
             retry: () => ipcRenderer.invoke(SettingsChannels.observability.RETRY),
             trace: id => ipcRenderer.invoke(SettingsChannels.observability.TRACE, id),
+            gateway: days => ipcRenderer.invoke(SettingsChannels.observability.GATEWAY, days),
+            verifyGateway: report => ipcRenderer.invoke(SettingsChannels.observability.VERIFY, report),
+            clearGateway: () => ipcRenderer.invoke(SettingsChannels.observability.CLEAR),
         },
         gitops: {
             list: () => ipcRenderer.invoke(SettingsChannels.gitops.LIST),
@@ -368,6 +387,7 @@ contextBridge.exposeInMainWorld('electron', {
         deactivateAll: () => ipcRenderer.invoke(PluginChannels.DEACTIVATE_ALL),
         deployToMainFromEditor: (data) => ipcRenderer.invoke(PluginChannels.DEPLOY_FROM_EDITOR, data),
         saveAndCloseFromEditor: (data) => ipcRenderer.invoke(PluginChannels.SAVE_FROM_EDITOR, data),
+        checkPublishing: files => ipcRenderer.invoke(PluginChannels.CHECK_PUBLISHING, files),
         typecheck: (data) => ipcRenderer.invoke(PluginChannels.TYPECHECK, data),
         build: (data) => ipcRenderer.invoke(PluginChannels.BUILD, data),
         runTests: (data) => ipcRenderer.invoke(PluginChannels.RUN_TESTS, data),

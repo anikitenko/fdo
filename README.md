@@ -6,7 +6,7 @@ FDO (Flex DevOps) is a modular, plugin-driven DevOps platform built with Electro
 
 - **Plugin System**: Modular architecture with secure, versioned plugins
 - **Code Editor**: Built-in Monaco-based editor for plugin development
-- **AI Coding Agent**: Intelligent coding assistant integrated into the editor (NEW!)
+- **AI Coding Assistant** can [resume interrupted repairs with the AI Gateway](docs/ai-gateway.md) in the editor.
 - **Live UI**: IDE-connected UI preview, source selection, batched component/text/CSS editing with Undo/Redo, reviewed apply and restore points
 - **Certificate Management**: Built-in PKI for plugin signing and trust
 - **SDK**: Comprehensive SDK for building plugins with rich UI capabilities
@@ -33,19 +33,16 @@ inside FDO and are included in the ZIP.
 Follow [workshop 3: from plugin to standalone Docker app](examples/workshop/3/README.md)
 for a hands-on local exercise using the workshop 2 GitHub Release Monitor.
 
-## AI Coding Agent
+## AI Coding Assistant
 
+Open the **AI Coding Assistant** tab to work in the companion window while
+monitoring tasks in the editor. Shift-click the tab to work inline. Start
+a task or create a plugin, inspect what the assistant will receive and
+review proposed changes before applying them. The timer opens **Live activity**.
 
-The AI Coding Agent provides intelligent coding assistance directly in the FDO editor:
-
-- **Generate Code**: Create new code from natural language descriptions
-- **Edit Code**: Modify selected code with AI-powered suggestions
-- **Explain Code**: Get detailed explanations of code functionality
-- **Fix Code**: Debug and repair code with AI assistance
-
-The AI agent is **FDO SDK-aware** and understands plugin architecture, helping you build better plugins faster.
-
-[Learn more about the AI Coding Agent](docs/AI_CODING_AGENT.md)
+[Workflow and shortcuts](docs/AI_CODING_RELIABILITY.md) ·
+[Gateway and recovery](docs/AI_CODING_AGENT.md) ·
+[FDO Design System and interactive gallery](docs/FDO_DESIGN_SYSTEM.md)
 
 ## Quick Start
 
@@ -410,7 +407,7 @@ export default class MyPlugin extends FDO_SDK implements FDOInterface {
 }
 ```
 
-Use the AI Coding Agent in the editor to generate plugins automatically!
+Use the AI Coding Assistant in the editor to generate plugins automatically!
 
 ## Testing
 
@@ -503,7 +500,7 @@ current UI. Notification diagnostics redact common credential forms and private 
 - [Accessibility goals and reporting](ACCESSIBILITY.md)
 - [Security policy and private reporting](SECURITY.md)
 - [GitOps repository collections](docs/GITOPS.md)
-- [AI Coding Agent Documentation](docs/AI_CODING_AGENT.md)
+- [AI Coding Assistant Documentation](docs/AI_CODING_AGENT.md)
 - [Plugin sidebar, quickbar, and tray actions](docs/PLUGIN_UI_ACTIONS.md)
 - [New plugin templates](docs/PLUGIN_TEMPLATES.md)
 - [Plugin support declarations, version sources and default ranges](docs/PLUGIN_COMPATIBILITY.md)

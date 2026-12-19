@@ -1,5 +1,5 @@
 import {MenuDivider, MenuItem, Menu, NonIdealState, KeyComboTag} from "@blueprintjs/core";
-import React, {useEffect, useMemo, useState} from "react";
+import React, {useEffect, useMemo, useRef, useState} from "react";
 import {Omnibar} from "@blueprintjs/select";
 import PropTypes from "prop-types";
 
@@ -204,6 +204,20 @@ function renderGroupedInitialContent(actions, onSelect) {
 export const CommandBar = ({show, actions, setShow}) => {
     const [query, setQuery] = useState("");
 
+    const pendingAction = useRef(null);
+    const selectAction = action => {
+        if (action.disabled) return;
+        // Wait for the omnibar to restore focus before opening another popover.
+        if (action.performAfterClose) pendingAction.current = action;
+        else action.perform();
+        setShow(false);
+    };
+    const onClosed = () => {
+        const action = pendingAction.current;
+        pendingAction.current = null;
+        action?.perform();
+    };
+
     const debouncedSetQuery = useMemo(() => debounce(setQuery, 150), [setQuery]);
     const orderedActions = useMemo(() => orderActions(actions), [actions]);
     useEffect(() => {
@@ -226,19 +240,12 @@ export const CommandBar = ({show, actions, setShow}) => {
             itemsEqual="id"
             itemDisabled={item => !!item.disabled}
             itemListRenderer={itemListRenderer}
-            onItemSelect={(item) => {
-                if (item.disabled) return;
-                item.perform();
-                setShow(false);
-            }}
+            onItemSelect={selectAction}
+            overlayProps={{onClosed}}
             onClose={() => setShow(false)}
             resetOnSelect
             resetOnClose
-            initialContent={renderGroupedInitialContent(orderedActions, (action) => {
-                if (action.disabled) return;
-                action.perform();
-                setShow(false);
-            })}
+            initialContent={renderGroupedInitialContent(orderedActions, selectAction)}
             inputProps={{
                 leftIcon: "search",
                 placeholder: "Search commands...",

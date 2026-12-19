@@ -4,6 +4,12 @@ on:
   pull_request:
     paths:
       - 'plugin-development/**'
+      - 'src/plugin_host.html'
+      - 'src/assets/js/**'
+      - 'src/assets/css/**'
+      - 'src/components/plugin/**'
+      - 'examples/userscript-studio/**'
+      - 'examples/desktop-studio/**'
       - 'src/components/editor/utils/**'
       - 'src/utils/ai/codex/**'
       - 'src/ipc/aiExtensions.js'
@@ -13,6 +19,7 @@ on:
       - 'package*.json'
       - 'docs/**'
       - 'tests/unit/plugin-*.test.js'
+      - 'tests/unit/publishing-*.test.js'
       - 'src/utils/system/**'
       - 'src/utils/plugins/**'
       - 'scripts/*workspace-cli*.cjs'
@@ -54,7 +61,7 @@ jobs:
       - name: Verify MCP workspace authorization over stdio
         if: runner.os != 'Windows'
         run: node --test services/plugin-mcp/server.test.mjs
-      - run: npm run test:unit -- --runInBand tests/unit/plugin-development-toolkit.test.js tests/unit/plugin-starter-templates.test.js tests/unit/cli-scaffold.test.js tests/unit/ai-extensions-ipc.test.js tests/unit/live-ui-static-preview.test.js
+      - run: npm run test:unit -- --runInBand tests/unit/plugin-development-toolkit.test.js tests/unit/publishing-workspace.test.js tests/unit/publishing-check.test.js tests/unit/publishing-injected-libraries.test.js tests/unit/plugin-request-bridge.test.js tests/unit/plugin-starter-templates.test.js tests/unit/cli-scaffold.test.js tests/unit/ai-extensions-ipc.test.js tests/unit/live-ui-static-preview.test.js
       - name: Verify MCP discovery and store-free feedback on Windows
         if: runner.os == 'Windows'
         run: node --test --test-name-pattern='catalog and unapproved workspace|developer feedback needs neither' services/plugin-mcp/server.test.mjs
@@ -67,6 +74,7 @@ jobs:
           fdo init "$work"
           fdo validate "$work" > artifacts-workspace/validation.json
           node -e "console.log(require('./artifacts-workspace/validation.json').data.capabilities)"
+          fdo validate "$work" --publishing > artifacts-workspace/publishing.json
           fdo compile "$work"
           fdo test "$work" > artifacts-workspace/tests.json
           fdo package "$work" -o artifacts-workspace/source.zip > artifacts-workspace/package.json

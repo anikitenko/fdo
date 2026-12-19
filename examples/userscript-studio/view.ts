@@ -105,8 +105,8 @@ export function studioActions() {
                 if (!empty) editor?.resize();
             }
             let busy = false,
-                checking = 0,
-                polling = 0,
+                checking: ReturnType<typeof setTimeout> | undefined,
+                polling: ReturnType<typeof setTimeout> | undefined,
                 revision = 0;
             let agents: AIAssistant[] = [],
                 granted: string[] = [];
@@ -152,7 +152,7 @@ export function studioActions() {
             let choosing = false,
                 site = '',
                 tabEpoch = 0,
-                tabTimer = 0;
+                tabTimer: ReturnType<typeof setTimeout> | undefined;
             const picker = (action: string) =>
                 engine.value
                     ? call('studio.browser', {
@@ -167,7 +167,7 @@ export function studioActions() {
                 stopPreview();
                 clearPreview();
                 includeDraft.checked = false;
-                window.clearTimeout(tabTimer);
+                clearTimeout(tabTimer);
                 if (choosing || site) void picker('clear').catch(() => {});
                 site = '';
                 choosing = false;
@@ -423,10 +423,10 @@ export function studioActions() {
                     'Tests use a disposable sample page without your browser login or Tampermonkey APIs.',
                 );
                 const n = ++revision;
-                window.clearTimeout(checking);
+                clearTimeout(checking);
                 text('diagnostics', source() ? 'Checking metadata…' : 'Scripts run only when you choose Test script.');
                 if (source())
-                    checking = window.setTimeout(() => {
+                    checking = setTimeout(() => {
                         void call('studio.review', { source: source() })
                             .then((result) => {
                                 if (n === revision) {
@@ -476,13 +476,10 @@ export function studioActions() {
                     item.text =
                         name + ' · ' + (item.disabled ? String(state || 'unavailable').replace(/-/g, ' ') : 'Isolated');
                     if (state === 'not-installed' || state === 'missing-dependencies') {
-                        const linux = /Linux/i.test(navigator.platform);
-                        const command = 'npx playwright@1.64.1 install ' + (linux ? '--with-deps ' : '') + item.value;
+                        const command = installHelp(item.value);
                         notes.push(
                             name +
-                                ' setup in ' +
-                                (/Win/i.test(navigator.platform) ? 'PowerShell' : 'Terminal') +
-                                ' · ' +
+                                ' setup in Terminal or PowerShell · ' +
                                 command +
                                 (state === 'missing-dependencies'
                                     ? ' · Restart FDO after installing dependencies.'
@@ -498,6 +495,9 @@ export function studioActions() {
                     );
                 text('engine-help', notes.join(' · '));
                 controls();
+            }
+            function installHelp(browsers: string) {
+                return 'npx playwright@1.64.1 install ' + browsers + ' (on Linux, add --with-deps after install)';
             }
             function modes(reset: boolean) {
                 stage(
@@ -584,7 +584,7 @@ export function studioActions() {
             click('choose-tab', async () => {
                 if (busy || choosing) return;
                 const epoch = ++tabEpoch;
-                window.clearTimeout(tabTimer);
+                clearTimeout(tabTimer);
                 choosing = true;
                 site = '';
                 controls();
@@ -615,7 +615,7 @@ export function studioActions() {
                             stage('awaiting-tab', 'Choose a tab');
                             text('status', 'Select a tab in the Playwright window in the selected browser.');
                         } else if (state.phase !== 'awaiting-approval') throw Error('TAB_CLOSED');
-                        tabTimer = window.setTimeout(() => void checkTab('status'), choosing ? 500 : 4000);
+                        tabTimer = setTimeout(() => void checkTab('status'), choosing ? 500 : 4000);
                     } catch (error) {
                         if (epoch !== tabEpoch || events.signal.aborted) return;
                         releaseTab();
@@ -672,7 +672,7 @@ export function studioActions() {
                                 ? 'Preparing the report…'
                                 : phases[state.phase]) + evidence,
                         );
-                        polling = window.setTimeout(poll, 650);
+                        polling = setTimeout(poll, 650);
                         return;
                     }
                     if (state.phase === 'completed' && investigating) {
@@ -712,7 +712,7 @@ export function studioActions() {
                 }
                 finish();
             }
-            text('shortcut', /Mac/.test(navigator.platform) ? '⌘ Enter' : 'Ctrl + Enter');
+            text('shortcut', 'Ctrl + Enter or ⌘ Enter');
             input.addEventListener(
                 'keydown',
                 (e) => {
@@ -795,7 +795,7 @@ export function studioActions() {
             });
             for (const id of ['copy', 'copy-report'])
                 click(id, async () => {
-                    const reply = await window.createBackendReq('requestPrivilegedAction', {
+                    const content = {
                         correlationId: 'copy-' + Date.now(),
                         request: {
                             action: 'system.clipboard.write',
@@ -804,6 +804,10 @@ export function studioActions() {
                                     ? { text: report, reason: 'Copy investigation report' }
                                     : { text: source(), reason: 'Copy the reviewed userscript' },
                         },
+                    };
+                    const reply = await window.createBackendReq('UI_MESSAGE', {
+                        handler: 'requestPrivilegedAction',
+                        content,
                     });
                     text('status', reply?.ok ? 'Copied to clipboard.' : 'Check clipboard write permission.');
                 });
@@ -927,7 +931,7 @@ export function studioActions() {
                             stage('running', 'Previewing');
                             text('status', 'Loading the copy and comparing the draft offline…');
                         } else if (state.phase !== 'awaiting-approval') throw Error('REQUEST_FAILED');
-                        await new Promise((resolve) => window.setTimeout(resolve, 450));
+                        await new Promise((resolve) => setTimeout(resolve, 450));
                     }
                 } finally {
                     if (ticket === previewEpoch) stopPreview();
@@ -1009,9 +1013,7 @@ export function studioActions() {
                 text(
                     'lab-help',
                     missing.length
-                        ? 'Install missing browsers and reopen this view · npx playwright@1.64.1 install ' +
-                              (/Linux/i.test(navigator.platform) ? '--with-deps ' : '') +
-                              missing.join(' ')
+                        ? 'Install missing browsers and reopen this view · ' + installHelp(missing.join(' '))
                         : '960 × 540 viewport · 600 ms observation · Optional check for a visible element after the script runs.',
                 );
                 labControls();
@@ -1166,7 +1168,7 @@ export function studioActions() {
                         return;
                     }
                     if (['idle', 'cancelled'].includes(state.phase)) return text('lab-status', 'AI review stopped.');
-                    await new Promise((resolve) => window.setTimeout(resolve, 600));
+                    await new Promise((resolve) => setTimeout(resolve, 600));
                 }
             }
             function stopLab() {
@@ -1226,7 +1228,7 @@ export function studioActions() {
                                 'lab-status',
                                 state.done + ' of ' + engines.length + ' complete · Testing ' + names[state.engine],
                             );
-                        await new Promise((resolve) => window.setTimeout(resolve, 450));
+                        await new Promise((resolve) => setTimeout(resolve, 450));
                     }
                 } catch (error) {
                     if (ticket === epoch)
@@ -1287,7 +1289,7 @@ export function studioActions() {
             });
             click('clear', () => confirmChange('Delete all saved versions?', () => loadHistory({ clear: true })));
             try {
-                editor = (window as any).ace.edit('studio-editor');
+                editor = window.ace.edit('studio-editor');
                 editor.session.setUseWorker(false);
                 editor.session.setMode('ace/mode/javascript');
                 editor.setTheme('ace/theme/one_dark');
@@ -1310,8 +1312,8 @@ export function studioActions() {
                 stopLab();
                 releaseTab();
                 events.abort();
-                window.clearTimeout(checking);
-                window.clearTimeout(polling);
+                clearTimeout(checking);
+                clearTimeout(polling);
                 if (busy) void call('studio.cancel').catch(() => {});
                 editor?.destroy();
             };

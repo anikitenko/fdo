@@ -82,10 +82,14 @@ function openObservabilityDatabase(filename) {
                 case 'overview': return {
                     counts: Object.fromEntries(['usage_entries', 'runtime_samples', 'startup_events', 'traces'].map(table => [table, db.prepare(/* language=SQLite */ `SELECT count(*) AS count FROM ${table}`).get().count])),
                     exports: db.prepare(/* language=SQLite */ 'SELECT exportState AS state, count(*) AS count FROM traces GROUP BY exportState').all(),
-                    traces: db.prepare(/* language=SQLite */ `SELECT ${traceColumns} FROM traces ORDER BY createdAt DESC LIMIT ?`).all(boundedLimit(value.limit, 30)),
+                    traces: db.prepare(/* language=SQLite */ `SELECT ${traceColumns} FROM traces WHERE name <> 'AI Gateway task' ORDER BY createdAt DESC LIMIT ?`).all(boundedLimit(value.limit, 30)),
                     startups: db.prepare(/* language=SQLite */ 'SELECT createdAt, sessionId, event, elapsed, payload FROM startup_events ORDER BY createdAt DESC LIMIT 100').all().map(({payload, ...row}) => ({...row, ...JSON.parse(payload)})),
                     metrics: JSON.parse(db.prepare(/* language=SQLite */ 'SELECT payload FROM ai_metrics WHERE id = 1').get()?.payload || '{}'),
                 };
+                case 'gateway-history': return db.prepare(/* language=SQLite */ "SELECT payload FROM traces WHERE name = 'AI Gateway task' AND destination IS NULL AND createdAt >= ? ORDER BY createdAt DESC, rowid DESC LIMIT 201").all(value.since);
+                case 'gateway-verify': return db.prepare(/* language=SQLite */ "UPDATE traces SET status = ?, payload = ? WHERE name = 'AI Gateway task' AND destination IS NULL AND id = ?")
+                    .run(value.status, blob(value.payload), value.id).changes;
+                case 'gateway-clear': return db.prepare(/* language=SQLite */ "DELETE FROM traces WHERE name = 'AI Gateway task' AND destination IS NULL").run().changes;
                 case 'trace': return db.prepare(/* language=SQLite */ 'SELECT payload FROM traces WHERE id = ?').get(value.id)?.payload ?? null;
                 case 'due': return db.prepare(/* language=SQLite */ 'SELECT id, payload, attempts FROM traces WHERE destination = ? AND exportState = ? AND nextAttemptAt <= ? ORDER BY createdAt LIMIT 10')
                     .all(value.destination, 'pending', value.now ?? Date.now());

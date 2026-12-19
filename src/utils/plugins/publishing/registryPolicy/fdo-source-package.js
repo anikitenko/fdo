@@ -5,8 +5,18 @@ import { archiveEntryProblem } from './archive-path';
 import { validRange } from 'semver';
 import { isReservedPluginId } from './plugin-id';
 import { extractFdoSharedFunctions } from './fdo-shared-functions';
+import { checkFdoFeatures } from './fdo-features';
 import { extractFdoCapabilities } from './fdo-capabilities';
 import { extractFdoMetadata, metadataFields } from './fdo-metadata';
+export class FeatureRequirementsError extends UnsafeArchive {
+    issues;
+    capabilities;
+    constructor(issues, capabilities) {
+        super(issues.join('\n'));
+        this.issues = issues;
+        this.capabilities = capabilities;
+    }
+}
 function packageId(name) {
     const unscoped = name.replace(/^@/, '').replace(/\//g, '-').toLowerCase();
     const id = unscoped
@@ -22,7 +32,7 @@ function packageId(name) {
     return id;
 }
 /** Resolves static declarations only. FDO source is never loaded, built or executed. */
-export function validateFdoSourcePackage(files, subject) {
+export function validateFdoSourcePackage(files, subject, installHostFeatures) {
     function fail(message) {
         throw new UnsafeArchive(message);
     }
@@ -128,6 +138,8 @@ export function validateFdoSourcePackage(files, subject) {
             fail('Only versioned host-provided SDK/React dependencies are accepted; no installable third-party code.');
     }
     const compatibility = pkg.fdo?.compatibility;
+    if (!compatibility && pkg.fdo?.features !== undefined)
+        fail('MISPLACED_FEATURES: package.json: Move fdo.features to fdo.compatibility.features and declare fdo, sdk and api ranges.');
     const declared = subject
         ? manifest.compatibility
         : undefined;
@@ -137,10 +149,7 @@ export function validateFdoSourcePackage(files, subject) {
         !['fdo', 'sdk', 'api'].every((field) => typeof compatibility[field] === 'string' &&
             compatibility[field].trim() &&
             validRange(compatibility[field]) !== null) ||
-        Object.keys(compatibility).some((field) => !['fdo', 'sdk', 'api', 'features'].includes(field)) ||
-        (compatibility.features !== undefined &&
-            (!Array.isArray(compatibility.features) ||
-                compatibility.features.some((feature) => typeof feature !== 'string' || !feature.trim()))))
+        Object.keys(compatibility).some((field) => !['fdo', 'sdk', 'api', 'features'].includes(field)))
         fail('package.json must declare fdo.compatibility with non-empty fdo, sdk, and api ranges.');
     if (subject && (!declared ||
         Object.entries(compatibility).some(([key, value]) => canonicalJson(value) !==
@@ -154,6 +163,9 @@ export function validateFdoSourcePackage(files, subject) {
         fail(`Signed registry manifest does not match FDO metadata fields: ${mismatches.join(', ')}.`);
     const category = manifest?.category || pkg.fdo?.category || 'other';
     const capabilities = sourceDiagnostic(() => extractFdoCapabilities(files, source));
+    const features = checkFdoFeatures(files, source, pkg.fdo, subject ? undefined : installHostFeatures);
+    if (features.errors.length)
+        throw new FeatureRequirementsError(features.errors, capabilities);
     const id = packageId(pkg.name);
     if (subject &&
         (manifest.id !== id ||
@@ -170,6 +182,7 @@ export function validateFdoSourcePackage(files, subject) {
         category,
         capabilities,
         reviewMessages: [
+            ...features.notes,
             `Plugin ID "${id}" is derived from package.json name "${pkg.name}".`,
             `Compatibility and ${capabilities.length} capability value(s) were extracted from the source archive.`,
         ],

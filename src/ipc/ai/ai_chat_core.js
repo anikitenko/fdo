@@ -1,3 +1,4 @@
+import {maskPromptSecrets} from '../../utils/ai/gateway/promptSecrets';
 // src/main/ai/ai_chat_core.js
 import LLM from "../../utils/ai/providers/aiProviderClient";
 import {ollamaLlmOptions} from "../../utils/ai/providers/ollamaProvider.cjs";
@@ -1011,6 +1012,7 @@ function buildReplyContext(replyTarget) {
 }
 
 export async function prepareSessionMessage(sessionId, content, attachments, replyTo = null) {
+    content = maskPromptSecrets(content);
     const uiLanguage = getCurrentChatUiLanguage();
     const normalizedContent = String(content || "").trim();
     if (!normalizedContent && !replyTo?.id) throw new Error(getAiChatText(uiLanguage, "messageContentEmpty"));

@@ -16,7 +16,9 @@ export function parseAiWorkspacePlanResponse(response = "") {
         files.push({
             path: safePath,
             language: language || "",
-            content: content.trim(),
+            // Strip the fence separator only. Indentation and a source
+            // file's own final newline belong to the captured revision.
+            content: content.replace(/\r?\n$/, ''),
         });
     }
 

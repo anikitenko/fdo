@@ -112,13 +112,14 @@ test('inspects a source folder and awaits successful build/import instead of sub
         window.dispatchEvent(new Event('focus'));
         return '/fixture';
     });
-    window.electron.plugin.inspectFolder = jest.fn().mockResolvedValue({success: true, token: 'preview', proposedId: 'source-tools', metadata: {name: 'Source Tools'}, hasSource: true, hasCompiled: false, fileCount: 3, sourceEntry: 'index.ts'});
+    window.electron.plugin.inspectFolder = jest.fn().mockResolvedValue({success: true, token: 'preview', proposedId: 'source-tools', publishing: {valid: false, errors: ['DANGEROUS_RUNTIME_API: view.ts:1:1']}, metadata: {name: 'Source Tools'}, hasSource: true, hasCompiled: false, fileCount: 3, sourceEntry: 'index.ts'});
     let finish;
     window.electron.plugin.installFolder = jest.fn(() => new Promise(resolve => {finish = resolve;}));
     const close = jest.fn(); render(<CreatePluginDialog show close={close}/>);
     expect(screen.queryByLabelText(/download from URL/)).not.toBeInTheDocument();
     fireEvent.click(screen.getByRole('button', {name: 'Select folder'}));
     const install = await screen.findByRole('button', {name: 'Build and install plugin'});
+    expect(screen.getByText(/Registry source check failed/)).toBeInTheDocument();
     await waitFor(() => expect(install).toBeEnabled());
     fireEvent.click(install);
     await waitFor(() => expect(window.electron.plugin.installFolder).toHaveBeenCalledWith({token: 'preview', id: 'source-tools', mode: 'build'}));

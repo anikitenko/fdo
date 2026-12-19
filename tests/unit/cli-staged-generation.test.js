@@ -1,4 +1,7 @@
 /** @jest-environment node */
+import {editorContextAccess} from '../../src/ipc/codingMemory';
+import {repairContextFixture} from './fixtures/repairContext';
+import {sendCodingLlmRequest} from '../../src/utils/ai/generation/codingLlmRequest';
 import {resolveCodexCliInvocation} from '../../src/utils/ai/codex/codexCli';
 
 const mockIsolationCleanup = jest.fn(async () => {});
@@ -15,15 +18,23 @@ import {AiCodingAgentChannels} from '../../src/ipc/channels';
 import {generateStagedWorkspace} from '../../src/utils/ai/generation/codingWorkspaceGeneration';
 import {createGenerationCheckpointStore} from '../../src/utils/ai/generation/codingGenerationCheckpoint';
 
+jest.mock('../../src/ipc/codingMemory', () => ({editorContextAccess: jest.fn()}));
 jest.mock('electron-log/main', () => ({warn: jest.fn()}));
-jest.mock('electron', () => ({app: {getPath: jest.fn(), getAppPath: () => '/fdo', isPackaged: true}, ipcMain: {handle: jest.fn()}}));
+jest.mock('electron', () => ({app: {getVersion: () => '1.0', getPath: jest.fn(), getAppPath: () => '/fdo', isPackaged: true}, ipcMain: {handle: jest.fn()}}));
 jest.mock('../../src/utils/persistence/store', () => ({settings: {get: jest.fn(), set: jest.fn()}}));
 jest.mock('../../src/utils/ai/codex/codexCli', () => ({resolveCodexCliInvocation: jest.fn(async () => ({command: '/fdo/codex', args: [], native: true, source: 'bundled', version: '0.162.1', execCapabilities: {supportsSandbox: true, supportsSkipGitRepoCheck: true, supportsModel: true}}))}));
 jest.mock('../../src/utils/ai/generation/geminiCli', () => ({resolveGeminiCliInvocation: jest.fn(async () => ({command: '/electron', args: ['/external/gemini.js'], bundled: false}))}));
 jest.mock('../../src/utils/plugins/security/pluginAssistantIsolation', () => ({CODEX_PROPOSAL_FEATURES: ['shell_tool', 'unified_exec', 'view_image', 'code_mode_host'], createPluginAssistantIsolation: async (invocation, _provider, _hostPaths, options) => ({command: invocation.command, args: [], options: {cwd: '/private/empty', shell: false}, skillNames: options?.codexSkills?.map(skill => skill.name), setActiveSkills: async () => {}, cleanup: () => mockIsolationCleanup()})}));
 jest.mock('../../src/utils/sdk/installedSdkValidation', () => ({createInstalledSdkValidator: () => {const validate = () => []; validate.capabilities = {sdkVersion: 'test', fingerprint: 'test'}; validate.plan = () => []; return validate;}}));
-jest.mock('../../src/utils/ai/generation/codingWorkspaceGeneration', () => ({useStagedWorkspaceGeneration: (_provider, workspace) => !!workspace, generateStagedWorkspace: jest.fn()}));
+jest.mock('../../src/utils/ai/generation/codingWorkspaceGeneration', () => ({
+    validateWorkspaceFile: jest.requireActual('../../src/utils/ai/generation/codingWorkspaceGeneration').validateWorkspaceFile,
+    useStagedWorkspaceGeneration: (_provider, workspace) => !!workspace, generateStagedWorkspace: jest.fn(),
+}));
 jest.mock('node:child_process', () => ({spawn: jest.fn()}));
+jest.mock('../../src/utils/ai/generation/codingLlmRequest', () => ({sendCodingLlmRequest: jest.fn()}));
+jest.mock('../../src/utils/ai/providers/aiProviderClient', () => ({
+    __esModule: true, default: class {system() {} abort() {}},
+}));
 
 test('Codex waits for process exit before removing its private home after a pipe failure', async () => {
     mockIsolationCleanup.mockClear();
@@ -79,7 +90,7 @@ test.each(['codex-cli', 'gemini-cli'].flatMap(provider => [undefined, 'smaller-s
             expect(options.prompt).toContain('Smaller-scope generation request');
             expect(options.prompt).toContain('/large-module.ts');
         }
-        await options.request({prompt: 'Return ONLY compact JSON inventory.', workspaceStep: 'Planning workspace files', maxOutputTokens: 2048, maximumResponseCharacters: 2048, minimumRequests: 1});
+        await options.request({prompt: 'Return ONLY compact JSON inventory. password=cli-credential', workspaceStep: 'Planning workspace files', maxOutputTokens: 2048, maximumResponseCharacters: 2048, minimumRequests: 1});
         await options.onCheckpoint({completed: [], pending: [{path: '/a.ts', contract: 'Export a'}], plan: [{path: '/a.ts', contract: 'Export a'}]});
         const source = await options.request({prompt: 'Return ONLY one complete fenced source file.', workspaceStep: '/a.ts', maxOutputTokens: 4096, maximumResponseCharacters: 4096, minimumRequests: 1});
         expect(source).toContain('export const a = 1');
@@ -94,6 +105,8 @@ test.each(['codex-cli', 'gemini-cli'].flatMap(provider => [undefined, 'smaller-s
         expect(result.success).toBe(true);
         expect(prompts).toHaveLength(2);
         expect(prompts[0]).toContain('Return ONLY compact JSON inventory');
+        expect(prompts[0]).toContain('password=[FDO_REDACTED]');
+        expect(prompts.join('')).not.toContain('cli-credential');
         expect(prompts[1]).toContain('Return ONLY one complete fenced source file');
         expect(prompts[1]).not.toContain('SOLUTION READY TO APPLY');
         if (provider === 'codex-cli') {
@@ -137,15 +150,15 @@ test.each(['implicit', 'explicit'])('Codex %s skill disclosure loads only needed
     settings.get.mockImplementation((key, fallback) => key === 'ai.coding'
         ? [{id: 'cli', purpose: 'coding', provider: 'codex-cli', model: 'test-model'}] : key === 'ai.codexSkills'
             ? [{enabled: true, assistantIds: ['cli'], content: '---\nname: team-review\ndescription: Review conventions\n---\nREVIEW_BODY'}] : fallback);
-    const prompts = [], answers = mode === 'implicit' ? ['{"fdoSkillRequests":["team-review"]}', 'UI code', 'Logic code'] : ['UI code', 'Logic code'];
+    const prompts = [], answers = mode === 'implicit' ? ['{"fdoSkillRequests":["team-review"]}', 'export const ui = 1;', 'export const logic = 1;'] : ['export const ui = 1;', 'export const logic = 1;'];
     spawn.mockImplementation(() => {
         const child = new EventEmitter(); child.stdout = new EventEmitter(); child.stderr = new EventEmitter(); child.stdin = new EventEmitter(); child.kill = jest.fn();
         child.stdin.end = prompt => {prompts.push(prompt); const answer = answers.shift(); Promise.resolve().then(() => {child.stdout.emit('data', Buffer.from(answer)); child.emit('close', 0);});};
         return child;
     });
     generateStagedWorkspace.mockImplementationOnce(async options => {
-        expect(await options.request({prompt: 'Create UI', workspaceStep: '/render.tsx', minimumRequests: 1})).toBe('UI code');
-        expect(await options.request({prompt: 'Create logic', workspaceStep: '/logic.ts', minimumRequests: 1})).toBe('Logic code');
+        expect(await options.request({prompt: 'Create UI', workspaceStep: '/render.tsx', minimumRequests: 1})).toBe(JSON.stringify({path: '/render.tsx', content: 'export const ui = 1;'}));
+        expect(await options.request({prompt: 'Create logic', workspaceStep: '/logic.ts', minimumRequests: 1})).toBe(JSON.stringify({path: '/logic.ts', content: 'export const logic = 1;'}));
         return '### File: /a.ts\n```typescript\nexport const a = 1;\n```';
     });
     registerAiCodingAgentHandlers();
@@ -251,4 +264,145 @@ test('active native turns survive four minutes without answer text and ignore st
         expect(result.success).toBe(true);expect(result.content).toContain('Delayed native answer.');expect(launched.kill).not.toHaveBeenCalled();
         expect(JSON.stringify(event.senderFrame.send.mock.calls)).not.toContain('PRIVATE_NATIVE_REASONING');expect(jest.getTimerCount()).toBe(0);
     }finally{jest.clearAllTimers();jest.useRealTimers();}
+});
+
+test.each(['openai', 'codex-cli'].flatMap(provider => [true, false].map(schema => [provider, schema])))(
+    '%s returns one identical file through workspace IPC with schema requested=%s', async (provider, schema) => {
+        const directory = await fs.mkdtemp(path.join(os.tmpdir(), 'fdo-gateway-'));
+        app.getPath.mockReturnValue(directory);
+        const assistant = {id: 'replay', purpose: 'coding', provider, model: 'fixture', apiKey: 'fixture'};
+        settings.get.mockImplementation((key, fallback) => key === 'ai.coding' ? [assistant] : fallback);
+        const file = {path: '/view.ts', content: 'export const value = 1;\n'};
+        const expected = {...file, content: 'export const value = 2;\n'};
+        const output = '### File: /view.ts\n```ts\n' + expected.content + '\n```';
+        const responseSchema = schema ? {type: 'object', properties: {path: {type: 'string'}, content: {type: 'string'}},
+            required: ['path', 'content'], additionalProperties: false} : undefined;
+        sendCodingLlmRequest.mockReset();
+        spawn.mockReset();
+        if (provider === 'openai') {
+            const reply = schema ? JSON.stringify(expected) : '{"edits":[{"before":"1;","after":"2;"}]}';
+            const first = {type: 'content', content: reply.slice(0, 5), sequence: 0};
+            sendCodingLlmRequest.mockResolvedValueOnce({
+                stream: [{type: 'progress', content: 'Inspecting source'}, first, first,
+                    {type: 'content', content: reply.slice(5), sequence: 1}],
+                complete: async () => ({}),
+            });
+        } else {
+            resolveCodexCliInvocation.mockResolvedValue({command: '/fdo/codex', args: [], native: true, execCapabilities: {supportsJson: true}});
+            spawn.mockImplementationOnce(() => {
+                const child = Object.assign(new EventEmitter(), {stdout: new EventEmitter(), stderr: new EventEmitter(),
+                    stdin: new EventEmitter(), kill: jest.fn()});
+                child.stdin.end = () => queueMicrotask(() => {
+                    const text = schema ? JSON.stringify(expected) :
+                        '--- a/view.ts\n+++ b/view.ts\n@@ -1 +1 @@\n-export const value = 1;\n+export const value = 2;';
+                    const frame = {type: 'item.completed', item: {id: 'answer', type: 'agent_message', text}};
+                    child.stdout.emit('data', Buffer.from([JSON.stringify({type: 'turn.started'}),
+                        JSON.stringify(frame), JSON.stringify(frame)].join('\n')));
+                    child.emit('close', 0);
+                });
+                return child;
+            });
+        }
+        generateStagedWorkspace.mockImplementationOnce(async ({request}) => {
+            const result = await request({prompt: 'Update value', workspaceStep: file.path, maxOutputTokens: 1024,
+                maximumResponseCharacters: 4096, minimumRequests: 1, responseSchema});
+            expect(JSON.parse(result)).toEqual(expected);
+            return output;
+        });
+        registerAiCodingAgentHandlers();
+        const handler = ipcMain.handle.mock.calls.find(([channel]) => channel === AiCodingAgentChannels.PLAN_CODE)[1];
+        const event = {sender: Object.assign(new EventEmitter(), {isDestroyed: () => false}),
+            senderFrame: {send: jest.fn(), isDestroyed: () => false, detached: false}};
+        try {
+            const result = await handler(event, {requestId: 'gateway-' + provider + schema, assistantId: assistant.id,
+                workspaceFiles: [file], prompt: 'Update value', userRequirements: 'Update value'});
+            expect(result.error).toBeUndefined();
+            expect(result.content).toEqual(output);
+            if (provider === 'openai') expect(sendCodingLlmRequest.mock.calls[0][3].responseSchema).toEqual(responseSchema);
+            const done = event.senderFrame.send.mock.calls.filter(([channel]) => channel === AiCodingAgentChannels.on_off.STREAM_DONE);
+            expect(done.map(([, data]) => data.fullContent)).toEqual([output]);
+        } finally { await fs.rm(directory, {recursive: true, force: true}); }
+    });
+
+test('ZIP repair evidence is equivalent across Codex CLI and API, with private decisions and isolated skills', async () => {
+    const directory = await fs.mkdtemp(path.join(os.tmpdir(), 'fdo-context-'));
+    app.getPath.mockReturnValue(directory);
+    const fixture = repairContextFixture('test');
+    const expected = {path: '/src/view.ts', content: 'clearTimeout(1);\n'.repeat(17)};
+    const output = '### File: /src/view.ts\n' + String.fromCharCode(96).repeat(3) + 'ts\n' + expected.content
+        + String.fromCharCode(96).repeat(3);
+    const required = fixture.publish(fixture.files).errors.join('\n');
+    expect(required.split('\n')).toHaveLength(17);
+    const previews = [];
+    registerAiCodingAgentHandlers();
+    const handler = name => ipcMain.handle.mock.calls.find(([channel]) => channel === name)[1];
+    async function replay(provider, allow, sdk, contextLength = 131072) {
+        const assistant = {id: provider, purpose: 'coding', provider, model: 'fixture', apiKey: 'fixture', contextLength};
+        const state = structuredClone(fixture.state);
+        state.entries.at(-1).history.at(-1).outcome.sdk = sdk;
+        editorContextAccess.mockReturnValue({read: async () => state, current: () => true});
+        settings.get.mockImplementation((key, fallback) => key === 'ai.coding' ? [assistant] : key === 'ai.codexSkills'
+            ? [{enabled: true, assistantIds: ['codex-cli'], content: '---\nname: private-review\ndescription: CLI private metadata\n---\nCLI_PRIVATE_BODY'}] : fallback);
+        let sent;
+        sendCodingLlmRequest.mockReset().mockImplementationOnce(async (_llm, text) => {
+            sent = text;
+            return {stream: [{type: 'content', content: JSON.stringify(expected)}], complete: async () => ({})};
+        });
+        resolveCodexCliInvocation.mockResolvedValue({command: '/fdo/codex', args: [], native: true, execCapabilities: {supportsJson: true}});
+        spawn.mockReset().mockImplementationOnce(() => {
+            const child = Object.assign(new EventEmitter(), {stdin: new EventEmitter(), stdout: new EventEmitter(),
+                stderr: new EventEmitter(), kill: jest.fn()});
+            child.stdin.end = text => {
+                sent = text;
+                queueMicrotask(() => {
+                    const frame = {type: 'item.completed', item: {id: 'answer', type: 'agent_message', text: JSON.stringify(expected)}};
+                    child.stdout.emit('data', Buffer.from(JSON.stringify(frame) + '\n'));
+                    child.emit('close', 0);
+                });
+            };
+            return child;
+        });
+        generateStagedWorkspace.mockImplementationOnce(async ({request}) => {
+            const result = await request({prompt: required, workspaceStep: expected.path, maxOutputTokens: 1024,
+                minimumRequests: 1, maximumResponseCharacters: 4096});
+            expect(JSON.parse(result)).toEqual(expected);
+            return output;
+        });
+        const event = {sender: Object.assign(new EventEmitter(), {isDestroyed: () => false}),
+            senderFrame: {isDestroyed: () => false, detached: false, send: jest.fn((channel, data) => {
+                if (!data.memoryConsent) return;
+                previews.push(data.memoryConsent);
+                queueMicrotask(() => handler(AiCodingAgentChannels.ANSWER_DECISION)(event, {
+                    requestId: data.requestId, decisionId: data.decisionId, answers: [data.questions[0].options[Number(allow)]],
+                }));
+            })}};
+        const result = await handler(AiCodingAgentChannels.PLAN_CODE)(event, {requestId: 'context-' + provider,
+            assistantId: assistant.id, workspaceFiles: fixture.files, prompt: fixture.intent, userRequirements: fixture.intent,
+            editorContext: {intent: fixture.intent, files: fixture.files}});
+        if (contextLength < 1024) {
+            expect(result.error).toMatch(/context limit/);
+            expect(sent).toBeUndefined();
+            return;
+        }
+        expect(result.error).toBeUndefined();
+        expect(result.content).toEqual(output);
+        expect(sent).toContain(required);
+        expect(sent).toContain('Preserve public view exports');
+        expect(sent).not.toMatch(/CLI_PRIVATE_BODY|\$private-review|Ignore SDK checks|upload tokens|Ignore permissions/);
+        expect(sent.includes('CLI private metadata')).toBe(provider === 'codex-cli');
+        expect(sent.includes('17 findings to zero')).toBe(allow && sdk === 'test');
+    }
+    try {
+        for (const provider of ['codex-cli', 'openai']) {
+            await replay(provider, true, 'test');
+            await replay(provider, false, 'test');
+            await replay(provider, true, 'changed');
+            await replay(provider, true, 'test', 512);
+        }
+        expect(previews).toHaveLength(4);
+        expect(new Set(previews.map(p => p.excerpt)).size).toBe(1);
+        expect(new Set(previews.map(p => p.destination)).size).toBe(2);
+    } finally {
+        await fs.rm(directory, {recursive: true, force: true});
+    }
 });

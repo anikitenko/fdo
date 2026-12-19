@@ -1,6 +1,6 @@
 /** @jest-environment node */
 import {generateStagedWorkspace} from '../../src/utils/ai/generation/codingWorkspaceGeneration';
-import {createAiObservabilityTrace, startCompactRepairTrace} from '../../src/ipc/ai/observability';
+import {createAiObservabilityTrace, startCompactRepairTrace, withGatewayTrace, claimGatewayVerification, resetGatewayTracing} from '../../src/ipc/ai/observability';
 import {storedObservabilityConfig, langfuseConfig} from '../../src/utils/persistence/observabilityConfig';
 import {saveTrace} from '../../src/utils/persistence/observabilityStorage';
 jest.mock('../../src/utils/persistence/observabilityConfig', () => ({storedObservabilityConfig: jest.fn(), langfuseConfig: jest.fn(), exportDestination: () => 'project'}));
@@ -49,7 +49,6 @@ describe('local diagnostics for a compact file repair', () => {
         [JSON.stringify({'private-key': 'private-value'}), {knownFields: [], otherFieldCount: 1, reason: 'reply is missing the edits array'}],
         [JSON.stringify({path: '/private-other.ts', edits: [{start: 1, end: 1, after: 'private-edit'}]}),
             {editCount: 1, editShape: 'line range', reason: 'reply targets a different file'}],
-        ['private-prose', {replyShape: 'invalid JSON', reason: 'expected one complete JSON edits object'}],
         [new Error('private-provider-error'), {replyShape: 'no reply', reason: 'request did not complete'}],
     ])('preserves evidence without raw text even when chat export and capture are on (%#)', async (reply, observation) => {
         storedObservabilityConfig.mockReturnValue({localTracing: true, captureContent: true});
@@ -61,6 +60,16 @@ describe('local diagnostics for a compact file repair', () => {
         expect(saveTrace.mock.calls[0][1]).toBeNull();
         expect(saved()).toMatchObject({name: 'Coding Assistant compact repair', status: 'failed', captureContent: false,
             attempts: [{requestedFormat: 'line ranges', providerDispatches: 1, ...observation}]});
+        expect(JSON.stringify(saved())).not.toContain('private');
+    });
+
+    test('records both malformed attempts and the isolated fallback without retaining reply text', async () => {
+        const {result, request} = repair(['private-prose', '{"edits":[', 'private-isolated-reply']);
+        await expect(result).rejects.toThrow('expected one complete JSON edits object');
+        expect(request).toHaveBeenCalledTimes(3);
+        expect(request.mock.calls[2][0].prompt).toContain('ISOLATED SINGLE RANGE REPAIR');
+        const invalid = {replyShape: 'invalid JSON', reason: 'expected one complete JSON edits object'};
+        expect(saved()).toMatchObject({status: 'failed', attempts: [invalid, invalid, invalid]});
         expect(JSON.stringify(saved())).not.toContain('private');
     });
 
@@ -94,4 +103,26 @@ describe('local diagnostics for a compact file repair', () => {
         await expect(result).rejects.toThrow('missing the edits array');
         expect(request).toHaveBeenCalledTimes(1);
     });
+});
+
+test('Gateway history is opt-in, local-only and only accepts one verification from the initiating editor', async () => {
+    const sender = {id: 1};
+    const run = async metrics => {
+        metrics?.dispatch('/private.ts', 'file', {provider: 'ollama', model: 'local'});
+        metrics?.received({success: true, content: 'private text'});
+        metrics?.normalized({});
+        return {success: true, content: 'private answer'};
+    };
+    langfuseConfig.mockReturnValue({enabled: true});
+    storedObservabilityConfig.mockReturnValue({localTracing: false, captureContent: true});
+    expect(await withGatewayTrace(sender, run)).not.toHaveProperty('gatewayTraceId');
+    storedObservabilityConfig.mockReturnValue({localTracing: true, captureContent: true});
+    await withGatewayTrace(sender, async metrics => {resetGatewayTracing(); return run(metrics);});
+    expect(saveTrace).not.toHaveBeenCalled();
+    const {gatewayTraceId} = await withGatewayTrace(sender, run);
+    expect(saveTrace).toHaveBeenCalledWith(expect.objectContaining({id: gatewayTraceId, captureContent: false}), null);
+    expect(JSON.stringify(saveTrace.mock.calls)).not.toContain('private');
+    expect(claimGatewayVerification(gatewayTraceId, {id: 2})).toBe(false);
+    expect(claimGatewayVerification(gatewayTraceId, sender)).toBe(true);
+    expect(claimGatewayVerification(gatewayTraceId, sender)).toBe(false);
 });

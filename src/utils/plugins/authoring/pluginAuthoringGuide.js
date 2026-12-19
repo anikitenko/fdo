@@ -67,7 +67,7 @@ export const PLUGIN_UI_HELPERS = Object.freeze([
     "window.createBackendReq(type, data) for a UI event to request a registered backend handler",
     "window.waitForElement(selector, callback, timeout) for rendered UI elements",
     "await window.loadFdoUi() inside frontend setup loads bundled SDK /ui; mount view Elements, return controller cleanup; explicit async onAction must honor signal; omit absent ARIA options",
-    "window.executeInjectedScript(scriptContent) for a deliberately injected UI script",
+    "window.executeInjectedScript is excluded from registry publishing. Use SDK callbacks.",
     "window.addGlobalEventListener(eventType, callback) and window.removeGlobalEventListener(eventType, callback)",
     "window.applyClassToSelector(className, selector)",
 ]);

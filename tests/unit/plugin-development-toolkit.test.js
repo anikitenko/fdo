@@ -50,7 +50,7 @@ const privileges = {
     gitSsh: ['system.process.exec', 'system.process.scope.git', 'ssh.use', 'ssh.exec', 'secrets.use', 'secrets.consume'],
 };
 
-test.each(PLUGIN_TEMPLATES)('$value passes CLI validation, build and tests with reviewed grants', ({value}) => {
+test.each(PLUGIN_TEMPLATES)('$value passes CLI validation, build and tests with reviewed grants', ({value, registryWarning}) => {
     const workspace = path.join(workspaceRoot, value);
     const {files} = cli('init', workspace, '--template', value, '--name', 'toolkit-example-' + value.toLowerCase());
     const report = cli('validate', workspace);
@@ -63,7 +63,8 @@ test.each(PLUGIN_TEMPLATES)('$value passes CLI validation, build and tests with 
     }
     expect(extractFdoCapabilities(sources, report.source).sort()).toEqual(expected);
     if (report.capabilities !== null) expect(report.capabilities.sort()).toEqual(expected);
-    if (!['ssh', 'gitSsh', 'splitGrid'].includes(value)) expect(cli('validate', workspace, '--publishing').valid).toBe(true);
+    if (!registryWarning) expect(cli('validate', workspace, '--publishing').valid).toBe(true);
+    else expect(sources.get('README.md')).toContain(registryWarning);
     expect(fs.existsSync(cli('compile', workspace).destination)).toBe(true);
     const {results} = cli('test', workspace);
     expect(results.length).toBeGreaterThan(0);

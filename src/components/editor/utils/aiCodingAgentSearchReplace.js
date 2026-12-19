@@ -35,7 +35,8 @@ export function shouldApplyAiSearchReplace(response = "") {
 }
 
 export function applyAiSearchReplaceBlocks(sourceText = "", blocks = []) {
-    let nextText = String(sourceText || "").replace(/\r\n/g, "\n");
+    const source = String(sourceText || "");
+    let nextText = source.replace(/\r\n/g, "\n");
 
     blocks.forEach((block, index) => {
         const search = String(block?.search ?? "");
@@ -57,5 +58,5 @@ export function applyAiSearchReplaceBlocks(sourceText = "", blocks = []) {
             nextText.slice(firstIndex + search.length);
     });
 
-    return nextText;
+    return source.includes("\r\n") ? nextText.replace(/\r?\n/g, "\r\n") : nextText;
 }

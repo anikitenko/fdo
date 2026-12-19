@@ -34,6 +34,10 @@ flowchart LR
 6. Inspect the staged diff including workflow changes. Commit and push the feature branch and use the external forge's pull request UI or its authorized integration. Include the issue, specification, commit, CLI/SDK versions, capabilities, test results and remaining manual checks.
 7. A reviewer accepts the behavior, security diff and checks for the exact commit. Run verification again on merged main. Signing requires a fresh release decision. Standalone export is optional and can be exercised independently.
 
+## Check changes from any editor or assistant
+
+Run `fdo validate . --publishing --json` in the plugin directory after generation and edits. Require exit code 0 in release CI. A successful build alone cannot establish registry compatibility. Chat-only tools can use the report copied from **Registry** in the editor. MCP clients can call `fdo_validate_publishing` with the full source snapshot. A snapshot result covers only those inputs. Signing, ownership, release versions and server checks are separate.
+
 ## Warp, Codex and Claude Code
 
 Give each agent the paths to the authorized plugin checkout, the launcher and the official skill directory in the pinned tooling checkout. The same instruction works in all three clients:

@@ -19,7 +19,7 @@ async function connect(t, ...args) {
 const call = (client, name, args = {}) => client.callTool({name:'fdo_' + name, arguments:args});
 test('catalog and unapproved workspace', async t => {
     const c = await connect(t);
-    assert.equal((await c.listTools()).tools.length, 26);
+    assert.equal((await c.listTools()).tools.length, 27);
     for (const {uri} of (await c.listResources()).resources) assert.ok((await c.readResource({uri})).contents[0].text);
     assert.equal((await call(c,'inspect_plugin')).structuredContent.code,'WORKSPACE_UNAUTHORIZED');
 });
@@ -64,6 +64,19 @@ test('workspace adapters and enforcement over stdio', async t => {
     assert.ok(files['index.ts']);
     for (const [name, source] of Object.entries(files)) await writeFile(join(dir,name),source);
     assert.equal((await call(c,'validate_plugin')).structuredContent.valid,true);
+    const clean = await call(c, 'validate_publishing', {files});
+    assert.equal(clean.structuredContent.valid, true, JSON.stringify(clean.structuredContent));
+    const suppliedManifest = JSON.parse(files['package.json']);
+    assert.deepEqual(suppliedManifest.fdo.compatibility.features, ['renderOnLoadDeclarativeActions']);
+    suppliedManifest.fdo.compatibility.features = [];
+    const missing = await call(c, 'validate_publishing', {files: {...files, 'package.json': JSON.stringify(suppliedManifest)}});
+    assert.equal(missing.structuredContent.valid, false);
+    assert.match(missing.structuredContent.errors.join(' '), /MISSING_FEATURE.*renderOnLoadDeclarativeActions/);
+    const rejected = await call(c, 'validate_publishing', {files: {...files, 'ui/view.ts': 'navigator.platform;'}});
+    assert.equal(rejected.structuredContent.valid, false);
+    assert.match(rejected.structuredContent.errors.join('\n'), /DANGEROUS_RUNTIME_API: ui\/view.ts:1:1/);
+    assert.equal(rejected.structuredContent.scope, 'supplied-source');
+    assert.ok((await call(c, 'validate_publishing', {files: {'../outside.ts': ''}})).isError);
     const manifest = join(dir,'package.json');
     await writeFile(manifest, JSON.stringify({fdo:{},password:'test-private-value'}));
     assert.deepEqual((await call(c,'inspect_plugin')).structuredContent,{hasFdoManifest:true});
@@ -78,6 +91,21 @@ test('workspace adapters and enforcement over stdio', async t => {
     assert.equal((await call(c,'request_publish')).structuredContent.code,'APPROVAL_REQUIRED');
     assert.equal((await call(c,'preview_plugin')).structuredContent.code,'DESKTOP_UNAVAILABLE');
 });
+test('publishing validation receives a JSON-escaped file over 64 KiB via stdio', async t => {
+    const dir = await realpath(await mkdtemp(join(tmpdir(), 'mcp-publishing-')));
+    t.after(() => rm(dir, {recursive:true, force:true}));
+    const c = await connect(t, '--workspace', dir);
+    const {files} = (await call(c, 'scaffold_plugin', {name:'large-source'})).structuredContent;
+    const line = '// ' + '"'.repeat(1020) + '\n';
+    const source = line.repeat(1023) + 'navigator.platform;'.padEnd(1024);
+    assert.equal(Buffer.byteLength(source), 1024 * 1024);
+    assert.ok(Buffer.byteLength(JSON.stringify(source)) > 1024 * 1024);
+    const response = await c.callTool({name:'fdo_validate_publishing', arguments:{files:{...files, 'view.ts':source}}},
+        undefined, {timeout: 15000});
+    assert.equal(response.structuredContent.valid, false);
+    assert.match(response.structuredContent.errors.join('\n'), /DANGEROUS_RUNTIME_API: view\.ts:1024:1:/);
+});
+
 test('client deadline cancels a CLI call and releases the workspace', async t => {
     const dir = await realpath(await mkdtemp(join(tmpdir(),'mcp-timeout-')));
     t.after(() => rm(dir,{recursive:true,force:true}));

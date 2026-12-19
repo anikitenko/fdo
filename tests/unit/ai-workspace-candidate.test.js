@@ -4,7 +4,7 @@ import {getValidationRepairPaths} from '../../src/components/editor/utils/aiCodi
 function context(overrides = {}) {
     const workspaceFiles = [{path: '/logic.ts', content: 'export const value = 1;'},
         {path: '/render.ts', content: 'import {value} from "./logic"; export const render = () => value;'}];
-    return {workspaceFiles, files: [{path: '/logic.ts', content: 'export const value = 2;'}],
+    return {checkPublishing: async () => ({valid: true, errors: []}), workspaceFiles, files: [{path: '/logic.ts', content: 'export const value = 2;'}],
         typecheck: jest.fn(async () => ({success: true})), readWorkspace: () => workspaceFiles, assertActive: jest.fn(), build: jest.fn(async () => ({success: true})), ...overrides};
 }
 
@@ -80,7 +80,9 @@ test.each(['stop', 'edit', 'snapshot'])('discards candidate when %s happens duri
 });
 
 test('compiler failure or missing bridge never authorizes writes', async () => {
-    await expect(validateAiWorkspaceCandidate(context({build: undefined}))).rejects.toThrow('compiler is unavailable');
+    const onUnavailable = jest.fn();
+    await expect(validateAiWorkspaceCandidate(context({build: undefined, onUnavailable}))).rejects.toThrow('compiler is unavailable');
+    expect(onUnavailable).toHaveBeenCalledWith('build');
     await expect(validateAiWorkspaceCandidate(context({build: async () => {throw new Error('IPC disconnected');}}))).rejects.toThrow('IPC disconnected');
 });
 
@@ -139,7 +141,7 @@ test('verification report separates passed checks from checks that never ran', a
     const last = reports.at(-1);
     expect(last.changedPaths).toEqual(['/logic.ts']);
     expect(Object.fromEntries(last.checks.map(check => [check.id, check.status]))).toEqual({
-        contracts: 'passed', build: 'passed', tests: 'not-run', types: 'passed', acceptance: 'not-run', security: 'not-run',deployment:'not-run',
+        contracts: 'passed', publishing: 'passed', build: 'passed', tests: 'not-run', types: 'passed', acceptance: 'not-run', security: 'not-run',deployment:'not-run',
     });
     expect(reports[0].checks[0].status).toBe('pending');
 });
@@ -215,4 +217,28 @@ test.each(['missing', 'skipped', 'todo', 'duplicate', 'passed'])('reviewed fixtu
     const errors = await validateAiWorkspaceCandidate(args);
     if (kind === 'passed') expect(errors).toEqual([]);
     else expect(errors.join('\n')).toContain('retain a passing execution');
+});
+
+test('an otherwise valid candidate with a registry blocker never reaches build or tests', async () => {
+    const issue = 'DANGEROUS_RUNTIME_API: logic.ts:1:1: Reference to window is forbidden.';
+    const args = context({checkPublishing: jest.fn(async () => ({valid: false, errors: [issue]})), runTests: jest.fn()});
+    expect(await validateAiWorkspaceCandidate(args)).toEqual(['/logic.ts: ' + issue]);
+    expect(args.checkPublishing).toHaveBeenCalledWith([args.files[0], args.workspaceFiles[1]]);
+    expect(args.build).not.toHaveBeenCalled();
+    expect(args.runTests).not.toHaveBeenCalled();
+});
+
+test('interrupted validation resumes at the unfinished check and still guards concurrent changes', async () => {
+    const completed = [];
+    const args = context({checkpoint: {completed, passed: async step => completed.push(step)}});
+    args.build.mockRejectedValueOnce(new Error('interrupted'));
+    await expect(validateAiWorkspaceCandidate(args)).rejects.toThrow('interrupted');
+    expect(completed).toEqual(['types']);
+    args.typecheck = jest.fn(() => { throw new Error('repeated typecheck'); });
+    await expect(validateAiWorkspaceCandidate(args)).resolves.toEqual([]);
+    await expect(validateAiWorkspaceCandidate(args)).resolves.toEqual([]);
+    expect(args.typecheck).not.toHaveBeenCalled();
+    expect(args.build).toHaveBeenCalledTimes(2);
+    args.readWorkspace = () => [];
+    await expect(validateAiWorkspaceCandidate(args)).rejects.toThrow('changed');
 });

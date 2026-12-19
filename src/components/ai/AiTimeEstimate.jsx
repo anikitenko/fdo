@@ -1,3 +1,4 @@
+import {FdoDisclosure} from '../common/FdoDisclosure';
 import React from 'react';
 import * as styles from './AiTimeEstimate.module.css';
 
@@ -6,10 +7,9 @@ export default function AiTimeEstimate({text, progress, details}) {
     return <div className={styles.estimate}>
         <p><strong>{text}</strong></p>
         {progress && <p>{progress}</p>}
-        {details && <details>
-            <summary>Estimate details</summary>
+        {details && <FdoDisclosure summary="Estimate details">
             <p>{details}</p>
-        </details>}
+        </FdoDisclosure>}
         {details && <p><small>File generation estimate; validation and repairs may add time.</small></p>}
     </div>;
 }

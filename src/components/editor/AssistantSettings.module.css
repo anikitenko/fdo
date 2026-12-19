@@ -1,0 +1,82 @@
+.settings, .choices { width: 100%; max-width: 940px; margin: 0 auto; min-width: 0; font: var(--fdo-text); color: var(--coding-ink); overflow-wrap: anywhere; }
+.settings { container: policy / inline-size; padding-block: 4px 16px; }
+.settings small, .hint { color: var(--coding-muted); font-size: 12px; }
+.settings small { display: block; }
+.settings strong { font-weight: 580; }
+.settings p { margin: 10px 0; }
+.settings fieldset { border: 0; margin: 0; padding: 0; min-width: 0; }
+.settings header, .settings footer, .tools, .controls, .target, .route, .route span, .compare, .rule { display: flex; align-items: center; flex-wrap: wrap; gap: 9px; }
+.settings header, .rule { justify-content: space-between; }
+.settings button:where(:not([data-variant], [data-fdo-trigger])), .settings select { font: var(--fdo-label); display: inline-flex; align-items: center; gap: 6px; border: 1px solid var(--coding-line); color: var(--coding-ink); background: var(--coding-entry); padding: 6px 10px; border-radius: 7px; cursor: pointer; min-width: 0; max-width: 100%; }
+.settings button:where(:not([data-variant], [data-fdo-trigger])):disabled, .settings select:disabled { opacity: .55; cursor: default; }
+.settings button:where(:not([data-variant], [data-fdo-trigger])):enabled:hover { background: var(--coding-rail); }
+.settings button:where(:not([data-variant], [data-fdo-trigger])):focus-visible { outline: 2px solid var(--coding-accent); outline-offset: -2px; }
+.path { display: grid; grid-template-columns: repeat(3,minmax(0,1fr)); gap: 8px; margin: 16px 0; }
+.path button { align-items: stretch; flex-direction: column; text-align: left; gap: 4px; padding: 11px; }
+.path button span { display: flex; align-items: center; gap: 6px; font-weight: 600; }
+.path small { overflow: hidden; white-space: nowrap; text-overflow: ellipsis; font-size: 11px; }
+.path button[aria-pressed=true] { color: var(--coding-accent); border-color: var(--coding-accent); background: color-mix(in srgb, var(--coding-accent) 9%, transparent); }
+.tools { margin-bottom: 9px; }
+.tools strong { margin-right: auto; font-size: 12px; }
+.tools button, .controls button, .source button { border: 0; color: var(--coding-muted); padding: 5px; background: transparent; }
+.rule { border-block-start: 1px solid var(--coding-line); padding: 9px 2px; }
+.rule small { font-size: 11.5px; margin-top: 2px; }
+.rule b { font-weight: 550; }
+.rule[data-override=true] b, .rule[data-override=true] button, .source button { color: var(--coding-violet); }
+.controls { max-width: 100%; flex-wrap: nowrap; }
+.controls select { width: clamp(132px, 33cqw, 242px); text-overflow: ellipsis; }
+.controls button { width: 67px; flex: none; justify-content: center; }
+.effect { padding: 13px 15px; background: var(--coding-rail); border-radius: 10px; margin-top: 14px; border: 1px solid var(--coding-line); }
+.effect header strong { color: var(--coding-violet); }
+.effect [data-fdo-disclosure] { margin-top: 12px; border-top: 1px solid var(--coding-line); padding-top: 10px; font-size: 12px; }
+.settings [data-fdo-trigger] { cursor: pointer; color: var(--coding-muted); }
+.route { margin: 10px 0; font-size: 12px; }
+.route span { gap: 5px; }
+.route span > :first-child { color: var(--coding-accent); }
+.compare { margin-top: 10px; }
+.compare strong { margin-right: auto; }
+.compare .route { margin: 0; }
+.choices { margin-bottom: 15px; }
+.target { border-block: 1px solid var(--coding-line); padding: 11px 0; margin: 14px 0; }
+.target > :first-child { color: var(--coding-accent); }
+.target select { margin-left: auto; }
+.source [data-fdo-trigger] { border-bottom: 1px solid var(--coding-line); }
+.source > [data-fdo-panel] > div { padding: 4px 15px 12px; background: var(--coding-rail); }
+.settings pre, .source code { color: var(--coding-ink); background: var(--coding-entry); box-shadow: none; border-radius: 6px; font: 12px/1.6 ui-monospace,monospace; }
+.settings pre { padding: 12px; white-space: pre-wrap; overflow-wrap: anywhere; max-height: 42vh; overflow: auto; margin: 10px 0; }
+.source code { font-size: 11px; padding: 3px; }
+.settings footer { padding: 10px 0; border-top: 1px solid var(--coding-line); margin-top: 16px; }
+.settings footer > :last-child { margin-left: auto; }
+.approval:global(.bp6-dialog) { width: min(560px,95vw); max-height: 90vh; overflow: auto; padding-bottom: 0; }
+.approval .settings {
+    display: grid;
+    grid-template-rows: minmax(0, 1fr) auto;
+    min-height: 0;
+    padding: 0 18px 14px;
+}
+.approval :global(.bp6-dialog-header) { flex-shrink: 0; }
+.requestDetails {
+    min-height: min(100px, 30vh);
+    padding: 16px 3px 3px;
+    overflow-y: auto;
+    scroll-padding: 4px;
+}
+@media (max-height: 340px) {
+    .approval .settings { display: block; flex: none; }
+    .requestDetails { overflow: visible; }
+}
+.approval .route { padding-bottom: 12px; border-bottom: 1px solid var(--coding-line); }
+.approval .route span { min-width: 0; overflow-wrap: anywhere; }
+.approval .boundaries { background: var(--coding-rail); border: 1px solid var(--coding-line); border-radius: 10px; padding: 13px 15px; margin-bottom: 12px; }
+.boundaries strong { display: flex; align-items: center; gap: 7px; color: var(--coding-violet); }
+.boundaries strong:first-child { color: var(--coding-accent); }
+.boundaries p { color: var(--coding-body); }
+.boundaries p:last-child { margin-bottom: 0; }
+@container policy (max-width: 450px) {
+    .path { gap: 4px; }
+    .path button { padding: 8px 5px; font-size: 11px; }
+    .path button span { gap: 3px; }
+    .controls { width: 100%; }
+    .controls select { width: auto; flex: 1; }
+    .rule { gap: 5px; }
+}

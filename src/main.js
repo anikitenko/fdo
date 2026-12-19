@@ -23,7 +23,8 @@ import {runOsCredentialHelper, closeOsCredentialSessions} from './utils/persiste
 import './utils/system/installStdioErrorHandlers';
 import {registerAiUsageHandlers} from './ipc/ai_usage';
 import {registerAiCodingActivityHandlers} from './ipc/ai_coding_activity';
-import {app, BrowserWindow, dialog, Menu, nativeTheme, protocol, safeStorage, shell} from 'electron';
+import {registerAiCodingThemeHandlers} from './ipc/ai_coding_theme';
+import {app, BrowserWindow, dialog, Menu, protocol, safeStorage, shell} from 'electron';
 import {registerGitOpsHandlers} from './ipc/gitops';
 import {syncCollection, pausePlugin, detachCollection, decideGitOpsUpdate} from './utils/gitops/syncCollection';
 import {readPluginRepository} from './utils/gitops/verifyRepository';
@@ -49,6 +50,7 @@ import {interruptAllCodexAuthProcesses, registerSettingsHandlers} from "./ipc/se
 import {NotificationCenter, watchNotificationMenuBadge} from "./utils/desktop/NotificationCenter";
 import {applyNotificationMenuBadge, macOSMajorVersion} from "./utils/desktop/notificationMenuBadge";
 import {closeNotificationStorage} from './utils/persistence/notificationStorage';
+import {closeCodingMemory} from './utils/persistence/codingMemory';
 import {closeChatStorage} from './utils/persistence/chatStorage';
 import {readFile} from "node:fs/promises";
 
@@ -634,8 +636,6 @@ const createWindow = async () => {
         throw error;
     }
 
-    nativeTheme.themeSource = 'dark';
-
     PluginManager.setMainWindow(mainWindow)
 
     return mainWindow
@@ -644,6 +644,7 @@ const createWindow = async () => {
 app.whenReady().then(async () => {
     if (!gotTheLock) return;
     debugLog('[MAIN] app.whenReady() fired!');
+    registerAiCodingThemeHandlers({rendererUrl: MAIN_WINDOW_WEBPACK_ENTRY});
     try {initializeCertificateStorage({migrateLegacy: false});}
     catch (error) {
         dialog.showErrorBox('Could not open certificate storage', `${error.message}\nExisting certificates have been preserved. FDO will close so you can resolve the problem and retry.`);
@@ -654,7 +655,12 @@ app.whenReady().then(async () => {
     const stopRegistryLifecycle = startRegistryLifecycleMonitor({onError: error => console.warn('[Registry lifecycle]', error.message)});
     app.once('before-quit', stopRegistryLifecycle);
 
-    try {await initializeObservabilityStorage();}
+    try {
+        await initializeObservabilityStorage();
+        // The renderer can query both APIs as soon as the first window loads.
+        await registerAiUsageHandlers();
+        observabilityHandlers = registerObservabilityHandlers({ipcMain});
+    }
     catch (error) {
         dialog.showErrorBox('Could not open observability storage', `${error.message}\nExisting data has been preserved. Resolve the problem and restart FDO.`);
         app.exit(1); return;
@@ -1018,8 +1024,6 @@ app.whenReady().then(async () => {
     app.once('before-quit', () => gitops.stop());
     registerSystemHandlers();
     registerPluginHandlers();
-    await registerAiUsageHandlers();
-    observabilityHandlers = registerObservabilityHandlers({ipcMain});
     registerAiChatHandlers();
     registerAiCodingAgentHandlers();
     registerAiCodingActivityHandlers({rendererUrl: MAIN_WINDOW_WEBPACK_ENTRY});
@@ -1070,7 +1074,7 @@ app.on("will-quit", (event) => {
         Promise.resolve(observabilityHandlers?.stop()).then(async () => {
             await PluginManager.drainPluginWorkers();
             try {await usageLedger.flush();} catch (error) {console.error('Usage persistence failed:', error.message);}
-            return Promise.allSettled([closeHostServices(), closeNotificationStorage(), closeChatStorage(), closeObservabilityStorage()]);
+            return Promise.allSettled([closeHostServices(), closeNotificationStorage(), closeChatStorage(), closeCodingMemory(), closeObservabilityStorage()]);
         }).then(results => {
             for (const result of results) if (result.status === 'rejected') console.error('Storage shutdown failed:', result.reason);
         })

@@ -56,6 +56,12 @@ test('invalid manifests, unsupported SDK, missing modules and syntax errors', ()
     fs.writeFileSync(manifest, '{');
     run(['validate', copy], 1);
     const pkg = JSON.parse(original);
+    const withoutFeatures = JSON.parse(original);
+    withoutFeatures.fdo.compatibility.features = [];
+    fs.writeFileSync(manifest, JSON.stringify(withoutFeatures));
+    for (const args of [['validate', copy], ['validate', copy, '--publishing']]) {
+        assert.match(JSON.stringify(run(args, 1)), /MISSING_FEATURE.*renderOnLoadDeclarativeActions/);
+    }
     pkg.fdo.compatibility.sdk = '999.0.0';
     fs.writeFileSync(manifest, JSON.stringify(pkg));
     run(['validate', copy], 1);

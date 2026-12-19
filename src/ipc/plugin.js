@@ -1,3 +1,5 @@
+import {GATEWAY_HANDLER, pluginGateway} from '../utils/ai/gateway/aiGateway';
+import {checkPublishingWorkspace} from '../utils/plugins/publishing/publishingWorkspace';
 import {folderReplacement} from '../utils/plugins/importing/folderReplacement';
 import {COMPARE_SCRIPT} from '../utils/plugins/runtime/userscriptComparison';
 import {PICK_TAB} from '../utils/plugins/runtime/pluginTabPicker';
@@ -35,6 +37,7 @@ import ensureAndWrite from "../utils/filesystem/ensureAndWrite";
 import {Certs} from "../utils/system/certs";
 import {syncPluginDir} from "../utils/plugins/runtime/syncPluginDir";
 import {NotificationCenter} from "../utils/desktop/NotificationCenter";
+import {editorWorkspaceId} from './codingMemory';
 import {editorWindow} from "../utils/desktop/editorWindow";
 import {getIgnoreInstance} from "../utils/filesystem/getIgnoreInstance";
 import {getAllFilesWithIgnorance} from "../utils/filesystem/getAllFilesWithIgnorance";
@@ -830,13 +833,14 @@ function getPluginRuntimeAuthoringContext(id,configuredCapabilities) {
         grantSource:Array.isArray(running)?'running-worker':'configured'});
 }
 
-function registerEditorBuild(name, metadata, home, entrypoint, capabilities) {
+async function registerEditorBuild(event, name, metadata, home, entrypoint, capabilities) {
+    const workspaceId = await editorWorkspaceId(event, name);
     const registry = new PluginORM(PLUGINS_REGISTRY_FILE);
     const current = registry.getPlugin(name);
     if (current?.gitops && (!current.gitops.paused || current.home !== home)) {
         throw new Error('GitOps changed this installation. Reopen the plugin before editing.');
     }
-    registry.addPlugin(name, metadata, home, entrypoint, true, capabilities);
+    registry.addPlugin(name, metadata, home, entrypoint, true, capabilities, current?.editorWorkspaceId || workspaceId);
 }
 
 function assertEditorInstallationIdentity(plugin, installationHome) {
@@ -892,6 +896,7 @@ export function registerPluginHandlers() {
             const previewMetadata = value => value ? Object.fromEntries(['name', 'version', 'author', 'description', 'icon'].map(key => [key, typeof value[key] === 'string' ? value[key] : ''])) : null;
             return {success: true, token, proposedId: snapshot.proposedId, metadata: previewMetadata(snapshot.metadata), metadataError, sourceMetadata: previewMetadata(snapshot.sourceMetadata), sourceMetadataError,
                 compatibility: snapshot.compatibility, sourceCompatibility: snapshot.sourceCompatibility,
+                publishing: snapshot.sourceEntry ? checkPublishingWorkspace(snapshot.files) : null,
                 hasSource: !!snapshot.sourceEntry, hasCompiled: snapshot.hasCompiled, signed: snapshot.signed,
                 sourceEntry: snapshot.sourceEntry, entryPoint: snapshot.runtimeEntry, fileCount: snapshot.files.length, bytes: snapshot.bytes};
         } catch (error) {return {success: false, error: error.message};}
@@ -2193,6 +2198,11 @@ export function registerPluginHandlers() {
         const declaredCapabilities = Array.isArray(diagnostics?.capabilities?.declaration?.declared)
             ? diagnostics.capabilities.declaration.declared
             : [];
+        if (content?.handler === GATEWAY_HANDLER) {
+            return pluginGateway({pluginId: id, declared: declaredCapabilities, granted: plugin.grantedCapabilities || [],
+                current: () => PluginManager.getLoadedPlugin(id) === plugin && plugin.ready &&
+                    getPluginRuntimeSessionId(id, plugin) === sessionId}, content.content);
+        }
         if (content?.handler === COMPARE_SCRIPT) {
             if (PluginManager.getLoadedPlugin(id) !== plugin || !plugin.instance?.__compareScript)
                 return {phase:'failed',code:'HOST_UNAVAILABLE'};
@@ -2335,6 +2345,7 @@ export function registerPluginHandlers() {
 
     ipcMain.handle(PluginChannels.GET_DOCTOR_PRESENTATION, (_event, diagnostics, options) => normalizePluginDoctorPresentation(diagnostics, options));
 
+    ipcMain.handle(PluginChannels.CHECK_PUBLISHING, (_event, files) => checkPublishingWorkspace(files));
     ipcMain.handle(PluginChannels.TYPECHECK, async (_event, data) => {
         try { return typecheckPluginWorkspace(data?.latestContent); }
         catch (error) { return {success: false, error: error.message}; }
@@ -2403,7 +2414,7 @@ export function registerPluginHandlers() {
             }
             const capabilities = Array.isArray(data?.capabilities) ? data.capabilities : (plugin?.capabilities || []);
             reportProgress(80, "Registering plugin…");
-            registerEditorBuild(data.name, metadata, pathToDir, data.entrypoint, capabilities);
+            await registerEditorBuild(event, data.name, metadata, pathToDir, data.entrypoint, capabilities);
             PluginManager.sendToMainWindow(PluginChannels.on_off.SIGNATURE_CHANGED, data.name);
             const shouldReload = !!PluginManager.getLoadedPlugin(data.name) || userORM.getActivatedPlugins().includes(data.name);
             if (shouldReload) {
@@ -2453,7 +2464,7 @@ export function registerPluginHandlers() {
 
             const metadata = normalizeAndValidatePluginMetadata(data.metadata)
             const capabilities = Array.isArray(data?.capabilities) ? data.capabilities : (plugin?.capabilities || []);
-            registerEditorBuild(data.name, metadata, pathToDir, data.entrypoint, capabilities);
+            await registerEditorBuild(event, data.name, metadata, pathToDir, data.entrypoint, capabilities);
             PluginManager.sendToMainWindow(PluginChannels.on_off.SIGNATURE_CHANGED, data.name);
 
             if (data.dir.includes(data.sandbox)) {

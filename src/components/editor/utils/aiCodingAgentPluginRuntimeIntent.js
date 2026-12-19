@@ -1,3 +1,4 @@
+import {publishingIntent} from './publishingIntent';
 function normalizePrompt(prompt = "") {
     return String(prompt || "").trim().toLowerCase();
 }
@@ -21,7 +22,7 @@ function emptyRuntimeIntent() {
 
 export function detectAiPluginRuntimeIntent(prompt = "") {
     const normalized = normalizePrompt(prompt);
-    if (!normalized) {
+    if (!normalized || publishingIntent(prompt)) {
         return emptyRuntimeIntent();
     }
     // Host workspace review language includes "stop", "verify", "render"

@@ -7,11 +7,26 @@ const root = path.resolve(__dirname, '..');
 const registry = path.resolve(process.argv.find(arg => arg.startsWith('--registry='))?.slice(11) || path.join(root, '../fdo-plugins-aws-infra'));
 const target = path.join(root, 'src/utils/plugins/publishing/registryPolicy');
 const scanner = 'src/contexts/release-processing/infrastructure/scanners/';
-const files = ['archive-common', 'archive-path', 'fdo-metadata', 'fdo-capabilities', 'fdo-shared-functions', 'fdo-source-package', 'source-archive', 'release-archive', 'typescript-security'].map(name => [name, scanner + name + '.ts']);
+const files = ['archive-common', 'archive-path', 'fdo-metadata', 'fdo-host-features', 'fdo-features', 'fdo-capabilities', 'fdo-shared-functions', 'fdo-source-package', 'source-archive', 'release-archive', 'typescript-security'].map(name => [name, scanner + name + '.ts']);
 files.push(['plugin-id', 'src/contexts/catalog/domain/plugin-id.ts']);
 files.push(['embedded-plugin-signature', 'src/contexts/identity/infrastructure/embedded-plugin-signature.ts']);
 const provenance = {};
 const check = process.argv.includes('--check');
+// Feature names belong to FDO. Export the registry input explicitly when the
+// host contract changes. A normal sync never modifies the registry checkout.
+const host = require('../contracts/plugin-host.json');
+const flags = Object.keys(host.featureFlags).filter(key => host.featureFlags[key] === true).sort();
+const featureSource = '// Generated from FDO contracts/plugin-host.json by scripts/sync-registry-policy.cjs --export-features.\n'
+    + 'export const HOST_FEATURES = ' + JSON.stringify(flags, null, 4) + ' as const;\n';
+const featureFile = path.join(registry, scanner, 'fdo-host-features.ts');
+if (process.argv.includes('--export-features')) {
+    if (check) throw Error('Use --export-features separately from --check.');
+    fs.writeFileSync(featureFile, featureSource);
+    console.log('Exported registry feature names. Review and commit the updated registry input before syncing.');
+    process.exit(0);
+}
+if (fs.readFileSync(featureFile, 'utf8').replace(/\r\n/g, '\n') !== featureSource)
+    throw Error('Registry feature names differ from contracts/plugin-host.json. Review the contract and use --export-features.');
 fs.mkdirSync(target, {recursive: true});
 for (const [name, relative] of files) {
     const original = fs.readFileSync(path.join(registry, relative), 'utf8');

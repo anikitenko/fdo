@@ -139,3 +139,19 @@ export const setup = defineRenderOnLoad(async () => {
 }, {language: 'typescript'});`});
     expect(result.diagnostics).toEqual([]);
 });
+
+test('injected library entry points typecheck in the SDK iframe', () => {
+    const result = typecheckPluginWorkspace({'/view.ts': `import {defineRenderOnLoad} from '@anikitenko/fdo-sdk';
+export const setup = defineRenderOnLoad(() => {
+    const element = document.getElementById('editor')!;
+    window.ace.edit(element);
+    window.hljs.highlightElement(element);
+    window.Split({columnGutters: []});
+    new window.Notyf().success('Copied');
+    window.goober.css({color: 'green'});
+    window.FontAwesome.dom.i2svg({node: element});
+    window.FDOTerminal?.create(element);
+    void window.loadFdoUi();
+});`});
+    expect(result.diagnostics).toEqual([]);
+});

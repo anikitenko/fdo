@@ -4234,6 +4234,22 @@ describe('resumed compact repair of a saved candidate', () => {
         expect(completed).not.toHaveBeenCalled();
     });
 
+    test.each(['resumed', 'exact', 'anchored'])('corrects malformed %s JSON once against the original file', async mode => {
+        const request = jest.fn();
+        if (mode !== 'resumed') request.mockRejectedValueOnce(outputLimit());
+        if (mode === 'anchored') request.mockResolvedValueOnce(JSON.stringify({edits: [{before: 'missing', after: 'x'}]}));
+        request.mockResolvedValueOnce('private progress message {"edits":[')
+            .mockResolvedValueOnce(JSON.stringify({edits: [edit]}));
+        const workspaceFiles = [{path, content: original}];
+        const result = await generateStagedWorkspace({prompt: 'Fix value', request, workspaceFiles,
+            repairPaths: [path], repairRecoveryPath: mode === 'resumed' ? path : undefined});
+        expect(result).toContain(fixed);
+        expect(request.mock.lastCall[0].prompt).toContain('1 | export const value = 1;');
+        expect(request.mock.lastCall[0].prompt).not.toContain('private progress');
+        expect(request).toHaveBeenCalledTimes({resumed: 2, exact: 3, anchored: 4}[mode]);
+        expect(workspaceFiles[0].content).toBe(original);
+    });
+
     test('a direct line-edit continuation never repeats the same request on overflow', async () => {
         const request = jest.fn().mockRejectedValue(outputLimit());
         await expect(generateStagedWorkspace({prompt: 'Fix value', request, workspaceFiles: [{path, content: original}],

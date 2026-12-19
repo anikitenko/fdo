@@ -23,6 +23,11 @@ jest.mock("../../src/ipc/pluginExport", () => ({
     registerPluginExportHandlers: jest.fn(),
 }));
 
+// The registry parser initializes its own Node filesystem adapter.
+jest.mock("../../src/utils/plugins/publishing/publishingWorkspace", () => ({
+    checkPublishingWorkspace: jest.fn(),
+}));
+
 jest.mock("node:fs", () => ({
     rmSync: jest.fn(),
     chmodSync: jest.fn(),

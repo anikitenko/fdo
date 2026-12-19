@@ -19,11 +19,11 @@ export function sdkHelperName(node, checker) {
     const declaration = checker.getSymbolAtLocation(identifier)?.declarations?.[0];
     if (!declaration)
         return undefined;
-    if (ts.isImportSpecifier(declaration) && ts.isIdentifier(callee) && !declaration.parent.parent.isTypeOnly) {
+    if (ts.isImportSpecifier(declaration) && !declaration.isTypeOnly && ts.isIdentifier(callee) && !declaration.parent.parent.isTypeOnly) {
         const source = declaration.parent.parent.parent.moduleSpecifier;
         return ts.isStringLiteral(source) && source.text === SDK ? (declaration.propertyName ?? declaration.name).text : undefined;
     }
-    if (ts.isNamespaceImport(declaration) && ts.isPropertyAccessExpression(callee)) {
+    if (ts.isNamespaceImport(declaration) && !declaration.parent.isTypeOnly && ts.isPropertyAccessExpression(callee)) {
         const source = declaration.parent.parent.moduleSpecifier;
         return ts.isStringLiteral(source) && source.text === SDK ? callee.name.text : undefined;
     }

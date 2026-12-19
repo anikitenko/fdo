@@ -1,4 +1,4 @@
-import {HOST_WRITE_CAPABILITY, HOST_WRITE_CAPABILITY_LEGACY, toCanonicalCapabilityId} from "./pluginCapabilities";
+import {AI_GATEWAY_HISTORY, AI_GATEWAY_TASKS, SYSTEM_AI_CAPABILITY, HOST_WRITE_CAPABILITY, HOST_WRITE_CAPABILITY_LEGACY, toCanonicalCapabilityId} from "./pluginCapabilities";
 
 export const hasSSHOperationSelection = capabilities => capabilities.includes('ssh.exec') || capabilities.includes('ssh.profiles.list') || capabilities.includes('ssh.status.watch') || capabilities.includes('ssh.terminal.open') || capabilities.includes('ssh.x11.forward');
 
@@ -93,6 +93,10 @@ export function applyCapabilityToggle(previousCapabilities = [], {
         next = next.filter(item => item !== "system.process.session.elevated");
     }
     const desktop = "system.ai.desktop";
+    if (checked && [AI_GATEWAY_HISTORY, AI_GATEWAY_TASKS].includes(normalizedCapability)) {
+        next = [...new Set([...next, SYSTEM_AI_CAPABILITY, AI_GATEWAY_HISTORY])];
+    }
+    if (!checked && normalizedCapability === AI_GATEWAY_HISTORY) next = next.filter(item => item !== AI_GATEWAY_TASKS);
     const prerequisites = ["system.ai", "system.ai.assistants.list", "system.ai.request"];
     if (checked && normalizedCapability === desktop) next = [...new Set([...next, ...prerequisites])];
     if (!checked && prerequisites.includes(normalizedCapability)) next = next.filter(item => item !== desktop);

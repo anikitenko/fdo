@@ -429,6 +429,11 @@ test('CLI publishing preflight reports the registry policy before any signing or
                 if (node) node.textContent = 'Ready';
                 window.createBackendReq('UI_MESSAGE', {});
             }}} satisfies object));`);
+        const missingFeature = await cli(['validate',project,'--publishing','--json'],profile);
+        expect(missingFeature.code).toBe(1);
+        expect(JSON.parse(missingFeature.stdout).data.errors).toEqual([expect.stringMatching(/^MISSING_FEATURE:.*renderOnLoadDeclarativeActions/)]);
+        pkg.fdo.compatibility.features = ['renderOnLoadDeclarativeActions'];
+        fs.writeFileSync(file,JSON.stringify(pkg));
         const valid=await cli(['validate',project,'--publishing','--json'],profile);
         expect(valid.code,JSON.stringify(valid)).toBe(0);
         expect(JSON.parse(valid.stdout).data.notes.join('\n')).toContain('scripts');

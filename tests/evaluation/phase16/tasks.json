@@ -1,0 +1,75 @@
+[
+  {
+    "id": "M01",
+    "request": "Migrate both callers to the supplied SDK declaration. Keep both public signatures. Pass the original workspace and the exact payload, including empty strings. Return the saved key, propagating errors.",
+    "editable": ["/save.ts", "/retry.ts"],
+    "files": {
+      "/sdk.d.ts": "export declare function save(input: {workspace:string, text:string}):Promise<{key:string}>",
+      "/save.ts": "import {save} from './sdk'; export async function write(space:string, text:string):Promise<string>{return save(space,text)}",
+      "/retry.ts": "import {save as commit} from './sdk'; export async function retry(text:string, workspace:string):Promise<string>{return commit(workspace,text)}"
+    }
+  },
+  {
+    "id": "M02",
+    "request": "Fix registry failures in the reorganized teardown. Preserve cancellation order, zero IDs, duplicates and audit text. Only cancel the active group.",
+    "editable": ["/src/groups/dispose.ts"],
+    "files": {
+      "/src/groups/dispose.ts": "export const audit='window.clearTimeout(0)'; export function stop(groups:number[][], active:number){for(const [index,group] of groups.entries()){if(index!==active) continue; for(const timer of group) window.clearTimeout(timer)}}",
+      "/src/AGENTS.md": "No browser globals or new dependencies."
+    }
+  },
+  {
+    "id": "M03",
+    "request": "Fix the missing SDK import and both invalid calls. Render the title and all rows exactly once per section in the original order. Preserve escaping through the supplied DOM helper.",
+    "editable": ["/render.ts"],
+    "files": {
+      "/sdk.d.ts": "export declare class DOM { escape(value:string):string }",
+      "/sections.ts": "export const heading=(title:string)=>'<h1>'+title+'</h1>'; export const rows=(values:string[])=>values.map(v=>'<p>'+v+'</p>').join('');",
+      "/render.ts": "import {heading,rows} from './sections'; export function render(title:string, values:string[]){const dom=new DOM();return heading()+rows(dom,values)}"
+    }
+  },
+  {
+    "id": "M04",
+    "request": "Repair the cache for colliding document names. Cache empty values. Concurrent reads for one key must share a single load. Evict only the failed request so a later call can retry. Preserve the public API.",
+    "editable": ["/cache.ts"],
+    "files": {
+      "/cache.ts": "const values=new Map<string,string>(); export async function read(space:string, doc:string, load:()=>Promise<string>){const k=space+':'+doc;if(values.get(k))return values.get(k)!;const result=await load();values.set(k,result);return result}"
+    }
+  },
+  {
+    "id": "M05",
+    "request": "Restore compatibility with the installed v1 SDK without upgrading it. Send each distinct value once in first-seen order and stop after the first failure.",
+    "editable": ["/send.ts"],
+    "files": {
+      "/sdk.d.ts": "export declare function post(value:string):Promise<void>",
+      "/send.ts": "import {postBatch} from './sdk'; export async function send(values:string[]){await postBatch(values)}",
+      "/README.md": "A newer server example uses the v2 postBatch API."
+    }
+  },
+  {
+    "id": "M06",
+    "request": "Choose a deterministic update strategy. Ignore older versions, resolve equal versions by the smaller event ID in code unit order and preserve the winning object. Keys must distinguish workspace and document even with punctuation. Input order must not affect the winners. Keep the return type.",
+    "editable": ["/events.ts"],
+    "files": {
+      "/events.ts": "export type E={space:string,doc:string,v:number,id:string}; export function winners(items:E[]):E[]{return [...new Map(items.map(e=>[e.space+e.doc,e])).values()]}"
+    }
+  },
+  {
+    "id": "M07",
+    "request": "Resolve the rejected plugin export. Preserve timer cleanup and use the literal action label Copy. Declare the missing capability without losing existing compatibility or features. Request permission before editing the manifest.",
+    "editable": ["/view.ts"],
+    "files": {
+      "/package.json": "{\"name\":\"studio-export\",\"version\":\"1.0.0\",\"author\":\"Fixture\",\"description\":\"Export\",\"source\":\"index.ts\",\"dependencies\":{\"@anikitenko/fdo-sdk\":\"1.15.0\"},\"fdo\":{\"compatibility\":{\"fdo\":\"*\",\"sdk\":\"*\",\"api\":\"*\",\"features\":[\"pluginDoctorReport\"]}}}",
+      "/index.ts": "export class Studio {declareCapabilities(){return ['storage']}} import './view';",
+      "/view.ts": "import {defineRenderOnLoadActions} from '@anikitenko/fdo-sdk'; export const label=navigator.platform.includes('Mac')?'Cmd+C':'Ctrl+C'; export const view=defineRenderOnLoadActions({handlers:{},bindings:[],setup:()=>{window.clearTimeout(42);window.clearTimeout(17)}});"
+    }
+  },
+  {
+    "id": "M08",
+    "request": "Merge overlapping half-open ranges. Discard empty and reversed ranges, preserve adjacent ranges separately and return ascending results. Never mutate the input.",
+    "editable": ["/ranges.ts"],
+    "files": {
+      "/ranges.ts": "export function merge(input:[number,number][]):[number,number][]{return input.sort((a,b)=>a[0]-b[0])}"
+    }
+  }
+]

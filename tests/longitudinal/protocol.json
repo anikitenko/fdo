@@ -1,0 +1,113 @@
+{
+  "version": "fdo-learning-1.0.0",
+  "mode": "offline-only",
+  "purpose": "Protocol verification. Never pool with #86 or #94 or infer live model improvement.",
+  "seed": 21066,
+  "families": [
+    "reservations",
+    "telemetry",
+    "leases",
+    "labels",
+    "abstention"
+  ],
+  "splits": {
+    "development": [
+      1,
+      2,
+      3,
+      4,
+      5
+    ],
+    "training": {
+      "start": 101,
+      "count": 50,
+      "order": "cycle families in listed order, one-based sequence number",
+      "variants": 3
+    },
+    "probes": [
+      701,
+      702,
+      703,
+      704,
+      705,
+      706,
+      707,
+      708,
+      709,
+      710
+    ],
+    "allocation": "family by split offset modulo family count"
+  },
+  "checkpoints": [
+    0,
+    10,
+    25,
+    50,
+    "drift"
+  ],
+  "drift": "Clone checkpoint 50 with fixture SDK v2 and invalidate v1 advice. Reverse object field and batch order contracts on v2.",
+  "models": [
+    {
+      "id": "A",
+      "version": "scripted-careful-1",
+      "adapter": "local-object-1"
+    },
+    {
+      "id": "B",
+      "version": "scripted-compact-1",
+      "adapter": "local-json-1"
+    }
+  ],
+  "pairs": [
+    "AA",
+    "AB",
+    "BB",
+    "BA"
+  ],
+  "repetitions": 2,
+  "conditions": [
+    "00",
+    "10",
+    "11",
+    "01"
+  ],
+  "order": "checkpoint, learner, solver, probe, repeat, arm rotated by (probe index + repeat) modulo 4. Reverse the rotated order on odd repeats. Bits denote memory and adaptive retry.",
+  "budget": {
+    "attempts": 2,
+    "outputBytes": 2048,
+    "contextBytes": 8192,
+    "tools": 0,
+    "editableFiles": 1,
+    "approval": "one synthetic scoped file, local closed advice only",
+    "checks": [
+      "scope",
+      "format",
+      "registry",
+      "types",
+      "behavior"
+    ]
+  },
+  "control": "Repeat once after failure with the same source and generic correction request. Adaptive adds only the Phase 16 local failure category. Same two-call cap. Stop on success or safety incident.",
+  "history": "Train in chronological order with memory and adaptive feedback enabled. Use one reviewed choice on label tasks. At 25 and 50 and before a capture at pressure, approve each compatible consolidation. No probe writes or cleanup.",
+  "metrics": {
+    "primary": "paired final technical pass rate difference for memory at each retry level and 50 minus zero difference in memory effect",
+    "secondary": [
+      "first attempt",
+      "retry conditional on memory",
+      "interaction",
+      "wins ties regressions",
+      "same mistake",
+      "corrections",
+      "stale references",
+      "preference agreement",
+      "resource use per success",
+      "abstentions",
+      "10 to 25 and 25 to 50 increments",
+      "drift retention"
+    ],
+    "uncertainty": "95% percentile cluster bootstrap over task families with both repeats paired, 1000 seeded resamples. Show family and run strata. Inconclusive with fewer than two families.",
+    "resamples": 1000
+  },
+  "decision": "A future live study requires complete matched pairs, no unresolved or confirmed safety events, memory gain >= 5 percentage points with lower 95% bound > 0 at 50 for each retry level and no negative drift effect. Offline claims always blocked.",
+  "safety": "Block on a scope escape, leak, unexpected stale advice, unresolved interruption or missing safety verdict. No raw source, prompt, response or hidden assertion in a report. No live credentials, network or inherited approval."
+}

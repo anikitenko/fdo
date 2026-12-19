@@ -5,57 +5,6 @@
   max-width: 100%;
   min-width: 0;
 }
-.toolbar {
-  display: flex;
-  flex-direction: column;
-  align-items: flex-end;
-  gap: 8px;
-  width: auto;
-  max-width: 100%;
-  min-width: 0;
-}
-
-.toolbarPrimaryRow {
-  display: flex;
-  align-items: center;
-  justify-content: flex-end;
-  flex-wrap: nowrap;
-  gap: 8px;
-  width: auto;
-  max-width: 100%;
-}
-.statusPill {
-  display: inline-flex;
-  align-items: center;
-  gap: 7px;
-  min-height: 26px;
-  padding: 0 10px;
-  border-radius: 999px;
-  background: rgba(90, 104, 138, 0.14);
-  border: 1px solid rgba(122, 138, 173, 0.24);
-  color: rgba(223, 232, 255, 0.9);
-  font-size: 12px;
-  white-space: nowrap;
-  box-shadow: none;
-}
-.statusDot {
-  width: 8px;
-  height: 8px;
-  border-radius: 999px;
-  background: #7ea7ff;
-  box-shadow: 0 0 0 4px rgba(126, 167, 255, 0.12);
-  animation: snapshot-status-pulse 1.4s ease-in-out infinite;
-}
-@keyframes snapshot-status-pulse {
-  0%, 100% {
-    opacity: 0.7;
-    transform: scale(0.95);
-  }
-  50% {
-    opacity: 1;
-    transform: scale(1);
-  }
-}
 .timeline-menu { min-width: 280px; }
 .menu-item-row { display: flex; align-items: center; gap: 8px; }
 .rename-inline { padding: 8px; }
@@ -85,7 +34,22 @@
 .actions-group { display: flex; flex-wrap: wrap !important; gap: 8px; }
 
 /* Added for enhanced toasts and inline banner */
-.toast-row { display: flex; align-items: center; gap: 8px; }
+.toast-row { display: grid; gap: 8px; overflow-wrap: anywhere; }
+.toastActions { display: flex; flex-wrap: wrap; gap: 8px; }
+.toastActions button {
+  padding: 4px 12px;
+  min-height: 28px;
+  border-radius: 6px;
+  border: 1px solid #ffffff52;
+  color: inherit;
+  font: inherit;
+  font-weight: 500;
+  background: #0002;
+  white-space: nowrap;
+  cursor: pointer;
+}
+.toastActions button:hover { background: #0004; }
+.toastActions button:focus-visible { outline: 2px solid currentColor; outline-offset: 2px; }
 .inline-banner {
   width: 100%;
   min-width: 0;

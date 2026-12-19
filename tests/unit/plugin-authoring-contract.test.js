@@ -72,3 +72,8 @@ describe('assistant edits to plugin package.json', () => {
         expect(validateAiPackageChanges(undefined,pkg(),host)).toEqual([]);
     });
 });
+
+test('AI cannot put compatibility flags at fdo.features', () => {
+    const misplaced = JSON.stringify({fdo: {compatibility: policy, features: ['aiDesktopSessions']}});
+    expect(validateAiCompatibilityChanges(pkg(), misplaced, host).join(' ')).toContain('Move fdo.features');
+});

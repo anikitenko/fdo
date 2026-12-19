@@ -96,7 +96,16 @@ test('allowing desktop input leaves the target focused and removes the panel bef
                     key,
                 );
             } else if (action === 'abort') await app.evaluate(() => globalThis.stopApproval());
-            else await panel.locator('#' + action).click();
+            else {
+                // A decision destroys the panel immediately, sometimes before
+                // Playwright receives the mouse-up acknowledgement on Linux.
+                await Promise.all([
+                    panel.waitForEvent('close'),
+                    panel.locator('#' + action).click().catch(error => {
+                        if (!error.message.includes('Target page, context or browser has been closed')) throw error;
+                    }),
+                ]);
+            }
             expect(await app.evaluate(() => globalThis.approvalResult)).toEqual({
                 approved: ['shortcut', 'session'].includes(action) ? action : action === 'allow',
                 blurred: false,

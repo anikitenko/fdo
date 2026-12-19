@@ -6,7 +6,7 @@ import { crc32 } from 'node:zlib';
 import * as yauzl from 'yauzl';
 import { inspectSourceArchive, validateSourceFiles, UnsafeArchive, MAX_ARCHIVE_BYTES, MAX_EXPANDED_BYTES, MAX_FILE_BYTES, MAX_ENTRIES, } from './source-archive';
 import { archiveEntryProblem, sourceFileProblem, sourcePathProblem } from './archive-path';
-export async function inspectReleaseArchive(bytes, subject) {
+export async function inspectReleaseArchive(bytes, subject, installHostFeatures) {
     if (bytes.length > MAX_ARCHIVE_BYTES ||
         (subject &&
             (bytes.length !== subject.packageSizeBytes ||
@@ -226,7 +226,9 @@ export async function inspectReleaseArchive(bytes, subject) {
                     const embeddedSigning = verifyEmbeddedPluginFiles(files, signature);
                     if (embeddedSigning)
                         files.delete('fdo.meta.json');
-                    const result = validateSourceFiles(bytes, files, subject, true);
+                    // Only local verification of an existing signed ZIP supplies host
+                    // flags. New submissions must declare their required features.
+                    const result = validateSourceFiles(bytes, files, subject, true, embeddedSigning && !subject ? installHostFeatures : undefined);
                     settled = true;
                     archive.close();
                     resolve({ ...result, ...(embeddedSigning ? { embeddedSigning } : {}) });

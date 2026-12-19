@@ -78,7 +78,7 @@ test('the per-file generation validator rejects local-only listeners without a b
 
 test('the final merged candidate blocks bypasses before build and does not mutate the workspace',async()=>{
     const workspaceFiles=[file('export const baseline=true;')],build=jest.fn(),typecheck=jest.fn(async()=>({success:true}));
-    const errors=await validateAiWorkspaceCandidate({files:[manual],workspaceFiles,readWorkspace:()=>workspaceFiles,
+    const errors=await validateAiWorkspaceCandidate({checkPublishing: async () => ({valid:true, errors:[]}), files:[manual],workspaceFiles,readWorkspace:()=>workspaceFiles,
         build,typecheck,assertActive:()=>{}});
     expect(errors).toContainEqual(expect.stringContaining('SDK_ACTION_BINDING_REQUIRED'));
     expect(build).not.toHaveBeenCalled();expect(workspaceFiles[0].content).toBe('export const baseline=true;');

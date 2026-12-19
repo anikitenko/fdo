@@ -35,10 +35,32 @@ For example, `>=1.0.3 <2.0.0` permits FDO 1.0.3 and later 1.x releases, while
 `>=1.0.3 <1.1.0` restricts support to the 1.0 release line. Prereleases must be
 explicitly included in the range; stable ranges do not opt into beta releases.
 
+## Declaring required host features
+
+Place required names in `fdo.compatibility.features`. A plugin can omit this list or use `[]` if it requires no feature flags. Interactive starters declare `renderOnLoadDeclarativeActions`. The read-only starter has no required flags.
+
+| Source operation | Required feature |
+| --- | --- |
+| `defineRenderOnLoadActions`, `createRenderOnLoadActionsSource` | `renderOnLoadDeclarativeActions` |
+| `defineRenderOnLoad` | `renderOnLoadModuleAuthoring` |
+| `openAIDesktopSession`, `listAIDesktopChoices` | `aiDesktopSessions` |
+| SDK privileged requests or a literal `requestPrivilegedAction` UI handler | `privilegedActionTransportPipeline` |
+| `this.shared.requestAccess` | `sharedPluginLogicRequests` |
+| `this.shared.register` or `sharedFunction` with a literal contract | `sharedPluginLogicContracts` |
+| `createPluginDoctorReport` | `pluginDoctorReport` |
+
+Run `fdo validate . --publishing --json` before export. Fix `MISSING_FEATURE` in the package using the reported source location. Move `fdo.features` into the compatibility section. Check unknown names against `contracts/plugin-host.json`. Keep existing requirements and ranges when adding features.
+
+The check follows runtime imports and re-exports from the plugin entry point. It recognizes SDK import aliases and namespace calls. Explicit type-only imports and re-exports do not add feature requirements unless a runtime path also loads the same module. Source security checks still cover all archived files. A positive guard such as `if (getSdkFeatureFlags().aiDesktopSessions) { ... } else { ... }` makes calls inside that branch optional. Verify the fallback on a host without the feature. A second unguarded use still requires the flag. Static inspection cannot prove arbitrary wrappers, dynamic names or fallback behavior. Review those manually.
+
+New submissions require explicit flags. When installing an existing signed registry release that omitted a requirement, FDO accepts the missing declaration only if this host provides the inferred feature. Signature verification and explicit compatibility checks still apply. The installer leaves the signed manifest unchanged.
+
+For host maintainers, change feature names in `contracts/plugin-host.json` first. Run `node scripts/sync-registry-policy.cjs --export-features` to update the registry's generated catalog. Review and test the registry operation mappings, run the normal sync, then verify with `node scripts/sync-registry-policy.cjs --check`. Normal sync never changes the registry checkout.
+
 ## Where versions and default ranges come from
 
 The example above is illustrative; `>=1.0.3 <2.0.0` is not a hardcoded runtime
-value. The host supplies the facts used by Live UI and the AI Coding Agent:
+value. The host supplies the facts used by Live UI and the AI Coding Assistant:
 
 | Value | Authoritative source |
 | --- | --- |
@@ -49,7 +71,7 @@ value. The host supplies the facts used by Live UI and the AI Coding Agent:
 
 `pluginAuthoringHost()` collects these facts. `workspaceAuthoringContract()`
 provides them, the existing declaration and `defaultRequirements` to Live UI over
-IPC and to the AI Coding Agent in its host-owned authoring context. UI code and
+IPC and to the AI Coding Assistant in its host-owned authoring context. UI code and
 generated plugins must consume that context rather than copy example versions.
 
 `defaultPluginRequirements(host)` implements a fixed **range policy** using those

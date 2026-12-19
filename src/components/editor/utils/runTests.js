@@ -1,3 +1,4 @@
+import {observeRegression} from './repairOutcome';
 import {publishNotification, failureNotification} from '../../../utils/desktop/notificationContent';
 import virtualFS from "./VirtualFS";
 import {workspaceNotificationName} from "./workspaceNotificationName";
@@ -17,6 +18,9 @@ const runTests = async () => {
 
         const result = await window.electron.plugin.runTests({latestContent});
         if (!result.success) {
+            if (result.results?.some(test => test.passed === false && !test.skipped && !test.todo)) {
+                observeRegression('tests', latestContent);
+            }
             if (result.output) {
                 virtualFS.build.addMessage(result.output, true, "test");
             }

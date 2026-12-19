@@ -116,7 +116,7 @@ export default class AiProviderClient {
             reasoningCharacters: 0, responseMode: options.stream ? 'streaming' : 'buffered'};
         const attachments = [...(request.attachments || [])];
         if (request.image) attachments.push(Attachment.fromDataUrl(request.image));
-        const events = providers[this.service](this.clientConfig(), conversation(this.messages, prompt, attachments), options, this.controller.signal);
+        const events = providers[this.service](this.clientConfig(), conversation(this.messages, prompt, attachments, this.apiKey), options, this.controller.signal);
         let complete, finished = false;
         const self = this;
         const stream = (async function* () {
@@ -153,6 +153,7 @@ export default class AiProviderClient {
                 throw self.normalizeError(error);
             } finally {
                 const record = entry.finish(outcome, observedUsage, {completeUsage: reportedUsage, serviceTier});
+                if (typeof request.onAccounting === 'function') request.onAccounting(record);
                 if (complete && ['estimated', 'local'].includes(record.cost.status)) {
                     complete.usage = {...complete.usage, input_cost: record.cost.inputCost, output_cost: record.cost.outputCost,
                         total_cost: record.cost.totalCost, local: record.cost.status === 'local'};

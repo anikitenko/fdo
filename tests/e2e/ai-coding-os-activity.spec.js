@@ -5,8 +5,8 @@ test('OS activity reaches the main-window editor used by live AI tests', async (
     const app = await launchElectronApp(electron, {isolatedUserDataDir: true});
     try {
         const editor = await openEditorWithMockedIPC(app);
-        await editor.getByRole('tab', {name: 'AI Coding Agent', exact: true}).click();
-        await expect(editor.getByRole('heading', {name: 'No Coding Assistants Available', exact: true})).toBeVisible();
+        await editor.getByRole('tab', {name: 'AI Coding Assistant', exact: true}).click({modifiers: ['Shift']});
+        await expect(editor.getByRole('heading', {name: 'Set up the AI Coding Assistant', exact: true})).toBeVisible();
         const nativeTitle = () => app.evaluate(({BrowserWindow}) => BrowserWindow.getAllWindows()
             .find(window => window.webContents.getURL().includes('#/editor'))?.getTitle());
         const before = await nativeTitle();
@@ -34,9 +34,9 @@ test('OS activity reaches the main-window editor used by live AI tests', async (
             })).toBe(true);
         }
         await editor.getByRole('tab', {name: /^Problems/}).click();
-        await app.evaluate(() => global.__activityTrayMenu.items.find(item => item.label === 'Open coding agent').click());
-        await expect(editor.getByRole('tab', {name: /AI Coding Agent/})).toHaveAttribute('aria-selected', 'true');
-        await expect(editor.getByRole('dialog', {name: 'AI Coding Agent status'})).toBeVisible();
+        await app.evaluate(() => global.__activityTrayMenu.items.find(item => item.label === 'Open AI Coding Assistant').click());
+        await expect(editor.getByRole('tab', {name: /AI Coding Assistant/})).toHaveAttribute('aria-selected', 'true');
+        await expect(editor.getByRole('dialog', {name: 'AI Coding Assistant status'})).toBeVisible();
         await editor.evaluate(() => window.electron.aiCodingAgent.setActivity(false));
         await expect.poll(nativeTitle).toBe(before);
         await expect.poll(() => app.evaluate(() => global.__activityTray.isDestroyed())).toBe(true);

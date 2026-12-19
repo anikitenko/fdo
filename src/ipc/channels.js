@@ -35,7 +35,8 @@ export const NotificationChannels = withPrefix('notifications', {
 
 export const SettingsChannels = withPrefix('settings', {
     updates: {CHECK: 'check-updates', GET_PREFERENCES: 'get-update-preferences', SAVE_PREFERENCES: 'save-update-preferences', INSTALL: 'install-update', STATUS: 'update-status', PROGRESS: 'update-progress'},
-    observability: {GET: 'get', SAVE: 'save', TEST: 'test', RETRY: 'retry', TRACE: 'trace'},
+    observability: {GET: 'get', SAVE: 'save', TEST: 'test', RETRY: 'retry', TRACE: 'trace',
+        GATEWAY: 'gateway-history', VERIFY: 'gateway-verify', CLEAR: 'gateway-clear'},
     gitops: {LIST: 'list', SAVE: 'save', VERIFY: 'verify', REMOVE: 'remove', SYNC: 'sync', PAUSE_PLUGIN: 'pause-plugin', RESUME_PLUGIN: 'resume-plugin', SYNC_PLUGIN: 'sync-plugin', REVIEW_UPDATE: 'review-update', SET_INTERVAL: 'set-interval', SET_AUTO_SYNC: 'set-auto-sync', UPDATED: 'updated'},
     certificates: {
         ORGANIZATION_LIST: 'organization-list',
@@ -100,6 +101,7 @@ export const SettingsChannels = withPrefix('settings', {
 })
 
 export const AiChatChannels = withPrefix('ai-chat', {
+    GATEWAY_TASK: 'gateway-task',
     SESSIONS_GET: 'sessions-get',
     SESSIONS_LIST: 'sessions-list',
     SESSION_GET: 'session-get',
@@ -121,6 +123,11 @@ export const AiChatChannels = withPrefix('ai-chat', {
 })
 
 export const AiCodingAgentChannels = withPrefix('ai-coding-agent', {
+    GET_NATIVE_THEME: 'get-native-theme',
+    NATIVE_THEME_CHANGED: 'native-theme-changed',
+    MEMORY: 'memory',
+    MEMORY_CHANGED: 'memory-changed',
+    GATEWAY_TASK: 'gateway-task',
     ROUTE_JUDGE: 'route-judge',
     GENERATE_CODE: 'generate-code',
     EDIT_CODE: 'edit-code',
@@ -225,6 +232,7 @@ export const PluginChannels = withPrefix('plugin', {
     SHARED_LOGIC_GRANT: 'plugin-shared-logic-grant',
     RESTART: 'restart-plugin-runtime',
     UI_MESSAGE: 'ui-message',
+    CHECK_PUBLISHING: 'plugin-check-publishing',
     TYPECHECK: 'plugin-typecheck',
     BUILD: 'build',
     RUN_TESTS: 'run-tests',

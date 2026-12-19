@@ -1,0 +1,159 @@
+.bar {
+    display: flex;
+    flex: none;
+    align-items: center;
+    gap: 16px;
+    box-sizing: border-box;
+    height: var(--editor-toolbar-height);
+    padding: 0 12px;
+    color: #d9dce2;
+    background: #27282b;
+    border-bottom: 1px solid #404247;
+    font-size: 13px;
+    -webkit-app-region: no-drag;
+}
+
+.center, .navigation, .actions, .history {
+    display: flex;
+    align-items: center;
+}
+
+.center {
+    flex: 1;
+    min-width: 0;
+    max-width: 600px;
+    margin-inline: auto;
+    gap: 10px;
+}
+
+.navigation, .history {
+    gap: 1px;
+    border-radius: 7px;
+    background: #ffffff08;
+    box-shadow: inset 0 0 0 1px #ffffff12;
+}
+
+.markdown:empty { display: none; }
+.markdown, .actions, .navigation { flex: none; }
+.actions { gap: 8px; }
+
+.bar button.control,
+.bar .actions button.control:global(.bp6-button) {
+    display: inline-flex;
+    align-items: center;
+    justify-content: center;
+    gap: 7px;
+    height: var(--editor-control-height, 30px);
+    min-height: 0;
+    min-width: 30px;
+    padding: 0 10px;
+    margin: 0;
+    border: 0;
+    border-radius: 7px;
+    background: var(--surface, transparent);
+    box-shadow: inset 0 0 0 1px var(--edge, transparent);
+    color: var(--ink, #d9dce2);
+    font: inherit;
+    font-weight: 500;
+    white-space: nowrap;
+    cursor: var(--cursor, pointer);
+}
+
+/* Blueprint spaces children with margins. Use the same gap as the native buttons. */
+.actions .control > * { margin-right: 0; }
+.bar .control :global(.bp6-icon) { color: inherit; }
+.bar .navigation button.control { padding: 0; }
+.bar .control:disabled { opacity: .48; --cursor: default; }
+.bar .control:enabled:hover, .bar .control[aria-expanded="true"] {
+    --surface: var(--hover, #ffffff12);
+}
+.bar button.control:focus-visible {
+    outline: 2px solid #94c6ff;
+    outline-offset: 2px;
+}
+
+.registry {
+    --ink: #c7cbd3;
+    --hover: color-mix(in srgb, currentColor 17%, transparent);
+    --surface: color-mix(in srgb, currentColor 9%, transparent);
+    --edge: color-mix(in srgb, currentColor 22%, transparent);
+}
+.registry[data-state="passed"] { --ink: #85e3bc; }
+.registry[data-state="warning"], .history :global(.bp6-intent-warning) { --ink: #ffca75; }
+.bar button.registry { min-width: 116px; }
+.count {
+    min-width: 17px;
+    box-sizing: border-box;
+    padding: 0 4px;
+    border-radius: 5px;
+    background: #ffca75;
+    color: #382304;
+    font-size: 11px;
+    font-weight: 700;
+    line-height: 17px;
+    font-variant-numeric: tabular-nums;
+}
+
+.bar button.palette {
+    flex: 1;
+    min-width: 0;
+    --surface: #1d1e21;
+    --edge: #484b51;
+    --ink: #c1c6d0;
+    --hover: #34363b;
+}
+.filename {
+    flex: 1;
+    overflow: hidden;
+    text-overflow: ellipsis;
+    text-align: left;
+}
+.palette kbd {
+    font-family: inherit;
+    font-size: 11px;
+    line-height: 16px;
+    border: 1px solid #50535a;
+    border-radius: 4px;
+    padding: 0 5px;
+    color: #c2c6cf;
+    background: #303237;
+}
+
+.actions .snapshot {
+    --ink: #102b23;
+    --surface: #8ee2c1;
+    --hover: #a4edd0;
+}
+.actions .snapshot:global(.bp6-intent-warning) {
+    --ink: #352207;
+    --surface: #ffca75;
+    --hover: #ffda9f;
+}
+.history > button { position: relative; }
+.history > button::before {
+    content: "";
+    position: absolute;
+    left: -1px;
+    height: 14px;
+    border-left: 1px solid #ffffff24;
+}
+.status {
+    position: absolute;
+    width: 1px;
+    height: 1px;
+    overflow: hidden;
+    clip-path: inset(50%);
+}
+
+@media (max-width: 820px) {
+    .bar, .center, .actions { gap: 8px; }
+    .history :global(.bp6-button-text), .palette kbd { display: none; }
+    .bar .actions .history button.control:global(.bp6-button) { padding: 0 8px; gap: 4px; }
+}
+
+@media (max-width: 610px) {
+    .bar { padding: 0 6px; }
+    .bar button.registry { min-width: 52px; }
+    .registry .label, .snapshot :global(.bp6-button-text) { display: none; }
+    .bar .actions button.snapshot:global(.bp6-button), .bar button.registry { padding: 0 7px; }
+}

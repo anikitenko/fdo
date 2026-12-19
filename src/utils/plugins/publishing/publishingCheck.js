@@ -3,6 +3,7 @@ import {isUtf8} from 'node:buffer';
 import {sourcePathProblem, sourceFileProblem} from './registryPolicy/archive-path';
 import {validateSourceFiles, MAX_ENTRIES, MAX_FILE_BYTES, MAX_EXPANDED_BYTES} from './registryPolicy/source-archive';
 import provenance from './registryPolicy/provenance.json';
+import {FeatureRequirementsError} from './registryPolicy/fdo-source-package';
 import {scanTypeScript} from './registryPolicy/typescript-security';
 
 const CAPABILITY_FORMS = [
@@ -42,6 +43,7 @@ const GUIDANCE = [
 ];
 
 export function explainPublishingError(message) {
+    if (/^(?:MISSING_FEATURE|UNKNOWN_FEATURE|MISPLACED_FEATURES|INVALID_FEATURES):/.test(message)) return message;
     const hint = GUIDANCE.find(([pattern]) => pattern.test(message));
     return hint ? `${message}\n  How to fix:\n${hint[1].map((line, i) => `    ${i + 1}. ${line}`).join('\n')}` : message;
 }
@@ -104,17 +106,28 @@ export function checkPublishingFiles(files, preparationNotes = []) {
     if (total > MAX_EXPANDED_BYTES) errors.push('Registry source exceeds 32 MiB.');
     let proposal;
     if (!errors.length) {
+        let scan;
         try {
             const archive = validateSourceFiles(Buffer.alloc(0), text, undefined, true);
             proposal = archive.proposal;
-            const security = scanTypeScript({...archive, manifest: {...archive.manifest, capabilities: proposal?.capabilities || []}});
-            errors.push(...security.findings.map(finding => explainPublishingError(`${finding.code}: ${finding.message}`)));
+            scan = {files: archive.files, manifest: {capabilities: proposal?.capabilities || []}};
+        } catch (error) {
+            if (error instanceof FeatureRequirementsError) {
+                errors.push(...error.issues);
+                // A missing manifest flag must not mask source errors in the editor.
+                scan = {files: text, manifest: {capabilities: error.capabilities}};
+            } else errors.push(explainPublishingError(error.message));
         }
-        catch (error) {errors.push(explainPublishingError(error.message));}
+        if (scan) {
+            try {
+                const security = scanTypeScript(scan);
+                errors.push(...security.findings.map(finding => explainPublishingError(`${finding.code}: ${finding.message}`)));
+            } catch (error) {errors.push(explainPublishingError(error.message));}
+        }
     }
     return {valid: !errors.length, errors, fileCount: entries.length, sourceBytes: total,
         ...(proposal ? {proposal} : {}), policy: provenance,
-        notes: [...preparationNotes, 'Local source preflight only. The registry rechecks signatures, certificate status, account ownership, reserved IDs, release versions and server-side scans on upload.']};
+        notes: [...preparationNotes, ...(proposal?.reviewMessages || []).filter(note => note.startsWith('Guarded feature ')), 'Local source preflight only. The registry rechecks signatures, certificate status, account ownership, reserved IDs, release versions and server-side scans on upload.']};
 }
 
 export function requirePublishingFiles(files, preparationNotes) {

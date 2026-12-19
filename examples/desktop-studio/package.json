@@ -13,7 +13,7 @@
             "fdo": ">=1.0.7 <2.0.0",
             "sdk": ">=1.15.0 <2.0.0",
             "api": "^1.2.0",
-            "features": ["aiDesktopSessions"]
+            "features": ["aiDesktopSessions", "renderOnLoadDeclarativeActions"]
         }
     }
 }

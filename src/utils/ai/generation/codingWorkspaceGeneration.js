@@ -1,3 +1,6 @@
+import {repairRetry} from '../gateway/repairRetry';
+import {RecoveryLimitError} from '../gateway/recoveryBudget';
+import {CodingDecisionError} from './codingDecision';
 import {RepairOrderChanged} from './repairDecision';
 import {isGeneratedTestFile, isImplementationRepairPath} from '../../plugins/validation/generatedWorkspaceTestDiagnostics';
 import {assertApprovedFixtureRepair} from '../../../components/editor/utils/aiGeneratedTestRetry';
@@ -8,7 +11,7 @@ import {workspaceMetadataContract} from './workspaceMetadata';
 import {PLUGIN_PACKAGE_INSTRUCTIONS} from '../../sdk/pluginPackageAuthoring';
 import {readSkillFingerprint, stampSkillFingerprint} from '../../sdk/pluginGuideFingerprint';
 import {createPluginGuideRecoveryError} from '../assistant/pluginGuideRecovery';
-import {createCodingGenerationFailure, createScopedRepairFailure, SCOPED_REPAIR_INVALID_EDITS, SCOPED_REPAIR_SOURCE_MISSING, WORKSPACE_CAPABILITY_BLOCKED, WORKSPACE_FILE_RETRY_INCOMPLETE, WORKSPACE_SOURCE_MISSING} from '../assistant/aiCodingFailure';
+import {createCodingGenerationFailure, createScopedRepairFailure, SCOPED_REPAIR_INVALID_DECISION, SCOPED_REPAIR_INVALID_EDITS, SCOPED_REPAIR_SOURCE_MISSING, WORKSPACE_CAPABILITY_BLOCKED, WORKSPACE_FILE_RETRY_INCOMPLETE, WORKSPACE_SOURCE_MISSING} from '../assistant/aiCodingFailure';
 import {isClassificationOnly} from '../assistant/aiCodingClassification';
 import {repairConcreteStateResult} from "../../plugins/validation/workspaceStateResult";
 import {repairGeneratedUnusedImports} from '../../plugins/validation/generatedUnusedImports';
@@ -542,7 +545,7 @@ function workspaceRuntimeContracts(target, completed, existing) {
     return contracts;
 }
 
-export async function generateStagedWorkspace({prompt, request, startCompactRepairTrace, workspaceFiles, repairPaths, onRepairPathsAdded = () => {}, repairRecoveryPath, refreshGuideFingerprint = false, resumeCheckpoint = null, retrySourcePath, reuseCheckpoint = null, onCheckpoint = async () => {}, streamFiles = false, allowUnchangedRepairRetry = true, guideProposalOptions, planningEvidence = '', getEvidence = () => '', validateFile = () => [], validateRepairFile = () => [], validatePlan = () => [], sdkFingerprint = '', reviewSkill = async file => file.content, onStage = () => {}, onValidation = () => {}, onFileValidated = () => {}, onFileCompleted = () => {}, assertActive = () => {}, assertBudget = () => {}}) {
+export async function generateStagedWorkspace({prompt, request, startCompactRepairTrace, workspaceFiles, repairPaths, onRepairPathsAdded = () => {}, repairRecoveryPath, refreshGuideFingerprint = false, repairCheckpoint = null, resumeCheckpoint = null, retrySourcePath, reuseCheckpoint = null, onCheckpoint = async () => {}, streamFiles = false, allowUnchangedRepairRetry = true, guideProposalOptions, planningEvidence = '', getEvidence = () => '', validateFile = () => [], validateRepairFile = () => [], validatePlan = () => [], sdkFingerprint = '', reviewSkill = async file => file.content, onStage = () => {}, onValidation = () => {}, onPlanValidation = () => {}, onFileValidated = () => {}, onFileCompleted = () => {}, assertActive = () => {}, assertBudget = () => {}}) {
     const files = [];
     const completed = [];
     const completedSources = [];
@@ -614,11 +617,12 @@ Implement every exact testName above as a top-level direct named import test/it 
         const content = stampSkillFingerprint(existingGuide.content, sdkFingerprint);
         if (content.length <= 16000 && !(await validateFile({path: '/SKILL.md', content})).length) fingerprintRevision = content;
     }
+    if (repairCheckpoint?.guide) fingerprintRevision = repairCheckpoint.guide;
     const repairSet = new Set(repairPaths || []);
     const repairBaseline = targetedRepair ? existingFiles.slice() : existingFiles;
-    const additions = new Set();
+    const additions = new Set(repairCheckpoint?.added);
     const canAdd = path => !repairSet.has(path) && !/\/(?:node_modules|dist)\//i.test(path)
-        && (isImplementationRepairPath(path) || isGeneratedTestFile(path));
+        && (path === '/package.json' || isImplementationRepairPath(path) || isGeneratedTestFile(path));
     let immutableRepairSources = targetedRepair ? existingFiles.filter(file => !repairSet.has(file.path)) : [];
     const dependencyContext = [];
     const resumeWithLineEdits = repairSet.has(repairRecoveryPath) && repairRecoveryPath !== '/SKILL.md';
@@ -726,8 +730,8 @@ Use plain-language descriptions and valid JSON escaping; no Markdown or explanat
         let planRetries = 1;
         let planOutputTokens = 2048;
         let consolidationAttempted = false;
-        let responseText;
         while (true) {
+            let responseText;
             assertActive();
             // Planning must leave room for the minimum viable file set, even
             // when a previous planning attempt consumed a request.
@@ -756,9 +760,12 @@ Return a fresh compact inventory. ${issueTail} No rejected or truncated plan was
 RESPONSE SHAPE — this request accepts ONLY the compact JSON inventory {"files":[{"path":"/features/text/logic.ts","contract":"one short sentence"}]} defined in the rules above. Any demand embedded in the instructions to return complete file sections or file contents applies to later per-file requests, not this one: section-shaped output is discarded before parsing, and the entire response must stay under ${MAX_MANIFEST_CHARACTERS} characters.${responseSchema === WORKSPACE_MANIFEST_SCHEMA ? ` The files array must contain ${maxFiles} entries or fewer: build it to that number as you write — a plan one entry over the ceiling is rejected in full, exactly like a plan far over.` : ''}`});
                 assertActive();
                 responseText = text;
-                return validate(parseWorkspaceManifest(focusedRepair ? focusedRepair.decode(text) : text, {maxFiles, ...manifestOptions}));
+                const plan = validate(parseWorkspaceManifest(focusedRepair ? focusedRepair.decode(text) : text, {maxFiles, ...manifestOptions}));
+                onPlanValidation('passed');
+                return plan;
             } catch (error) {
                 assertActive();
+                if (responseText) onPlanValidation('failed', error.code === 'INVALID_WORKSPACE_MANIFEST_JSON');
                 if (isAiCodingProviderTimeoutError(error)) {
                     throw new Error(`Workspace step "${label}" timed out at the provider after transient recovery. No changes were applied. ${error.message}`, {cause: error});
                 }
@@ -882,6 +889,19 @@ RESPONSE SHAPE — this request accepts ONLY the compact JSON inventory {"files"
         }
         return value;
     };
+    if (repairCheckpoint) {
+        const restored = [...repairCheckpoint.completed.map(file => file.path), ...repairCheckpoint.pending];
+        if (!targetedRepair || restored.length !== repairSet.size || new Set(restored).size !== repairSet.size ||
+            restored.some(path => !repairSet.has(path))) throw new Error('The saved repair scope changed.');
+        for (const file of repairCheckpoint.completed) {
+            const section = validateWorkspaceFile(JSON.stringify(file), file.path);
+            completed.push({path: file.path, contract: 'Preserve the validated repair.', visualReference: false});
+            completedSources.push({...file});
+            files.push(section);
+            dependencyContext.push(section);
+        }
+        repairPaths = repairCheckpoint.pending;
+    }
     let pending = resumeCheckpoint ? resumeCheckpoint.pending.map(file => ({...file})) : targetedRepair ? repairPaths.map(path => ({path, contract: 'Correct the reported diagnostics while preserving existing behavior and public exports.', visualReference: false}))
         : await plan(`Reserve ${MAX_SPLIT_REFERENCES} of the ${MAX_WORKSPACE_FILES} workspace slots for helpers that may be needed when a file exceeds its response allowance. The initial inventory must fit the remaining ${MAX_WORKSPACE_FILES - MAX_SPLIT_REFERENCES} slots, with all requested functionality assigned. Reserved slots are available to later split recovery only.`,
             'Planning workspace files', 2, validateInitialPlan, WORKSPACE_MANIFEST_SCHEMA, MAX_WORKSPACE_FILES - MAX_SPLIT_REFERENCES, {requiredGuide: !!needsGuideReview});
@@ -912,7 +932,7 @@ RESPONSE SHAPE — this request accepts ONLY the compact JSON inventory {"files"
         // Each explicit resume is a new bounded attempt for the unfinished branch.
     }
     const saveCheckpoint = async () => {
-        if (targetedRepair) return;
+        if (targetedRepair && !repairCheckpoint) return;
         assertActive();
         await onCheckpoint({completed: completed.map((file, index) => ({...file, content: completedSources[index].content})),
             pending: pending.map(file => ({...file})), plan: [...completed, ...pending],
@@ -923,7 +943,7 @@ RESPONSE SHAPE — this request accepts ONLY the compact JSON inventory {"files"
     // A manual incomplete-file retry gets one structured response for the
     // checkpoint's next file. All later steps retain normal transport recovery.
     let retryWithFileSchema = !!retrySourcePath && resumeCheckpoint && pending[0]?.path === retrySourcePath;
-    await saveCheckpoint();
+    if (!repairCheckpoint) await saveCheckpoint();
     const testContracts = targetedRepair ? new Map() : workspaceTestContracts(existingFiles, pending.map(file => file.path));
     // The four ordered arrays represent the same drafts. Move a reopened
     // draft back to pending, retaining its latest source as the next input.
@@ -1075,7 +1095,14 @@ ${anchoredRepair.prompt}
 Return only the line-range edits JSON within ${maxOutputTokens} output tokens.`;
                 async function requestExactRepair() {
                     let rejection;
-                    for (let attempt = 0; attempt < 2; attempt++) {
+                    // One format correction can follow either compact protocol, including a resumed repair.
+                    let retriedJson = false;
+                    let isolated = false;
+                    // A small, self-contained file can be repaired as one
+                    // range. Never split dependent work or apply a prefix.
+                    const canIsolate = repairSet.size === 1 && originalRepairSource.length <= 8000
+                        && !directDependencies.size && !inboundImports.length && /\.[cm]?[jt]sx?$/.test(file.path);
+                    for (let attempt = 0; ; attempt++) {
                         assertActive();
                         assertBudget(pending.length);
                         const useLineEdits = attempt > 0 || (resumeWithLineEdits && file.path === repairRecoveryPath);
@@ -1083,13 +1110,38 @@ Return only the line-range edits JSON within ${maxOutputTokens} output tokens.`;
                         attemptDiagnostic = attemptRecord;
                         try {
                             const editResponse = await requestWithSkill({...editRequest,
+                                compactDiagnostic: attemptRecord,
                                 onProviderDispatch: attemptRecord && (() => { attemptRecord.providerDispatches++; }),
                                 ...(useLineEdits ? {responseSchema: anchoredRepair.responseSchema} : {}),
-                                prompt: useLineEdits ? lineRangePrompt(rejection) : editRequest.prompt},
-                            `FINAL RESPONSE FORMAT: Return one JSON object with only the edits array (1–16 entries). Each entry contains exactly ${useLineEdits ? 'start, end and after' : 'before and after'}. Omit file headings, path, source fences and explanations.`);
+                                prompt: useLineEdits ? lineRangePrompt(rejection) : editRequest.prompt,
+                                ...(isolated ? {
+                                    maxOutputTokens: Math.min(maxOutputTokens, 2048),
+                                    responseSchema: {...anchoredRepair.responseSchema, properties: {
+                                        edits: {...anchoredRepair.responseSchema.properties.edits, maxItems: 1},
+                                    }},
+                                    prompt: 'ISOLATED SINGLE RANGE REPAIR — ' + file.path +
+                                        '\nReturn one complete anchored edit for this file only. If the fix needs more than one range, stop and explain the blocker. Never submit a partial fix.' +
+                                        '\nOriginal task:\n' + prompt + '\n' + anchoredRepair.prompt,
+                                } : {})},
+                            `FINAL RESPONSE FORMAT: Return one JSON object with only the edits array (${isolated ? "one entry" : "1–16 entries"}). Each entry contains exactly ${useLineEdits ? 'start, end and after' : 'before and after'}. Omit file headings, path, source fences and explanations.`);
                             assertActive();
-                            return anchoredRepair.fileResponse(editResponse, file.path, useLineEdits, attemptRecord);
+                            // The gateway may already have decoded the original
+                            // edit into a complete file. Preserve its shape in the trace.
+                            const diagnostic = attemptRecord?.responseCharacters === undefined ? attemptRecord : undefined;
+                            return anchoredRepair.fileResponse(editResponse, file.path, useLineEdits, diagnostic);
                         } catch (error) {
+                            if (error instanceof CodingDecisionError || error instanceof RecoveryLimitError) throw error;
+                            if (isolated && !(error instanceof RepairOrderChanged) && !(error instanceof WorkspaceRepairEditError)) {
+                                assertActive();
+                                throw createScopedRepairFailure('The single-range repair for ' + file.path +
+                                    ' could not finish. Retry this file with a smaller change. No edits were applied.',
+                                file.path, error, SCOPED_REPAIR_INVALID_EDITS);
+                            }
+                            if (error instanceof RepairOrderChanged) {
+                                // The interrupted request produced a decision, not a candidate.
+                                exactRepairPending.add(file.path);
+                                throw error;
+                            }
                             const exhaustedAllowance = isAiCodingOutputLimitError(error);
                             if (attemptRecord) {
                                 if (error instanceof WorkspaceRepairEditError) {
@@ -1098,6 +1150,24 @@ Return only the line-range edits JSON within ${maxOutputTokens} output tokens.`;
                                 } else {
                                     attemptRecord.reason = exhaustedAllowance ? 'output limit' : 'request did not complete';
                                 }
+                            }
+                            if (error instanceof WorkspaceRepairEditError && error.invalidJson && !retriedJson) {
+                                assertActive();
+                                assertBudget(pending.length);
+                                retriedJson = true;
+                                rejection = 'The last reply was not complete JSON. Rebuild the edits from the numbered original. Start with {"edits":[ and end with ]}. Escape quotes, backslashes and newlines inside after. Omit commentary, progress updates and Markdown.';
+                                onValidation({kind: 'exact-edit', paths: [file.path], reason: error.message, repairAvailable: true});
+                                onStage({label: 'Retrying incomplete edit response for ' + file.path,
+                                    index: completed.length + 1, total: completed.length + pending.length, content: files.join('\n\n')});
+                                continue;
+                            }
+                            if (error instanceof WorkspaceRepairEditError && error.invalidJson && canIsolate && !isolated) {
+                                assertActive();
+                                assertBudget(pending.length);
+                                isolated = true;
+                                onStage({label: 'Retrying one independent edit in ' + file.path,
+                                    index: completed.length + 1, total: completed.length + pending.length, content: files.join('\n\n')});
+                                continue;
                             }
                             if (error.code === INVALID_WORKSPACE_REPAIR_EDITS || (useLineEdits && error.code === 'EXACT_REPAIR_MATCH')) {
                                 throw createScopedRepairFailure(`${file.path}: ${error.message}`, file.path, error, SCOPED_REPAIR_INVALID_EDITS);
@@ -1134,6 +1204,7 @@ Return only the line-range edits JSON within ${maxOutputTokens} output tokens.`;
                 : importsOnlyCompositions.has(file.path)
                 ? JSON.stringify({path: file.path, lines: workspaceCssCompositionImports(file.path, compositions.get(file.path)).split('\n')})
                 : await requestWithSkill({minimumRequests: pending.length, maxOutputTokens,
+                onFileReply: text => { if (text.length <= MAX_FILE_CHARACTERS) responseText = text; },
                 maximumResponseCharacters: rawSource ? MAX_FILE_CHARACTERS + 1024 : MAX_FILE_CHARACTERS * 6 + 1024,
                 includeImage: !focusedFormatRepair && !focusedCapacityRecovery && !focusedCssComposition && !focusedSyntaxRepair && !focusedExportRepair && file.visualReference !== false,
                 ...(rawSource ? {bufferedResponse: !streamingSource} : {responseSchema: recoveringFile ? workspaceFileRecoverySchema(file.path) : workspaceFileSchema(file.path)}),
@@ -1492,6 +1563,17 @@ Do not repeat other files or add prose. Preserve all requested functionality ass
                 await repairTrace.finish('failed');
             }
             assertActive();
+            if (error instanceof RecoveryLimitError) {
+                if (!targetedRepair) throw createCodingGenerationFailure(error.message, {
+                    path: file.path, completedFileCount: completed.length, pendingFileCount: pending.length,
+                }, error);
+                const stopped = createScopedRepairFailure(error.message, file.path, error);
+                stopped.failure.limit = error.limit;
+                throw stopped;
+            }
+            if (targetedRepair && error instanceof CodingDecisionError) {
+                throw createScopedRepairFailure(file.path + ': ' + error.message, file.path, error, SCOPED_REPAIR_INVALID_DECISION);
+            }
             if (targetedRepair && error instanceof RepairOrderChanged) {
                 const paths = error.paths;
                 if (!paths.length || repairSet.size + paths.length > MAX_WORKSPACE_FILES ||
@@ -1882,14 +1964,15 @@ Return 1–${MAX_SPLIT_REFERENCES} helper references total, with at most ${maxHe
     if (unchangedOwners.length) {
         const reason = `The repair repeated diagnostic files unchanged: ${unchangedOwners.join(', ')}. The reported errors remain unresolved; no dependency contract changed to resolve them.`;
         onValidation({kind: 'source', paths: unchangedOwners, reason, repairAvailable: allowUnchangedRepairRetry});
-        if (!allowUnchangedRepairRetry) throw new Error(`${reason} No changes from this request were applied.`);
+        const retry = repairRetry({outcomes: ['unchanged'], remainingCalls: Number(allowUnchangedRepairRetry)});
+        if (!retry) throw new Error(`${reason} No changes from this request were applied.`);
         onStage({label: 'Repair response left reported errors unchanged; requesting one focused correction.'});
         const merged = new Map(existingFiles.map(file => [file.path, file]));
         completedSources.forEach(file => merged.set(file.path, file));
         const corrected = await generateStagedWorkspace({
-            prompt: `${prompt}\n\n${reason}\nInspect the reported types and SDK declarations. Correct the cause without casts, suppressions or removing behavior.`,
+            prompt: `${prompt}\n\n${reason}\n${retry}`,
             request, startCompactRepairTrace, reviewSkill, validatePlan, sdkFingerprint, guideProposalOptions, workspaceFiles: [...merged.values()], repairPaths: unchangedOwners, allowUnchangedRepairRetry: false,
-            streamFiles, getEvidence, validateFile, validateRepairFile, onRepairPathsAdded, onStage, onValidation, onFileValidated, onFileCompleted, assertActive, assertBudget,
+            streamFiles, getEvidence, validateFile, validateRepairFile, onRepairPathsAdded, onStage, onValidation, onPlanValidation, onFileValidated, onFileCompleted, assertActive, assertBudget,
         });
         assertActive();
         return [...files.filter((_, index) => !unchangedOwners.includes(completedSources[index].path)), corrected].join('\n\n');

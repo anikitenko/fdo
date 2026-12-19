@@ -1,0 +1,65 @@
+.dialog:global(.bp6-dialog) {
+    width: min(1040px, 94vw);
+    max-height: 90vh;
+    padding-bottom: 0;
+}
+
+.body:global(.bp6-dialog-body) {
+    overflow-y: auto;
+    min-height: 0;
+    font-variant-numeric: tabular-nums;
+    line-height: 1.5;
+}
+.body > * + * { margin-top: 14px; }
+.row, .launch, .footer {
+    display: flex;
+    flex-wrap: wrap;
+    align-items: center;
+    gap: 8px;
+}
+.launch, .footer { justify-content: space-between; }
+.launch, .task, .scroll {
+    border: 1px solid #73809150;
+    border-radius: 8px;
+}
+.launch { padding: 14px; background: #5796ef0b; }
+.footer { padding-top: 14px; border-top: 1px solid #73809150; }
+.footer > span { max-width: 56ch; }
+.end { margin-left: auto; }
+.scroll { overflow-x: auto; }
+.table { border-collapse: collapse; width: 100%; text-align: left; }
+.table td, .table th { padding: 12px; white-space: nowrap; }
+.table thead { background: #73809118; }
+.table tbody tr { border-top: 1px solid #73809140; }
+.table tbody th { font-weight: normal; }
+.table button {
+    display: block;
+    font: inherit;
+    color: inherit;
+    background: none;
+    border: none;
+    border-left: 3px solid transparent;
+    padding: 2px 8px;
+    border-radius: 3px;
+    cursor: pointer;
+    text-align: left;
+    white-space: normal;
+    overflow-wrap: anywhere;
+    max-width: 220px;
+}
+.table button:hover, .table button[aria-pressed=true] {
+    background: #5796ef21;
+    border-color: #528edf;
+}
+.table small { display: block; opacity: .8; font-size: 12px; }
+.rate small { display: inline; }
+.rate div { margin-top: 6px; border-radius: 2px; background: #73809130; }
+.rate span { display: block; background: #438ade; height: 4px; border-radius: inherit; }
+.table td:nth-child(3) .rate span { background: #239977; }
+.task { margin-bottom: 8px; overflow-wrap: anywhere; }
+.task summary { padding: 12px; cursor: pointer; }
+.task summary > span { margin-right: 12px; }
+.task summary:hover, .task[open] summary { background: #73809113; }
+.timeline { margin: 0 16px 0 36px; padding: 0; }
+.timeline li, .final { padding: 12px; border-top: 1px solid #73809138; }
+.timeline li > * + *, .final .row { margin-top: 6px; }

@@ -13,7 +13,9 @@ test('installed SDK JSON save acknowledges atomic flush, rejects missing setup/w
  const strict=major>1||(major===1&&(minor>9||(minor===9&&patch>=2)));
  const invoke=source=>{
   const entry=path.join(root,'fixture.cjs');fs.writeFileSync(entry,source);
-  const result=spawnSync(process.execPath,[entry],{encoding:'utf8',timeout:10000,cwd:root,env:{...process.env,FDO_SDK_LOG_ROOT:path.join(root,'logs'),FDO_SDK_STORAGE_ROOT:''}});
+  // The SDK probes localStorage on import. Give Node 25+ an isolated file so stderr stays meaningful.
+  const storageArg=`--localstorage-file=${path.join(root,'webstorage.db')}`;
+  const result=spawnSync(process.execPath,[storageArg,entry],{encoding:'utf8',timeout:10000,cwd:root,env:{...process.env,FDO_SDK_LOG_ROOT:path.join(root,'logs'),FDO_SDK_STORAGE_ROOT:''}});
   expect(result.stderr).toBe('');expect(result.status).toBe(0);return JSON.parse(result.stdout.split('RESULT:').at(-1));
  };
  try {

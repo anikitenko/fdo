@@ -16,6 +16,8 @@ export const NETWORK_DNS_CAPABILITY = "system.network.dns";
 export const SYSTEM_AI_CAPABILITY = "system.ai";
 export const SYSTEM_AI_ASSISTANTS_LIST_CAPABILITY = "system.ai.assistants.list";
 export const SYSTEM_AI_REQUEST_CAPABILITY = "system.ai.request";
+export const AI_GATEWAY_HISTORY = 'system.ai.gateway.history';
+export const AI_GATEWAY_TASKS = 'system.ai.gateway.tasks';
 export const AI_DESKTOP = "system.ai.desktop";
 export const AI_INSPECT = "system.ai.browser.inspect";
 export const AI_LAUNCH = "system.ai.browser.launch";
@@ -75,6 +77,8 @@ export const PLUGIN_CAPABILITY_DEFINITIONS = Object.freeze({
     [SYSTEM_AI_REQUEST_CAPABILITY]: Object.freeze({
         description: "Allows sending AI requests through host-managed assistant routing.",
     }),
+    [AI_GATEWAY_HISTORY]: Object.freeze({description: 'Read this plugin’s local task, including its request, findings, answers and completed steps. Excludes chats, editor repairs and other plugins.'}),
+    [AI_GATEWAY_TASKS]: Object.freeze({description: 'Create, update, resume or delete this plugin’s local task. Requires task history. Sending prompts needs a separate AI request grant.'}),
     [AI_DESKTOP]: Object.freeze({description: "Request approved desktop sessions with one assigned MCP server."}),
     [AI_INSPECT]: Object.freeze({description: "Request read-only analysis of an approved browser tab."}),
     [AI_LAUNCH]: Object.freeze({description: "Request an isolated Firefox or WebKit session with your approval."}),

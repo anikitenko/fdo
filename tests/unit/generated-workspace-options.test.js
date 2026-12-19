@@ -36,7 +36,7 @@ test('follows inherited imported interfaces through aliases and optional members
 test('shared candidate validation rejects options defects before any compiler call', async () => {
     const candidate = workspace('render({dom: {}});');
     const build = jest.fn();
-    const errors = await validateAiWorkspaceCandidate({files: candidate, workspaceFiles: [], readWorkspace: () => [], build, assertActive: () => {}});
+    const errors = await validateAiWorkspaceCandidate({checkPublishing: async () => ({valid:true, errors:[]}), files: candidate, workspaceFiles: [], readWorkspace: () => [], build, assertActive: () => {}});
     expect(errors.join('\n')).toContain('required option fields: css');
     expect(build).not.toHaveBeenCalled();
 });

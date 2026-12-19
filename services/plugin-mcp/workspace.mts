@@ -1,17 +1,28 @@
 import {constants as flags} from 'node:fs';
-import {open, readFile, realpath, mkdtemp, writeFile, rm} from 'node:fs/promises';
-import {isAbsolute, join, resolve} from 'node:path';
+import {mkdir, open, readFile, realpath, mkdtemp, writeFile, rm} from 'node:fs/promises';
+import {dirname, isAbsolute, join, resolve} from 'node:path';
 import {tmpdir} from 'node:os';
 import {execFile} from 'node:child_process';
 import {promisify} from 'node:util';
 
 import {desktopEnvironment} from './desktop-environment.cjs';
 
+export const publishingLimits = {
+    files: 998,
+    pathLength: 1024,
+    fileLength: 1024 * 1024,
+    sourceBytes: 32 * 1024 * 1024,
+} as const;
+
 const run = promisify(execFile);
-async function invokeCli(dir: string, args: string[], signal: AbortSignal, cliArgs: string[]) {
+async function invokeCli(dir: string, args: string[], signal: AbortSignal, cliArgs: string[], publishing = false) {
     const {stdout} = await run(process.execPath, [...cliArgs, '--json', ...args], {
         cwd: dir, env: {...(process.versions.electron ? desktopEnvironment() : {}), FDO_TIMEOUT_MS: '5000', FDO_LOG_LEVEL: 'quiet'}, signal,
-        timeout: 7000, maxBuffer: 65536
+        timeout: 7000, maxBuffer: publishing ? 8 * 1024 * 1024 : 65536
+    }).catch(error => {
+        // Exit 1 can include a completed preflight with validation findings.
+        if (publishing && error.code === 1 && error.stdout) return {stdout: error.stdout};
+        throw error;
     });
     return JSON.parse(stdout);
 }
@@ -94,5 +105,28 @@ export async function validateStarter(signal: AbortSignal, cliArgs: string[]) {
         const report = await invokeCli(dir, ['validate', dir], signal, cliArgs);
         if (!report.ok || report.data?.compatibility?.status !== 'compatible') throw Error('Invalid starter');
         return {valid: true, inputs, scope: 'starter-inputs'};
+    } finally { await rm(dir, {recursive: true, force: true}); }
+}
+
+// Only stage supplied text. Never traverse the live checkout or run plugin code.
+export async function validatePublishing(files: Record<string, string>, signal: AbortSignal, cliArgs: string[]) {
+    const dir = await mkdtemp(join(tmpdir(), 'fdo-publishing-'));
+    try {
+        let bytes = 0;
+        for (const [name, text] of Object.entries(files)) {
+            signal.throwIfAborted();
+            const parts = name.split('/');
+            if (parts.length > 64 || parts.some(part => !part || /[\\:\x00-\x1f]|[. ]$/.test(part)
+                || /^(?:con|prn|aux|nul|com\d|lpt\d)(?:\.|$)/i.test(part))) throw Error('Invalid source path');
+            bytes += Buffer.byteLength(text);
+            if (bytes > publishingLimits.sourceBytes) throw Error('Source too large');
+            const path = join(dir, ...parts);
+            await mkdir(dirname(path), {recursive: true});
+            await writeFile(path, text, {flag: 'wx', mode: 0o600});
+        }
+        const {data} = await invokeCli(dir, ['validate', dir, '--publishing'], signal, cliArgs, true);
+        if (typeof data?.valid !== 'boolean' || !Array.isArray(data.errors) || data.valid !== (data.errors.length === 0))
+            throw Error('No publishing report');
+        return {valid: data.valid, errors: data.errors, notes: data.notes, scope: 'supplied-source'};
     } finally { await rm(dir, {recursive: true, force: true}); }
 }
