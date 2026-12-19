@@ -1,3 +1,4 @@
+import {AssistantDetached} from './AssistantInput';
 import {FdoNotification} from '../common/FdoFeedback';
 import {FdoButton, FdoKeyboardShortcut} from '../common/FdoControls';
 import React, {useCallback, useEffect, useLayoutEffect, useRef, useState} from 'react';
@@ -183,24 +184,26 @@ export default function AiAssistantWindow({visible, focusRequest = 0, onReturnTo
         {error && visible && <FdoNotification intent="warning">{error}</FdoNotification>}
         {detached && visible && <div ref={setMonitor} className={`${themeClass} ${styles.monitor}`} data-bp-color-scheme={theme}/>}
         <div ref={dock} style={{display: visible && !detached ? 'flex' : 'none'}} className={styles.dock} aria-hidden={!visible || detached}/>
-        {createPortal(<PortalProvider portalContainer={overlays}>
-            <div className={styles.content}>
-                {detached && <header className={styles.windowToolbar} data-assistant-toolbar="">
-                    {brand}{commands}
-                    {appearance}
-                    <WindowAction icon="code" label="Show IDE" onClick={showIde}/>
-                    <WindowAction icon="minimize" label="Return to editor" onClick={returnToTab}/>
-                </header>}
-                {detached && error && <FdoNotification intent="warning">{error}</FdoNotification>}
-                {children({eventDocument, commandRef, monitor, showAssistant, shellCommands: [
-                    ...(detached ? [['Return to editor', returnToTab, 'View', 'dock window', 'minimize'],
-                        ['Show IDE', showIde, 'View', 'focus editor', 'code']] :
-                        [['Open assistant window', open, 'View', 'detach pop out', 'maximize'],
-                            [expandLabel, () => setExpanded(!expanded), 'View', 'split editor', 'drawer-left']]),
-                    ...['Light', 'Dark', 'System'].filter(name => name.toLowerCase() !== preference)
-                        .map(name => ['Switch to ' + name, () => choose(name.toLowerCase()), 'Appearance', 'theme', 'contrast']),
-                ]})}
-            </div>
-        </PortalProvider>, host)}
+        {createPortal(<AssistantDetached.Provider value={detached}>
+            <PortalProvider portalContainer={overlays}>
+                <div className={styles.content}>
+                    {detached && <header className={styles.windowToolbar} data-assistant-toolbar="">
+                        {brand}{commands}
+                        {appearance}
+                        <WindowAction icon="code" label="Show IDE" onClick={showIde}/>
+                        <WindowAction icon="minimize" label="Return to editor" onClick={returnToTab}/>
+                    </header>}
+                    {detached && error && <FdoNotification intent="warning">{error}</FdoNotification>}
+                    {children({eventDocument, commandRef, monitor, showAssistant, shellCommands: [
+                        ...(detached ? [['Return to editor', returnToTab, 'View', 'dock window', 'minimize'],
+                            ['Show IDE', showIde, 'View', 'focus editor', 'code']] :
+                            [['Open assistant window', open, 'View', 'detach pop out', 'maximize'],
+                                [expandLabel, () => setExpanded(!expanded), 'View', 'split editor', 'drawer-left']]),
+                        ...['Light', 'Dark', 'System'].filter(name => name.toLowerCase() !== preference)
+                            .map(name => ['Switch to ' + name, () => choose(name.toLowerCase()), 'Appearance', 'theme', 'contrast']),
+                    ]})}
+                </div>
+            </PortalProvider>
+        </AssistantDetached.Provider>, host)}
     </>;
 }

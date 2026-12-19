@@ -1,3 +1,4 @@
+const {openTaskSection} = require('./helpers/assistantNavigation');
 const {test, expect, _electron: electron} = require('@playwright/test');
 const {launchElectronApp, closeElectronApp, openEditorWithMockedIPC} = require('./helpers/electronApp');
 
@@ -74,7 +75,21 @@ test('explicit modes preserve their target, reply contract and Changes preferenc
             window.__editorTestApi.createFile('/index.ts', 'export const value = 1;');
             window.__editorTestApi.setEditorPosition(1, 1);
         });
-        await page.getByRole('tab', {name: 'AI Coding Assistant', exact: true}).click({modifiers: ['Shift']});
+        const assistantTab = page.getByRole('tab', {name: 'AI Coding Assistant', exact: true});
+        await assistantTab.click({modifiers: ['Shift']});
+        await expect(assistantTab).toBeFocused();
+        await expect(assistantTab).toHaveCSS('outline-style', 'none');
+        await expect.poll(() => assistantTab.evaluate(tab => {
+            const bar = tab.closest('[role="tablist"]').querySelector('.bp6-tab-indicator').getBoundingClientRect();
+            const title = tab.firstElementChild.getBoundingClientRect();
+            return bar.width >= title.width && bar.height > 0 && bar.top >= title.bottom + 2;
+        })).toBe(true);
+        await page.keyboard.press('ArrowLeft');
+        await expect(page.getByRole('tab', {name: 'Test', exact: true})).toBeFocused();
+        await page.keyboard.press('ArrowRight');
+        await expect(assistantTab).toBeFocused();
+        await expect(assistantTab).toHaveCSS('outline-style', 'solid');
+        await expect(assistantTab).toHaveCSS('outline-offset', '-2px');
         const action = page.locator('#action-select'), input = page.locator('#prompt-input');
         const submit = page.getByRole('button', {name: 'Submit', exact: true});
         await action.selectOption('explain');
@@ -328,7 +343,7 @@ test('explicit modes preserve their target, reply contract and Changes preferenc
         await app.evaluate(() => globalThis.finishCodingActivityReply());
         await expect(page.getByText('Explanation Ready', {exact: true})).toBeVisible();
         await expect(page.getByTestId('ai-agent-working-dots')).toHaveCount(0);
-        const section = name => page.getByRole('navigation', {name: 'Task sections'}).getByRole('button', {name, exact: true}).click();
+        const section = name => openTaskSection(page, name);
         await section('Activity');
         await expect(page.getByText(/^Last request activity/)).toBeVisible();
         await section('Conversation');

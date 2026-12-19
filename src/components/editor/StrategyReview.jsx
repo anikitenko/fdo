@@ -1,3 +1,4 @@
+import {AssistantInput} from './AssistantInput';
 import {FdoDisclosure} from '../common/FdoDisclosure';
 import React, {useState} from 'react';
 import {Button, HTMLSelect} from '@blueprintjs/core';
@@ -116,7 +117,7 @@ export default function StrategyReview({entry, submit, Remove, expanded}) {
             <p><b>Applies when</b> · {item.when}</p>
             <p><b>Preserve</b> · {item.preserve}</p>
             <p><b>Stop if</b> · {item.stop}</p>
-            <label><input type="checkbox" checked={restriction === 'source'} disabled={disabled || !supported}
+            <label><AssistantInput type="checkbox" checked={restriction === 'source'} disabled={disabled || !supported}
                 onChange={e => {setRestriction(e.target.checked ? 'source' : 'contract'); approve(false);}}/>
                 Limit to the original source revision</label>
             <small>Required checks · {item.checks.map(k => k + ' ' + current.outcome.checks[k]).join(' · ')}</small>
@@ -129,7 +130,7 @@ export default function StrategyReview({entry, submit, Remove, expanded}) {
                     Save corrected draft
                 </Button> : strategy.status === 'reviewed' ?
                 <Button size="small" onClick={() => send('strategyCheck')}>Recheck applicability</Button> : <>
-                    <label><input type="checkbox" checked={approved} onChange={e => approve(e.target.checked)}/>
+                    <label><AssistantInput type="checkbox" checked={approved} onChange={e => approve(e.target.checked)}/>
                         I reviewed the conditions and evidence limits</label>
                     <Button size="small" disabled={!approved} intent="primary"
                         onClick={() => send('strategyReview', {reviewed: true})}>Recheck and mark reusable</Button>

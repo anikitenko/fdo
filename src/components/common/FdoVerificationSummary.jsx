@@ -10,17 +10,23 @@ export function displayableVerificationChecks(report) {
     return (report?.checks || []).filter(check => Object.hasOwn(labels, check.status));
 }
 
-function VerificationLink({checks, onClick, attempt}) {
+export function verificationSummary(checks) {
     const groups = ['failed', 'blocked', 'running', 'pending', 'passed', 'not-run']
         .map(status => ({status, count: checks.filter(check => check.status === status).length}))
         .filter(group => group.count);
+    if (!groups.length) return null;
     const first = groups[0].status;
     const icon = {failed: 'error', blocked: 'warning-sign', passed: 'tick-circle', running: 'refresh'}[first] || 'circle';
-    return <button type="button" className={styles.link} data-status={first} onClick={onClick}
+    const description = groups.map(({status, count}, i) => count + (i ? ' ' : count === 1 ? ' check ' : ' checks ') +
+        labels[status].toLowerCase()).join(' · ');
+    return {...groups[0], description, icon};
+}
+
+function VerificationLink({checks, onClick, attempt}) {
+    const {status, description, icon} = verificationSummary(checks);
+    return <button type="button" className={styles.link} data-status={status} onClick={onClick}
         title={attempt != null ? 'Verification attempt ' + attempt : 'View checks'}>
-        <Icon icon={icon} size={13}/>
-        {groups.map(({status, count}, i) => count + (i ? ' ' : count === 1 ? ' check ' : ' checks ') +
-            labels[status].toLowerCase()).join(' · ')}
+        <Icon icon={icon} size={13}/>{description}
     </button>;
 }
 

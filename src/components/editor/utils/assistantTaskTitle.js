@@ -1,6 +1,7 @@
 import {maskPromptSecrets, MASKED_SECRET} from '../../../utils/ai/gateway/promptSecrets';
 import {DEPLOYMENT_REVIEW_PROMPT} from '../../../utils/plugins/deployment/workspaceDeployment';
 import {WORKSPACE_REPAIR_PROMPT, WORKSPACE_REVIEW_PROMPT} from './aiCodingAgentReview';
+import {sanitizeVirtualWorkspacePath} from './aiCodingAgentWorkspacePath';
 
 // This is a presentation copy. Authorization and history use the original
 // prompt, including the exact path list. A quoted directive later in a
@@ -19,11 +20,26 @@ export function repairRequest(text) {
     return {body, files};
 }
 
+// Only a short, ordinary filename may appear in a selector. Treat both
+// persisted repair headers and activity supplied by a panel as untrusted.
+function safeBasename(name) {
+    if (typeof name !== 'string' || !/^[\p{L}\p{N}_][\p{L}\p{N}._-]{0,43}$/u.test(name) ||
+        name.includes('..') || /(?:password|passwd|credential|secret|token|api[._-]?key|private[._-]?key|^id_(rsa|ecdsa|ed25519)|\.(pem|key|p12|pfx)$)/i.test(name) ||
+        maskPromptSecrets(name) !== name) return '';
+    return name;
+}
+
+function repairHint(files) {
+    const path = files?.[0];
+    if (!path || path.startsWith('//') || sanitizeVirtualWorkspacePath(path) !== path || maskPromptSecrets(path) !== path) return '';
+    return safeBasename(path.split('/').at(-1));
+}
+
 function repairTitle(files) {
     if (!files.length) return 'Workspace repair';
     if (files.length > 1) return 'Repair ' + files.length + ' files';
-    const name = maskPromptSecrets(files[0]).split('/').at(-1);
-    return name && name.length <= 44 && !name.includes(MASKED_SECRET) ? 'Repair ' + name : 'Workspace repair';
+    const name = repairHint(files);
+    return name ? 'Repair ' + name : 'Workspace repair';
 }
 
 export function taskName(text) {
@@ -57,7 +73,53 @@ export function taskName(text) {
     return title.charAt(0).toUpperCase() + title.slice(1);
 }
 
-export function taskTitleFromHistory(history, draft = '') {
+function firstRequest(history, draft) {
     const request = history.find(message => message.role === 'user' && !message.taskOnly && message.content?.trim());
-    return taskName(request?.content || draft);
+    return request?.content || draft;
+}
+
+export function taskTitleFromHistory(history, draft = '') {
+    return taskName(firstRequest(history, draft));
+}
+
+export function taskHintFromHistory(history, draft = '') {
+    return repairHint(repairRequest(firstRequest(history, draft))?.files);
+}
+
+// Apply once to the complete task list, before grouping by attention state
+// or filtering the palette. Never persist a suffix as part of the task title.
+export function withDistinctTitles(records) {
+    const groups = new Map();
+    records.forEach(({label}, index) => {
+        if (!groups.has(label)) groups.set(label, []);
+        groups.get(label).push(index);
+    });
+    if (groups.size === records.length) return records;
+    const result = records.slice();
+    const reserved = new Set(groups.keys());
+    for (const [label, indexes] of groups) {
+        if (indexes.length === 1) continue;
+        const hints = new Map();
+        for (const i of indexes) {
+            const hint = safeBasename(records[i].activity?.taskHint);
+            if (hint) hints.set(hint, hints.has(hint) ? null : i);
+        }
+        for (const [hint, i] of hints) {
+            const title = label + ' · ' + hint;
+            if (i === null || reserved.has(title)) continue;
+            result[i] = {...records[i], label: title};
+            reserved.add(title);
+        }
+        // IDs give stable numbers when a task moves from running to review.
+        const numbered = indexes.filter(i => result[i] === records[i])
+            .sort((a, b) => String(records[a].id).localeCompare(String(records[b].id)));
+        let number = 0;
+        for (const i of numbered) {
+            let title;
+            do {title = label + ' · ' + ++number;} while (reserved.has(title));
+            result[i] = {...records[i], label: title};
+            reserved.add(title);
+        }
+    }
+    return result;
 }

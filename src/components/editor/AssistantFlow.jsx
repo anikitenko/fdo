@@ -1,3 +1,4 @@
+import {AssistantInput} from './AssistantInput';
 import {FdoDisclosure} from '../common/FdoDisclosure';
 import {FdoNotification} from '../common/FdoFeedback';
 import {FdoActionBar} from '../common/FdoActionBar';
@@ -97,7 +98,7 @@ function References({icon, name, items, goal, setGoal, empty}) {
         <div className={s.references}>
             {!items.length && <p>{empty}</p>}
             {items.map(({title, insertText, subtitle}) => <label key={insertText} title={subtitle}>
-                <input type="checkbox" checked={tokens.includes(insertText)} onChange={event => {
+                <AssistantInput type="checkbox" checked={tokens.includes(insertText)} onChange={event => {
                     if (event.target.checked) setGoal((goal.trimEnd() + ' ' + insertText).trimStart());
                     else setGoal(goal.split(/(\s+)/).filter(part => part !== insertText).join('').trimEnd());
                 }}/>{title}
@@ -130,7 +131,7 @@ export function NewTask({goal, setGoal, action, setAction, autoApply, setAutoApp
             <div className={s.promptLabel}><label htmlFor="prompt-input">Task description</label>
                 {example && !goal.includes(example) && <button type="button" onClick={() => setGoal([goal, example].filter(Boolean).join('\n\n'))}>Append example</button>}
             </div>
-            <textarea aria-label="Task description" id="prompt-input" rows={3} value={goal} placeholder="Describe your goal, constraints and expected result…"
+            <AssistantInput as="textarea" aria-label="Task description" id="prompt-input" rows={3} value={goal} placeholder="Describe your goal, constraints and expected result…"
                 onChange={e => setGoal(e.target.value)}/>
         </div>
         <div className={s.rows}>

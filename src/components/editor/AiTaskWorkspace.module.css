@@ -47,6 +47,7 @@
 }
 .main { flex: 1; min-height: 0; overflow: auto; --inset: clamp(14px, 2.5cqw, 32px); }
 .frame { flex: 1; min-height: min(200px, 44vh); min-width: 0; }
+.frame:focus:not(:focus-visible) { outline: none; }
 .frame:focus-visible { outline: 2px solid var(--fdo-focus); outline-offset: -2px; }
 .frame > div { height: 100%; }
 .workspace[data-knowledge=true] :is(.rail, .tabs, .top) { display: none; }
@@ -62,7 +63,7 @@
 .railTitle .newTask { flex: 1; }
 .railTitle button:last-child { width: auto; color: var(--coding-muted); }
 .list { flex: 1 1 auto; margin: 2px 0 8px; overflow-y: auto; min-height: 42px; }
-.rail button, .top button, .tabs button, .top select {
+.rail button, .top button, .top select {
     display: flex;
     align-items: center;
     gap: 7px;
@@ -78,7 +79,7 @@
     white-space: nowrap;
 }
 .rail button { width: 100%; }
-.rail button:hover, .top button:enabled:hover, .tabs button:hover { background: color-mix(in srgb, var(--coding-accent) 10%, transparent); }
+.rail button:hover, .top button:enabled:hover { background: color-mix(in srgb, var(--coding-accent) 10%, transparent); }
 .workspace :is(button, input, select):focus-visible { outline: 2px solid var(--fdo-focus); outline-offset: -2px; }
 .rail .group {
     display: flex;
@@ -97,16 +98,16 @@
 .item small { display: flex; align-items: center; gap: 5px; margin-top: 4px; color: var(--coding-muted); font-size: 11px; font-weight: 400; }
 .rail .item[aria-current=true] {
     background: var(--coding-tint);
-    box-shadow: inset 3px 0 var(--coding-accent);
+    color: var(--coding-accent);
     font-weight: 600;
 }
 .rail [data-group="0"] .item small, .rail .knowledge, .top .next { color: var(--coding-violet); font-weight: 600; }
 .rail [data-group="1"] .item small { color: var(--coding-accent); }
 .rail .knowledge { border-top: 1px solid var(--coding-line); padding-top: 12px; border-radius: 0; }
-.rail .knowledge[aria-pressed=true] { background: color-mix(in srgb, var(--coding-violet) 12%, transparent); }
+.rail .knowledge[aria-current=page] { background: color-mix(in srgb, var(--coding-violet) 12%, transparent); }
 .settings :last-child { margin-inline-start: auto; }
-.settings[aria-pressed=true] { color: var(--coding-accent); }
-.top, .tabs {
+.settings[aria-current=page] { color: var(--coding-accent); }
+.top {
     display: flex;
     align-items: center;
     flex-shrink: 0;
@@ -128,52 +129,49 @@
 .top .dismiss { color: var(--coding-muted); }
 .top .next { margin-inline-start: auto; font-size: 12px; }
 .top .next:disabled { color: var(--coding-muted); cursor: default; }
-.top select { min-width: 0; flex: 1; background: var(--coding-entry); border: 1px solid var(--coding-line); }
-.tabs {
-    border-bottom: 1px solid var(--coding-line);
-    margin-inline: var(--inset);
-    gap: 0 clamp(12px, 2cqw, 21px);
-    flex-wrap: wrap;
+/* Preserve the platform picker, but reserve the complete status separately
+   from the ellipsized task title in its closed appearance. */
+.picker {
+    position: relative;
+    flex: 1;
+    min-width: 0;
+    border: 1px solid var(--coding-line);
+    border-radius: var(--fdo-radius);
+    background: var(--coding-entry);
 }
-.tabs button { padding: 9px 0; font: 500 12.5px/1.48 var(--fdo-font); color: var(--coding-muted); border-radius: 4px 4px 0 0; }
-.tabs button[aria-pressed=true] { color: var(--coding-accent); box-shadow: inset 0 -2px currentColor; }
-.tabs .secondary > :first-child, .tabs .compact > :global(.bp6-icon) { display: none; }
+.pickerValue {
+    display: flex;
+    align-items: center;
+    gap: var(--fdo-space-2);
+    min-height: var(--fdo-control);
+    padding-inline: var(--fdo-space-2);
+    min-width: 0;
+    flex: 1;
+}
+.pickerValue > :first-child { overflow: hidden; text-overflow: ellipsis; flex: 1; }
+.pickerValue > :last-child { color: var(--fdo-muted); }
+.picker select { position: absolute; inset: 0; width: 100%; height: 100%; opacity: 0; }
+.picker:hover { border-color: var(--fdo-muted); }
+.picker:has(select:focus-visible) { outline: 2px solid var(--fdo-focus); outline-offset: 1px; }
+.tabs { margin-inline: var(--inset); --fdo-nav-utilities: 0; }
+.workspace[data-collapsed=true] .tabs { --fdo-nav-utilities: 1; }
 .workspace[data-collapsed=false] .compact,
 .workspace[data-collapsed=true] :is(.rail, .name, .status) { display: none; }
-@container assistant (min-width: 671px) and (max-width: 815px) {
-    .tabs .secondary > :first-child { display: inline-flex; }
-    .tabs .secondary > :last-child { display: none; }
-    .tabs button:has(.secondary) { min-width: var(--fdo-control-sm); justify-content: center; }
-    .tabs { gap: 0 12px; }
-}
 @container assistant (max-width: 670px) {
     .rail, .name, .top .toggle, .status, .next > span:last-of-type { display: none; }
     .workspace[data-collapsed=false] .compact { display: flex; }
-    .top { padding: 8px 10px 1px; gap: 4px; }
+    .top { padding: 8px 12px 4px; gap: 4px; }
     .top button { padding-inline: 6px; }
-    .tabs { gap: 0 15px; margin-inline: 12px; }
-    .tabs button { font-size: 12px; }
+    .tabs { margin-inline: 12px; --fdo-nav-utilities: 1; }
 }
-@container assistant (max-width: 590px) {
-    .tabs .compact > :global(.bp6-icon) { display: inline-flex; }
-    .tabs .compact > span:last-child { position: absolute; width: 1px; height: 1px; overflow: hidden; clip-path: inset(50%); }
-    .tabs .compact { min-width: var(--fdo-control-sm); justify-content: center; }
-}
-@container assistant (max-width: 480px) {
-    .top { padding: 4px 5px 0; }
-    .tabs { gap: 0 12px; }
-    .tabs button { padding-block: 5px; }
-}
-@container assistant (max-width: 325px) {
-    .top { flex-wrap: wrap; gap: 2px; }
-    .top select { flex-basis: 115px; }
-    .tabs { gap: 0 8px; margin-inline: 6px; }
+@container assistant (max-width: 365px) {
+    .top { gap: 2px; }
+    .pickerValue > :nth-child(2) { display: none; }
 }
 @media (max-height: 600px) {
     .top { padding-block: 5px 1px; }
     .name { font-size: 16px; }
-    .tabs button { padding-block: 6px; }
 }
 @media (forced-colors: active) {
-    .rail .item[aria-current=true], .tabs button[aria-pressed=true] { outline: 1px solid Highlight; outline-offset: -2px; }
+    .rail .item[aria-current=true] { outline: 1px solid Highlight; outline-offset: -2px; }
 }

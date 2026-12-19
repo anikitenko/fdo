@@ -1,3 +1,4 @@
+const {openTaskSection} = require('./helpers/assistantNavigation');
 const {test, expect, _electron: electron} = require('@playwright/test');
 const {launchElectronApp, closeElectronApp} = require('./helpers/electronApp');
 
@@ -135,7 +136,7 @@ test('Assistant repairs the pasted ZIP report through the Gateway and confirms t
         await resize(1050);
         await assistant.getByLabel('AI Coding Assistant appearance').selectOption('dark');
         const click = name => assistant.getByRole('button', {name, exact: true}).click({timeout: 8000});
-        const capture = name => assistant.screenshot({path: info.outputPath(name + '.png'), scale: 'css'});
+        const capture = name => assistant.screenshot({path: info.outputPath(name + '.png'), scale: 'css', animations:'disabled'});
         await click('Memory & Knowledge');
         await expect(assistant.getByRole('button', {name: 'Review proposal'})).toBeVisible();
         await capture('knowledge-map');
@@ -145,7 +146,12 @@ test('Assistant repairs the pasted ZIP report through the Gateway and confirms t
         await click('Trace a passing repair');
         await click('Review proposal');
         await expect(assistant.getByLabel('Proposed diff')).toBeVisible();
+        const exactChange = assistant.getByRole('button', {name:'Exact file change'});
+        await expect(exactChange).toHaveAttribute('aria-expanded', 'false');
         await capture('knowledge-review');
+        await exactChange.press('Enter');
+        await expect(assistant.getByLabel('Full diff')).toContainText('fdo-guidance-v1');
+        await exactChange.press('Enter');
         await resize(480);
         await assistant.getByLabel('AI Coding Assistant appearance').selectOption('light');
         await assistant.getByLabel('Knowledge section', {exact: true}).selectOption('map');
@@ -260,7 +266,7 @@ test('Assistant repairs the pasted ZIP report through the Gateway and confirms t
         expect(await error.allTextContents()).toEqual([]);
         expect(await read()).toEqual({view: original, features: ['pluginDoctorReport']});
         expect(JSON.stringify(await trace())).not.toMatch(/18 findings|Prior local registry|Share this reference/);
-        await page.getByRole('button', {name: 'Context', exact: true}).click();
+        await openTaskSection(page, 'Context');
         await expect(page.locator('[data-fdo-trigger]').filter({hasText: 'Coding context'})).toBeVisible();
         await page.getByRole('navigation', {name: 'Task sections'}).getByRole('button', {name: 'Conversation', exact: true}).click();
         await enter();
@@ -284,7 +290,7 @@ test('Assistant repairs the pasted ZIP report through the Gateway and confirms t
         const conflict = page.getByRole('dialog', {name: 'Reconsider saved decision'});
         await expect(conflict).toContainText('current platform', {timeout: 15000});
         await expect(conflict).toContainText('Avoid platform detection');
-        await expect(page.getByText(/Workspace decision · [a-f0-9]{8} · v1/)).toBeAttached();
+        await expect(conflict).toContainText('Local review · v1');
         expect(await app.evaluate(() => globalThis.requests.length)).toBe(4);
         await conflict.getByRole('button', {name: /Use current requirements/}).click();
         await expect(approve).toBeVisible({timeout: 20000});
@@ -292,5 +298,10 @@ test('Assistant repairs the pasted ZIP report through the Gateway and confirms t
         await page.getByRole('button', {name: 'Keep files unchanged'}).click();
         await expect(error).toContainText('declined', {timeout: 10000});
         expect(await read()).toEqual({view: original, features: ['pluginDoctorReport']});
+        // A decision citation belongs to the dispatched request. Inspect it
+        // in Context once the modal has closed and that receipt exists.
+        await openTaskSection(page, 'Context');
+        await page.getByRole('button', {name: /Latest request · Coding context/}).click({timeout:5000});
+        await expect(page.getByText(/Workspace decision · [a-f0-9]{8} · v1/)).toBeVisible();
     } finally { await closeElectronApp(app); }
 });

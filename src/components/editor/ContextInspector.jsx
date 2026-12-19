@@ -6,11 +6,22 @@ import {Icon} from '@blueprintjs/core';
 import {label, modes} from './utils/assistantPolicy';
 import * as s from './AssistantSettings.module.css';
 
+// The gateway emits one current coding report, separately from the receipt
+// history. Its destination can also include the provider's endpoint.
+function matchesLatestReport(report, receipt) {
+    if (!report || !receipt || receipt.draft || !receipt.destination) return false;
+    if (report.destination !== receipt.destination && !report.destination?.startsWith(receipt.destination + ' · ')) return false;
+    const revision = items => items?.find(item => item.source === 'request')?.revision;
+    return revision(report.items) === revision(receipt.items);
+}
+
 export default function ContextInspector({policy, draft, back, backLabel, running, report, go, children}) {
     const [tab, select] = useState(0);
     const [choice, choose] = useState('');
     const history = policy.receipts;
-    const selected = choice === 'draft' ? draft : history.find(item => item.id === choice) || history.at(-1) || draft;
+    const latest = history.at(-1);
+    const selected = choice === 'draft' ? draft : (choice ? history.find(item => item.id === choice) : latest) || draft;
+    const showReport = selected === latest && matchesLatestReport(report, selected);
     const items = selected.items || [];
     const inside = items.filter(item => item.action === 'included');
     const outside = items.filter(item => !['included', 'pending'].includes(item.action));
@@ -49,9 +60,12 @@ export default function ContextInspector({policy, draft, back, backLabel, runnin
             'Filtered prompt at dispatch. Byte count excludes image data and transport overhead. Private evidence and secret values are masked.'}
             {selected.truncated && ' Only the first part is shown.'}</p>
         {items.filter(item => item.action === 'pending').map(item => <p className={s.hint} key={item.source}>{item.reason}</p>)}
-        {report && <FdoDisclosure summary={<>Coding context · {report.destination}</>}>
-            {report.items.map((item,i) => <p key={i}>{item.source} · {item.action} · {item.reason} · {item.bytes} bytes</p>)}</FdoDisclosure>}
-        {children}
+        {showReport && <FdoDisclosure key={'report-' + selected.id} summary={<>Latest request · Coding context · {report.destination}</>}>
+            {report.items.map((item,i) => <p key={i}>{item.source} · {item.action} · {item.reason} · {item.bytes} bytes</p>)}
+            {children}
+        </FdoDisclosure>}
+        {report && !selected.draft && !showReport && <p className={s.hint}>No separate coding report is available for this request.</p>}
+        {!report && children}
         <footer><FdoButton onClick={back}>{backLabel}</FdoButton>
             <FdoButton onClick={() => {policy.setPage('Collaboration'); go('Agent settings');}}>Collaboration</FdoButton>
             {(running || !!history.length) && <FdoButton primary onClick={() => go('Agent execution')}>View execution</FdoButton>}

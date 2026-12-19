@@ -1,3 +1,4 @@
+const {openTaskSection} = require('./helpers/assistantNavigation');
 const {test, expect, _electron: electron} = require('@playwright/test');
 const {launchElectronApp, closeElectronApp, openEditorWithMockedIPC} = require('./helpers/electronApp');
 
@@ -14,23 +15,75 @@ test('floating assistant preserves its draft, shares the IDE session, and redock
         });
         await (await app.firstWindow()).evaluate(() => window.electron.settings.ai.addAssistant({name: 'Plugin engineer', provider: 'openai', model: 'fixture-model', purpose: 'coding', apiKey: 'fixture'}));
         const editor = await openEditorWithMockedIPC(app, {__useRealAssistants: true});
+        const errors = [];
+        editor.on('pageerror', error => errors.push(error.message));
         await editor.waitForFunction(() => typeof window.__editorTestApi?.getState === 'function');
         const tab = editor.getByRole('tab', {name: /AI Coding Assistant/});
         const opened = app.waitForEvent('window');
         await tab.click();
         const initialWindow = await opened;
+        initialWindow.on('pageerror', error => errors.push(error.message));
         const taskMonitor = editor.getByRole('region', {name: 'Task monitor'});
         await expect(taskMonitor).toBeVisible();
         await expect(initialWindow.locator('#prompt-input')).toBeVisible();
         await expect(editor.locator('#prompt-input')).toHaveCount(0);
+        const windowHandle = await app.browserWindow(initialWindow);
+        const originalSize = await windowHandle.evaluate(win => {
+            const size = win.getContentSize();
+            win.setContentSize(830, 656);
+            win.webContents.setZoomFactor(2);
+            return size;
+        });
+        const strip = initialWindow.getByRole('navigation', {name:'Task sections'});
+        const more = strip.getByRole('button', {name:'More', exact:true});
+        const conversation = strip.getByRole('button', {name:'Conversation', exact:true});
+        await expect(more).toBeVisible();
+        await conversation.click();
+        await expect(conversation).toHaveCSS('outline-style', 'none');
+        expect(await strip.evaluate(nav => {
+            const row = Array.from(nav.querySelectorAll(':scope > button'));
+            return new Set(row.map(b => b.offsetTop)).size === 1 && row.every(b =>
+                b.textContent.trim() && b.offsetHeight >= 32 && parseFloat(getComputedStyle(b).paddingInline) >= 8);
+        })).toBe(true);
+        await more.press('Enter');
+        const settings = strip.getByRole('button', {name:'Agent settings'});
+        await initialWindow.keyboard.press('End');
+        await expect(settings).toBeFocused();
+        await expect(settings).toBeInViewport();
+        await initialWindow.keyboard.press('Escape');
+        await expect(more).toBeFocused();
+        await more.click();
+        await strip.getByRole('button', {name:'Memory & Knowledge'}).click();
+        const knowledge = initialWindow.getByLabel('Knowledge section', {exact:true});
+        await knowledge.focus();
+        await knowledge.selectOption('analytics');
+        await expect(knowledge).toBeFocused();
+        await knowledge.selectOption('map');
+        await expect(knowledge).toBeFocused();
+        await initialWindow.getByRole('button', {name:'Back to task'}).click();
+        await expect(conversation).toHaveAttribute('aria-current','page');
+        await windowHandle.evaluate((win, size) => {
+            win.webContents.setZoomFactor(1);
+            win.setContentSize(...size);
+        }, originalSize);
         await editor.getByRole('tab', {name: 'Build', exact: true}).click();
         await expect(taskMonitor).toHaveCount(0);
         await tab.click();
         await expect(taskMonitor).toBeVisible();
         expect(await app.evaluate(({BrowserWindow}) => BrowserWindow.getAllWindows().filter(w => w.webContents.getURL() === 'about:blank').length)).toBe(1);
+        // Going back from Knowledge creates the prompt in the companion's
+        // realm. Monaco tracks its focus in the editor after docking.
+        await initialWindow.locator('#prompt-input').fill('Check the cost filter');
+        await initialWindow.locator('#prompt-input').evaluate(input => input.setSelectionRange(10, 14));
         await initialWindow.getByRole('button', {name: 'Return to editor'}).click();
         const prompt = editor.locator('#prompt-input');
         await expect(prompt).toBeVisible();
+        await expect(prompt).toHaveValue('Check the cost filter');
+        expect(await prompt.evaluate(input => [input.selectionStart, input.selectionEnd])).toEqual([10, 14]);
+        await prompt.focus();
+        await expect(prompt).toBeFocused();
+        await prompt.fill('');
+        expect(errors).toEqual([]);
         const codeHeight = () => editor.locator('#code-editor > :first-child').evaluate(element => element.getBoundingClientRect().height);
         await expect(prompt).toBeInViewport();
         expect(await codeHeight()).toBeGreaterThan(0);
@@ -63,7 +116,7 @@ test('floating assistant preserves its draft, shares the IDE session, and redock
         await expect(prompt).toHaveValue('');
         await prompt.fill('Review SDK imports');
         const secondId = await editor.locator('select[aria-label="Switch task"]').inputValue();
-        await editor.getByRole('button', {name: 'Context', exact: true}).click();
+        await openTaskSection(editor, 'Context');
         await expect(prompt).toBeHidden();
         await switchTask(editor, 'workspace');
         await expect(prompt).toHaveValue('Trace the plugin startup flow');
@@ -135,7 +188,7 @@ test('floating assistant preserves its draft, shares the IDE session, and redock
         await expectWindow(companionId);
         await expect(assistant.locator('#prompt-input')).toHaveValue('Trace the plugin startup flow');
         await switchTask(assistant, secondId);
-        await expect(assistant.getByRole('button', {name: 'Context', exact: true})).toHaveAttribute('aria-pressed', 'true');
+        await expect(assistant.getByRole('button', {name: 'Context', exact: true})).toHaveAttribute('aria-current', 'page');
         await assistant.getByRole('button', {name: 'Conversation', exact: true}).click();
         await expect(assistant.locator('#prompt-input')).toHaveValue('Review SDK imports');
         await assistant.locator('#prompt-input').press('Control+k');
@@ -145,7 +198,7 @@ test('floating assistant preserves its draft, shares the IDE session, and redock
         await expect(assistant.locator('#prompt-input')).toHaveValue('Trace the plugin startup flow');
         await expect(assistant.getByRole('button', {name: 'Submit', exact: true})).toBeInViewport();
         await expect(assistant.getByText('Agent guidance', {exact: true})).toBeHidden();
-        await assistant.getByRole('button', {name: 'Agent settings', exact: true}).click();
+        await openTaskSection(assistant, 'Agent settings');
         await expect(assistant.getByText('Agent guidance', {exact: true})).toBeVisible();
         await assistant.getByRole('button', {name: 'Reset workspace conversation'}).click();
         await expect(assistant.getByRole('alertdialog')).toBeVisible();

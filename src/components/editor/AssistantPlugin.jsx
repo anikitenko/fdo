@@ -1,19 +1,20 @@
+import {AssistantInput} from './AssistantInput';
 import {FdoField} from '../common/FdoField';
 import {FdoCodeBlock} from '../common/FdoCodeBlock';
 import {GuideReview} from './GuideReview';
 import AiCodingActivity from './AiCodingActivity';
-import {FdoDisclosure} from '../common/FdoDisclosure';
 import {FdoNotification} from '../common/FdoFeedback';
 import {FdoSectionHeader, FdoApprovalFooter} from '../common/FdoSections';
 import {FdoButton} from '../common/FdoControls';
-import React, {useEffect, useRef, useState} from 'react';
+import React, {useEffect, useId, useRef, useState} from 'react';
 import {Icon} from '@blueprintjs/core';
 import {AssistantSettings, RunApproval, SettingsTabs} from './AssistantSettings';
 import useAssistantPolicy from './useAssistantPolicy';
 import ContextInspector from './ContextInspector';
 import CandidateReport from './CandidateReport';
 import {buildValidationRepairPlanPrompt, getValidationRepairPaths, mergeValidationRepairResponse} from './utils/aiCodingAgentPlanRepair';
-import {previewContext, modes, profileName} from './utils/assistantPolicy';
+import {label, previewContext, modes, profileName} from './utils/assistantPolicy';
+import {destination} from '../../utils/ai/gateway/providerProfile';
 import AiCodingDecisionDialog from './AiCodingDecisionDialog';
 import {FdoMessageBubble} from '../common/FdoMessageBubble';
 import {Checks, Execution, ModelPicker} from './AssistantFlow';
@@ -27,7 +28,11 @@ export default function AssistantPlugin({workspace, taskSection, taskActive, tas
     const [form, setForm] = useState({name: '', brief: '', criteria: ''});
     const [assistants, setAssistants] = useState([]);
     const policy = useAssistantPolicy(workspace, assistants, true, settingsTarget);
-    const assistant = policy.team.primary || assistants[0];
+    // An unavailable explicit task choice must not fall through to another
+    // configured assistant. teamFor already resolves an inherited default.
+    const available = assistants.filter(item => !item.disabled && item.enabled !== false);
+    const assistant = available.find(item => item.id === policy.team.primary?.id);
+    const recipient = assistant && destination(assistant);
     const choose = policy.choose;
     const [comparison, setComparison] = useState(null);
     const editPolicy = page => {policy.setPage(page); go('Agent settings');};
@@ -40,6 +45,7 @@ export default function AssistantPlugin({workspace, taskSection, taskActive, tas
     const [progress, setProgress] = useState(null);
     const [file, setFile] = useState(0);
     const [error, setError] = useState('');
+    const guideStatus = useId();
     const [working, setWorking] = useState(false);
     const [elapsed, setElapsed] = useState(0);
     const active = useRef(null);
@@ -51,7 +57,17 @@ export default function AssistantPlugin({workspace, taskSection, taskActive, tas
     const running = run.phase === 'running';
     const saved = run.phase === 'created';
     const ready = run.phase === 'review';
-    const pending = !!(guide || decision || policy.pending);
+    const reviewRequired = run.phase === 'preview' && (!recipient || recipient !== run.recipient);
+    const recipientIssue = reviewRequired && (assistant
+        ? 'The coding assistant changed. Review the recipient before continuing.'
+        : 'The selected coding assistant is unavailable. Your plugin brief is preserved.');
+    const pending = !!(guide || decision || (policy.pending && !reviewRequired));
+    useEffect(() => {
+        if (!reviewRequired) return;
+        if (policy.pending) policy.cancel();
+        // Restoring a previously removed provider must not restore its approval.
+        if (run.recipient) setRun(previous => previous.phase === 'preview' ? {...previous, recipient: null} : previous);
+    }, [reviewRequired, run.recipient, policy.pending]);
     const unusedDraft = run.phase === 'draft' && !form.name && !form.brief && !form.criteria &&
         !working && !checkpoint && !error && !pending && !Object.keys(policy.rows[2]).length;
     const phase = pending ? 'Approval needed' : run.stage || 'Plugin brief';
@@ -110,9 +126,10 @@ export default function AssistantPlugin({workspace, taskSection, taskActive, tas
     useEffect(() => {
         onActivityChange({unusedDraft, runId: run.id, taskTitle: form.name.trim() || 'New plugin', isLoading: running, stage: phase, latestStatus: phase,
             elapsedMs: elapsed, stageElapsedMs: elapsed, guideReviewPending: pending, hasDraft: !candidate,
+            reviewCount: ready ? candidate?.files.length : 0, verification: report,
             needsReview: ready, requestStopped: run.phase === 'stopped', hasResponse: saved,
-            error, entries: run.entries, detached: eventDocument !== document});
-    }, [onActivityChange, unusedDraft, form.name, running, phase, elapsed, pending, candidate, ready, saved, run, error, eventDocument]);
+            error: recipientIssue || error, entries: run.entries, detached: eventDocument !== document});
+    }, [onActivityChange, unusedDraft, form.name, running, phase, elapsed, pending, candidate, ready, saved, report, run, recipientIssue, error, eventDocument]);
 
     function edit(key, value) {
         setForm({...form, [key]: value});
@@ -121,6 +138,7 @@ export default function AssistantPlugin({workspace, taskSection, taskActive, tas
     }
     const checkName = () => destinationFor(form.name, plugin, localStorage, workspace);
     async function preview() {
+        if (!recipient) return;
         setError('');
         setWorking(true);
         try {
@@ -128,17 +146,18 @@ export default function AssistantPlugin({workspace, taskSection, taskActive, tas
             const saved = await agent.getGenerationCheckpoint({workspaceId: target.workspaceId, workspaceFiles: []});
             if (!saved?.success) throw new Error(saved?.error || 'Cannot check saved progress.');
             setCheckpoint(saved.checkpoint);
-            setRun({phase: 'preview', entries: [], target, request: pluginRequest(form, target.id)});
+            setRun({phase: 'preview', entries: [], target, recipient, request: pluginRequest(form, target.id)});
         } catch (failure) {setError(failure.message);}
         finally {setWorking(false);}
     }
     function launch(resume) {
+        if (reviewRequired || !assistant || run.phase !== 'preview') return;
         policy.request({title: resume ? 'Resume generation' : 'Create plugin', onError: setError,
             describe: () => ({text: resume ? checkpoint.requirements : run.request, id: run.target.id, checkpoint: checkpoint?.id}),
             start: approved => generate(resume, approved)});
     }
     async function generate(resume, approved) {
-        if (active.current || !assistant || run.phase !== 'preview') return;
+        if (active.current || !assistant || run.phase !== 'preview' || approved.routing.primary !== run.recipient) return;
         let requestId = crypto.randomUUID();
         active.current = requestId;
         const assertActive = () => {
@@ -217,7 +236,7 @@ export default function AssistantPlugin({workspace, taskSection, taskActive, tas
         if (requestId) void agent.cancelRequest({requestId});
     }
     async function review(action) {
-        if (!guide || reviewing.current || active.current !== guide.requestId) return;
+        if (!guide || working || reviewing.current || active.current !== guide.requestId) return;
         reviewing.current = true; setWorking(true);
         try {
             const result = await agent.reviewSkill({requestId: guide.requestId, ...(action === 'retry' ? {action} :
@@ -251,27 +270,43 @@ export default function AssistantPlugin({workspace, taskSection, taskActive, tas
     };
     const field = (key, label, hint, rows) => <FdoField label={label}
         error={key === 'name' && form.name && !name.valid ? name.message : undefined}>
-        {rows ? <textarea value={form[key]} rows={rows} placeholder={hint} onChange={e => edit(key, e.target.value)}/> :
-            <input value={form[key]} maxLength={80} placeholder={hint} onChange={e => edit(key, e.target.value)}/>}
+        {rows ? <AssistantInput as="textarea" value={form[key]} rows={rows} placeholder={hint} onChange={e => edit(key, e.target.value)}/> :
+            <AssistantInput value={form[key]} maxLength={80} placeholder={hint} onChange={e => edit(key, e.target.value)}/>}
     </FdoField>;
     const paths = <div className={s.chips}>{plannedPaths.map(path => <code key={path}>{path}</code>)}</div>;
+    const picker = assistant ? <ModelPicker assistant={assistant} assistants={available} choose={choose}
+        disabled={running || !!candidate || working}/> : available.length ?
+        <FdoField label="Task assistant">
+            <select value="" disabled={running || !!candidate || working}
+                onChange={event => choose(available.find(item => item.id === event.target.value))}>
+                <option value="" disabled>Choose a coding assistant</option>
+                {available.map(item => <option key={item.id} value={item.id}>{item.name} · {item.model}</option>)}
+            </select>
+        </FdoField> : <p>Add a coding assistant in Settings → AI Assistants to continue.</p>;
     const brief = <><FdoSectionHeader title="Create plugin" meta={<><Icon icon="cube" size={13}/>New workspace</>}/>
         <fieldset disabled={working}>
             {field('name', 'Plugin name', 'Choose a name')}
             {field('brief', 'What should it do?', 'Describe the plugin, its users and constraints…', 3)}
             {field('criteria', 'How will you verify it? (optional)', 'Describe a result you can check…', 2)}
             <div className={s.row}><Icon icon="folder-close"/><code>{name.id || 'choose-a-name'}/</code><span>{plannedPaths.length} planned files</span></div>
-            <ModelPicker {...{assistant, assistants, choose}}/>
+            {picker}
             <button type="button" className={s.row} onClick={() => editPolicy('Autonomy')}>
                 <Icon icon="shield"/><strong>Autonomy</strong><span>{profileName(policy.value)}</span><Icon icon="chevron-right" size={12}/></button>
             <button type="button" className={s.row} onClick={() => editPolicy('Collaboration')}>
                 <Icon icon="people"/><strong>Collaboration</strong><span>{modes[policy.value.mode]}</span><Icon icon="chevron-right" size={12}/></button>
         </fieldset>
         <p className={s.hint}>This creates a separate local workspace. Your current plugin stays unchanged. Review the generated SKILL.md before approving implementation.</p>
-        {!assistant && <p>Select a coding assistant in FDO settings to continue.</p>}
         <footer><FdoButton primary disabled={working || !name.valid || !form.brief.trim() || !assistant} onClick={preview}>Preview guide <Icon icon="arrow-right" size={13}/></FdoButton></footer></>;
     const previewView = run.phase === 'preview' && <><FdoSectionHeader title={checkpoint ? 'Saved generation found' : 'Review the plugin brief'}/>
-        <p>{run.target.id}/ · {assistant.name} · {assistant.model}</p>
+        <p>{run.target.id}/{assistant && !reviewRequired && <> · {assistant.name} · {assistant.model}</>}</p>
+        {reviewRequired && <>
+            <FdoNotification intent="warning">{recipientIssue}</FdoNotification>
+            {picker}
+            {assistant && <FdoButton disabled={working} onClick={() => {
+                setError('');
+                setRun(previous => ({...previous, recipient}));
+            }}>Review with {assistant.name} · {assistant.model}</FdoButton>}
+        </>}
         <pre>{checkpoint ? checkpoint.requirements : run.request}</pre>
         <h3>Planned files</h3>{paths}
         <p className={s.hint}>The gateway will prepare an editable SKILL.md for approval. Review the final file list before saving.</p>
@@ -286,21 +321,32 @@ export default function AssistantPlugin({workspace, taskSection, taskActive, tas
                 } catch (failure) {setError(failure.message);}
                 finally {setWorking(false);}
             }}>Discard saved progress</button>}
-            <FdoButton primary disabled={working || !!checkpoint && (!checkpoint.canResume || checkpoint.requiresImage)}
+            <FdoButton primary disabled={working || reviewRequired || !!checkpoint && (!checkpoint.canResume || checkpoint.requiresImage)}
                 onClick={() => launch(!!checkpoint)}>{checkpoint ? 'Resume generation' : 'Generate SKILL.md'}</FdoButton></footer></>;
     const approval = guide && <section className={s.approval}>
-        <FdoSectionHeader title={guide.proposal ? 'Correct guide proposal' : 'Review the plugin guide'}/>
+        <FdoSectionHeader title={guide.proposal ? 'Correct guide proposal' : 'Review the plugin guide'}
+            meta={<><Icon icon="folder-close" size={13}/><code>{run.target.id}/</code></>}/>
         <GuideReview guide={guide} busy={working} onEdit={content => setGuide({...guide, content, note: '', report: null})}/>
-        {guide.note && <p role="status">{guide.note}</p>}
-        <FdoDisclosure summary={<><Icon icon="folder-close"/><strong>{run.target.id}/</strong> Planned files</>}>
-            {paths}
-        </FdoDisclosure>
+        <p id={guideStatus} role="status" aria-live="polite" aria-atomic="true">{working ? 'Reviewing plugin guide…' : guide.note}</p>
+        <h3>Planned files</h3>{paths}
+        {/* The policy hook freezes both the team and effective mode at launch, including a one-off solo run. */}
+        <dl className={s.guideSummary} aria-label="Run settings">
+            <div><dt>Autonomy</dt><dd>{profileName(policy.value)}</dd></div>
+            <div><dt>Collaboration</dt><dd>{modes[policy.value.mode]}</dd></div>
+            <div><dt>Primary assistant</dt><dd>{label(policy.team.primary)}</dd></div>
+            {policy.value.mode !== 'solo' && <div><dt>Secondary assistant</dt><dd>{label(policy.team.secondary)}</dd></div>}
+        </dl>
         <FdoApprovalFooter sticky label="Plugin guide approval" scope="Only the new workspace is in scope. Confirm the final files after checks finish."
-            primary={<FdoButton primary disabled={working} onClick={() => review('approve')}>
+            primary={<FdoButton primary aria-describedby={guide.note ? guideStatus : undefined}
+                disabled={working} onClick={() => review('approve')}>
                 {guide.proposal ? 'Validate proposal' : 'Approve guide & run'}
             </FdoButton>}>
             <FdoButton onClick={stop}>Stop</FdoButton>
-            <FdoButton disabled={working} onClick={() => review('check')}>Check compatibility</FdoButton>
+            {/* Native disabled blurs the button. Keep it focusable and let review guard repeat activations. */}
+            <FdoButton aria-describedby={guideStatus} aria-disabled={working || undefined} onClick={event => {
+                event.currentTarget.focus({preventScroll: true});
+                review('check');
+            }}>Check compatibility</FdoButton>
             {guide.proposal && <FdoButton disabled={working} onClick={() => review('retry')}>Retry draft</FdoButton>}
         </FdoApprovalFooter>
     </section>;
@@ -318,7 +364,7 @@ export default function AssistantPlugin({workspace, taskSection, taskActive, tas
     const next = candidate ? 'Review' : running ? 'Agent execution' : 'Create plugin';
     const view = taskSection === 'Agent settings' ? <><SettingsTabs policy={policy}/>
         {policy.page === 'General' ? <><FdoSectionHeader title="Plugin generation"/>
-            <ModelPicker {...{assistant, assistants, choose}} disabled={running || !!candidate}/>
+            {picker}
             <p>Guide approval and final confirmation required.</p></> :
             <AssistantSettings policy={policy} workspace={workspace?.replace(/^sandbox_/, '')} task={form.name || 'New plugin'} plugin busy={running}/>}</> :
         taskSection === 'Checks' ? <Checks reports={report ? [report] : []}/> :
@@ -346,7 +392,7 @@ export default function AssistantPlugin({workspace, taskSection, taskActive, tas
             <><p>{phase}</p><button onClick={() => running ? go('Agent execution') : revise()}>{running ? 'View run' : 'Revise brief'}</button></>;
     return <div className={s.plugin}>
         <div className={s.flow}>{error && !['Agent execution', 'Activity'].includes(taskSection) && <FdoNotification intent="danger">{error}</FdoNotification>}{view}</div>
-        <RunApproval policy={policy} active={taskActive && taskVisible} onEdit={() => editPolicy(policy.value.mode === 'solo' ? 'Autonomy' : 'Collaboration')}/>
+        <RunApproval policy={policy} active={taskActive && taskVisible && !reviewRequired} onEdit={() => editPolicy(policy.value.mode === 'solo' ? 'Autonomy' : 'Collaboration')}/>
         {decision && <AiCodingDecisionDialog visible={taskVisible && taskActive} key={decision.decisionId} eventDocument={eventDocument} decision={decision}
             onAnswer={async answers => {
                 const result = await agent.answerDecision({requestId: decision.requestId, decisionId: decision.decisionId, answers});

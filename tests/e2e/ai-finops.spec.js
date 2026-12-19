@@ -110,7 +110,7 @@ test('AWS FinOps · review, detach, approve a bounded repair, recheck and undo',
             await search().fill(query);
             await search().press('Enter');
         };
-        const capture = name => page.screenshot({path: info.outputPath(name + '.png'), scale: 'css'});
+        const capture = name => page.screenshot({path: info.outputPath(name + '.png'), scale: 'css', animations: 'disabled'});
         const prompt = () => page.locator('#prompt-input');
         const propose = async () => {
             const count = (await requests()).length;
@@ -200,6 +200,9 @@ test('AWS FinOps · review, detach, approve a bounded repair, recheck and undo',
         await click('Check proposal');
         await expect(page.getByText(/Local checks finished/)).toBeVisible({timeout: 20000});
         await expect(page.getByTestId('workspace-verification-report')).toContainText('Candidate tests: passed');
+        const sectionNav = page.getByRole('navigation', {name:'Task sections'});
+        await expect(sectionNav.getByRole('button', {name:'Review', exact:true})).toHaveAccessibleDescription('2 files to review');
+        await expect(sectionNav.getByRole('button', {name:'Checks', exact:true})).toHaveAccessibleDescription(/checks passed.*not run/);
         await expect(page.getByText('Answer Ready')).toHaveCount(0);
         expect(await read('/costs.ts')).toBe(original);
         await capture('finops-review');

@@ -1,7 +1,10 @@
+import {FdoSectionNav} from '../common/FdoSectionNav';
+import {displayableVerificationChecks, verificationSummary} from '../common/FdoVerificationSummary';
+import {withDistinctTitles} from './utils/assistantTaskTitle';
 import {FdoButton} from '../common/FdoControls';
 import {FdoTaskStatus} from '../common/FdoTaskStatus';
 import {FdoDisclosure} from '../common/FdoDisclosure';
-import React, {useCallback, useEffect, useLayoutEffect, useRef, useState} from 'react';
+import React, {useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState} from 'react';
 import {createPortal} from 'react-dom';
 import {Icon} from '@blueprintjs/core';
 import AiCodingAgentPanel from './AiCodingAgentPanel.jsx';
@@ -14,7 +17,7 @@ import AssistantCommands, {assistantCommands} from './AssistantCommands';
 import * as styles from './AiTaskWorkspace.module.css';
 
 const utilities = ['Memory & Knowledge', 'Agent settings'];
-const sectionIcons = {Checks: 'tick-circle', Context: 'document-code', Activity: 'timeline-events'};
+const utilityLinks = [{label: utilities[0], icon: 'learning'}, {label: utilities[1], icon: 'cog'}];
 
 // Keep a visited session alive, with its own request refs and editor controls.
 // Only attach the selected DOM tree, so IDs, focus and labels stay unambiguous.
@@ -64,7 +67,7 @@ function TaskMonitor({grouped, current, openTask, newTask}) {
             const [group, label, icon] = taskStatus(task.activity);
             const detail = group === 1 ? task.activity.stage || label : group === 3 ? task.activity.latestStatus || label : label;
             const action = {
-                'Approval needed': 'Respond', 'Repair needed': 'Inspect repair', 'Needs attention': 'Inspect error',
+                'Approval needed': 'Respond', 'Repair needed': 'Inspect repair', Unfinished: 'Revisit', 'Needs attention': 'Inspect error',
                 'Ready for review': 'Review changes', Draft: 'Continue draft', Stopped: 'Revisit',
             }[label] || 'Open';
             return <button type="button" key={task.id} data-group={group} title={task.label + ' · ' + detail}
@@ -82,7 +85,8 @@ function TaskMonitor({grouped, current, openTask, newTask}) {
 
 export default function AiTaskWorkspace({workspace, eventDocument = document, visible, onActivityChange, monitor, showAssistant,
     commandRef, activityOpenRequest, selectionFocusRequest, gitDraft, deploymentReviewRequest, shellCommands = [], ...props}) {
-    const [tasks, setTasks] = useState(() => restoreTasks(workspace));
+    const [records, setTasks] = useState(() => restoreTasks(workspace));
+    const tasks = useMemo(() => withDistinctTitles(records), [records]);
     const [activeId, setActiveId] = useState(initialTask);
     const [collapsed, setCollapsed] = useState(false);
     const [folded, setFolded] = useState({});
@@ -97,22 +101,53 @@ export default function AiTaskWorkspace({workspace, eventDocument = document, vi
     const frame = useRef(null);
     const memoryDraft = useRef(null);
     const focusDestination = useRef(false);
+    const knowledgeOpener = useRef(null);
+    const hideTasks = useRef(null);
+    const showTasks = useRef(null);
+    const previousCollapsed = useRef(collapsed);
     const root = useRef(null);
     const current = tasks.find(task => task.id === activeId);
     const [group, status, icon] = taskStatus(current.activity);
+    const knowledgeOpen = current.section === utilities[0];
+    const previousKnowledge = useRef(knowledgeOpen);
+    useLayoutEffect(() => {
+        if (previousCollapsed.current !== collapsed) {
+            previousCollapsed.current = collapsed;
+            (collapsed ? showTasks : hideTasks).current?.focus({preventScroll: true});
+        }
+    }, [collapsed]);
     // Explicit task jumps and palette actions move focus into the selected
     // document. Streaming status updates must never steal focus from a form.
     useLayoutEffect(() => {
+        // Knowledge replaces both navigation surfaces. Hand focus to the
+        // workspace, then return to the opener when it is still available.
+        const returning = previousKnowledge.current && !knowledgeOpen;
+        const opener = returning && !focusDestination.current ? knowledgeOpener.current : null;
+        if (returning) knowledgeOpener.current = null;
+        if (previousKnowledge.current !== knowledgeOpen) {
+            previousKnowledge.current = knowledgeOpen;
+            if (visible) focusDestination.current = true;
+        }
         if (!focusDestination.current || palette || !visible) return;
         focusDestination.current = false;
-        if (!eventDocument.activeElement?.closest?.('[role=dialog], [role=alertdialog], dialog') &&
-            !frame.current.contains(eventDocument.activeElement)) {
+        if (eventDocument.activeElement?.closest?.('[role=dialog], [role=alertdialog], dialog')) return;
+        if (opener?.isConnected) {
+            opener.focus({preventScroll: true});
+            if (eventDocument.activeElement === opener) return;
+        }
+        if (!frame.current.contains(eventDocument.activeElement)) {
             frame.current.focus({preventScroll: true});
         }
     });
     const setup = current.plugin ? 'Create plugin' : 'New task';
+    const {reviewCount, needsReview, verification, stale} = current.activity;
+    const badges = {
+        Review: needsReview && reviewCount ? {count:reviewCount,
+            description:reviewCount + (reviewCount === 1 ? ' file to review' : ' files to review')} : null,
+        Checks: stale ? null : verificationSummary(displayableVerificationChecks(verification)),
+    };
     const sections = ['Conversation', ...((current.id !== initialTask && !current.activity.hasHistory) || current.plugin || current.section === setup ? [setup] : []),
-        'Agent execution', 'Review', 'Checks', 'Context', 'Activity', ...utilities];
+        'Agent execution', 'Review', 'Checks', 'Context', 'Activity'];
     const navigate = useCallback((id, section, source) => {
         setTasks(previous => previous.map(task => task.id === id ? {...task, section,
             knowledge: section === utilities[0] ? {page: source?.page, revision: source?.revision,
@@ -146,7 +181,7 @@ export default function AiTaskWorkspace({workspace, eventDocument = document, vi
     }, []);
     useEffect(() => {
         const owner = running || current;
-        onActivityChange?.({...owner.activity, taskId: owner.id, needsCount: attention.length});
+        onActivityChange?.({...owner.activity, taskTitle: owner.label, taskId: owner.id, needsCount: attention.length});
     }, [current, running, attention.length, onActivityChange]);
     useEffect(() => {
         virtualFS.aiCodingBusy = busy;
@@ -164,6 +199,10 @@ export default function AiTaskWorkspace({workspace, eventDocument = document, vi
         // a live workspace, never the uncreated plugin's empty sandbox.
         const source = tasks.find(task => task.id === id);
         if (!source) return;
+        if (!knowledgeOpen && section === utilities[0]) {
+            const focused = eventDocument.activeElement;
+            knowledgeOpener.current = root.current.contains(focused) && !focused.closest('dialog, [role=dialog]') ? focused : null;
+        }
         if (section === utilities[0] && source.plugin) id = initialTask;
         if (id === activeId && folded[group]) setFolded(previous => ({...previous, [group]: false}));
         setActiveId(id);
@@ -248,7 +287,6 @@ export default function AiTaskWorkspace({workspace, eventDocument = document, vi
         setFolded(previous => previous[group] ? {...previous, [group]: false} : previous);
     }, [activeId, group]);
     const utility = utilities.includes(current.section);
-    const knowledgeOpen = current.section === utilities[0];
     const backToTask = () => {
         const previousTask = current.knowledge?.returnTo;
         const target = tasks.some(task => task.id === previousTask?.id) ? previousTask : undefined;
@@ -265,7 +303,7 @@ export default function AiTaskWorkspace({workspace, eventDocument = document, vi
         <aside className={styles.rail} aria-label="Assistant tasks">
             <div className={styles.railTitle}>
                 <FdoButton primary className={styles.newTask} onClick={() => create()}><Icon icon="plus" size={14}/>New task</FdoButton>
-                <button type="button" aria-label="Hide tasks" title="Hide tasks" onClick={() => setCollapsed(true)}><Icon icon="drawer-left" size={15}/></button>
+                <button ref={hideTasks} type="button" aria-label="Hide tasks" title="Hide tasks" onClick={() => setCollapsed(true)}><Icon icon="drawer-left" size={15}/></button>
             </div>
             <button type="button" onClick={() => create(true)}><Icon icon="cube"/>Create plugin</button>
             <div className={styles.list}>
@@ -283,22 +321,29 @@ export default function AiTaskWorkspace({workspace, eventDocument = document, vi
                     })}
                 </FdoDisclosure>)}
             </div>
-            <button type="button" className={styles.knowledge} aria-pressed={current.section === utilities[0]}
+            <button type="button" className={styles.knowledge} aria-current={current.section === utilities[0] ? 'page' : undefined}
                 onClick={() => select(activeId, utilities[0])}><Icon icon="learning"/>Memory &amp; Knowledge</button>
-            <button type="button" className={styles.settings} aria-pressed={current.section === utilities[1]}
+            <button type="button" className={styles.settings} aria-current={current.section === utilities[1] ? 'page' : undefined}
                 onClick={() => select(activeId, utilities[1])}><Icon icon="cog" size={15}/>Agent settings<Icon icon="chevron-right" size={11}/></button>
         </aside>
         <div className={styles.main}>
             <div className={styles.top}>
-                {collapsed && <button type="button" className={styles.toggle} aria-label="Show tasks"
+                {collapsed && <button ref={showTasks} type="button" className={styles.toggle} aria-label="Show tasks"
                     onClick={() => setCollapsed(false)}><Icon icon="drawer-left" size={15}/></button>}
                 <h1 className={styles.name} title={current.label}>{utility ? current.section : current.label}</h1>
                 {!utility && <FdoTaskStatus className={styles.status} status={status} icon={icon}/>}
-                <select className={styles.compact} aria-label="Switch task" value={activeId} onChange={e => select(e.target.value)}>
-                    {groups.map((name,i) => grouped[i].length > 0 && <optgroup key={name} label={name}>
-                        {grouped[i].map(task => <option key={task.id} value={task.id}>{task.label} · {taskStatus(task.activity)[1]}</option>)}
-                    </optgroup>)}
-                </select>
+                <div className={styles.compact + ' ' + styles.picker}>
+                    <span aria-hidden="true" className={styles.pickerValue}>
+                        <span>{current.label}</span>
+                        <FdoTaskStatus status={status} icon={icon}/>
+                        <Icon icon="chevron-down" size={13}/>
+                    </span>
+                    <select aria-label="Switch task" title={current.label + ' · ' + status} value={activeId} onChange={e => select(e.target.value)}>
+                        {groups.map((name,i) => grouped[i].length > 0 && <optgroup key={name} label={name}>
+                            {grouped[i].map(task => <option key={task.id} value={task.id}>{task.label} · {taskStatus(task.activity)[1]}</option>)}
+                        </optgroup>)}
+                    </select>
+                </div>
                 <button type="button" className={styles.compact} aria-label="New task" title="New task" onClick={() => create()}><Icon icon="plus"/></button>
                 <button type="button" className={styles.compact} aria-label="Create plugin" title="Create plugin" onClick={() => create(true)}><Icon icon="cube"/></button>
                 {!utility && isUnusedDraft(current) && <button type="button" className={styles.dismiss}
@@ -309,15 +354,19 @@ export default function AiTaskWorkspace({workspace, eventDocument = document, vi
                 </button>
                 {!commandRef && <button type="button" title="Assistant commands (⌘/Ctrl+K)" aria-label="Assistant commands" onClick={() => setPalette(true)}><Icon icon="search" size={15}/></button>}
             </div>
-            <nav aria-label="Task sections" className={styles.tabs}>
-                {sections.map(name => <button type="button" key={name} className={utilities.includes(name) ? styles.compact : undefined}
-                    aria-label={name === setup ? name + ' setup' : name} title={name} aria-pressed={current.section === name} onClick={() => select(activeId, name)}>
-                    {sectionIcons[name] ? <span className={styles.secondary}><Icon icon={sectionIcons[name]} size={15}/><span>{name}</span></span> :
-                        utilities.includes(name) ? <><Icon icon={name === utilities[0] ? 'learning' : 'cog'} size={14} title={name}/><span>{name}</span></> : name}
-                    {name === 'Review' && current.activity.needsReview && ' •'}
-                </button>)}
-            </nav>
+            <FdoSectionNav className={styles.tabs} label="Task sections" value={current.section}
+                items={sections.map(label => ({label, ariaLabel: label === setup ? label + ' setup' : label,
+                    badge: badges[label], attention: label === 'Review' && needsReview && !reviewCount}))}
+                utilities={utilityLinks} eventDocument={eventDocument} onChange={section => select(activeId, section)}/>
             <div ref={frame} className={styles.frame} role="group" tabIndex={-1}
+                onKeyDown={event => {
+                    if (knowledgeOpen && event.target === event.currentTarget && event.key === 'Escape' &&
+                        !event.nativeEvent.isComposing && !event.defaultPrevented) {
+                        event.preventDefault();
+                        event.stopPropagation();
+                        backToTask();
+                    }
+                }}
                 aria-label={current.label + ' · ' + current.section}/>
             {tasks.filter(task => task.mounted).map(task => <TaskSession key={task.id} {...props} task={task} active={task === current} visible={visible}
                 memoryDraft={memoryDraft} frame={frame} report={report} navigate={navigate} backToTask={backToTask} eventDocument={eventDocument}

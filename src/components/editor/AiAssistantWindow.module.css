@@ -29,7 +29,8 @@
     border: 0;
     cursor: pointer;
 }
-.appearance:focus-within { outline: 2px solid var(--fdo-focus); outline-offset: 1px; }
+.appearance:has(select:focus-visible) { outline: 2px solid var(--fdo-focus); outline-offset: 1px; }
+.appearance select:focus-visible { outline: none; }
 .dock, .host, .content { display: flex; flex-direction: column; min-height: 0; min-width: 0; flex: 1; overflow: hidden; }
 .host { height: 100%; width: 100%; background: var(--coding-bg); }
 .content > :last-child { flex: 1; min-height: 0; }

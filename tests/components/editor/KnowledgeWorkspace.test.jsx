@@ -89,6 +89,33 @@ test('paired study filters preserve true denominators and reject impossible pair
     expect(() => learningReport(data)).toThrow();
 });
 
+test('consecutive compact section switches keep keyboard focus and reset only the reading pane', async () => {
+    const previous = window.electron;
+    const view = {enabled: true, limits: {entries: 32}, entries: [], token: 'v1', count: 0};
+    window.electron = {aiCodingAgent: {memory: async () => view}};
+    try {
+        render(<CodingMemory expanded workspace="cost" startPage="memory" back={() => {}}/>);
+        await screen.findByRole('button', {name: 'Add note'});
+        const picker = screen.getByRole('combobox', {name: 'Knowledge section'});
+        const reader = screen.getByRole('main');
+        picker.focus();
+        for (const page of ['analytics', 'history', 'map']) {
+            reader.scrollTop = 220;
+            reader.scrollLeft = 40;
+            fireEvent.change(picker, {target: {value: page}});
+            expect(picker).toHaveFocus();
+            expect(picker).toHaveValue(page);
+            expect(reader.scrollTop).toBe(0);
+            expect(reader.scrollLeft).toBe(0);
+        }
+        const analytics = screen.getByRole('button', {name: 'Learning analytics'});
+        analytics.focus();
+        fireEvent.click(analytics);
+        expect(analytics).toHaveFocus();
+        expect(picker).toHaveValue('analytics');
+    } finally {window.electron = previous;}
+});
+
 test('unsaved notes survive navigation, remount and a refresh without crossing workspace boundaries', async () => {
     const previous = window.electron;
     const draftStore = {current:null};
@@ -137,5 +164,26 @@ test('a saved draft cannot overwrite a newer note until the developer compares b
         expect(screen.getByLabelText('Note')).toHaveValue(form.text);
         expect(draftStore.current.revision).toBe(2);
         expect(memory.mock.calls.every(([request]) => request.op === 'read')).toBe(true);
+    } finally {window.electron = previous;}
+});
+
+test('a missing inbox target cannot silently redirect an approval to another proposal', async () => {
+    const previous = window.electron;
+    const view = {enabled: true, limits: {}, entries: [record('one'), record('two')], token: 'v1'};
+    const invoke = jest.fn(async input => input.op === 'read' ? view : {proposal: {path: '/AGENTS.md', delta: input.id + '\n'}});
+    window.electron = {aiCodingAgent: {memory: invoke}};
+    try {
+        const guidance = {scope: () => 'same', baseline: () => 'same', getFiles: () => []};
+        render(<CodingMemory expanded workspace="Local" startPage="inbox" guidance={guidance} getFiles={guidance.getFiles}/>);
+        fireEvent.click(await screen.findByLabelText(/I approve only/));
+        view.entries = [record('two')];
+        view.token = 'v2';
+        fireEvent.click(screen.getByRole('button', {name: 'Reload memory'}));
+        expect(await screen.findByText(/Choose another proposal/)).toBeVisible();
+        expect(screen.queryByLabelText(/I approve only/)).toBeNull();
+        expect(invoke.mock.calls.filter(([input]) => input.op === 'guidance')).toHaveLength(1);
+        fireEvent.click(within(screen.getByRole('group', {name: 'Knowledge proposals'})).getByRole('button'));
+        expect(await screen.findByLabelText(/I approve only/)).not.toBeChecked();
+        expect(screen.getByLabelText('Proposed diff')).toHaveTextContent('+ two');
     } finally {window.electron = previous;}
 });

@@ -2,6 +2,7 @@ import React, {useState} from 'react';
 import {act, fireEvent, render, screen, within, waitFor} from '@testing-library/react';
 import {Dialog} from '@blueprintjs/core';
 import AiAssistantWindow from '../../../src/components/editor/AiAssistantWindow';
+import {captureAssistantScroll} from '../../../src/components/editor/utils/assistantScroll';
 let popup;
 function Panel({eventDocument}) {
     const [draft, setDraft] = useState('Keep my draft');
@@ -171,6 +172,23 @@ test('unmount closes the floating window and does not keep polling', () => {
     expect(jest.getTimerCount()).toBe(0);
     jest.useRealTimers();
 });
+
+test.each([[0, 600, 400], [120, 480, 400], [60, 480, 60]])(
+    'docking a conversation at offset %i with height %i preserves the end or the reading position',
+    (top, height, expected) => {
+        const root = document.createElement('div');
+        const thread = root.appendChild(document.createElement('div'));
+        thread.dataset.assistantThread = '';
+        Object.defineProperty(thread, 'scrollHeight', {value: 600});
+        Object.defineProperty(thread, 'clientHeight', {value: height, configurable: true});
+        thread.scrollTop = top;
+        const restore = captureAssistantScroll(root);
+        thread.scrollTop = 0;
+        Object.defineProperty(thread, 'clientHeight', {value: 200});
+        restore();
+        expect(thread.scrollTop).toBe(expected);
+    }
+);
 
 test('moving between documents restores scroll positions after Chromium removes the scroll boxes', () => {
     const {rerender} = render(layout(true));

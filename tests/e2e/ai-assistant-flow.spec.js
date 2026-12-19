@@ -53,7 +53,7 @@ test('task setup, execution, guide approval and isolated creation use the select
             BrowserWindow.getAllWindows().find(w => w.webContents.getURL() === 'about:blank').setContentSize(1020, 780);
         });
         const click = name => page.getByRole('button', {name, exact: true}).click({timeout: 6000});
-        const capture = name => page.screenshot({path: info.outputPath(name + '.png'), scale: 'css'});
+        const capture = name => page.screenshot({path: info.outputPath(name + '.png'), scale: 'css', animations:'disabled'});
         const nav = page.getByRole('navigation', {name: 'Task sections'});
         await page.getByLabel('AI Coding Assistant appearance').selectOption('dark');
         await click('New task');
@@ -106,9 +106,16 @@ test('task setup, execution, guide approval and isolated creation use the select
         expect(request.workspaceId).toBe('sandbox_cost-lens');
         expect(request.context).toBe('');
         await guide.fill('# Cost Lens\n\nInclude zero-cost services in CSV.');
-        await click('Check compatibility');
+        const check = page.getByRole('button', {name: 'Check compatibility'});
+        await check.press('Enter');
         await expect(page.getByText(/Compatibility check passed/)).toBeVisible();
+        await expect(check).toBeFocused();
+        await expect(page.getByLabel('Run settings')).toContainText('Independent');
+        await expect(page.getByLabel('Run settings')).toContainText('Plugin engineer');
+        await expect(page.getByLabel('Run settings')).toContainText('Solo');
         const approval = page.getByRole('group', {name:'Plugin guide approval'});
+        await expect(approval.getByRole('button', {name:'Approve guide & run'}))
+            .toHaveAccessibleDescription(/Compatibility check passed. Approval is still required/);
         await expect(approval.getByText(/Only the new workspace/)).toBeInViewport();
         await expect(approval.getByRole('button', {name:'Approve guide & run'})).toBeInViewport();
         await capture('plugin-guide');

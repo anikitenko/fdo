@@ -32,6 +32,31 @@ beforeEach(() => {
 const click = name => fireEvent.click(screen.getByRole('button', {name}));
 const switchTo = value => fireEvent.change(screen.getByLabelText('Switch task'), {target: {value}});
 
+test('rail and Knowledge navigation hand off focus without stealing it on status changes', () => {
+    render(<AiTaskWorkspace workspace="a" visible/>);
+    const hide = screen.getByRole('button', {name: 'Hide tasks'});
+    hide.focus();
+    fireEvent.click(hide);
+    expect(screen.getByRole('button', {name: 'Show tasks'})).toHaveFocus();
+    click('Show tasks');
+    expect(hide).toHaveFocus();
+    const memory = within(screen.getByLabelText('Assistant tasks')).getByRole('button', {name: 'Memory & Knowledge'});
+    memory.focus();
+    fireEvent.click(memory);
+    const knowledge = screen.getByRole('group', {name: /· Memory & Knowledge/});
+    expect(knowledge).toHaveFocus();
+    fireEvent.keyDown(knowledge, {key: 'Escape'});
+    expect(memory).toHaveFocus();
+    fireEvent.click(memory);
+    expect(knowledge).toHaveFocus();
+    const draft = screen.getByLabelText('Draft');
+    draft.focus();
+    act(() => mockReports.get(initialTask)({isLoading: true}));
+    expect(draft).toHaveFocus();
+    act(() => mockSessions.get(initialTask).backToTask());
+    expect(memory).toHaveFocus();
+});
+
 test('the original history remains accessible and saved task IDs are scoped to a workspace', () => {
     expect(taskHistoryKey('a')).toBe(historyStorageKey('a'));
     writeHistory(localStorage, taskHistoryKey('a', otherId), [{role: 'user', content: 'Inspect costs\nDetails'}]);
@@ -47,6 +72,70 @@ test('the original history remains accessible and saved task IDs are scoped to a
     rememberTask(localStorage, 'a', otherId, false);
     expect(restoreTasks('a')).toHaveLength(1);
 });
+test('a restored unanswered request needs attention in Conversation before opening its task', () => {
+    writeHistory(localStorage, taskHistoryKey('recovered', otherId), [
+        {role: 'user', content: 'Repair the plugin'},
+        {role: 'assistant', taskOnly: true, content: 'Approve changes?'},
+        {role: 'user', taskOnly: true, content: 'Approve once'},
+        {role: 'snapshot', content: 'Switched snapshots'},
+    ]);
+    rememberTask(localStorage, 'recovered', otherId, true);
+    const task = restoreTasks('recovered')[1];
+    expect(task.mounted).toBe(false);
+    expect(task.activity.unfinished).toBe(true);
+    expect(taskStatus(task.activity)).toEqual([0, 'Unfinished', 'history']);
+    expect(taskDestination(task)).toBe('Conversation');
+    expect(taskStatus({...task.activity, hasDraft: true})[1]).toBe('Draft');
+    expect(taskStatus({...task.activity, hasDraft: true}, {lastRun: true})[1]).toBe('Unfinished');
+    expect(taskStatus({...task.activity, requestStopped: true})[1]).toBe('Stopped');
+    expect(taskStatus({...task.activity, isLoading: true})[1]).toBe('Running');
+    expect(taskStatus({...task.activity, guideReviewPending: true})[1]).toBe('Approval needed');
+});
+test('saved answers, task-only turns and snapshot events do not create unfinished requests', () => {
+    const key = taskHistoryKey('answers');
+    const events = [{role: 'user', taskOnly: true, content: 'No'}, {role: 'snapshot', content: 'Switched snapshots'}];
+    writeHistory(localStorage, key, events);
+    expect(restoreTasks('answers')[0].activity.unfinished).toBe(false);
+    writeHistory(localStorage, key, [{role: 'user', content: 'Explain'}, {role: 'assistant', content: 'Done'}, ...events]);
+    expect(taskStatus(restoreTasks('answers')[0].activity)[1]).toBe('Completed');
+});
+test('duplicate goals stay distinguishable across the rail, switcher, header and live activity', () => {
+    const onActivityChange = jest.fn();
+    const goal = 'Fix the failing regression test';
+    const saved = file => [{role:'user', content:'WORKSPACE_REPAIR_PATHS: ["/src/' + file + '"]\n' + goal}];
+    writeHistory(localStorage, taskHistoryKey('a'), saved('index.ts'));
+    writeHistory(localStorage, taskHistoryKey('a', otherId), saved('render.tsx'));
+    rememberTask(localStorage, 'a', otherId, true);
+    render(<AiTaskWorkspace workspace="a" visible onActivityChange={onActivityChange}/>);
+    const rail = within(screen.getByLabelText('Assistant tasks'));
+    expect(rail.getByText(goal + ' · index.ts')).toBeVisible();
+    expect(rail.getByText(goal + ' · render.tsx')).toBeVisible();
+    expect(screen.getByLabelText('Switch task')).toHaveDisplayValue(goal + ' · index.ts · Unfinished');
+    switchTo(otherId);
+    expect(screen.getByRole('heading', {level:1})).toHaveTextContent(goal + ' · render.tsx');
+    expect(onActivityChange).toHaveBeenLastCalledWith(expect.objectContaining({taskTitle:goal + ' · render.tsx'}));
+    act(() => mockReports.get(otherId)({taskTitle:'Update layout', hasResponse:true}));
+    expect(rail.getByText(goal)).toBeVisible();
+    expect(rail.queryByText(/index\.ts/)).toBeNull();
+});
+
+test('section badges prioritize failed checks and remove stale evidence', () => {
+    render(<AiTaskWorkspace workspace="a" visible/>);
+    const nav = within(screen.getByRole('navigation', {name:'Task sections'}));
+    const changes = nav.getByRole('button', {name:'Review'});
+    const checks = nav.getByRole('button', {name:'Checks'});
+    const activity = {needsReview:true, reviewCount:2, verification:{checks:[
+        {status:'passed'}, {status:'failed'}, {status:'passed'}, {status:'not-run'},
+    ]}};
+    act(() => mockReports.get(initialTask)(activity));
+    expect(changes).toHaveAccessibleDescription('2 files to review');
+    expect(checks).toHaveAccessibleDescription('1 check failed · 2 passed · 1 not run');
+    expect(checks).toHaveTextContent('Checks1');
+    act(() => mockReports.get(initialTask)({...activity, stale:true}));
+    expect(checks).toHaveTextContent(/^Checks$/);
+    expect(checks).not.toHaveAttribute('aria-description');
+});
+
 test('only the active task receives editor actions and its own responses, section and draft', () => {
     const {rerender} = render(<AiTaskWorkspace workspace="a" visible/>);
     fireEvent.change(screen.getByLabelText('Draft'), {target: {value: 'Unsent'}});

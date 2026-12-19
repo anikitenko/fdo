@@ -64,17 +64,23 @@ const STATUS_POPOVER_MIDDLEWARE = {
     },
 };
 
-const ActivityStatusPopover = ({activity, label, testId, theme, onClose}) => {
+const ActivityStatusPopover = ({activity, label, testId, theme, onClose, closeButtonRef, onEscape}) => {
     // The log describes the last run even when a new unsent draft is open.
     const [, state] = taskStatus(activity, {lastRun: true});
     return <div className={styles["ai-agent-status-popover"] + (theme ? ' ' + design.theme + ' ' + styles.assistantActivity : '')}
-         data-bp-color-scheme={theme} data-testid={testId} role="dialog" aria-label={`${label} status`}>
+         data-bp-color-scheme={theme} data-testid={testId} role="dialog" aria-label={`${label} status`}
+         onKeyDown={event => {
+             if (!onEscape || event.key !== 'Escape' || event.defaultPrevented || event.nativeEvent.isComposing) return;
+             event.preventDefault();
+             event.stopPropagation();
+             onEscape();
+         }}>
         {theme && <header className={styles.activityHeader}>
             <AssistantMark size={18}/>
             <strong>{activity.isLoading ? "Live activity" : "Last request activity"}</strong>
             <FdoTaskStatus status={state}/>
         </header>}
-        <button type="button" className={styles["ai-agent-status-popover-close"]}
+        <button ref={closeButtonRef} type="button" className={styles["ai-agent-status-popover-close"]}
                 aria-label={`Close ${label} status`} title="Close" onClick={onClose}>
             <svg width="12" height="12" viewBox="0 0 12 12" aria-hidden="true" focusable="false">
                 <path d="M3 3l6 6M9 3l-6 6" fill="none" stroke="currentColor" strokeWidth="1.5" strokeLinecap="round"/>
@@ -109,10 +115,15 @@ const ActivityStatusPopover = ({activity, label, testId, theme, onClose}) => {
     </div>;
 };
 
-const ActivityTabTitle = ({activity, label, id, theme, openRequest = 0, onLayoutChange}) => {
+const ActivityStatus = ({activity, label, id, theme, openRequest = 0, onLayoutChange}) => {
     const [isOpen, setIsOpen] = useState(false);
     const trigger = useRef(null);
     const keyboardOpen = useRef(false);
+    const closeButton = useRef(null);
+    const returnToTimer = () => {
+        setIsOpen(false);
+        trigger.current?.focus({preventScroll: true});
+    };
     const hasHistory = id === "ai-agent" && activity.entries?.length > 0;
     const statusVisible = activity.isLoading || isOpen || hasHistory;
     // Blueprint measures the indicator on parent updates, but closing this
@@ -143,13 +154,12 @@ const ActivityTabTitle = ({activity, label, id, theme, openRequest = 0, onLayout
     const operationClock = useRef(0);
     if (id !== 'ai-agent' && activity.isLoading) operationClock.current = activity.elapsedMs;
     const displayedActivity = id === 'ai-agent' || activity.isLoading ? activity : {...activity, elapsedMs: operationClock.current};
+    // VoiceOver flattens descendants of role=tab. The assistant timer has
+    // its own keyboard stop next to the tab strip, outside the tablist.
+    if (id === 'ai-agent' && !statusVisible) return null;
     return (
     <span className={styles["ai-agent-tab-title"]}>
-        {id === 'ai-agent' && (activity.isLoading
-            ? <FdoPetActivity size={24} testId={`${id}-working-dots`}/>
-            : <FdoAiMark size={20}/>)}
-        <span>{label}</span>
-        {activity.needsCount > 0 && <span title="Tasks needing attention"> · Needs you ({activity.needsCount})</span>}
+        {id !== 'ai-agent' && <span>{label}</span>}
         {statusVisible && (
             <span
                 onClick={(event) => event.stopPropagation()}
@@ -164,7 +174,7 @@ const ActivityTabTitle = ({activity, label, id, theme, openRequest = 0, onLayout
                     }
                 }}
                 ref={(node) => {
-                    if (!node) return;
+                    if (!node || id === 'ai-agent') return;
                     // Blueprint Tabs still handles keypress. Keep native button
                     // activation without forwarding that event to the tab.
                     const stopTabActivation = (event) => {
@@ -175,16 +185,24 @@ const ActivityTabTitle = ({activity, label, id, theme, openRequest = 0, onLayout
                 }}
             >
                 <Popover
-                    content={<ActivityStatusPopover activity={displayedActivity} label={label} testId={`${id}-status-popover`} theme={theme} onClose={() => setIsOpen(false)}/>}
+                    content={<ActivityStatusPopover activity={displayedActivity} label={label} testId={`${id}-status-popover`} theme={theme}
+                        closeButtonRef={closeButton} onEscape={id === 'ai-agent' ? returnToTimer : undefined}
+                        onClose={event => id === 'ai-agent' && event.detail === 0 ? returnToTimer() : setIsOpen(false)}/>}
                     isOpen={isOpen && !activity.guideReviewPending}
                     onInteraction={nextOpen => setIsOpen(nextOpen && !activity.guideReviewPending)}
                     interactionKind="click"
                     popupKind="dialog"
-                    autoFocus={id === "ai-agent" ? keyboardOpen.current : undefined}
+                    autoFocus={id === "ai-agent" ? false : undefined}
+                    onOpening={() => {
+                        // Keyboard activation should land on a named control, not the overlay container.
+                        if (!keyboardOpen.current) return;
+                        keyboardOpen.current = false;
+                        closeButton.current?.focus({preventScroll: true});
+                    }}
                     onClosed={() => { keyboardOpen.current = false; }}
                     enforceFocus={id === "ai-agent" ? false : undefined}
                     canEscapeKeyClose={true}
-                    shouldReturnFocusOnClose={!activity.guideReviewPending}
+                    shouldReturnFocusOnClose={id !== 'ai-agent' && !activity.guideReviewPending}
                     transitionDuration={activity.guideReviewPending ? 0 : 300}
                     middleware={STATUS_POPOVER_MIDDLEWARE}
                     positioningStrategy="fixed"
@@ -322,39 +340,48 @@ const BuildOutputTerminalComponent = ({selectedTabId, setSelectedTabId, codeEdit
         <div className={styles["build-output-container"]}>
             {aiActivity.isLoading && <div className={styles["ai-activity-glow"]} aria-hidden="true"/>}
             <div className={styles["build-output-tabs-container"]}>
-                <Tabs
-                    animate={true}
-                    id="CodeEditorTabs"
-                    renderActiveTabPanelOnly={false}
-                    key={"horizontal"}
-                    vertical={false}
-                    fill={true}
-                    onChange={(id, previous, event) => {
-                        setSelectedTabId(id);
-                        if (id === 'ai-agent') {
-                            if (event?.shiftKey) assistantWindow.current?.dock();
-                            else assistantWindow.current?.open();
-                        }
-                    }} selectedTabId={selectedTabId}
-                >
-                    <Tab id="problems" title="Problems" tagContent={totalMarkers} tagProps={
-                        {
-                            intent: (totalMarkers > 0 ? "danger" : "success")
-                        }
-                    }/>
-                    <Tab
-                        id="output"
-                        title={<ActivityTabTitle label="Build" id="build" onLayoutChange={refreshTabLayout} activity={{...operationActivity, isLoading: isBuildRunning, ...(!isBuildRunning ? {stage: "Build finished", latestStatus: ""} : {})}}/>}
-                    />
-                    <Tab
-                        id="tests"
-                        title={<ActivityTabTitle label="Test" id="test" onLayoutChange={refreshTabLayout} activity={{...operationActivity, isLoading: isTestRunning, ...(!isTestRunning ? {stage: "Tests finished", latestStatus: ""} : {})}}/>}
-                    />
-                    <Tab
-                        id="ai-agent"
-                        title={<ActivityTabTitle label="AI Coding Assistant" id="ai-agent" theme={assistantTheme} onLayoutChange={refreshTabLayout} activity={aiActivity} openRequest={activityOpenRequest}/>}
-                    />
-                </Tabs>
+                <div className={styles.terminalTabRow}>
+                    <Tabs
+                        animate={true}
+                        id="CodeEditorTabs"
+                        renderActiveTabPanelOnly={false}
+                        key={"horizontal"}
+                        vertical={false}
+                        fill={true}
+                        onChange={(id, previous, event) => {
+                            setSelectedTabId(id);
+                            if (id === 'ai-agent') {
+                                if (event?.shiftKey) assistantWindow.current?.dock();
+                                else assistantWindow.current?.open();
+                            }
+                        }} selectedTabId={selectedTabId}
+                    >
+                        {/* Blueprint v6 arrow navigation queries [aria-disabled="false"] explicitly. */}
+                        <Tab id="problems" disabled={false} title="Problems" tagContent={totalMarkers} tagProps={
+                            {
+                                intent: (totalMarkers > 0 ? "danger" : "success")
+                            }
+                        }/>
+                        <Tab
+                            id="output" disabled={false}
+                            title={<ActivityStatus label="Build" id="build" onLayoutChange={refreshTabLayout} activity={{...operationActivity, isLoading: isBuildRunning, ...(!isBuildRunning ? {stage: "Build finished", latestStatus: ""} : {})}}/>}
+                        />
+                        <Tab
+                            id="tests" disabled={false}
+                            title={<ActivityStatus label="Test" id="test" onLayoutChange={refreshTabLayout} activity={{...operationActivity, isLoading: isTestRunning, ...(!isTestRunning ? {stage: "Tests finished", latestStatus: ""} : {})}}/>}
+                        />
+                        <Tab
+                            id="ai-agent" disabled={false}
+                            title={<span className={styles["ai-agent-tab-title"]}>
+                                {aiActivity.isLoading ? <FdoPetActivity size={24} testId="ai-agent-working-dots"/> : <FdoAiMark size={20}/>}
+                                <span>AI Coding Assistant</span>
+                                {aiActivity.needsCount > 0 && <span title="Tasks needing attention"> · Needs you ({aiActivity.needsCount})</span>}
+                            </span>}
+                        />
+                    </Tabs>
+                    <ActivityStatus label="AI Coding Assistant" id="ai-agent" theme={assistantTheme}
+                        activity={aiActivity} openRequest={activityOpenRequest}/>
+                </div>
                 <Divider/>
             </div>
             {selectedTabId === 'tests' && <div className={styles['test-validation-recovery'] + ' ' + design.theme} data-bp-color-scheme={assistantTheme} ref={setTestRecoveryHost}/>}

@@ -1,3 +1,4 @@
+import {AssistantInput} from './AssistantInput';
 import {FdoDisclosure} from '../common/FdoDisclosure';
 import React, {useEffect, useState} from 'react';
 import {Button, Callout, HTMLSelect, TextArea} from '@blueprintjs/core';
@@ -43,7 +44,7 @@ export function DecisionForm({draft, edit, submit, choices}) {
             <Shortcut value={decision.shortcut} onChange={shortcut => change({shortcut: shortcut || undefined})}/>
         </>}
         {Object.entries(fields).map(([key, label]) => <label key={key}>{label}
-            <TextArea fill rows={key === 'steps' ? 4 : 2} maxLength={500} value={decision[key] || ''}
+            <AssistantInput as={TextArea} fill rows={key === 'steps' ? 4 : 2} maxLength={500} value={decision[key] || ''}
                 onChange={e => change({[key]: e.target.value})}/>
         </label>)}
         {!result.success && <small>Complete every field with plain text. Use “None” where appropriate.</small>}
@@ -62,7 +63,7 @@ export function ImportDecision({edit}) {
     const [error, setError] = useState('');
     return <>
         <label>Decision or workflow JSON
-            <TextArea fill rows={5} value={text} maxLength={32000} onChange={e => setText(e.target.value)}/>
+            <AssistantInput as={TextArea} fill rows={5} value={text} maxLength={32000} onChange={e => setText(e.target.value)}/>
         </label>
         {error && <small role="alert">{error}</small>}
         <div className={styles.buttons}>
@@ -83,7 +84,7 @@ export function ExportDecision({current}) {
         <HTMLSelect aria-label="Export format" value={format} onChange={e => {setFormat(e.target.value); setMessage('');}}>
             <option value="markdown">Markdown</option><option value="json">JSON v2</option>
         </HTMLSelect>
-        <TextArea aria-label="Export preview" fill rows={8} readOnly value={value}/>
+        <AssistantInput as={TextArea} aria-label="Export preview" fill rows={8} readOnly value={value}/>
         <small>Check for private details. Project documents and plugin guides still require normal review.</small>
         <Button size="small" onClick={async () => {
             try { await navigator.clipboard.writeText(value); setMessage('Copied'); }

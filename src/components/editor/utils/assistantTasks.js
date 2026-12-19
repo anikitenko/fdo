@@ -1,5 +1,5 @@
 import {historyStorageKey, readHistory} from './aiCodingAgentHistory';
-import {taskTitleFromHistory} from './assistantTaskTitle';
+import {taskHintFromHistory, taskTitleFromHistory} from './assistantTaskTitle';
 export {taskName} from './assistantTaskTitle';
 
 export const initialTask = 'workspace';
@@ -31,6 +31,14 @@ function readIds(storage, workspace) {
     return [];
 }
 
+// A snapshot event or an answer to a developer question does not finish
+// the request. Only infer this state on restore, never during a live run.
+export function hasUnansweredRequest(history) {
+    const last = history.findLast(message => !message.taskOnly &&
+        (message.role === 'user' || message.role === 'assistant') && message.content.trim());
+    return last?.role === 'user';
+}
+
 export function restoreTasks(workspace) {
     const ids = workspace ? readIds(localStorage, workspace) : [];
     return [initialTask, ...ids].map(id => {
@@ -38,7 +46,7 @@ export function restoreTasks(workspace) {
         return {id, section: 'Conversation', mounted: id === initialTask,
             label: taskTitleFromHistory(history) ||
                 (id === initialTask ? 'Workspace conversation' : 'Saved task'),
-            activity: {hasHistory: history.length > 0}};
+            activity: {taskHint: taskHintFromHistory(history), hasHistory: history.length > 0, unfinished: hasUnansweredRequest(history)}};
     });
 }
 
@@ -63,6 +71,7 @@ export function taskDestination(task) {
     }
     if (activity.hasValidationRecovery || activity.error || activity.requestStopped) return 'Agent execution';
     if (activity.needsReview) return 'Review';
+    if (activity.unfinished) return 'Conversation';
     if (task.plugin) return 'Create plugin';
     if (task.section === 'New task' && !activity.hasHistory) return 'New task';
     return 'Conversation';
@@ -76,6 +85,7 @@ export function taskStatus(activity, {lastRun = false} = {}) {
     if (activity.error) return [0, 'Needs attention', 'warning-sign'];
     if (activity.requestStopped) return [3, 'Stopped', 'stop'];
     if (activity.needsReview) return [0, 'Ready for review', 'git-pull'];
+    if (activity.unfinished && (lastRun || !activity.hasDraft)) return [0, 'Unfinished', 'history'];
     if (lastRun || (!activity.hasDraft && (activity.hasResponse || activity.hasHistory))) {
         return [3, 'Completed', 'tick-circle'];
     }

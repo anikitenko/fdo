@@ -813,6 +813,35 @@ describe("AiCodingAgentPanel auto-apply patch flow", () => {
         expect(screen.getByLabelText('Verification attempt 1')).toBeVisible();
     });
 
+    test('an unfinished restored request explains recovery and requires review without resubmitting', async () => {
+        virtualFS.sandboxName = 'unfinished-work';
+        virtualFS.fs.version.mockReturnValue({version: 'start'});
+        localStorage.setItem('fdo:plugin-ai-history:v1:unfinished-work', JSON.stringify([
+            {role: 'user', content: 'Include free services', snapshot: 'start'},
+            {role: 'assistant', content: 'Approve this repair?', taskOnly: true, snapshot: 'start'},
+        ]));
+        const onActivityChange = jest.fn();
+        const writeGate = jest.fn();
+        const panel = section => <TestHarness writeGate={writeGate} taskSection={section} onActivityChange={onActivityChange}/>;
+        const {rerender} = render(panel('Conversation'));
+        expect(await screen.findByText(/No reply was saved/)).toBeVisible();
+        expect(onActivityChange.mock.lastCall[0]).toMatchObject({
+            unfinished: true, stage: 'Unfinished', isLoading: false, needsReview: false, hasDraft: false,
+        });
+        expect(document.getElementById('prompt-input')).toHaveValue('');
+        expect(screen.getByRole('combobox', {name: 'Changes'})).toHaveValue('review');
+        rerender(panel('Agent execution'));
+        expect(screen.getByRole('heading', {name: 'Unfinished'})).toBeVisible();
+        expect(screen.queryByText('Run complete')).toBeNull();
+        rerender(panel('Conversation'));
+        fireEvent.change(document.getElementById('prompt-input'), {target: {value: 'Follow up'}});
+        expect(onActivityChange.mock.lastCall[0]).toMatchObject({unfinished: true, hasDraft: true});
+        fireEvent.change(document.getElementById('prompt-input'), {target: {value: ''}});
+        expect(onActivityChange.mock.lastCall[0].unfinished).toBe(true);
+        expect(window.electron.aiCodingAgent.smartMode).not.toHaveBeenCalled();
+        expect(writeGate).not.toHaveBeenCalled();
+    });
+
     test('saved file responses stay historical and cannot turn into a live proposal', async () => {
         virtualFS.sandboxName = 'restored-work';
         virtualFS.fs.version.mockReturnValue({version: 'applied'});
@@ -4925,8 +4954,10 @@ test('failed candidate validation can be repaired repeatedly using the latest ca
             expect(virtualFS.createFile).not.toHaveBeenCalled();
         }
     }
+    // The final repair includes validation, a write and a snapshot. Wait for
+    // the write before checking that the previous error has been cleared.
+    await waitFor(() => expect(virtualFS.createFile).toHaveBeenCalled(), {timeout:5000});
     await waitFor(() => expect(screen.queryByTestId('validation-recovery')).toBeNull());
-    expect(virtualFS.createFile).toHaveBeenCalled();
     expect(window.electron.aiCodingAgent.planCode).toHaveBeenCalledTimes(5);
 });
 

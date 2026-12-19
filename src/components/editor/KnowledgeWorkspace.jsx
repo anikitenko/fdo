@@ -1,8 +1,8 @@
 import {FdoMetric} from '../common/FdoMetric';
 import {FdoDisclosure} from '../common/FdoDisclosure';
 import {FdoEmptyState, FdoSectionHeader} from '../common/FdoSections';
-import {FdoButton, FdoSegmentedControl} from '../common/FdoControls';
-import React, {useState} from 'react';
+import {FdoButton, FdoSegmentedControl, FdoStatusBadge} from '../common/FdoControls';
+import React, {useLayoutEffect, useRef, useState} from 'react';
 import {Icon} from '@blueprintjs/core';
 import {Benchmarks, health} from './MemoryHealth';
 import {WeeklyChart} from './LearningCharts';
@@ -131,44 +131,62 @@ function Analytics({view, go}) {
 function ReviewInbox({view, queue, target, go, guidance, invoke, submit, busy, done}) {
     const [selected, choose] = useState(target || queue[0]?.id);
     const [reverse, setReverse] = useState(null);
-    const item = queue.find(p => p.id === selected) || queue[0];
+    const item = selected ? queue.find(p => p.id === selected) : queue[0];
     const pending = queue.filter(p => p.state === 'Pending');
     const files = guidance.getFiles().filter(f => ['/SKILL.md', '/AGENTS.md'].includes(f.path) &&
         f.content.includes('<!-- fdo-guidance-v1 '));
     const choice = action => submit({op: 'guidanceChoice', id: item.id, revision: item.revision, choice: action});
+    const source = item && <div className={s.row}>
+        <strong>{item.destination === 'plugin' ? 'Shortcut decision' : sourceTitle(item.entry)} · {ref(item.entry)}</strong>
+        <FdoButton variant="quiet" onClick={() => go('map', item.id)}><Icon icon="diagram-tree" size={14}/>View on map</FdoButton>
+    </div>;
     return <>
         <div className={s.row}><strong>{pending.length ? pending.length + ' awaiting review' : 'Queue clear'}</strong>
-            <button onClick={() => go('history')}>Decision history</button></div>
-        {!item && !files.length && <FdoEmptyState icon="inbox" title="No guidance to review"
+            <FdoButton variant="quiet" onClick={() => go('history')}><Icon icon="history" size={13}/>Decision history</FdoButton>
+        </div>
+        {!queue.length && !files.length && <FdoEmptyState icon="inbox" title="No guidance to review"
             description="Applied publishing repairs and reviewed shortcut decisions can suggest guidance. Each change needs separate approval."/>}
-        <div className={s.queue} role="group" aria-label="Knowledge proposals">{queue.map(p =>
-            <button key={p.id} aria-pressed={!reverse && item === p} onClick={() => {setReverse(null); choose(p.id);}}>
-                <span className={s.row}><Icon icon="document" size={13}/>{p.path}<b data-state={p.state}>{p.state}</b></span>
-                <strong>{p.title}</strong><small>{ref(p.entry)}</small>
-            </button>)}</div>
-        {files.map(({path}) => <button key={path} onClick={() => setReverse(path)}>Review reversal of {path}</button>)}
-        {!reverse && item && <div className={s.row}>
-            <strong>Source · {ref(item.entry)}</strong>
-            <button onClick={() => go('map', item.id)}><Icon icon="diagram-tree" size={14}/>View on map</button>
-        </div>}
+        {!!queue.length && <div className={s.queue} role="group" aria-label="Knowledge proposals">{queue.map(p =>
+            <FdoButton key={p.id} aria-pressed={!reverse && item === p} onClick={() => {setReverse(null); choose(p.id);}}>
+                <span className={s.row}><strong>{p.title}</strong>
+                    <FdoStatusBadge tone={p.state === 'Pending' ? 'warning' : p.state === 'Applied' ? 'success' : 'neutral'}>
+                        {p.state}
+                    </FdoStatusBadge>
+                </span>
+                <small><Icon icon="document" size={12}/> {p.path} · {ref(p.entry)}</small>
+            </FdoButton>)}</div>}
+        {!reverse && !item && !!queue.length && <small role="status">This proposal is unavailable. Choose another proposal to review.</small>}
         {reverse || item?.state === 'Pending' ? <fieldset disabled={busy}>
-            <GuidanceReview key={reverse || item.id} editor={guidance} token={view.token} invoke={invoke} busy={busy}
+            <GuidanceReview key={reverse || item.id + '/' + item.revision}
+                editor={guidance} token={view.token} invoke={invoke} busy={busy} source={reverse ? null : source}
                 draft={reverse ? {reverse: true, destination: reverse === '/SKILL.md' ? 'plugin' : 'workspace'} :
                     {id: item.id, destination: item.destination, reverse: false}}
                 keepPrivate={() => choice('private')} cancel={() => reverse ? setReverse(null) : go('memory')}
                 done={message => { setReverse(null); done(message); }}/>
         </fieldset> : item && <div className={s.fact}>
+            {source}
             <p>{item.state === 'Private' ? 'Kept private. No project guidance was added.' :
                 'Previously applied. Review the current file before removing guidance.'}</p>
             <div className={s.row}>
-                <button disabled={busy} onClick={() => choice('reopened')}>Reopen proposal</button>
-                {!!pending.length && <button onClick={() => choose(pending[0].id)}>Next pending</button>}
+                <FdoButton disabled={busy} onClick={() => choice('reopened')}>Reopen proposal</FdoButton>
+                {!!pending.length && <FdoButton onClick={() => choose(pending[0].id)}>Next pending</FdoButton>}
             </div>
         </div>}
+        {!reverse && !!files.length && <div className={s.row}>{files.map(({path}) =>
+            <FdoButton key={path} onClick={() => setReverse(path)}>
+                <Icon icon="undo" size={13}/>Review reversal of {path}
+            </FdoButton>)}</div>}
     </>;
 }
 
 export default function KnowledgeWorkspace({page, target, go, back, workspace, attention, view, context, feedback, children, reload, ...props}) {
+    const reader = useRef(null);
+    // Keep the compact picker mounted for keyboard navigation. Reset only the
+    // reading pane, before any requested record takes focus.
+    useLayoutEffect(() => {
+        reader.current.scrollTop = 0;
+        reader.current.scrollLeft = 0;
+    }, [page]);
     const enabled = view?.enabled && !view.error;
     const queue = enabled ? proposals(view.entries) : [];
     const count = queue.filter(p => p.state === 'Pending').length;
@@ -185,10 +203,10 @@ export default function KnowledgeWorkspace({page, target, go, back, workspace, a
             <nav aria-label="Knowledge sections">{Object.entries(sections).map(([key, [name, icon]]) =>
                 <React.Fragment key={key}>
                     {key === 'map' && <small>Explore</small>}{key === 'memory' && <small>Library</small>}
-                    <button aria-pressed={page === key} onClick={() => go(key)}><Icon icon={icon} size={15}/>{name}
+                    <button aria-current={page === key ? 'page' : undefined} onClick={() => go(key)}><Icon icon={icon} size={15}/>{name}
                         {key === 'inbox' && !!count && <b>{count}</b>}</button>
                 </React.Fragment>)}</nav>
-            <main key={page}>
+            <main ref={reader}>
                 <div className={s.body}>
                     <select className={s.mobile} aria-label="Knowledge section" value={page} onChange={e => go(e.target.value)}>
                         {Object.entries(sections).map(([key, [name]]) => <option value={key} key={key}>
@@ -197,13 +215,15 @@ export default function KnowledgeWorkspace({page, target, go, back, workspace, a
                     <FdoSectionHeader title={title} meta={workspace + ' · Local'}
                         action={<button aria-label="Reload memory" title="Reload memory" onClick={reload}><Icon icon="refresh" size={13}/></button>}/>
                     {feedback}
-                    {view && (page === 'memory' ? children : page === 'analytics' ? <Analytics view={view} go={go}/> :
-                        !enabled ? <FdoEmptyState icon="lock" title={view.error ? 'Protected history unavailable' : 'Workspace memory is off'}
-                            description="Manage private notes and opt in to recording checked repairs for this workspace."
-                            action={<FdoButton primary onClick={() => go('memory')}>Open workspace memory</FdoButton>}/> :
-                            page === 'map' ? <KnowledgeMap key={view.token} {...{view, queue, go, target, context}}/> :
-                            page === 'history' ? <LearningHistory view={view} go={go}/> :
-                            page === 'inbox' ? <ReviewInbox {...{view, queue, go, target}} {...props}/> : children)}
+                    <React.Fragment key={page}>
+                        {view && (page === 'memory' ? children : page === 'analytics' ? <Analytics view={view} go={go}/> :
+                            !enabled ? <FdoEmptyState icon="lock" title={view.error ? 'Protected history unavailable' : 'Workspace memory is off'}
+                                description="Manage private notes and opt in to recording checked repairs for this workspace."
+                                action={<FdoButton primary onClick={() => go('memory')}>Open workspace memory</FdoButton>}/> :
+                                page === 'map' ? <KnowledgeMap key={view.token} {...{view, queue, go, target, context}}/> :
+                                page === 'history' ? <LearningHistory view={view} go={go}/> :
+                                page === 'inbox' ? <ReviewInbox {...{view, queue, go, target}} {...props}/> : children)}
+                    </React.Fragment>
                 </div>
             </main>
         </div>

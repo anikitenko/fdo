@@ -27,7 +27,7 @@
 .list > [aria-selected=true] {
     color: var(--fdo-accent);
     background: color-mix(in srgb, var(--fdo-accent) 12%, var(--fdo-entry));
-    box-shadow: inset 3px 0 var(--fdo-accent);
+    font-weight: 600;
 }
 @media (forced-colors: active) {
     .list > [aria-selected=true] { outline: 2px solid Highlight; outline-offset: -2px; }

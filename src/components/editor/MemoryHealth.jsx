@@ -1,3 +1,4 @@
+import {AssistantInput} from './AssistantInput';
 import {FdoDisclosure} from '../common/FdoDisclosure';
 import React, {useEffect, useRef, useState} from 'react';
 import {learningReport} from './utils/learningReports';
@@ -89,7 +90,7 @@ export function Benchmarks({expanded}) {
     }
     return <FdoDisclosure defaultOpen={expanded} summary="Measured outcomes · local reports">
         <p>Choose a redacted benchmark JSON file up to 4 MiB. Results belong to that study. Opening a file runs no experiment.</p>
-        <label>Benchmark report<input type="file" accept=".json,application/json" onChange={open}/></label>
+        <label>Benchmark report<AssistantInput type="file" accept=".json,application/json" onChange={open}/></label>
         {data?.error && <p role="alert">Unsupported, inconsistent or unreadable report.</p>}
         {data?.stale && <p role="alert">Stale report · file or study date is over 90 days old or unavailable.</p>}
         {data?.report && <ReportView key={data.id} report={data.report} interactive={expanded}/>}

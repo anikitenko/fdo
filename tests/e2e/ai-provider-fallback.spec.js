@@ -1,3 +1,4 @@
+const {openTaskSection} = require('./helpers/assistantNavigation');
 const {test, expect, _electron: electron} = require('@playwright/test');
 const {launchElectronApp, closeElectronApp, openEditorWithMockedIPC} = require('./helpers/electronApp');
 
@@ -65,7 +66,7 @@ test('an approved fallback receives only the interrupted repair with its answer'
         expect(await app.evaluate(() => globalThis.attempts)).toEqual([]);
         await consent.getByRole('button', {name: 'Share once & run'}).click();
         await page.getByRole('dialog', {name: 'Developer input', exact: true}).getByRole('button', {name: /Reviewed/}).click();
-        await page.getByRole('navigation', {name: 'Task sections'}).getByRole('button', {name: 'Context', exact: true}).click();
+        await openTaskSection(page, 'Context');
         const handoff = page.getByTestId('ai-provider-handoff');
         await expect(handoff).toContainText('Backup', {timeout: 15000});
         await expect(handoff).toContainText('attempt 3');

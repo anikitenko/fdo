@@ -9,6 +9,7 @@ export function statusTone(status) {
         case 'Approval needed': return 'review';
         case 'Completed':
         case 'Finished': return 'success';
+        case 'Unfinished':
         case 'Repair needed': return 'warning';
         case 'Needs attention':
         case 'Failed': return 'danger';

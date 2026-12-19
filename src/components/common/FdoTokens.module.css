@@ -36,3 +36,16 @@
     --fdo-mono: ui-monospace, "SFMono-Regular", Menlo, Consolas, monospace;
     --fdo-font: -apple-system, BlinkMacSystemFont, "Segoe UI", system-ui, sans-serif;
 }
+
+/* Blueprint v6 applies an outside outline to every :focus. Within FDO controls
+   pointer selection uses the component's own state. Preserve keyboard rings
+   and leave text-entry focus untouched, even inside a scrolling container. */
+.tokens:is(button, a, select, [role="tab"], [role="button"]):focus:not(:focus-visible),
+.tokens :is(button, a, select, [role="tab"], [role="button"], [role="option"], [role="menuitem"]):focus:not(:focus-visible) {
+    outline: none;
+}
+.tokens:focus-visible,
+.tokens :is(button, input, textarea, select, a, [tabindex]):focus-visible {
+    outline: 2px solid var(--fdo-focus);
+    outline-offset: -2px;
+}

@@ -1,3 +1,4 @@
+import {AssistantInput} from './AssistantInput';
 import {FdoKeyboardShortcut} from '../common/FdoControls';
 import {FdoDialog, FdoNotification} from '../common/FdoFeedback';
 import CandidateReport from './CandidateReport';
@@ -114,7 +115,7 @@ export default function AiCodingDecisionDialog({decision, generation, onAnswer, 
                     {numbered && <div className={styles['decision-custom']}>
                         {customKey <= 9 && <button type="button" aria-label="Focus custom answer" disabled={sending}
                             onClick={() => field.current?.focus()}><FdoKeyboardShortcut>{customKey}</FdoKeyboardShortcut></button>}
-                        <TextArea fill rows={2} placeholder="Your answer..." aria-label="Your answer"
+                        <AssistantInput as={TextArea} fill rows={2} placeholder="Your answer..." aria-label="Your answer"
                             inputRef={field} disabled={sending} maxLength={4000} value={custom} onChange={event => setCustom(event.target.value)}
                             onKeyDown={event => {
                                 if (event.key === 'Enter' && !event.shiftKey && !event.nativeEvent.isComposing && event.keyCode !== 229) {

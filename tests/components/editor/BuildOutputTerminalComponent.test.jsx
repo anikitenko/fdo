@@ -517,14 +517,15 @@ test('candidate testing selects the Tests tab', () => {
     act(() => mockShowTests());
     expect(select).toHaveBeenCalledWith('tests');
 });
-test('closing completed progress resizes the active tab highlight without switching tabs', () => {
+test('the active tab highlight excludes the timer and stays stable when completed progress closes', () => {
     const select = jest.fn();
     const {container} = render(<BuildOutputTerminalComponent selectedTabId="ai-agent" setSelectedTabId={select}/>);
     const tab = container.querySelector('[role="tab"][data-tab-id="ai-agent"]');
     Object.defineProperty(tab, 'clientWidth', {get: () => tab.querySelector('button') ? 240 : 160});
     act(() => mockReportAiActivity({isLoading: false, stage: 'Finished', elapsedMs: 42000}));
     const indicator = container.querySelector('.bp6-tab-indicator-wrapper');
-    expect(indicator.style.width).toBe('240px');
+    expect(screen.getByTestId('ai-agent-status-trigger')).toBeInTheDocument();
+    expect(indicator.style.width).toBe('160px');
     fireEvent.click(screen.getByRole('button', {name: 'Close AI Coding Assistant status'}));
     expect(screen.queryByTestId('ai-agent-status-trigger')).toBeNull();
     expect(indicator.style.width).toBe('160px');
@@ -583,6 +584,29 @@ test('Live activity supports Escape from the timer and updates its accessible ti
     expect(trigger).toHaveFocus();
     fireEvent.keyDown(trigger, {key: 'Escape', keyCode: 27});
     expect(trigger).toHaveAttribute('aria-expanded', 'false');
+    expect(select).not.toHaveBeenCalled();
+});
+
+test('keyboard activation focuses the named activity close button and Escape returns to the timer', async () => {
+    const select = jest.fn();
+    render(<BuildOutputTerminalComponent selectedTabId="output" setSelectedTabId={select}/>);
+    const timer = screen.getByTestId('ai-agent-status-trigger');
+    expect(timer.closest('[role="tablist"]')).toBeNull();
+    const close = () => screen.getByRole('button', {name: 'Close AI Coding Assistant status'});
+    expect(close()).not.toHaveFocus();
+    timer.focus();
+    fireEvent.keyDown(timer, {key: 'Escape'});
+    await waitFor(() => expect(screen.queryByTestId('ai-agent-status-popover')).toBeNull());
+    fireEvent.click(timer, {detail: 1});
+    await waitFor(() => expect(close()).toBeVisible());
+    expect(timer).toHaveFocus();
+    fireEvent.keyDown(timer, {key: 'Escape'});
+    await waitFor(() => expect(screen.queryByTestId('ai-agent-status-popover')).toBeNull());
+    fireEvent.click(timer, {detail: 0});
+    await waitFor(() => expect(close()).toHaveFocus());
+    fireEvent.keyDown(close(), {key: 'Escape'});
+    expect(timer).toHaveFocus();
+    expect(timer).toHaveAttribute('aria-expanded', 'false');
     expect(select).not.toHaveBeenCalled();
 });
 

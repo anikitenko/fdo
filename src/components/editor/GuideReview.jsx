@@ -1,3 +1,4 @@
+import {AssistantInput} from './AssistantInput';
 import React from 'react';
 import {FdoDisclosure} from '../common/FdoDisclosure';
 import {FdoField} from '../common/FdoField';
@@ -8,7 +9,7 @@ export function GuideReview({guide, busy, onEdit, rows = 9}) {
     const {proposal, content, report} = guide;
     return <>
         <FdoField label="Plugin guide" source={proposal ? 'Structured guide draft (JSON)' : 'SKILL.md'}>
-            <textarea disabled={busy} value={content || ''} rows={rows}
+            <AssistantInput as="textarea" disabled={busy} value={content || ''} rows={rows}
                 maxLength={proposal ? 20000 : 16000} style={{fontFamily: 'var(--fdo-mono)'}}
                 onChange={event => onEdit(event.target.value)}/>
         </FdoField>

@@ -59,6 +59,11 @@
 .log { padding: 6px 12px; margin: 3px 0 6px 10px; border-left: 2px solid var(--coding-line); color: var(--coding-muted); font-size: 12px; }
 .log p { margin: 5px 0; }
 .approval textarea { font: 12px/1.55 ui-monospace, monospace; }
+.guideSummary {
+    display: flex; flex-wrap: wrap; gap: var(--fdo-space-2) var(--fdo-space-4);
+    margin-block: var(--fdo-space-4); font: var(--fdo-caption); color: var(--fdo-muted);
+}
+.guideSummary dd { margin: 0; font: var(--fdo-label); color: var(--fdo-ink); }
 .trail { gap: var(--fdo-space-2); margin-top: var(--fdo-space-2); }
 .trail button:where(:not([data-variant], [data-fdo-trigger])) { border: 0; padding: 4px; color: var(--fdo-muted); background: transparent; }
 .trail .memory { color: var(--fdo-violet); }

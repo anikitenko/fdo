@@ -1,5 +1,6 @@
+import {AssistantInput} from './AssistantInput';
 import {GuideReview} from './GuideReview';
-import {FdoDialog} from '../common/FdoFeedback';
+import {FdoDialog, FdoNotification} from '../common/FdoFeedback';
 import {FdoButton} from '../common/FdoControls';
 import {FdoActionBar} from '../common/FdoActionBar';
 import {FdoDisclosure} from '../common/FdoDisclosure';
@@ -59,8 +60,8 @@ import {AssistantComposer, AssistantMark, ConversationStart} from './AssistantCo
 import {FdoOptionList, fdoOptionId} from '../common/FdoOptionList';
 import {FdoEmptyState} from '../common/FdoSections';
 import {FdoMessageBubble} from '../common/FdoMessageBubble';
-import {initialTask, taskHistoryKey, rememberTask} from "./utils/assistantTasks";
-import {repairRequest, taskTitleFromHistory} from "./utils/assistantTaskTitle";
+import {hasUnansweredRequest, initialTask, taskHistoryKey, rememberTask} from "./utils/assistantTasks";
+import {repairRequest, taskHintFromHistory, taskTitleFromHistory} from "./utils/assistantTaskTitle";
 import {normalizeHistory, readHistory, writeHistory, buildHistoryContext} from "./utils/aiCodingAgentHistory";
 import {
     Button,
@@ -734,6 +735,11 @@ export function buildSmartModeGuidance({
     };
 }
 
+const unfinishedSummary = {
+    title: 'Unfinished',
+    message: 'No reply was saved for your last request. Check the current files before sending a new request.',
+};
+
 export default function AiCodingAgentPanel({ taskId = initialTask, taskActive = true, taskVisible = true, taskSection = 'Conversation', knowledge, backToTask, knowledgeAttention, settingsTarget,
     memoryDraft, writeGate, workspaceBusy = false, onNavigate, codeEditor, response, setResponse, onActivityChange, onShowTests, testRecoveryHost = null, eventDocument = document, selectionFocusRequest = 0, deploymentReviewRequest = null, gitDraft = null }) {
     const scheduleUiFrame = callback => (eventDocument.defaultView || window).requestAnimationFrame(callback);
@@ -741,6 +747,7 @@ export default function AiCodingAgentPanel({ taskId = initialTask, taskActive = 
     const proposalBaseline = useRef(null);
     const [conversation, setConversation] = useState(() => readHistory(localStorage, historyKey));
     const conversationRef = useRef(conversation);
+    const [restoredUnfinished, setRestoredUnfinished] = useState(() => hasUnansweredRequest(conversation));
     const workspaceReviewInProgressRef = useRef(false);
     const requestSnapshotRef = useRef(null);
     const appliedSnapshotRef = useRef(null);
@@ -759,6 +766,8 @@ export default function AiCodingAgentPanel({ taskId = initialTask, taskActive = 
     const [isResetConversationOpen, setIsResetConversationOpen] = useState(false);
     const saveConversation = (messages) => {
         const normalized = normalizeHistory(messages);
+        const last = normalized.at(-1);
+        if (!last || (!last.taskOnly && last.role !== 'snapshot')) setRestoredUnfinished(false);
         conversationRef.current = normalized;
         setConversation(normalized);
         try {
@@ -771,13 +780,16 @@ export default function AiCodingAgentPanel({ taskId = initialTask, taskActive = 
     useEffect(() => {
         resetActivity();
         const restored = readHistory(localStorage, historyKey);
+        const unanswered = hasUnansweredRequest(restored);
+        setRestoredUnfinished(unanswered);
+        if (unanswered) setAutoApply(false);
         setVerificationAttemptFloor(verificationSequence.current);
         setVerificationReports([]);
         setConversation(restored);
         conversationRef.current = restored;
         const last = restored[restored.length - 1];
         const currentSnapshot = String(virtualFS.fs.version()?.version ?? "");
-        const latest = last?.role === "assistant" && (last.snapshot != null && String(last.appliedSnapshot ?? last.snapshot) === currentSnapshot) ? last.content : "";
+        const latest = last?.role === "assistant" && !last.taskOnly && (last.snapshot != null && String(last.appliedSnapshot ?? last.snapshot) === currentSnapshot) ? last.content : "";
         responseRef.current = latest;
         if (!submitInFlightRef.current) requestSnapshotRef.current = {revision: virtualFS.fs.snapshotSwitchRevision || 0, workspace: virtualFS.sandboxName};
         setResponse(latest);
@@ -855,7 +867,7 @@ export default function AiCodingAgentPanel({ taskId = initialTask, taskActive = 
     }, []);
     const [error, setError] = useState(null);
     const [repairDetails, setRepairDetails] = useState(null);
-    const [autoApply, setAutoApply] = useState(taskId === initialTask);
+    const [autoApply, setAutoApply] = useState(taskId === initialTask && !restoredUnfinished);
     const [assistants, setAssistants] = useState([]);
     const [legacyAssistant, setLegacyAssistant] = useState(null);
     const policy = useAssistantPolicy(virtualFS.sandboxName, assistants, !!writeGate, settingsTarget);
@@ -1394,11 +1406,24 @@ export default function AiCodingAgentPanel({ taskId = initialTask, taskActive = 
         !blockIncompleteGeneration && !!response && !responseApplied &&
         (responseHasUnappliedCode || currentRequestRef.current.action === 'plan'));
 
+    const changes = useMemo(() => {
+        if (!writeGate || (isLoading && !checkingProposal)) return [];
+        if (responseApplied && appliedWorkspace.current && proposalBaseline.current) {
+            const before = new Map(JSON.parse(proposalBaseline.current).map(f => [f.path, f.content]));
+            return JSON.parse(appliedWorkspace.current).filter(f => before.get(f.path) !== f.content)
+                .map(f => ({...f, before: before.get(f.path) || ''}));
+        }
+        return previewChanges(response, proposalBaseline.current, currentRequestRef.current?.targetFilePath);
+    }, [response, isLoading, checkingProposal, writeGate, responseApplied]);
+    const stale = !!proposal && !!proposalBaseline.current && validationWorkspaceKey(getAllProjectFiles()) !== proposalBaseline.current;
+    const unfinished = restoredUnfinished && !isLoading && !hasResponse && !operationSummary &&
+        !validationRecovery && !error;
     // File references, skill mentions and selected code are part of the prompt.
     const unusedDraft = !prompt && !conversation.length && !response && !uploadedImage && !error &&
         !isLoading && !activityEntries.length && !savedGenerationCheckpoint && !validationRecovery &&
         !policy.locked && !policy.pending && !Object.keys(policy.rows[2]).length &&
         !composerMode && !autoApply && action === 'smart' && !gitDraft && !deploymentReviewRequest;
+    const taskHint = useMemo(() => taskHintFromHistory(conversation, prompt), [conversation, prompt]);
     const taskTitle = useMemo(() => taskTitleFromHistory(conversation, prompt), [conversation, prompt]);
     const runId = currentRequestRef.current?.requestId || streamingRequestIdRef.current;
     useEffect(() => {
@@ -1407,19 +1432,21 @@ export default function AiCodingAgentPanel({ taskId = initialTask, taskActive = 
         }
 
         onActivityChange({
-            unusedDraft, runId,
+            unusedDraft, runId, unfinished,
             hasValidationRecovery: !!validationRecovery,
             guideReviewPending: !!(skillReview || decision || manifestApproval || policy.pending),
-            taskTitle,
+            taskTitle, taskHint,
             hasHistory: conversation.length > 0,
             hasDraft: !!prompt.trim() && !isLoading,
+            reviewCount: proposal && !checkingProposal && !error ? changes.length : 0,
+            stale,
             needsReview: proposal && !checkingProposal && !error && operationSummary?.title !== 'AI Request Stopped',
             requestStopped: !isLoading && operationSummary?.title === "AI Request Stopped",
             isLoading,
             hasResponse,
             error: error || "",
-            latestStatus: isLoading ? streamStatus : operationSummary?.message || "",
-            stage: isLoading ? progressStage : operationSummary?.title || "Request finished",
+            latestStatus: unfinished ? unfinishedSummary.message : isLoading ? streamStatus : operationSummary?.message || "",
+            stage: unfinished ? unfinishedSummary.title : isLoading ? progressStage : operationSummary?.title || "Request finished",
             elapsedMs: requestElapsedMs,
             stageElapsedMs,
             estimate: finishEstimate,
@@ -1431,7 +1458,7 @@ export default function AiCodingAgentPanel({ taskId = initialTask, taskActive = 
             entries: activityEntries,
             detached: eventDocument !== document,
         });
-    }, [onActivityChange, taskTitle, unusedDraft, runId, policy.pending, manifestApproval, proposal, checkingProposal, conversation, prompt, validationRecovery, skillReview, decision, isLoading, hasResponse, streamStatus, error, requestElapsedMs, stageElapsedMs, progressStage, operationSummary, finishEstimate, estimateDetails, estimateProgress, currentVerification, responseNeedsVerification, displayedGeneration, activityEntries, eventDocument]);
+    }, [onActivityChange, taskTitle, taskHint, unusedDraft, runId, unfinished, changes.length, stale, policy.pending, manifestApproval, proposal, checkingProposal, conversation, prompt, validationRecovery, skillReview, decision, isLoading, hasResponse, streamStatus, error, requestElapsedMs, stageElapsedMs, progressStage, operationSummary, finishEstimate, estimateDetails, estimateProgress, currentVerification, responseNeedsVerification, displayedGeneration, activityEntries, eventDocument]);
 
     const operations = useMemo(() => activityEntries.filter(entry => entry.metadata.operation), [activityEntries]);
     const history = useMemo(() => activityEntries.filter(entry => !entry.metadata.operation), [activityEntries]);
@@ -1738,7 +1765,7 @@ export default function AiCodingAgentPanel({ taskId = initialTask, taskActive = 
         }
     };
 
-    const getAllProjectFiles = () => {
+    function getAllProjectFiles() {
         try {
             const latestContent = virtualFS.getLatestContent();
             return Object.entries(latestContent)
@@ -1752,9 +1779,7 @@ export default function AiCodingAgentPanel({ taskId = initialTask, taskActive = 
             console.error('[AI Coding Agent] Error getting project files', err);
             return [];
         }
-    };
-
-
+    }
 
     const [savedRepair, setSavedRepair] = useState(null);
     const [repairReadError, setRepairReadError] = useState('');
@@ -6028,16 +6053,6 @@ ${problemsContext}`);
     const go = onNavigate || (() => {});
     const setupView = taskSection === 'New task';
     const executionView = taskSection === 'Agent execution';
-    const changes = useMemo(() => {
-        if (!writeGate || (isLoading && !checkingProposal)) return [];
-        if (responseApplied && appliedWorkspace.current && proposalBaseline.current) {
-            const before = new Map(JSON.parse(proposalBaseline.current).map(f => [f.path, f.content]));
-            return JSON.parse(appliedWorkspace.current).filter(f => before.get(f.path) !== f.content)
-                .map(f => ({...f, before: before.get(f.path) || ''}));
-        }
-        return previewChanges(response, proposalBaseline.current, currentRequestRef.current?.targetFilePath);
-    }, [response, isLoading, checkingProposal, writeGate, responseApplied]);
-    const stale = !!proposal && !!proposalBaseline.current && validationWorkspaceKey(getAllProjectFiles()) !== proposalBaseline.current;
     const undo = () => withWriter(() => {
         if (workspaceBusy || virtualFS.fs.version()?.version !== appliedSnapshotRef.current ||
             validationWorkspaceKey(getAllProjectFiles()) !== appliedWorkspace.current) {
@@ -6180,7 +6195,7 @@ ${problemsContext}`);
 
     const promptField = (
                     <div className={classnames(styles["prompt-input-wrap"], !writeGate && isLoading && styles["prompt-running"])}>
-                        <TextArea
+                        <AssistantInput as={TextArea}
                             id="prompt-input"
                             inputRef={promptInputRef}
                             value={prompt}
@@ -6286,6 +6301,7 @@ ${problemsContext}`);
         <div
             className={styles["ai-coding-agent-panel"]}
             ref={panelContentRef}
+            data-assistant-thread={writeGate && conversationView && response ? '' : undefined}
             data-pet-scope
             onKeyDown={handlePanelKeyDownWithHotkeys}
             onKeyUp={handleHotkeyKeyUp}
@@ -6336,9 +6352,9 @@ ${problemsContext}`);
             {executionView && <Execution entries={activityEntries} running={isLoading} approval={retryApproval}
                 stopped={operationSummary?.title === 'AI Request Stopped'} pending={!!(skillReview || decision || manifestApproval || policy.pending)}
                 stage={progressStage} status={streamStatus} elapsed={runProfile || isLoading ? requestElapsedMs : null} error={error}
-                summary={restoredApplied ? {title: 'Changes applied', message: 'Saved in snapshot ' + conversation.at(-1).appliedSnapshot} : operationSummary}
+                summary={unfinished ? unfinishedSummary : restoredApplied ? {title: 'Changes applied', message: 'Saved in snapshot ' + conversation.at(-1).appliedSnapshot} : operationSummary}
                 generation={displayedGeneration} assistant={runProfile?.assistant} stop={handleStopRequest} go={go}
-                canReview={proposal} applied={responseApplied} completed={!!response || conversation.length > 0} checks={currentReports.length}
+                canReview={proposal} applied={responseApplied} completed={!unfinished && (!!response || conversation.length > 0)} checks={currentReports.length}
                 feedback={response && !isLoading ? requestChanges : null}
                 retry={error || validationRecovery || generationRecovery.status === 'cancelled' ? () => go('Conversation') : null}
                 attempt={runProfile ? requestAttempt : 0} setup={taskId === initialTask ? 'Conversation' : 'New task'}>
@@ -6424,6 +6440,9 @@ ${problemsContext}`);
                         </div>
                     </FdoDisclosure>;
                 })}
+                {unfinished && <FdoNotification intent="warning">
+                    <strong>{unfinishedSummary.title}</strong> {unfinishedSummary.message}
+                </FdoNotification>}
                 </FdoDisclosure>
             </section>}
             </div>
@@ -6473,8 +6492,9 @@ ${problemsContext}`);
                     back={() => go(conversation.length || taskId === initialTask ? 'Conversation' : 'New task')}>
                     {contextReport?.failures?.map(group => <p key={group.revision}>{group.kind} · {group.operation} · {group.occurrences} prior tasks · {group.diagnostic}</p>)}
                     {contextReport?.checks?.map(check => <p key={check.id}>Repair {check.id.slice(0, 8)} v{check.revision} · {check.status} · {check.reason}</p>)}
+                    {!!contextReport?.citations?.length && <DecisionCitations citations={contextReport.citations}/>}
                 </ContextInspector>}
-                {!!contextReport?.citations?.length && <DecisionCitations citations={contextReport.citations}/>}
+                {!writeGate && taskSection !== 'Context' && !!contextReport?.citations?.length && <DecisionCitations citations={contextReport.citations}/>}
                 {!writeGate && contextReport && <FdoDisclosure resetKey={taskSection === 'Context'} defaultOpen={taskSection === 'Context'} summary={<>Coding context · {contextReport.destination}</>}>
                     {contextReport.failures?.map(group => <p key={group.revision}>
                         {group.kind} · {group.operation} · {group.occurrences} prior tasks · {group.diagnostic}

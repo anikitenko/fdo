@@ -1,3 +1,4 @@
+import {AssistantInput} from './AssistantInput';
 import {FdoDisclosure} from '../common/FdoDisclosure';
 import React, {useEffect, useRef, useState} from 'react';
 import {Button, Callout, HTMLSelect, TextArea} from '@blueprintjs/core';
@@ -98,7 +99,7 @@ function Entry({entry, submit, edit, guidance, go, selected}) {
         {entry.strategy && <StrategyReview entry={entry} submit={submit} Remove={Remove}/>}
         {current.outcome && <>
             <label>Correction (optional)
-                <TextArea fill rows={2} value={correction} maxLength={500} placeholder="Leave out private source and credentials"
+                <AssistantInput as={TextArea} fill rows={2} value={correction} maxLength={500} placeholder="Leave out private source and credentials"
                     onChange={event => setCorrection(event.target.value)}/>
             </label>
             <div className={styles.buttons}>
@@ -261,9 +262,9 @@ export default function CodingMemory({draftStore, context, busy, choices, getFil
         <fieldset disabled={busy || loading} aria-label="Workspace memory controls">
             <p>Notes and corrections stay on this device. FDO asks before sharing a shortcut preset or verified repair reference with an assistant.</p>
             {!expanded && feedback}
-            {view && <label><input type="checkbox" checked={view.enabled}
+            {view && <label><AssistantInput type="checkbox" checked={view.enabled}
                 onChange={event => submit({op: 'configure', enabled: event.target.checked})}/> Enable memory for this workspace</label>}
-            {view?.enabled && <label><input type="checkbox" role="switch" checked={!!view.capture}
+            {view?.enabled && <label><AssistantInput type="checkbox" role="switch" checked={!!view.capture}
                 onChange={event => submit({op: 'learning', enabled: event.target.checked})}/> Record checked AI repairs
                 <small>Save check results and source hashes locally. A local source pass covers registry source rules only.</small>
             </label>}
@@ -294,11 +295,11 @@ export default function CodingMemory({draftStore, context, busy, choices, getFil
                     onChange={event => edit({...draft, kind: event.target.value})}
                     options={['fact', 'case', 'preference', 'decision']}/>
                 <label>Note
-                    <TextArea fill rows={4} maxLength={limits.text} value={draft.text}
+                    <AssistantInput as={TextArea} fill rows={4} maxLength={limits.text} value={draft.text}
                         onChange={event => edit({...draft, text: event.target.value})}/>
                 </label>
                 <label>Evidence (optional)
-                    <TextArea fill rows={2} maxLength={limits.evidence} placeholder="File, symbol, test or commit" value={draft.evidence}
+                    <AssistantInput as={TextArea} fill rows={2} maxLength={limits.evidence} placeholder="File, symbol, test or commit" value={draft.evidence}
                         onChange={event => edit({...draft, evidence: event.target.value})}/>
                 </label>
                 <small>Leave out credentials and private source.</small>

@@ -547,12 +547,34 @@
     z-index: 10;
     padding: 8px;
 }
-.build-output-tabs-container :global(.bp6-tab-list) {
+.terminalTabRow {
+    display: flex;
+    align-items: center;
+    gap: 4px;
     overflow-x: auto;
     scrollbar-width: thin;
     scroll-padding-inline: 4px;
 }
-.build-output-tabs-container :global(.bp6-tab) { flex-shrink: 0; }
+.terminalTabRow > * { flex: none; }
+.terminalTabRow > .ai-agent-tab-title { padding: 3px 4px 5px; }
+
+/* The scrollable tab strip clips Blueprint's outside focus outline. Reserve
+   space above its selection bar and keep keyboard focus inside the tab. */
+.build-output-tabs-container [role="tab"][data-tab-id="ai-agent"] {
+    padding: 3px 7px 6px;
+}
+.build-output-tabs-container [role="tab"][data-tab-id="ai-agent"]:focus:not(:focus-visible),
+.terminalTabRow > .ai-agent-tab-title button:focus:not(:focus-visible) {
+    outline: none;
+}
+.build-output-tabs-container [role="tab"][data-tab-id="ai-agent"]:focus-visible {
+    outline: 2px solid currentColor;
+    outline-offset: -2px;
+    border-radius: 5px;
+}
+.terminalTabRow > .ai-agent-tab-title button:focus-visible {
+    outline-offset: -2px;
+}
 
 /* Decorative activity, not a percentage: stays mounted across AI stages. */
 .ai-activity-glow {

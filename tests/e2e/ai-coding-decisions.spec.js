@@ -104,6 +104,7 @@ test('developer questions wait for explicit submission and support editing and c
         const activity = page.getByTestId('ai-agent-status-popover');
         const trigger = page.getByTestId('ai-agent-status-trigger');
         await expect(trigger).toBeEnabled();
+        expect(await trigger.evaluate(button => button.closest('[role=tablist]') === null)).toBe(true);
         if (!(await activity.isVisible())) await trigger.click();
         const palette = async (theme, background, ink) => {
             await expect(activity).toHaveAttribute('data-bp-color-scheme', theme);
@@ -128,7 +129,9 @@ test('developer questions wait for explicit submission and support editing and c
         await expect(history.locator('[data-speaker=user]').filter({hasText:'24 hours'})).toHaveCount(1);
         await expect(activity.getByText('Live activity', {exact:true})).toBeVisible();
         await expect(activity.getByText('Running', {exact:true})).toBeVisible();
-        await expect(activity.getByText('Explain the connection behavior.', {exact:true})).toBeVisible();
+        await expect(history.getByText('Explain the connection behavior.', {exact:true})).toBeVisible();
+        const taskHeading = page.getByRole('heading', {name:'Explain the connection behavior', exact:true});
+        await expect(activity.getByText(await taskHeading.innerText(), {exact:true})).toBeVisible();
         const meter = activity.getByRole('progressbar', {name:'File generation progress'});
         await expect(meter).toHaveAttribute('aria-valuetext','1 of 2 files complete, 1 remaining');
         // React remounts effects in development. A leaked stream listener
@@ -153,7 +156,12 @@ test('developer questions wait for explicit submission and support editing and c
         await expect(activity.getByText('Last request activity')).toBeVisible();
         await activity.getByRole('button',{name:'Close AI Coding Assistant status'}).click();
         await expect(activity).toBeHidden();
-        await page.getByRole('button',{name:'Reopen Live activity'}).click();
+        await page.getByRole('button',{name:'Reopen Live activity'}).press('Enter');
+        await expect(activity.getByRole('button',{name:'Close AI Coding Assistant status'})).toBeFocused();
+        await page.keyboard.press('Escape');
+        await expect(activity).toBeHidden();
+        await expect(trigger).toBeFocused();
+        await trigger.click();
         await expect(meter).toHaveAttribute('aria-valuetext','2 of 2 files complete, 0 remaining');
         await activity.locator('[data-fdo-trigger]').filter({hasText:'How long'}).click();
         await expect(activity.getByText(/24 hours/)).toBeVisible();

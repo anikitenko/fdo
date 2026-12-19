@@ -18,6 +18,7 @@ import {FdoCodeBlock} from '../../src/components/common/FdoCodeBlock';
 import {FdoQuestionAnswer} from '../../src/components/common/FdoMessageBubble';
 import {FdoProgress, FdoNotification} from '../../src/components/common/FdoFeedback';
 import {FdoSectionHeader} from '../../src/components/common/FdoSections';
+import {FdoSectionNav} from '../../src/components/common/FdoSectionNav';
 import * as theme from '../../src/components/editor/AssistantDesign.module.css';
 import './gallery.css';
 
@@ -51,6 +52,7 @@ function Options() {
 }
 
 function Gallery() {
+    const [section, setSection] = useState('Conversation');
     const [mode, setMode] = useState('System');
     const [osDark, setDark] = useState(matchMedia('(prefers-color-scheme: dark)').matches);
     const [open, setOpen] = useState(false);
@@ -80,6 +82,13 @@ function Gallery() {
             </header>
             <p className="intro">AI Coding Assistant · Interactive examples using local sample data. No files or settings are changed.</p>
             <div className="specimens">
+                <section className="sample wide">
+                    <FdoSectionHeader title="Section navigation" meta="FdoSectionNav"/>
+                    <FdoSectionNav label="Task sections" value={section} onChange={setSection}
+                        items={['Conversation', 'New task', 'Agent execution', 'Review', 'Checks', 'Context', 'Activity'].map(label => ({label}))}
+                        utilities={[{label:'Memory & Knowledge', icon:'learning'}, {label:'Agent settings', icon:'cog'}]}/>
+                    <p aria-live="polite">Selected section · {section}</p>
+                </section>
                 <section className="sample wide">
                     <FdoSectionHeader title="Live activity" meta="FdoActivityTimer · FdoTaskStatus"/>
                     <div className="stack">

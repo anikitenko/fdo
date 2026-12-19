@@ -6,6 +6,8 @@ import {FdoActivityTimer} from '../../../src/components/common/FdoActivityTimer'
 test('shows a readable status with semantic color and optional icon', () => {
     const {rerender} = render(<FdoTaskStatus status="Approval needed" icon="help"/>);
     expect(screen.getByText('Approval needed')).toHaveAttribute('data-tone', 'review');
+    rerender(<FdoTaskStatus status="Unfinished"/>);
+    expect(screen.getByText('Unfinished')).toHaveAttribute('data-tone', 'warning');
     rerender(<FdoTaskStatus status="Completed"/>);
     expect(screen.getByText('Completed')).toHaveAttribute('data-tone', 'success');
 });
