@@ -1,0 +1,15 @@
+body {margin:0}
+#surface {background:var(--fdo-rail);min-height:100vh;padding:clamp(14px,4vw,52px)}
+.sheet {max-width:1040px;margin:auto}
+.topline,.stack {display:flex;align-items:center;gap:12px;flex-wrap:wrap}
+.topline {justify-content:space-between}
+.brand {font-size:11px;font-weight:650;color:var(--fdo-accent);letter-spacing:.12em}
+.topline h1 {font-size:clamp(26px,4vw,36px);letter-spacing:-.04em;line-height:1.22;margin:6px 0 0;color:var(--fdo-ink)}
+.intro {color:var(--fdo-muted);margin:12px 0 24px}
+.specimens {display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:16px}
+.sample {background:var(--fdo-bg);border:1px solid var(--fdo-line);border-radius:var(--fdo-radius-panel);padding:clamp(14px,2.3vw,24px);min-width:0}
+.wide {grid-column:1/-1}
+.log {padding:14px;width:min(280px,80vw);color:var(--fdo-ink)}
+.log p {margin:8px 0}
+.sample [role=listbox]{max-height:110px;overflow-y:auto}
+@media(max-width:740px){.specimens {grid-template-columns:minmax(0,1fr)}}

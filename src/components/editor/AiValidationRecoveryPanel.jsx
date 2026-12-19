@@ -1,3 +1,4 @@
+import {AssistantInput} from './AssistantInput';
 import React, {useId, useState} from 'react';
 import {Button, Icon, InputGroup} from '@blueprintjs/core';
 import * as styles from './AiValidationRecoveryPanel.module.css';
@@ -46,7 +47,7 @@ export default function AiValidationRecoveryPanel({
             onApprove={() => {setReview(null); onRepair(review);}}/>}
         {recovery.diagnosisFailure && <p className={styles.note} role="status">{recovery.diagnosisFailure}</p>}
         {needsEvidence && <div className={styles.note}><label htmlFor={id + '-observation'}>The last attempt found no new evidence. Add an observation to continue.</label>
-            <InputGroup id={id + '-observation'} maxLength={1500} value={observation} onChange={event => setDraft({checkpoint: recovery.diagnosisCheckpoint, text: event.target.value})}
+            <AssistantInput as={InputGroup} id={id + '-observation'} maxLength={1500} value={observation} onChange={event => setDraft({checkpoint: recovery.diagnosisCheckpoint, text: event.target.value})}
                 placeholder="For example, the first failing assertion or an observed event" disabled={busy}/></div>}
         {additionalPaths.length > 0 && <div className={styles.notice}>
             <p>The repair needs permission to edit {additionalPaths.length === 1 ? 'one more file' : 'these additional files'}.</p>

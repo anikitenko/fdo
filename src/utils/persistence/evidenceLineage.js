@@ -14,7 +14,7 @@ const edge = z.strictObject({
 });
 const maxEdges = limits.entries * 3;
 export const lineageSchema = z.strictObject({
-    version: z.literal(1), origin: z.uuid(), complete: z.boolean(), edges: z.array(edge).max(maxEdges),
+    version: z.literal(1), origin: z.uuid(), external: z.literal(true).optional(), complete: z.boolean(), edges: z.array(edge).max(maxEdges),
 });
 export const guideSchema = z.array(z.strictObject({revision: version, digest})).max(8);
 export const validationSchema = z.array(z.strictObject({claim: digest, test: digest})).max(24);
@@ -36,7 +36,8 @@ export function combineEvidence(traces) {
             edges.set(key, {...link, stages: [...new Set([...previous, ...stages])]});
         }
     }
-    return {version: 1, origin: first.origin, complete: traces.every(t => t?.complete) && edges.size <= maxEdges,
+    const external = traces.some(t => t?.external);
+    return {version: 1, origin: first.origin, ...(external && {external}), complete: !external && traces.every(t => t?.complete) && edges.size <= maxEdges,
         edges: [...edges.values()].slice(0, maxEdges)};
 }
 
@@ -63,7 +64,12 @@ export function evidenceJournal() {
 export function dispatchEvidence({state, records, citations, failures, previews, guides, resumed}) {
     const edges = [];
     let complete = !resumed;
+    let external = false;
     for (const item of records) {
+        if (item.source === 'library') {
+            if (item.action === 'included') external = true;
+            continue;
+        }
         const stages = ['retrieved'];
         if (previews.has(item.revision)) stages.push('previewed');
         if (item.action === 'included') stages.push('included');
@@ -88,7 +94,13 @@ export function dispatchEvidence({state, records, citations, failures, previews,
         for (const {id, revision} of group.cases) edges.push({id, revision, kind: 'failure',
             derived: group.revision, stages: ['retrieved', 'cited']});
     }
-    return combineEvidence([{version: 1, origin: randomUUID(), complete, edges}]);
+    return combineEvidence([{version: 1, origin: randomUUID(), complete, edges, ...(external && {external})}]);
+}
+
+export function behaviorDigest(callback) {
+    const syntax = JSON.stringify(callback, (key, value) =>
+        /^(start|end|loc|extra|.*Comments)$/.test(key) ? undefined : value);
+    return guideDigest(syntax);
 }
 
 // Only a passing named acceptance execution qualifies. Hash the callback
@@ -106,9 +118,7 @@ export function checkedBehavior(files, checks) {
                 c.arguments[0]?.value === item.testName);
             const callback = calls[0]?.arguments.at(-1);
             if (calls.length !== 1 || !['ArrowFunctionExpression', 'FunctionExpression'].includes(callback?.type)) return [];
-            const syntax = JSON.stringify(callback, (key, value) =>
-                /^(start|end|loc|extra|.*Comments)$/.test(key) ? undefined : value);
-            return [{claim: guideDigest(item.description.trim()), test: guideDigest(syntax)}];
+            return [{claim: guideDigest(item.description.trim()), test: behaviorDigest(callback)}];
         });
     } catch { return []; }
 }
@@ -174,7 +184,7 @@ export function evidenceSummary(entries, candidates, contrary = []) {
             discoveries.add(component);
             roots.push(reference(root));
         }
-        if (ancestors && o.applied && !o.rejected) {
+        if ((ancestors || o.lineage?.external) && o.applied && !o.rejected) {
             for (const v of o.validations || []) validations.set(v.claim + v.test, v);
         }
     }

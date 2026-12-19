@@ -754,6 +754,7 @@ export function registerSettingsHandlers() {
         }
 
         settings.set(key, list);
+        broadcastAIAssistantsUpdate();
 
         if (data.provider === "codex-cli") {
             const storedAssistant = list.find((item) => norm(item.name) === target);
@@ -984,6 +985,7 @@ export function registerSettingsHandlers() {
             list[idx] = { ...list[idx], default: true, updatedAt: new Date().toISOString() };
         }
         settings.set(key, list);
+        broadcastAIAssistantsUpdate();
     });
 
     ipcMain.handle(SettingsChannels.ai_assistants.REMOVE, async (_, data) => {
@@ -1026,6 +1028,7 @@ export function registerSettingsHandlers() {
         // If nothing left, just save empty
         if (list.length === 0) {
             settings.set(key, []);
+            broadcastAIAssistantsUpdate();
             return [];
         }
 
@@ -1085,5 +1088,6 @@ export function registerSettingsHandlers() {
         }
 
         settings.set(key, list);
+        broadcastAIAssistantsUpdate();
     });
 }

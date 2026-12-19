@@ -13,7 +13,7 @@ test('omits empty and unplanned evidence, and only flags unverified changes when
     expect(screen.getByText('Verification not performed.')).toBeVisible();
     rerender(<AiCodingVerification showUnverified report={{checks: [{id: 'tests', label: 'Tests', status: 'not-run'}]}}/>);
     expect(screen.getByText('Verification not performed.')).toBeVisible();
-    expect(screen.getByText('Skipped')).toBeVisible();
+    expect(screen.getByText('Not run')).toBeVisible();
 });
 
 test('shows only reported checks and reveals concrete diagnostics', () => {
@@ -26,9 +26,9 @@ test('shows only reported checks and reveals concrete diagnostics', () => {
     render(<AiCodingVerification report={report}/>);
     const verification = screen.getByRole('region', {name: 'Verification'});
     expect(within(verification).getAllByRole('listitem').map(item => item.textContent))
-        .toEqual(['TypeScriptRunning', 'BuildPending', 'TestsSkipped', 'ContractsPassed']);
-    const details = screen.getByText('Verification details').parentElement;
-    expect(details).not.toHaveAttribute('open');
+        .toEqual(['TypeScriptRunning', 'BuildPending', 'TestsNot run', 'ContractsPassed']);
+    const details = screen.getByText('Verification details').closest('button');
+    expect(details).toHaveAttribute('aria-expanded', 'false');
     fireEvent.click(screen.getByText('Verification details'));
     expect(screen.getByText('No test files found.')).toBeVisible();
     expect(screen.queryByText(/confidence|What supports this/)).toBeNull();
@@ -37,12 +37,12 @@ test('shows only reported checks and reveals concrete diagnostics', () => {
 test('opens failure diagnostics, while preserving the actual host test outcome', () => {
     const failed = pluginTestsVerificationCheck({success: false, error: 'Assertion failed'});
     const {rerender} = render(<AiCodingVerification report={{checks: [failed]}}/>);
-    expect(screen.getByText('Failed checks and verification details').parentElement).toHaveAttribute('open');
+    expect(screen.getByText('Failed checks and verification details').closest('button')).toHaveAttribute('aria-expanded', 'true');
     expect(screen.getByText('Assertion failed')).toBeVisible();
     expect(pluginTestsVerificationCheck({success: true}).status).toBe('passed');
     expect(pluginTestsVerificationCheck({success: true, skipped: true}).status).toBe('not-run');
     rerender(<AiCodingVerification report={{checks: [{id: 'types', label: 'TypeScript', status: 'blocked', detail: 'An earlier check failed.'}]}}/>);
-    expect(screen.getByText('Skipped')).toBeVisible();
+    expect(screen.getByText('Blocked')).toBeVisible();
 });
 
 test('file progress uses actual completed counts and falls back to indeterminate', () => {
