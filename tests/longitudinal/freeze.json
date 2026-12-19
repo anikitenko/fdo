@@ -1,0 +1,6 @@
+{
+  "tests/longitudinal/protocol.json": "a4444e7fe45ca866c1d520611d82cfe919573740b20e8d6b298def96ea5cb4f7",
+  "tests/longitudinal/fixtures.cjs": "8e2f57516f102a59de351c35f2b6d963a93e9757906692ad6727ca7707c9fee8",
+  "tests/longitudinal/hidden.cjs": "1a1ac8f824e14627e992309100153a5b239c8b776d69e66d8ddee5747ed1f27e",
+  "tests/longitudinal/adapters.cjs": "423a39d5338d0e762863a3a20114a76a9e5cb3183df5eda684567f013ea877ab"
+}

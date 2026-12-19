@@ -436,7 +436,7 @@ export default function AIAssistantsPanel() {
         const providerLabel = codexAuthDialog.assistant?.provider === "gemini-cli" ? "Gemini" : "Codex";
         const timeout = setTimeout(() => {
             closeCodexAuthDialog();
-            AppToaster.show({ message: `${providerLabel} is authenticated and ready for AI Coding Agent.`, intent: "success" });
+            AppToaster.show({ message: `${providerLabel} is authenticated and ready for AI Coding Assistant.`, intent: "success" });
         }, 1500);
         return () => clearTimeout(timeout);
     }, [codexAuthDialog.open, codexAuthDialog.loading, codexAuthDialog.autoCloseOnAuthorized, codexAuthDialog.assistant?.codexAuth?.status]);
@@ -943,7 +943,7 @@ export default function AIAssistantsPanel() {
                             onClick={() => {
                                 if (codexAuthStatus === "authorized") {
                                     closeCodexAuthDialog();
-                                    AppToaster.show({ message: `${authProviderLabel} is ready to use in AI Coding Agent.`, intent: "success" });
+                                    AppToaster.show({ message: `${authProviderLabel} is ready to use in AI Coding Assistant.`, intent: "success" });
                                     return;
                                 }
                                 void runCodexAuthAction("login");

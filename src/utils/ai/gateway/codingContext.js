@@ -67,7 +67,7 @@ function label(assistant) {
 
 // One session per editor invocation, never cached by model, chat or workspace.
 // The original prompt remains an indivisible required item throughout recovery.
-export function createCodingContext({files, intent, targets, primary, read, current, configured, localOnly,
+export function createCodingContext({files, intent, targets, primary, read, library, current, configured, localOnly,
     validator, host, publish, ask, inspect, dispatch, resumed, currentSkills, currentSdk, sdkEvidence = new Set(), semantic = true}) {
     const permissions = new Map();
     let reviewedConflict;
@@ -114,7 +114,8 @@ export function createCodingContext({files, intent, targets, primary, read, curr
         // Reviewers receive drafts, and fallback can reuse earlier responses.
         // Until every recipient has independent consent, keep the whole route clean.
         const isolated = !routed && !primary.routing?.enabled && destination(assistant) === pinned;
-        let state;
+        let state, lesson;
+        let sent = false, includeLesson = false;
         let withheld = 'editor context changed';
         if (items.some(item => item.reason === 'requires SDK guide review')) {
             withheld = 'requires SDK guide review';
@@ -159,12 +160,25 @@ export function createCodingContext({files, intent, targets, primary, read, curr
                     items.push(...(exact.length ? exact : retrieveStrategies({...lookup,
                         onMiss: explainFallback ? lookup.onMiss : undefined})));
                     failures = matchingFailures(lookup, registryPolicyRevision);
+                    if (library && state?.library?.audiences.length && !conflict && !citations.length &&
+                        !failures.length && !items.some(i => i.sharing === 'ask')) {
+                        lesson = await library(state.token, lookup);
+                        if (lesson && current() && lesson.valid()) {
+                            const scope = lesson.scope === 'Global' ? 'Global' : 'Domain · ' + lesson.scope;
+                            items.push({...item('library', scope, 'historical evidence', 9, lesson.text),
+                                sharing: 'ask', relevance: scope + ' · operation, SDK, policy, guides and skills'});
+                        }
+                    }
                 } catch { withheld = 'repair check unavailable'; }
             }
         }
         if (!items.some(candidate => candidate.source === 'repair')) {
             record(item('repair', 'workspace', 'historical evidence', 10, '', 'private'),
                 'withheld', isolated ? withheld : 'handoff or shared draft');
+        }
+        if (state?.library?.audiences.length && !items.some(i => i.source === 'library')) {
+            record(item('library', 'subscribed scopes', 'historical evidence', 9, '', 'private'), 'withheld',
+                !isolated ? 'handoff or shared draft' : 'local evidence takes precedence or no verified compatible lesson');
         }
         const seen = new Set();
         let block = '';
@@ -190,7 +204,18 @@ export function createCodingContext({files, intent, targets, primary, read, curr
                 record(candidate, 'withheld', 'context limit');
                 continue;
             }
-            if (memory) {
+            if (candidate.source === 'library') {
+                // No session permission cache. A transport retry cannot reuse a
+                // consumed grant. A new preparation always gets a new preview.
+                const allowed = text === lesson.text && current() && lesson.valid() &&
+                    await ask({destination: label(assistant), excerpt: text, library: true, reason: candidate.relevance});
+                const live = allowed && current() && await read().catch(() => null);
+                if (!live?.enabled || live.error || live.token !== state.token || !current() || !lesson.valid()) {
+                    record(candidate, 'withheld', 'no current permission');
+                    continue;
+                }
+                shared = includeLesson = true;
+            } else if (memory) {
                 const grant = JSON.stringify([pinned, state.token, revisionOfFiles, candidate.revision, key]);
                 if (!permissions.has(candidate.source)) {
                     previews.add(candidate.revision);
@@ -206,7 +231,8 @@ export function createCodingContext({files, intent, targets, primary, read, curr
                     continue;
                 }
                 if (live.limits?.days) {
-                    expires = Math.min(expires, entry.history.at(-1).updated + live.limits.days * 86400000);
+                    const deadline = live.capacity?.records.find(record => record.id === entry.id)?.expires;
+                    expires = Math.min(expires, deadline ?? entry.history.at(-1).updated + live.limits.days * 86400000);
                 }
                 shared = true;
             }
@@ -217,6 +243,7 @@ export function createCodingContext({files, intent, targets, primary, read, curr
         report();
         return {
             prompt: prompt + block,
+            inspection: records,
             dispatched() {
                 try {
                     if (!dispatch || !state?.enabled || !state.capture || !current()) return;
@@ -235,6 +262,11 @@ export function createCodingContext({files, intent, targets, primary, read, curr
                 if (actualBytes > budget) throw overflow();
                 if (block && !current()) throw new Error('Coding context changed. Start a new request with the current workspace.');
                 if (shared) {
+                    if (includeLesson) {
+                        if (sent || !lesson.valid() || revision(JSON.stringify(files)) !== revisionOfFiles)
+                            throw new Error('Library permission expired. Start a new request.');
+                        sent = true;
+                    }
                     if (Date.now() >= expires) throw new Error('Memory expired. Start a new request.');
                     if (currentSkills && revision(JSON.stringify(skillRevisions(currentSkills(assistant)))) !== skillStamp) {
                         throw new Error('Assigned skills changed. Start a new request.');

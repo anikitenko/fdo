@@ -1,3 +1,4 @@
+import {FdoProgress} from '../common/FdoFeedback';
 import React from 'react';
 import {Icon} from '@blueprintjs/core';
 import {formatElapsedDuration} from '../../utils/presentation/formatElapsedDuration';
@@ -12,11 +13,11 @@ export function FileProgress({generation, active = true}) {
     const remaining = known ? `${total - completed} remaining` : '';
     return <div className={styles.generation}>
         {known ? <>
-            <progress aria-label="File generation progress" value={completed} max={total}
-                aria-valuetext={`${label}, ${remaining}`}/>
+            <FdoProgress label="File generation progress" value={completed} max={total}
+                valueText={`${label}, ${remaining}`}/>
             <span>{label}</span>
             <span className={styles.remaining}>{remaining}</span>
-        </> : <div className={styles.indeterminate} data-paused={!active} role="progressbar" aria-label="File generation progress"/>}
+        </> : <FdoProgress active={active} label="File generation progress"/>}
     </div>;
 }
 
@@ -35,7 +36,7 @@ export default function AiCodingProgress({stage = 'Working on your request', sta
         {status && status !== stage && <p className={styles.status} role="status" aria-live="polite" aria-atomic="true">{status}</p>}
         <AiCodingVerification report={verification} showUnverified={showUnverified}/>
         {!generation && showIndeterminate && active && <div className={styles.generation}>
-            <div className={styles.indeterminate} role="progressbar" aria-label="Execution progress"/>
+            <FdoProgress label="Execution progress"/>
         </div>}
     </div>;
 }

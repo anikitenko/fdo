@@ -1,0 +1,108 @@
+.action { composes: tokens from "./FdoTokens.module.css"; }
+.badge { composes: tokens from "./FdoTokens.module.css"; }
+.segments { composes: tokens from "./FdoTokens.module.css"; }
+
+button.action[data-variant], .segments[role=group] > button {
+    display: inline-flex;
+    align-items: center;
+    justify-content: center;
+    gap: 6px;
+    box-sizing: border-box;
+    min-width: 0;
+    max-width: 100%;
+    min-height: var(--fdo-control);
+    padding: 6px 10px;
+    font: var(--fdo-label);
+    overflow-wrap: anywhere;
+    border-radius: var(--fdo-radius);
+    border: 1px solid var(--fdo-line);
+    background: var(--fdo-entry);
+    color: var(--fdo-ink);
+    cursor: pointer;
+}
+button.action[data-variant=primary] {
+    background: var(--fdo-fill);
+    color: var(--fdo-on-fill);
+    border-color: transparent;
+    font-weight: 650;
+}
+button.action[data-variant=primary]:enabled:hover {
+    background: color-mix(in srgb, var(--fdo-fill) 92%, var(--fdo-ink));
+}
+button.action[data-variant=quiet] { background: transparent; border-color: transparent; }
+button.action[data-variant=danger] {
+    background: var(--fdo-danger);
+    color: var(--fdo-on-danger);
+    border-color: transparent;
+}
+button.action[data-variant=danger]:enabled:hover { background: color-mix(in srgb, var(--fdo-danger) 90%, var(--fdo-ink)); }
+button.action:is([data-variant=secondary],[data-variant=quiet]):enabled:hover { background: var(--fdo-hover); }
+button.action[data-variant]:enabled:active { box-shadow: inset 0 0 0 2px currentColor; }
+button.action[data-variant]:disabled { opacity: .55; cursor: default; }
+button.action[data-variant]:focus-visible, .segments[role=group] > button:focus-visible {
+    outline: 2px solid var(--fdo-focus);
+    outline-offset: 2px;
+}
+
+.segments {
+    display: flex;
+    flex-wrap: wrap;
+    gap: 3px;
+    padding: 3px;
+    background: var(--fdo-rail);
+    border: 1px solid var(--fdo-line);
+    border-radius: 10px;
+    max-width: 100%;
+    box-sizing: border-box;
+}
+.segments[role=group] > button {
+    min-height: var(--fdo-control-sm);
+    flex: auto;
+    border-color: transparent;
+    padding: 5px 9px;
+    background: transparent;
+    color: var(--fdo-muted);
+}
+.segments[role=group] > button:hover { background: var(--fdo-hover); }
+.segments[role=group] > button[aria-pressed=true] {
+    background: var(--fdo-bg);
+    color: var(--fdo-accent);
+    border-color: color-mix(in srgb, currentColor 36%, var(--fdo-line));
+    font-weight: 650;
+    box-shadow: 0 1px 3px #0001;
+}
+.badge {
+    display: inline-flex;
+    align-items: center;
+    gap: 5px;
+    border-radius: 20px;
+    color: var(--fdo-muted);
+    background: color-mix(in srgb, currentColor 9%, var(--fdo-bg));
+    padding: 3px 8px;
+    font: 550 11px/1.45 var(--fdo-font);
+}
+.badge[data-tone=active] { color: var(--fdo-accent); }
+.badge[data-tone=review] { color: var(--fdo-violet); }
+.badge[data-tone=success] { color: var(--fdo-good); }
+.badge[data-tone=warning] { color: var(--fdo-warning); }
+.badge[data-tone=danger] { color: var(--fdo-danger); }
+@media (forced-colors: active) {
+    .badge { outline: 1px solid CanvasText; }
+    button.action[data-variant=primary], .segments[role=group] > button[aria-pressed=true] { border-color: Highlight; }
+    button.action[data-variant]:focus-visible, .segments[role=group] > button:focus-visible { outline-color: Highlight; }
+}
+
+.shortcut {
+    composes: tokens from "./FdoTokens.module.css";
+    display: inline-flex;
+    align-items: center;
+    justify-content: center;
+    min-width: 20px;
+    padding: 2px 5px;
+    border-radius: 5px;
+    border: 1px solid var(--fdo-line);
+    background: var(--fdo-rail);
+    color: var(--fdo-muted);
+    font: 500 11px/1.35 var(--fdo-font);
+    white-space: nowrap;
+}

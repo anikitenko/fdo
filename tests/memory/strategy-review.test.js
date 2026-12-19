@@ -1,4 +1,5 @@
 /** @jest-environment node */
+import {randomUUID} from 'node:crypto';
 import fs from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
@@ -42,9 +43,9 @@ const read = () => memory('one', {op: 'read'});
 const send = async data => memory('one', {token: (await read()).token, ...data});
 const ref = ({id, strategy}) => ({id, strategyId: strategy.id, strategyRevision: strategy.revision});
 const review = (entry, fn = loop) => send({op: 'strategyReview', ...ref(entry), reviewed: true, files: files(fn)});
-async function record(fn = loop, original = fn, checks = {publishing: 'passed'}) {
+async function record(fn = loop, original = fn, checks = {publishing: 'passed'}, trace) {
     const receipt = await memory('one', {op: 'accepted', capture, step: 'repair', task: 'private-task',
-        scoped: true, protectedTests: true, before: failing(original), changes: [files(fn).at(-1)]});
+        scoped: true, protectedTests: true, before: failing(original), changes: [files(fn).at(-1)]}, {trace});
     const {id, revision} = await memory('one', {op: 'checked', capture, id: receipt.id,
         revision: receipt.revision, checks, rejected: false});
     await memory('one', {op: 'applied', capture, id, revision, files: files(fn)});
@@ -200,4 +201,22 @@ test('a checked type repair carries only its structural technique and explicit c
         restriction: 'source', cause: 'forbidden-global'})).toHaveProperty('error');
     const result = await send({op: 'strategyReview', ...ref(entry), reviewed: true, files: snapshot});
     expect(result.entries[0].strategy.status).toBe('reviewed');
+});
+
+test('a tested substitution can transfer to another target with an unshadowed timer binding', async () => {
+    const entry = await record(loop, loop, {publishing: 'passed', tests: 'passed', types: 'passed'},
+        {version: 1, origin: randomUUID(), complete: true, edges: []});
+    await review(entry);
+    const fields = {id: entry.id, audience: 'Global', detailed: false, files: files(loop)};
+    const {preview} = await send({op: 'lessonPreview', ...fields});
+    const saved = await send({op: 'publishLesson', ...fields, preview, approved: true});
+    expect(saved.library.outgoing).toHaveLength(1);
+    const configured = await memory('two', {op: 'configure', token: null, enabled: true});
+    const state = await memory('two', {op: 'subscribe', token: configured.token, audiences: ['Global']});
+    const lookup = files => memory.library('two', state.token, {state, files, targets: ['/internal.ts'],
+        intent: 'Fix the registry export', host: '1.0', skills: [], sdk, publish: checkPublishingWorkspace});
+    expect((await lookup(failing(each))).text).toContain('global cancellation');
+    const shadowed = failing(each);
+    shadowed.at(-1).content = 'const clearTimeout = () => {};\n' + shadowed.at(-1).content;
+    expect(await lookup(shadowed)).toBeUndefined();
 });

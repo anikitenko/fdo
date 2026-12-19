@@ -1,3 +1,5 @@
+import {repairRequest, taskName} from './utils/assistantTaskTitle';
+import {FdoDisclosure} from '../common/FdoDisclosure';
 import React from 'react';
 import {Button, Icon, Tag} from '@blueprintjs/core';
 import * as styles from './SavedRepair.module.css';
@@ -12,7 +14,8 @@ export default function SavedRepair({task, error, assistant, resume, recover, di
     const needsProvider = !!task?.pending.length;
     const reason = error || task?.reason;
     const usage = repair?.usage;
-    const request = task?.request.replace(/^WORKSPACE_REPAIR_PATHS:[^\n]*\n/, '').trim() || task?.request;
+    const scope = task && repairRequest(task.request);
+    const request = scope ? scope.body || taskName(task.request) : task?.request;
     return <section className={styles.card} aria-label="Saved repair" data-testid="saved-repair">
         <header className={styles.heading}>
             <Icon icon={reason ? 'warning-sign' : 'history'} intent={reason ? 'warning' : 'primary'}/>
@@ -25,8 +28,7 @@ export default function SavedRepair({task, error, assistant, resume, recover, di
         {task && <>
             {!reason && <div>{repair.questions.length ? 'Waiting for your answer.' : needsProvider
                 ? 'Next file · ' + task.pending[0] : 'Source ready for local verification.'}</div>}
-            <details>
-                <summary>Inspect task and proposed changes</summary>
+            <FdoDisclosure summary="Inspect task and proposed changes">
                 <dl className={styles.details}>
                     <dt>Request</dt><dd>{request}</dd>
                     <dt>Authorized files</dt><dd>{repair.paths.join(', ')}</dd>
@@ -44,14 +46,13 @@ export default function SavedRepair({task, error, assistant, resume, recover, di
                         {usage.tokens.toLocaleString()} tokens reserved or consumed · {Math.ceil(usage.elapsed / 1000)} s
                         {usage.cost > 0 && ' · USD ' + usage.cost.toFixed(3) + ' estimated'}</dd></>}
                 </dl>
-                {repair.completed.map(file => <details key={file.path}>
-                    <summary>{file.path}</summary>
+                {repair.completed.map(file => <FdoDisclosure key={file.path} summary={<>{file.path}</>}>
                     <div className={styles.comparison}>
                         <div><strong>Current</strong><pre>{readFile(file.path)}</pre></div>
                         <div><strong>Proposed</strong><pre>{file.content}</pre></div>
                     </div>
-                </details>)}
-            </details>
+                </FdoDisclosure>)}
+            </FdoDisclosure>
             {!reason && <div>{needsProvider
                 ? 'Resuming shares the repair and workspace with the selected assistant and applies validated changes.'
                 : 'Resuming verifies and applies this proposal locally.'}</div>}
