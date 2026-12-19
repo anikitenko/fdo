@@ -6,23 +6,39 @@
     border-radius: 6px;
     overflow-wrap: anywhere;
 }
-.memory summary { cursor: pointer; padding: 7px 10px; font-weight: 600; }
-.memory summary span { float: right; font-weight: 400; }
+.memory [data-fdo-trigger] { cursor: pointer; padding: 7px 10px; font-weight: 600; }
+.memory [data-fdo-trigger] > span { padding-inline: 10px; }
+div.memory { border: none; margin: 0; }
+div.memory .buttons { margin-block: 6px; }
+div.memory [data-fdo-disclosure] > [data-fdo-trigger] { color: var(--coding-ink); }
+div.memory .revision { border-radius: 9px; background: var(--coding-rail); padding: 12px; }
+div.memory .entry[data-expanded=true] { border-top-color: var(--coding-violet); }
 .memory fieldset { display: grid; gap: 10px; min-width: 0; padding: 4px 10px 12px; border: 0; margin: 0; }
 .memory p { margin: 0; }
 .memory small { display: block; font-size: 12px; opacity: .86; }
 .entry { border-top: 1px solid rgba(128, 145, 165, .35); }
-.entry summary { padding-inline: 0; }
+.entry [data-fdo-trigger] { padding-inline: 0; }
 .revision { padding: 8px; margin-bottom: 8px; background: rgba(80, 135, 195, .09); border-radius: 4px; }
 .revision p, .revision small { white-space: pre-wrap; margin-top: 5px; }
 .buttons { display: flex; flex-wrap: wrap; align-items: center; gap: 6px; }
 .entry .buttons { margin-top: 8px; }
+.memory [data-fdo-panel] > p, .memory [data-fdo-panel] > label { margin-block: 6px; }
+.memory [data-fdo-disclosure] select, .memory input[type=file] { max-width: 100%; display: block; }
+/* A wide comparison stays scrollable without squeezing every column to a few characters. */
+.metrics { overflow: auto; max-width: 100%; min-width: 0; max-height: 330px; margin-block: 8px; }
+.metrics table { width: 100%; min-width: 34rem; font-variant-numeric: tabular-nums; border-collapse: collapse; overflow-wrap: normal; }
+.metrics thead th { position: sticky; top: 0; background: var(--coding-rail, Canvas); }
+.metrics th, .metrics td { text-align: left; padding: 5px 8px; border-bottom: 1px solid #8397ac66; }
+.metrics caption { text-align: left; font-weight: 600; padding-block: 6px; }
+.curve { margin: 10px 0; }
+.curve svg { display: block; width: 100%; max-width: 450px; }
+
 .proposal { display: grid; gap: 8px; min-width: 0; }
 .proposal pre {
     margin: 0;
     padding: 8px;
-    border-left: 3px solid currentColor;
-    background: rgba(80, 135, 195, .09);
+    border-radius: var(--fdo-radius);
+    background: var(--coding-rail);
     white-space: pre-wrap;
     overflow-wrap: anywhere;
 }

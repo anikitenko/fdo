@@ -3,6 +3,7 @@ import {parse} from '@babel/parser';
 import traverseModule from '@babel/traverse';
 import {z} from 'zod';
 import {publishingIntent, publishingOwner} from '../../components/editor/utils/publishingIntent';
+import {evidenceSummary} from './evidenceLineage';
 import {dependencyIndex} from './memoryDependencies';
 
 const traverse = traverseModule.default || traverseModule;
@@ -87,7 +88,7 @@ export function failureGroups(entries) {
         if (status !== 'curated' || !o) continue;
         const kind = classify(o);
         if (o.rejected || o.reversal) entry.failure = {kind, attribution: entry.attribution || 'automatic'};
-        if (!o.observation || !o.sdk || !o.dependencies?.complete || entry.attribution === 'wrong') continue;
+        if (o.lineage?.external || !o.observation || !o.sdk || !o.dependencies?.complete || entry.attribution === 'wrong') continue;
         if (o.claim === 'local source pass' && o.observation.before) successes.push(entry);
         if (kind === 'unknown' || kind.startsWith('behavioral')) continue;
         const operation = operations.find(name => code(name) === o.observation.after);
@@ -102,7 +103,8 @@ export function failureGroups(entries) {
         const counterexamples = successes.filter(e => last(e).outcome.observation.before === code(group.operation))
             .map(e => ({...reference(e), changed: conditions(last(e).outcome) !== conditions(last(members[0]).outcome)}))
             .sort((a, b) => a.id.localeCompare(b.id));
-        return {...group, cases, counterexamples, revision: hash([group, cases, counterexamples]),
+        const evidence = evidenceSummary(entries, members);
+        return {...group, cases, counterexamples, discoveries: evidence.roots.length, revision: hash([group, cases, counterexamples]),
             occurrences: new Set(members.map(e => last(e).outcome.task)).size};
     });
 }
@@ -111,14 +113,17 @@ export function failureGroups(entries) {
 // ranking or authorize another attempt.
 export function matchingFailures({state, files, intent, targets, host, sdk, skills, capabilities, publish}, policy) {
     if (!state?.enabled || state.error || !state.failures?.length || !targets.length || !publishingIntent(intent)) return [];
-    const operation = identify(files, publish(files).errors, targets);
+    const errors = publish(files).errors;
+    const operation = identify(files, errors, targets);
     if (!operation) return [];
+    const owner = hash(publishingOwner(errors.find(error => targets.includes(publishingOwner(error)))));
     const index = dependencyIndex({files, targets, skills, capabilities});
     const stamp = environment(files);
     return state.failures.filter(group => group.operation === operation && group.host === host &&
         group.sdk === sdk && group.policy === policy && group.cases.every(ref => {
             const o = last(state.entries.find(e => e.id === ref.id)).outcome;
+            const sources = o.dependencies.sources.filter(source => source.key !== owner);
             return o.observation.environment === stamp && index.sameSkills(o.dependencies.skills) &&
-                !index.check({...o.dependencies, sources: []});
+                !index.check({...o.dependencies, sources});
         }));
 }

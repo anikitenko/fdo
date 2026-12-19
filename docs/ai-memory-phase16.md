@@ -114,7 +114,7 @@ FDO_PHASE16_FIXTURES=1 npm run test:e2e -- tests/e2e/ai-memory-benchmark.spec.js
 
 Run the offline commands without live-provider credentials. The self-test checks original failures, reference repairs, prior capture, changed SDKs, out-of-scope edits, refusal of the manifest edit and runtime isolation. The Electron API fixture substitutes a local transport and observes inclusion and private citation. It supplies no quality scores.
 
-Live runs use the signed-in Codex CLI through the built FDO Smart Mode editor. They incur account usage. Run each model separately. Use `difficulty` once before tuning and `evaluation` for the paired run.
+Live runs use the signed-in Codex CLI through the built FDO Agent mode editor. They incur account usage. Run each model separately. Use `difficulty` once before tuning and `evaluation` for the paired run.
 
 ```sh
 export FDO_E2E_LIVE_AI=1

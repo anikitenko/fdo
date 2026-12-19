@@ -1,0 +1,31 @@
+.icon { composes: tokens from "./FdoTokens.module.css"; }
+button.icon[data-variant] {
+    display: inline-grid;
+    place-items: center;
+    flex: none;
+    width: var(--fdo-control);
+    height: var(--fdo-control);
+    padding: 0;
+    border: 0;
+    border-radius: var(--fdo-radius);
+    color: var(--fdo-body);
+    background: transparent;
+    cursor: pointer;
+}
+button.icon[data-variant=default]:enabled:hover { background: var(--fdo-hover); }
+button.icon[data-variant=primary] {
+    background: var(--fdo-fill);
+    color: var(--fdo-on-fill);
+}
+button.icon[data-variant=danger] {
+    background: var(--fdo-danger);
+    color: var(--fdo-on-danger);
+}
+button.icon[data-variant=primary]:enabled:hover { background: color-mix(in srgb, var(--fdo-fill) 90%, var(--fdo-ink)); }
+button.icon[data-variant=danger]:enabled:hover { background: color-mix(in srgb, var(--fdo-danger) 90%, var(--fdo-ink)); }
+button.icon[data-variant]:disabled { opacity: .55; cursor: default; }
+button.icon[data-variant]:focus-visible { outline: 2px solid var(--fdo-focus); outline-offset: 2px; }
+@media (forced-colors: active) {
+    button.icon[data-variant] { border: 1px solid ButtonText; }
+    button.icon[data-variant]:focus-visible { outline-color: Highlight; }
+}

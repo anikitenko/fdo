@@ -392,7 +392,7 @@ async function waitForAssistantRequestToSettle(timeout = LIVE_TIMEOUT_MS, {after
   }
 }
 
-test.describe("AI Coding Agent Live Provider", () => {
+test.describe("AI Coding Assistant Live Provider", () => {
   // Apply the live-provider budget before hooks and test bodies begin. A
   // single scenario can need a generation and an automatic repair request.
   test.describe.configure({timeout: LIVE_SCENARIO_TIMEOUT_MS});
@@ -484,11 +484,11 @@ test.describe("AI Coding Agent Live Provider", () => {
   });
 
   const openAiCodingAssistant = async () => {
-    const aiAgentTab = editorWindow.getByRole("tab", { name: "AI Coding Agent" });
+    const aiAgentTab = editorWindow.getByRole("tab", { name: "AI Coding Assistant" });
     const promptInput = editorWindow.locator("#prompt-input");
     const actionSelect = editorWindow.locator("#action-select");
 
-    await aiAgentTab.click();
+    await aiAgentTab.click({modifiers: ['Shift']});
     await expect(editorWindow.locator("text=AI Coding Assistant")).toBeVisible({ timeout: 20000 });
 
     let resolvedAssistants = await editorWindow.evaluate(async () => {
@@ -569,7 +569,7 @@ test.describe("AI Coding Agent Live Provider", () => {
         window.location.hash = nextHash;
       }, currentHash);
       await editorWindow.waitForFunction((expectedHash) => window.location.hash === expectedHash, currentHash);
-      await aiAgentTab.click();
+      await aiAgentTab.click({modifiers: ['Shift']});
       await expect(editorWindow.locator("text=AI Coding Assistant")).toBeVisible({ timeout: 20000 });
     }
 
@@ -733,7 +733,7 @@ test.describe("AI Coding Agent Live Provider", () => {
       "Expected the plugin render call to produce the new heading").toBe('Quasar Quill');
     expect(result.guideContent, "Renaming the plugin must preserve its existing guide").toBe(expectedGuide);
     await expect(editorWindow.getByTestId("ai-conversation-history")).toContainText("rename this plugin");
-    await editorWindow.getByRole('tab', {name: /AI Coding Agent/}).click();
+    await editorWindow.getByRole('tab', {name: /AI Coding Assistant/}).click({modifiers: ['Shift']});
     await editorWindow.getByRole('button', {name: 'Refine Response', exact: true}).click();
     await editorWindow.evaluate(() => window.__editorTestApi.openTabs([{id: '/index.ts', active: true}]));
     await actionSelect.selectOption('edit');

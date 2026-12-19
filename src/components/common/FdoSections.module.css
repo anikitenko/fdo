@@ -1,0 +1,113 @@
+.heading { composes: tokens from "./FdoTokens.module.css"; }
+.empty { composes: tokens from "./FdoTokens.module.css"; }
+.approval { composes: tokens from "./FdoTokens.module.css"; }
+
+.heading, .actions {
+    display: flex;
+    align-items: center;
+    flex-wrap: wrap;
+    gap: var(--fdo-space-2);
+    min-width: 0;
+}
+.heading { margin-bottom: 10px; }
+.heading h2 {
+    font: var(--fdo-title);
+    letter-spacing: -.5px;
+    color: var(--fdo-ink);
+    margin: 0 auto 0 0;
+    overflow-wrap: anywhere;
+}
+.meta, .scope, .description {
+    color: var(--fdo-muted);
+    font: var(--fdo-caption);
+    overflow-wrap: anywhere;
+}
+.meta { display: inline-flex; align-items: center; gap: 5px; min-width: 0; }
+.empty {
+    display: flex;
+    gap: 12px;
+    align-items: flex-start;
+    background: var(--fdo-rail);
+    border: 1px solid var(--fdo-line);
+    border-radius: var(--fdo-radius-panel);
+    padding: 16px;
+    margin-block: 10px;
+    color: var(--fdo-ink);
+    font: 13px/1.45 var(--fdo-font);
+}
+.symbol {
+    flex: none;
+    display: grid;
+    place-items: center;
+    width: 34px;
+    height: 34px;
+    color: var(--fdo-accent);
+    background: var(--fdo-tint);
+    border-radius: 10px;
+}
+.copy { min-width: 0; overflow-wrap: anywhere; }
+.copy > :is(h2, h3) { margin: 0; color: inherit; font: inherit; font-weight: 600; }
+.description { margin-top: 3px; max-width: 68ch; }
+.next { margin-top: 11px; }
+.approval {
+    margin-top: 14px;
+    padding-top: 12px;
+    border-top: 1px solid var(--fdo-line);
+    min-width: 0;
+}
+.approval[data-sticky=true] {
+    position: sticky;
+    bottom: 0;
+    z-index: 1;
+    padding-bottom: 10px;
+    background: var(--fdo-bg);
+}
+.scope { margin-bottom: 9px; white-space: pre-wrap; }
+.actions[data-primary=true] > :last-child { margin-inline-start: auto; }
+@media (max-height: 460px) {
+    .approval[data-sticky=true] { position: static; }
+}
+.panel { composes: tokens from "./FdoTokens.module.css"; min-width: 0; overflow-wrap: anywhere; }
+.field {
+    composes: tokens from "./FdoTokens.module.css";
+    display: grid;
+    grid-template-columns: minmax(0, 1fr);
+    gap: var(--fdo-space-1);
+    margin-block: var(--fdo-space-3);
+    min-width: 0;
+    font: var(--fdo-text);
+}
+.legend { display: flex; align-items: baseline; flex-wrap: wrap; justify-content: space-between; gap: var(--fdo-space-1); }
+.legend label { font: var(--fdo-label); font-weight: 600; margin: 0; color: var(--fdo-ink); }
+.field small, .metric small { font: var(--fdo-caption); color: var(--fdo-muted); overflow-wrap: anywhere; }
+.field [role=alert] { color: var(--fdo-danger); }
+.field > :is(input, select, textarea) {
+    font: var(--fdo-text);
+    min-width: 0;
+    min-height: var(--fdo-control);
+    padding: 7px 10px;
+    border-radius: var(--fdo-radius);
+    color: var(--fdo-ink);
+    background: var(--fdo-entry);
+    border: 1px solid var(--fdo-line);
+    resize: vertical;
+}
+.field > :focus-visible { outline: 2px solid var(--fdo-focus); outline-offset: -2px; }
+.field > [aria-invalid=true] { border-color: var(--fdo-danger); }
+.field > :disabled { opacity: .65; cursor: not-allowed; }
+.metric {
+    composes: tokens from "./FdoTokens.module.css";
+    display: grid;
+    align-content: start;
+    gap: var(--fdo-space-1);
+    padding: var(--fdo-space-3);
+    font: var(--fdo-caption);
+    color: var(--fdo-muted);
+    min-width: 0;
+    overflow-wrap: anywhere;
+}
+.metric > strong { font: var(--fdo-title); font-variant-numeric: tabular-nums; color: var(--fdo-ink); }
+.metric[data-tone=knowledge] > strong { color: var(--fdo-violet); }
+.metric[data-tone=warning] > strong { color: var(--fdo-warning); }
+.metric[data-tone=danger] > strong { color: var(--fdo-danger); }
+.metric[data-tone=success] > strong { color: var(--fdo-good); }

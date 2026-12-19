@@ -111,3 +111,5 @@ artifacts/jest-results.json
 release-staging/
 release-downloads/
 release-assets/
+
+test-results-design/

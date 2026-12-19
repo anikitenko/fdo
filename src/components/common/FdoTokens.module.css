@@ -1,0 +1,51 @@
+/* Shared FDO palette. Inherit the effective color-scheme from the host. */
+.tokens {
+    --fdo-space-1: 4px;
+    --fdo-space-2: 8px;
+    --fdo-space-3: 12px;
+    --fdo-space-4: 16px;
+    --fdo-control-sm: 28px;
+    --fdo-control: 32px;
+    --fdo-radius: 7px;
+    --fdo-radius-panel: 12px;
+    --fdo-title: 600 19px/1.35 var(--fdo-font);
+    --fdo-heading: 600 15px/1.4 var(--fdo-font);
+    --fdo-text: 13px/1.48 var(--fdo-font);
+    --fdo-caption: 12px/1.5 var(--fdo-font);
+    --fdo-label: 500 12px/1.45 var(--fdo-font);
+    --fdo-focus: var(--fdo-blue);
+    --fdo-on-danger: light-dark(white, #301019);
+    --fdo-bg: light-dark(#fff, #171a1f);
+    --fdo-rail: light-dark(#f6f8fa, #13161b);
+    --fdo-code: light-dark(#f9fafc, #101318);
+    --fdo-entry: light-dark(#fff, #1d2128);
+    --fdo-hover: light-dark(#e9edf2, #272c34);
+    --fdo-line: light-dark(#dfe4e9, #393f49);
+    --fdo-ink: light-dark(#18222e, #ecf0f6);
+    --fdo-body: light-dark(#344355, #c8d0da);
+    --fdo-muted: light-dark(#526074, #aab5c5);
+    --fdo-accent: light-dark(#006e61, #61e4c4);
+    --fdo-fill: light-dark(#007867, #66dfc0);
+    --fdo-on-fill: light-dark(#fff, #092921);
+    --fdo-tint: light-dark(#e0f3ee, #19342f);
+    --fdo-violet: light-dark(#7150bf, #b69af9);
+    --fdo-warning: light-dark(#915000, #f4bc66);
+    --fdo-danger: light-dark(#ab3649, #ff92a2);
+    --fdo-good: light-dark(#13724a, #7cdba2);
+    --fdo-blue: light-dark(#205eae, #8dbafa);
+    --fdo-mono: ui-monospace, "SFMono-Regular", Menlo, Consolas, monospace;
+    --fdo-font: -apple-system, BlinkMacSystemFont, "Segoe UI", system-ui, sans-serif;
+}
+
+/* Blueprint v6 applies an outside outline to every :focus. Within FDO controls
+   pointer selection uses the component's own state. Preserve keyboard rings
+   and leave text-entry focus untouched, even inside a scrolling container. */
+.tokens:is(button, a, select, [role="tab"], [role="button"]):focus:not(:focus-visible),
+.tokens :is(button, a, select, [role="tab"], [role="button"], [role="option"], [role="menuitem"]):focus:not(:focus-visible) {
+    outline: none;
+}
+.tokens:focus-visible,
+.tokens :is(button, input, textarea, select, a, [tabindex]):focus-visible {
+    outline: 2px solid var(--fdo-focus);
+    outline-offset: -2px;
+}

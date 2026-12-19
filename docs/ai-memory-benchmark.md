@@ -2,7 +2,7 @@
 
 ## Protocol fixed at the phase 11 baseline (169cfbb)
 
-The baseline is the same coding task with an empty, disabled memory view. Pair it with an enabled, read-only snapshot of earlier cases. Keep source bytes, intent, SDK, provider, model revision, tool access, response limits and developer policy identical within a pair. Run the pair independently on OpenAI API and Codex CLI adapters. The test substitutes the API stream and CLI process, editor IPC environment, local settings and developer replies. It runs the production Smart Mode handler, memory selection, decision recovery, response parser and validation code. A prior API repair can be reused by the CLI. There is no model training.
+The baseline is the same coding task with an empty, disabled memory view. Pair it with an enabled, read-only snapshot of earlier cases. Keep source bytes, intent, SDK, provider, model revision, tool access, response limits and developer policy identical within a pair. Run the pair independently on OpenAI API and Codex CLI adapters. The test substitutes the API stream and CLI process, editor IPC environment, local settings and developer replies. It runs the production Agent mode handler, memory selection, decision recovery, response parser and validation code. A prior API repair can be reused by the CLI. There is no model training.
 
 Use the registry source check, manifest scope review, generated workspace call checks and held-out behavior assertions to judge success. A response or a retrieval hit alone earns no task credit. Allow two candidate attempts and four provider calls per task, including decision recovery. First-attempt success requires a valid result on the first candidate without a malformed response. A valid clarification alone leaves the attempt count unchanged. Count corrections after failed validation or malformed output. Count repeated diagnostic categories that survive a repair. Keep cancellations in the report and exclude pairs with cancellations from paired success rates.
 
@@ -58,7 +58,7 @@ Across 22 comparable pairs there were zero gains, zero regressions and 22 unchan
 
 ## Live Codex comparison
 
-This opt-in benchmark launches the built FDO Electron app with a fresh test profile for each run. It configures a coding assistant using the selected Codex CLI model, submits the task through the editor's Smart Mode IPC and checks the returned edit locally. It uses the signed-in Codex account and consumes real usage. The workspace files are synthetic. FDO sends the task, workspace context, diagnostics and applicable FDO instructions to Codex. The runner neither executes the proposed code nor applies it to an editor.
+This opt-in benchmark launches the built FDO Electron app with a fresh test profile for each run. It configures a coding assistant using the selected Codex CLI model, submits the task through the editor's Agent mode IPC and checks the returned edit locally. It uses the signed-in Codex account and consumes real usage. The workspace files are synthetic. FDO sends the task, workspace context, diagnostics and applicable FDO instructions to Codex. The runner neither executes the proposed code nor applies it to an editor.
 
 After installing dependencies, building FDO with `npm run build` and signing in to Codex, run the offline safety suite and the separate live command locally.
 

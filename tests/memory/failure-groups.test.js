@@ -1,4 +1,5 @@
 /** @jest-environment node */
+import {randomUUID} from 'node:crypto';
 import fs from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
@@ -38,9 +39,9 @@ afterEach(() => {
     db.close();
     fs.rmSync(directory, {recursive: true, force: true});
 });
-async function record(task, content, publishing = 'failed', assistantId = 'first') {
+async function record(task, content, publishing = 'failed', assistantId = 'first', trace) {
     const receipt = await memory('one', {op: 'accepted', task, capture, step: 'repair', before: files(original),
-        changes: [source(content)], assistantId, scoped: true, protectedTests: true});
+        changes: [source(content)], assistantId, scoped: true, protectedTests: true}, {trace});
     const {id, revision} = await memory('one', {op: 'checked', id: receipt.id, revision: receipt.revision,
         capture, checks: {publishing}, rejected: publishing !== 'passed'});
     if (publishing === 'passed') await memory('one', {op: 'applied', id, revision, capture, files: files(content)});
@@ -101,4 +102,28 @@ test('group verified operations across restart, preserve exceptions and withdraw
     await send({op: 'feedback', id: retry, feedback: 'wrong', correction: ''});
     expect((await send({op: 'forget', id: a})).failures.map(g => g.operation)).toEqual(['window.setTimeout']);
     expect((await send({op: 'forget', id: unrelated})).failures).toEqual([]);
+});
+
+test('separate task occurrences from independent evidence and invalidate missing ancestry', async () => {
+    const trace = {origin: randomUUID(), version: 1, complete: true, edges: []};
+    const id = await record('first', 'window.clearTimeout(1)', 'failed', 'first', trace);
+    const inherited = {...trace, origin: randomUUID(), edges: [
+        {id, revision: 2, kind: 'repair', stages: ['retrieved', 'included']},
+    ]};
+    await record('second', 'window["clearTimeout"](2)', 'failed', 'second', inherited);
+    expect((await read()).failures).toMatchObject([{occurrences: 2, discoveries: 1}]);
+    expect((await send({op: 'forget', id})).failures).toMatchObject([{occurrences: 1, discoveries: 0}]);
+});
+
+test('newly introduced registry prerequisites stay separate from a prohibited global', async () => {
+    const before = files('clearTimeout(0)');
+    const manifest = before.find(f => f.path === '/package.json');
+    const entry = before.find(f => f.path === '/index.ts');
+    const changes = [{...manifest, content: manifest.content + '\n'},
+        {...entry, content: entry.content + "\nimport {defineRenderOnLoadActions} from '@anikitenko/fdo-sdk';\ndefineRenderOnLoadActions({});"}];
+    const {id, revision} = await memory('one', {op: 'accepted', capture, task: 'manifest', step: 'repair',
+        before, changes, scoped: true, protectedTests: true});
+    await memory('one', {op: 'checked', id, revision, capture, checks: {publishing: 'failed'}, rejected: true});
+    expect((await read()).failures).toMatchObject([{kind: 'violated precondition',
+        operation: 'renderOnLoadDeclarativeActions', diagnostic: 'MISSING_FEATURE'}]);
 });

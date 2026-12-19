@@ -1,4 +1,5 @@
 /** @jest-environment node */
+import {randomUUID} from 'node:crypto';
 import fs from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
@@ -39,7 +40,14 @@ beforeEach(async () => {
     directory = fs.mkdtempSync(path.join(os.tmpdir(), 'fdo-outcomes-'));
     db = openCodingMemoryDatabase(path.join(directory, 'memory.sqlite'));
     const invoke = createCodingMemory({request: db.execute}, services);
-    memory = command => invoke('one', command);
+    // Simulate the host's independent dispatch receipts for these tasks.
+    const receipts = new Map();
+    memory = command => {
+        if (command.op !== 'accepted') return invoke('one', command);
+        if (!receipts.has(command.task)) receipts.set(command.task,
+            {version: 1, origin: randomUUID(), complete: true, edges: []});
+        return invoke('one', command, {trace: receipts.get(command.task)});
+    };
     await update({op: 'configure', enabled: true});
     expect(await memory({op: 'captureState'})).toEqual({capture: null});
     capture = (await update({op: 'learning', enabled: true})).capture;

@@ -139,14 +139,25 @@ jest.mock("../../../src/components/AppToaster.jsx", () => ({
     },
 }));
 
-function TestHarness({ codeEditor, onActivityChange, selectionFocusRequest = 0 }) {
+function TestHarness({ codeEditor, onActivityChange, selectionFocusRequest = 0, ...panel }) {
     const [response, setResponse] = React.useState("");
     return (
         <HotkeysProvider>
-            <AiCodingAgentPanel codeEditor={codeEditor} response={response} setResponse={setResponse} onActivityChange={onActivityChange} selectionFocusRequest={selectionFocusRequest} />
+            <AiCodingAgentPanel {...panel} codeEditor={codeEditor} response={response} setResponse={setResponse} onActivityChange={onActivityChange} selectionFocusRequest={selectionFocusRequest} />
         </HotkeysProvider>
     );
 }
+
+test('General settings pet opens Conversation and focuses the newly mounted request field', async () => {
+    function Workbench() {
+        const [section, setSection] = React.useState('Agent settings');
+        return <TestHarness writeGate={jest.fn()} taskSection={section} onNavigate={setSection}/>;
+    }
+    render(<Workbench/>);
+    fireEvent.click(await screen.findByRole('button', {name: 'FDO pet · Focus request field'}));
+    await waitFor(() => expect(document.getElementById('prompt-input')).toHaveFocus());
+    expect(window.electron.aiCodingAgent.smartMode).not.toHaveBeenCalled();
+});
 
 test('Live UI handoff focuses the existing composer without changing or submitting its prompt', async () => {
     const {rerender} = render(<TestHarness/>);
@@ -325,14 +336,14 @@ test('updates concurrent inline tools by ID and keeps expanded details open', as
     const emit = (id, state, output = '') => streamHandlers.delta({requestId, type: 'status', message: 'Tool execution ' + state,
         metadata: {phase: 'tool-execution', operation: {id, state, label: 'npm test', command: 'npm test', output}}});
     await act(async () => {emit('a', 'running'); emit('b', 'running');});
-    const rows = [...document.querySelectorAll('details')].filter(row => row.firstElementChild?.textContent.includes('Running npm test'));
+    const rows = [...document.querySelectorAll('[data-fdo-disclosure=activity]')].filter(row => row.firstElementChild?.textContent.includes('Running npm test'));
     expect(rows).toHaveLength(2);
     expect(rows[0].firstElementChild).toBeVisible();
     fireEvent.click(rows[1].firstElementChild);
     await act(async () => emit('b', 'failed', 'One test failed'));
     expect(rows[0].firstElementChild).toHaveTextContent('Running npm test');
     expect(rows[1].firstElementChild).toHaveTextContent('Failed npm test');
-    expect(rows[1]).toHaveAttribute('open');
+    expect(rows[1].firstElementChild).toHaveAttribute('aria-expanded', 'true');
     expect(screen.getByText('One test failed')).toBeVisible();
     await act(async () => finish({success:false, requestId, error:'Test finished'}));
 });
@@ -759,6 +770,95 @@ describe("AiCodingAgentPanel auto-apply patch flow", () => {
         await waitFor(() => expect(virtualFS.createFile).toHaveBeenCalledWith('/render.ts', expect.anything(), undefined));
         const renderModel = virtualFS.createFile.mock.calls.find(([path]) => path === '/render.ts')[1];
         expect(renderModel.getValue()).toContain('Show nested values');
+    });
+
+    test('current proposal evidence stays attached to the checked request across a follow-up', async () => {
+        virtualFS.sandboxName = 'checked-request';
+        virtualFS.getLatestContent.mockReturnValue({'/costs.ts': 'export const cost = 1;'});
+        const respond = content => async ({requestId}) => {
+            streamHandlers.done?.({requestId, fullContent: content});
+            return {success: true, requestId, content};
+        };
+        window.electron.aiCodingAgent.planCode.mockImplementation(respond('### File: /costs.ts\n```typescript\nexport const cost = 0;\n```'));
+        window.electron.aiCodingAgent.explainCode.mockImplementation(respond('Free services have a zero cost.'));
+        const writeGate = (id, run) => run();
+        const onActivityChange = jest.fn();
+        const panel = section => <TestHarness writeGate={writeGate} taskSection={section} onActivityChange={onActivityChange}/>;
+        const {rerender} = render(panel('Conversation'));
+        await screen.findByRole('button', {name: 'Submit'});
+        const submit = (action, value) => {
+            fireEvent.change(screen.getByRole('combobox', {name: 'Action'}), {target: {value: action}});
+            fireEvent.change(document.getElementById('prompt-input'), {target: {value}});
+            fireEvent.click(screen.getByRole('button', {name: 'Submit'}));
+        };
+        fireEvent.change(screen.getByRole('combobox', {name: 'Changes'}), {target: {value: 'review'}});
+        submit('plan', 'Set cost to zero in /costs.ts.');
+        expect(await screen.findByRole('button', {name: 'Review 1 file'})).toBeVisible();
+        expect(screen.getByTestId('ai-coding-response')).not.toHaveTextContent('export const');
+        expect(screen.queryByText('Apply proposed changes')).toBeNull();
+        rerender(panel('Review'));
+        fireEvent.click(screen.getByRole('button', {name: 'Check proposal'}));
+        await screen.findByText(/Local checks finished/);
+        expect(screen.getByTestId('workspace-verification-report')).toHaveTextContent('Candidate build and installed SDK checks: passed');
+        rerender(panel('Conversation'));
+        expect(screen.getByRole('button', {name: /check[s]? passed/})).toBeVisible();
+        submit('explain', 'What does a zero cost mean?');
+        expect(await screen.findByText('Free services have a zero cost.')).toBeVisible();
+        expect(screen.queryByRole('button', {name: /check[s]? passed/})).toBeNull();
+        expect(onActivityChange.mock.lastCall[0].verification).toBeUndefined();
+        rerender(panel('Checks'));
+        expect(screen.getByText('No checks yet')).toBeVisible();
+        fireEvent.click(screen.getByText('Earlier attempts (1)'));
+        fireEvent.click(screen.getByText('Run 1 · Attempt 1 · Historical'));
+        expect(screen.getByLabelText('Verification attempt 1')).toBeVisible();
+    });
+
+    test('an unfinished restored request explains recovery and requires review without resubmitting', async () => {
+        virtualFS.sandboxName = 'unfinished-work';
+        virtualFS.fs.version.mockReturnValue({version: 'start'});
+        localStorage.setItem('fdo:plugin-ai-history:v1:unfinished-work', JSON.stringify([
+            {role: 'user', content: 'Include free services', snapshot: 'start'},
+            {role: 'assistant', content: 'Approve this repair?', taskOnly: true, snapshot: 'start'},
+        ]));
+        const onActivityChange = jest.fn();
+        const writeGate = jest.fn();
+        const panel = section => <TestHarness writeGate={writeGate} taskSection={section} onActivityChange={onActivityChange}/>;
+        const {rerender} = render(panel('Conversation'));
+        expect(await screen.findByText(/No reply was saved/)).toBeVisible();
+        expect(onActivityChange.mock.lastCall[0]).toMatchObject({
+            unfinished: true, stage: 'Unfinished', isLoading: false, needsReview: false, hasDraft: false,
+        });
+        expect(document.getElementById('prompt-input')).toHaveValue('');
+        expect(screen.getByRole('combobox', {name: 'Changes'})).toHaveValue('review');
+        rerender(panel('Agent execution'));
+        expect(screen.getByRole('heading', {name: 'Unfinished'})).toBeVisible();
+        expect(screen.queryByText('Run complete')).toBeNull();
+        rerender(panel('Conversation'));
+        fireEvent.change(document.getElementById('prompt-input'), {target: {value: 'Follow up'}});
+        expect(onActivityChange.mock.lastCall[0]).toMatchObject({unfinished: true, hasDraft: true});
+        fireEvent.change(document.getElementById('prompt-input'), {target: {value: ''}});
+        expect(onActivityChange.mock.lastCall[0].unfinished).toBe(true);
+        expect(window.electron.aiCodingAgent.smartMode).not.toHaveBeenCalled();
+        expect(writeGate).not.toHaveBeenCalled();
+    });
+
+    test('saved file responses stay historical and cannot turn into a live proposal', async () => {
+        virtualFS.sandboxName = 'restored-work';
+        virtualFS.fs.version.mockReturnValue({version: 'applied'});
+        localStorage.setItem('fdo:plugin-ai-history:v1:restored-work', JSON.stringify([
+            {role: 'user', content: 'Include free services', snapshot: 'start'},
+            {role: 'assistant', content: '// FILE: /costs.ts\nexport const cost = 0;', snapshot: 'start', appliedSnapshot: 'applied'},
+        ]));
+        const onActivityChange = jest.fn();
+        const writeGate = jest.fn();
+        const {rerender} = render(<TestHarness writeGate={writeGate} onActivityChange={onActivityChange} taskSection="Conversation"/>);
+        expect(await screen.findByText('Saved workspace response')).toBeVisible();
+        expect(onActivityChange.mock.lastCall[0].needsReview).toBe(false);
+        expect(screen.queryByRole('button', {name: 'Apply proposed changes'})).toBeNull();
+        rerender(<TestHarness writeGate={writeGate} onActivityChange={onActivityChange} taskSection="Agent execution"/>);
+        expect(screen.getByRole('heading', {name: 'Changes applied'})).toBeVisible();
+        expect(screen.queryByText('Set up this task')).toBeNull();
+        expect(writeGate).not.toHaveBeenCalled();
     });
 
     test("restores the snapshot linked from a saved conversation entry", async () => {
@@ -2770,13 +2870,21 @@ describe("AiCodingAgentPanel auto-apply patch flow", () => {
             ]});
         }));
         const model = {getLanguageId: () => 'typescript', getValue: () => 'export {}', getValueInRange: () => ''};
-        render(<TestHarness codeEditor={{getSelection: () => null, getModel: () => model, focus: jest.fn()}}/>);
+        const codeEditor = {getSelection: () => null, getModel: () => model, focus: jest.fn()};
+        const report = jest.fn();
+        const {rerender} = render(<TestHarness codeEditor={codeEditor} onActivityChange={report}/>);
         await screen.findByLabelText('AI Assistant');
         fireEvent.change(screen.getByLabelText('Action'), {target: {value: 'smart'}});
         fireEvent.change(screen.getByLabelText(/Describe what you want to do/i), {
             target: {value: 'Please fix the following errors during plugin export as zip:\nRegistry publishing check failed:\n' + error},
         });
         fireEvent.click(screen.getByRole('button', {name: /Submit/i}));
+        rerender(<TestHarness codeEditor={codeEditor} onActivityChange={report} taskVisible={false}/>);
+        await waitFor(() => expect(report).toHaveBeenCalledWith(expect.objectContaining({guideReviewPending: true})));
+        expect(screen.queryByRole('dialog', {name: 'Developer input'})).toBeNull();
+        expect(screen.queryByRole('button', {name: /Check backend/})).toBeNull();
+        fireEvent.keyDown(window, {key: '1'});
+        rerender(<TestHarness codeEditor={codeEditor} onActivityChange={report}/>);
         fireEvent.click(await screen.findByRole('button', {name: /Check backend/}));
         fireEvent.click(await screen.findByRole('button', {name: /Use textarea/}));
         expect(agent.answerDecision).not.toHaveBeenCalled();
@@ -4813,6 +4921,23 @@ test('removes the unused theme import before applying without another AI request
     expect(model.getValue()).toContain('getToolIcon()');
 });
 
+// A successful repair writes the candidate, then polls Monaco diagnostics
+// before dismissing recovery. Let Testing Library advance that clock instead
+// of racing the polling interval against wall time on a busy machine.
+async function finishCandidateRepair(button) {
+    const writes = () => virtualFS.createFile.mock.calls.length + virtualFS.setFileContent.mock.calls.length;
+    const before = writes();
+    jest.useFakeTimers();
+    try {
+        fireEvent.click(button);
+        await waitFor(() => expect(writes()).toBeGreaterThan(before));
+        expect(screen.getByTestId('validation-recovery')).toBeInTheDocument();
+        await waitFor(() => expect(screen.queryAllByTestId('validation-recovery').length).toBe(0));
+    } finally {
+        jest.useRealTimers();
+    }
+}
+
 test('failed candidate validation can be repaired repeatedly using the latest candidate until checks pass', async () => {
     virtualFS.getLatestContent.mockReturnValue({'/retained.ts': 'export const untouched = true;'});
     const testSource = 'import {value} from "./logic"; export const actual = value;';
@@ -4836,7 +4961,8 @@ test('failed candidate validation can be repaired repeatedly using the latest ca
     expect(virtualFS.createFile).not.toHaveBeenCalled();
     for (const previous of [2, 3, 4]) {
         const before = window.electron.aiCodingAgent.planCode.mock.calls.length;
-        fireEvent.click(repair);
+        if (previous === 4) await finishCandidateRepair(repair);
+        else fireEvent.click(repair);
         await waitFor(() => expect(window.electron.aiCodingAgent.planCode).toHaveBeenCalledTimes(before + 1));
         const request = window.electron.aiCodingAgent.planCode.mock.lastCall[0];
         expect(request.workspaceFiles.find(file => file.path === '/logic.ts').content).toContain(`= ${previous}`);
@@ -4846,7 +4972,6 @@ test('failed candidate validation can be repaired repeatedly using the latest ca
             expect(virtualFS.createFile).not.toHaveBeenCalled();
         }
     }
-    await waitFor(() => expect(screen.queryByTestId('validation-recovery')).toBeNull());
     expect(virtualFS.createFile).toHaveBeenCalled();
     expect(window.electron.aiCodingAgent.planCode).toHaveBeenCalledTimes(5);
 });
@@ -4874,8 +4999,7 @@ test('after a test failure an unusable implementation reply waits for the develo
     await waitFor(() => expect(resume).toBeEnabled());
     expect(plan).toHaveBeenCalledTimes(2);
     expect(virtualFS.createFile).not.toHaveBeenCalled();
-    fireEvent.click(resume);
-    await waitFor(() => expect(screen.queryByTestId('validation-recovery')).toBeNull());
+    await finishCandidateRepair(resume);
     expect(plan).toHaveBeenCalledTimes(3);
     expect(plan.mock.lastCall[0]).toMatchObject({repairPaths: ['/logic.ts'], repairRecoveryPath: '/logic.ts'});
     expect(virtualFS.createFile).toHaveBeenCalled();
@@ -4927,8 +5051,7 @@ test.each(['changed assertion', 'unmapped failure', 'missing SDK'])('test repair
                 return {success: true, requestId, content: source.replace('value = 1', 'value = 2')};
             });
         }
-        fireEvent.click(screen.getByRole('button', {name: scenario === 'missing SDK' ? 'Re-run validation' : 'Repair failed validation'}));
-        await waitFor(() => expect(screen.queryByTestId('validation-recovery')).toBeNull());
+        await finishCandidateRepair(screen.getByRole('button', {name: scenario === 'missing SDK' ? 'Re-run validation' : 'Repair failed validation'}));
         expect(window.electron.aiCodingAgent.planCode).toHaveBeenCalledTimes(scenario === 'missing SDK' ? 1 : 2);
         expect(window.electron.plugin.runTests.mock.calls[1][0].latestContent['/logic.test.ts'])
             .toBe(window.electron.plugin.runTests.mock.calls[0][0].latestContent['/logic.test.ts']);
@@ -4978,8 +5101,7 @@ test('diagnosis identifies an existing dependency and waits for authorization to
     expect(screen.getByTestId('validation-recovery')).toHaveTextContent('/model.ts · Existing workspace file');
     expect(window.electron.aiCodingAgent.planCode).toHaveBeenCalledTimes(1);
     expect(virtualFS.createFile).not.toHaveBeenCalled();
-    fireEvent.click(approve);
-    await waitFor(() => expect(screen.queryByTestId('validation-recovery')).toBeNull());
+    await finishCandidateRepair(approve);
     expect(window.electron.aiCodingAgent.planCode.mock.lastCall[0]).toMatchObject({repairPaths: ['/model.ts'],
         prompt: expect.stringContaining('The existing model exports 1 and the test requires 2.')});
     expect(window.electron.plugin.runTests.mock.lastCall[0].latestContent).toMatchObject({
@@ -5699,7 +5821,7 @@ test.each(['repair','continue','stale','late-stale','failed','allowance','missin
         fireEvent.click(screen.getByRole('button',{name:'Continue review'}));
         await waitFor(()=>expect(window.electron.aiCodingAgent.smartMode).toHaveBeenCalledTimes(2));
         const {requestId} = window.electron.aiCodingAgent.smartMode.mock.lastCall[0];
-        const progress = screen.getByRole('dialog', {name: 'AI Coding Agent status'});
+        const progress = screen.getByRole('dialog', {name: 'AI Coding Assistant status'});
         await act(async () => streamHandlers.delta({requestId, content: 'a'.repeat(100000)}));
         const now = jest.spyOn(Date, 'now');
         let wallTime = now();
@@ -5808,12 +5930,11 @@ test('a stale fingerprint during candidate validation offers guide review and re
         const fixed = {...sources, '/logic.ts':'export const value = 2;', '/SKILL.md':stamped};
         return {success:true,requestId,content:sections(Object.fromEntries(repairPaths.map(path=>[path,fixed[path]])))};
     });
-    fireEvent.click(revise);
+    await finishCandidateRepair(revise);
     await waitFor(() => expect(window.electron.aiCodingAgent.planCode).toHaveBeenCalledTimes(3));
     expect(window.electron.aiCodingAgent.planCode.mock.lastCall[0]).toMatchObject({
         refreshGuideFingerprint:true, workspaceFiles:failedRequest.workspaceFiles, repairPaths:['/SKILL.md',...failedRequest.repairPaths]
     });
-    await waitFor(() => expect(screen.queryByTestId('validation-recovery')).toBeNull());
     expect(JSON.stringify([...virtualFS.createFile.mock.calls,...virtualFS.setFileContent.mock.calls])).toContain('fdo-sdk-fingerprint');
 });
 
@@ -5873,9 +5994,10 @@ test.each([[[]], [['Keep', 'Remove']], [['A', 'B', 'C', 'D', 'E']]])('developer 
     const onAnswer = jest.fn(), onStop = jest.fn();
     render(<AiCodingDecisionDialog decision={{questions: [{question: 'Which option?', options}]}} onAnswer={onAnswer} onStop={onStop}/>);
     const field = await screen.findByRole('textbox', {name: 'Your answer'});
-    fireEvent.keyDown(window, {key: '9'});
+    const question = screen.getByText('Which option?');
+    fireEvent.keyDown(question, {key: '9'});
     expect(onAnswer).not.toHaveBeenCalled();
-    fireEvent.keyDown(window, {key: String(options.length + 1)});
+    fireEvent.keyDown(question, {key: String(options.length + 1)});
     expect(field).toHaveFocus();
     fireEvent.keyDown(field, {key: '1'});
     expect(onAnswer).not.toHaveBeenCalled();
@@ -5889,10 +6011,34 @@ test('developer decision supports two choices and cancellation without a default
     const onAnswer = jest.fn(), onStop = jest.fn();
     const questions = [{question: 'Which shortcut?', options: ['Enter', 'Escape']}, {question: 'Where?', options: []}];
     render(<AiCodingDecisionDialog decision={{questions}} onAnswer={onAnswer} onStop={onStop}/>);
-    await screen.findByText('Which shortcut?');
-    fireEvent.keyDown(window, {key: '2'});
+    fireEvent.keyDown(await screen.findByText('Which shortcut?'), {key: '2'});
     await screen.findByText('Where?');
     fireEvent.click(screen.getByRole('button', {name: 'Cancel'}));
     expect(onStop).toHaveBeenCalledTimes(1);
     expect(onAnswer).not.toHaveBeenCalled();
+});
+
+test('arrow navigation keeps file mentions linked to the prompt and ignores IME input', async () => {
+    virtualFS.getLatestContent.mockReturnValue(Object.fromEntries(
+        Array.from({length: 8}, (_, index) => ['/main' + index + '.ts', 'export {};'])));
+    render(<TestHarness/>);
+    const input = await screen.findByLabelText(/Describe what you want to do/i);
+    fireEvent.change(input, {target: {value: 'Inspect @main'}});
+    const list = await screen.findByRole('listbox', {name: 'Workspace file suggestions'});
+    const options = within(list).getAllByRole('option');
+    expect(options).toHaveLength(8);
+    expect(input).toHaveAttribute('aria-controls', list.id);
+    expect(input).toHaveAttribute('aria-activedescendant', options[0].id);
+    options[7].scrollIntoView = jest.fn();
+    fireEvent.keyDown(input, {key: 'ArrowUp', isComposing: true});
+    fireEvent.keyDown(input, {key: 'Enter', keyCode: 229});
+    expect(input).toHaveValue('Inspect @main');
+    expect(options[0]).toHaveAttribute('aria-selected', 'true');
+    fireEvent.keyDown(input, {key: 'ArrowUp'});
+    expect(options[7].scrollIntoView).toHaveBeenCalledWith(expect.objectContaining({block: 'nearest'}));
+    expect(input).toHaveAttribute('aria-activedescendant', options[7].id);
+    fireEvent.keyDown(input, {key: 'Enter'});
+    expect(input).toHaveValue('Inspect @main7.ts ');
+    expect(input).not.toHaveAttribute('aria-activedescendant');
+    expect(input).not.toHaveAttribute('aria-controls');
 });

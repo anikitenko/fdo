@@ -37,7 +37,7 @@ const {
     await editor.waitForFunction(
       () => window.__editorTestApi?.getState?.().currentVersion,
     );
-    await editor.getByRole("tab", { name: /AI Coding Agent/ }).click();
+    await editor.getByRole("tab", { name: /AI Coding Assistant/ }).click();
     await expect(editor.locator("#prompt-input")).toBeVisible({
       timeout: 15000,
     });

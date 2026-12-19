@@ -1,9 +1,35 @@
+import {AssistantInput} from './AssistantInput';
+import {FdoDisclosure} from '../common/FdoDisclosure';
 import React, {useState} from 'react';
 import {Button, HTMLSelect} from '@blueprintjs/core';
 import * as styles from './CodingMemory.module.css';
 
 // Version 1 uses closed templates. These descriptions never become provider context.
 const templates = {
+    retry: {
+        problem: 'A retryable read fails on a transient error',
+        technique: 'Bound read retries and honor cancellation',
+        when: 'Version 1 idempotent GET with explicit retry ownership and SDK retries off.',
+        preserve: 'Three attempts total, exponential backoff, server delay, cancellation and final error.',
+        stop: 'Writes, ambiguous ownership, invalid input, permission errors or incompatible API.',
+        checks: ['types', 'tests', 'acceptance'],
+    },
+    coalescing: {
+        problem: 'In-flight reads share incomplete keys or retain settled work',
+        technique: 'Share identical reads within a single client',
+        when: 'Version 1 GET with immutable results and explicit in-flight freshness.',
+        preserve: 'Tenant, account, region, time window, canonical filters and independent caller cancellation.',
+        stop: 'Ambiguous identity, shared cancellation, writes or a freshness change.',
+        checks: ['types', 'tests', 'acceptance'],
+    },
+    pagination: {
+        problem: 'Token pagination ends on an empty page',
+        technique: 'Follow continuation tokens with cycle and cancellation checks',
+        when: 'An optional string token controls continuation and empty pages are allowed.',
+        preserve: 'Keep item order, reject repeated tokens and honor cancellation around every fetch.',
+        stop: 'The operation uses offsets, an empty page ends the stream or the token contract changes.',
+        checks: ['types', 'tests'],
+    },
     timer: {
         problem: 'Browser timer access rejected',
         technique: 'Use the permitted timer function directly',
@@ -56,7 +82,7 @@ const templates = {
     },
 };
 
-export default function StrategyReview({entry, submit, Remove}) {
+export default function StrategyReview({entry, submit, Remove, expanded}) {
     const {strategy, techniques} = entry;
     const current = entry.history.at(-1);
     const [kind, setKind] = useState(strategy.technique);
@@ -70,8 +96,7 @@ export default function StrategyReview({entry, submit, Remove}) {
         restriction !== strategy.restriction || strategy.caseRevision !== current.revision;
     const send = (op, fields) => submit({op, id: entry.id, strategyId: strategy.id,
         strategyRevision: strategy.revision, ...fields});
-    return <details className={styles.revision}>
-        <summary>Repair strategy · {strategy.status} · v{strategy.revision}</summary>
+    return <FdoDisclosure className={styles.revision} defaultOpen={expanded} summary={<>Repair strategy · {strategy.status} · v{strategy.revision}</>}>
         <div className={styles.proposal}>
             <small>Local only · case {strategy.caseId.slice(0, 8)} v{strategy.caseRevision}</small>
             <strong>{item.problem}</strong>
@@ -92,18 +117,20 @@ export default function StrategyReview({entry, submit, Remove}) {
             <p><b>Applies when</b> · {item.when}</p>
             <p><b>Preserve</b> · {item.preserve}</p>
             <p><b>Stop if</b> · {item.stop}</p>
-            <label><input type="checkbox" checked={restriction === 'source'} disabled={disabled || !supported}
+            <label><AssistantInput type="checkbox" checked={restriction === 'source'} disabled={disabled || !supported}
                 onChange={e => {setRestriction(e.target.checked ? 'source' : 'contract'); approve(false);}}/>
                 Limit to the original source revision</label>
             <small>Required checks · {item.checks.map(k => k + ' ' + current.outcome.checks[k]).join(' · ')}</small>
-            <small>Behavior unverified. These checks do not establish coverage of the listed behavior.</small>
+            <small>{supported && current.outcome.readRepair?.kind === kind
+                ? 'Named behavior test passed on this repair. Recheck against each new target.'
+                : 'Behavior unverified. These checks do not establish coverage of the listed behavior.'}</small>
             {!supported && <small>Evidence withdrawn. A new checked repair is required.</small>}
             {!disabled && supported && (changed ?
                 <Button size="small" onClick={() => send('strategyEdit', {technique: kind, restriction, cause})}>
                     Save corrected draft
                 </Button> : strategy.status === 'reviewed' ?
                 <Button size="small" onClick={() => send('strategyCheck')}>Recheck applicability</Button> : <>
-                    <label><input type="checkbox" checked={approved} onChange={e => approve(e.target.checked)}/>
+                    <label><AssistantInput type="checkbox" checked={approved} onChange={e => approve(e.target.checked)}/>
                         I reviewed the conditions and evidence limits</label>
                     <Button size="small" disabled={!approved} intent="primary"
                         onClick={() => send('strategyReview', {reviewed: true})}>Recheck and mark reusable</Button>
@@ -115,5 +142,5 @@ export default function StrategyReview({entry, submit, Remove}) {
                 <Remove label="Forget strategy" onConfirm={() => send('strategyForget')}/>
             </div>
         </div>
-    </details>;
+    </FdoDisclosure>;
 }

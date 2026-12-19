@@ -1,4 +1,4 @@
-# AI Coding Agent reliability checks
+# AI Coding Assistant reliability checks
 
 ## Paired memory checks
 
@@ -1004,12 +1004,363 @@ Coding requests now allow four minutes of initial silence for hosted providers; 
 
 Bundled Codex keeps JSON events enabled even if an older progress-only fallback stored a cooldown. A native `turn.started` event or confirmed reasoning/tool activity grants one absolute generation allowance of up to three times the initial wait. Such activity cannot trigger the old 15-second progress-only restart. Gemini text mode uses the buffered first-answer allowance because it does not expose internal reasoning events. Heartbeats and generic status text do not extend the deadline. API reasoning events also count when they contain no visible reasoning text. Stop and checkpoint resume remain available; requests still have bounded generation and completion budgets.
 
+### Assistant tasks and navigation
+
+Use **New task** for independent work in the current plugin. Type a goal or
+choose **Bug fix**, **Feature** or **Review**. Choosing a starter preserves
+your own text. **Append example** inserts a suggestion explicitly. Review the
+scope, permission to edit and coding assistant, then select skills or reference
+files. **Inspect context** opens the task's draft and routing information.
+File references guide retrieval. They do not restrict the gateway to those
+files. New tasks default to reviewing edits first. **Start review** asks for a
+read-only explanation. **Generate plan** runs the workspace planning workflow.
+
+Use **Create plugin** for a separate local workspace. Enter a name, a brief
+and optional acceptance criteria. Previewing the brief checks installed
+plugins, local workspaces and saved generation progress. No model request is
+sent until you start generation or resume a checkpoint. FDO sends the new
+brief with an empty workspace and no open editor history. Review and edit
+the generated SKILL.md. Checking compatibility leaves the approval pending.
+If interrupted, use the same name to check for saved generation progress.
+
+Review the candidate files and **Checks** before choosing **Create workspace**.
+FDO requires passing registry, SDK build, TypeScript and candidate test results,
+then rechecks the destination before saving an initial snapshot. This leaves
+the open plugin unchanged. **Open workspace** opens the saved draft. Creation
+does not install or publish the plugin.
+
+The sidebar groups tasks under **Needs you**, **In progress**, **Drafts** and
+**Completed**. Collapse it or use a narrow window to switch to the compact picker.
+The attention count stays visible on the editor tab when another panel is open.
+
+With focus in the assistant or its editor monitor, press **Cmd/Ctrl+K** to
+open **Commands**. Search across tasks, sections, settings, knowledge,
+appearance and window actions. For example, `retry permissions` opens Autonomy,
+`consensus provider` opens Collaboration and `switch task billing` finds an
+existing billing task. Use ↑ and ↓ to move, Enter to choose, or Escape to
+return focus without changing your draft. **Alt+J** moves to the next task
+needing attention. The shortcuts leave editor typing and IME composition alone.
+Each task remembers its section. **Conversation** keeps the request, streamed
+reply and links to the run together. **Agent execution** groups live events
+by step. Expand a step to see its details. Stop cancels the current request.
+Pause and single-step controls are unavailable for these gateway requests.
+**Review** shows the proposal, with line comparisons for structured workspace
+files and matching search/replace edits. **Checks** separates static and build
+results from executed tests. **Context** shows routing and the gateway's context
+report, and **Activity** shows execution events. **Memory & Knowledge** opens
+the current editor workspace's memory controls.
+
+Use **Check proposal** on a structured diff to run local checks against a
+copy of the workspace. This can execute candidate tests. It does not send a
+provider request or write the files. Applying runs validation again. A
+proposal based on older file contents must be refreshed before applying.
+In Agent execution, **Approve retry** asks the assistant to repair the
+listed files and applies the retained proposal only after validation.
+Repairs needing more files, guide approval or test review keep those separate
+approval steps. After applying, **Undo** asks for confirmation before
+restoring the preceding snapshot. If the snapshot or files have changed,
+use Snapshots to review history instead.
+
+#### Reading candidate reviews
+
+In **Compare candidates** and **Reviewer feedback**, expand the file and
+check summaries for each proposal. A failed check can reflect an existing
+problem in the workspace. Review the details before continuing. Only
+gateway-approved options can be selected. Use the candidate heading to
+select a proposal, then **Recheck & use** to submit the choice. Number keys
+cannot confirm these decisions. **Keep workspace unchanged** declines all
+proposals. Ordinary developer questions still accept numbered answers in
+the window showing the dialog.
+
+#### Assistant design and accessibility
+
+The [FDO Design System reference](FDO_DESIGN_SYSTEM.md) describes the
+shared controls, interactive gallery and regression checks.
+
+The editor tab, monitor, detached window and Blueprint portal use
+`AssistantDesign.module.css`. Its tokens follow the effective assistant
+appearance. Keep theme overrides under the scoped theme class, including
+portal content and Markdown code. Teal marks primary actions, violet
+marks knowledge, and checks use text alongside color. The assistant
+respects reduced motion. Test the approval footer at 200% zoom and use
+the keyboard to reach file disclosures, candidate choices and confirmation
+in each window.
+
+#### Shared FDO controls
+
+Use the components in `src/components/common/FdoControls.jsx` for the
+assistant's recurring controls. Keep placement and task logic in the host.
+
+- `FdoButton` defaults to a secondary, non-submitting button. Use `primary`
+  for the main action. Keep approval scope, validation and disabled state
+  with the caller.
+- `FdoStatusBadge` pairs a visible label with a tone and optional Blueprint
+  icon. Use `FdoTaskStatus` in `common/FdoTaskStatus.jsx` for shared task
+  and activity labels. Stopped is neutral even when grouped with completed
+  tasks.
+- `FdoSegmentedControl` takes a group label, unique text options, the current
+  value and an `onChange` callback. Use it for short, mutually exclusive
+  views such as context sources. Each option is a native button with a
+  pressed state.
+
+Keep these controls scoped to their host. A new surface should inherit the
+effective color scheme and avoid overrides of the components' internal
+colors or button states.
+
+#### Sections, approvals and feedback
+
+Use `FdoSections.jsx` for the structure of an assistant workspace.
+
+- `FdoSectionHeader` keeps metadata and actions outside the heading. Set
+  `live` for execution titles so elapsed time updates stay quiet.
+- `FdoEmptyState` names the missing content, explains what will populate it
+  and can offer a relevant next action. Keep loading and errors distinct.
+- `FdoActionBar` (also exported as `FdoApprovalFooter`) renders the scope, secondary actions and explicit
+  primary action in keyboard order. Keep permission, cancellation and
+  disabled-state logic in the host. Use sticky placement for long reviews.
+
+Use `FdoKeyboardShortcut` in `FdoControls.jsx` for key labels. The host
+binds shortcuts. Keep decision prompts and command searches in their
+existing focus scopes.
+
+#### Disclosure design rule
+
+Raw `<details>` and `<summary>` are an anti-pattern for FDO application UI.
+Use `FdoDisclosure` from `src/components/common/FdoDisclosure.jsx` for
+expandable content. It pairs a Blueprint v6 button with a mounted panel
+via `aria-expanded` and `aria-controls`. Hidden panels preserve local state
+while excluding controls from keyboard navigation. Enter and Space toggle
+the trigger. Keep links and other interactive children inside the panel.
+
+```jsx
+<FdoDisclosure summary="System requirements">
+    <p>Requires a computer running an operating system.</p>
+</FdoDisclosure>
+```
+
+The standard and compact rows display a chevron. Pair `expanded` with
+`onExpandedChange` for controlled rows. Uncontrolled rows read `defaultOpen`
+once and reset when `resetKey` changes. Live activity keeps its timeline
+columns, and submitted question bubbles use the message variant. Supply
+`onExpandedChange` for work that belongs to opening or closing the panel,
+such as loading private memory. Avoid relying on DOM toggle events.
+
+Use `FdoFeedback.jsx` for Blueprint dialogs, inline notifications and
+progress. `FdoDialog` preserves Blueprint portal, focus and dismissal
+behavior. `FdoNotification` defaults to polite status for ordinary updates
+and alert for errors. `FdoProgress` represents unknown or invalid counts
+without a percentage and preserves an explicit zero. Stopped and
+reduced-motion views do not animate.
+
+#### Shared FDO messages
+
+Use `FdoMessageBubble` from `src/components/common/FdoMessageBubble.jsx`
+for a single turn. Assistant questions sit on the left in teal and user
+messages on the right in violet. Live activity uses the compact
+`FdoQuestionAnswer` pair. Only submitted answers expand. The answer
+review dialog shows both turns with an Edit action before submission.
+Conversation and the new plugin brief use the same bubble at normal density.
+
+Pass plain strings for literal text, including developer decisions. A chat
+surface can supply its own Markdown renderer, attachments and actions as
+React children and a footer. For example, a chat host could render a reply
+with its own localized name and timestamp.
+
+```jsx
+<FdoMessageBubble speaker="assistant" label={assistantName} detail={timestamp} footer={actions}>
+    {renderMarkdown(reply)}
+    {attachments}
+</FdoMessageBubble>
+```
+
+The host owns the effective CSS `color-scheme`. Both the message component
+and the assistant theme compose `common/FdoTokens.module.css`. Keep the
+palette there so new hosts need no assistant settings or editor styles.
+
+#### AWS FinOps acceptance replay
+
+Run `npm run test:e2e -- tests/e2e/ai-finops.spec.js tests/e2e/ai-candidate-review.spec.js --workers=1`
+after building FDO. Both specs use isolated profiles and deterministic responses.
+No AWS credentials or live AI provider are required.
+
+- The editor scenario reproduces the dropped zero-cost service, detaches
+  mid-review and opens a billing repair. It inspects local evidence while
+  generation is pending, approves a TypeScript retry for the original file,
+  rejects the stale first proposal and checks its replacement. The regression
+  must pass after applying. Undo must retain the billing fix. A free-form
+  Cost Lens brief then goes through guide approval, local validation and
+  creation in a separate workspace. Generation and guide responses use IPC
+  fixtures. The compiler, test runner, memory and snapshots run locally.
+- The comparison scenario uses the gateway with simulated model HTTP
+  responses. Check both isolated candidates before choosing one. On the
+  next request, cancel sharing and then run solo. The secondary assistant
+  must receive no additional request and the applied files must stay intact.
+
+The `FdoActivityTimer` control on the AI Coding Assistant tab opens **Live activity**.
+It follows the assistant's appearance, even when the IDE uses a different
+theme. Expand a question to inspect the submitted answer. Scroll back to
+read earlier events, then choose **Jump to latest** to follow new work.
+After completion, reopen the same control to read **Last request activity**.
+The stage and file counts reflect gateway events. Long errors scroll
+separately so earlier answers remain available.
+
+The docked assistant opens with room for the composer below the code.
+**Expand** fills the editor column and **Show code** restores the split.
+The composer keeps the model, action and edit permission together. **Agent**
+uses the existing automatic routing, **Ask** runs an explanation without
+editing files, and **Plan** uses the plugin scaffold workflow. Use **+**
+to mention a file or include selected editor text in the prompt, Enter to
+send, or Shift+Enter for a new line. Open
+**Agent settings** for guidance, usage, model refresh and conversation reset.
+
+The editor keeps visited sessions alive when you switch tasks or move the
+assistant. Only the selected task can display an approval dialog. Explain
+requests can run alongside other work. Operations that can write files share
+one slot per editor workspace. If a second task needs that slot, retry after
+the first operation finishes. Changes to workspace files invalidate pending
+manual proposals generated in this session.
+
+The original workspace conversation keeps its existing local storage key.
+Additional tasks with saved messages have separate histories and a per-plugin
+index. Resetting a conversation clears only that history. Unsent drafts,
+attachments, live requests and open approvals are session state. Opening a
+saved conversation does not dispatch work or answer a pending decision.
+
+### Context inspector
+
+Open **Context** on the selected task or choose **Inspect context** from
+New task. **Before dispatch** previews the draft, editor selection and
+explicit file references. Check **Included**, **Kept out** and **Request text**
+to see what is selected and why. The preview measures the displayed text in
+UTF-8. The gateway still assembles instructions and determines which project
+sources and SDK evidence fit the request. A plugin draft starts in isolation.
+
+Once the gateway admits a provider step, choose a request in **Context** to
+inspect its destination, filtered prompt, source decisions and available
+revisions. The byte count covers the prepared prompt before display filtering.
+It excludes transport overhead, separate image data and tool inputs. The
+inspector keeps the last 12 receipts in memory for the task, with up to
+48,000 characters of filtered text per receipt. Starting a new request
+replaces that list. The inspector does not save receipts in task history.
+Use **Trace source** to open workspace evidence. Optional memory disclosures
+still use the gateway's separate approval process.
+
+### Agent settings and inheritance
+
+Open **Agent settings** from the sidebar or compact navigation. **General**
+keeps the existing model, guidance and conversation controls. **Autonomy**
+and **Collaboration** each have Global, Workspace and Task levels. Global
+defaults belong to this FDO profile. Workspace settings belong to the open
+editor sandbox. Task overrides live only in that task's current session.
+Starting a new plugin uses the launching editor's defaults without sending
+its files to the new plugin.
+
+Each field uses its nearest override. **Pin** keeps a value at the selected
+level even when it matches the parent. **Inherit** removes one override.
+**Reset workspace** or **Reset task** clears just the visible section at
+that level. **Compare with new tasks** shows how the same settings apply
+elsewhere. Choosing a model in the composer sets that task's primary.
+Changes to defaults affect idle inheriting tasks. Runs keep their starting
+configuration until completion or cancellation.
+
+**Ask first** requests approval for the applicable read, draft and check
+actions together before launch. **Guided** allows those actions and leaves
+failed checks for manual recovery. **Independent** permits one eligible
+automatic validation repair within the existing scope. Each field can be
+customized. A shared plugin candidate needs a new review after failure.
+Transport recovery, host budgets and protected actions keep their own rules.
+The Changes selector controls permission to apply edits. No autonomy profile
+grants extra write access or bypasses plugin guide approval.
+
+**Solo** uses one assistant. **Reviewer** asks an eligible model for read-only
+feedback on a candidate. **Consensus** compares separate candidates and
+rechecks the chosen solution. Both apply to requests producing reviewable
+edits. **Fallback** can transfer an interrupted step after a temporary provider
+failure. Providers must be distinct and pass the host's compatibility,
+local-only, tool and budget checks.
+
+Every shared launch asks for permission to send the listed inputs to the
+selected recipients. Review the request, cancel, choose **Run solo**, or
+choose **Share once & run**. Saved settings never include that decision.
+Changing request inputs or recipients before approval invalidates the offer.
+Stop cancels remaining work. Data already sent cannot be recalled.
+
+### Memory & Knowledge
+
+Open **Memory & Knowledge** from the assistant or search for a section
+with Cmd/Ctrl+K. The wide layout groups sections under Explore and Library.
+Narrow windows offer the same sections in a selector. **Back to task**
+returns to the previous section, including an isolated plugin draft.
+Memory belongs to the open editor workspace. The assistant companion
+uses its editor's protected access and has no independent memory bridge.
+
+* **Knowledge map** follows a retained source from findings and checks to
+  a repair, decision, strategy or guidance proposal. Select a node with
+  the keyboard or pointer to inspect details. Dispatch links describe
+  possible influence. They cannot establish an independent discovery.
+  A missing source revision cannot be silently replaced by the latest one.
+* **Learning analytics** counts each task by its latest retained active
+  attempt, grouped by creation date in local seven-day periods. The
+  denominator includes applied local source passes and checked failures
+  or rejections. Other results appear separately. Recurrence flags tasks
+  in groups spanning multiple tasks across retained history. Status,
+  retention and later feedback can change the totals. These observations
+  cannot establish a causal improvement.
+* **Offline study** opens a local JSON report through the versioned
+  benchmark reader. Model and adapter choices depend on the report.
+  Longitudinal reports compare fixed and adaptive retry, memory on and
+  off, training checkpoints and SDK drift. Paired counts use complete
+  quartets. The family-weighted effect and its interval can differ from
+  the raw pass-rate difference. Missing, unsafe or interrupted cases
+  remain visible. Opening a report never starts a study or a provider call.
+* **Review inbox** lists candidate rules from applied local publishing
+  repairs and reviewed shortcut decisions. Opening a candidate checks its
+  current evidence. Changing the destination, wording or source clears
+  approval. Keep private and Reopen apply only to the selected revision.
+  They grant no write or disclosure permission. FDO validates the exact
+  addition or reversal and creates a restore point before editing. A skill
+  draft can be copied separately for review in AI Extensions.
+* **Learning history** orders retained revisions and guidance decisions
+  by time. Each protected source stores up to 16 review events. Recording
+  a decision preserves the source revision and expiry. A reversal keeps
+  prior ancestry for restored snapshots. Forgetting the source removes
+  its history. A reversal without a retained matching guide digest has
+  no source to annotate.
+* **Workspace memory**, **Verified patterns**, **Recurring failures** and
+  **Capacity & retention** retain the existing edit, correction, strategy
+  checks, library subscription, sharing, grouping and cleanup controls.
+  Memory and automatic repair capture remain opt-in.
+
 ### Assistant companion window
 
-The AI Coding Agent tab offers **Open assistant window**. It opens a movable,
-resizable, modeless companion window with **Show IDE** and **Return to editor**
-controls. Closing the companion returns the assistant to its tab; it does not
-cancel an active request. Closing the IDE also closes the companion.
+**Temporary appearance controls ([#116](https://github.com/anikitenko/fdo/issues/116)).**
+Remove the assistant-only selector when the new FDO design starts rolling out
+across the application and use the shared appearance setting in both surfaces.
+
+The appearance selector in the editor tab and companion window defaults to
+**System**. Choose **Light** or **Dark** to keep the assistant on one palette.
+The editor saves this preference locally for the profile. Switching back to
+**System** immediately uses the latest desktop appearance, even if it changed
+while a manual choice was active. Other FDO screens keep their own styles.
+
+FDO leaves Electron's native theme source at its system default. The editor
+subscribes to `ai-coding-agent:native-theme-changed` before requesting
+`ai-coding-agent:get-native-theme`. Both carry only a light or dark value.
+The main process reads `nativeTheme.shouldUseDarkColors` and only sends
+transitions to editor documents. The companion shares the editor subscription
+and receives no Electron API. Chromium's color scheme supplies a fallback
+while the initial value is unavailable.
+
+Click the AI Coding Assistant tab to open or focus the assistant window. The editor
+shows a compact task monitor with attention items first, followed by running
+tasks and elapsed time. Select a row to bring its task into view in the
+assistant. When idle, the monitor shows the last result or current draft.
+**New task** starts a draft in the same assistant window.
+
+Use **Dock**, **Return to editor**, or Shift-click the tab to work inline.
+Closing the companion returns the assistant to its tab and keeps active
+requests running. A blocked popup leaves the docked workspace available.
+Closing the IDE also closes the companion.
 
 One stable React portal host moves between the two documents. The assistant
 stays mounted with its prompt, conversation, current provider request and
@@ -1025,7 +1376,8 @@ at the top of the companion, with Submit/Stop actions pinned near its bottom.
 The companion overrides the inherited preload
 with a dedicated API-free preload at an absolute packaged path.
 
-`tests/e2e/ai-assistant-window.spec.js` verifies native window opening, draft
+`tests/e2e/ai-assistant-window.spec.js` verifies native theme changes,
+assistant-only overrides, native window opening, draft
 editing, return/close cycles, confirmation placement, visible Submit controls,
 native Show IDE focus, visible workspace review buttons, preload isolation,
 and completion of one real IPC request after moving back to the tab. Only

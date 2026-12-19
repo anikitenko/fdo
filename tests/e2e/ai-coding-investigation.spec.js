@@ -33,7 +33,7 @@ for(const stop of [false,true])test(stop?'Stop prevents another analysis after a
                 return {success:true,requestId:payload.requestId,content};
             });
         },{stop});
-        await page.getByRole('tab',{name:'AI Coding Agent',exact:true}).click();
+        await page.getByRole('tab',{name:'AI Coding Assistant',exact:true}).click({modifiers: ['Shift']});
         await page.locator('#prompt-input').fill('Investigate why my plugin UI is not starting');
         await page.getByRole('button',{name:'Submit',exact:true}).click();
         if(stop) {
@@ -88,7 +88,7 @@ export default class Plugin extends FDO_SDK {get metadata(){return {name:'Review
             api.createFile('/view.ts',`export const render = () => '<p id="summary">Ready</p>';`);
             return api.getFileContent('/index.ts');
         });
-        await page.getByRole('tab',{name:'AI Coding Agent',exact:true}).click();
+        await page.getByRole('tab',{name:'AI Coding Assistant',exact:true}).click({modifiers: ['Shift']});
         await page.getByRole('button',{name:'Review & repair',exact:true}).click();
         const recover=page.getByRole('button',{name:'Repair confirmed findings',exact:true});
         await expect(recover).toBeEnabled();

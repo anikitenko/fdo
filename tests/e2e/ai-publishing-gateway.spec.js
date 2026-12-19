@@ -1,3 +1,4 @@
+const {openTaskSection} = require('./helpers/assistantNavigation');
 const {test, expect, _electron: electron} = require('@playwright/test');
 const {launchElectronApp, closeElectronApp} = require('./helpers/electronApp');
 
@@ -11,7 +12,7 @@ const patches = locations.map(location => {
 const prompt = ['please fix the following errors during plugin export as zip:', 'Registry publishing check failed:',
     ...findings.map(item => '- ' + item)].join('\n');
 
-test('Smart repairs the pasted ZIP report through the Gateway and confirms the additional local manifest change', async () => {
+test('Assistant repairs the pasted ZIP report through the Gateway and confirms the additional local manifest change', async ({}, info) => {
     test.setTimeout(120000);
     const app = await launchElectronApp(electron, {isolatedUserDataDir: true});
     try {
@@ -64,15 +65,26 @@ test('Smart repairs the pasted ZIP report through the Gateway and confirms the a
             features: JSON.parse(window.__editorTestApi.getFileContent('/package.json')).fdo.compatibility.features,
         }));
         await expect(page.getByRole('button', {name: 'Registry publishing check failed'})).toContainText('18', {timeout: 15000});
-        await page.getByRole('tab', {name: 'AI Coding Agent', exact: true}).click();
-        const toggle = page.locator('summary').filter({hasText: 'Workspace memory'});
-        await toggle.click();
-        const panel = page.getByRole('group', {name: 'Workspace memory controls'});
+        await page.getByRole('tab', {name: 'AI Coding Assistant', exact: true}).click({modifiers: ['Shift']});
+        const section = async (id, name) => {
+            const compact = page.getByRole('combobox', {name: 'Knowledge section'});
+            if (await compact.isVisible()) await compact.selectOption(id);
+            else await page.getByRole('navigation', {name: 'Knowledge sections'}).getByRole('button', {name}).click();
+        };
+        const enter = async () => {
+            await page.getByRole('button', {name: 'Memory & Knowledge', exact: true}).click();
+            await expect(page.getByRole('heading', {name: 'Knowledge map'})).toBeVisible();
+        };
+        const library = () => section('memory', 'Workspace memory');
+        const close = () => page.getByRole('button', {name: 'Back to task'}).click();
+        await enter();
+        await library();
+        const panel = page.getByRole('region', {name: 'Memory & Knowledge'});
         await panel.getByRole('checkbox').click();
         await expect(panel.getByRole('switch')).not.toBeChecked();
         await panel.getByRole('switch').click();
         await expect(panel.getByRole('switch')).toBeChecked();
-        await toggle.click();
+        await close();
         await page.locator('#ai-change-mode').selectOption('apply');
         await page.locator('#prompt-input').fill(prompt);
         await page.getByRole('button', {name: 'Submit', exact: true}).click();
@@ -97,6 +109,7 @@ test('Smart repairs the pasted ZIP report through the Gateway and confirms the a
         const memory = () => page.evaluate(() => window.electron.aiCodingAgent.memory({op: 'read'}));
         await expect.poll(async () => (await memory()).entries[0]?.history.at(-1).outcome).toMatchObject({
             claim: 'local source pass', applied: true, resolved: expect.arrayContaining(['navigator references', 'feature declarations']),
+            lineage: {version: 1, complete: true, edges: []},
             initial: 18, remaining: 0, checks: {publishing: 'passed', tests: 'passed'},
         });
         expect(JSON.stringify(await memory())).not.toMatch(/view\.ts|Ctrl \/ Cmd|discarded draft|navigator\.platform|clearTimeout/);
@@ -114,14 +127,66 @@ test('Smart repairs the pasted ZIP report through the Gateway and confirms the a
         ], checks: expect.arrayContaining([{id: 'publishing', status: 'passed'}])});
         expect(JSON.stringify(await trace())).not.toMatch(/view\.ts|Ctrl \/ Cmd|DANGEROUS_RUNTIME_API/);
 
+        // The detached surface reads the same protected record through the editor.
+        const openingAssistant = app.waitForEvent('window');
+        await page.getByRole('button', {name: 'Open assistant window'}).click();
+        const assistant = await openingAssistant;
+        const resize = width => app.evaluate(({BrowserWindow}, width) =>
+            BrowserWindow.getAllWindows().find(w => w.webContents.getURL() === 'about:blank').setContentSize(width, 870), width);
+        await resize(1050);
+        await assistant.getByLabel('AI Coding Assistant appearance').selectOption('dark');
+        const click = name => assistant.getByRole('button', {name, exact: true}).click({timeout: 8000});
+        const capture = name => assistant.screenshot({path: info.outputPath(name + '.png'), scale: 'css', animations:'disabled'});
+        await click('Memory & Knowledge');
+        await expect(assistant.getByRole('button', {name: 'Review proposal'})).toBeVisible();
+        await capture('knowledge-map');
+        await click('Learning analytics');
+        await expect(assistant.getByRole('group', {name: 'Weekly outcomes'})).toBeVisible();
+        await capture('learning-analytics');
+        await click('Trace a passing repair');
+        await click('Review proposal');
+        await expect(assistant.getByLabel('Proposed diff')).toBeVisible();
+        const exactChange = assistant.getByRole('button', {name:'Exact file change'});
+        await expect(exactChange).toHaveAttribute('aria-expanded', 'false');
+        await capture('knowledge-review');
+        await exactChange.press('Enter');
+        await expect(assistant.getByLabel('Full diff')).toContainText('fdo-guidance-v1');
+        await exactChange.press('Enter');
+        await resize(480);
+        await assistant.getByLabel('AI Coding Assistant appearance').selectOption('light');
+        await assistant.getByLabel('Knowledge section', {exact: true}).selectOption('map');
+        await expect(assistant.getByRole('button', {name: 'Review proposal'})).toBeVisible();
+        await expect.poll(() => assistant.getByRole('main').evaluate(el => el.scrollWidth - el.clientWidth)).toBe(0);
+        await capture('knowledge-compact');
+        await click('Back to task');
+        await click('Return to editor');
+
         // A one-off reply can seed a separate editable summary. Cancelling saves nothing.
-        await toggle.click();
+        await enter();
+        await expect(panel.getByRole('group', {name: 'Evidence and outcomes'})).toBeVisible();
+        await panel.getByRole('button', {name: /Checks.*Checked locally/}).press('Enter');
+        await expect(panel).toContainText('publishing passed');
+        await panel.getByRole('button', {name: 'Explore results'}).click();
+        await expect(panel).toContainText('1 of 1 conclusive tasks passed');
+        await panel.getByRole('button', {name: 'Offline study'}).click();
+        const study = require('../longitudinal/report.cjs').report({}, []);
+        await panel.getByLabel('Benchmark report').setInputFiles({
+            name: 'empty-study.json', mimeType: 'application/json', buffer: Buffer.from(JSON.stringify(study)),
+        });
+        await expect(panel).toContainText('1600 missing');
+        await panel.getByLabel('Retry policy').selectOption('1');
+        await panel.getByRole('button', {name: /SDK drift/}).click();
+        await expect(panel).toContainText('SDK drift · 0 complete quartets');
+        await expect(panel).toContainText('interval unavailable');
+        await panel.getByRole('button', {name: 'Workspace', exact: true}).click();
+        await panel.getByRole('button', {name: 'Trace a passing repair'}).click();
+        await library();
         const instructions = () => page.evaluate(() => window.__editorTestApi.getFileContent('/AGENTS.md'));
         const initialRule = await instructions();
         // Review the evidence independently of guide publication and later retrieval.
         const openStrategy = async () => {
-            await panel.locator('summary').filter({hasText: 'local source pass'}).click();
-            await panel.locator('summary').filter({hasText: 'Repair strategy'}).click();
+            await panel.locator('[data-fdo-trigger]').filter({hasText: 'local source pass'}).click();
+            await panel.locator('[data-fdo-trigger]').filter({hasText: 'Repair strategy'}).click();
         };
         await openStrategy();
         await expect(panel.getByText(/Behavior unverified/)).toBeVisible();
@@ -140,9 +205,9 @@ test('Smart repairs the pasted ZIP report through the Gateway and confirms the a
         expect((await memory()).entries[0].strategy.status).toBe('reviewed');
         expect(await instructions()).toBe(initialRule);
         expect(await app.evaluate(() => globalThis.requests.length)).toBe(3);
-        await panel.locator('summary').filter({hasText: 'local source pass'}).click();
+        await panel.locator('[data-fdo-trigger]').filter({hasText: 'local source pass'}).click();
         const openProposal = async () => {
-            await panel.locator('summary').filter({hasText: 'local source pass'}).click();
+            await panel.locator('[data-fdo-trigger]').filter({hasText: 'local source pass'}).click();
             await panel.getByRole('button', {name: 'Review guidance'}).click();
             await expect(panel.getByLabel('Proposed diff')).toContainText('fdo validate . --publishing --json');
         };
@@ -152,7 +217,8 @@ test('Smart repairs the pasted ZIP report through the Gateway and confirms the a
         await expect(panel.getByRole('button', {name: 'Copy skill draft'})).toBeDisabled();
         await panel.getByRole('button', {name: 'Keep private'}).click();
         expect(await instructions()).toBe(initialRule);
-        await openProposal();
+        await expect(panel).toContainText('Kept private');
+        await panel.getByRole('button', {name: 'Reopen proposal'}).click();
         await panel.getByLabel('Include the verification step').check();
         await expect(panel.getByLabel('Proposed diff')).toContainText('Resolve remaining');
         await expect(panel.getByRole('button', {name: 'Validate and apply rule'})).toBeDisabled();
@@ -160,6 +226,7 @@ test('Smart repairs the pasted ZIP report through the Gateway and confirms the a
         await panel.getByRole('button', {name: 'Validate and apply rule'}).click();
         await expect(panel).toContainText('Applied /AGENTS.md', {timeout: 30000});
         expect(await instructions()).toContain('Resolve remaining');
+        expect((await memory()).entries[0].guides).toEqual([{revision: 3, digest: expect.stringMatching(/^[0-9a-f]{64}$/)}]);
         await panel.getByRole('button', {name: 'Review reversal of /AGENTS.md'}).click();
         await panel.getByLabel(/I approve only/).check();
         await panel.getByRole('button', {name: 'Validate and reverse'}).click();
@@ -167,18 +234,22 @@ test('Smart repairs the pasted ZIP report through the Gateway and confirms the a
         expect(await instructions()).toBe(initialRule);
         expect((await memory()).entries).toHaveLength(1);
         expect(await app.evaluate(() => globalThis.requests.length)).toBe(3);
+        await panel.getByRole('button', {name: 'Decision history'}).click();
+        await expect(panel).toContainText('Guidance · reversed');
+        await expect(panel).toContainText('Guidance · applied');
+        await library();
         await panel.getByRole('button', {name: 'Remember this decision'}).click();
         await panel.getByLabel('Start from a task answer').selectOption('0');
         await expect(panel.getByRole('textbox', {name: 'Summary', exact: true})).toHaveValue('Ctrl / Cmd');
         await panel.getByRole('button', {name: 'Cancel', exact: true}).click();
-        await toggle.click();
+        await close();
         expect(JSON.stringify(await memory())).not.toContain('Ctrl / Cmd');
 
         // Reproduce the same problem in unsaved editor models. The previous
         // approval must not authorize another edit or reveal a prior answer.
         await loadFixture();
         await expect(page.getByRole('button', {name: 'Registry publishing check failed'})).toContainText('18');
-        await page.getByRole('tab', {name: /AI Coding Agent/}).click();
+        await page.getByRole('tab', {name: /AI Coding Assistant/}).click({modifiers: ['Shift']});
         await page.locator('#ai-change-mode').selectOption('review');
         await page.locator('#prompt-input').fill(prompt);
         await page.getByRole('button', {name: 'Submit', exact: true}).click();
@@ -195,14 +266,17 @@ test('Smart repairs the pasted ZIP report through the Gateway and confirms the a
         expect(await error.allTextContents()).toEqual([]);
         expect(await read()).toEqual({view: original, features: ['pluginDoctorReport']});
         expect(JSON.stringify(await trace())).not.toMatch(/18 findings|Prior local registry|Share this reference/);
-        await expect(page.locator('summary').filter({hasText: 'Coding context'})).toBeVisible();
-        await toggle.click();
-        await panel.locator('summary').filter({hasText: 'local source pass'}).click();
+        await openTaskSection(page, 'Context');
+        await expect(page.locator('[data-fdo-trigger]').filter({hasText: 'Coding context'})).toBeVisible();
+        await page.getByRole('navigation', {name: 'Task sections'}).getByRole('button', {name: 'Conversation', exact: true}).click();
+        await enter();
+        await library();
+        await panel.locator('[data-fdo-trigger]').filter({hasText: 'local source pass'}).click();
         await panel.getByLabel('Correction (optional)').fill('Keep shortcut labels portable');
         await panel.getByRole('button', {name: 'Mark wrong'}).click();
         await expect(panel).toContainText('stale');
         expect((await memory()).entries[0].history.at(-1).outcome.correction).toBe('Keep shortcut labels portable');
-        await toggle.click();
+        await close();
         const state = await memory();
         const saved = await page.evaluate(token => window.electron.aiCodingAgent.memory({
             op: 'review', reviewed: true, token, manifest: window.__editorTestApi.getFileContent('/package.json'),
@@ -216,7 +290,7 @@ test('Smart repairs the pasted ZIP report through the Gateway and confirms the a
         const conflict = page.getByRole('dialog', {name: 'Reconsider saved decision'});
         await expect(conflict).toContainText('current platform', {timeout: 15000});
         await expect(conflict).toContainText('Avoid platform detection');
-        await expect(page.getByText(/Workspace decision · [a-f0-9]{8} · v1/)).toBeAttached();
+        await expect(conflict).toContainText('Local review · v1');
         expect(await app.evaluate(() => globalThis.requests.length)).toBe(4);
         await conflict.getByRole('button', {name: /Use current requirements/}).click();
         await expect(approve).toBeVisible({timeout: 20000});
@@ -224,5 +298,10 @@ test('Smart repairs the pasted ZIP report through the Gateway and confirms the a
         await page.getByRole('button', {name: 'Keep files unchanged'}).click();
         await expect(error).toContainText('declined', {timeout: 10000});
         expect(await read()).toEqual({view: original, features: ['pluginDoctorReport']});
+        // A decision citation belongs to the dispatched request. Inspect it
+        // in Context once the modal has closed and that receipt exists.
+        await openTaskSection(page, 'Context');
+        await page.getByRole('button', {name: /Latest request · Coding context/}).click({timeout:5000});
+        await expect(page.getByText(/Workspace decision · [a-f0-9]{8} · v1/)).toBeVisible();
     } finally { await closeElectronApp(app); }
 });
