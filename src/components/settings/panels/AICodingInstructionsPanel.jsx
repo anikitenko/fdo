@@ -56,7 +56,7 @@ export default function AICodingInstructionsPanel() {
                 <H2 style={{margin: 0}}>Coding Instructions</H2>
             </div>
             <p style={{marginTop: 0, color: "var(--bp6-text-color-muted, #5f6b7c)"}}>
-                Set standards for every AI Coding Agent request sent through each provider. Use these for team conventions, review criteria, preferred testing workflows, or response format.
+                Set standards for every AI Coding Assistant request sent through each provider. Use these for team conventions, review criteria, preferred testing workflows, or response format.
             </p>
             <Card style={{padding: "16px"}}>
                 {isLoading ? <Spinner /> : (

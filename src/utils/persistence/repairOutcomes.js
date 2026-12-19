@@ -1,3 +1,5 @@
+import {readRepair, readRepairSchema} from './readContracts';
+import {pageRepair} from './pageContract';
 import {checkedBehavior, combineEvidence, lineageSchema, validationSchema} from './evidenceLineage';
 import {observationSchema, observeFindings} from './failureGroups';
 import {learnedPatterns, patternSchema, timerSubstitution} from './repairPatterns';
@@ -34,7 +36,8 @@ export const feedbackCommand = {feedback, correction: z.string().trim().max(500)
 export const outcomeSchema = z.strictObject({
     lineage: lineageSchema.optional(), validations: validationSchema.optional(),
     observation: observationSchema.optional(),
-    timerSubstitution: z.boolean().optional(),
+    readRepair: readRepairSchema.optional(),
+    pagination: z.literal(true).optional(), timerSubstitution: z.boolean().optional(),
     dependencies: dependencySchema.optional(), patterns: z.array(patternSchema).max(8).optional(),
     task: digest, step, before: digest, candidate: digest, change: digest,
     scoped: z.boolean(), protectedTests: z.boolean(), replaces: digest.optional(),
@@ -103,14 +106,17 @@ function accepted(data, entries, services, trace) {
     const dependencies = captureDependencies(before, changes.map(file => file.path),
         data.assistantId ? services.skills?.(data.assistantId) ?? null : [], changes);
     const patterns = learnedPatterns(before, after, changes.map(file => file.path));
+    const sdk = services.sdk(after);
+    const proof = readRepair(before, changes, sdk);
     const outcome = {
-        ...(lineage && {lineage}),
+        ...(proof && {readRepair: proof}),
+        ...(lineage && {lineage}), ...(pageRepair(before, changes) && {pagination: true}),
         observation: observeFindings(before, after, changes.map(file => file.path), initial, remaining),
         ...(patterns.some(p => p.kind === 'timer') && {timerSubstitution: timerSubstitution(before, changes)}),
         ...(patterns.length && {patterns}), dependencies, task, step, before: baseline, candidate, change: fingerprint(changes),
         scoped: data.scoped, protectedTests: data.protectedTests, resolved,
         ...(replaces && {replaces: current(replaces).outcome.candidate}),
-        sourceRevision: sourceRevision(before), policy: registryPolicyRevision, host: services.host(), sdk: services.sdk(after),
+        sourceRevision: sourceRevision(before), policy: registryPolicyRevision, host: services.host(), sdk,
         approach: manifest ? changes.length > 1 ? 'source and manifest' : 'manifest' : 'source',
         symptoms, initial: initial.errors.length, remaining: remaining.errors.length,
         checks: results(),

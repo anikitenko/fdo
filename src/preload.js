@@ -152,6 +152,14 @@ contextBridge.exposeInMainWorld('electron', {
         }
     },
     aiCodingAgent: {
+        getNativeTheme: () => ipcRenderer.invoke(AiCodingAgentChannels.GET_NATIVE_THEME),
+        onNativeThemeChanged: callback => {
+            const listener = (_event, theme) => {
+                if (theme === 'light' || theme === 'dark') callback(theme);
+            };
+            ipcRenderer.on(AiCodingAgentChannels.NATIVE_THEME_CHANGED, listener);
+            return () => ipcRenderer.removeListener(AiCodingAgentChannels.NATIVE_THEME_CHANGED, listener);
+        },
         onMemoryChanged: callback => {
             const listener = () => callback();
             ipcRenderer.on(AiCodingAgentChannels.MEMORY_CHANGED, listener);

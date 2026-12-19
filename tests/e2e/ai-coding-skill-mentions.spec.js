@@ -15,7 +15,7 @@ test('skill completions require explicit selection and preserve dollar variables
             ], assistants: []}));
         });
         const page = await openEditorWithMockedIPC(app, {__useRealAssistants: true});
-        await page.getByRole('tab', {name: 'AI Coding Agent'}).click();
+        await page.getByRole('tab', {name: 'AI Coding Assistant'}).click({modifiers: ['Shift']});
         const input = page.locator('#prompt-input');
         await expect(input).toBeVisible();
         await input.fill('Keep $HOME and ${NAME}; use $fd');
@@ -25,12 +25,12 @@ test('skill completions require explicit selection and preserve dollar variables
         await expect(menu.getByText('Keep $HOME literal.')).toBeVisible();
         await expect(menu.getByRole('option', {name: '$team-other'})).toHaveCount(0);
         const suggestion = menu.getByRole('option', {name: '$fdo-skill-smoke-test'});
-        const title = suggestion.locator('.bp6-fill');
-        expect(await title.evaluate(el => el.scrollWidth <= el.clientWidth + 1)).toBe(true);
+        expect(await suggestion.evaluate(el => el.scrollWidth <= el.clientWidth + 1)).toBe(true);
+        await expect(input).toHaveAttribute('aria-controls', await menu.getAttribute('id'));
+        await expect(input).toHaveAttribute('aria-activedescendant', await suggestion.getAttribute('id'));
         const menuBox = await menu.boundingBox();
-        const changesBox = await page.getByText('Changes', {exact: true}).boundingBox();
+        const changesBox = await page.getByRole('combobox', {name: 'Changes'}).boundingBox();
         expect(changesBox.y).toBeGreaterThanOrEqual(menuBox.y + menuBox.height);
-        await page.getByText('Changes', {exact: true}).scrollIntoViewIfNeeded();
         await menu.screenshot({path: testInfo.outputPath('skill-suggestions.png')});
         await input.press('Escape');
         await expect(menu).toHaveCount(0);
@@ -47,5 +47,29 @@ test('skill completions require explicit selection and preserve dollar variables
         await expect(menu).toHaveCount(0);
         await input.fill('Follow up: preserve $someVariable and `$fdo-skill-smoke-test`');
         await expect(menu).toHaveCount(0);
+
+        await page.evaluate(() => {
+            for (let i = 10; i < 18; i++) {
+                window.__editorTestApi.createFile('/cost' + i + '.ts', 'export const cost' + i + ' = 0;');
+            }
+        });
+        await input.fill('Check @cost');
+        const files = page.getByRole('listbox', {name: 'Workspace file suggestions'});
+        await expect(files.getByRole('option')).toHaveCount(8);
+        await input.press('ArrowUp');
+        const last = files.getByRole('option').last();
+        await expect(last).toHaveAttribute('aria-selected', 'true');
+        await expect(input).toBeFocused();
+        await expect(input).toHaveAttribute('aria-activedescendant', await last.getAttribute('id'));
+        await expect.poll(() => last.evaluate(option => {
+            const list = option.parentElement;
+            const clip = list.getBoundingClientRect();
+            const rect = option.getBoundingClientRect();
+            return list.scrollTop > 0 && rect.top >= clip.top - 1 && rect.bottom <= clip.bottom + 1;
+        })).toBe(true);
+        await input.press('Tab');
+        await expect(input).toHaveValue('Check @cost17.ts ');
+        await expect(files).toHaveCount(0);
+        await expect(input).not.toHaveAttribute('aria-activedescendant');
     } finally {await closeElectronApp(app);}
 });

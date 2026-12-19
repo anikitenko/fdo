@@ -47,7 +47,9 @@ for (const outcome of ['success', 'stop', 'edit', 'failure']) {
                 const state = window.__editorTestApi?.getState();
                 return state?.currentVersion && !state.nodeModulesLoading && state.workspaceTreeIds.includes('/index.ts');
             });
-            await page.getByRole('tab', {name: 'AI Coding Agent'}).click();
+            // These scenarios exercise a bounded automatic retry. Guided defaults require approval.
+            await page.evaluate(() => localStorage.setItem('fdo:assistant-policy:v1', JSON.stringify({retry: true})));
+            await page.getByRole('tab', {name: 'AI Coding Assistant'}).click({modifiers: ['Shift']});
             await expect(page.locator('#action-select')).toBeVisible();
             await page.evaluate(() => window.__editorTestApi.createFile('/logic.ts', 'export const value = 1;', 'typescript'));
             await page.getByLabel('Changes', {exact: true}).selectOption('apply');
@@ -60,7 +62,8 @@ for (const outcome of ['success', 'stop', 'edit', 'failure']) {
                 editorError: await page.getByTestId('ai-coding-error').allTextContents(),
             }), {timeout: 30000}).toEqual({paused: true, editorError: []});
             expect(await page.evaluate(() => window.__editorTestApi.getFileContent('/logic.ts'))).toBe('export const value = 1;');
-            await expect(page.getByRole('button', {name: /Processing/})).toBeDisabled();
+            await expect(page.getByRole('button', {name: 'Stop', exact: true})).toBeEnabled();
+            await expect(page.getByRole('button', {name: 'Submit', exact: true})).toHaveCount(0);
             if (outcome === 'stop') await page.getByRole('button', {name: 'Stop', exact: true}).click();
             if (outcome === 'edit') await page.evaluate(() => window.__editorTestApi.createFile('/logic.ts', 'export const value = 99;', 'typescript'));
             await app.evaluate((_electron, outcome) => {

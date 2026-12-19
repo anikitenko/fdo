@@ -1,0 +1,64 @@
+.verification { composes: tokens from './FdoTokens.module.css'; }
+.unverified { composes: tokens from './FdoTokens.module.css'; }
+.link { composes: tokens from './FdoTokens.module.css'; }
+.verification, .unverified {
+    margin: 8px 0 0;
+    font-size: 12px;
+    line-height: 1.4;
+}
+
+.verification ul {
+    display: grid;
+    gap: 2px;
+    margin: 4px 0 0;
+    padding: 0;
+    list-style: none;
+}
+
+.verification li {
+    display: flex;
+    justify-content: space-between;
+    gap: 12px;
+}
+
+.verification li > span:first-child {
+    min-width: 0;
+    overflow-wrap: anywhere;
+}
+
+.status {
+    flex-shrink: 0;
+    color: var(--fdo-muted);
+    text-transform: capitalize;
+}
+
+button.link[data-status] {
+    color: var(--fdo-muted);
+}
+.verification [data-status=passed] .status, button.link[data-status=passed] { color: var(--fdo-good); }
+.verification [data-status=blocked] .status, button.link[data-status=blocked] { color: var(--fdo-warning); }
+.verification [data-status=failed] .status, button.link[data-status=failed] { color: var(--fdo-danger); }
+
+.verification [data-fdo-disclosure] {
+    margin-top: 4px;
+}
+
+.verification [data-fdo-trigger] {
+    cursor: pointer;
+}
+
+.verification [data-fdo-panel] > div {
+    margin-top: 6px;
+}
+
+.verification pre {
+    margin: 2px 0 0;
+    max-height: 12rem;
+    overflow: auto;
+    overflow-wrap: anywhere;
+    white-space: pre-wrap;
+}
+
+.unverified {
+    color: var(--fdo-muted);
+}

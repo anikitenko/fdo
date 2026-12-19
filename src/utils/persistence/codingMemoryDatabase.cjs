@@ -26,7 +26,7 @@ function openCodingMemoryDatabase(filename) {
         db.exec('PRAGMA busy_timeout = 5000; PRAGMA secure_delete = ON; PRAGMA foreign_keys = ON');
         transaction(() => {
             const version = db.prepare('PRAGMA user_version').get().user_version;
-            if (version > 3) throw new Error('Unsupported coding memory version');
+            if (version > 4) throw new Error('Unsupported coding memory version');
             if (!version) db.exec(`
                 CREATE TABLE draft_scopes (
                     sandbox TEXT PRIMARY KEY, scope TEXT NOT NULL
@@ -54,13 +54,21 @@ function openCodingMemoryDatabase(filename) {
                 ALTER TABLE workspaces ADD COLUMN policy BLOB;
                 PRAGMA user_version = 3;
             `);
+            // No backfill. A contribution lives and dies with one protected
+            // case, without extending its deadline or consuming another slot.
+            if (version < 4) db.exec(`
+                ALTER TABLE workspaces ADD COLUMN subscriptions BLOB;
+                ALTER TABLE entries ADD COLUMN contribution BLOB;
+                CREATE INDEX contributions ON entries(expires) WHERE contribution IS NOT NULL;
+                PRAGMA user_version = 4;
+            `);
         });
     } catch (error) {
         db.close();
         throw error;
     }
 
-    const state = scope => db.prepare('SELECT enabled, token, capture, policy FROM workspaces WHERE scope=?').get(scope)
+    const state = scope => db.prepare('SELECT enabled, token, capture, policy, subscriptions FROM workspaces WHERE scope=?').get(scope)
         || {enabled: 0, token: null};
     const count = scope => db.prepare('SELECT count(DISTINCT coalesce(slot,id)) AS n FROM entries WHERE scope=?').get(scope).n;
     function prune(now) {
@@ -70,7 +78,7 @@ function openCodingMemoryDatabase(filename) {
         }
         db.prepare('DELETE FROM entries WHERE expires<=?').run(cutoff);
     }
-    function execute(operation, {scope, token, id, payload, enabled, fresh, ids, policy, deadlines, days = limits.days, preserve} = {}, now = Date.now()) {
+    function execute(operation, {scope, token, id, payload, enabled, fresh, ids, policy, deadlines, days = limits.days, preserve, invalidateLessons} = {}, now = Date.now()) {
         return transaction(() => {
             prune(now);
             if (operation === 'prune') return true;
@@ -87,16 +95,23 @@ function openCodingMemoryDatabase(filename) {
             if (operation === 'captureState') return {capture: current.enabled && current.capture || null};
             if (operation === 'read') {
                 const rows = current.enabled ? db.prepare(
-                    'SELECT id, updated, expires, slot, payload FROM entries WHERE scope=? ORDER BY updated DESC, id'
+                    'SELECT id, updated, expires, slot, payload, contribution FROM entries WHERE scope=? ORDER BY updated DESC, id'
                 ).all(scope) : [];
-                return {enabled: !!current.enabled, capture: current.capture || null, token: current.token, count: count(scope), policy: current.enabled ? current.policy : null, rows, now};
+                return {subscriptions: current.enabled ? current.subscriptions : null, enabled: !!current.enabled, capture: current.capture || null, token: current.token, count: count(scope), policy: current.enabled ? current.policy : null, rows, now};
             }
             // A write always consumes its read token, even for clear/disable.
             // A stale create cannot repopulate a forgotten workspace.
             if (current.token !== token) return 'stale';
+            if (operation === 'catalog') {
+                if (!current.enabled || !current.subscriptions) return;
+                const grants = db.prepare(`SELECT scope, id, expires, contribution FROM entries INDEXED BY contributions
+                    WHERE contribution IS NOT NULL AND scope<>? AND expires>? ORDER BY expires DESC`).all(scope, now);
+                return {subscriptions: current.subscriptions, grants, now};
+            }
             if (operation === 'configure') {
+                db.prepare('UPDATE entries SET contribution=NULL WHERE scope=?').run(scope);
                 db.prepare(`INSERT INTO workspaces (scope, enabled, token) VALUES (?,?,?)
-                    ON CONFLICT(scope) DO UPDATE SET enabled=excluded.enabled, token=excluded.token, capture=NULL`)
+                    ON CONFLICT(scope) DO UPDATE SET enabled=excluded.enabled, token=excluded.token, capture=NULL, subscriptions=NULL`)
                     .run(scope, Number(enabled), randomUUID());
                 return 'ok';
             }
@@ -110,12 +125,17 @@ function openCodingMemoryDatabase(filename) {
             }
             if (operation === 'clear') {
                 db.prepare('DELETE FROM entries WHERE scope=?').run(scope);
-                db.prepare('UPDATE workspaces SET policy=NULL WHERE scope=?').run(scope);
+                db.prepare('UPDATE workspaces SET policy=NULL, subscriptions=NULL WHERE scope=?').run(scope);
             } else {
                 if (!current.enabled) return 'stale';
-                if (operation === 'retention') {
+                if (operation === 'subscribe') {
+                    db.prepare('UPDATE workspaces SET subscriptions=? WHERE scope=?').run(payload, scope);
+                } else if (operation === 'publishLesson' || operation === 'withdrawLesson') {
+                    if (!db.prepare('UPDATE entries SET contribution=? WHERE scope=? AND id=?')
+                        .run(operation === 'publishLesson' ? payload : null, scope, id).changes) return 'stale';
+                } else if (operation === 'retention') {
                     db.prepare('UPDATE workspaces SET policy=? WHERE scope=?').run(policy, scope);
-                    const set = db.prepare('UPDATE entries SET expires=? WHERE scope=? AND id=?');
+                    const set = db.prepare('UPDATE entries SET expires=?, contribution=NULL WHERE scope=? AND id=?');
                     for (const item of deadlines) {
                         if (!set.run(item.expires, scope, item.id).changes) throw new Error('Missing source');
                     }
@@ -137,12 +157,13 @@ function openCodingMemoryDatabase(filename) {
                         .run(scope, id, now, payload, now + days * 86400000);
                 } else if (operation === 'revise') {
                     const updated = preserve
-                        ? db.prepare('UPDATE entries SET payload=?, slot=NULL WHERE scope=? AND id=?').run(payload, scope, id)
-                        : db.prepare('UPDATE entries SET updated=?, expires=?, payload=?, slot=NULL WHERE scope=? AND id=?')
+                        ? db.prepare('UPDATE entries SET payload=?, contribution=NULL, slot=NULL WHERE scope=? AND id=?').run(payload, scope, id)
+                        : db.prepare('UPDATE entries SET updated=?, expires=?, payload=?, contribution=NULL, slot=NULL WHERE scope=? AND id=?')
                             .run(now, now + days * 86400000, payload, scope, id);
                     if (!updated.changes) return 'stale';
                 } else throw new Error('Unknown memory operation');
             }
+            if (invalidateLessons) db.prepare('UPDATE entries SET contribution=NULL WHERE scope=?').run(scope);
             const rotate = current.capture && ['clear', 'forget', 'cleanup', 'retention'].includes(operation);
             db.prepare('UPDATE workspaces SET token=?, capture=? WHERE scope=?')
                 .run(randomUUID(), rotate ? randomUUID() : current.capture, scope);

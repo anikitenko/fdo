@@ -98,7 +98,10 @@ test('version one workspaces retain their encrypted notes and start with automat
     const saved = await run(create, (await run(enable)).token);
     db.close();
     const legacy = new DatabaseSync(filename);
-    legacy.exec(`ALTER TABLE workspaces DROP COLUMN capture;
+    legacy.exec(`DROP INDEX contributions;
+        ALTER TABLE entries DROP COLUMN contribution;
+        ALTER TABLE workspaces DROP COLUMN subscriptions;
+        ALTER TABLE workspaces DROP COLUMN capture;
         ALTER TABLE workspaces DROP COLUMN policy;
         DROP INDEX expiration;
         ALTER TABLE entries DROP COLUMN slot;
@@ -110,11 +113,24 @@ test('version one workspaces retain their encrypted notes and start with automat
     expect(await run()).toEqual({...saved, capture: null});
 });
 
+test('v3 upgrades preserve notes without authorizing any subscription or contribution', async () => {
+    const saved = await run(create, (await run(enable)).token);
+    db.close();
+    const legacy = new DatabaseSync(filename);
+    legacy.exec(`DROP INDEX contributions;
+        ALTER TABLE entries DROP COLUMN contribution;
+        ALTER TABLE workspaces DROP COLUMN subscriptions;
+        PRAGMA user_version = 3`);
+    legacy.close();
+    open();
+    expect(await run()).toEqual({...saved, library: {audiences: [], outgoing: []}});
+});
+
 test('migration is atomic, a failed revision leaves the original data and token intact', async () => {
     const saved = await run(create, (await run(enable)).token);
     const other = new DatabaseSync(filename);
     try {
-        expect(other.prepare('PRAGMA user_version').get().user_version).toBe(3);
+        expect(other.prepare('PRAGMA user_version').get().user_version).toBe(4);
         other.exec("CREATE TRIGGER interrupt BEFORE UPDATE ON workspaces BEGIN SELECT RAISE(ABORT, 'sensitive error'); END");
         const failure = await run({...note, op: 'edit', id: saved.entries[0].id, text: 'Never committed'}, saved.token);
         expect(failure.error).toMatch(/unavailable/);
@@ -232,6 +248,30 @@ test('clearing Gateway traces and memory are independent and neither changes the
         expect(await run()).toEqual(off);
         expect(tasks.inspect(owner)).toEqual(task);
     } finally { traces.close(); }
+});
+
+test('inbox choices are private to the source revision and cannot create an approval or extend retention', async () => {
+    const decision = {kind: 'decision', shortcut: 'neutral', text: 'Neutral toolbar labels', context: 'Editor',
+        rationale: 'Portability', alternatives: 'Detect platform', evidence: 'View test', applies: 'Toolbar', reconsider: 'Native APIs'};
+    const {token} = await run(enable);
+    const first = await run({op: 'review', reviewed: true, decision}, token);
+    const id = first.entries[0].id;
+    const choice = {op: 'guidanceChoice', choice: 'private', revision: 1, id};
+    expect(await run({...choice, choice: 'applied'}, first.token)).toHaveProperty('error');
+    expect(await run({...choice, revision: 2}, first.token)).toHaveProperty('error');
+    expect(await run(choice, first.token, 'other')).toHaveProperty('error');
+    now += 60000;
+    const hidden = await run(choice, first.token);
+    expect(hidden.entries[0].history).toEqual(first.entries[0].history);
+    expect(hidden.capacity.records[0].expires).toBe(first.capacity.records[0].expires);
+    expect(await run({...choice, choice: 'reopened'}, first.token)).toHaveProperty('error');
+    db.close();
+    open();
+    const saved = await run();
+    expect(saved.entries[0].reviews).toEqual([{action: 'private', revision: 1, updated: expect.any(Number)}]);
+    const changed = await run({op: 'review', reviewed: true, decision, id}, saved.token);
+    expect(await run(choice, changed.token)).toHaveProperty('error');
+    expect((await run({op: 'forget', id}, changed.token)).entries).toEqual([]);
 });
 
 test('review is mandatory for structured entries and workflows preserve fields through rollback', async () => {

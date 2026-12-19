@@ -11,10 +11,10 @@
     margin: 0;
 }
 
-.estimate summary {
+.estimate [data-fdo-trigger] {
     cursor: pointer;
 }
 
-.estimate details p {
+.estimate [data-fdo-disclosure] p {
     margin-top: 4px;
 }

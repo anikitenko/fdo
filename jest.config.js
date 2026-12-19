@@ -21,5 +21,5 @@ module.exports = {
   },
   setupFiles: ["<rootDir>/jest.setup.js"],
   setupFilesAfterEnv: ["<rootDir>/tests/test-setup-react.js"],
-  testPathIgnorePatterns: ["/tests/e2e/", "/tests/website/"],
+  testPathIgnorePatterns: ["/tests/e2e/", "/tests/website/", "/tests/design/gallery\\.spec\\.cjs$"],
 };

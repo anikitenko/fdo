@@ -1,10 +1,13 @@
-# AI Coding Agent Integration
+# AI Coding Assistant Integration
+
+For the editor monitor, companion window, keyboard commands and approval
+patterns, see the [FDO Design System reference](FDO_DESIGN_SYSTEM.md).
 
 Deployment tooling is shared with AI Coding and Live UI: see [Deployment authoring workflow](DEPLOYMENT_AUTHORING.md) for source review, tool editing, authentication and recovery.
 
 ## FDO AI Gateway response protocol
 
-See the [AI Gateway architecture and Mermaid diagrams](ai-gateway.md#how-the-desktop-gateway-works) for the full request path, a Smart Mode ZIP repair and the boundary between recovery data and diagnostic traces.
+See the [AI Gateway architecture and Mermaid diagrams](ai-gateway.md#how-the-desktop-gateway-works) for the full request path, a Agent mode ZIP repair and the boundary between recovery data and diagnostic traces.
 
 The response protocol runs locally in the main process. Every coding request captures its supplied source strings. The gateway hashes the sorted path and content pairs with SHA-256. Each provider turn gets a task ID, a step ID, a one-based attempt number and a zero-based event sequence. `GatewayEvent` in [responseProtocol.js](../src/utils/ai/gateway/responseProtocol.js) defines the version 1 payloads.
 
@@ -109,7 +112,7 @@ An existing Codex assistant keeps its model and extension assignments. If its CL
 
 ## Overview
 
-The AI Coding Agent is a new feature integrated into the FDO built-in code editor. It provides AI-powered coding assistance directly within the editor, using the official OpenAI, Anthropic, Google Gemini, Cloudflare and Ollama clients through FDO’s provider adapters and coding assistant configuration.
+The AI Coding Assistant is a new feature integrated into the FDO built-in code editor. It provides AI-powered coding assistance directly within the editor, using the official OpenAI, Anthropic, Google Gemini, Cloudflare and Ollama clients through FDO’s provider adapters and coding assistant configuration.
 
 The AI assistant is **FDO SDK-aware** and can help with plugin development using the `@anikitenko/fdo-sdk`.
 
@@ -154,27 +157,27 @@ live access; only report verification actually performed.
 
 ### Choosing an action
 
-The composer shows the action's target and expected result before submission.
+Use the Conversation composer to select a mode and review its change permissions.
 Explicit actions retain their mode; file-creation and investigation heuristics
-apply to Smart Mode. Plan Code retains the scaffold/workspace workflow.
+apply to Agent mode. Use Create plugin for a separate local workspace.
 
 | Action | Target | Result |
 | --- | --- | --- |
-| Smart Mode | Request and workspace evidence | Answer, investigation, or implementation workflow chosen from the request |
-| Generate Code | Open plugin file and supplied context | One complete code proposal following Changes; a code draft if no file is open |
-| Edit Code | Selected code, otherwise the open plugin file | Exact patches for that file |
-| Explain Code | Selection, open file, or supplied workspace context | Answer to the user's question; files stay unchanged |
-| Fix Code | Selected code, otherwise the open plugin file | Exact repairs supported by the supplied errors and diagnostics |
-| Plan Code | Plugin workspace | Complete workspace files with the existing scaffold and validation flow |
+| Agent | Request and workspace evidence | Answer, investigation, or implementation workflow chosen from the request |
+| Generate | Open plugin file and supplied context | One complete code proposal following Changes; a code draft if no file is open |
+| Edit | Selected code, otherwise the open plugin file | Exact patches for that file |
+| Ask | Selection, open file, or supplied workspace context | Answer to the user's question; files stay unchanged |
+| Fix | Selected code, otherwise the open plugin file | Exact repairs supported by the supplied errors and diagnostics |
+| Plan | Plugin workspace | Complete workspace files with the existing scaffold and validation flow |
 
 Edit and Fix require a nonempty plugin file. Generate can use an empty plugin
 file or return a draft without a target. The target, source baseline and
 selection are captured when submitted; cursor movement does not retarget the
 patch. Newer edits to that file block application. A single-file action cannot
 expand into other files through patches, full-file replies or follow-up repair.
-Use Smart Mode or Review & repair for failing tests across the workspace.
+Use Agent mode or Review & repair for failing tests across the workspace.
 
-Explain forwards the user's question, accepts an optional question when source
+Ask forwards the user's question, accepts an optional question when source
 is available, and disables Changes controls while preserving that preference
 for other modes. An Explain reply never exposes Apply controls, even if the
 model unexpectedly emits file sections or the next action changes.
@@ -188,7 +191,7 @@ and an empty result produces a retry message. These contracts constrain
 routing and application; generated code and unverified claims still require
 the normal review and verification process.
 
-For privileged integrations, the AI Coding Agent should prefer host-mediated scoped actions over raw shell or child-process spawning from plugin code. In practice, that means recommending:
+For privileged integrations, the AI Coding Assistant should prefer host-mediated scoped actions over raw shell or child-process spawning from plugin code. In practice, that means recommending:
 
 - `system.hosts.write` for `/etc/hosts` workflows
 - `system.fs.mutate` with `system.fs.scope.<scope-id>` for controlled external filesystem writes
@@ -381,13 +384,13 @@ Workflow responses should be presented as inspectable step results with normaliz
 
 ## Features
 
-The AI Coding Agent supports the following actions:
+The AI Coding Assistant supports the following actions:
 
-1. **Smart Mode** - AI automatically determines the best action based on context
-2. **Generate Code** - Create new code based on natural language descriptions
-3. **Edit Code** - Modify selected code according to instructions
-4. **Explain Code** - Get explanations for selected code blocks
-5. **Fix Code** - Debug and fix code with error messages
+1. **Agent** - AI automatically determines the best action based on context
+2. **Generate** - Create new code based on natural language descriptions
+3. **Edit** - Modify selected code according to instructions
+4. **Ask** - Get explanations for selected code blocks
+5. **Fix** - Debug and fix code with error messages
 6. **Plan Code (Plugin Scaffold)** - Generate complete plugin project structures with multiple files
 
 ## Runtime permissions and environment troubleshooting
@@ -400,7 +403,7 @@ For example, ask: **“Investigate Hyperstack's failed HTTPS refresh. Compare it
 
 ## FDO SDK Integration
 
-The AI Coding Agent has built-in knowledge of the FDO SDK, including:
+The AI Coding Assistant has built-in knowledge of the FDO SDK, including:
 
 ### Plugin Structure
 - Base class: `FDO_SDK`
@@ -631,7 +634,7 @@ new MyPlugin();
   - Error handling and display
 
 ### Editor Integration (`src/components/editor/EditorPage.jsx` and `BuildOutputTerminalComponent.js`)
-- AI Coding Agent panel added as a new tab in the bottom panel
+- AI Coding Assistant panel added as a new tab in the bottom panel
 - Receives `codeEditor` and `editorModelPath` props for Monaco integration
 - Can read selected code, current language, and file context
 - Can insert generated/edited code back into the editor
@@ -651,17 +654,13 @@ new MyPlugin();
 
 ### In the Editor
 
-1. Open the Plugin Editor (create a new plugin or edit existing)
-2. Click on the "AI Coding Agent" tab in the bottom panel (next to Problems and Output)
-3. Select an action from the dropdown
-4. Based on the action:
-   - **Generate Code**: Describe what code you want in the prompt field
-   - **Edit Code**: Select code in the editor, then describe the desired changes
-   - **Explain Code**: Select code in the editor, optionally add specific questions
-   - **Fix Code**: Select problematic code, describe the error in the prompt
-5. Click "Submit"
-6. Watch the streaming response appear in real-time
-7. Click "Insert into Editor" to apply the generated/edited code
+1. Open a plugin in the editor. Click **AI Coding Assistant** to open the companion with a task monitor in the editor. Shift-click to work in the tab.
+2. Choose **New task** for independent work in this workspace, or **Create plugin** for a separate local workspace. Use **Conversation** for follow-ups.
+3. Choose **Ask** for a read-only answer, **Plan** for a workspace proposal, or **Agent** for automatic routing. Review the provider and change permissions. Inspect **Context** before sharing.
+4. Send the request. Follow **Agent execution** or open **Live activity** from the elapsed time on the editor tab. **Needs you** lists pending decisions.
+5. Open **Review** for the diff. **Check proposal** tests supported proposals locally. **Apply proposed changes** rechecks the workspace. Verify the result before continuing.
+
+See [assistant navigation and shortcuts](AI_CODING_RELIABILITY.md#assistant-tasks-and-navigation) and the [FDO design system](FDO_DESIGN_SYSTEM.md).
 
 ### Example Prompts for FDO Plugin Development
 
@@ -714,7 +713,7 @@ Analyze the uploaded mockup and create a plugin matching this design
 
 ## Plan Code (Plugin Scaffold) Feature
 
-The **Plan Code** action is a powerful feature that generates complete plugin project structures with multiple files. This is ideal for quickly scaffolding new plugins or creating complex multi-file projects.
+The **Plan** action is a powerful feature that generates complete plugin project structures with multiple files. This is ideal for quickly scaffolding new plugins or creating complex multi-file projects.
 
 ### How It Works
 
@@ -855,7 +854,7 @@ Currently no keyboard shortcuts are assigned, but they can be added in the futur
 
 1. **Test Generate FDO Plugin**:
    - Open editor
-   - Go to AI Coding Agent tab
+   - Go to AI Coding Assistant tab
    - Select "Generate Code"
    - Enter: "Create a plugin that shows the current time using FDO SDK"
    - Submit and verify response includes proper SDK usage
@@ -864,21 +863,21 @@ Currently no keyboard shortcuts are assigned, but they can be added in the futur
 2. **Test Edit Code**:
    - Write a basic FDO plugin in the editor
    - Select the code
-   - Go to AI Coding Agent tab
+   - Go to AI Coding Assistant tab
    - Select "Edit Code"
    - Enter: "Use DOMTable class to display data in a table"
    - Submit and verify response
 
 3. **Test Explain Code**:
    - Select a plugin code block
-   - Go to AI Coding Agent tab
+   - Go to AI Coding Assistant tab
    - Select "Explain Code"
    - Submit and verify explanation mentions SDK concepts
 
 4. **Test Fix Code**:
    - Write plugin code with a deliberate error
    - Select the code
-   - Go to AI Coding Agent tab
+   - Go to AI Coding Assistant tab
    - Select "Fix Code"
    - Describe the error
    - Submit and verify fix
@@ -886,7 +885,7 @@ Currently no keyboard shortcuts are assigned, but they can be added in the futur
 ### E2E Tests (`tests/e2e/ai-coding-agent.spec.js`)
 
 Automated tests verify:
-- AI Coding Agent tab is visible in the bottom panel
+- AI Coding Assistant tab is visible in the bottom panel
 - Tab switching works correctly
 - Panel components render (action dropdown, prompt textarea, submit button)
 - Submit button is disabled when prompt is empty
@@ -930,7 +929,7 @@ Unit tests can be added for:
 
 ## Troubleshooting
 
-### "No AI Coding assistant found" Error
+### "No AI Coding Assistant found" Error
 - Ensure you have added a Coding Assistant in Settings
 - Verify the assistant is marked as default
 - Check that API key is valid
@@ -1034,7 +1033,7 @@ await window.electron.aiCodingAgent.fixCode({
 
 ### Streaming Response Handling
 
-The AI Coding Agent uses a streaming approach for better UX:
+The AI Coding Assistant uses a streaming approach for better UX:
 
 1. User submits a request
 2. Backend creates a unique `requestId`
@@ -1073,7 +1072,7 @@ This ensures the AI provides context-aware suggestions that align with FDO devel
 
 ## Contributing
 
-When adding new features to the AI Coding Agent, consider:
+When adding new features to the AI Coding Assistant, consider:
 
 1. **Updating the System Prompt**: Add relevant context about new SDK features
 2. **Testing with Real Scenarios**: Validate AI responses against actual plugin development
@@ -1085,7 +1084,7 @@ When adding new features to the AI Coding Agent, consider:
 
 - FDO SDK Repository: https://github.com/anikitenko/fdo-sdk
 - FDO Main Repository: https://github.com/anikitenko/fdo
-- Native provider architecture and validation: [AI Coding Agent reliability](AI_CODING_RELIABILITY.md)
+- Native provider architecture and validation: [AI Coding Assistant reliability](AI_CODING_RELIABILITY.md)
 
 ### Plugin conversation history
 

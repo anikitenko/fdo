@@ -23,7 +23,8 @@ import {runOsCredentialHelper, closeOsCredentialSessions} from './utils/persiste
 import './utils/system/installStdioErrorHandlers';
 import {registerAiUsageHandlers} from './ipc/ai_usage';
 import {registerAiCodingActivityHandlers} from './ipc/ai_coding_activity';
-import {app, BrowserWindow, dialog, Menu, nativeTheme, protocol, safeStorage, shell} from 'electron';
+import {registerAiCodingThemeHandlers} from './ipc/ai_coding_theme';
+import {app, BrowserWindow, dialog, Menu, protocol, safeStorage, shell} from 'electron';
 import {registerGitOpsHandlers} from './ipc/gitops';
 import {syncCollection, pausePlugin, detachCollection, decideGitOpsUpdate} from './utils/gitops/syncCollection';
 import {readPluginRepository} from './utils/gitops/verifyRepository';
@@ -635,8 +636,6 @@ const createWindow = async () => {
         throw error;
     }
 
-    nativeTheme.themeSource = 'dark';
-
     PluginManager.setMainWindow(mainWindow)
 
     return mainWindow
@@ -645,6 +644,7 @@ const createWindow = async () => {
 app.whenReady().then(async () => {
     if (!gotTheLock) return;
     debugLog('[MAIN] app.whenReady() fired!');
+    registerAiCodingThemeHandlers({rendererUrl: MAIN_WINDOW_WEBPACK_ENTRY});
     try {initializeCertificateStorage({migrateLegacy: false});}
     catch (error) {
         dialog.showErrorBox('Could not open certificate storage', `${error.message}\nExisting certificates have been preserved. FDO will close so you can resolve the problem and retry.`);

@@ -1,3 +1,4 @@
+import {FdoDisclosure} from '../common/FdoDisclosure';
 import React, {useEffect, useId, useRef, useState, useSyncExternalStore} from 'react';
 import {getPendingFiles, subscribePendingFiles} from './utils/aiPendingFiles';
 import {Dialog, DialogBody} from '@blueprintjs/core';
@@ -59,11 +60,10 @@ export default function AiPendingFiles() {
         <p className={styles.status}>{status === 'applied' ? 'Applied to workspace' : status === 'stopped' ? 'Not applied · request ended' : 'Pending validation · not applied'}</p>
         <ul id={listId} hidden={collapsed} className={styles.files}>
             {fileRows(files)}
-            {!!previousFiles.length && <li><details open={!files.length}>
-                <summary>Previous attempt · not applied</summary>
+            {!!previousFiles.length && <li><FdoDisclosure resetKey={!files.length} defaultOpen={!files.length} summary="Previous attempt · not applied">
                 {!files.length && status === 'generating' && <p className={styles.status}>Preparing a new plan. Previous files are for reference.</p>}
                 <ul className={styles.files}>{fileRows(previousFiles, true)}</ul>
-            </details></li>}
+            </FdoDisclosure></li>}
         </ul>
         <Dialog isOpen={!!preview} onClose={() => setPreviewPath(null)} title="AI file preview" className={styles.previewDialog}>
             <DialogBody>

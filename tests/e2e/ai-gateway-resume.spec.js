@@ -33,7 +33,7 @@ for (const pause of ['decision', 'validation']) test(`editor reload at ${pause} 
         const open = async () => {
             await page.waitForFunction(() => window.__editorTestApi?.getState().workspaceTreeIds.includes('/index.ts')
                 && window.__editorTestApi.getState().nodeModulesLoading === false);
-            await page.getByRole('tab', {name: 'AI Coding Agent', exact: true}).click();
+            await page.getByRole('tab', {name: /^AI Coding Assistant\b/}).click({modifiers: ['Shift']});
         };
         await open();
         const memory = () => page.evaluate(() => window.electron.aiCodingAgent.memory({op: 'read'}));
@@ -66,6 +66,9 @@ for (const pause of ['decision', 'validation']) test(`editor reload at ${pause} 
         expect((await memory()).count).toBe(0);
         await page.reload();
         await open();
+        const task = page.getByLabel('Switch task').locator('option:checked');
+        await expect(task).toContainText('Add the selected comment');
+        await expect(task).not.toContainText(/WORKSPACE_REPAIR_PATHS|sensitive-fixture/);
         expect(await read()).toBe(source);
         if (pause === 'decision') {
             await expect(saved).toContainText('Waiting for your answer', {timeout: 15000});
@@ -76,7 +79,7 @@ for (const pause of ['decision', 'validation']) test(`editor reload at ${pause} 
         } else {
             await saved.getByText('Inspect task and proposed changes').click();
             await expect(saved.getByText('Reviewed', {exact: true})).toBeVisible();
-            await saved.locator('summary').last().click();
+            await saved.locator('[data-fdo-trigger]').last().click();
             await expect(saved.locator('pre').last()).toContainText('// Reviewed');
             await saved.getByRole('button', {name: 'Resume validation and apply'}).click();
         }
@@ -84,9 +87,13 @@ for (const pause of ['decision', 'validation']) test(`editor reload at ${pause} 
             || document.querySelector('[data-testid="ai-coding-error"]'), undefined, {timeout: 60000});
         expect(await error.allTextContents()).toEqual([]);
         // Running the sandbox render test selects Test and adds status text to the AI tab.
-        await page.getByRole('tab', {name: /AI Coding Agent/}).click({timeout: 5000});
-        await expect(page.locator('#code-editor').getByText('Repair complete', {exact: true})).toBeVisible({timeout: 20000});
+        await page.getByRole('tab', {name: /AI Coding Assistant/}).click({modifiers: ['Shift'], timeout: 5000});
+        await expect(page.getByRole('button', {name: 'View changes', exact: true})).toBeVisible({timeout: 20000});
+        await expect(page.locator('#code-editor').getByText('Repair complete', {exact: true})).toBeVisible();
         await expect(saved).toHaveCount(0);
+        await page.getByRole('button', {name: 'View changes', exact: true}).click();
+        await expect(page.getByRole('region', {name: 'Applied line changes'})).toContainText('// Reviewed');
+        await expect(page.getByRole('button', {name: 'Apply proposed changes'})).toHaveCount(0);
         await expect.poll(async () => (await memory()).entries[0]?.history.at(-1).outcome).toMatchObject({
             step: 'repair', checked: true, applied: true, claim: 'candidate', initial: 0, remaining: 0,
         });

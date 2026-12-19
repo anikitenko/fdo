@@ -1,3 +1,4 @@
+const {openGeneralSettings} = require('./helpers/assistantNavigation');
 const {test,expect,_electron:electron}=require('@playwright/test');
 const {launchElectronApp,closeElectronApp}=require('./helpers/electronApp');
 
@@ -40,6 +41,7 @@ new Cloud();`;
         await deployment.getByRole('button',{name:'Prepare AI deployment review',exact:true}).click();
         await expect(editor.locator('#prompt-input')).toHaveValue(/Workspace quality review.*deployment requirements/);
         await expect(editor.locator('#action-select')).toHaveValue('smart');
+        await openGeneralSettings(editor);
         await expect(editor.getByText('Deployment review preview',{exact:true})).toBeVisible();
         await expect(editor.getByText('Review workspace deployment requirements',{exact:true})).toBeVisible();
         await expect(editor.getByText('Current selection will be treated as the edit target.',{exact:true})).toBeHidden();

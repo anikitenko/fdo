@@ -1,0 +1,73 @@
+.markdown { composes: tokens from './FdoTokens.module.css'; }
+.block { composes: tokens from './FdoTokens.module.css'; }
+.stream { composes: tokens from './FdoTokens.module.css'; }
+.code {
+    composes: tokens from './FdoTokens.module.css';
+    min-width: 0;
+    border: 1px solid var(--fdo-line);
+    border-radius: var(--fdo-radius);
+    background: var(--fdo-code);
+    margin-block: var(--fdo-space-2);
+}
+.code pre.block { margin: 0; }
+.toolbar {
+    display: flex;
+    gap: var(--fdo-space-2);
+    align-items: center;
+    flex-wrap: wrap;
+    padding: var(--fdo-space-1) var(--fdo-space-2);
+    border-bottom: 1px solid var(--fdo-line);
+    color: var(--fdo-muted);
+    font: var(--fdo-caption);
+}
+.toolbar > :first-child { margin-right: auto; }
+.toolbar button[data-variant] { min-height: var(--fdo-control-sm); padding-block: 2px; }
+.markdown, .block, .stream {
+    min-width: 0;
+    max-width: 100%;
+    color: var(--fdo-ink);
+    line-height: 1.6;
+    overflow-wrap: anywhere;
+    user-select: text;
+}
+.markdown > :first-child, .markdown > div > :first-child { margin-top: 0; }
+.markdown > :last-child, .markdown > div > :last-child { margin-bottom: 0; }
+.markdown :is(p, strong, h1, h2, h3, h4, h5, h6, td, th) { color: inherit; }
+.markdown :is(h1, h2, h3, h4, h5, h6) { font-size: 1.08em; line-height: 1.4; margin-block: 1em .5em; }
+.markdown a { color: var(--fdo-accent); text-decoration: underline; }
+.markdown :is(del, blockquote) { color: var(--fdo-muted); }
+.markdown blockquote { margin-inline: 0; padding-inline-start: 12px; border-left: 3px solid var(--fdo-line); }
+.markdown :is(ul, ol) { padding-inline-start: 1.5em; }
+.markdown img { max-width: 100%; }
+.markdown table { display: block; max-width: 100%; overflow-x: auto; border-collapse: collapse; }
+.markdown :is(td, th) { padding: 6px 10px; border: 1px solid var(--fdo-line); }
+.markdown th, .markdown tr:nth-child(even) td { background: var(--fdo-rail); }
+.markdown :not(pre) > code {
+    font: .95em/1.5 var(--fdo-mono);
+    color: var(--fdo-ink);
+    background: var(--fdo-rail);
+    box-shadow: none;
+    border-radius: 4px;
+    padding: 1px 4px;
+    white-space: pre-wrap;
+}
+pre.stream { font: inherit; line-height: 1.6; white-space: pre-wrap; background: transparent; padding: 0; }
+pre.block, pre.block > code {
+    color: var(--fdo-ink);
+    background: var(--fdo-code);
+    display: block;
+    font: 12px/1.6 var(--fdo-mono);
+    white-space: pre;
+    box-shadow: none;
+    border: 0;
+    border-radius: 8px;
+    padding: 0;
+}
+pre.block > code { overflow: auto; padding: 12px; }
+.block :global(.hljs span) { color: inherit; }
+.block :global(.hljs .hljs-comment), .block :global(.hljs .hljs-quote) { color: var(--fdo-muted); }
+.block :global(.hljs .hljs-keyword), .block :global(.hljs .hljs-selector-tag) { color: var(--fdo-violet); }
+.block :global(.hljs .hljs-string), .block :global(.hljs .hljs-regexp) { color: var(--fdo-good); }
+.block :global(.hljs .hljs-title), .block :global(.hljs .hljs-built_in) { color: var(--fdo-blue); }
+.block :global(.hljs .hljs-number), .block :global(.hljs .hljs-literal) { color: var(--fdo-warning); }
+.block :global(.hljs .hljs-attr), .block :global(.hljs .hljs-variable) { color: var(--fdo-accent); }
