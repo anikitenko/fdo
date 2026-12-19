@@ -1,5 +1,5 @@
 import React from "react";
-import {act, fireEvent, render, screen, waitFor} from "@testing-library/react";
+import {act, fireEvent, render, screen, waitFor, within} from "@testing-library/react";
 import BuildOutputTerminalComponent from "../../../src/components/editor/BuildOutputTerminalComponent.js";
 import AiCodingActivity from "../../../src/components/editor/AiCodingActivity.jsx";
 import virtualFS from "../../../src/components/editor/utils/VirtualFS";
@@ -31,7 +31,7 @@ jest.mock("../../../src/components/editor/AiCodingAgentPanel.jsx", () => functio
             ],
         });
     }, []);
-    return <div>AI Coding Agent Panel</div>;
+    return <div>AI Coding Assistant Panel</div>;
 });
 
 describe("BuildOutputTerminalComponent", () => {
@@ -58,8 +58,8 @@ describe("BuildOutputTerminalComponent", () => {
 
         rerender(<AiCodingActivity entries={[readStart, readResult, searchStart]}/>);
         const group = screen.getByTestId("ai-activity-group");
-        expect(group.querySelector("summary")).toHaveTextContent("Read 1 file, 1 search in progress");
-        fireEvent.click(group.querySelector("summary"));
+        expect(group.querySelector("[data-fdo-trigger]")).toHaveTextContent("Read 1 file, 1 search in progress");
+        fireEvent.click(group.querySelector("[data-fdo-trigger]"));
         expect(group).toHaveTextContent("/index.ts");
         expect(group).toHaveTextContent("Searching for “token”…");
     });
@@ -91,7 +91,7 @@ describe("BuildOutputTerminalComponent", () => {
         render(<AiCodingActivity entries={entries}/>);
         const groups = screen.getAllByTestId("ai-activity-group");
         expect(groups).toHaveLength(9);
-        groups.forEach(group => fireEvent.click(group.querySelector("summary")));
+        groups.forEach(group => fireEvent.click(group.querySelector("[data-fdo-trigger]")));
         const details = groups.flatMap(group => [...group.querySelectorAll("ol > li")]);
         expect(details).toHaveLength(51);
         expect(Math.max(...groups.map(group => group.querySelectorAll("ol > li").length))).toBeLessThanOrEqual(6);
@@ -116,13 +116,13 @@ describe("BuildOutputTerminalComponent", () => {
 
         rerender(<AiCodingActivity entries={[first, second]}/>);
         let group = screen.getByTestId("ai-activity-group");
-        expect(group.querySelector("summary")).toHaveTextContent("Waiting for generated answer 2 updates · 20s elapsed");
-        fireEvent.click(group.querySelector("summary"));
+        expect(group.querySelector("[data-fdo-trigger]")).toHaveTextContent("Waiting for generated answer 2 updates · 20s elapsed");
+        fireEvent.click(group.querySelector("[data-fdo-trigger]"));
 
         rerender(<AiCodingActivity entries={[first, second, third]}/>);
         group = screen.getByTestId("ai-activity-group");
-        expect(group).toHaveAttribute("open");
-        expect(group.querySelector("summary")).toHaveTextContent("Waiting for generated answer 3 updates · 30s elapsed");
+        expect(group).toHaveAttribute("data-expanded", "true");
+        expect(group.querySelector("[data-fdo-trigger]")).toHaveTextContent("Waiting for generated answer 3 updates · 30s elapsed");
         expect([...group.querySelectorAll("ol > li")].map(detail => detail.textContent))
             .toEqual([first.message, second.message, third.message]);
     });
@@ -146,19 +146,19 @@ describe("BuildOutputTerminalComponent", () => {
         rerender(<AiCodingActivity entries={waiting.slice(0, 2)} running/>);
         let groups = screen.getAllByTestId("ai-activity-group");
         expect(groups).toHaveLength(1);
-        expect(groups[0].querySelector("summary")).toHaveTextContent("Waiting for response 2 updates · 20s elapsed");
-        fireEvent.click(groups[0].querySelector("summary"));
+        expect(groups[0].querySelector("[data-fdo-trigger]")).toHaveTextContent("Waiting for response 2 updates · 20s elapsed");
+        fireEvent.click(groups[0].querySelector("[data-fdo-trigger]"));
 
         rerender(<AiCodingActivity entries={[...waiting, ...reasoning.slice(0, 2)]} running/>);
         groups = screen.getAllByTestId("ai-activity-group");
         expect(groups).toHaveLength(2);
-        expect(groups[0]).toHaveAttribute("open");
-        expect(groups[0].querySelector("summary")).toHaveTextContent("Waiting for response 3 updates · 30s elapsed");
-        expect(groups[1].querySelector("summary")).toHaveTextContent("Model reasoning 2 updates · 20s elapsed");
+        expect(groups[0]).toHaveAttribute("data-expanded", "true");
+        expect(groups[0].querySelector("[data-fdo-trigger]")).toHaveTextContent("Waiting for response 3 updates · 30s elapsed");
+        expect(groups[1].querySelector("[data-fdo-trigger]")).toHaveTextContent("Model reasoning 2 updates · 20s elapsed");
 
         rerender(<AiCodingActivity entries={[...waiting, ...reasoning]} running/>);
         groups = screen.getAllByTestId("ai-activity-group");
-        expect(groups[1].querySelector("summary")).toHaveTextContent("Model reasoning 3 updates · 30s elapsed");
+        expect(groups[1].querySelector("[data-fdo-trigger]")).toHaveTextContent("Model reasoning 3 updates · 30s elapsed");
         expect([...groups[1].querySelectorAll("ol > li")].map(detail => detail.textContent))
             .toEqual(reasoning.map(entry => entry.message));
     });
@@ -341,11 +341,11 @@ describe("BuildOutputTerminalComponent", () => {
         try {
             act(() => open());
             expect(setSelectedTabId).toHaveBeenCalledWith('ai-agent');
-            expect(await screen.findByRole('dialog', {name: 'AI Coding Agent status'})).toHaveTextContent('Generating plugin code');
+            expect(await screen.findByRole('dialog', {name: 'AI Coding Assistant status'})).toHaveTextContent('Generating plugin code');
             fireEvent.click(screen.getByTestId('ai-agent-status-trigger'));
-            await waitFor(() => expect(screen.queryByRole('dialog', {name: 'AI Coding Agent status'})).not.toBeInTheDocument());
+            await waitFor(() => expect(screen.queryByRole('dialog', {name: 'AI Coding Assistant status'})).not.toBeInTheDocument());
             act(() => open());
-            expect(await screen.findByRole('dialog', {name: 'AI Coding Agent status'})).toBeVisible();
+            expect(await screen.findByRole('dialog', {name: 'AI Coding Assistant status'})).toBeVisible();
         } finally {
             unmount();
             window.electron.aiCodingAgent = previous;
@@ -386,21 +386,21 @@ describe("BuildOutputTerminalComponent", () => {
         expect(screen.getByRole("tab", {name: /Build/i})).toBeTruthy();
         expect(screen.getByRole("tab", {name: "Test", exact: true})).toBeTruthy();
         expect(screen.getByTestId("ai-agent-working-dots")).toBeVisible();
-        expect(screen.getByRole("tab", {name: /AI Coding Agent/}).querySelectorAll(".fdo-ai-mark")).toHaveLength(0);
+        expect(screen.getByRole("tab", {name: /AI Coding Assistant/}).querySelectorAll(".fdo-ai-mark")).toHaveLength(0);
         expect(screen.getByTestId("ai-agent-status-trigger").querySelector(".fdo-ai-mark")).toBeNull();
         expect(screen.getByTestId("ai-agent-status-trigger")).toHaveTextContent("42s");
         expect(screen.queryByTestId("ai-agent-tab-activity")).toBeNull();
         expect(screen.getByText(/Build failed: syntax error/i)).toBeTruthy();
         expect(screen.getByText(/\d{2}:\d{2}:\d{2}/)).toBeTruthy();
-        expect(screen.getByRole("button", {name: "Show AI Coding Agent status"}).tagName).toBe("BUTTON");
-        expect(screen.getByRole("button", {name: "Show AI Coding Agent status"})).toHaveAttribute("aria-expanded", "true");
+        expect(screen.getByRole("button", {name: "Show AI Coding Assistant status"}).tagName).toBe("BUTTON");
+        expect(screen.getByRole("button", {name: "Show AI Coding Assistant status"})).toHaveAttribute("aria-expanded", "true");
         expect(screen.getByTestId("ai-agent-status-popover")).toHaveTextContent("Generating plugin code");
         const timeline = screen.getByRole("list", {name: "Coding activity"});
         expect(timeline.children[0]).toHaveTextContent("Thinking Codex started reasoning.");
         const group = screen.getByTestId("ai-activity-group");
-        expect(group.querySelector("summary")).toHaveTextContent("Read 3 files, ran 1 search");
-        expect(group).not.toHaveAttribute("open");
-        fireEvent.click(group.querySelector("summary"));
+        expect(group.querySelector("[data-fdo-trigger]")).toHaveTextContent("Read 3 files, ran 1 search");
+        expect(group).toHaveAttribute("data-expanded", "false");
+        fireEvent.click(group.querySelector("[data-fdo-trigger]"));
         expect([...group.querySelectorAll("code")].map(node => node.textContent)).toEqual([
             "/src/render.tsx", "/src/shared.ts", "/src/shared.ts", "/tests/render.test.ts",
         ]);
@@ -413,7 +413,7 @@ describe("BuildOutputTerminalComponent", () => {
         expect(setSelectedTabId).not.toHaveBeenCalled();
         fireEvent.mouseDown(document.body);
         await waitFor(() => expect(screen.queryByTestId("ai-agent-status-popover")).toBeNull());
-        fireEvent.click(screen.getByRole("tab", {name: /AI Coding Agent/i}));
+        fireEvent.click(screen.getByRole("tab", {name: /AI Coding Assistant/i}));
         expect(setSelectedTabId.mock.calls.some(([tabId]) => tabId === "ai-agent")).toBe(true);
 
         rerender(
@@ -464,7 +464,7 @@ describe("BuildOutputTerminalComponent", () => {
     test.each([["Enter", 13], [" ", 32]])("keeps %s activation on the status button instead of selecting its tab", (key, charCode) => {
         const setSelectedTabId = jest.fn();
         render(<BuildOutputTerminalComponent selectedTabId="output" setSelectedTabId={setSelectedTabId} codeEditor={null}/>);
-        const button = screen.getByRole("button", {name: "Show AI Coding Agent status"});
+        const button = screen.getByRole("button", {name: "Show AI Coding Assistant status"});
         fireEvent.click(button);
         button.focus();
         fireEvent.keyDown(button, {key, keyCode: charCode});
@@ -473,7 +473,7 @@ describe("BuildOutputTerminalComponent", () => {
         // jsdom does not synthesize the native keyboard click.
         fireEvent.click(button, {detail: 0});
         expect(button).toHaveAttribute("aria-expanded", "true");
-        expect(screen.getByRole("dialog", {name: "AI Coding Agent status"})).toHaveTextContent("12s elapsed");
+        expect(screen.getByRole("dialog", {name: "AI Coding Assistant status"})).toHaveTextContent("12s elapsed");
         expect(setSelectedTabId).not.toHaveBeenCalled();
     });
 });
@@ -481,13 +481,13 @@ describe("BuildOutputTerminalComponent", () => {
 
 test("keeps the status popover mounted through phase changes and completion until dismissed", async () => {
     render(<BuildOutputTerminalComponent selectedTabId="ai-agent" setSelectedTabId={jest.fn()} codeEditor={null}/>);
-    const dialog = screen.getByRole("dialog", {name: "AI Coding Agent status"});
+    const dialog = screen.getByRole("dialog", {name: "AI Coding Assistant status"});
     for (const [stage, elapsedMs, isLoading] of [
         ["Generating file 2", 51000, true], ["Retrying the provider", 58000, true],
         ["Validating changes", 65000, true], ["Request finished", 65000, false],
     ]) {
         act(() => mockReportAiActivity({stage, elapsedMs, stageElapsedMs: isLoading ? 0 : 7000, isLoading, latestStatus: stage}));
-        expect(screen.getByRole("dialog", {name: "AI Coding Agent status"})).toBe(dialog);
+        expect(screen.getByRole("dialog", {name: "AI Coding Assistant status"})).toBe(dialog);
         expect(dialog).toHaveTextContent(stage);
         expect(screen.getByTestId("ai-agent-status-trigger")).toHaveAttribute("aria-expanded", "true");
     }
@@ -495,13 +495,20 @@ test("keeps the status popover mounted through phase changes and completion unti
     expect(screen.getByTestId("ai-agent-status-trigger")).toHaveTextContent("1m 5s");
     expect(screen.queryByTestId("ai-agent-working-dots")).toBeNull();
     fireEvent.mouseDown(document.body);
-    await waitFor(() => expect(screen.queryByRole("dialog", {name: "AI Coding Agent status"})).toBeNull());
+    await waitFor(() => expect(screen.queryByRole("dialog", {name: "AI Coding Assistant status"})).toBeNull());
     act(() => mockReportAiActivity({isLoading: true, elapsedMs: 0, stage: "Starting a new request"}));
     expect(screen.getByTestId("ai-agent-status-trigger")).toHaveTextContent("0s");
     expect(screen.getByTestId("ai-agent-status-trigger")).toHaveAttribute("aria-expanded", "true");
-    fireEvent.click(screen.getByRole("button", {name: "Close AI Coding Agent status"}));
+    fireEvent.click(screen.getByRole("button", {name: "Close AI Coding Assistant status"}));
     act(() => mockReportAiActivity({isLoading: true, elapsedMs: 1000, stage: "Still working"}));
     expect(screen.getByTestId("ai-agent-status-trigger")).toHaveAttribute("aria-expanded", "false");
+});
+
+test('a proposal releases the docked toolbar for review and keeps the log available', () => {
+    render(<BuildOutputTerminalComponent selectedTabId="ai-agent" setSelectedTabId={jest.fn()}/>);
+    act(() => mockReportAiActivity({isLoading: true, stage: 'Planning'}));
+    act(() => mockReportAiActivity({isLoading: false, needsReview: true, entries: [{message: 'Ready'}]}));
+    expect(screen.getByTestId('ai-agent-status-trigger')).toHaveAttribute('aria-expanded', 'false');
 });
 
 test('candidate testing selects the Tests tab', () => {
@@ -510,15 +517,16 @@ test('candidate testing selects the Tests tab', () => {
     act(() => mockShowTests());
     expect(select).toHaveBeenCalledWith('tests');
 });
-test('closing completed progress resizes the active tab highlight without switching tabs', () => {
+test('the active tab highlight excludes the timer and stays stable when completed progress closes', () => {
     const select = jest.fn();
     const {container} = render(<BuildOutputTerminalComponent selectedTabId="ai-agent" setSelectedTabId={select}/>);
     const tab = container.querySelector('[role="tab"][data-tab-id="ai-agent"]');
     Object.defineProperty(tab, 'clientWidth', {get: () => tab.querySelector('button') ? 240 : 160});
     act(() => mockReportAiActivity({isLoading: false, stage: 'Finished', elapsedMs: 42000}));
     const indicator = container.querySelector('.bp6-tab-indicator-wrapper');
-    expect(indicator.style.width).toBe('240px');
-    fireEvent.click(screen.getByRole('button', {name: 'Close AI Coding Agent status'}));
+    expect(screen.getByTestId('ai-agent-status-trigger')).toBeInTheDocument();
+    expect(indicator.style.width).toBe('160px');
+    fireEvent.click(screen.getByRole('button', {name: 'Close AI Coding Assistant status'}));
     expect(screen.queryByTestId('ai-agent-status-trigger')).toBeNull();
     expect(indicator.style.width).toBe('160px');
     expect(tab).toHaveAttribute('aria-selected', 'true');
@@ -532,19 +540,19 @@ test('guide approval closes open progress and prevents tray requests from reopen
     const {unmount} = render(<BuildOutputTerminalComponent selectedTabId="ai-agent" setSelectedTabId={jest.fn()} codeEditor={null}/>);
     try {
         act(() => open());
-        expect(await screen.findByRole('dialog', {name: 'AI Coding Agent status'})).toBeVisible();
+        expect(await screen.findByRole('dialog', {name: 'AI Coding Assistant status'})).toBeVisible();
         act(() => mockReportAiActivity({isLoading: true, guideReviewPending: true, stage: 'Waiting for plugin guide approval'}));
-        await waitFor(() => expect(screen.queryByRole('dialog', {name: 'AI Coding Agent status'})).toBeNull());
+        await waitFor(() => expect(screen.queryByRole('dialog', {name: 'AI Coding Assistant status'})).toBeNull());
         expect(screen.getByTestId('ai-agent-status-trigger')).toBeDisabled();
         act(() => open());
-        expect(screen.queryByRole('dialog', {name: 'AI Coding Agent status'})).toBeNull();
+        expect(screen.queryByRole('dialog', {name: 'AI Coding Assistant status'})).toBeNull();
         act(() => mockReportAiActivity({isLoading: true, guideReviewPending: false, stage: 'Generating files'}));
         expect(screen.getByTestId('ai-agent-status-trigger')).toBeEnabled();
-        expect(screen.queryByRole('dialog', {name: 'AI Coding Agent status'})).toBeNull();
+        expect(screen.queryByRole('dialog', {name: 'AI Coding Assistant status'})).toBeNull();
         fireEvent.click(screen.getByTestId('ai-agent-status-trigger'));
-        expect(await screen.findByRole('dialog', {name: 'AI Coding Agent status'})).toBeVisible();
-        fireEvent.click(screen.getByRole('button', {name: 'Close AI Coding Agent status'}));
-        await waitFor(() => expect(screen.queryByRole('dialog', {name: 'AI Coding Agent status'})).toBeNull());
+        expect(await screen.findByRole('dialog', {name: 'AI Coding Assistant status'})).toBeVisible();
+        fireEvent.click(screen.getByRole('button', {name: 'Close AI Coding Assistant status'}));
+        await waitFor(() => expect(screen.queryByRole('dialog', {name: 'AI Coding Assistant status'})).toBeNull());
     } finally {
         unmount();
         window.electron.aiCodingAgent = previous;
@@ -562,4 +570,65 @@ test('test output follows the latest appended result without waiting for smooth 
     act(()=>virtualFS.build.addMessage('Latest result',false,'test'));
     await waitFor(()=>expect(output.scrollTop).toBe(1800));
     expect(output).toHaveTextContent('Latest result');
+});
+
+test('Live activity supports Escape from the timer and updates its accessible time without replacing the trigger', () => {
+    const select = jest.fn();
+    render(<BuildOutputTerminalComponent selectedTabId="output" setSelectedTabId={select}/>);
+    const trigger = screen.getByTestId('ai-agent-status-trigger');
+    trigger.focus();
+    expect(trigger).toHaveAccessibleDescription('Total elapsed time: 42 seconds');
+    act(() => mockReportAiActivity({isLoading: true, elapsedMs: 63000, stage: 'Checking the candidate'}));
+    expect(screen.getByTestId('ai-agent-status-trigger')).toBe(trigger);
+    expect(trigger).toHaveAccessibleDescription('Total elapsed time: 1 minute 3 seconds');
+    expect(trigger).toHaveFocus();
+    fireEvent.keyDown(trigger, {key: 'Escape', keyCode: 27});
+    expect(trigger).toHaveAttribute('aria-expanded', 'false');
+    expect(select).not.toHaveBeenCalled();
+});
+
+test('keyboard activation focuses the named activity close button and Escape returns to the timer', async () => {
+    const select = jest.fn();
+    render(<BuildOutputTerminalComponent selectedTabId="output" setSelectedTabId={select}/>);
+    const timer = screen.getByTestId('ai-agent-status-trigger');
+    expect(timer.closest('[role="tablist"]')).toBeNull();
+    const close = () => screen.getByRole('button', {name: 'Close AI Coding Assistant status'});
+    expect(close()).not.toHaveFocus();
+    timer.focus();
+    fireEvent.keyDown(timer, {key: 'Escape'});
+    await waitFor(() => expect(screen.queryByTestId('ai-agent-status-popover')).toBeNull());
+    fireEvent.click(timer, {detail: 1});
+    await waitFor(() => expect(close()).toBeVisible());
+    expect(timer).toHaveFocus();
+    fireEvent.keyDown(timer, {key: 'Escape'});
+    await waitFor(() => expect(screen.queryByTestId('ai-agent-status-popover')).toBeNull());
+    fireEvent.click(timer, {detail: 0});
+    await waitFor(() => expect(close()).toHaveFocus());
+    fireEvent.keyDown(close(), {key: 'Escape'});
+    expect(timer).toHaveFocus();
+    expect(timer).toHaveAttribute('aria-expanded', 'false');
+    expect(select).not.toHaveBeenCalled();
+});
+
+test('the editor timer follows the live task independently of an approval in another session', () => {
+    render(<BuildOutputTerminalComponent selectedTabId="ai-agent" setSelectedTabId={jest.fn()}/>);
+    const first = mockReportAiActivity;
+    const trigger = () => screen.getByTestId('ai-agent-status-trigger');
+    act(() => first({taskTitle: 'Check SDK', runId: 'A', isLoading: true, elapsedMs: 42000, guideReviewPending: true}));
+    expect(trigger()).toBeDisabled();
+    const rail = within(screen.getByLabelText('Assistant tasks'));
+    fireEvent.click(rail.getByRole('button', {name: 'New task'}));
+    const second = mockReportAiActivity;
+    act(() => second({taskTitle: 'Read report', runId: 'B', isLoading: true, elapsedMs: 7000}));
+    expect(trigger()).toBeEnabled();
+    expect(trigger()).toHaveTextContent('7s');
+    expect(screen.getByTestId('ai-agent-status-popover')).toHaveTextContent('Read report');
+    act(() => second({taskTitle: 'Read report', runId: 'B', hasResponse: true, entries: [{message: 'Done'}]}));
+    expect(trigger()).toBeDisabled();
+    act(() => first({taskTitle: 'Check SDK', runId: 'A', hasResponse: true, entries: [{message: 'Approved'}]}));
+    expect(trigger()).toHaveTextContent('7s');
+    fireEvent.click(rail.getByRole('button', {name: /Check SDK/}));
+    expect(trigger()).toHaveTextContent('42s');
+    fireEvent.click(rail.getByRole('button', {name: /Read report/}));
+    expect(trigger()).toHaveTextContent('7s');
 });

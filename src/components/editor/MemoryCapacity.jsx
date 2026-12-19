@@ -1,10 +1,11 @@
+import {FdoDisclosure} from '../common/FdoDisclosure';
 import React, {useState} from 'react';
 import {Button, HTMLSelect} from '@blueprintjs/core';
 
 const date = value => new Date(value).toLocaleString();
 const ref = item => item.id.slice(0, 8) + ' v' + item.revision;
 
-export default function MemoryCapacity({view, submit}) {
+export default function MemoryCapacity({view, submit, expanded}) {
     const {capacity, count, limits, entries, failures, policy} = view;
     const [rules, setRules] = useState(policy);
     const [preview, setPreview] = useState(null);
@@ -16,8 +17,7 @@ export default function MemoryCapacity({view, submit}) {
     const changed = records.filter(r => rules[r.kind] !== policy[r.kind]);
     const selected = preview?.ids && records.filter(r => preview.ids.includes(r.id));
     const full = count >= limits.entries || records.length >= limits.sources;
-    return <details>
-        <summary>Manage memory · {count}/{limits.entries} slots · {near.length} expiring within a week</summary>
+    return <FdoDisclosure data-memory="capacity" defaultOpen={expanded} summary={<>Manage memory · {count}/{limits.entries} slots · {near.length} expiring within a week</>}>
         <p>{records.length}/{limits.sources} sources · {Math.ceil(bytes / 1024)} KiB of protected history ·
             {entries.filter(e => e.strategy).length} strategies · {failures.length} failure groups ·
             {records.filter(r => r.decision).length} reviewed decisions</p>
@@ -26,9 +26,9 @@ export default function MemoryCapacity({view, submit}) {
             Strategies expire with their cases. Groups use no extra slots.</p>
         {skipped && <p role="status">Last capture skipped · {skipped}</p>}
         {full && <p>Full. Existing cases remain available. Pending checks can finish. Coding continues without new entries.</p>}
-        <details><summary>Source expiry dates</summary>
+        <FdoDisclosure summary="Source expiry dates">
             {records.map(r => <p key={r.id}>{ref(r)} · {r.kind}{r.disabled && ' · disabled'} · {date(r.expires)}</p>)}
-        </details>
+        </FdoDisclosure>
         {preview ? <>
             {preview.op === 'retention' && <>
                 <p>{Object.keys(rules).map(k => k + ' ' + rules[k] + ' days').join(' · ')}</p>
@@ -63,5 +63,5 @@ export default function MemoryCapacity({view, submit}) {
             {bundles.map(group => <Button size="small" key={group[0]} onClick={() => submit({op: 'separate', ids: group, confirmed: true})}>
                 Undo consolidation · {group.map(id => id.slice(0, 8)).join(', ')}</Button>)}
         </>}
-    </details>;
+    </FdoDisclosure>;
 }
