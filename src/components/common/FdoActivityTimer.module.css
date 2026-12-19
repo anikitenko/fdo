@@ -1,0 +1,29 @@
+.timer {
+    composes: tokens from "./FdoTokens.module.css";
+    appearance: none;
+    box-sizing: border-box;
+    display: inline-flex;
+    align-items: center;
+    justify-content: center;
+    vertical-align: middle;
+    gap: 5px;
+    min-height: var(--fdo-control-sm);
+    padding: 2px var(--fdo-space-2);
+    border: 1px solid var(--fdo-line);
+    border-radius: 999px;
+    background: var(--fdo-entry);
+    color: var(--fdo-accent);
+    cursor: pointer;
+    white-space: nowrap;
+}
+.timer time { font: 550 12px/1.4 var(--fdo-font); font-variant-numeric: tabular-nums; }
+.timer:enabled:hover, .timer[aria-expanded=true] {
+    border-color: var(--fdo-accent);
+    background: var(--fdo-tint);
+}
+.timer[aria-expanded=true] > :last-child { transform: rotate(180deg); }
+.timer:disabled { color: var(--fdo-muted); background: var(--fdo-rail); cursor: default; }
+.timer:focus-visible { outline: 2px solid var(--fdo-focus); outline-offset: 2px; }
+@media (forced-colors: active) {
+    .timer:focus-visible { outline-color: Highlight; }
+}

@@ -1,0 +1,127 @@
+# FDO Design System for the AI Coding Assistant
+
+The AI Coding Assistant is the first FDO surface to use this design. A developer should be able to see what is running, what needs a decision and what the next action will change. Keep those answers visible as the workspace moves between the editor and companion window.
+
+## Try the components
+
+With the project dependencies installed, run `npm run design:gallery` and open `test-results-design/gallery/index.html`. This single file works offline. It includes the same React components, BlueprintJS v6 styles, icons and scoped theme as the assistant. Sample data lives under [tests/design](../tests/design). The application has no gallery route or sample provider.
+
+1. Activate the timer with Enter. Read a submitted answer and close the popover with Escape.
+2. Try Light, Dark and System. Stop and resume the example. Check keyboard focus and the hover and disabled states.
+3. Use **Find a file** with the arrow keys and Enter. Clear the goal to hear the associated validation message.
+4. Expand **Changed files**, copy the code and compare the results for a completed check and a check that never ran. Approve the example and reset it.
+5. In **Section navigation**, shrink the window and open **More**. Use the arrow keys, Home and End to move through the choices. Escape returns focus to **More**. Choose a section and confirm its full label stays visible.
+
+Run `npm run test:design` with Playwright Chromium available. It builds the file, tests it in both color schemes and at 360 CSS pixels, and writes screenshots to `test-results-design/verification`.
+
+## Visual reference
+
+The screenshots show isolated test workspaces and deterministic provider responses. They capture the Electron surfaces and the separate [Light component gallery](assets/assistant/gallery-light.png).
+
+| Editor monitor | Companion window |
+| --- | --- |
+| ![Editor showing a running task and elapsed-time button](assets/assistant/task-monitor.png) | ![Conversation summarizing the proposed change to two files](assets/assistant/finops-conversation.png) |
+| [Review the zero-cost fix and its checks](assets/assistant/finops-review.png) | [Inspect a sharing decision at 200% zoom](assets/assistant/sharing-zoom.png) |
+| [Check the guide, files and run settings](assets/assistant/plugin-guide.png) | [Inspect a proposed rule and its evidence](assets/assistant/knowledge-review.png) |
+
+## Layout and language
+
+- **Editor** — the tab opens or focuses the companion window and leaves a task monitor. Shift-click to work inline. If the window cannot open, use the inline workspace. Docking restores the selected task, scroll position and draft.
+- **Tasks** — group by Needs you, In progress, Drafts and Completed. Stopped is neutral. Reuse an untouched draft of the requested type. Offer **Dismiss empty draft** only for an unused task. Never discard a prompt, attachment, pending decision or saved history to make space.
+- **Recovery** — if the last saved request has no reply, show **Unfinished** under **Needs you** and open Conversation. Start with review enabled. Never replay a request or revive a previous approval on reload.
+- **Conversation** — show the request and reply, a concise result and a single next action. Expand submitted answers in Live activity. Task-specific approvals, the timer, cancellation and navigation must refer to the same task. A background question must leave the editor usable.
+- **Task sections** — expose the current destination with `aria-current="page"`. Reserve pressed states for toggles. Show the file count beside Review and describe the checks that ran and those still pending. Leave stale results out of the navigation.
+- **Plugin guide** — show the destination, editable guide, planned files, autonomy, collaboration mode and model recipients together. Use the settings captured for this run. Keep focus on Check compatibility while it runs and announce its result. Only explicit approval can start implementation.
+- **Review** — show the selected file and line changes. Keep validation, revision requests, discard, apply and undo here. Recheck the workspace before applying or restoring. Label applied changes explicitly. A saved response alone never grants permission to write.
+- **Checks and Agent execution** — link to evidence for this attempt. Keep earlier attempts separate. In Context, switching requests must replace the entire file list and remove unrelated reports, citations and checks. A passed build says nothing about an unexecuted test. Distinguish stopped, pending, failed and completed work.
+- **Memory & Knowledge** — lead with the proposed rule, its destination and who it affects. Follow with evidence, limits and approval. Keep the full diff and source revisions available on demand. Changing the target clears consent. If the selected proposal disappears, ask for another selection. An unsaved note stays in the current editor session.
+
+Use **AI Coding Assistant** in user-facing text. Existing filenames, IPC identifiers, logging prefixes and stored preferences retain their compatibility names.
+
+### Task names
+
+Raw routing directives, JSON, approval answers and clipped prompt prefixes are an anti-pattern for task names. Derive a short local label from the first substantive user request. Use the same label in the heading, task list, compact picker, Commands, settings and Live activity. Keep it stable when the developer types a follow-up. The heading and sidebar allow two lines before truncation.
+
+For example, a repair scoped to `/index.ts` with the goal “Keep zero-cost AWS services visible” uses that goal as its title. **Repair scope · 1 file** exposes the path in Conversation. A file-only request becomes **Repair index.ts**. Exclude recognized secret values from the title. Rebuild labels from saved history without changing the original prompt, requesting a second model response or storing a separate copy.
+
+When two goals produce the same label, append a safe, distinguishing filename such as **· index.ts** or a stable number. Resolve collisions across all tasks before grouping or filtering. Keep private paths out of selectors.
+
+![The task heading wraps the developer's goal beside the completed status](assets/assistant/scoped-task-title.png)
+
+## Shared language and states
+
+[Color and type tokens](../src/components/common/FdoTokens.module.css) are scoped to components. [AssistantDesign](../src/components/editor/AssistantDesign.module.css) applies them to the task workspace, monitor, companion window and portals. Keep other FDO screens independent. The System, Light and Dark picker is temporary. Move it to shared settings at the first rollout beyond the assistant, as tracked by [#116](https://github.com/anikitenko/fdo/issues/116). System follows Electron nativeTheme without changing the OS appearance or forcing an application theme.
+
+| Role | Use |
+| --- | --- |
+| Title, heading, body, label | 19, 15, 13 and 12 px respectively. Use heading elements for navigation and reserve monospace for technical content. |
+| Spacing and targets | Use the 4, 8, 12 and 16 px steps. Prefer 32 px controls and 28 px compact controls. Wrap action rows before losing the primary action. |
+| Primary and knowledge | Teal for the main action and assistant questions. Violet for knowledge, user answers and explicit settings overrides. |
+| Warning, failure, destructive | Pair a status word with a semantic icon or description. Name the consequence. Keep a safe way to cancel. |
+| Interaction | Preserve visible focus and hover contrast in both schemes. Expose pressed, expanded, busy and disabled state. A shortcut follows the same guard as its button. |
+| Narrow windows | Use a compact picker. Let long paths wrap or scroll within code and diff regions. Keep the consent scope and actions reachable at 200% zoom. Respect reduced motion. |
+
+## Selection, focus and spacing
+
+Use the shared [FDO styles](../src/components/common/FdoTokens.module.css) on top of BlueprintJS v6. The rules apply to components that compose `tokens` and their descendants, including assistant portals. Other Blueprint surfaces retain their own behavior. Use the same FDO scope when adopting this design elsewhere.
+
+| Anti-pattern | FDO treatment |
+| --- | --- |
+| Left or right rails around a selected element, including a clipped Blueprint focus outline after a click | Use a tinted surface and stronger text for a selected row. Give the current section a single short underline. Expose selection with `aria-current`, `aria-selected` or `aria-pressed` as appropriate. |
+| Text touching a divider, underline or focus ring | Give each section label 12 px of padding on both sides, a 32 px minimum target height and 4 px between targets. Leave 8 px between the control and the baseline. |
+| A gear or other unexplained icon wrapping onto a line by itself | Keep one row of labeled sections. Reserve room for the active section and **More**. When the task rail is hidden, put **Memory & Knowledge** and **Agent settings** in the same disclosure with full names. |
+| A timer button nested inside a tab | Position the timer beside the assistant tab, outside the tablist. VoiceOver can skip a nested control even when it receives keyboard focus. Give the timer its own name and describe the elapsed time without announcing each tick. |
+| Globally suppressing focus, blurring a clicked element or drawing a second ring inside a field | Suppress Blueprint's outside outline only on pointer-focused controls matching `:focus:not(:focus-visible)`. Preserve text-entry focus. Keep one complete keyboard ring visible inside scroll boundaries, including in forced colors. |
+
+Selection persists when focus moves. Keyboard focus follows the developer. Check both states with a click, Tab, Shift+Tab and the arrow keys in both color schemes. At 200% zoom, every action must still be reachable in the dock and companion window. On the editor tab strip, explicitly pass `disabled={false}` for enabled tabs so Blueprint v6 includes them in arrow navigation.
+
+[See the compact navigation and labeled More menu at 200% zoom](assets/assistant/compact-navigation.png).
+
+## Component reference
+
+Import named components from [src/components/common](../src/components/common). Keep task identity, IPC, persistence and authorization in the host.
+
+| Component | Contract |
+| --- | --- |
+| `FdoSectionNav` | Pass a named navigation region, labeled items, current value, change handler and receiving document. Optional utilities appear under **More**. Set `--fdo-nav-utilities: 0` while the same destinations are visible in a sidebar. |
+| `FdoIconButton` | Supply an action label and a Blueprint icon. Use pressed state for toggles. |
+| `FdoField` | Wrap one labelable control. Source, help and error extend its description. Pass a visible label that matches the accessible name. |
+| `FdoMarkdown` | Render partial streams literally. Format complete responses with raw HTML parsing disabled. |
+| `FdoCodeBlock` | Highlight recognized languages, preserve source and contain overflow. Copy uses the containing window and reports failure. |
+| `FdoVerificationSummary` | Supply a report for the current attempt. Use the compact link for navigation or the full results with expandable evidence. |
+| `FdoActionBar` | Supply an accessible group label, scope, secondary actions and one primary action. Use sticky placement for long reviews. |
+| `FdoOptionList` | Supply filtered options, a selected index and a selection callback. The input owns focus and keyboard handling. Connect it to the list and use `fdoOptionId` for the active descendant. |
+| `FdoApprovalPanel` | Keep evidence and scope next to the action bar. The caller revalidates the permission and destination. |
+| `FdoTaskStatus` | Render a text label and semantic tone. Pass the status of the owning task. |
+| `FdoMetric` | Name the measurement, period and denominator. Preserve zero and identify unavailable data. |
+| `FdoActivityTimer` | Supply elapsed milliseconds and a stable action label. The host owns timekeeping and the Blueprint popover. Describe the duration without announcing each tick. |
+
+Use `FdoMessageBubble` and `FdoQuestionAnswer` for full and compact turns. Use the shared section, empty state, dialog, notification and progress components for feedback. Avoid native details/summary elements and nested actions inside disclosure triggers. Keep the panel mounted to preserve edits. An uncontrolled row reads `defaultOpen` at mount and when its `resetKey` changes. A controlled row delegates state to its parent.
+
+```jsx
+<FdoDisclosure summary="Changed files" variant="compact"
+    expanded={open} onExpandedChange={setOpen}>
+    <FileList files={files} />
+</FdoDisclosure>
+```
+
+## Keyboard and permission boundaries
+
+**Cmd/Ctrl+K** opens Commands in the assistant. Use arrows and Enter to select, Escape to return, and **Alt/Option+J** to move to the next task that needs attention. Keep IME composition and ordinary editor typing untouched. Enter sends a prompt when a selection menu is closed. Shift+Enter inserts a line break. Tab selects a suggested skill.
+
+Resolve settings one field at a time from Global → Workspace → Task. Pin a value to retain it even when it matches the parent. Inherit removes the override. The running task keeps its configuration. Sharing consent is specific to the recipient and run. A guide approval, a provider request and a workspace write are separate decisions.
+
+See the [reliability guide](AI_CODING_RELIABILITY.md) for detailed checks and [recovery instructions](AI_CODING_AGENT.md) for interrupted work. Replay [AWS FinOps](../tests/e2e/ai-finops.spec.js) and [candidate comparison](../tests/e2e/ai-candidate-review.spec.js) after a production build. Use isolated profiles and deterministic provider responses. Keep simulation out of production code.
+
+Before reusing these controls on another screen, test both window documents, an unavailable provider, long content, keyboard focus return, zoom and a screen reader. Verify that changing the target invalidates stale consent. Keep the new screen's business logic out of the shared components.
+
+### Checking a release candidate
+
+1. With VoiceOver enabled on macOS, confirm the current section is announced as a destination. At 200% zoom, open More, move to Agent settings and press Escape. Choose Learning analytics in Memory & Knowledge. Return to the task and confirm focus returns to More. Open Commands from the prompt, then press Escape to return to the prompt.
+2. Select text in the companion, dock the task and type over the selection. Use `AssistantInput` for controlled fields that travel between documents. It recreates a field created in the companion on its first return to the editor so Monaco can track focus. A draft, request or approval must survive this move.
+3. Open Live activity from the keyboard. Focus should land on its named Close button. Escape returns to the timer. An automatic opening leaves typing uninterrupted. Check the plugin guide and listen for the compatibility result before approving. Inspect native roles and focus separately from listening to the actual announcements.
+4. To opt in to [the live Codex test](../tests/e2e/ai-assistant-codex.live.spec.js), use a signed-in Codex CLI and a production build. Run the command below from the repository root. It uses a disposable editor profile, sends one synthetic FinOps question, opens the request in Context, docks the answer and checks that workspace files stayed unchanged. It can consume provider quota.
+
+```sh
+FDO_LIVE_CODEX_ASSISTANT=1 ./node_modules/.bin/playwright test tests/e2e/ai-assistant-codex.live.spec.js --workers=1 --retries=0
+```

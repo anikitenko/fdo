@@ -26,7 +26,7 @@ export function observeRepair(request, step, before, changes, protectedTests = f
     if (!channel) return;
     // Saved direct edits resume through workspace validation. Their logical
     // step and task stay the same even when the transport request changes.
-    const accepted = enqueue(async () => (await channel)?.({op: 'accepted', task, step: repair ? 'repair' : step,
+    const accepted = enqueue(async () => (await channel)?.({op: 'accepted', task, attemptId: request.requestId, step: repair ? 'repair' : step,
         ...(request.assistantId && {assistantId: request.assistantId}), scoped: !!request.repairPaths, protectedTests, before: source(before), changes: source(changes)}));
     let checked, applied;
     async function advance(previous, command) {

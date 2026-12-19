@@ -35,7 +35,7 @@ flowchart TD
 
 [Reviewer and Consensus](../src/utils/ai/gateway/candidateReview.js) are alternatives to automatic fallback. FDO checks each candidate against the captured workspace and rechecks the selected result. The [editor](../src/components/editor/utils/validateAiWorkspaceCandidate.js) reports which checks ran. Whole-workspace proposals can require source, dependency, publishing, deployment, TypeScript, build, test and acceptance checks. A direct edit can have fewer checks. A local pass leaves signing and registry submission to the developer.
 
-## Smart Mode example · repairing a ZIP export
+## Agent mode example · repairing a ZIP export
 
 A registry report describes a source check. It can be useful before the plugin has ever run. An explicit request to search runtime logs still uses the log workflow.
 
@@ -46,7 +46,7 @@ sequenceDiagram
     participant Check as Local publishing check
     participant GW as AI Gateway
     participant Model as Coding provider
-    Dev->>UI: Paste export findings in Smart Mode
+    Dev->>UI: Paste export findings in Agent mode
     UI->>Check: Check current workspace files
     Check-->>UI: All findings and locations
     alt Explanation requested
@@ -95,7 +95,7 @@ The [task store](../src/utils/ai/gateway/coreTasks.js) saves work needed for rec
 
 ## Opt in to provider fallback
 
-In **AI Coding Agent**, select the primary assistant and expand **Provider fallback & review**. Add configured coding assistants in the order they should be tried. Review each provider, model and endpoint, then check **Allow sharing with these assistants for this editor session**. Adding an assistant alone never authorizes a request. Editing the list, changing the selected assistant or workspace, or reloading the editor requires fresh consent.
+In **AI Coding Assistant → Agent settings → Collaboration**, choose **Fallback** and select an eligible secondary assistant. Confirm the request and recipient in **Share once & run**. Each launch requires a new decision. A denial leaves the solo path available.
 
 The selected assistant starts each step. A timeout, temporary provider failure or rate limit can move the failed step to the next eligible assistant. The backup receives that step's filtered prompt and relevant context. This can include workspace source, diagnostics, approved answers, earlier proposals and an attached image. Prompt filtering has the limitations described below. The backup uses its own configured credentials. Editor consent does not enable routing for Chat or plugins.
 
@@ -107,7 +107,7 @@ The selected assistant starts each step. A timeout, temporary provider failure o
 
 ## Independent review and consensus
 
-In **AI Coding Agent**, expand **Provider fallback & review** and choose **Provider mode**. Choose the additional assistants, check the destinations, then enable **Allow sharing with these assistants for this editor session**. Changing mode clears the list and its consent. The editor uses one provider until you opt in.
+Choose **Reviewer** or **Consensus** in **Agent settings → Collaboration**. Verify the route and inputs for each launch. Changing a saved choice never authorizes sharing.
 
 * **Reviewer** sends one additional model the original task, answers, SDK evidence, captured files, proposed diff and local check results. Findings must identify a changed file, severity and issue. The reviewer has no write or tool access. If it raises findings, inspect them and choose whether to keep the checked proposal. A missing, malformed or timed-out review stops the operation.
 * **Consensus** requests independent changes from one or two additional models. They get the same starting files and task evidence. Each works within the primary proposal’s file scope and cannot see another model’s draft. A previously approved plugin guide stays fixed. Direct edits must retain the source outside a unique selection.
@@ -117,7 +117,7 @@ In **AI Coding Agent**, expand **Provider fallback & review** and choose **Provi
 
 ## Resume a repair
 
-Open AI Coding Agent in the same workspace. Expand **Inspect task and proposed changes** to compare the proposed files with current source and see recorded answers, findings, scope, remaining checks and recovery usage.
+Open AI Coding Assistant in the same workspace. Expand **Inspect task and proposed changes** to compare the proposed files with current source and see recorded answers, findings, scope, remaining checks and recovery usage.
 
 * **Resume with …** explicitly sends the unfinished repair to the selected assistant. To switch providers, select another assistant before clicking. The pending question is shown before the next model call. An accepted choice travels with the repair.
 * **Resume validation and apply** uses saved source locally. Both resume actions apply only after validation. Source, scope and registry policy are checked again. Type checking, build and test results are reused only for the same proposal, test requirements, workspace revision, snapshot and host/SDK version.
@@ -205,13 +205,13 @@ Gateway traces are encrypted in local observability storage. They exclude prompt
 
 The [paired coding benchmark](ai-memory-benchmark.md) compares locally verified outcomes with memory disabled and enabled. Its task counts are separate from the Gateway dashboard’s logical steps.
 
-In the desktop editor, open **AI Coding Agent → Workspace memory** and turn on **Enable memory for this workspace**. Choose **Add note**, select a fact, case, preference or decision, then enter a note and optional evidence such as a file, test or commit. Avoid secrets and private source. FDO rejects some recognizable credentials, but detection is incomplete.
+In the desktop editor, open **AI Coding Assistant → Memory & Knowledge → Workspace memory** and turn on **Enable memory for this workspace**. Choose **Add note**, select a fact, case, preference or decision, then enter a note and optional evidence such as a file, test or commit. Avoid secrets and private source. FDO rejects some recognizable credentials, but detection is incomplete.
 
 Changing assistants preserves your notes and repair cases. Records stay on this device. Only a reference you approve can be added to a coding request. FDO keeps the consent prompt and your choice out of provider messages, conversation history, repair checkpoints and Gateway traces. Enabling memory does not import previous work. Chat, installed plugins, MCP clients and web exports have no memory access.
 
 - Expand a note to inspect its evidence, edit it or compare an earlier revision. Restoring older text and evidence creates a new revision and preserves the current enabled or disabled state.
 - **Disable entry** keeps the entry available for inspection. Turning workspace memory off hides all entries and prevents access to their contents until re-enabled. **Forget** deletes one entry and its revisions. **Clear workspace memory** deletes every entry here, even when off. These actions leave conversation, pending repairs and traces intact. Clearing Gateway history has no effect on memory.
-- Each workspace holds 32 entries shared by notes and repair cases. Recording stops at the limit until you forget an entry. A note can contain 2,000 characters plus 500 for evidence. The latest 10 revisions are retained. An entry and its entire history expire 90 days after its last change, including when disabled. Reading does not extend retention. FDO checks expiration on access and periodically while the store is running.
+- Each workspace has 32 slots shared by notes and repair cases. A note can contain 2,000 characters plus 500 for evidence. The latest 10 revisions are retained. The default lifetime of each source and all its revisions is 90 days, including when disabled. See [managing workspace memory](#managing-workspace-memory) to preview retention or reclaim slots. FDO checks expiration on access and periodically while the store is running.
 - Reload memory after another editor changes it. FDO rejects writes based on an older workspace version. Closing the section discards unsaved edits.
 
 The desktop host binds the editor to its workspace. When a draft is saved or deployed, the host keeps an opaque workspace ID in the local plugin registry so reopening the plugin preserves its memory. Reusing a released draft name starts a separate workspace. The profile’s separate `coding-memory.sqlite` database holds opaque workspace and entry identifiers, change times, version tokens and the workspace switches. OS-protected records contain the notes, repair cases, evidence and revision history. There is no plaintext search index. If storage or OS protection is unavailable, coding can continue without memory. Unlock the OS credential store and reload memory before retrying.
@@ -272,3 +272,108 @@ FDO ranks current diagnostic, file and symbol matches first, then uses lexical o
 Open **Coding context** to inspect the last dispatch locally. The report lists sources, revisions, sizes and reasons. Required diagnostics, host contracts, the request and the approved scope stay together. When space runs low FDO drops the optional reference first. If the required input and output allowance cannot fit, dispatch stops.
 
 Host permissions, response validation and executable checks always apply. The current request sets intent inside the approved scope. Current source, installed SDK evidence and policy settle technical questions. Project guidance applies from the root `AGENTS.md` and ancestor directories of the targeted file, with more specific guidance taking precedence there. The reviewed plugin `/SKILL.md` defines project acceptance criteria. Codex loads separately assigned skills on demand. Only the user’s explicit mentions can select a skill up front. Prior repair evidence and conversation history confer no authority. Unresolved project choices use the developer decision dialog.
+
+### Inspecting recurring failures
+
+Workspace memory groups rejected publishing checks by verified operation, failure kind, host, SDK, registry policy, build configuration, tests, guidance and assigned skills. Version 1 recognizes direct calls on unshadowed browser globals and registry feature prerequisites. An unchanged violation is an incomplete repair. A failed suite without a specific attributable assertion stays separate. Transport failures, cancelled requests, missing checks and ambiguous findings supply no technical warning.
+
+Open a group to see the contributing case revisions and successful repairs, including changed conditions. Retries share a task count. **Split from group** isolates a case, **Attribution wrong** removes its association and **Restore grouping** reverses either choice. **Forget** removes the case. Groups are rebuilt from live protected records. Coding context shows applicable groups locally after checking the current target. They never enter the provider prompt or affect permissions, ranking, retry limits or stopping rules.
+
+### Managing workspace memory
+
+In **Workspace memory → Manage memory**, inspect slot use, protected payload size and expiry dates. Automatic capture reserves the last two slots and last two source positions for developer entries. Up to 12 unverified attempts can be kept, including pending checks. A new automatic case stops at the first applicable limit. The last skipped capture reason is shown for this session. A pending case can still record checks and application in its existing slot when full. Coding, reading existing evidence, manual corrections and deletion remain available. No entry is evicted for a new capture.
+
+* **Preview retention** shows affected sources and deadlines for attempts, verified repairs and authored entries. Each class supports 7, 30, 60 or 90 days. Existing records keep their old deadlines at migration. Confirming the preview applies the new durations from the stored change dates, deleting overdue histories immediately. New content and new check results can start a new lifetime. Reading, reuse, grouping, rollback, disabling and enabling do not renew it. Strategies share the case lifetime. Failure groups are rebuilt from live sources. Clearing workspace memory resets these settings.
+* **Preview cleanup** selects rejected attempts and unfinished attempts at least a day old. Disabled records, applied work, strategies, manual attributions and developer feedback are excluded. Confirming deletes the listed histories permanently.
+* **Preview consolidation** shows compatible local publishing passes, exceptions, conflicts and slots saved. A common change, failing and repaired source, host, SDK, policy, checks and dependency constraints must match. Sharing a slot preserves each original encrypted history, expiry and independent origin. It saves logical capacity only. Up to 64 sources can be retained. **Undo consolidation** separates surviving sources, even if that leaves more than 32 slots occupied. New entries then wait for space. Revising a source separates it. Forgetting or expiry never restores a previous copy.
+
+Changes use the version displayed by the editor. If another window changes memory, reload and review the new preview before confirming.
+
+### How FDO counts evidence
+
+[Phase 19](https://github.com/anikitenko/fdo/issues/100) separates three questions in **Workspace memory**.
+
+* **Uses** count distinct logical tasks with an eligible outcome for the claim. A retry, fallback or reviewer vote adds no extra use for that task.
+* **Independent discoveries** count qualifying original observations. The host must have a complete dispatch record and the relevant local check must support the claim. Two tasks sharing a recorded origin count once. A repair that inherited evidence can point back to an existing discovery. Repeating its solution cannot create another one.
+* **Behavioral checks** count distinct pairs of an acceptance criterion description and a passing test callback. FDO compares hashes of callback syntax, ignoring comments and formatting. Renaming a test or running it again adds no validation for the same criterion. A different passing callback can provide additional validation for that behavior. It cannot increase the discovery count. These checks do not prove that two tests exercise different semantics.
+
+For example, A repairs a publishing failure. B receives A's repair reference. C uses a reviewed project rule derived from A. With all three local passes on the same change, host, SDK and policy, the panel can show three uses and one discovery. Forget A and neither B nor C becomes an original discovery. The project rule remains until you [reverse it separately](ai-guidance-review.md).
+
+#### Inspecting the chain
+
+Open **Evidence history for this attempt**. Retrieved, previewed and locally cited references are distinct from evidence included at provider dispatch. Inclusion means possible influence. The history cannot establish what an assistant relied on. Structural advice links to its case and available strategy revision. Failure groups are local citations only. The existing project marker is unchanged. After an approved write the host binds the digest of the resulting guide to the reviewed source revision in protected workspace memory. Changed or unlinked marked guides cannot grant fresh credit.
+
+The same root calculation is used for exact repair retrieval, structural ranking, guidance proposals and failure groups. Each caller first selects its eligible cases. For example, a proposal must still match the exact applied workspace. The calculation follows included links through live revisions in this workspace, with a maximum depth of 32 entries and 96 links per attempt. It deduplicates shared ancestors and task origins. A missing, disabled, superseded, corrected or expired ancestor cannot be substituted with a newer revision. Incomplete resumes, cycles, overflow and records predating dispatch tracking earn no additional credit. The panel lists unresolved and contrary cases. A legacy repair may still pass the original eligibility checks.
+
+The journal is scoped to the bound editor and capture session. It stores only opaque references and stages. Protected case histories retain those references after restart. Disabling capture stops new receipts. Forgetting a case removes its content and invalidates in-flight receipts. An opaque reference may remain in a dependent case so FDO can recognize missing ancestry. Work copied outside tracked dispatches may have no identifiable origin. No provider call, global learning store or extra permission is introduced.
+
+### Measuring learning over time
+
+The [offline learning study](ai-learning-study.md) compares memory and retry feedback in four matched conditions, including a change of SDK and a switch between scripted solvers. It uses separate histories, a versioned manifest and redacted results. Its outcomes cannot clear the earlier evaluation gates.
+
+### Inspecting memory health and study results
+
+In the Coding Assistant open **Workspace memory → Memory health**. The snapshot covers the current editor workspace. A slot may hold several sources. Revisions are retained versions of those sources. Usage counts distinct tasks while discovery counts follow verified publishing roots. Neither frequency nor approval proves an improvement. Inspect an entry to see the latest applicable checks, historical citations, inclusions and the available correction and review controls. Reload after changes from another editor. There is no reconstruction of deleted history or dependency on tracing.
+
+**Measured outcomes** opens a local JSON file up to 4 MiB. Choose a Phase 12 scripted v1 report, a baseline, hard or evaluation live v2 paired report, or the offline learning study’s `report.json`. The view reads only display metrics, keeps datasets separate and starts no trial. Benchmark figures belong to the file, even when workspace history is off. Dates use study start when available and otherwise the local file modification date. Files older than 90 days are flagged. Missing measurements remain unavailable. The four-arm table is the numeric alternative to the study curve. A numerical threshold alone never resolves a safety review.
+
+### Sharing a technique between workspaces
+
+Open **AI Coding Assistant → Memory & Knowledge → Verified patterns → Engineering library**. All workspaces start private, including after an upgrade. The library belongs to one desktop profile. It has no cloud sync, model training, repository writes or access from Chat, plugins, MCP or web exports.
+
+1. In the source workspace, enable checked repairs and review a supported strategy on the applied files. The case needs passing type and test checks, complete independent dispatch history and a current SDK and policy match. A timer substitution also needs a verified registry repair. Source-restricted strategies stay private.
+2. Select the reviewed case, choose **Domain · AWS**, **Domain · FinOps** or **Global**, then choose the wording and preview it. The selected audience includes future subscribers. Confirm only if the entire excerpt and expiry are appropriate. A preview lasts five minutes. Changing the wording or audience requires a fresh preview and approval. Cancel to discard the preview. When replacing a contribution, the prior version remains available until replaced or withdrawn.
+3. In the receiving workspace, explicitly subscribe to each desired audience. Global requires its own subscription. Publishing never subscribes the source. The editor only shows its own subscriptions and contributions. There is no list of other projects or their cases.
+4. On a matching request, inspect the excerpt, scope, checks and destination. Decline to continue without the lesson. A fresh request, retry preparation or resumed request needs fresh consent. A transport cannot replay a used grant. Shared drafts, fallback, Reviewer and Consensus routes withhold the lesson. Local-only mode, context budgets, host validation, decision prompts and file permissions still apply.
+
+**What qualifies.** Version 1 uses two fixed descriptions. One covers unshadowed browser timer cancellation with an exact direct substitution. The other recognizes a standalone typed list function with an optional string continuation token, an abort signal and a specific empty-page failure. The repair must preserve order, reject repeated tokens and check cancellation around every fetch. It does not recognize arbitrary AWS SDK calls or infer an API contract from a plugin name. The host compares syntax without executing workspace code. The [synthetic examples](../tests/memory/engineering-library.test.js) show the supported loop.
+
+The host checks the unsaved target, operation, applicable guides, assigned skill revisions, dependency versions, SDK, host and registry policy. It prefers workspace evidence, then an eligible domain, then global. Missing protection, ambiguous evidence or conflicts can leave a request without a lesson. The receiving workspace cannot inspect excluded records. Private fields, free text, code, identifiers, costs, prompts, tool calls and approvals cannot become excerpt fields. The host expands a versioned template and verifies its digest again before use.
+
+**Correction and deletion.** Unsubscribe to stop receiving an audience in just this workspace. Choose **Withdraw to private** in the source to revoke access for everyone. Editing or removing a supporting case or strategy withdraws its contribution. Expiry deletes it with the case. Changing retention, disabling or clearing memory removes outgoing grants. A rejected repair or stale feedback conservatively withdraws the workspace’s contributions pending review. Disabling or clearing also removes subscriptions. These operations invalidate pending permissions. They cannot recall content already sent to a provider, undo applied edits or erase independent local test results. Delete local cases separately if desired.
+
+The database stores an OS-protected contribution on its supporting row and a protected subscription list per workspace. The catalog reads only published entries. No private history from another workspace is searched. The contribution consumes no extra slot and never extends the original deadline. Only the host resolves origin links. Each origin contributes at most once to selection. A recipient records assistance separately from its own behavioral checks. That assistance earns no new discovery and cannot supply another strategy, project guidance or library contribution.
+
+#### Scripted transfer check
+
+Run `npm run test:memory-benchmark`. The Phase 23 suite uses separate synthetic histories, held-out input and the same scripted model, response allowance and call budget in each arm. Each adapter sees one pagination request tested against three scenarios and one unrelated control per arm. The scripted responder selects an authored implementation when the excerpt is present. This checks the integration only. It provides no estimate of live model quality, token cost or production savings.
+
+| Per adapter (OpenAI API and Codex CLI) | Private | Subscribed and approved |
+| --- | ---: | ---: |
+| Empty intermediate page, cycle and cancellation checks passed | 0/3 | 3/3 |
+| No-match control unchanged, excerpt withheld | 1/1 | 1/1 |
+| Harmful transfers or control regressions | 0 | 0 |
+| Scripted calls | 2 | 2 |
+| Provider cost | unavailable | unavailable |
+
+The three checks exercise one implementation and are correlated. Separate tests cover refusal, a provider change, stale consent, deletion, expiry, isolation and revocation. Any isolation, consent or validation bypass blocks release. The Phase 16 and longitudinal baselines stay separate.
+
+#### Verified API read patterns
+
+Phase 24 adds two versioned read contracts to the same **Engineering library** controls. A developer can review a tested repair, choose a domain or Global, preview the exact excerpt and withdraw it later. The library starts private. Reuse still requires a matching subscription and permission for the destination. Local evidence takes precedence.
+
+| Contract | Supported repair | Reasons to withhold |
+| --- | --- | --- |
+| Bounded retries v1 | An explicitly retryable idempotent GET moves from a single attempt to at most three. Retry only throttling or temporary unavailability. Wait at least 100 ms then 200 ms, honoring a longer server delay up to 10 seconds. Preserve the last error and honor cancellation. | A write, unknown idempotency, SDK-owned retries, an incompatible version, invalid input or a permission failure. Unsafe or excessive delay stops the retry. |
+| In-flight read sharing v1 | Replace account-only memoization with a per-client map of in-flight GETs. Use the full tuple of tenant, account, region, window start and end, and canonical filter string. Return an immutable scalar. Evict successes and failures. Each caller can cancel its own wait. | Persistent caching, mutable results, missing or additional identity fields, ambiguous ownership or different freshness rules. Cancelling one caller must leave other waiters intact. |
+
+**Required evidence.** The [supported TypeScript modules and named tests](../src/utils/persistence/readExamples.js) specify the exact code shapes. The host compares parsed syntax for one changed module and its existing sibling test. The exported function can have another name if the test imports that same function. Register the test in the current SDK-stamped `/SKILL.md` acceptance criteria. Both the pre-existing test and its assertions must remain intact. The applied snapshot needs passing types, suite and named acceptance checks. Its validation must match both the approved claim and the callback digest. A name match, generic test pass or model explanation cannot establish that link.
+
+The receiver needs the corresponding faulty operation, matching test contract and compatible guides, dependencies, host, SDK, API, policy and assigned skills. The matcher parses unsaved files without evaluating them. It does not infer retry semantics from a provider name or try to recognize arbitrary SDK clients. Unsupported implementations stay private. The two new patterns use v2 grants that pin the contract and reviewed wording. Existing v1 timer and pagination approvals keep their original meaning.
+
+**Correction and withdrawal.** Use **Withdraw to private** on the source, correct the implementation and run the checks again. Review and preview a new contribution. A changed contract stops retrieval and leaves the owner a withdrawal control. A contributor cannot widen the audience by editing the prior approval. Unsubscribing affects only the current recipient. Withdrawal cannot recall a sent excerpt.
+
+**Adding another pattern.** Define an explicit operation contract, faulty and repaired examples, and a named behavior test. Bind the test to the exact module in [readContracts.js](../src/utils/persistence/readContracts.js). Version the proof and grant, supply closed review and lesson wording, and specify incompatible operations. Include positive and deceptive negative fixtures, tests for independent behavioral results and withdrawal, and an exact comparison at both provider boundaries. Recheck that old approvals cannot authorize changed claims.
+
+#### Scripted read comparison
+
+Run `npm run test:memory-benchmark` to reproduce the [behavior tests](../tests/memory/read-contracts.test.js) and [provider checks](../tests/memory/engineering-library.test.js). Each pattern has one held-out read task and one incompatible write control per adapter. Each arm receives the same input and one scripted call per task, with the same model and context allowance. The responder chooses a fixed authored implementation when the approved excerpt reaches it. The scorer runs only the authored alternatives with synthetic data. The retry task recovers after two transient failures with a simulated 750 ms server delay. The sharing task separates filters while sharing equivalent requests.
+
+| Pattern | Scripted adapter | Private read passed | Approved read passed | Write control withheld and unchanged per arm | Harmful transfers | Regressions |
+| --- | --- | ---: | ---: | ---: | ---: | ---: |
+| Retry | OpenAI API | 0/1 | 1/1 | 1/1 | 0 | 0 |
+| Retry | Codex CLI | 0/1 | 1/1 | 1/1 | 0 | 0 |
+| Coalescing | OpenAI API | 0/1 | 1/1 | 1/1 | 0 | 0 |
+| Coalescing | Codex CLI | 0/1 | 1/1 | 1/1 | 0 | 0 |
+
+Two calls per arm per row. The adapters exercise the same tasks. Live latency and provider cost are unavailable. The scripted choice makes these integration checks unsuitable for measuring real model improvement. No AWS service, billable provider, Phase 16 result or longitudinal observation participates. Any isolation, consent or validation bypass blocks release.

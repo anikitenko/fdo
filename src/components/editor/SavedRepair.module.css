@@ -22,14 +22,14 @@
 .heading strong { font-size: 16px; }
 .actions button { max-width: 100%; }
 .actions button:last-child { margin-inline-start: auto; }
-.card summary {
+.card [data-fdo-trigger] {
     cursor: pointer;
     font-weight: 600;
     padding: 5px 0;
     width: fit-content;
     max-width: 100%;
 }
-.card summary:focus-visible { outline-offset: 2px; }
+.card [data-fdo-trigger]:focus-visible { outline-offset: 2px; }
 .details {
     display: grid;
     grid-template-columns: 132px minmax(0, 1fr);

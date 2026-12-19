@@ -84,7 +84,7 @@ async function probe(durationMs, waitMs, artifactDir, contentMode) {
         const page = await openEditorWithMockedIPC(app, {__useRealAssistants: true});
         page.setDefaultTimeout(15000);
         disposeObserver = await observeLiveAiPage(app, page, record);
-        await page.getByRole("tab", {name: "AI Coding Agent", exact: true}).click();
+        await page.getByRole("tab", {name: "AI Coding Assistant", exact: true}).click();
         await page.locator("#action-select").selectOption("generate");
         await page.getByLabel("Changes", {exact: true}).selectOption("review");
         await page.locator("#prompt-input").fill("Check local editor streaming responsiveness.");

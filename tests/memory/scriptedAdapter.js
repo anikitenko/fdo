@@ -30,7 +30,7 @@ export function scriptedReply(prompt, {intent, code, path}, call) {
 
 // Use both production Smart Mode dispatch paths. Substitute the process and
 // API stream at the boundary, including the CLI's newline-delimited frames.
-export function session(provider, state, directory, task, observed, chat) {
+export function session(provider, state, directory, task, observed, chat, reply = scriptedReply) {
     const {app, ipcMain} = require('electron');
     const {settings} = require('../../src/utils/persistence/store');
     const {editorContextAccess} = require('../../src/ipc/codingMemory');
@@ -51,7 +51,7 @@ export function session(provider, state, directory, task, observed, chat) {
         observed.transports.push(transport);
         if (observed.transports.length > 4) throw new Error('Exceeded provider budget');
         observed.prompts.push(prompt);
-        return scriptedReply(prompt, input, observed.transports.length);
+        return reply(prompt, input, observed.transports.length);
     };
     chat.mockReset().mockImplementation(async prompt => ({
         stream: [{type: 'content', content: answer('openai', prompt)}], complete: async () => ({}),
