@@ -1006,3 +1006,15 @@
     .activityHeader > [data-tone] { padding: 2px 5px; }
     .assistantActivity .ai-agent-status-current { padding: 10px; }
 }
+
+/* Preserve composer space at high zoom while the assistant is docked. */
+@media (max-width: 760px) {
+    .grid-container:has([data-assistant-layout]) {
+        grid-template-columns: 25vw 2px minmax(0, 1fr) !important;
+    }
+}
+@media (max-height: 480px) {
+    .inner-editor-terminal-grid:has([data-assistant-layout="split"]) {
+        grid-template-rows: minmax(0, 1fr) 2px 90% !important;
+    }
+}

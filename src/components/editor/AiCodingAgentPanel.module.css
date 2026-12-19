@@ -719,11 +719,28 @@
     grid-template-rows: minmax(0, 1fr) auto;
     --pad: clamp(14px, 2.5cqw, 32px);
 }
+.workbench:has(> .floating-progress) {
+    grid-template-rows: minmax(0, 1fr) auto auto;
+}
 .workbench .floating-progress {
-    grid-area: 1 / 1 / 2 / 2;
-    max-height: calc(100% - 16px);
+    position: static;
+    grid-area: 2 / 1;
+    width: auto;
+    margin: 4px var(--pad);
+    max-height: min(240px, 36cqh);
+    box-shadow: none;
+    overflow: auto;
+}
+.workbench :is(.floating-progress-summary, .floating-progress-activity) {
+    flex: none;
+    max-height: none;
+    overflow: visible;
 }
 .workbench .ai-coding-agent-panel {
+    overflow-anchor: none;
+    margin-block: 4px;
+    height: auto;
+    min-height: 0;
     flex: 1;
     padding: 0 var(--pad);
     scrollbar-gutter: auto;
@@ -757,7 +774,7 @@
 }
 .workbench .conversation-history > [data-fdo-disclosure] { margin: 0; padding: 0; border: none; }
 .workbench .conversation-message {
-    margin: 0 0 19px;
+    margin: 0 0 12px;
     line-height: 1.55;
     border: 0;
 }

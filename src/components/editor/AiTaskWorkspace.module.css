@@ -175,3 +175,7 @@
 @media (forced-colors: active) {
     .rail .item[aria-current=true] { outline: 1px solid Highlight; outline-offset: -2px; }
 }
+
+@media (max-height: 480px) {
+    .frame { min-height: 110px; }
+}

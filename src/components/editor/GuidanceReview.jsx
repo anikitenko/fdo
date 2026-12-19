@@ -125,15 +125,15 @@ export default function GuidanceReview({draft, editor, token, invoke, busy, canc
     const canApprove = proposal && !existing && (!proposal.draftOnly || skill);
     const title = reverse ? 'Review removal' : skill ? 'Proposed skill draft' : existing ? 'Existing guidance' : 'Proposed addition';
     return <div className={styles.proposal} data-reverse={reverse}>
-        <div className={styles.row}>
+        <div className={styles.destination}>
             <h3>{title}</h3>
+            <small>{audience[destination]}</small>
             {!reverse && draft.destination === 'workspace' && <select aria-label="Guidance destination"
                 value={destination} disabled={working || busy} onChange={e => { approve(false); choose(e.target.value); }}>
                 <option value="workspace">Workspace rule</option>
                 <option value="skill">Reusable skill draft</option>
             </select>}
         </div>
-        <small>{audience[destination]}</small>
         {busy ? <small role="status">Review will refresh when the workspace is idle.</small> :
             !proposal && !error && <small role="status">Checking the current workspace…</small>}
         {error && <FdoNotification intent="warning" role="alert">{error}</FdoNotification>}

@@ -1245,6 +1245,35 @@ export default function AiCodingAgentPanel({ taskId = initialTask, taskActive = 
         }
     };
 
+    // Remember the reader's position before a large reply or a window resize
+    // changes the distance to the end of the transcript.
+    React.useLayoutEffect(() => {
+        const panel = panelContentRef.current;
+        if (!writeGate || !taskVisible || taskSection !== 'Conversation' || !panel) return;
+        const Observer = panel.ownerDocument.defaultView?.ResizeObserver;
+        if (!Observer) return;
+        const atEnd = () => panel.scrollHeight - panel.scrollTop - panel.clientHeight <= 24;
+        let following = atEnd();
+        let width = panel.clientWidth;
+        let height = panel.clientHeight;
+        const remember = () => {
+            // Chromium can dispatch scroll before resize during zoom.
+            if (width === panel.clientWidth && height === panel.clientHeight) following = atEnd();
+        };
+        const observer = new Observer(() => {
+            width = panel.clientWidth;
+            height = panel.clientHeight;
+            if (following) panel.scrollTop = panel.scrollHeight;
+        });
+        panel.addEventListener('scroll', remember);
+        observer.observe(panel);
+        if (panel.firstElementChild) observer.observe(panel.firstElementChild);
+        return () => {
+            observer.disconnect();
+            panel.removeEventListener('scroll', remember);
+        };
+    }, [taskVisible, taskSection, !!writeGate]);
+
     const scheduleRequestTimeout = (provider = "") => {
         clearRequestTimeout();
         if (pendingDecision.current) return;

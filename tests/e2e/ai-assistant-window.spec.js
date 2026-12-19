@@ -80,6 +80,22 @@ test('floating assistant preserves its draft, shares the IDE session, and redock
         await expect(prompt).toBeVisible();
         await expect(prompt).toHaveValue('Check the cost filter');
         expect(await prompt.evaluate(input => [input.selectionStart, input.selectionEnd])).toEqual([10, 14]);
+        const editorHandle = await app.browserWindow(editor);
+        const saved = await editorHandle.evaluate(win => {
+            const state = {size: win.getContentSize(), zoom: win.webContents.getZoomFactor()};
+            win.setContentSize(1024, 768);
+            win.webContents.setZoomFactor(2);
+            return state;
+        });
+        try {
+            await expect.poll(() => editor.evaluate(() => innerWidth)).toBe(512);
+            await expect(prompt).toBeInViewport({ratio: 0.99});
+        } finally {
+            await editorHandle.evaluate((win, state) => {
+                win.webContents.setZoomFactor(state.zoom);
+                win.setContentSize(...state.size);
+            }, saved);
+        }
         await prompt.focus();
         await expect(prompt).toBeFocused();
         await prompt.fill('');
@@ -330,7 +346,9 @@ test('floating assistant preserves its draft, shares the IDE session, and redock
             const panel = element.parentElement.getBoundingClientRect();
             const bounds = element.getBoundingClientRect();
             const composer = element.nextElementSibling.getBoundingClientRect();
-            return bounds.right <= panel.right && bounds.bottom <= composer.top && bounds.width <= panel.width && bounds.height <= panel.height;
+            const transcript = element.previousElementSibling.getBoundingClientRect();
+            return transcript.height > 0 && transcript.bottom <= bounds.top && bounds.right <= panel.right &&
+                bounds.bottom <= composer.top && bounds.width <= panel.width && bounds.height <= panel.height;
         })).toBe(true);
         await expect(editor.getByRole('dialog', {name: 'AI Coding Assistant status'})).toHaveCount(0);
         await working.getByRole('button', {name: 'Return to editor'}).click();

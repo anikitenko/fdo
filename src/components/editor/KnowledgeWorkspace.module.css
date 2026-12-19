@@ -202,3 +202,13 @@
     .queue { grid-template-columns: 1fr; }
     .history button { flex-wrap: wrap; }
 }
+
+.headerActions, .workspace header strong {
+    display: flex;
+    align-items: center;
+    flex-wrap: wrap;
+    gap: 8px;
+}
+.sectionHeader, .destination { display: grid; gap: 8px; min-width: 0; }
+.destination small { color: var(--dim); }
+.awaiting { color: var(--fdo-warning, var(--ink)); }

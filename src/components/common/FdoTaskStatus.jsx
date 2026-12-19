@@ -4,9 +4,9 @@ import {FdoStatusBadge} from './FdoControls';
 // Task headers, Live activity and other task surfaces use the same vocabulary.
 export function statusTone(status) {
     switch (status) {
-        case 'Running': return 'active';
-        case 'Ready for review':
-        case 'Approval needed': return 'review';
+        case 'Running':
+        case 'Ready for review': return 'active';
+        case 'Approval needed': return 'warning';
         case 'Completed':
         case 'Finished': return 'success';
         case 'Unfinished':

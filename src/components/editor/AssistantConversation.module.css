@@ -47,7 +47,9 @@
     padding: 10px 10px 8px;
     z-index: 2;
 }
-.composer:focus-within {
+.composer textarea:global(.bp6-input):focus-visible { outline: none; }
+.composer:has(textarea:focus-visible) { outline: 2px solid var(--fdo-focus); }
+.composer:has(textarea:focus) {
     border-color: var(--coding-accent);
     box-shadow: 0 0 0 3px color-mix(in srgb, var(--coding-accent) 10%, transparent);
 }

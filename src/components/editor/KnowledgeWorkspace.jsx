@@ -84,9 +84,9 @@ function KnowledgeMap({view, queue, target, go, context}) {
             <div className={s.row}>
                 {proposal && <FdoButton primary onClick={() => go('inbox', entry.id)}>
                     {proposal.state === 'Pending' ? 'Review proposal' : 'View decision'} <Icon icon="arrow-right" size={12}/></FdoButton>}
-                {node.page !== 'inbox' && <button onClick={() => go(node.page, entry.id)}>
-                    {node.page === 'memory' ? 'Inspect source' : sections[node.page][0]}</button>}
-                <button onClick={() => go('analytics')}>Explore results</button>
+                {node.page !== 'inbox' && <FdoButton onClick={() => go(node.page, entry.id)}>
+                    {node.page === 'memory' ? 'Inspect source' : sections[node.page][0]}</FdoButton>}
+                <FdoButton onClick={() => go('analytics')}>Explore results</FdoButton>
             </div>
         </div>
     </>;
@@ -141,7 +141,8 @@ function ReviewInbox({view, queue, target, go, guidance, invoke, submit, busy, d
         <FdoButton variant="quiet" onClick={() => go('map', item.id)}><Icon icon="diagram-tree" size={14}/>View on map</FdoButton>
     </div>;
     return <>
-        <div className={s.row}><strong>{pending.length ? pending.length + ' awaiting review' : 'Queue clear'}</strong>
+        <div className={s.row}><strong className={pending.length ? s.awaiting : undefined}>
+            {pending.length ? pending.length + ' awaiting review' : 'Queue clear'}</strong>
             <FdoButton variant="quiet" onClick={() => go('history')}><Icon icon="history" size={13}/>Decision history</FdoButton>
         </div>
         {!queue.length && !files.length && <FdoEmptyState icon="inbox" title="No guidance to review"
@@ -195,25 +196,35 @@ export default function KnowledgeWorkspace({page, target, go, back, workspace, a
         if (e.key === 'Escape' && !e.nativeEvent.isComposing && !e.defaultPrevented && !e.target.matches('input,textarea,select')) back();
         e.stopPropagation();
     }}>
-        <header className={s.row}><Icon icon="learning" size={20}/><strong>Memory &amp; Knowledge</strong>
-            {!!attention?.count && <button onClick={attention.next}><Icon icon="notifications" size={13}/>
-                {attention.count} {attention.count === 1 ? 'task needs you' : 'tasks need you'}</button>}
-            <button onClick={back}><Icon icon="arrow-left" size={13}/>Back to task</button></header>
+        <header className={s.row}>
+            <strong><Icon icon="learning" size={20}/>Memory &amp; Knowledge</strong>
+            <div className={s.headerActions}>
+                {!!attention?.count && <FdoButton variant="quiet" onClick={attention.next}>
+                    <FdoStatusBadge tone="warning">{attention.count}</FdoStatusBadge>
+                    {attention.count === 1 ? 'task needs you' : 'tasks need you'}
+                </FdoButton>}
+                <FdoButton onClick={back}><Icon icon="arrow-left" size={13}/>Back to task</FdoButton>
+            </div>
+        </header>
         <div className={s.layout}>
             <nav aria-label="Knowledge sections">{Object.entries(sections).map(([key, [name, icon]]) =>
                 <React.Fragment key={key}>
                     {key === 'map' && <small>Explore</small>}{key === 'memory' && <small>Library</small>}
                     <button aria-current={page === key ? 'page' : undefined} onClick={() => go(key)}><Icon icon={icon} size={15}/>{name}
-                        {key === 'inbox' && !!count && <b>{count}</b>}</button>
+                        {key === 'inbox' && !!count && <FdoStatusBadge tone="warning">{count}</FdoStatusBadge>}</button>
                 </React.Fragment>)}</nav>
             <main ref={reader}>
                 <div className={s.body}>
-                    <select className={s.mobile} aria-label="Knowledge section" value={page} onChange={e => go(e.target.value)}>
-                        {Object.entries(sections).map(([key, [name]]) => <option value={key} key={key}>
-                            {name}{key === 'inbox' && count ? ' (' + count + ')' : ''}</option>)}
-                    </select>
-                    <FdoSectionHeader title={title} meta={workspace + ' · Local'}
-                        action={<button aria-label="Reload memory" title="Reload memory" onClick={reload}><Icon icon="refresh" size={13}/></button>}/>
+                    <div className={s.sectionHeader}>
+                        <select className={s.mobile} aria-label="Knowledge section" value={page} onChange={e => go(e.target.value)}>
+                            {Object.entries(sections).map(([key, [name]]) => <option value={key} key={key}>
+                                {name}{key === 'inbox' && count ? ' (' + count + ')' : ''}</option>)}
+                        </select>
+                        <FdoSectionHeader title={title} meta={<span title={workspace}>{workspace} · Local</span>}
+                            action={<FdoButton aria-label="Reload memory" title="Reload memory" onClick={reload}>
+                                <Icon icon="refresh" size={13}/>
+                            </FdoButton>}/>
+                    </div>
                     {feedback}
                     <React.Fragment key={page}>
                         {view && (page === 'memory' ? children : page === 'analytics' ? <Analytics view={view} go={go}/> :

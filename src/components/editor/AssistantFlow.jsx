@@ -2,6 +2,7 @@ import {AssistantInput} from './AssistantInput';
 import {FdoDisclosure} from '../common/FdoDisclosure';
 import {FdoNotification} from '../common/FdoFeedback';
 import {FdoActionBar} from '../common/FdoActionBar';
+import {FdoField} from '../common/FdoField';
 import AiCodingVerification, {displayableVerificationChecks} from '../ai/AiCodingVerification';
 import {FdoCodeBlock} from '../common/FdoCodeBlock';
 import {FdoMarkdown} from '../common/FdoMarkdown';
@@ -115,25 +116,23 @@ export function NewTask({goal, setGoal, action, setAction, autoApply, setAutoApp
     const mode = readOnly ? 'Start review' : action === 'plan' ? 'Generate plan' : 'Start task';
     const fileItems = getWorkspaceMentionItems(files, '', path, files.length + 2)
         .filter(item => item.type === 'file').map(item => ({...item, title: item.path}));
-    return <section className={s.flow} aria-label="New task setup">
+    return <section className={s.stage} aria-label="New task setup"><div className={s.flow}>
         <FdoSectionHeader title="What should we work on?" meta={<><Icon icon="cube" size={13}/>{workspace}</>}/>
-        <div className={s.chips} role="group" aria-label="Task starters">
-            {starters.map(([label, icon, text], index) => <button type="button" key={label} aria-pressed={starter === index}
+        <div className={s.starters} role="group" aria-label="Task starters">
+            {starters.map(([label, icon, text], index) => <FdoButton key={label} aria-pressed={starter === index}
                 onClick={() => {
                     setStarter(index);
                     setAction(index === 2 ? 'explain' : 'smart');
                     setAutoApply(false);
                     if (!goal.trim() || goal === example) setGoal(text);
                     setExample(text);
-                }}><Icon icon={icon} size={13}/>{label}</button>)}
+                }}><Icon icon={icon} size={17}/>{label}</FdoButton>)}
         </div>
-        <div className={s.field}>
-            <div className={s.promptLabel}><label htmlFor="prompt-input">Task description</label>
-                {example && !goal.includes(example) && <button type="button" onClick={() => setGoal([goal, example].filter(Boolean).join('\n\n'))}>Append example</button>}
-            </div>
+        <FdoField label="Task description" className={s.prompt} source={example && !goal.includes(example) &&
+            <FdoButton variant="quiet" onClick={() => setGoal([goal, example].filter(Boolean).join('\n\n'))}>Append example</FdoButton>}>
             <AssistantInput as="textarea" aria-label="Task description" id="prompt-input" rows={3} value={goal} placeholder="Describe your goal, constraints and expected result…"
                 onChange={e => setGoal(e.target.value)}/>
-        </div>
+        </FdoField>
         <div className={s.rows}>
             <label className={s.row}><Icon icon="code"/><strong>Scope</strong><select aria-label="Task scope" value={action} onChange={e => {
                 setAction(e.target.value);
@@ -167,8 +166,11 @@ export function NewTask({goal, setGoal, action, setAction, autoApply, setAutoApp
         <p className={s.hint}><Icon icon="lock" size={12}/> {routing} · {readOnly ? 'No workspace writes.' : autoApply ?
             'Checked changes may be saved with a restore point.' : 'Review the proposal before files change.'} The gateway may include other project context.</p>
         {error && <FdoNotification intent="danger">{error}</FdoNotification>}
-        <footer><button onClick={inspect}><Icon icon="eye-open" size={13}/>Inspect context</button>
-            <FdoButton primary disabled={busy || !goal.trim() || !model.assistant} onClick={start}><Icon icon="play" size={12}/>{mode}</FdoButton></footer>
+    </div>
+        <FdoActionBar sticky label="New task actions" primary={
+            <FdoButton primary disabled={busy || !goal.trim() || !model.assistant} onClick={start}><Icon icon="play" size={12}/>{mode}</FdoButton>}>
+            <FdoButton onClick={inspect}><Icon icon="eye-open" size={13}/>Inspect context</FdoButton>
+        </FdoActionBar>
     </section>;
 }
 
@@ -225,7 +227,7 @@ export function Execution({entries = [], running, stopped, pending, stage, elaps
         error ? 'Needs attention' : applied ? summary?.title || 'Changes applied' : canReview ? 'Ready for review' :
             summary?.title || (steps.length || completed ? 'Run complete' : 'Ready to start');
     const empty = !running && !stopped && !pending && !approval && !steps.length && !summary && !error && !applied && !completed && !canReview;
-    return <section className={s.flow} aria-label="Agent execution">
+    return <section className={s.stage} aria-label="Agent execution"><div className={s.flow}>
         <FdoSectionHeader live title={title} meta={(running || elapsed > 0) && formatElapsedDuration(elapsed || 0, {compact: true})}/>
         <div className={s.meta}>{assistant && <span>{[assistant.name, assistant.model].filter(Boolean).join(' · ')}</span>}
             {attempt > 0 && <span>Attempt {attempt}</span>}</div>
@@ -262,7 +264,8 @@ export function Execution({entries = [], running, stopped, pending, stage, elaps
         {completed && !running && !steps.length && !summary && !applied && !canReview &&
             <p className={s.hint}>Conversation restored. Execution details are unavailable for this saved task.</p>}
         {running && <p className={s.hint}><Icon icon="info-sign" size={12}/> This request can be stopped. Pause and step controls are unavailable.</p>}
-        <FdoActionBar label="Execution actions" primary={running ?
+    </div>
+        <FdoActionBar sticky label="Execution actions" primary={running ?
             <FdoButton onClick={stop}><Icon icon="stop" size={12}/>Stop</FdoButton> :
             <FdoButton primary={!approval} onClick={() => go(empty ? setup : applied || canReview ? 'Review' : 'Conversation')}>
                 {empty ? 'Set up this task' : applied ? appliedLabel : canReview ? 'Review changes' : 'Conversation'}

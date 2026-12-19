@@ -283,21 +283,29 @@ export default function AssistantPlugin({workspace, taskSection, taskActive, tas
                 {available.map(item => <option key={item.id} value={item.id}>{item.name} · {item.model}</option>)}
             </select>
         </FdoField> : <p>Add a coding assistant in Settings → AI Assistants to continue.</p>;
-    const brief = <><FdoSectionHeader title="Create plugin" meta={<><Icon icon="cube" size={13}/>New workspace</>}/>
+    const brief = <section className={s.stage}><div>
+        <FdoSectionHeader title="Create plugin" meta={<><Icon icon="cube" size={13}/>New workspace</>}/>
         <fieldset disabled={working}>
             {field('name', 'Plugin name', 'Choose a name')}
             {field('brief', 'What should it do?', 'Describe the plugin, its users and constraints…', 3)}
             {field('criteria', 'How will you verify it? (optional)', 'Describe a result you can check…', 2)}
             <div className={s.row}><Icon icon="folder-close"/><code>{name.id || 'choose-a-name'}/</code><span>{plannedPaths.length} planned files</span></div>
-            {picker}
-            <button type="button" className={s.row} onClick={() => editPolicy('Autonomy')}>
-                <Icon icon="shield"/><strong>Autonomy</strong><span>{profileName(policy.value)}</span><Icon icon="chevron-right" size={12}/></button>
-            <button type="button" className={s.row} onClick={() => editPolicy('Collaboration')}>
-                <Icon icon="people"/><strong>Collaboration</strong><span>{modes[policy.value.mode]}</span><Icon icon="chevron-right" size={12}/></button>
+            <div className={s.rows}>
+                {picker}
+                <button type="button" className={s.row} onClick={() => editPolicy('Autonomy')}>
+                    <Icon icon="shield"/><strong>Autonomy</strong><span>{profileName(policy.value)}</span><Icon icon="chevron-right" size={12}/></button>
+                <button type="button" className={s.row} onClick={() => editPolicy('Collaboration')}>
+                    <Icon icon="people"/><strong>Collaboration</strong><span>{modes[policy.value.mode]}</span><Icon icon="chevron-right" size={12}/></button>
+            </div>
         </fieldset>
         <p className={s.hint}>This creates a separate local workspace. Your current plugin stays unchanged. Review the generated SKILL.md before approving implementation.</p>
-        <footer><FdoButton primary disabled={working || !name.valid || !form.brief.trim() || !assistant} onClick={preview}>Preview guide <Icon icon="arrow-right" size={13}/></FdoButton></footer></>;
-    const previewView = run.phase === 'preview' && <><FdoSectionHeader title={checkpoint ? 'Saved generation found' : 'Review the plugin brief'}/>
+    </div>
+        <FdoApprovalFooter sticky label="Plugin setup actions" primary={<FdoButton primary
+            disabled={working || !name.valid || !form.brief.trim() || !assistant} onClick={preview}>
+            Preview guide <Icon icon="arrow-right" size={13}/></FdoButton>}/>
+    </section>;
+    const previewView = run.phase === 'preview' && <section className={s.stage}><div>
+        <FdoSectionHeader title={checkpoint ? 'Saved generation found' : 'Review the plugin brief'}/>
         <p>{run.target.id}/{assistant && !reviewRequired && <> · {assistant.name} · {assistant.model}</>}</p>
         {reviewRequired && <>
             <FdoNotification intent="warning">{recipientIssue}</FdoNotification>
@@ -311,8 +319,12 @@ export default function AssistantPlugin({workspace, taskSection, taskActive, tas
         <h3>Planned files</h3>{paths}
         <p className={s.hint}>The gateway will prepare an editable SKILL.md for approval. Review the final file list before saving.</p>
         {checkpoint && <p>{checkpoint.reason || 'Resume with the saved requirements, or discard this checkpoint to start over.'}</p>}
-        <footer><button disabled={working} onClick={revise}>Edit brief</button>
-            {checkpoint && <button disabled={working} onClick={async () => {
+    </div>
+        <FdoApprovalFooter sticky label="Plugin brief actions" primary={
+            <FdoButton primary disabled={working || reviewRequired || !!checkpoint && (!checkpoint.canResume || checkpoint.requiresImage)}
+                onClick={() => launch(!!checkpoint)}>{checkpoint ? 'Resume generation' : 'Generate SKILL.md'}</FdoButton>}>
+            <FdoButton disabled={working} onClick={revise}>Edit brief</FdoButton>
+            {checkpoint && <FdoButton disabled={working} onClick={async () => {
                 setWorking(true);
                 try {
                     const result = await agent.discardGenerationCheckpoint({workspaceId: run.target.workspaceId, id: checkpoint.id});
@@ -320,10 +332,10 @@ export default function AssistantPlugin({workspace, taskSection, taskActive, tas
                     setCheckpoint(null);
                 } catch (failure) {setError(failure.message);}
                 finally {setWorking(false);}
-            }}>Discard saved progress</button>}
-            <FdoButton primary disabled={working || reviewRequired || !!checkpoint && (!checkpoint.canResume || checkpoint.requiresImage)}
-                onClick={() => launch(!!checkpoint)}>{checkpoint ? 'Resume generation' : 'Generate SKILL.md'}</FdoButton></footer></>;
-    const approval = guide && <section className={s.approval}>
+            }}>Discard saved progress</FdoButton>}
+        </FdoApprovalFooter>
+    </section>;
+    const approval = guide && <section className={s.stage}><div className={s.approval}>
         <FdoSectionHeader title={guide.proposal ? 'Correct guide proposal' : 'Review the plugin guide'}
             meta={<><Icon icon="folder-close" size={13}/><code>{run.target.id}/</code></>}/>
         <GuideReview guide={guide} busy={working} onEdit={content => setGuide({...guide, content, note: '', report: null})}/>
@@ -336,6 +348,7 @@ export default function AssistantPlugin({workspace, taskSection, taskActive, tas
             <div><dt>Primary assistant</dt><dd>{label(policy.team.primary)}</dd></div>
             {policy.value.mode !== 'solo' && <div><dt>Secondary assistant</dt><dd>{label(policy.team.secondary)}</dd></div>}
         </dl>
+    </div>
         <FdoApprovalFooter sticky label="Plugin guide approval" scope="Only the new workspace is in scope. Confirm the final files after checks finish."
             primary={<FdoButton primary aria-describedby={guide.note ? guideStatus : undefined}
                 disabled={working} onClick={() => review('approve')}>

@@ -34,7 +34,7 @@ test('the host controls which segment is pressed', () => {
 
 test.each([
     ['Draft', 'neutral'], ['Stopped', 'neutral'], ['Running', 'active'],
-    ['Ready for review', 'review'], ['Approval needed', 'review'],
+    ['Ready for review', 'active'], ['Approval needed', 'warning'],
     ['Finished', 'success'], ['Completed', 'success'], ['Repair needed', 'warning'],
     ['Failed', 'danger'], ['Needs attention', 'danger'],
 ])('%s keeps a visible label alongside its semantic tone', (label, tone) => {
