@@ -5,7 +5,6 @@
     color: var(--coding-ink, inherit);
     border-block: 1px solid var(--coding-line, var(--bp-surface-border-color-strong));
     background: var(--coding-rail, var(--bp-surface-layer-default));
-    border-left: 3px solid var(--coding-warning, transparent);
     container-type: inline-size;
 }
 
@@ -41,6 +40,15 @@
     .status { flex-basis: 100%; }
     .caption { display: flex; align-items: baseline; gap: 8px; }
     .caption strong { flex: none; }
-    .actions { gap: 4px; }
+    .actions { gap: 4px; width: 100%; }
+    .actions button :global(.bp6-button-text) { overflow-wrap: anywhere; }
     .secondaryRecheck :global(.bp6-button-text) { display: none; }
+}
+
+/* Font metrics vary across platforms. Wrap the repair label before moving
+   Details away from the primary action. At phone widths allow another row. */
+@container (min-width: 240px) and (max-width: 420px) {
+    .actions { flex-wrap: nowrap; align-items: stretch; }
+    .actions button:first-child { flex: 1 1 auto; min-width: 0; }
+    .actions button:not(:first-child) { flex: none; }
 }

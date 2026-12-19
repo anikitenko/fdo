@@ -129,6 +129,16 @@ for (const mode of ['direct', 'compiler repair', 'diagnose implementation', 'sha
                 const detailsBounds = await details.boundingBox();
                 expect(Math.abs(repairBounds.y - detailsBounds.y)).toBeLessThan(3);
                 await page.screenshot({path: test.info().outputPath('test-tab-repair-narrow.png')});
+                // Exercise wider Linux font metrics even on a compact macOS font.
+                await repair.evaluate(button => { button.style.letterSpacing = '1.5px'; });
+                try {
+                    await expect.poll(repairIsClickable).toBe(true);
+                    const wide = await repair.boundingBox();
+                    expect(Math.abs(wide.y - (await details.boundingBox()).y)).toBeLessThan(3);
+                    expect(await recovery.evaluate(panel => panel.scrollWidth <= panel.clientWidth + 1)).toBe(true);
+                } finally {
+                    await repair.evaluate(button => button.style.removeProperty('letter-spacing'));
+                }
                 await page.setViewportSize(size);
             }
             await recovery.getByRole('button', {name: 'Repair failed validation'}).click();
