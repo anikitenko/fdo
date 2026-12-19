@@ -4,7 +4,7 @@ import {FdoCodeBlock} from '../common/FdoCodeBlock';
 import {GuideReview} from './GuideReview';
 import AiCodingActivity from './AiCodingActivity';
 import {FdoNotification} from '../common/FdoFeedback';
-import {FdoSectionHeader, FdoApprovalFooter} from '../common/FdoSections';
+import {FdoSectionHeader, FdoApprovalFooter, FdoEmptyState} from '../common/FdoSections';
 import {FdoButton} from '../common/FdoControls';
 import React, {useEffect, useId, useRef, useState} from 'react';
 import {Icon} from '@blueprintjs/core';
@@ -150,10 +150,14 @@ export default function AssistantPlugin({workspace, taskSection, taskActive, tas
         } catch (failure) {setError(failure.message);}
         finally {setWorking(false);}
     }
+    // A checkpoint owns the request only until dispatch. Later checkpoint
+    // events must never rewrite the submitted brief or a fresh draft.
+    const request = run.phase === 'preview' && checkpoint ? checkpoint.requirements :
+        run.request ?? (name.valid ? pluginRequest(form, name.id) : form.brief);
     function launch(resume) {
         if (reviewRequired || !assistant || run.phase !== 'preview') return;
         policy.request({title: resume ? 'Resume generation' : 'Create plugin', onError: setError,
-            describe: () => ({text: resume ? checkpoint.requirements : run.request, id: run.target.id, checkpoint: checkpoint?.id}),
+            describe: () => ({text: request, id: run.target.id, checkpoint: checkpoint?.id}),
             start: approved => generate(resume, approved)});
     }
     async function generate(resume, approved) {
@@ -163,7 +167,6 @@ export default function AssistantPlugin({workspace, taskSection, taskActive, tas
         const assertActive = () => {
             if (!mounted.current || active.current !== requestId) throw new Error('Request stopped.');
         };
-        const request = resume ? checkpoint.requirements : run.request;
         setRun({phase: 'running', id: requestId, started: Date.now(), entries: [], request, target: run.target});
         setComparison(null);
         setError(''); setElapsed(0); setReport(null); setProgress(null); setCandidate(null); setFile(0);
@@ -172,6 +175,7 @@ export default function AssistantPlugin({workspace, taskSection, taskActive, tas
             const target = await checkName();
             assertActive();
             log('Preparing the plugin guide', 'guide');
+            setRun(previous => ({...previous, submitted: resume ? request : form.brief, resumed: resume}));
             const result = await agent.planCode({
                 requestId, assistantId: assistant.id, pluginId: target.id, workspaceId: target.workspaceId,
                 prompt: request, userRequirements: request, workspaceFiles: [], newPlugin: true, context: '',
@@ -315,7 +319,7 @@ export default function AssistantPlugin({workspace, taskSection, taskActive, tas
                 setRun(previous => ({...previous, recipient}));
             }}>Review with {assistant.name} · {assistant.model}</FdoButton>}
         </>}
-        <pre>{checkpoint ? checkpoint.requirements : run.request}</pre>
+        <pre>{request}</pre>
         <h3>Planned files</h3>{paths}
         <p className={s.hint}>The gateway will prepare an editable SKILL.md for approval. Review the final file list before saving.</p>
         {checkpoint && <p>{checkpoint.reason || 'Resume with the saved requirements, or discard this checkpoint to start over.'}</p>}
@@ -382,14 +386,16 @@ export default function AssistantPlugin({workspace, taskSection, taskActive, tas
             <AssistantSettings policy={policy} workspace={workspace?.replace(/^sandbox_/, '')} task={form.name || 'New plugin'} plugin busy={running}/>}</> :
         taskSection === 'Checks' ? <Checks reports={report ? [report] : []}/> :
         taskSection === 'Context' ? <ContextInspector policy={policy} running={running} go={go}
-            draft={previewContext({prompt: run.request || (name.valid ? pluginRequest(form, name.id) : form.brief),
+            draft={previewContext({prompt: request,
                 plugin: true, assistants, assistant})} backLabel="Back to plugin" back={() => go('Create plugin')}>
             {paths}{comparison && <CandidateReport report={comparison}/>}</ContextInspector> :
-        taskSection === 'Conversation' ? <><FdoMessageBubble speaker="user">{form.brief || 'New plugin'}</FdoMessageBubble>
-            <FdoMessageBubble speaker="assistant" label="FDO Assistant">
-                {saved ? 'Workspace created' : ready ? 'Ready for review' : phase}
-            </FdoMessageBubble>
-            <button onClick={() => go(next)}>{next} <Icon icon="arrow-right" size={12}/></button></> :
+        taskSection === 'Conversation' ? <>
+            {run.submitted ? <FdoMessageBubble speaker="user" label={run.resumed ? 'Saved requirements' : 'Plugin brief'}>
+                {run.submitted}
+            </FdoMessageBubble> : <FdoEmptyState icon="cube" title="No brief submitted"
+                description="Review the plugin brief before starting generation."/>}
+            <p role="status">{phase}</p>
+            <FdoButton onClick={() => go(next)}>{next} <Icon icon="arrow-right" size={12}/></FdoButton></> :
         taskSection === 'Activity' ? <>
             <FdoSectionHeader title="Activity"/>
             {run.entries.length ? <AiCodingActivity entries={run.entries} running={running} awaitingUser={pending}

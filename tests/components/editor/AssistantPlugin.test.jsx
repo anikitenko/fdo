@@ -164,3 +164,60 @@ test('changing a destination under the same ID cancels pending approval and pres
     expect(screen.getByLabelText('What should it do?')).toHaveValue('Show daily AWS costs');
     expect(screen.getByLabelText(/How will you verify/)).toHaveValue('Keep zero values');
 });
+
+test('checkpoint preview, Context and dispatch use the same saved requirements', async () => {
+    const requirements = 'Restore costs in €';
+    agent.getGenerationCheckpoint.mockResolvedValue({success: true, checkpoint: {id: 'saved', canResume: true, requirements}});
+    const show = await preview();
+    expect(screen.getByText(requirements)).toBeVisible();
+    show(true, 'Context');
+    fireEvent.click(screen.getByText('Request text'));
+    expect(screen.getByText(requirements)).toBeVisible();
+    expect(screen.getByText('20 bytes · UTF-8')).toBeVisible();
+    show(true);
+    fireEvent.click(button('Resume generation'));
+    await waitFor(() => expect(agent.planCode).toHaveBeenCalledWith(expect.objectContaining({
+        checkpointId: 'saved', prompt: requirements, userRequirements: requirements,
+    })));
+    show(true, 'Conversation');
+    expect(screen.getByText(requirements)).toBeVisible();
+    expect(screen.queryByText('Show daily AWS costs')).toBeNull();
+});
+
+test('discarding saved progress restores the new brief in Context without dispatch', async () => {
+    agent.getGenerationCheckpoint.mockResolvedValue({success: true, checkpoint: {id: 'saved', canResume: true, requirements: 'Old brief'}});
+    agent.discardGenerationCheckpoint = jest.fn().mockResolvedValue({success: true});
+    const show = await preview();
+    fireEvent.click(button('Discard saved progress'));
+    await screen.findByRole('button', {name: 'Generate SKILL.md'});
+    show(true, 'Context');
+    fireEvent.click(screen.getByText('Request text'));
+    expect(screen.getByText(/Show daily AWS costs/)).toHaveTextContent('Keep zero values');
+    expect(screen.queryByText('Old brief')).toBeNull();
+    expect(agent.planCode).not.toHaveBeenCalled();
+});
+
+test('plugin conversation keeps unsent drafts and stopped run status out of the message history', async () => {
+    const go = jest.fn();
+    const empty = render(<AssistantPlugin workspace="sandbox_current" taskSection="Conversation"
+        taskActive taskVisible onNavigate={go} onActivityChange={activity} eventDocument={document}/>);
+    expect(await screen.findByText('No brief submitted')).toBeVisible();
+    expect(empty.container.querySelector('[data-speaker]')).toBeNull();
+    fireEvent.click(button('Create plugin'));
+    expect(go).toHaveBeenCalledWith('Create plugin');
+    empty.unmount();
+    agent.cancelRequest = jest.fn();
+    agent.planCode.mockImplementation(() => new Promise(() => {}));
+    const show = await preview();
+    show(true, 'Conversation');
+    expect(document.querySelector('[data-speaker]')).toBeNull();
+    show(true);
+    fireEvent.click(button('Generate SKILL.md'));
+    await waitFor(() => expect(agent.planCode).toHaveBeenCalled());
+    show(true, 'Agent execution');
+    fireEvent.click(button('Stop'));
+    show(true, 'Conversation');
+    expect(screen.getByRole('status')).toHaveTextContent('Stopped');
+    expect(document.querySelector('[data-speaker="user"]')).toHaveTextContent('Show daily AWS costs');
+    expect(document.querySelector('[data-speaker="assistant"]')).toBeNull();
+});
