@@ -4921,6 +4921,23 @@ test('removes the unused theme import before applying without another AI request
     expect(model.getValue()).toContain('getToolIcon()');
 });
 
+// A successful repair writes the candidate, then polls Monaco diagnostics
+// before dismissing recovery. Let Testing Library advance that clock instead
+// of racing the polling interval against wall time on a busy machine.
+async function finishCandidateRepair(button) {
+    const writes = () => virtualFS.createFile.mock.calls.length + virtualFS.setFileContent.mock.calls.length;
+    const before = writes();
+    jest.useFakeTimers();
+    try {
+        fireEvent.click(button);
+        await waitFor(() => expect(writes()).toBeGreaterThan(before));
+        expect(screen.getByTestId('validation-recovery')).toBeInTheDocument();
+        await waitFor(() => expect(screen.queryAllByTestId('validation-recovery').length).toBe(0));
+    } finally {
+        jest.useRealTimers();
+    }
+}
+
 test('failed candidate validation can be repaired repeatedly using the latest candidate until checks pass', async () => {
     virtualFS.getLatestContent.mockReturnValue({'/retained.ts': 'export const untouched = true;'});
     const testSource = 'import {value} from "./logic"; export const actual = value;';
@@ -4944,7 +4961,8 @@ test('failed candidate validation can be repaired repeatedly using the latest ca
     expect(virtualFS.createFile).not.toHaveBeenCalled();
     for (const previous of [2, 3, 4]) {
         const before = window.electron.aiCodingAgent.planCode.mock.calls.length;
-        fireEvent.click(repair);
+        if (previous === 4) await finishCandidateRepair(repair);
+        else fireEvent.click(repair);
         await waitFor(() => expect(window.electron.aiCodingAgent.planCode).toHaveBeenCalledTimes(before + 1));
         const request = window.electron.aiCodingAgent.planCode.mock.lastCall[0];
         expect(request.workspaceFiles.find(file => file.path === '/logic.ts').content).toContain(`= ${previous}`);
@@ -4954,10 +4972,7 @@ test('failed candidate validation can be repaired repeatedly using the latest ca
             expect(virtualFS.createFile).not.toHaveBeenCalled();
         }
     }
-    // The final repair includes validation, a write and a snapshot. Wait for
-    // the write before checking that the previous error has been cleared.
-    await waitFor(() => expect(virtualFS.createFile).toHaveBeenCalled(), {timeout:5000});
-    await waitFor(() => expect(screen.queryByTestId('validation-recovery')).toBeNull());
+    expect(virtualFS.createFile).toHaveBeenCalled();
     expect(window.electron.aiCodingAgent.planCode).toHaveBeenCalledTimes(5);
 });
 
@@ -4984,8 +4999,7 @@ test('after a test failure an unusable implementation reply waits for the develo
     await waitFor(() => expect(resume).toBeEnabled());
     expect(plan).toHaveBeenCalledTimes(2);
     expect(virtualFS.createFile).not.toHaveBeenCalled();
-    fireEvent.click(resume);
-    await waitFor(() => expect(screen.queryByTestId('validation-recovery')).toBeNull());
+    await finishCandidateRepair(resume);
     expect(plan).toHaveBeenCalledTimes(3);
     expect(plan.mock.lastCall[0]).toMatchObject({repairPaths: ['/logic.ts'], repairRecoveryPath: '/logic.ts'});
     expect(virtualFS.createFile).toHaveBeenCalled();
@@ -5037,8 +5051,7 @@ test.each(['changed assertion', 'unmapped failure', 'missing SDK'])('test repair
                 return {success: true, requestId, content: source.replace('value = 1', 'value = 2')};
             });
         }
-        fireEvent.click(screen.getByRole('button', {name: scenario === 'missing SDK' ? 'Re-run validation' : 'Repair failed validation'}));
-        await waitFor(() => expect(screen.queryByTestId('validation-recovery')).toBeNull());
+        await finishCandidateRepair(screen.getByRole('button', {name: scenario === 'missing SDK' ? 'Re-run validation' : 'Repair failed validation'}));
         expect(window.electron.aiCodingAgent.planCode).toHaveBeenCalledTimes(scenario === 'missing SDK' ? 1 : 2);
         expect(window.electron.plugin.runTests.mock.calls[1][0].latestContent['/logic.test.ts'])
             .toBe(window.electron.plugin.runTests.mock.calls[0][0].latestContent['/logic.test.ts']);
@@ -5088,8 +5101,7 @@ test('diagnosis identifies an existing dependency and waits for authorization to
     expect(screen.getByTestId('validation-recovery')).toHaveTextContent('/model.ts · Existing workspace file');
     expect(window.electron.aiCodingAgent.planCode).toHaveBeenCalledTimes(1);
     expect(virtualFS.createFile).not.toHaveBeenCalled();
-    fireEvent.click(approve);
-    await waitFor(() => expect(screen.queryByTestId('validation-recovery')).toBeNull());
+    await finishCandidateRepair(approve);
     expect(window.electron.aiCodingAgent.planCode.mock.lastCall[0]).toMatchObject({repairPaths: ['/model.ts'],
         prompt: expect.stringContaining('The existing model exports 1 and the test requires 2.')});
     expect(window.electron.plugin.runTests.mock.lastCall[0].latestContent).toMatchObject({
@@ -5918,12 +5930,11 @@ test('a stale fingerprint during candidate validation offers guide review and re
         const fixed = {...sources, '/logic.ts':'export const value = 2;', '/SKILL.md':stamped};
         return {success:true,requestId,content:sections(Object.fromEntries(repairPaths.map(path=>[path,fixed[path]])))};
     });
-    fireEvent.click(revise);
+    await finishCandidateRepair(revise);
     await waitFor(() => expect(window.electron.aiCodingAgent.planCode).toHaveBeenCalledTimes(3));
     expect(window.electron.aiCodingAgent.planCode.mock.lastCall[0]).toMatchObject({
         refreshGuideFingerprint:true, workspaceFiles:failedRequest.workspaceFiles, repairPaths:['/SKILL.md',...failedRequest.repairPaths]
     });
-    await waitFor(() => expect(screen.queryByTestId('validation-recovery')).toBeNull());
     expect(JSON.stringify([...virtualFS.createFile.mock.calls,...virtualFS.setFileContent.mock.calls])).toContain('fdo-sdk-fingerprint');
 });
 
