@@ -40,7 +40,9 @@ function setup(destination = 'workspace') {
 
 test('count independent verified repairs once and keep private history out of the editable rule', async () => {
     const {state, entry, file, propose, apply, editor} = setup();
+    entry.history.at(-1).outcome.lineage = {version: 1, origin: randomUUID(), complete: true, edges: []};
     const second = structuredClone(entry);
+    second.history.at(-1).outcome.lineage.origin = randomUUID();
     second.id = randomUUID();
     second.history.at(-1).outcome.task = 'independent';
     const rejected = structuredClone(entry);

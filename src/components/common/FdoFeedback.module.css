@@ -1,0 +1,117 @@
+.host { composes: tokens from "./FdoTokens.module.css"; }
+.dialog { composes: tokens from "./FdoTokens.module.css"; }
+.notice { composes: tokens from "./FdoTokens.module.css"; }
+.meter { composes: tokens from "./FdoTokens.module.css"; }
+.indeterminate { composes: tokens from "./FdoTokens.module.css"; }
+
+.host :global(.bp6-callout),
+.notice:global(.bp6-callout) {
+    --tone: var(--fdo-muted);
+    color: var(--fdo-body);
+    border-radius: 9px;
+    border: 1px solid color-mix(in srgb, var(--tone) 26%, var(--fdo-line));
+    background: color-mix(in srgb, var(--tone) 6%, var(--fdo-bg));
+    line-height: 1.5;
+    font-size: 13px;
+    overflow-wrap: anywhere;
+}
+.host :global(.bp6-callout.bp6-intent-primary),
+.notice:global(.bp6-callout.bp6-intent-primary) { --tone: var(--fdo-accent); }
+.host :global(.bp6-callout.bp6-intent-success),
+.notice:global(.bp6-callout.bp6-intent-success) { --tone: var(--fdo-good); }
+.host :global(.bp6-callout.bp6-intent-warning),
+.notice:global(.bp6-callout.bp6-intent-warning) { --tone: var(--fdo-warning); }
+.host :global(.bp6-callout.bp6-intent-danger),
+.notice:global(.bp6-callout.bp6-intent-danger) { --tone: var(--fdo-danger); }
+.host :global(.bp6-callout > .bp6-icon),
+.notice:global(.bp6-callout > .bp6-icon),
+.host :global(.bp6-callout > .bp6-heading),
+.notice:global(.bp6-callout > .bp6-heading) { color: var(--tone); }
+.host :global(.bp6-dialog),
+.dialog:global(.bp6-dialog) {
+    background: var(--fdo-bg);
+    color: var(--fdo-ink);
+    border: 1px solid var(--fdo-line);
+    border-radius: 15px;
+    box-shadow: 0 18px 60px #060a1338;
+    font: 13px/1.5 var(--fdo-font);
+    max-width: calc(100vw - 24px);
+    overflow-wrap: anywhere;
+}
+.host :global(.bp6-dialog-header),
+.dialog :global(.bp6-dialog-header) {
+    background: var(--fdo-rail);
+    border-bottom: 1px solid var(--fdo-line);
+    border-radius: 14px 14px 0 0;
+    box-shadow: none;
+    padding-block: 10px;
+}
+.host :global(.bp6-dialog-header .bp6-icon),
+.dialog :global(.bp6-dialog-header .bp6-icon) { color: var(--fdo-accent); }
+.host :global(.bp6-dialog-header .bp6-heading),
+.dialog :global(.bp6-dialog-header .bp6-heading) {
+    font: 600 16px/1.35 var(--fdo-font);
+    letter-spacing: -.3px;
+    white-space: normal;
+}
+.host :global(.bp6-dialog) :is(code, pre, textarea),
+.dialog:global(.bp6-dialog) :is(code, pre, textarea) { font-family: var(--fdo-mono); color: var(--fdo-ink); }
+.host :global(.bp6-dialog) :is(code, pre),
+.dialog:global(.bp6-dialog) :is(code, pre) { background: var(--fdo-code); box-shadow: none; }
+
+.notice { margin-block: 10px; white-space: pre-wrap; }
+
+.meter, .indeterminate {
+    width: 100%;
+    height: 4px;
+    accent-color: var(--fdo-accent);
+}
+
+.indeterminate {
+    position: relative;
+    overflow: hidden;
+    border-radius: 2px;
+    background: color-mix(in srgb, currentColor 20%, transparent);
+}
+
+.indeterminate::after {
+    position: absolute;
+    inset: 0 auto 0 0;
+    width: 35%;
+    border-radius: inherit;
+    background: var(--fdo-accent);
+    content: "";
+    animation: generation-progress 2s ease-in-out infinite alternate;
+}
+
+.indeterminate[data-paused="true"]::after {
+    animation: none;
+}
+
+@keyframes generation-progress {
+    from { transform: translateX(0); }
+    to { transform: translateX(185%); }
+}
+
+@media (prefers-reduced-motion: reduce) {
+    .indeterminate::after {
+        width: 100%;
+        animation: none;
+    }
+}
+
+.meter {
+    appearance: none;
+    border: 0;
+    border-radius: 4px;
+    overflow: hidden;
+    background: color-mix(in srgb, currentColor 22%, transparent);
+}
+
+.meter::-webkit-progress-bar { background: transparent; }
+.meter::-webkit-progress-value { background: var(--fdo-accent); }
+.meter::-moz-progress-bar { background: var(--fdo-accent); }
+
+@media (forced-colors: active) {
+    .meter { appearance: auto; }
+}

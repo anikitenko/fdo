@@ -1,0 +1,56 @@
+.disclosure {
+    composes: tokens from "./FdoTokens.module.css";
+    min-width: 0;
+    overflow-wrap: anywhere;
+}
+.disclosure > button.trigger:global(.bp6-button) {
+    display: block;
+    min-width: 0;
+    min-height: 0;
+    width: 100%;
+    margin: 0;
+    padding: 0;
+    background: transparent;
+    color: inherit;
+    border: none;
+    box-shadow: none;
+    border-radius: 6px;
+    text-align: start;
+    white-space: normal;
+    font: inherit;
+}
+.trigger > .label {
+    display: flex;
+    align-items: center;
+    gap: 7px;
+    flex-wrap: wrap;
+    min-height: 34px;
+    padding: 7px 4px;
+    font: 12.5px/1.45 var(--fdo-font);
+    overflow-wrap: anywhere;
+    white-space: normal;
+}
+.label > strong { color: var(--fdo-ink); font-weight: 550; margin-inline-end: auto; }
+.label > .chevron { margin-inline-start: auto; color: var(--fdo-muted); flex: none; }
+.label > strong ~ .chevron { margin-inline-start: 0; }
+.disclosure[data-expanded=true] > .trigger > span > .chevron { transform: rotate(180deg); }
+.disclosure[data-fdo-disclosure=compact] > .trigger > .label {
+    min-height: var(--fdo-control-sm);
+    padding: var(--fdo-space-1) var(--fdo-space-2);
+    font: var(--fdo-label);
+}
+.disclosure:is([data-fdo-disclosure=standard], [data-fdo-disclosure=compact]) > button.trigger:hover { background: var(--fdo-hover); }
+.disclosure > button.trigger:focus-visible { outline: 2px solid var(--fdo-blue); outline-offset: -2px; }
+.disclosure > [data-fdo-panel][hidden] { display: none; }
+.disclosure[data-fdo-disclosure=message] > button.trigger {
+    width: fit-content;
+    max-width: 94%;
+    border-radius: 14px 14px 14px 4px;
+}
+.disclosure[data-fdo-disclosure=message] > .trigger > .label { display: contents; }
+@media (prefers-reduced-motion: no-preference) {
+    .chevron { transition: transform .14s ease; }
+}
+@media (forced-colors: active) {
+    .disclosure > button.trigger:focus-visible { outline-color: Highlight; }
+}

@@ -39,7 +39,7 @@ test('scoped repair validates a newly required SDK feature with the real registr
                     content: '### File: /view.ts\n```typescript\n' + source + '\n```'};
             });
         }, source);
-        await page.getByRole('tab', {name: 'AI Coding Agent', exact: true}).click();
+        await page.getByRole('tab', {name: 'AI Coding Assistant', exact: true}).click({modifiers: ['Shift']});
         await page.locator('#ai-change-mode').selectOption('apply');
         await page.locator('#prompt-input').fill('WORKSPACE_REPAIR_PATHS: ["/view.ts"]\nAdd availableDesktops to list the desktop choices.');
         await page.getByRole('button', {name: 'Submit', exact: true}).click();

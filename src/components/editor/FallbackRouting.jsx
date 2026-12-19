@@ -1,3 +1,5 @@
+import {AssistantInput} from './AssistantInput';
+import {FdoDisclosure} from '../common/FdoDisclosure';
 import React from 'react';
 import {Button, HTMLSelect} from '@blueprintjs/core';
 import {destination, modelKey, providerProfile} from '../../utils/ai/gateway/providerProfile';
@@ -17,8 +19,7 @@ export default function FallbackRouting({primary, assistants, value, onChange, b
     const limit = fallback ? Infinity : mode === 'reviewer' ? 1 : 2;
     const update = change => onChange({primary: destination(primary), mode, chain, localOnly, enabled: false, ...change});
     return <>
-        <details className={styles.routing}>
-            <summary>{fallback ? 'Provider fallback & review' : mode === 'reviewer' ? 'Reviewer' : 'Consensus'} <span>{enabled ? `On · ${chain.length}` : 'Off'}</span></summary>
+        <FdoDisclosure className={styles.routing} summary={<>{fallback ? 'Provider fallback & review' : mode === 'reviewer' ? 'Reviewer' : 'Consensus'} <span>{enabled ? `On · ${chain.length}` : 'Off'}</span></>}>
             <fieldset disabled={busy} className={styles.controls}>
                 <HTMLSelect fill aria-label="Provider mode" value={mode} disabled={busy}
                     onChange={event => update({mode: event.target.value, chain: []})}>
@@ -29,7 +30,7 @@ export default function FallbackRouting({primary, assistants, value, onChange, b
                 {fallback ? <p>Try {primary.name} first. If it times out, is rate limited or becomes unavailable, retry only that step in the order below.</p>
                     : mode === 'reviewer' ? <p>One independent model inspects the diff from {primary.name}. Review findings before continuing. The reviewer cannot edit files.</p>
                         : <p>Compare {primary.name} with up to two independent proposals from the same source. FDO checks each proposal and asks you to resolve differences.</p>}
-                {localPrimary && <label><input type="checkbox" checked={localOnly} onChange={event =>
+                {localPrimary && <label><AssistantInput type="checkbox" checked={localOnly} onChange={event =>
                     update({localOnly: event.target.checked, chain: []})}/> Only use local Ollama endpoints</label>}
                 {selected.map((item, index) => {
                     const profile = providerProfile(item);
@@ -53,11 +54,11 @@ export default function FallbackRouting({primary, assistants, value, onChange, b
                 {!!selected.length && <>
                     {!fallback && <small>Automatic fallback is off. The primary and additional calls all count toward the shared limits. If review cannot finish, changes stay unapplied.</small>}
                     <p>Each listed assistant may receive the filtered prompt, workspace code, diagnostics, previous answers, proposed changes and any attached image. Provider charges may apply. The shared recovery limits still apply.</p>
-                    <label><input type="checkbox" checked={enabled} onChange={event => update({enabled: event.target.checked})}/>
+                    <label><AssistantInput type="checkbox" checked={enabled} onChange={event => update({enabled: event.target.checked})}/>
                         Allow sharing with these assistants for this editor session</label>
                 </>}
             </fieldset>
-        </details>
+        </FdoDisclosure>
         {status && <div className={styles.status} role="status" data-testid="ai-provider-handoff">{status}</div>}
     </>;
 }

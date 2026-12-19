@@ -1,3 +1,5 @@
+import {stripLessons} from '../../persistence/lessonText';
+import {evidenceSummary, sameClaim} from '../../persistence/evidenceLineage';
 import {stripStrategies} from './repairStrategies';
 import {dependencyIndex} from '../../persistence/memoryDependencies';
 import {shortcutLabels} from './decisionMemory';
@@ -17,7 +19,7 @@ const day = 86400000;
 // Strip a quoted reference before handling another provider turn, even when
 // embedded in a previous response, a draft, or JSON-encoded conversation.
 export function withoutRepairReferences(value) {
-    return stripStrategies(value).replace(/Prior workspace choice v\d+ · (?:Show Ctrl and Cmd together|Show only the shortcut for the current platform|Use a platform-neutral shortcut label)\.(?: Cite this choice if relevant\. Current requirements and permissions take precedence\.)?/g,
+    return stripStrategies(stripLessons(value)).replace(/Prior workspace choice v\d+ · (?:Show Ctrl and Cmd together|Show only the shortcut for the current platform|Use a platform-neutral shortcut label)\.(?: Cite this choice if relevant\. Current requirements and permissions take precedence\.)?/g,
         '[prior choice withheld]').replace(/Prior local registry source check for [A-Z_, ]{1,180} went from \d+ findings to zero\.(?: Findings cleared for [a-z, ]{1,100}\.)?(?: Signing, upload and runtime behavior remain unverified\.)?/g,
         '[prior reference withheld]');
 }
@@ -36,7 +38,7 @@ export function retrieveRepairs({state, files, intent, targets, host, sdk, publi
     const dependencies = dependencyIndex({files, targets, skills, capabilities});
     const eligible = state.entries.filter(entry => {
         const {outcome: prior, status} = entry.history.at(-1);
-        return status === 'curated' && prior?.claim === 'local source pass' && prior.applied && prior.checked
+        return status === 'curated' && !prior?.lineage?.external && prior?.claim === 'local source pass' && prior.applied && prior.checked
             && prior.initial > 0 && prior.remaining === 0 && prior.checks.publishing === 'passed'
             && !prior.rejected && !prior.reversal;
     });
@@ -113,7 +115,8 @@ export function retrieveRepairs({state, files, intent, targets, host, sdk, publi
         const lexical = [...words(description)].filter(word => tokens.has(word)).length / Math.max(1, tokens.size);
         const similarity = semantic ? Math.max(0, cosineSimilarity(query, buildSemanticEmbedding(description))) : 0;
         const freshness = 1 / (1 + Math.max(0, now - updated) / day);
-        const reuse = Math.min(5, entry.confirmations || 1);
+        const peers = compatible.filter(e => sameClaim(e.history.at(-1).outcome, outcome));
+        const reuse = Math.min(5, evidenceSummary(state.entries, peers).roots.length);
         const score = exact * 10 + lexical + similarity + freshness + reuse / 5;
         ranked.push({source: 'repair', scope: 'workspace', revision: entry.id + '/' + revision,
             use: 'historical evidence', priority: 10, sharing: 'ask', text, bytes: Buffer.byteLength(text),

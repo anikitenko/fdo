@@ -3,6 +3,7 @@ import {z} from 'zod';
 import {parseCodexSkill} from '../codex/codexSkills';
 import {readSkillFingerprint} from '../../sdk/pluginGuideFingerprint';
 import {readPluginAcceptanceCriteria, validatePluginAcceptanceCriteria} from '../../plugins/authoring/pluginAcceptanceCriteria';
+import {evidenceSummary} from '../../persistence/evidenceLineage';
 import {dependencyIndex} from '../../persistence/memoryDependencies';
 import {registryPolicyRevision} from '../../persistence/repairOutcomes';
 import {workspaceRevision} from './coreTasks';
@@ -85,7 +86,7 @@ function evidenceFor(entry, state, files, services, capabilities, assistantId) {
     const host = services.host();
     const sdk = capabilities.fingerprint;
     const skills = assistantId && outcome ? services.skills(assistantId) : [];
-    if (!skills || !sdk || last.status !== 'curated') throw new GuidanceError(unavailable);
+    if (outcome?.lineage?.external || !skills || !sdk || last.status !== 'curated') throw new GuidanceError(unavailable);
     const index = dependencyIndex({files, targets: [], skills, capabilities});
     const compatible = record => record?.sdk === sdk && record.host === host && record.policy === registryPolicyRevision;
     const evidence = {host, sdk, policy: registryPolicyRevision, revision: last.revision,
@@ -98,7 +99,7 @@ function evidenceFor(entry, state, files, services, capabilities, assistantId) {
     const candidate = workspaceRevision(files);
     function verified(item) {
         const {outcome: result, status} = current(item);
-        if (status !== 'curated' || result?.claim !== 'local source pass' || !result.checked || !result.applied ||
+        if (result?.lineage?.external || status !== 'curated' || result?.claim !== 'local source pass' || !result.checked || !result.applied ||
             result.rejected || result.reversal || result.initial <= 0 || result.remaining !== 0 ||
             result.checks.publishing !== 'passed' || Object.values(result.checks).includes('failed') ||
             result.candidate !== candidate || !compatible(result) ||
@@ -108,7 +109,7 @@ function evidenceFor(entry, state, files, services, capabilities, assistantId) {
         return !index.check({...result.dependencies, sources: []});
     }
     if (!verified(entry) || !services.publish(files).valid) throw new GuidanceError(unavailable);
-    const seen = new Set();
+    const candidates = [];
     for (const item of state.entries) {
         const {outcome: result, revision, status} = current(item);
         if (!result || status !== 'curated') continue;
@@ -120,10 +121,14 @@ function evidenceFor(entry, state, files, services, capabilities, assistantId) {
         }
         if (result.change !== outcome.change || result.sourceRevision !== outcome.sourceRevision) continue;
         if (!verified(item)) evidence.exceptions.push(ref + ' · excluded from confirmation');
-        else if (!seen.has(result.task)) {
-            evidence.successes.push(ref);
-            seen.add(result.task);
-        }
+        else candidates.push(item);
+    }
+    const summary = evidenceSummary(state.entries, candidates);
+    evidence.successes = summary.roots.map(ref => ref.id.slice(0, 8) + ' v' + ref.revision);
+    evidence.uses = summary.uses;
+    evidence.validations = summary.validations.length;
+    for (const ref of summary.unresolved) {
+        evidence.exceptions.push(ref.id.slice(0, 8) + ' v' + ref.revision + ' · no qualifying origin');
     }
     return evidence;
 }

@@ -27,7 +27,7 @@ export function createAiCodingTray({platform, Tray, Menu, nativeImage}) {
                 if (platform === 'darwin') image.setTemplateImage(true);
                 tray = new Tray(image);
             }
-            const status = entries.length === 1 ? 'AI coding agent is working' : `${entries.length} AI coding agents are working`;
+            const status = entries.length === 1 ? 'AI Coding Assistant is working' : `${entries.length} AI Coding Assistants are working`;
             const details = entry => [...new Set([entry.progress?.stage, entry.progress?.progress, entry.progress?.estimate].filter(Boolean))];
             const escapeLabel = text => text.replace(/&/g, '&&');
             const summary = entries.length === 1 ? details(entries[0][1]).slice(0, 2).join(' · ') : '';
@@ -39,7 +39,7 @@ export function createAiCodingTray({platform, Tray, Menu, nativeImage}) {
                     ...(entries.length > 1 && details(entry).length ? [{label: escapeLabel(entry.title), enabled: false}] : []),
                     ...details(entry).map(text => ({label: escapeLabel(text), enabled: false})),
                     {
-                        label: entries.length === 1 ? 'Open coding agent' : `Open ${entry.title.replace(/&/g, '&&')}`,
+                        label: entries.length === 1 ? 'Open AI Coding Assistant' : `Open ${entry.title.replace(/&/g, '&&')}`,
                         click: () => focus(window),
                     }]),
             ]);

@@ -6,8 +6,8 @@
     font-size: 13px;
     line-height: 1.45;
 }
-.routing summary { cursor: pointer; padding: 7px 10px; font-weight: 600; }
-.routing summary span { float: right; font-weight: 400; }
+.routing [data-fdo-trigger] { cursor: pointer; padding: 7px 10px; font-weight: 600; }
+.routing [data-fdo-trigger] > span { padding-inline: 10px; }
 .controls { display: grid; gap: 10px; border: 0; min-width: 0; padding: 4px 10px 12px; margin: 0; }
 .controls p { margin: 0; }
 .controls label { display: flex; align-items: flex-start; gap: 8px; font-weight: 500; }
@@ -16,22 +16,3 @@
 .item { display: flex; align-items: center; justify-content: space-between; gap: 6px; }
 .item > div { min-width: 0; }
 .status { background: rgba(70, 140, 230, .10); padding: 8px 10px; }
-
-.report {
-    display: grid;
-    gap: 6px;
-    margin: 10px 0;
-    padding: 10px;
-    background: rgba(80, 135, 195, .08);
-    border: 1px solid rgba(128, 145, 165, .35);
-    border-radius: 6px;
-    overflow-wrap: anywhere;
-    font-size: 13px;
-    line-height: 1.5;
-}
-.report details { min-width: 0; }
-.report summary { cursor: pointer; font-weight: 600; }
-.report details > :not(summary) { margin: 4px 0 4px 10px; }
-.report pre { max-height: 240px; overflow: auto; white-space: pre-wrap; }
-.finding { border-left: 3px solid #c6882d; padding-left: 8px; }
-.finding p { margin: 2px 0; }

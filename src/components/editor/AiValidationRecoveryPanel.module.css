@@ -2,9 +2,9 @@
     flex: none;
     min-width: 0;
     padding: 8px 12px;
-    color: inherit;
-    border-block: 1px solid var(--bp-surface-border-color-strong);
-    background: var(--bp-surface-layer-default);
+    color: var(--coding-ink, inherit);
+    border-block: 1px solid var(--coding-line, var(--bp-surface-border-color-strong));
+    background: var(--coding-rail, var(--bp-surface-layer-default));
     container-type: inline-size;
 }
 
@@ -20,7 +20,7 @@
 }
 
 .status { min-width: 0; flex: 1 1 125px; gap: 9px; }
-.statusIcon { color: var(--bp-typography-color-warning-rest); flex: none; }
+.statusIcon { color: var(--coding-warning, var(--bp-typography-color-warning-rest)); flex: none; }
 .caption { display: grid; gap: 2px; min-width: 0; }
 .caption strong { font-size: 13px; line-height: 17px; }
 .scope, .details pre { font-family: ui-monospace, monospace; }
@@ -34,12 +34,21 @@
 .notice, .details { overflow-wrap: anywhere; }
 .notice ul, .details ul { margin: 4px 0; padding-inline-start: 20px; }
 .details { margin-top: 10px; border-top: 1px solid var(--bp-surface-border-color-default); padding-top: 8px; }
-.details pre { max-height: 14rem; overflow: auto; white-space: pre-wrap; line-height: 1.5; margin: 6px 0; }
+.details pre { padding: 10px; border-radius: 8px; background: var(--coding-code); color: var(--coding-ink); max-height: 14rem; overflow: auto; white-space: pre-wrap; line-height: 1.5; margin: 6px 0; }
 .footer { padding-top: 6px; }
 @container (max-width: 420px) {
     .status { flex-basis: 100%; }
     .caption { display: flex; align-items: baseline; gap: 8px; }
     .caption strong { flex: none; }
-    .actions { gap: 4px; }
+    .actions { gap: 4px; width: 100%; }
+    .actions button :global(.bp6-button-text) { overflow-wrap: anywhere; }
     .secondaryRecheck :global(.bp6-button-text) { display: none; }
+}
+
+/* Font metrics vary across platforms. Wrap the repair label before moving
+   Details away from the primary action. At phone widths allow another row. */
+@container (min-width: 240px) and (max-width: 420px) {
+    .actions { flex-wrap: nowrap; align-items: stretch; }
+    .actions button:first-child { flex: 1 1 auto; min-width: 0; }
+    .actions button:not(:first-child) { flex: none; }
 }

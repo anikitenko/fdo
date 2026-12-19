@@ -1,8 +1,8 @@
-# TODO: AI Coding Agent SDK Knowledge
+# TODO: AI Coding Assistant SDK Knowledge
 
 ## Goal
 
-Make the Editor AI Coding Agent use the bundled `@anikitenko/fdo-sdk` as the runtime source of truth for FDO plugin help, scaffolding, and code generation.
+Make the Editor AI Coding Assistant use the bundled `@anikitenko/fdo-sdk` as the runtime source of truth for FDO plugin help, scaffolding, and code generation.
 
 This must be:
 - local-first
@@ -20,7 +20,7 @@ This must be:
 
 - [x] Build a local SDK knowledge index from bundled SDK files
 - [x] Expose IPC retrieval for relevant SDK chunks
-- [x] Replace dead “load all sdk types” prompt stuffing with focused per-request retrieval in Editor AI Coding Agent
+- [x] Replace dead “load all sdk types” prompt stuffing with focused per-request retrieval in Editor AI Coding Assistant
 - [x] Cover chunking/search logic with unit tests
 
 ## Phase 2
@@ -56,7 +56,7 @@ This must be:
 
 ## Phase 4
 
-- [ ] Add editor e2e that proves AI Coding Agent requests SDK-backed context for common prompts
+- [ ] Add editor e2e that proves AI Coding Assistant requests SDK-backed context for common prompts
 - [ ] Add packaged-build verification for SDK path resolution
 - [ ] Add observability/debug view for “which SDK chunks were attached”
 
