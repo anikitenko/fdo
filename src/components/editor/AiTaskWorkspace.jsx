@@ -11,9 +11,14 @@ import AiCodingAgentPanel from './AiCodingAgentPanel.jsx';
 import AssistantPlugin from './AssistantPlugin';
 import PluginIssuesWorkspace from './PluginIssuesWorkspace';
 import virtualFS from './utils/VirtualFS';
-import {readPluginIssuesUi, writePluginIssuesUi} from './utils/pluginIssuesWorkspace';
+import {defaultPluginIssuesClient, readPluginIssuesUi, writePluginIssuesUi} from './utils/pluginIssuesWorkspace';
 import {PLUGIN_ISSUE_OPEN_EVENT} from './utils/pluginIssueCapture';
 import {repairBriefTaskPrompt} from './utils/pluginIssueRepairBrief';
+import {
+    createLocalRepairStore,
+    createPluginIssueRepairController,
+    defaultPluginIssueRepairGateway,
+} from './utils/pluginIssueRepairTask';
 import {formatElapsedDuration} from '../../utils/presentation/formatElapsedDuration';
 import {createWriteGate, groups, initialTask, isUnusedDraft, restoreTasks, taskDestination, taskStatus} from './utils/assistantTasks';
 import {captureAssistantScroll} from './utils/assistantScroll';
@@ -25,7 +30,7 @@ const utilityLinks = [{label: utilities[0], icon: 'learning'}, {label: utilities
 
 // Keep a visited session alive, with its own request refs and editor controls.
 // Only attach the selected DOM tree, so IDs, focus and labels stay unambiguous.
-function TaskSession({task, active, visible, frame, report, navigate, testRecoveryHost, onShowTests, onBackToIssue, ...props}) {
+function TaskSession({task, active, visible, frame, report, navigate, testRecoveryHost, onShowTests, onBackToIssue, repairRun, repairController, onReviewRepairProposal, ...props}) {
     const [host] = useState(() => document.createElement('div'));
     const [response, setResponse] = useState('');
     const selected = useRef(active);
@@ -52,7 +57,9 @@ function TaskSession({task, active, visible, frame, report, navigate, testRecove
         taskActive={active} taskVisible={taskVisible} taskSection={task.section} onNavigate={onNavigate} knowledge={task.knowledge} settingsTarget={task.settingsTarget}
         response={response} setResponse={setResponse} onActivityChange={onActivityChange}
         onShowTests={() => {if (selected.current) onShowTests?.();}}
-        testRecoveryHost={active ? testRecoveryHost : null} onBackToIssue={onBackToIssue}/>, host);
+        testRecoveryHost={active ? testRecoveryHost : null} onBackToIssue={onBackToIssue}
+        repairRun={repairRun?.taskId === task.id ? repairRun : null} repairController={repairController}
+        onReviewRepairProposal={onReviewRepairProposal}/>, host);
 }
 
 function TaskMonitor({grouped, current, openTask, newTask}) {
@@ -126,32 +133,115 @@ export default function AiTaskWorkspace({workspace, eventDocument = document, vi
             return [];
         }
     })();
-    const openLinkedRepairTask = ({taskId, issue, brief, attemptId}) => {
+    const repairStore = useMemo(() => createLocalRepairStore(workspace), [workspace]);
+    const repairController = useMemo(() => createPluginIssueRepairController({
+        pluginKey: workspace,
+        pluginName,
+        workspace,
+        client: defaultPluginIssuesClient(),
+        store: repairStore,
+        gateway: defaultPluginIssueRepairGateway(),
+        files: workspaceFiles,
+        getSnapshot: () => String(virtualFS.fs?.version?.()?.version ?? ''),
+    }), [pluginName, repairStore, workspace]);
+    const [repairRun, setRepairRun] = useState(() => repairController.snapshot());
+    useEffect(() => {
+        const sync = run => {
+            setRepairRun(run);
+            if (!run?.taskId) return;
+            setTasks(previous => previous.map(task => task.id !== run.taskId ? task : {
+                ...task,
+                activity: {
+                    ...task.activity,
+                    isLoading: run.status === 'running',
+                    unfinished: !!run.interrupted || ['paused', 'failed', 'stopped', 'interrupted'].includes(run.status),
+                    needsReview: run.status === 'needs_review',
+                    requestStopped: run.status === 'stopped',
+                    error: run.error?.title || '',
+                    elapsedMs: run.elapsedMs,
+                    stage: run.progress,
+                    latestStatus: run.progress,
+                    hasDraft: true,
+                },
+            }));
+        };
+        sync(repairController.snapshot());
+        return repairController.subscribe(sync);
+    }, [repairController]);
+    useEffect(() => {
+        repairController.setFiles(workspaceFiles);
+        const interrupted = repairController.restoreInterrupted({boot: true});
+        if (!interrupted.length) return;
+        setTasks(previous => {
+            let next = previous;
+            for (const run of interrupted) {
+                const existing = next.find(task => task.id === run.taskId);
+                const activity = {
+                    unfinished: true,
+                    hasDraft: true,
+                    isLoading: false,
+                    needsReview: run.status === 'needs_review',
+                    requestStopped: run.status === 'stopped',
+                    error: run.error?.title || '',
+                    elapsedMs: run.elapsedMs,
+                    stage: run.progress,
+                    latestStatus: run.progress,
+                };
+                if (existing) {
+                    next = next.map(task => task.id === run.taskId ? {...task, mounted: true, activity: {...task.activity, ...activity},
+                        issueLink: {id: run.issueId, number: run.issueNumber}} : task);
+                } else {
+                    next = [...next, {id: run.taskId, mounted: true, section: 'Conversation', plugin: false,
+                        label: 'Repair #' + run.issueNumber, activity,
+                        requests: {repairBrief: {issueId: run.issueId, issueNumber: run.issueNumber, attemptId: run.attemptId, prompt: ''}},
+                        issueLink: {id: run.issueId, number: run.issueNumber}}];
+                }
+            }
+            return next;
+        });
+    }, [repairController, workspace]);
+    const openLinkedRepairTask = ({taskId, issue, brief, attemptId, proposal, review = false}) => {
         if (!taskId) return;
         const saved = brief?.brief ? brief : (repairBriefs.current.get(taskId) || brief || {title: 'Repair #' + issue.number, brief: ''});
         if (brief?.brief) repairBriefs.current.set(taskId, brief);
+        const savedRun = repairController.snapshot();
+        const staged = proposal || (savedRun?.taskId === taskId ? savedRun.proposal : null);
         closeIssues();
         focusDestination.current = true;
         setTasks(previous => {
             const existing = previous.find(task => task.id === taskId);
             const prior = existing?.requests?.repairBrief;
-            const repairBrief = prior?.attemptId && prior.attemptId === attemptId
-                ? prior
-                : {
+            const repairBrief = {
+                ...(prior?.attemptId && prior.attemptId === attemptId ? prior : {
                     issueId: issue.id,
                     issueNumber: issue.number,
                     attemptId,
                     prompt: repairBriefTaskPrompt(saved, issue),
-                };
+                }),
+                proposal: staged || prior?.proposal || null,
+                review: review || !!staged,
+            };
+            const section = review || staged ? 'Review' : 'Conversation';
             if (existing) {
-                return previous.map(task => task.id === taskId ? {...task, mounted: true, section: 'Conversation',
+                return previous.map(task => task.id === taskId ? {...task, mounted: true, section,
                     requests: {...task.requests, repairBrief}, issueLink: {id: issue.id, number: issue.number}} : task);
             }
-            return [...previous, {id: taskId, mounted: true, section: 'Conversation', plugin: false,
-                label: saved.title, activity: {unusedDraft: true, hasDraft: true},
+            return [...previous, {id: taskId, mounted: true, section, plugin: false,
+                label: saved.title, activity: {unusedDraft: !staged, hasDraft: true, needsReview: !!staged},
                 requests: {repairBrief}, issueLink: {id: issue.id, number: issue.number}}];
         });
         setActiveId(taskId);
+    };
+    const reviewRepairProposal = run => {
+        if (!run?.taskId) return;
+        openLinkedRepairTask({
+            taskId: run.taskId,
+            issue: {id: run.issueId, number: run.issueNumber},
+            brief: repairBriefs.current.get(run.taskId),
+            attemptId: run.attemptId,
+            proposal: run.proposal,
+            review: true,
+        });
     };
     const openIssues = () => {
         setIssuesOpen(true);
@@ -431,12 +521,20 @@ export default function AiTaskWorkspace({workspace, eventDocument = document, vi
             {issuesOpen ? <div ref={frame} className={styles.frame} role="group" tabIndex={-1} aria-label={pluginName + ' · Issues'}>
                 <PluginIssuesWorkspace key={workspace} workspace={workspace} pluginName={pluginName} eventDocument={eventDocument}
                     visible={visible} onBackToTasks={closeIssues} files={workspaceFiles}
-                    onLinkedRepair={openLinkedRepairTask}
+                    repairController={repairController}
+                    onLinkedRepair={result => openLinkedRepairTask({
+                        taskId: result.taskId,
+                        issue: result.issue,
+                        brief: result.brief,
+                        attemptId: result.attemptId,
+                    })}
                     onOpenLinkedTask={attempt => openLinkedRepairTask({
                         taskId: attempt.taskId,
                         issue: attempt.issue || {id: attempt.issueId, number: attempt.issueNumber},
                         brief: repairBriefs.current.get(attempt.taskId),
                         attemptId: attempt.id,
+                        proposal: attempt.proposal,
+                        review: attempt.review === true,
                     })}/>
             </div> : <div ref={frame} className={styles.frame} role="group" tabIndex={-1}
                 onKeyDown={event => {
@@ -452,6 +550,7 @@ export default function AiTaskWorkspace({workspace, eventDocument = document, vi
                 memoryDraft={memoryDraft} frame={frame} report={report} navigate={navigate} backToTask={backToTask} eventDocument={eventDocument}
                 knowledgeAttention={knowledgeOpen ? {count: attention.length, next} : undefined}
                 writeGate={writeGate} workspaceBusy={busy}
+                repairRun={repairRun} repairController={repairController} onReviewRepairProposal={reviewRepairProposal}
                 onBackToIssue={task.issueLink ? () => {
                     setIssuesOpen(true);
                     writePluginIssuesUi(workspace, {...readPluginIssuesUi(workspace), surface: 'issues',

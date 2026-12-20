@@ -228,7 +228,7 @@ export default function PluginIssueRepairBrief({
 
     return <section className={styles.brief} aria-label="Repair brief">
         <FdoSectionHeader title={brief.title} meta={'Issue revision ' + issue.revision}/>
-        <p className={styles.hint}>Review this brief before any provider request. Confirming creates one linked task and does not send a repair.</p>
+        <p className={styles.hint}>Review this brief before any provider request. Confirming creates one linked task. The repair then runs through the Gateway with proposed changes staged.</p>
         {brief.needsClarification && <FdoNotification intent="warning">
             This issue is missing a confirmed expected outcome. Collect the expectation or keep the clarification. Proposed criteria stay distinct from developer-confirmed criteria.
         </FdoNotification>}
@@ -332,7 +332,7 @@ export default function PluginIssueRepairBrief({
                 <FdoButton onClick={review}>Review brief</FdoButton>
                 <FdoButton onClick={cancel}>Cancel</FdoButton>
             </>}>
-            <p>Review records consent for this plugin, issue revision, evidence, files and destination. A metadata refresh does not change an unchanged destination. Confirming never grants write authority and never sends a provider request.</p>
+            <p>Review records consent for this plugin, issue revision, evidence, files and destination. A metadata refresh does not change an unchanged destination. Confirming never grants write authority. A provider response cannot mark the issue fixed.</p>
         </FdoApprovalPanel>
     </section>;
 }

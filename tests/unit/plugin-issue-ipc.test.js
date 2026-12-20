@@ -3,7 +3,7 @@ import fs from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
 import {BrowserWindow, ipcMain} from 'electron';
-import {PLUGIN_ISSUE_ERROR, PLUGIN_ISSUE_IPC} from '../../src/utils/persistence/pluginIssueContract';
+import {PLUGIN_ISSUE_ERROR, PLUGIN_ISSUE_IPC, pluginIssueEditorIdentity} from '../../src/utils/persistence/pluginIssueContract';
 import {bindPluginIssues, registerPluginIssues} from '../../src/ipc/pluginIssues';
 
 jest.mock('electron', () => ({
@@ -147,6 +147,30 @@ test('duplicate commands from two windows are idempotent and stale edits conflic
     });
     expect(stale).toMatchObject({ok: false, code: PLUGIN_ISSUE_ERROR.CONFLICT});
     expect(issueOf(await invoke(a, {op: 'get', id: first.id}))).toMatchObject({title: 'Window A', revision: edited.revision});
+});
+
+test('a draft editor binds a sandbox identity and can save a local issue', async () => {
+    const invoke = registeredHandler();
+    const identity = pluginIssueEditorIdentity(null, 'Rose Calculator');
+    const url = entry + '#/editor?data=rose-calculator';
+    const sender = {mainFrame: {url}, getURL: () => url, send: jest.fn()};
+    const win = {__fdoEditorWindow: true, __fdoPluginId: identity.id, webContents: sender, isDestroyed: () => false};
+    bindPluginIssues(win, url, identity);
+    const event = {sender, senderFrame: sender.mainFrame, win};
+    BrowserWindow.fromWebContents.mockReturnValue(win);
+    const created = issueOf(await invoke(event, {op: 'create', commandId: 'draft-create', title: issueTitle}));
+    expect(created.title).toBe(issueTitle);
+    const listed = await invoke(event, {op: 'list'});
+    expect(listed.issues || listed).toEqual(expect.arrayContaining([expect.objectContaining({title: issueTitle})]));
+    expect(JSON.stringify(listed)).not.toMatch(/provider|dispatch|openai|codex/i);
+
+    const unboundUrl = entry + '#/editor?data=unbound';
+    const unboundSender = {mainFrame: {url: unboundUrl}, getURL: () => unboundUrl, send: jest.fn()};
+    const unbound = {__fdoEditorWindow: true, __fdoPluginId: 'unbound', webContents: unboundSender, isDestroyed: () => false};
+    bindPluginIssues(unbound, unboundUrl, pluginIssueEditorIdentity(null, ''));
+    BrowserWindow.fromWebContents.mockReturnValue(unbound);
+    expect(await invoke({sender: unboundSender, senderFrame: unboundSender.mainFrame, win: unbound}, {op: 'list'}))
+        .toMatchObject({ok: false, code: PLUGIN_ISSUE_ERROR.DENIED});
 });
 
 test('reopening a bound plugin restores issues and never implies a provider request', async () => {

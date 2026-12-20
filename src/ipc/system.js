@@ -23,6 +23,7 @@ import fs from "node:fs";
 import {bindCodingMemory, registerCodingMemory} from './codingMemory';
 import {bindPluginIssues, registerPluginIssues} from './pluginIssues';
 import {bindPluginIssueEvidence, registerPluginIssueEvidence} from './pluginIssueEvidence';
+import {pluginIssueEditorIdentity} from '../utils/persistence/pluginIssueContract';
 import {registerWorkspaceGit} from './workspaceGit';
 import {registerLiveUiHandlers, readLiveUiSdkMetadata} from './liveUi';
 
@@ -331,8 +332,9 @@ function systemOpenEditorWindow(data) {
     const confirmState = createEditorWindowConfirmState();
     const editorUrl = `${MAIN_WINDOW_WEBPACK_ENTRY}#/editor?data=${encodedData}`;
     bindCodingMemory(editorWindowInstance, editorUrl, plugin, !!data.template);
-    bindPluginIssues(editorWindowInstance, editorUrl, plugin);
-    bindPluginIssueEvidence(editorWindowInstance, editorUrl, plugin);
+    const issueIdentity = pluginIssueEditorIdentity(plugin, data.name);
+    bindPluginIssues(editorWindowInstance, editorUrl, issueIdentity);
+    bindPluginIssueEvidence(editorWindowInstance, editorUrl, issueIdentity);
     editorWindowInstance.loadURL(editorUrl);
 
     editorWindowInstance.on('close', (event) => {
