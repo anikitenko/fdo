@@ -116,6 +116,7 @@ export default function PluginIssuesWorkspace({
     const [createEvidence, setCreateEvidence] = useState([]);
     const [screenshotDraft, setScreenshotDraft] = useState(null);
     const [savedCapture, setSavedCapture] = useState(null);
+    const [partialCapture, setPartialCapture] = useState(null);
     const editDraft = selected ? (ui.drafts[selected.id] || draftFromPluginIssue(selected)) : null;
 
     const patch = useCallback(update => {
@@ -182,6 +183,7 @@ export default function PluginIssuesWorkspace({
         setCreateEvidence([]);
         setScreenshotDraft(null);
         setSavedCapture(null);
+        setPartialCapture(null);
     }, [persist, workspace]);
     const loadEvidence = useCallback(async issue => {
         const token = ++evidenceLoad.current;
@@ -322,6 +324,7 @@ export default function PluginIssuesWorkspace({
         setCreateEvidence([]);
         setScreenshotDraft(null);
         setSavedCapture(null);
+        setPartialCapture(null);
         queueMicrotask(() => detailBox.current?.querySelector('input')?.focus({preventScroll: true}));
     };
 
@@ -331,6 +334,7 @@ export default function PluginIssuesWorkspace({
         setCreateEvidence([]);
         setScreenshotDraft(null);
         setSavedCapture(null);
+        setPartialCapture(null);
     };
 
     const changeCreate = fields => {
@@ -376,13 +380,17 @@ export default function PluginIssuesWorkspace({
                     commandId,
                     issueClient: api,
                     evidenceClient: evidenceApi,
+                    existingIssue: partialCapture,
+                    addEvidenceOnly: !!partialCapture,
                 })
                 : await api.command(payload.payload);
             if (!result || result.ok === false) {
+                if (result?.issue) setPartialCapture(result.issue);
                 setError(result?.error || 'The issue could not be saved.');
                 setStatus('ready');
                 return;
             }
+            setPartialCapture(null);
             await load({quiet: true});
             setSavedCapture(result.issue);
             patch(previous => ({

@@ -458,6 +458,14 @@ export function createPluginIssueEvidenceFixtureClient(issueClient, seed = ROSE_
                     return result;
                 }
                 if (payload.op === 'capture') {
+                    const overLimit = ['excerpt', 'text', 'input', 'observed', 'expected']
+                        .find(field => typeof payload[field] === 'string' && payload[field].length > 8000);
+                    if (overLimit) {
+                        return {ok: false, code: 'limit', error: 'That evidence field exceeds the 8,000 character limit.'};
+                    }
+                    if (typeof payload.description === 'string' && payload.description.length > 500) {
+                        return {ok: false, code: 'limit', error: 'That evidence description exceeds the 500 character limit.'};
+                    }
                     const id = payload.id || crypto.randomUUID();
                     const record = evidenceRecord({
                         id,
@@ -483,13 +491,17 @@ export function createPluginIssueEvidenceFixtureClient(issueClient, seed = ROSE_
                     if (payload.issueId && issueClient) {
                         const current = await issueClient.command({op: 'get', id: payload.issueId});
                         if (current?.ok) {
-                            await issueClient.command({
+                            const linked = await issueClient.command({
                                 op: 'linkEvidence',
                                 commandId: payload.commandId,
                                 id: payload.issueId,
                                 expectedRevision: payload.expectedRevision || current.issue.revision,
                                 evidence: {id: record.id, kind: record.kind, capturedAt: record.capturedAt, snapshot: record.snapshot},
                             });
+                            if (!linked?.ok) {
+                                items.pop();
+                                return linked;
+                            }
                         }
                     }
                     const latest = payload.issueId && issueClient ? await issueClient.command({op: 'get', id: payload.issueId}) : null;

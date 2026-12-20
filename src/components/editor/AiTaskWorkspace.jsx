@@ -134,12 +134,15 @@ export default function AiTaskWorkspace({workspace, eventDocument = document, vi
         focusDestination.current = true;
         setTasks(previous => {
             const existing = previous.find(task => task.id === taskId);
-            const repairBrief = {
-                issueId: issue.id,
-                issueNumber: issue.number,
-                attemptId,
-                prompt: repairBriefTaskPrompt(saved, issue),
-            };
+            const prior = existing?.requests?.repairBrief;
+            const repairBrief = prior?.attemptId && prior.attemptId === attemptId
+                ? prior
+                : {
+                    issueId: issue.id,
+                    issueNumber: issue.number,
+                    attemptId,
+                    prompt: repairBriefTaskPrompt(saved, issue),
+                };
             if (existing) {
                 return previous.map(task => task.id === taskId ? {...task, mounted: true, section: 'Conversation',
                     requests: {...task.requests, repairBrief}, issueLink: {id: issue.id, number: issue.number}} : task);

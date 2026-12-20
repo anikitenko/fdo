@@ -1,6 +1,7 @@
 import {
     captureEvidencePreview,
     draftFromCaptureSeed,
+    emptyCaptureEvidence,
     linkedCaptureIssue,
     meaningfulCaptureTitle,
     pluginIssueCaptureCreatePayload,
@@ -93,6 +94,78 @@ test('save stays local, retryable and without write or provider authority', asyn
     });
     expect(saved).toMatchObject({ok: true, providerRequest: false, writeAuthority: false});
     expect(saved.issue.title).toBe('Offline save');
+});
+
+test('conversation evidence clips observed text to the evidence contract before save', async () => {
+    const longMessage = 'The sum drifted. ' + 'x'.repeat(8100);
+    const evidence = proposedCaptureEvidence({
+        source: 'conversation',
+        originId: 'msg:long',
+        excerpt: longMessage,
+        observed: longMessage,
+        message: longMessage,
+    });
+    expect(evidence[0].excerpt).toHaveLength(8000);
+    expect(evidence[0].observed).toHaveLength(8000);
+    const client = createPluginIssueFixtureClient([]);
+    const evidenceClient = createPluginIssueEvidenceFixtureClient(client, []);
+    const saved = await savePluginIssueCapture({
+        draft: draftFromCaptureSeed({title: 'Long conversation', source: 'conversation', observed: longMessage}),
+        evidence: [{...evidence[0], observed: longMessage, excerpt: longMessage, text: longMessage}],
+        commandId: 'long-1',
+        issueClient: client,
+        evidenceClient,
+    });
+    expect(saved.ok).toBe(true);
+    const listed = await evidenceClient.command({op: 'list', issueId: saved.issue.id});
+    expect(listed.evidence).toHaveLength(1);
+    expect(listed.evidence[0].observed).toHaveLength(8000);
+});
+
+test('retry after a later evidence failure keeps saved items and finishes', async () => {
+    const client = createPluginIssueFixtureClient([]);
+    const inner = createPluginIssueEvidenceFixtureClient(client, []);
+    let captures = 0;
+    const evidenceClient = {
+        command: async payload => {
+            if (payload.op === 'capture') {
+                captures += 1;
+                if (captures === 2) return {ok: false, code: 'io_failed', error: 'Evidence could not be saved.'};
+            }
+            return inner.command(payload);
+        },
+        subscribe: inner.subscribe.bind(inner),
+    };
+    const evidence = [
+        emptyCaptureEvidence({
+            id: '11111111-1111-4111-8111-111111111111',
+            kind: 'diagnostic', excerpt: 'first excerpt', observed: 'first excerpt', redact: false,
+        }),
+        emptyCaptureEvidence({
+            id: '22222222-2222-4222-8222-222222222222',
+            kind: 'diagnostic', excerpt: 'second excerpt', observed: 'second excerpt', redact: false,
+        }),
+    ];
+    const first = await savePluginIssueCapture({
+        draft: {title: 'Partial evidence', source: 'preview'},
+        evidence,
+        commandId: 'partial-1',
+        issueClient: client,
+        evidenceClient,
+    });
+    expect(first).toMatchObject({ok: false, draft: true});
+    expect(first.issue?.id).toBeTruthy();
+    expect((await inner.command({op: 'list', issueId: first.issue.id})).evidence).toHaveLength(1);
+    const retry = await savePluginIssueCapture({
+        draft: {title: 'Partial evidence', source: 'preview'},
+        evidence,
+        commandId: 'partial-1',
+        issueClient: client,
+        evidenceClient,
+    });
+    expect(retry.ok).toBe(true);
+    expect((await client.command({op: 'list'})).issues).toHaveLength(1);
+    expect((await inner.command({op: 'list', issueId: retry.issue.id})).evidence).toHaveLength(2);
 });
 
 test('opening a saved issue selects it in the origin plugin workspace', () => {

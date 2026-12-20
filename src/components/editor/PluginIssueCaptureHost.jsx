@@ -69,6 +69,7 @@ export default function PluginIssueCaptureHost({
     const [inspected, setInspected] = useState(null);
     const [distinct, setDistinct] = useState(false);
     const [addOnly, setAddOnly] = useState(false);
+    const [partialIssue, setPartialIssue] = useState(null);
 
     const close = useCallback((restoreFocus = true) => {
         setSeed(null);
@@ -84,6 +85,7 @@ export default function PluginIssueCaptureHost({
         setInspected(null);
         setDistinct(false);
         setAddOnly(false);
+        setPartialIssue(null);
         saving.current = false;
         clearPluginIssueCapture();
         if (restoreFocus) restoreCaptureReturn(restore.current, dialogDocument.current);
@@ -105,6 +107,7 @@ export default function PluginIssueCaptureHost({
         setInspected(null);
         setDistinct(false);
         setAddOnly(false);
+        setPartialIssue(null);
         setReviewNotice(next.expired ? 'Evidence from this source expired. Review the draft before saving.' : '');
         try {
             const listed = await api.command({op: 'list'});
@@ -156,13 +159,15 @@ export default function PluginIssueCaptureHost({
                 commandId,
                 issueClient: api,
                 evidenceClient: evidenceApi,
-                existingIssue: addEvidenceOnly ? linkedIssue : null,
-                addEvidenceOnly,
+                existingIssue: addEvidenceOnly ? linkedIssue : partialIssue,
+                addEvidenceOnly: addEvidenceOnly || !!partialIssue,
             });
             if (!result?.ok) {
+                if (result?.issue) setPartialIssue(result.issue);
                 setError(result?.error || 'The issue could not be saved. The draft is still here.');
                 return;
             }
+            setPartialIssue(null);
             rememberCaptureLink(originWorkspace.current, seed.sourceKey, result.issue);
             setSavedIssue(result.issue);
             setError('');

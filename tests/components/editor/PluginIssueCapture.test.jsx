@@ -139,6 +139,35 @@ test('plugin switch mid-form keeps the origin draft and a save failure stays ret
     expect(await screen.findByRole('heading', {name: 'Issue saved'})).toBeVisible();
 });
 
+test('retry after a later evidence failure finishes without duplicating the issue', async () => {
+    const pair = clients();
+    let captures = 0;
+    const evidenceClient = {
+        command: async payload => {
+            if (payload.op === 'capture') {
+                captures += 1;
+                if (captures === 2) return {ok: false, error: 'Evidence could not be saved. The draft is still here.'};
+            }
+            return pair.evidenceClient.command(payload);
+        },
+        subscribe: pair.evidenceClient.subscribe.bind(pair.evidenceClient),
+    };
+    await openCapture({
+        source: 'preview', originId: 'preview:partial', title: 'Partial preview',
+        evidence: [
+            {id: '11111111-1111-4111-8111-111111111111', kind: 'diagnostic', excerpt: 'first excerpt'},
+            {id: '22222222-2222-4222-8222-222222222222', kind: 'diagnostic', excerpt: 'second excerpt'},
+        ],
+    }, {clients: {client: pair.client, evidenceClient}});
+    fireEvent.click(screen.getByRole('button', {name: 'Save issue'}));
+    expect(await screen.findByRole('alert')).toHaveTextContent('Evidence could not be saved.');
+    fireEvent.click(screen.getByRole('button', {name: 'Save issue'}));
+    expect(await screen.findByRole('heading', {name: 'Issue saved'})).toBeVisible();
+    const issues = (await pair.client.command({op: 'list'})).issues;
+    expect(issues).toHaveLength(1);
+    expect((await pair.evidenceClient.command({op: 'list', issueId: issues[0].id})).evidence).toHaveLength(2);
+});
+
 test('double activation saves one issue and capture never calls a provider', async () => {
     const pair = clients();
     const smartMode = jest.fn();

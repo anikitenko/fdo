@@ -2018,10 +2018,12 @@ export default function AiCodingAgentPanel({ taskId = initialTask, taskActive = 
         setPrompt(current=>current.includes(DEPLOYMENT_REVIEW_PROMPT)?current:DEPLOYMENT_REVIEW_PROMPT+(current.trim()?'\n\nAdditional engineer context:\n'+current:''));
         setTimeout(()=>promptInputRef.current?.focus(),0);
     };
-    const seenRepairBrief = useRef(null);
+    const seenRepairAttempt = useRef(null);
     useEffect(() => {
-        if (!repairBrief?.prompt || seenRepairBrief.current === repairBrief) return;
-        seenRepairBrief.current = repairBrief;
+        if (!repairBrief?.prompt) return;
+        const attemptKey = String(repairBrief.attemptId || repairBrief.issueId || '');
+        if (!attemptKey || seenRepairAttempt.current === attemptKey) return;
+        seenRepairAttempt.current = attemptKey;
         setPrompt(repairBrief.prompt);
         setAutoApply(false);
     }, [repairBrief]);

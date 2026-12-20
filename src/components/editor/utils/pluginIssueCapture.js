@@ -36,9 +36,27 @@ export function pluginIssueCaptureSourceLabel(source) {
     return pluginIssueSourceLabel(source);
 }
 
-export function clipCaptureText(value, limit = 8000) {
+export const PLUGIN_ISSUE_CAPTURE_EVIDENCE_LIMITS = Object.freeze({
+    excerpt: 8000,
+    description: 500,
+    source: 200,
+    commandId: 64,
+});
+
+export function clipCaptureText(value, limit = PLUGIN_ISSUE_CAPTURE_EVIDENCE_LIMITS.excerpt) {
     const text = String(value || '');
     return text.length > limit ? text.slice(0, limit) : text;
+}
+
+function clipOptionalCaptureText(value, limit = PLUGIN_ISSUE_CAPTURE_EVIDENCE_LIMITS.excerpt) {
+    if (value == null || value === '') return value;
+    return clipCaptureText(value, limit);
+}
+
+export function evidenceCaptureCommandId(captureCommandId, item, index = 0) {
+    const itemId = String(item?.id || '').trim();
+    if (itemId && itemId.length <= PLUGIN_ISSUE_CAPTURE_EVIDENCE_LIMITS.commandId) return itemId;
+    return clipCaptureText(String(captureCommandId || 'capture') + '-' + index, PLUGIN_ISSUE_CAPTURE_EVIDENCE_LIMITS.commandId);
 }
 
 export function meaningfulCaptureTitle(seed = {}) {
@@ -64,19 +82,20 @@ export function redactCaptureText(value) {
 }
 
 export function emptyCaptureEvidence(overrides = {}) {
+    const excerpt = clipCaptureText(overrides.excerpt || '');
     return {
         id: overrides.id || newPluginIssueCommandId(),
         kind: overrides.kind || 'manual',
-        source: overrides.source || 'manual',
-        excerpt: overrides.excerpt || '',
-        text: overrides.text || overrides.excerpt || '',
-        description: overrides.description || '',
+        source: clipCaptureText(overrides.source || 'manual', PLUGIN_ISSUE_CAPTURE_EVIDENCE_LIMITS.source),
+        excerpt,
+        text: clipCaptureText(overrides.text || excerpt),
+        description: clipCaptureText(overrides.description || '', PLUGIN_ISSUE_CAPTURE_EVIDENCE_LIMITS.description),
         relativePath: overrides.relativePath || '',
         startLine: overrides.startLine,
         endLine: overrides.endLine,
-        input: overrides.input,
-        observed: overrides.observed,
-        expected: overrides.expected,
+        input: clipOptionalCaptureText(overrides.input),
+        observed: clipOptionalCaptureText(overrides.observed),
+        expected: clipOptionalCaptureText(overrides.expected),
         mediaType: overrides.mediaType || 'text/plain',
         bytesBase64: overrides.bytesBase64 || '',
         previewUrl: overrides.previewUrl || '',
@@ -243,28 +262,32 @@ export async function savePluginIssueCapture({
         issue = created.issue;
     }
     if (!issue) return {ok: false, error: 'The issue could not be saved.', draft: true};
+    const refreshed = await issues.command({op: 'get', id: issue.id});
+    if (refreshed?.ok) issue = refreshed.issue;
     const kept = evidence.filter(item => item && !item.removed && item.selected !== false);
-    for (const item of kept) {
+    for (const [index, item] of kept.entries()) {
         const text = item.redact ? redactCaptureText(item.text || item.excerpt || '') : (item.text || item.excerpt || '');
         const capture = {
             op: 'capture',
-            commandId: newPluginIssueCommandId(),
+            commandId: evidenceCaptureCommandId(commandId, item, index),
             kind: item.kind,
-            source: item.source || draft.source || 'manual',
+            source: clipCaptureText(item.source || draft.source || 'manual', PLUGIN_ISSUE_CAPTURE_EVIDENCE_LIMITS.source),
             snapshot: item.snapshot !== false,
             issueId: issue.id,
             expectedRevision: issue.revision,
-            description: item.description || undefined,
+            description: item.description
+                ? clipCaptureText(item.description, PLUGIN_ISSUE_CAPTURE_EVIDENCE_LIMITS.description)
+                : undefined,
             excerpt: text ? clipCaptureText(text) : undefined,
-            text: item.kind === 'screenshot' ? undefined : (text || undefined),
+            text: item.kind === 'screenshot' ? undefined : (text ? clipCaptureText(text) : undefined),
             bytesBase64: item.bytesBase64 || undefined,
             mediaType: item.mediaType || undefined,
             relativePath: item.relativePath && isPluginIssueRelativePath(item.relativePath) ? item.relativePath : undefined,
             startLine: item.startLine,
             endLine: item.endLine,
-            input: item.input,
-            observed: item.observed,
-            expected: item.expected,
+            input: clipOptionalCaptureText(item.input),
+            observed: clipOptionalCaptureText(item.observed),
+            expected: clipOptionalCaptureText(item.expected),
             revisionAtCapture: item.revisionAtCapture,
         };
         const saved = await evidenceApi.command(capture);
