@@ -70,7 +70,10 @@ export default function useAssistantPolicy(workspace, assistants, enabled = true
     // configuration is ever serialized with preferences or conversation history.
     function request({describe, readOnly = false, start, onError, title, writes = false}) {
         if (!enabled) return start();
-        if (active.current || offered.current) return;
+        if (active.current || offered.current) {
+            onError?.('Another approval is already open. Finish or cancel it before applying.');
+            return Promise.resolve({ok: false, cancelled: true});
+        }
         const stops = approvals(value, readOnly);
         const input = describe();
         const stamp = route => [route.problem, route.primary && destination(route.primary),

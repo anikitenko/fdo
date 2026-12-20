@@ -9,6 +9,7 @@ import {
     pendingPluginIssueAttempt,
     pluginIssueNeedsClarification,
     pluginIssueRepairEligible,
+    repairBriefTaskPrompt,
     previewPluginIssueRepairBrief,
     revalidateRepairConsent,
     selectedEvidenceForBrief,
@@ -133,6 +134,11 @@ test('consent revalidation catches revision, path and destination changes but no
         workspace: 'sandbox_rose', pluginName: 'Rose Calculator', issue: rose, evidenceItems, files,
         assistant: {...assistant, model: 'other'},
     }).code).toBe('destination');
+});
+
+test('confirmed repair prompt tells the assistant to implement without asking', () => {
+    const brief = assemblePluginIssueRepairBrief({issue: rose, pluginName: 'Rose Calculator', files, assistant});
+    expect(repairBriefTaskPrompt(brief, rose)).toMatch(/Do not ask developer questions/);
 });
 
 test('copy brief reports clipboard failure without sending a provider request', async () => {

@@ -1128,6 +1128,10 @@ export default function AiCodingAgentPanel({ taskId = initialTask, taskActive = 
     const streamContentFlushTimerRef = useRef(null);
     const timeoutRef = useRef(null);
     const streamingRequestIdRef = useRef(null);
+    const repairActiveRequestIdRef = useRef(null);
+    if (repairRun?.activeRequestId && ['running', 'paused'].includes(repairRun?.status)) {
+        repairActiveRequestIdRef.current = repairRun.activeRequestId;
+    }
     const autoApplyRef = useRef(autoApply);
     const fileInputRef = useRef(null);
     const pendingAutoFileCreateRef = useRef(false);
@@ -1613,7 +1617,16 @@ export default function AiCodingAgentPanel({ taskId = initialTask, taskActive = 
     useEffect(() => {
         panelMountedRef.current = true;
         // Create handler functions
+        const bindRepairStream = (requestId) => {
+            if (!requestId || requestId !== repairActiveRequestIdRef.current) return false;
+            streamingRequestIdRef.current = requestId;
+            if (!requestSnapshotRef.current) {
+                requestSnapshotRef.current = {revision: virtualFS.fs.snapshotSwitchRevision || 0, workspace: virtualFS.sandboxName};
+            }
+            return true;
+        };
         const handleStreamDelta = (data) => {
+            bindRepairStream(data.requestId);
             if (requestSnapshotRef.current?.revision !== (virtualFS.fs.snapshotSwitchRevision || 0)) return;
             if (cancelledRequestIdsRef.current.has(data.requestId)) {
                 return;
@@ -1774,6 +1787,7 @@ export default function AiCodingAgentPanel({ taskId = initialTask, taskActive = 
         };
 
         const handleStreamDone = (data) => {
+            bindRepairStream(data.requestId);
             if (requestSnapshotRef.current?.revision !== (virtualFS.fs.snapshotSwitchRevision || 0)) return;
             if (cancelledRequestIdsRef.current.has(data.requestId)) {
                 clearRequestTimeout();
@@ -1805,6 +1819,7 @@ export default function AiCodingAgentPanel({ taskId = initialTask, taskActive = 
         };
 
         const handleStreamError = (data) => {
+            bindRepairStream(data.requestId);
             if (data.requestId !== streamingRequestIdRef.current) return;
             console.error('[AI Coding Agent] Stream error', data);
             // Keep a useful partial reply visible when the provider reports an
@@ -1828,6 +1843,7 @@ export default function AiCodingAgentPanel({ taskId = initialTask, taskActive = 
         };
 
         const handleStreamCancelled = (data) => {
+            bindRepairStream(data.requestId);
             const timedOut = timedOutRequestIdsRef.current.has(data.requestId);
             if (!timedOut && !cancelledRequestIdsRef.current.has(data.requestId) && data.requestId !== streamingRequestIdRef.current) {
                 return;
@@ -2042,6 +2058,26 @@ export default function AiCodingAgentPanel({ taskId = initialTask, taskActive = 
         setAutoApply(false);
         // Restoring a linked repair never resends the saved prompt.
     }, [repairBrief]);
+    useEffect(() => {
+        if (!repairController?.subscribe) return undefined;
+        return repairController.subscribe(run => {
+            const requestId = run?.activeRequestId;
+            if (!requestId || !['running', 'paused'].includes(run.status)) return;
+            repairActiveRequestIdRef.current = requestId;
+            streamingRequestIdRef.current = requestId;
+            requestSnapshotRef.current = {
+                revision: virtualFS.fs.snapshotSwitchRevision || 0,
+                workspace: virtualFS.sandboxName,
+            };
+        });
+    }, [repairController]);
+    useEffect(() => {
+        const requestId = repairRun?.activeRequestId;
+        if (!requestId || !['running', 'paused'].includes(repairRun?.status)) return;
+        repairActiveRequestIdRef.current = requestId;
+        streamingRequestIdRef.current = requestId;
+        requestSnapshotRef.current = {revision: virtualFS.fs.snapshotSwitchRevision || 0, workspace: virtualFS.sandboxName};
+    }, [repairRun?.activeRequestId, repairRun?.status]);
     const issueReviewController = useRef(null);
     const [issueReview, setIssueReview] = useState(null);
     const [issueReviewRecord, setIssueReviewRecord] = useState(null);
@@ -3965,6 +4001,44 @@ Rules:
         return run();
     }), {title: 'Validate and apply proposal', text: response, writes: true});
     const handleExecutePlan = () => applyCurrentProposal(executeCurrentPlan);
+    const applyReviewedIssueProposal = async () => {
+        if (stale) return {ok: false, error: 'The workspace changed. Request a fresh proposal before applying.'};
+        const files = (issueReview?.proposal || repairBrief?.proposal || repairRun?.proposal || [])
+            .filter(file => file?.path && typeof file.content === 'string');
+        if (!files.length) return {ok: false, error: 'No staged proposal is available to apply.'};
+        const scope = currentRequestRef.current?.repairPaths || files.map(file => file.path);
+        if (files.some(file => !scope.includes(file.path))) {
+            return {ok: false, error: 'The proposal changes files outside the approved repair scope. No files were applied.'};
+        }
+        if (proposalBaseline.current !== null && proposalBaseline.current !== validationWorkspaceKey(getAllProjectFiles())) {
+            return {ok: false, error: 'Workspace files changed since this proposal. Send a new request against the current files before applying.'};
+        }
+        const previousSnapshot = repairSnapshot();
+        const snapshot = createWorkspaceRestorePoint();
+        if (!snapshot || snapshot.error) return {ok: false, error: 'Failed to create snapshot before applying plan'};
+        try {
+            applyAiWorkspaceFiles({
+                files,
+                existingFiles: getAllProjectFiles(),
+                write: createVirtualFile,
+                remove: path => virtualFS.deleteFile(path, {exact: true}),
+                assertScope: assertSnapshotUnchanged,
+            });
+        } catch (error) {
+            return {ok: false, error: error.message || 'The proposal could not be written.'};
+        }
+        const persisted = persistSnapshotAfterApply(previousSnapshot || snapshot.version || '');
+        if (!persisted || persisted.error) {
+            return {ok: false, error: 'Files changed, but the resulting snapshot could not be saved.'};
+        }
+        setResponseApplied(true);
+        setOperationSummary({
+            intent: 'success',
+            title: 'Plan Applied',
+            message: `Created ${files.length} file(s) in the virtual workspace.`,
+        });
+        return {ok: true, fingerprint: validationWorkspaceKey(getAllProjectFiles())};
+    };
     const executeCurrentPlan = async () => {
         if (currentRequestRef.current?.requestedAction === 'explain') return;
         try {assertActionResponseApplicable(response);} catch (failure) {setError(failure.message); return;}
@@ -7093,11 +7167,17 @@ ${problemsContext}`);
                 onApply={async () => {
                     if (stale) return {ok: false, error: 'The workspace changed. Request a fresh proposal before applying.'};
                     responseAppliedRef.current = false;
-                    await (workspacePlan ? handleExecutePlan() : handleApplyResponse());
-                    if (!responseAppliedRef.current) {
-                        return {ok: false, error: 'The proposal was not applied. Approval may have been cancelled or the write was rejected.'};
+                    const applied = await authorize(() => withWriter(() => applyReviewedIssueProposal()), {
+                        title: 'Apply reviewed proposal',
+                        text: response,
+                        writes: true,
+                    });
+                    if (!applied || applied.ok !== true || !responseAppliedRef.current) {
+                        return applied?.ok === false
+                            ? applied
+                            : {ok: false, error: applied?.error || 'The proposal was not applied. Approval may have been cancelled or the write was rejected.'};
                     }
-                    return {ok: true};
+                    return applied;
                 }}
                 onUndo={async () => {
                     undo();

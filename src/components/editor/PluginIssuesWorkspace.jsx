@@ -13,6 +13,7 @@ import {pendingPluginIssueAttempt, pluginIssueRepairEligible} from './utils/plug
 import {
     activePluginRepair,
     inspectablePluginIssueAttempt,
+    pluginIssueNeedsFreshBrief,
 } from './utils/pluginIssueRepairTask';
 import {
     createLocalVerificationStore,
@@ -92,7 +93,7 @@ export default function PluginIssuesWorkspace({
     workspace, pluginName = 'Untitled plugin', eventDocument = document, visible = true,
     client, evidenceClient, layout = 'auto', onBackToTasks, persist = true,
     files = [], assistants, skills, clipboard, providerProbe, onLinkedRepair, onOpenLinkedTask,
-    repairController, onRepairChange, verificationController,
+    repairController, onRepairChange, verificationController, onApplyProposal,
 }) {
     const api = useMemo(() => client || defaultPluginIssuesClient(), [client]);
     const evidenceApi = useMemo(() => evidenceClient || defaultPluginIssueEvidenceClient(), [evidenceClient]);
@@ -784,6 +785,25 @@ export default function PluginIssuesWorkspace({
                 onChanged={() => {
                     setReviewSession(localVerification.snapshot());
                     void load({quiet: true});
+                }}
+                onApply={async () => {
+                    const session = reviewSession || localVerification.snapshot();
+                    const proposal = session?.proposal || [];
+                    if (!proposal.length) return {ok: false, error: 'No staged proposal is available to apply.'};
+                    const check = localVerification.revalidate?.(session?.baselineFingerprint);
+                    if (check && check.ok === false) return check;
+                    if (onApplyProposal) {
+                        const written = await onApplyProposal(proposal);
+                        if (!written || written.ok !== true) {
+                            return written?.ok === false
+                                ? written
+                                : {ok: false, error: written?.error || 'The proposal could not be written.'};
+                        }
+                    }
+                    const current = new Map((files || []).map(file => [file.path, file]));
+                    for (const file of proposal) current.set(file.path, {path: file.path, content: file.content});
+                    localVerification.setFiles?.([...current.values()]);
+                    return {ok: true};
                 }}/> :
             briefing && selected ? <PluginIssueRepairBrief
                 issue={selected} pluginName={pluginName} workspace={workspace}
@@ -944,6 +964,10 @@ export default function PluginIssuesWorkspace({
                                 setRepairOpen(true);
                                 return;
                             }
+                            if (pluginIssueNeedsFreshBrief(selected)) {
+                                setBriefing(true);
+                                return;
+                            }
                             const pending = inspectablePluginIssueAttempt(selected) || pendingPluginIssueAttempt(selected);
                             if (pending) {
                                 onOpenLinkedTask?.({...pending, issue: selected, issueId: selected.id, issueNumber: selected.number});
@@ -955,7 +979,7 @@ export default function PluginIssuesWorkspace({
                                 return;
                             }
                             setBriefing(true);
-                        }}>{(inspectablePluginIssueAttempt(selected) || pendingPluginIssueAttempt(selected)) ? 'Open linked repair' : 'Ask AI to fix'}</FdoButton> :
+                        }}>{pluginIssueNeedsFreshBrief(selected) ? 'Ask AI to fix' : (inspectablePluginIssueAttempt(selected) || pendingPluginIssueAttempt(selected)) ? 'Open linked repair' : 'Ask AI to fix'}</FdoButton> :
                     selected.status === 'open' ?
                         <FdoButton primary disabled={busy} onClick={() => queueIssue('queued')}>Add to queue</FdoButton> :
                     selected.status === 'queued' ?

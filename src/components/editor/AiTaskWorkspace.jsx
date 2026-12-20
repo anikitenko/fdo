@@ -11,6 +11,7 @@ import AiCodingAgentPanel from './AiCodingAgentPanel.jsx';
 import AssistantPlugin from './AssistantPlugin';
 import PluginIssuesWorkspace from './PluginIssuesWorkspace';
 import virtualFS from './utils/VirtualFS';
+import {createVirtualFile} from './utils/createVirtualFile';
 import {defaultPluginIssuesClient, readPluginIssuesUi, writePluginIssuesUi} from './utils/pluginIssuesWorkspace';
 import {PLUGIN_ISSUE_OPEN_EVENT} from './utils/pluginIssueCapture';
 import {repairBriefTaskPrompt} from './utils/pluginIssueRepairBrief';
@@ -522,6 +523,14 @@ export default function AiTaskWorkspace({workspace, eventDocument = document, vi
                 <PluginIssuesWorkspace key={workspace} workspace={workspace} pluginName={pluginName} eventDocument={eventDocument}
                     visible={visible} onBackToTasks={closeIssues} files={workspaceFiles}
                     repairController={repairController}
+                    onApplyProposal={proposal => {
+                        try {
+                            for (const file of proposal || []) createVirtualFile(file.path, file.content);
+                            return {ok: true};
+                        } catch (error) {
+                            return {ok: false, error: error.message || 'The proposal could not be written.'};
+                        }
+                    }}
                     onLinkedRepair={result => openLinkedRepairTask({
                         taskId: result.taskId,
                         issue: result.issue,

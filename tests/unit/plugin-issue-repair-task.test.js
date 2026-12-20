@@ -5,7 +5,9 @@ import {
     createPluginIssueRepairController,
     defaultPluginIssueRepairGateway,
     fingerprintWorkspaceFiles,
+    inspectablePluginIssueAttempt,
     parseRepairGatewayFile,
+    pluginIssueNeedsFreshBrief,
 } from '../../src/components/editor/utils/pluginIssueRepairTask';
 import {
     ROSE_CALCULATOR_ISSUES,
@@ -401,3 +403,74 @@ test('a Gateway reply without the requested file does not advance the repair', a
     expect(clients.client.snapshot()[0].status).not.toBe('needs_review');
     expect(clients.client.snapshot()[0].status).not.toBe('closed');
 });
+
+test('inspectable attempts prefer the active or latest linked repair', () => {
+    const issue = linkedIssue({
+        status: 'in_progress',
+        attempts: [
+            {id: 'old', taskId: 'task-old', taskLink: 'linked', status: 'completed'},
+            {id: 'new', taskId: 'task-new', taskLink: 'linked', status: 'completed'},
+        ],
+    });
+    expect(inspectablePluginIssueAttempt(issue).id).toBe('new');
+    expect(pluginIssueNeedsFreshBrief(issue)).toBe(true);
+    expect(pluginIssueNeedsFreshBrief({...issue, status: 'needs_review'})).toBe(false);
+});
+
+test('a Gateway developer question during planCode stays visible until it is answered', async () => {
+    const listeners = [];
+    let finish;
+    const planCode = jest.fn(({requestId}) => new Promise(resolve => {
+        finish = () => resolve({
+            success: true,
+            repairToken: {id: 'repair-q', sequence: 1},
+            content: '### File: /src/calculator.js\n```js\nexport function add(a, b) { return Number((a + b).toFixed(12)); }\n```\n',
+        });
+        listeners.forEach(listener => listener({
+            requestId,
+            type: 'developer-decision',
+            decisionId: 'q1',
+            questions: [{question: 'Keep whole-number sums unchanged?', options: ['Yes', 'No']}],
+        }));
+    }));
+    const answerDecision = jest.fn(async () => {
+        finish();
+        return {success: true};
+    });
+    window.electron = {aiCodingAgent: {
+        planCode,
+        answerDecision,
+        cancelRequest: jest.fn(),
+        on: {streamDelta: callback => { listeners.push(callback); return () => {}; }},
+        off: {streamDelta: jest.fn()},
+    }};
+    const issue = linkedIssue({relativePaths: ['src/calculator.js']});
+    const clients = createPluginIssueWorkspaceClients([issue, ROSE_CALCULATOR_ISSUES[1]]);
+    const live = createPluginIssueRepairController({
+        pluginKey: 'rose',
+        pluginName: 'Rose Calculator',
+        workspace: 'sandbox_rose',
+        client: clients.client,
+        store: createMemoryRepairStore(),
+        gateway: defaultPluginIssueRepairGateway(),
+        files,
+    });
+    const started = live.start({issue, attempt: issue.attempts[0], files, brief: {title: 'Repair #1', brief: 'Fix decimals'}});
+    await waitForQuestion(live);
+    expect(live.snapshot().pendingQuestion.question).toMatch(/whole-number/);
+    expect(live.snapshot().progress).toBe('Waiting for your answer');
+    const answered = await live.answer('Yes');
+    expect(answered.ok).toBe(true);
+    expect(answerDecision).toHaveBeenCalledWith(expect.objectContaining({decisionId: 'q1', answers: ['Yes']}));
+    await started;
+    expect(live.snapshot().status).toBe('needs_review');
+    expect(live.snapshot().writes).toBe(0);
+});
+
+async function waitForQuestion(controller) {
+    for (let i = 0; i < 40; i++) {
+        if (controller.snapshot()?.pendingQuestion) return;
+        await new Promise(resolve => setTimeout(resolve, 10));
+    }
+    throw new Error('Repair question did not appear.');
+}

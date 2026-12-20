@@ -41,8 +41,15 @@ export function fingerprintRepairScope({pluginKey, issueId, issueRevision, paths
 }
 
 export function inspectablePluginIssueAttempt(issue) {
-    return (issue?.attempts || []).find(attempt =>
-        attempt.taskLink === 'linked' && INSPECTABLE_REPAIR_ATTEMPT.has(attempt.status) && attempt.taskId) || null;
+    const linked = (issue?.attempts || []).filter(attempt =>
+        attempt.taskLink === 'linked' && INSPECTABLE_REPAIR_ATTEMPT.has(attempt.status) && attempt.taskId);
+    return linked.find(attempt => ACTIVE_REPAIR_ATTEMPT.has(attempt.status)) || linked.at(-1) || null;
+}
+
+export function pluginIssueNeedsFreshBrief(issue) {
+    if (!issue || issue.status !== 'in_progress') return false;
+    const attempt = inspectablePluginIssueAttempt(issue);
+    return !!attempt && attempt.status === 'completed';
 }
 
 export function activePluginIssueAttempt(issue) {
@@ -295,6 +302,12 @@ export function defaultPluginIssueRepairGateway() {
                 };
             }
             const resume = !!(request.resume && request.checkpointToken);
+            const onDelta = data => {
+                if (!data || data.requestId !== request.requestId) return;
+                if (data.type === 'developer-decision') request.onDecision?.(data);
+                if (data.type === 'skill-review') request.onSkillReview?.(data);
+            };
+            const unsubscribe = agent.on?.streamDelta?.(onDelta);
             try {
                 const result = await agent.planCode({
                     requestId: request.requestId,
@@ -367,6 +380,9 @@ export function defaultPluginIssueRepairGateway() {
                     attemptId: request.attemptId,
                     error: error.message || 'The provider request failed.',
                 };
+            } finally {
+                if (typeof unsubscribe === 'function') unsubscribe();
+                else agent.off?.streamDelta?.(onDelta);
             }
         },
         cancel(requestId) {
@@ -396,6 +412,7 @@ function emptyRun(seed) {
         completed: [],
         pending: paths,
         pendingQuestion: null,
+        waitingDecision: null,
         proposal: null,
         checkpointId: seed.checkpointId || uuid(),
         checkpointToken: null,
@@ -585,9 +602,9 @@ export function createPluginIssueRepairController({
         run.interrupted = false;
         run.progress = 'Repairing ' + path;
         run.requestSent = false;
-        persist(run);
         const requestId = uuid();
         run.activeRequestId = requestId;
+        persist(run);
         const started = now();
         if (!run.startedAt) run.startedAt = started;
         const result = await gateway.send({
@@ -607,7 +624,23 @@ export function createPluginIssueRepairController({
             checkpointToken: run.checkpointToken,
             pluginKey: run.pluginKey,
             snapshot: typeof getSnapshot === 'function' ? getSnapshot() : '',
+            onDecision: data => {
+                if (!active || active.attemptId !== run.attemptId || active.activeRequestId !== requestId) return;
+                const question = data.questions?.[0];
+                if (!question?.question) return;
+                active.pendingQuestion = {question: question.question, options: question.options || []};
+                active.waitingDecision = {
+                    requestId: data.requestId,
+                    decisionId: data.decisionId,
+                    questions: data.questions,
+                };
+                active.progress = 'Waiting for your answer';
+                persist(active);
+            },
         });
+        run.pendingQuestion = null;
+        run.waitingDecision = null;
+        if (run.progress === 'Waiting for your answer') run.progress = 'Repairing ' + path;
         run.elapsedMs += Math.max(0, now() - started);
         run.sends += 1;
         run.budget.requests += 1;
@@ -887,7 +920,26 @@ export function createPluginIssueRepairController({
         },
         async answer(text) {
             if (!active?.pendingQuestion) return {ok: false, error: 'No pending question.'};
-            active.answers = [...(active.answers || []), {question: active.pendingQuestion.question, answer: String(text || '')}];
+            const answerText = String(text || '');
+            active.answers = [...(active.answers || []), {question: active.pendingQuestion.question, answer: answerText}];
+            if (active.waitingDecision) {
+                const pending = active.waitingDecision;
+                const answers = (pending.questions || []).map((_, index) => index === 0 ? answerText : answerText);
+                const agent = typeof window !== 'undefined' ? window.electron?.aiCodingAgent : null;
+                const result = await agent?.answerDecision?.({
+                    requestId: pending.requestId,
+                    decisionId: pending.decisionId,
+                    answers,
+                });
+                if (result && result.success === false) {
+                    return {ok: false, error: result.error || 'The answer could not be submitted.', run: snapshot()};
+                }
+                active.pendingQuestion = null;
+                active.waitingDecision = null;
+                active.progress = active.pending?.[0] ? 'Repairing ' + active.pending[0] : 'Repairing';
+                persist(active);
+                return {ok: true, run: snapshot()};
+            }
             active.pendingQuestion = null;
             persist(active);
             const latest = await loadIssue(active.issueId);

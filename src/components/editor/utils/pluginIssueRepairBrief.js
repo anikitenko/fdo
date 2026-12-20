@@ -574,5 +574,6 @@ export function repairBriefTaskPrompt(brief, issue) {
         '',
         'Linked plugin issue #' + issue.number + '.',
         'Return to the issue after review. Do not apply changes without a separate approval.',
+        'The confirmed brief and expected outcome are sufficient. Do not ask developer questions; implement the repair.',
     ].join('\n');
 }
