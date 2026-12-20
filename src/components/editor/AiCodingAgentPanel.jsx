@@ -7767,6 +7767,7 @@ ${problemsContext}`);
                     setOperationSummary(null);
                 }
             }} autoApply={autoApply} setAutoApply={setAutoApply}
+            selection={liveSelectedCode} attachSelection={attachSelection}
             onKeyDown={event => {
                 if (event.nativeEvent.isComposing || event.keyCode === 229) return;
                 if (event.target === promptInputRef.current && event.key === 'Enter' && !event.shiftKey &&
