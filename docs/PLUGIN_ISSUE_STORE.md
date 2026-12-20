@@ -4,7 +4,7 @@ Part of [#118](https://github.com/anikitenko/fdo/issues/118) · implements the s
 
 Machine-readable enums, schemas, transitions and IPC names live in [`src/utils/persistence/pluginIssueContract.js`](../src/utils/persistence/pluginIssueContract.js). Later #119 tasks must import that module instead of inventing a second shape.
 
-This document is the contract only. It does not add storage, migrations, authorization, window sync, UI, evidence bytes or repair dispatch.
+This document is the shared contract. Storage, migrations, authorization and window sync implement it. UI, evidence bytes and repair dispatch stay in later phases.
 
 ## Scope
 
@@ -142,4 +142,4 @@ Shared contract, already owned by this commit:
 - `tests/unit/plugin-issue-contract.test.js`
 - packaged leak fixture under `tests/` covering restart, failed migration, interrupted writes, duplicate create, racing edits, task deletion, invalid transitions and same-name plugin isolation
 
-A, B and C may proceed in parallel after this contract. None of them adds Issues UI, evidence bytes or repair dispatch.
+Storage opens as `openPluginIssueStore(storeKey, {userDataRoot})` and returns `{ok: true, issue}` or `{ok: true, issues}`. IPC resolves identity from the bound editor window and never takes a store path from the renderer. None of these pieces adds Issues UI, evidence bytes or repair dispatch.

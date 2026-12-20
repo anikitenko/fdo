@@ -11,9 +11,14 @@ export function focusAssistantOwner(owner) {
     return {success: true};
 }
 
-export function focusAssistantCompanion(owner) {
+export function assistantCompanionWindow(owner) {
     const child = owner && assistantsByOwner.get(owner);
-    if (!child || child.isDestroyed()) return {success: false, error: 'The detached assistant window is no longer available.'};
+    return child && !child.isDestroyed() ? child : null;
+}
+
+export function focusAssistantCompanion(owner) {
+    const child = assistantCompanionWindow(owner);
+    if (!child) return {success: false, error: 'The detached assistant window is no longer available.'};
     if (child.isMinimized()) child.restore();
     child.show();
     child.focus();

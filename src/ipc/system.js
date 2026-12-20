@@ -21,6 +21,7 @@ import {extractReferenceUrls, summarizeHtmlReference} from "../utils/ai/assistan
 import {fetchWithTimeout} from "../utils/network/fetchWithTimeout";
 import fs from "node:fs";
 import {bindCodingMemory, registerCodingMemory} from './codingMemory';
+import {bindPluginIssues, registerPluginIssues} from './pluginIssues';
 import {registerWorkspaceGit} from './workspaceGit';
 import {registerLiveUiHandlers, readLiveUiSdkMetadata} from './liveUi';
 
@@ -329,6 +330,7 @@ function systemOpenEditorWindow(data) {
     const confirmState = createEditorWindowConfirmState();
     const editorUrl = `${MAIN_WINDOW_WEBPACK_ENTRY}#/editor?data=${encodedData}`;
     bindCodingMemory(editorWindowInstance, editorUrl, plugin, !!data.template);
+    bindPluginIssues(editorWindowInstance, editorUrl, plugin);
     editorWindowInstance.loadURL(editorUrl);
 
     editorWindowInstance.on('close', (event) => {
@@ -369,6 +371,7 @@ function systemOpenEditorWindow(data) {
 
 export function registerSystemHandlers() {
     registerCodingMemory(MAIN_WINDOW_WEBPACK_ENTRY, app.getPath('userData'));
+    registerPluginIssues(MAIN_WINDOW_WEBPACK_ENTRY, process.env.FDO_E2E_USER_DATA_DIR || app.getPath('userData'));
     registerWorkspaceGit({entry: MAIN_WINDOW_WEBPACK_ENTRY, protectedRoots: () => [
         path.dirname(PLUGINS_REGISTRY_FILE), app.getAppPath(),
         ...new PluginORM(PLUGINS_REGISTRY_FILE).getAllPlugins().map(plugin => plugin.home)
