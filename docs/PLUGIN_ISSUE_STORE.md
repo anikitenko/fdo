@@ -18,7 +18,7 @@ An issue records a plugin problem. A task records one attempt to solve it. The h
 | --- | --- |
 | `id` | Host-generated UUID. Stable through edits, repairs, restarts and regressions. Never reused. |
 | `number` | Plugin-local positive integer assigned at create. Readable in later UI. Never reused in that store. |
-| Store key | Host-resolved only. Same generation rule as coding memory: installed plugin `id` plus `editorWorkspaceId`, otherwise plugin `id` plus `home`. |
+| Store key | Host-resolved only. Same generation rule as coding memory: installed plugin `id` plus `editorWorkspaceId`, otherwise plugin `id` plus the SHA-256 of `['installed', id, home]`. That fallback is the value `registerEditorBuild` later persists as `editorWorkspaceId`. |
 | Display name | `metadata.name` is never a store key. Two plugins with the same display name stay isolated. |
 
 The renderer cannot choose a plugin, workspace, store path or foreign issue. Forged cross-plugin reads, updates, subscriptions and paths are rejected.
@@ -30,6 +30,7 @@ The renderer cannot choose a plugin, workspace, store path or foreign issue. For
 - Duplicating or importing a plugin creates a new identity and an empty issue store. Original issues stay with the original plugin.
 - Removing a plugin unbinds its windows. Records remain in host `userData` under the last store key. They never attach to a later plugin that reuses the display name.
 - Reinstalling with the same preserved `editorWorkspaceId` reopens the same store. A new home without that preserved id is a new store.
+- The first editor open without `editorWorkspaceId` uses the same hashed generation that the next successful editor build writes onto the plugin. Reopening after that write keeps the same issue store. A store previously keyed by raw `home` is migrated into that generation directory.
 - Issue retention is independent of conversation cleanup, task-history cleanup and coding-memory eviction.
 
 ## Record
@@ -76,6 +77,7 @@ Every successful mutation appends one ordered activity row in the same commit as
 - Mutating commands except `create` require `expectedRevision`.
 - A stale `expectedRevision` returns `conflict` with the current record. The host does not overwrite. The caller keeps the unsaved draft.
 - Each mutating command carries a `commandId`. Replaying the same `commandId` returns the original result and does not bump revision again. Duplicate commands from two windows are therefore idempotent.
+- Receipts keep the command operation, issue id, revision and committed fields. They do not store a second copy of the growing activity history.
 - Create is idempotent on `commandId`. A second create with a new `commandId` allocates a new issue.
 
 ## IPC

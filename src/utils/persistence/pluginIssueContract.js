@@ -4,6 +4,7 @@
 // references, and the IPC command surface. It performs no I/O and grants no
 // write, provider or approval authority.
 
+import {createHash} from 'node:crypto';
 import {z} from 'zod';
 
 export const PLUGIN_ISSUE_SCHEMA_VERSION = 1;
@@ -226,11 +227,23 @@ export function isPluginIssueRelativePath(value) {
     return true;
 }
 
+// Match coding memory: persist editorWorkspaceId when present, otherwise the
+// hashed installed generation that registerEditorBuild later stores as that id.
+export function pluginIssueWorkspaceGeneration({pluginId, editorWorkspaceId, home} = {}) {
+    if (typeof editorWorkspaceId === 'string' && editorWorkspaceId.trim()) return editorWorkspaceId;
+    if (typeof pluginId !== 'string' || !pluginId.trim()) return null;
+    if (typeof home !== 'string' || !home.trim()) return null;
+    return createHash('sha256').update(JSON.stringify(['installed', pluginId, home])).digest('hex');
+}
+
+export function pluginIssueLegacyHomeStoreKey({pluginId, home} = {}) {
+    if (typeof pluginId !== 'string' || !pluginId.trim()) return null;
+    if (typeof home !== 'string' || !home.trim()) return null;
+    return ['installed', pluginId, home];
+}
+
 export function pluginIssueStoreKeyParts({pluginId, editorWorkspaceId, home} = {}) {
     if (typeof pluginId !== 'string' || !pluginId.trim()) return null;
-    if (typeof editorWorkspaceId === 'string' && editorWorkspaceId.trim()) {
-        return ['installed', pluginId, editorWorkspaceId];
-    }
-    if (typeof home === 'string' && home.trim()) return ['installed', pluginId, home];
-    return null;
+    const generation = pluginIssueWorkspaceGeneration({pluginId, editorWorkspaceId, home});
+    return generation ? ['installed', pluginId, generation] : null;
 }

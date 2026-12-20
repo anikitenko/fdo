@@ -14,10 +14,15 @@ export const pluginIssueStoreKeySchema = z.tuple([
     z.string().trim().min(1),
 ]);
 
+// Compact receipts keep the committed fields needed to replay a command.
+// Activity stays on the live issue so receipts do not duplicate history.
+export const pluginIssueReceiptIssueSchema = pluginIssueRecordSchema.omit({activity: true});
+
 const receipt = z.strictObject({
     op: z.string().min(1),
     issueId: z.uuid().optional(),
-    issue: pluginIssueRecordSchema.optional(),
+    revision: z.int().positive().optional(),
+    issue: z.union([pluginIssueRecordSchema, pluginIssueReceiptIssueSchema]).optional(),
 });
 
 export const pluginIssueEnvelopeSchema = z.strictObject({

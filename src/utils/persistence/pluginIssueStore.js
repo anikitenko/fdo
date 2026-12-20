@@ -17,6 +17,7 @@ import {
     isPluginIssueRelativePath,
     normalizePluginIssueOptionalText,
     pluginIssueCommandSchema,
+    pluginIssueLegacyHomeStoreKey,
     pluginIssueStoreKeyParts,
 } from './pluginIssueContract.js';
 import {loadPluginIssueEnvelope} from './pluginIssueMigration.js';
@@ -83,8 +84,43 @@ function commitIssue(issue, patch, activity) {
     return validatePluginIssueRecord(next);
 }
 
+function compactReceiptIssue(issue) {
+    if (!issue || typeof issue !== 'object') return undefined;
+    const {activity, ...fields} = issue;
+    return fields;
+}
+
+function compactReceipts(envelope) {
+    let changed = false;
+    for (const [commandId, receipt] of Object.entries(envelope.receipts || {})) {
+        if (!receipt?.issue?.activity) continue;
+        envelope.receipts[commandId] = {
+            op: receipt.op,
+            issueId: receipt.issueId || receipt.issue.id,
+            revision: receipt.revision || receipt.issue.revision,
+            issue: compactReceiptIssue(receipt.issue),
+        };
+        changed = true;
+    }
+    return changed;
+}
+
+function replayIssue(envelope, receipt) {
+    const issueId = receipt.issueId || receipt.issue?.id;
+    const live = envelope.issues.find(issue => issue.id === issueId) || null;
+    const revision = receipt.revision || receipt.issue?.revision;
+    const fields = compactReceiptIssue(receipt.issue) || compactReceiptIssue(live);
+    if (!fields) return null;
+    const source = live?.activity || receipt.issue?.activity || [];
+    const activity = Number.isInteger(revision)
+        ? source.filter(row => row.revision <= revision)
+        : source;
+    return validatePluginIssueRecord({...fields, activity}) || (live ? clone(live) : null);
+}
+
 export function openPluginIssueStore(storeKey, options = {}) {
     const resolvedKey = resolvePluginIssueStoreKey(storeKey);
+    const identity = storeKey && typeof storeKey === 'object' && !Array.isArray(storeKey) ? storeKey : null;
     if (!resolvedKey) {
         return {
             list: () => fail(PLUGIN_ISSUE_ERROR.INVALID, 'Open plugin issues with a host store key.'),
@@ -113,14 +149,32 @@ export function openPluginIssueStore(storeKey, options = {}) {
         }
     }
 
+    function migrateLegacyHomeStore() {
+        if (fs.existsSync(file) || !identity) return {ok: true};
+        const legacyKey = pluginIssueLegacyHomeStoreKey(identity);
+        if (!legacyKey || JSON.stringify(legacyKey) === JSON.stringify(resolvedKey)) return {ok: true};
+        const legacyFile = path.join(pluginIssueStoreDirectory(userDataRoot, legacyKey), 'store.json');
+        if (!fs.existsSync(legacyFile)) return {ok: true};
+        const loaded = loadPluginIssueEnvelope(legacyFile, legacyKey);
+        if (!loaded.ok) return fail(PLUGIN_ISSUE_ERROR.IO_FAILED, loaded.error);
+        const envelope = clone(loaded.envelope);
+        envelope.storeKey = resolvedKey;
+        compactReceipts(envelope);
+        return persist(envelope);
+    }
+
     function load() {
+        const migratedHome = migrateLegacyHomeStore();
+        if (!migratedHome.ok) return migratedHome;
         const loaded = readEnvelope();
         if (!loaded.ok) return fail(PLUGIN_ISSUE_ERROR.IO_FAILED, loaded.error);
-        if (loaded.migrated) {
-            const saved = persist(loaded.envelope);
+        const envelope = loaded.envelope;
+        const compacted = compactReceipts(envelope);
+        if (loaded.migrated || compacted) {
+            const saved = persist(envelope);
             if (!saved.ok) return saved;
         }
-        return {ok: true, envelope: loaded.envelope};
+        return {ok: true, envelope};
     }
 
     function findIssue(envelope, command) {
@@ -147,11 +201,18 @@ export function openPluginIssueStore(storeKey, options = {}) {
         if (receipt.op !== command.op) {
             return fail(PLUGIN_ISSUE_ERROR.INVALID, 'That command id was already used for a different operation.');
         }
-        return {ok: true, issue: clone(receipt.issue), replayed: true};
+        const issue = replayIssue(envelope, receipt);
+        if (!issue) return fail(PLUGIN_ISSUE_ERROR.NOT_FOUND, 'That plugin issue was not found.');
+        return {ok: true, issue: clone(issue), replayed: true};
     }
 
     function remember(envelope, command, issue) {
-        envelope.receipts[command.commandId] = {op: command.op, issueId: issue.id, issue: clone(issue)};
+        envelope.receipts[command.commandId] = {
+            op: command.op,
+            issueId: issue.id,
+            revision: issue.revision,
+            issue: compactReceiptIssue(issue),
+        };
     }
 
     function applyCreate(envelope, command, actor, at) {

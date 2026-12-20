@@ -44,7 +44,13 @@ export function bindPluginIssues(win, url, plugin) {
     if (!win || !plugin?.id || !plugin.home) return;
     const storeKey = storeKeyFor(plugin);
     if (!storeKey) return;
-    owners.set(win, {pluginId: plugin.id, storeKey, url: new URL(url).href});
+    owners.set(win, {
+        pluginId: plugin.id,
+        home: plugin.home,
+        editorWorkspaceId: plugin.editorWorkspaceId,
+        storeKey,
+        url: new URL(url).href,
+    });
 }
 
 function allowedSender(event, win, owner) {
@@ -63,10 +69,14 @@ function invalidPaths(command) {
         && command.relativePaths.some(path => !isPluginIssueRelativePath(path));
 }
 
-function storeFor(storeKey) {
-    const key = cacheKey(storeKey);
+function storeFor(owner) {
+    const key = cacheKey(owner.storeKey);
     if (!stores.has(key)) {
-        stores.set(key, openPluginIssueStore(storeKey, {userDataRoot}));
+        stores.set(key, openPluginIssueStore({
+            pluginId: owner.pluginId,
+            editorWorkspaceId: owner.editorWorkspaceId,
+            home: owner.home,
+        }, {userDataRoot}));
     }
     return stores.get(key);
 }
@@ -128,7 +138,7 @@ export function registerPluginIssues(entry, directory) {
         if (!allowedSender(event, win, owner)) return denied();
 
         try {
-            const store = storeFor(owner.storeKey);
+            const store = storeFor(owner);
             const mutating = data.op !== 'list' && data.op !== 'get';
             const result = mutating ? store.apply(data) : readStore(store, data);
             if (!allowedSender(event, win, owner)) return denied();

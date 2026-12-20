@@ -1,4 +1,5 @@
 /** @jest-environment node */
+import {createHash} from 'node:crypto';
 import {
     PLUGIN_ISSUE_ACTIVITY_KINDS,
     PLUGIN_ISSUE_APPROVAL_TRANSITIONS,
@@ -86,12 +87,17 @@ test('relative paths reject traversal, absolute locations and empty segments', (
 });
 
 test('store keys use plugin id plus workspace generation or home, never a display name', () => {
+    const homeGeneration = home => createHash('sha256')
+        .update(JSON.stringify(['installed', 'rose', home])).digest('hex');
     expect(pluginIssueStoreKeyParts({pluginId: 'rose', editorWorkspaceId: 'gen-1', home: '/plugins/rose'})
         ).toEqual(['installed', 'rose', 'gen-1']);
     expect(pluginIssueStoreKeyParts({pluginId: 'rose', home: '/plugins/rose-a'}))
-        .toEqual(['installed', 'rose', '/plugins/rose-a']);
+        .toEqual(['installed', 'rose', homeGeneration('/plugins/rose-a')]);
+    expect(pluginIssueStoreKeyParts({
+        pluginId: 'rose', editorWorkspaceId: homeGeneration('/plugins/rose-a'), home: '/plugins/rose-a',
+    })).toEqual(pluginIssueStoreKeyParts({pluginId: 'rose', home: '/plugins/rose-a'}));
     expect(pluginIssueStoreKeyParts({pluginId: 'rose', home: '/plugins/rose-b'}))
-        .toEqual(['installed', 'rose', '/plugins/rose-b']);
+        .toEqual(['installed', 'rose', homeGeneration('/plugins/rose-b')]);
     expect(pluginIssueStoreKeyParts({pluginId: '', home: '/plugins/rose'})).toBeNull();
     expect(pluginIssueStoreKeyParts({displayName: 'Rose Calculator', home: '/plugins/rose'})).toBeNull();
     expect(pluginIssueStoreKeyParts({pluginId: 'rose'})).toBeNull();

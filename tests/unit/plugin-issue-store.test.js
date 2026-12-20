@@ -1,4 +1,5 @@
 /** @jest-environment node */
+import {createHash} from 'node:crypto';
 import fs from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
@@ -8,7 +9,8 @@ import {
     PLUGIN_ISSUE_STORE_DIRNAME,
     pluginIssueStoreKeyParts,
 } from '../../src/utils/persistence/pluginIssueContract';
-import {openPluginIssueStore} from '../../src/utils/persistence/pluginIssueStore';
+import {openPluginIssueStore, pluginIssueStoreDirectory} from '../../src/utils/persistence/pluginIssueStore';
+import {hashPluginIssueStoreKey} from '../../src/utils/persistence/pluginIssueSchema';
 
 const issueTitle = '0.1 + 0.2 shows 0.30000000000000004';
 const unicodeTitle = 'Сума 0.1 + 0.2 має бути 0.3';
@@ -154,6 +156,61 @@ test('clearing a task keeps a historical attempt link and does not delete the is
     }));
     expect(cleared.attempts[0]).toMatchObject({id: attemptId, taskId, taskLink: 'cleared'});
     expect(issueOf(await store.get({id: created.id})).title).toBe(issueTitle);
+});
+
+test('persisting editorWorkspaceId keeps the same store that home fallback opened', async () => {
+    const home = '/plugins/rose-a';
+    const generation = createHash('sha256').update(JSON.stringify(['installed', 'rose', home])).digest('hex');
+    const first = openStore({pluginId: 'rose', home, displayName: 'Rose Calculator'});
+    const created = issueOf(await first.apply({op: 'create', commandId: 'create-1', title: issueTitle}));
+    const reopened = openStore({
+        pluginId: 'rose', home, editorWorkspaceId: generation, displayName: 'Rose Calculator',
+    });
+    expect(issueOf(await reopened.get({id: created.id}))).toMatchObject({
+        id: created.id, number: 1, title: issueTitle,
+    });
+    expect(listOf(await reopened.list())).toHaveLength(1);
+    const next = issueOf(await reopened.apply({op: 'create', commandId: 'create-2', title: issueTitle}));
+    expect(next.number).toBe(2);
+});
+
+test('a store previously keyed by raw home migrates when the workspace generation is introduced', async () => {
+    const identity = {pluginId: 'rose', home: '/plugins/rose-legacy'};
+    const legacyKey = ['installed', identity.pluginId, identity.home];
+    const legacyDir = pluginIssueStoreDirectory(dir, legacyKey);
+    fs.mkdirSync(legacyDir, {recursive: true});
+    const created = issueOf(await openPluginIssueStore(legacyKey, {userDataRoot: dir}).apply({
+        op: 'create', commandId: 'legacy-1', title: issueTitle,
+    }));
+    const migrated = openPluginIssueStore(identity, {userDataRoot: dir});
+    expect(issueOf(await migrated.get({id: created.id}))).toMatchObject({id: created.id, number: 1});
+    expect(fs.existsSync(path.join(dir, PLUGIN_ISSUE_STORE_DIRNAME, hashPluginIssueStoreKey(legacyKey), 'store.json'))).toBe(true);
+    expect(migrated.directory).toBe(pluginIssueStoreDirectory(dir, pluginIssueStoreKeyParts(identity)));
+});
+
+test('repeated mutations keep compact receipts without a full activity snapshot per command', async () => {
+    const store = openStore(roseA);
+    const created = issueOf(await store.apply({op: 'create', commandId: 'create-1', title: issueTitle}));
+    for (let revision = 1; revision <= 8; revision += 1) {
+        await store.apply({
+            op: 'edit', commandId: `edit-${revision}`, id: created.id,
+            expectedRevision: revision, title: `Edit ${revision}`,
+        });
+    }
+    const replay = issueOf(await store.apply({
+        op: 'edit', commandId: 'edit-3', id: created.id, expectedRevision: 3, title: 'Edit 3',
+    }));
+    expect(replay).toMatchObject({id: created.id, revision: 4, title: 'Edit 3'});
+    const disk = JSON.parse(fs.readFileSync(path.join(store.directory, 'store.json'), 'utf8'));
+    const receipts = Object.values(disk.data.receipts);
+    expect(receipts).toHaveLength(9);
+    for (const receipt of receipts) {
+        expect(receipt.issue).toBeTruthy();
+        expect(receipt.issue).not.toHaveProperty('activity');
+    }
+    const activityRows = receipts.reduce((sum, receipt) => sum + (receipt.issue.activity?.length || 0), 0);
+    expect(activityRows).toBe(0);
+    expect(disk.data.issues[0].activity).toHaveLength(9);
 });
 
 test('same display names stay isolated by host plugin identity', async () => {
