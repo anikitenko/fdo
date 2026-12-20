@@ -331,8 +331,8 @@ function systemOpenEditorWindow(data) {
     const confirmState = createEditorWindowConfirmState();
     const editorUrl = `${MAIN_WINDOW_WEBPACK_ENTRY}#/editor?data=${encodedData}`;
     bindCodingMemory(editorWindowInstance, editorUrl, plugin, !!data.template);
-    bindPluginIssues(editorWindowInstance, editorUrl, plugin);
-    bindPluginIssueEvidence(editorWindowInstance, editorUrl, plugin);
+    bindPluginIssues(editorWindowInstance, editorUrl, plugin, data.name);
+    bindPluginIssueEvidence(editorWindowInstance, editorUrl, plugin, data.name);
     editorWindowInstance.loadURL(editorUrl);
 
     editorWindowInstance.on('close', (event) => {

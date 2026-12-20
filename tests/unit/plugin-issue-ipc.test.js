@@ -149,6 +149,24 @@ test('duplicate commands from two windows are idempotent and stale edits conflic
     expect(issueOf(await invoke(a, {op: 'get', id: first.id}))).toMatchObject({title: 'Window A', revision: edited.revision});
 });
 
+test('a draft editor window can create a local issue without an installed plugin', async () => {
+    const invoke = registeredHandler();
+    const url = entry + '#/editor?data=Rose%20Calculator';
+    const sender = {mainFrame: {url}, getURL: () => url, send: jest.fn()};
+    const win = {__fdoEditorWindow: true, __fdoPluginId: 'rose-calculator', webContents: sender, isDestroyed: () => false};
+    bindPluginIssues(win, url, null, 'Rose Calculator');
+    const event = {sender, senderFrame: sender.mainFrame, win};
+    BrowserWindow.fromWebContents.mockReturnValue(win);
+
+    const created = issueOf(await invoke(event, {op: 'create', commandId: 'draft-create', title: issueTitle}));
+    expect(created).toMatchObject({title: issueTitle, status: 'open', number: 1});
+    const listed = await invoke(event, {op: 'list'});
+    expect(listed.issues || listed).toEqual(expect.arrayContaining([
+        expect.objectContaining({id: created.id, title: issueTitle}),
+    ]));
+    expect(JSON.stringify(created)).not.toMatch(/providerRequest|writeAuthority|dispatch/i);
+});
+
 test('reopening a bound plugin restores issues and never implies a provider request', async () => {
     const invoke = registeredHandler();
     const first = bindWindow('/plugins/rose-a');

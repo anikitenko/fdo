@@ -104,6 +104,23 @@ test('local inspect and share preview make zero provider calls', async () => {
     fetchSpy.mockRestore();
 });
 
+test('a draft editor window can capture local evidence without an installed plugin', async () => {
+    const invoke = handlerFor(PLUGIN_ISSUE_EVIDENCE_IPC.COMMAND, PLUGIN_ISSUE_EVIDENCE_IPC.COMMAND);
+    const url = entry + '#/editor?data=Rose%20Calculator';
+    const sender = {mainFrame: {url}, getURL: () => url, send: jest.fn()};
+    const win = {__fdoEditorWindow: true, __fdoPluginId: 'rose-calculator', webContents: sender, isDestroyed: () => false};
+    bindPluginIssues(win, url, null, 'Rose Calculator');
+    bindPluginIssueEvidence(win, url, null, 'Rose Calculator');
+    const event = {sender, senderFrame: sender.mainFrame, win};
+    BrowserWindow.fromWebContents.mockReturnValue(win);
+    const captured = await invoke(event, {
+        op: 'capture', commandId: 'draft-cap', kind: 'message', source: 'conversation', text: 'local draft evidence',
+    });
+    expect(captured.ok).toBe(true);
+    expect(captured).toMatchObject({writeAuthority: false, approvalAuthority: false, providerRequest: false});
+    expect(JSON.stringify(captured)).not.toMatch(/dispatch/i);
+});
+
 test('same display names stay isolated', async () => {
     const invoke = handlerFor(PLUGIN_ISSUE_EVIDENCE_IPC.COMMAND, PLUGIN_ISSUE_EVIDENCE_IPC.COMMAND);
     const homeB = path.join(dir, 'plugin-b');

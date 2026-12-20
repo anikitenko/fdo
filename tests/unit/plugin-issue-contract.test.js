@@ -19,6 +19,7 @@ import {
     pluginIssueCommandSchema,
     pluginIssueRecordSchema,
     pluginIssueStoreKeyParts,
+    pluginIssueEditorIdentity,
 } from '../../src/utils/persistence/pluginIssueContract';
 
 const issueId = '11111111-1111-4111-8111-111111111111';
@@ -136,6 +137,23 @@ test('approval transitions require a current verified revision', () => {
         op: 'transition', commandId: 'close-1', id: issueId, expectedRevision: 3,
         to: 'closed', verifiedRevision: 3,
     }).verifiedRevision).toBe(3);
+});
+
+test('editor identity keeps an installed plugin and derives a local key for a draft editor', () => {
+    expect(pluginIssueEditorIdentity({id: 'rose', home: '/tmp/plugin', editorWorkspaceId: 'gen-1'}, 'Rose Calculator')).toEqual({
+        id: 'rose', home: '/tmp/plugin', editorWorkspaceId: 'gen-1',
+    });
+    const draft = pluginIssueEditorIdentity(null, 'Rose Calculator');
+    expect(draft).toEqual({
+        id: 'rose-calculator',
+        home: 'sandbox:rose-calculator',
+        editorWorkspaceId: expect.stringMatching(/^[a-f0-9]{64}$/),
+    });
+    expect(pluginIssueEditorIdentity(null, 'Rose Calculator')).toEqual(draft);
+    expect(pluginIssueEditorIdentity(null, '')).toBeNull();
+    expect(pluginIssueStoreKeyParts({
+        pluginId: draft.id, editorWorkspaceId: draft.editorWorkspaceId, home: draft.home,
+    })).toEqual(['installed', 'rose-calculator', draft.editorWorkspaceId]);
 });
 
 test('get requires exactly one of id or number and commands reject forged identity fields', () => {
