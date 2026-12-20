@@ -1,0 +1,130 @@
+.workspace {
+    composes: tokens from "../common/FdoTokens.module.css";
+    container: issues / inline-size;
+    display: grid;
+    grid-template-columns: minmax(240px, 32%) minmax(0, 1fr);
+    min-width: 0;
+    min-height: 0;
+    height: 100%;
+    background: var(--coding-bg, var(--fdo-bg));
+    color: var(--coding-ink, var(--fdo-ink));
+    font: var(--fdo-text);
+}
+.list, .detail {
+    min-width: 0;
+    min-height: 0;
+    display: flex;
+    flex-direction: column;
+}
+.list {
+    background: var(--coding-rail, var(--fdo-rail));
+    border-right: 1px solid var(--coding-line, var(--fdo-line));
+    padding: 12px 10px 9px;
+    gap: 8px;
+}
+.detail {
+    padding: 15px clamp(14px, 2.5cqw, 32px) 16px;
+    overflow: auto;
+}
+.header, .toolbar, .meta, .filters, .row, .backRow {
+    display: flex;
+    align-items: center;
+    gap: 8px;
+    min-width: 0;
+}
+.header { justify-content: space-between; flex-wrap: wrap; }
+.header h1, .detail h2 {
+    margin: 0;
+    font: var(--fdo-title);
+    letter-spacing: -.5px;
+    overflow-wrap: anywhere;
+}
+.plugin {
+    margin: 0;
+    color: var(--coding-muted, var(--fdo-muted));
+    font: var(--fdo-caption);
+}
+.filters { flex-wrap: wrap; }
+.filters button, .row, .back, .backRow button {
+    display: flex;
+    align-items: center;
+    gap: 7px;
+    min-height: var(--fdo-control-sm);
+    border: 0;
+    border-radius: var(--fdo-radius);
+    background: transparent;
+    color: inherit;
+    font: inherit;
+    text-align: left;
+    cursor: pointer;
+    padding: 7px 9px;
+}
+.filters button[aria-pressed=true] {
+    background: var(--coding-tint, var(--fdo-tint));
+    color: var(--coding-accent, var(--fdo-accent));
+    font-weight: 650;
+}
+.filters b {
+    font: 500 11px var(--fdo-mono);
+    color: var(--coding-violet, var(--fdo-violet));
+}
+.rows {
+    flex: 1;
+    min-height: 42px;
+    overflow: auto;
+    display: flex;
+    flex-direction: column;
+    gap: 4px;
+}
+.row {
+    width: 100%;
+    align-items: flex-start;
+    white-space: normal;
+}
+.row[aria-current=true] {
+    background: var(--coding-tint, var(--fdo-tint));
+    color: var(--coding-accent, var(--fdo-accent));
+    font-weight: 600;
+}
+.row:hover, .filters button:hover, .back:hover, .backRow button:hover {
+    background: color-mix(in srgb, var(--coding-accent, var(--fdo-accent)) 10%, transparent);
+}
+.workspace :is(button, input, select, textarea):focus-visible {
+    outline: 2px solid var(--fdo-focus);
+    outline-offset: -2px;
+}
+.rowBody { min-width: 0; flex: 1; }
+.rowTitle {
+    display: -webkit-box;
+    -webkit-line-clamp: 2;
+    -webkit-box-orient: vertical;
+    overflow: hidden;
+    overflow-wrap: anywhere;
+}
+.row small, .meta, .path, .activity small {
+    color: var(--coding-muted, var(--fdo-muted));
+    font: var(--fdo-caption);
+    overflow-wrap: anywhere;
+}
+.row small { display: flex; flex-wrap: wrap; gap: 6px; margin-top: 4px; }
+.number { font: 600 12px var(--fdo-mono); }
+.path { font-family: var(--fdo-mono); }
+.section { margin-top: 14px; }
+.section h3 { margin: 0 0 6px; font: var(--fdo-heading); }
+.replaceForm { display: grid; gap: 8px; margin-top: 12px; }
+.section p, .activity li { margin: 0; overflow-wrap: anywhere; white-space: pre-wrap; }
+.activity { list-style: none; margin: 0; padding: 0; display: grid; gap: 8px; }
+.activity li { padding-bottom: 8px; border-bottom: 1px solid var(--coding-line, var(--fdo-line)); }
+.form { display: grid; gap: 4px; }
+.back { display: none; }
+.narrow .back, .workspace[data-narrow=true] .back { display: inline-flex; }
+.workspace[data-narrow=true] { grid-template-columns: minmax(0, 1fr); }
+.workspace[data-narrow=true][data-pane=detail] .list,
+.workspace[data-narrow=true][data-pane=list] .detail { display: none; }
+.workspace[data-narrow=true] .list { border-right: 0; }
+@media (forced-colors: active) {
+    .row[aria-current=true], .filters button[aria-pressed=true] {
+        outline: 1px solid Highlight;
+        outline-offset: -2px;
+    }
+}

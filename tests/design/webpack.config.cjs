@@ -22,7 +22,7 @@ module.exports = {
     output: {path: path.resolve(__dirname, '../../test-results-design/gallery'), filename: 'gallery.js', publicPath: ''},
     resolve: {extensions: ['.js', '.jsx', '.json']},
     module: {rules: [
-        {test: /\.jsx$/, exclude: /node_modules/, loader: 'babel-loader',
+        {test: /\.jsx?$/, exclude: /node_modules/, loader: 'babel-loader',
             options: {presets: [['@babel/preset-react', {runtime:'automatic', development:false}]]}},
         {test: /\.css$/, use: ['style-loader', {loader:'css-loader', options:{modules:{auto:true}}}]},
         {test: /\.(woff2?|ttf|eot|svg|png)$/, type:'asset/inline'},

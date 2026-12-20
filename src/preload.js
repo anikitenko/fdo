@@ -175,6 +175,15 @@ contextBridge.exposeInMainWorld('electron', {
             ipcRenderer.on(AiCodingAgentChannels.PLUGIN_ISSUES_CHANGED, listener);
             return () => ipcRenderer.removeListener(AiCodingAgentChannels.PLUGIN_ISSUES_CHANGED, listener);
         },
+        pluginIssueEvidence: command => ipcRenderer.invoke(AiCodingAgentChannels.PLUGIN_ISSUE_EVIDENCE, command),
+        onPluginIssueEvidenceChanged: callback => {
+            const listener = (_event, payload) => {
+                if (payload && Number.isInteger(payload.revision)) callback({revision: payload.revision});
+                else callback();
+            };
+            ipcRenderer.on(AiCodingAgentChannels.PLUGIN_ISSUE_EVIDENCE_CHANGED, listener);
+            return () => ipcRenderer.removeListener(AiCodingAgentChannels.PLUGIN_ISSUE_EVIDENCE_CHANGED, listener);
+        },
         gatewayTask: data => ipcRenderer.invoke(AiCodingAgentChannels.GATEWAY_TASK, data),
         setActivity: (active, progress) => ipcRenderer.send(AiCodingAgentChannels.SET_ACTIVITY, active === true, progress),
         onOpenActivity: callback => {
