@@ -188,6 +188,133 @@ test('request changes without actionable feedback is rejected and discard stays 
     expect((await currentIssue(clients, issue)).status).not.toBe('closed');
 });
 
+test('production review keeps derived criteria when recording a manual check or confirming behavior', async () => {
+    const issue = decimalReviewIssue();
+    const clients = createPluginIssueWorkspaceClients([issue]);
+    const workspace = createMemoryIssueWorkspace(DECIMAL_REVIEW_FILES);
+    const controller = createPluginIssueVerificationController({
+        workspace, client: clients.client, store: createMemoryVerificationStore(), files: DECIMAL_REVIEW_FILES,
+    });
+    controller.open({issue, proposal: DECIMAL_REVIEW_PROPOSAL, attemptId: issue.attempts[0].id});
+    expect(controller.snapshot().criteria.length).toBeGreaterThan(0);
+    expect(controller.applyProposal({issue}).ok).toBe(true);
+    const criterionId = controller.snapshot().criteria[0].id;
+    expect(controller.recordManualCheck({
+        criterionId,
+        note: 'Entered 0.1 + 0.2 on the current calculator and saw 0.3.',
+        issue,
+    }).ok).toBe(true);
+    expect(controller.snapshot().criteria.length).toBeGreaterThan(0);
+    expect(controller.snapshot().mappedCriteria[0]).toMatchObject({kind: 'manual', status: 'passed'});
+    controller.confirmExpectedBehavior({confirmed: true, note: 'Display shows 0.3.', issue});
+    expect(controller.snapshot().criteria.length).toBeGreaterThan(0);
+    expect(controller.snapshot().blockers.join(' ')).not.toMatch(/No required check or documented manual step/);
+});
+
+test('inferred manual criteria honor recorded evidence and can satisfy closure', async () => {
+    const issue = decimalReviewIssue();
+    const clients = createPluginIssueWorkspaceClients([issue, ROSE_CALCULATOR_ISSUES[1], ROSE_CALCULATOR_ISSUES[2]]);
+    const controller = createPluginIssueVerificationController({
+        workspace: createMemoryIssueWorkspace(DECIMAL_REVIEW_FILES),
+        client: clients.client,
+        store: createMemoryVerificationStore(),
+        files: DECIMAL_REVIEW_FILES,
+    });
+    controller.open({issue, proposal: DECIMAL_REVIEW_PROPOSAL, attemptId: issue.attempts[0].id});
+    const mapped = controller.snapshot().mappedCriteria;
+    expect(mapped.every(item => item.kind === 'manual')).toBe(true);
+    expect(mapped.every(item => item.status === 'never-run')).toBe(true);
+    expect(controller.applyProposal({issue}).ok).toBe(true);
+    for (const criterion of mapped) {
+        expect(controller.recordManualCheck({
+            criterionId: criterion.id,
+            note: 'Checked “' + criterion.text + '” against the original reproduction.',
+            issue,
+        }).ok).toBe(true);
+    }
+    expect(controller.snapshot().mappedCriteria.every(item => item.status === 'passed')).toBe(true);
+    controller.confirmExpectedBehavior({confirmed: true, note: 'Original reproduction now meets the expected outcome.', issue});
+    const latest = await currentIssue(clients, issue);
+    const closed = await controller.verifyAndClose({issue: latest, confirmed: true, how: 'manual confirmation'});
+    expect(closed.ok).toBe(true);
+    expect(closed.issue.status).toBe('closed');
+});
+
+test('fresh evidence after reopen retires historical verification and a new attempt replaces the earlier proposal', async () => {
+    const {controller, clients, issue} = setup();
+    expect(controller.applyProposal({issue}).ok).toBe(true);
+    controller.recordChecks([
+        {id: 'build', label: 'Build', status: 'passed', required: true},
+        {id: 'regression', label: 'Decimal regression', status: 'passed', required: true, criterionId: 'display'},
+        {id: 'required-test', label: 'Whole-number sums', status: 'passed', required: true, criterionId: 'whole'},
+    ], {issue});
+    expect(controller.recordManualCheck({
+        criterionId: 'manual',
+        note: 'Entered 0.1 + 0.2 and 2 + 2 on the current calculator.',
+        issue,
+    }).ok).toBe(true);
+    controller.confirmExpectedBehavior({confirmed: true, note: 'Display shows 0.3.', issue});
+    let latest = await currentIssue(clients, issue);
+    const closed = await controller.verifyAndClose({issue: latest, confirmed: true, commandId: 'close-reopen-fresh'});
+    expect(closed.ok).toBe(true);
+    const reopened = await controller.reopen({issue: closed.issue, commandId: 'reopen-fresh'});
+    expect(reopened.ok).toBe(true);
+    expect(controller.snapshot().verificationHistorical).toBe(true);
+    expect((await controller.verifyAndClose({issue: reopened.issue, confirmed: true})).ok).toBe(false);
+
+    controller.recordChecks([
+        {id: 'build', label: 'Build', status: 'passed', required: true},
+        {id: 'regression', label: 'Decimal regression', status: 'passed', required: true, criterionId: 'display'},
+        {id: 'required-test', label: 'Whole-number sums', status: 'passed', required: true, criterionId: 'whole'},
+    ], {issue: reopened.issue});
+    expect(controller.snapshot().verificationHistorical).toBe(false);
+    expect(controller.recordManualCheck({
+        criterionId: 'manual',
+        note: 'Rechecked 0.1 + 0.2 after reopen.',
+        issue: reopened.issue,
+    }).ok).toBe(true);
+    controller.confirmExpectedBehavior({confirmed: true, note: 'Still shows 0.3 after reopen.', issue: reopened.issue});
+    latest = await currentIssue(clients, reopened.issue);
+    await clients.client.command({
+        op: 'transition', commandId: 'progress-after-reopen', id: latest.id, expectedRevision: latest.revision, to: 'in_progress',
+    });
+    latest = await currentIssue(clients, issue);
+    await clients.client.command({
+        op: 'transition', commandId: 'review-after-reopen', id: latest.id, expectedRevision: latest.revision, to: 'needs_review',
+    });
+    latest = await currentIssue(clients, issue);
+    controller.recordChecks([
+        {id: 'build', label: 'Build', status: 'passed', required: true},
+        {id: 'regression', label: 'Decimal regression', status: 'passed', required: true, criterionId: 'display'},
+        {id: 'required-test', label: 'Whole-number sums', status: 'passed', required: true, criterionId: 'whole'},
+    ], {issue: latest});
+    controller.confirmExpectedBehavior({confirmed: true, note: 'Still shows 0.3 after reopen.', issue: latest});
+    const reclosed = await controller.verifyAndClose({issue: latest, confirmed: true, commandId: 'close-after-reopen'});
+    expect(reclosed.ok).toBe(true);
+
+    const nextAttempt = {
+        ...latest,
+        status: 'needs_review',
+        attempts: [...(latest.attempts || []), {
+            id: 'cccccccc-cccc-4ccc-8ccc-ccccccccccc9',
+            taskId: 'dddddddd-dddd-4ddd-8ddd-ddddddddddd9',
+            taskLink: 'linked',
+            status: 'completed',
+        }],
+    };
+    controller.open({
+        issue: nextAttempt,
+        proposal: DECIMAL_AMENDED_PROPOSAL,
+        attemptId: 'cccccccc-cccc-4ccc-8ccc-ccccccccccc9',
+        checks: DECIMAL_REVIEW_CHECKS,
+        criteria: DECIMAL_REVIEW_CRITERIA,
+    });
+    expect(controller.snapshot().attemptId).toBe('cccccccc-cccc-4ccc-8ccc-ccccccccccc9');
+    expect(controller.snapshot().proposalState).toBe('proposed');
+    expect(controller.snapshot().proposal[0].content).toBe(DECIMAL_AMENDED_PROPOSAL[0].content);
+    expect(controller.snapshot().history.some(entry => entry.kind === 'attempt_changed')).toBe(true);
+});
+
 test('new evidence, changed criteria and a passed build alone cannot close a reopened issue', async () => {
     const {controller, issue} = setup();
     controller.invalidate({issue, reason: 'New screenshot evidence arrived.', evidenceRefs: [{id: 'new'}]});

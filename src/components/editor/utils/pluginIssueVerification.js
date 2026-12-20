@@ -97,13 +97,24 @@ export function mapCriteriaToChecks(criteria, checks, manuals = {}) {
         const check = related.find(item => item.id === criterion.checkId)
             || related.find(item => item.criterionId === criterion.id)
             || related.find(item => String(item.label || '').toLowerCase().includes(String(criterion.text || '').slice(0, 18).toLowerCase()));
+        if (check) {
+            return {
+                ...criterion,
+                kind: 'check',
+                status: check.status,
+                checkId: check.id || criterion.checkId || null,
+                label: check.label,
+                detail: check.detail || '',
+            };
+        }
+        const recorded = manuals[criterion.id];
         return {
             ...criterion,
-            kind: check ? 'check' : 'manual',
-            status: check ? check.status : 'never-run',
-            checkId: check?.id || criterion.checkId || null,
-            label: check ? check.label : 'Manual verification step',
-            detail: check?.detail || '',
+            kind: 'manual',
+            status: recorded?.confirmed ? 'passed' : 'never-run',
+            checkId: criterion.checkId || null,
+            label: recorded?.confirmed ? 'Manual check recorded' : 'Manual verification step',
+            detail: recorded?.note || '',
         };
     });
 }
@@ -246,7 +257,8 @@ export function closureBlockers(session, {issue, workspaceFingerprint} = {}) {
     }
     const checks = relatedIssueChecks(session.checks, issue);
     const required = checks.filter(check => check.required !== false);
-    if (!required.length && !(session.criteria || []).some(item => item.manual || item.kind === 'manual')) {
+    const mappedForGuard = mapCriteriaToChecks(session.criteria || [], checks, session.manuals);
+    if (!required.length && !mappedForGuard.some(item => item.kind === 'manual' || item.manual)) {
         missing.push('No required check or documented manual step is available for the current criteria.');
     }
     for (const check of required) {
@@ -297,6 +309,7 @@ export function createPluginIssueVerificationController({
     let currentFiles = files;
     const listeners = new Set();
     let active = null;
+    let currentIssue = null;
 
     const emit = () => { for (const listener of listeners) listener(snapshot()); };
     const persist = session => {
@@ -343,18 +356,29 @@ export function createPluginIssueVerificationController({
         session.history.push({at: nowMs(clock), kind: 'invalidated', reason});
     }
 
+    function retireHistorical(session) {
+        if (!session?.verificationHistorical) return;
+        session.verificationHistorical = false;
+        session.history.push({at: nowMs(clock), kind: 'historical_retired'});
+    }
+
+    function proposalSignature(proposal) {
+        return JSON.stringify((proposal || []).map(file => [normalizePath(file.path), String(file.content ?? '')]));
+    }
+
     function attachDerived(session, issue) {
-        session.criteria = parseAcceptanceCriteria(issue, session.suppliedCriteria);
+        const record = issue || currentIssue;
+        session.criteria = parseAcceptanceCriteria(record, session.suppliedCriteria);
         session.mappedCriteria = mapCriteriaToChecks(session.criteria, session.checks, session.manuals);
-        session.relatedChecks = relatedIssueChecks(session.checks, issue);
+        session.relatedChecks = relatedIssueChecks(session.checks, record);
         session.diffs = inspectableDiffs(
             session.baselineFiles || localWorkspace.files(),
             session.proposalState === 'applied' || session.proposalState === 'restored'
                 ? session.appliedFiles || session.proposal
                 : session.proposal,
         );
-        session.blockers = closureBlockers(session, {issue, workspaceFingerprint: currentFingerprint()});
-        session.canClose = session.blockers.length === 0 && issue?.status !== 'closed';
+        session.blockers = closureBlockers(session, {issue: record, workspaceFingerprint: currentFingerprint()});
+        session.canClose = session.blockers.length === 0 && record?.status !== 'closed';
         session.writeAuthority = false;
         session.statusLabels = Object.fromEntries((session.relatedChecks || []).map(check =>
             [check.id, checkStatusLabel(check.status)]));
@@ -371,18 +395,53 @@ export function createPluginIssueVerificationController({
         },
         open({issue, proposal, checks, criteria, attemptId, assistantClaim, taskCompleted, buildPassed} = {}) {
             if (!issue) return null;
+            currentIssue = issue;
             const saved = memory.load(issue.id);
             const baselineFingerprint = localWorkspace.fingerprint();
             const session = saved && saved.issueId === issue.id ? saved : emptySession(issue, {
                 proposal, checks, attemptId, assistantClaim, taskCompleted, buildPassed, actor,
                 baselineFingerprint,
             });
+            const nextAttemptId = attemptId || issue.attempts?.at(-1)?.id || session.attemptId || null;
+            const attemptChanged = Boolean(saved && nextAttemptId && session.attemptId && nextAttemptId !== session.attemptId);
+            const incomingProposal = proposal?.length ? clone(proposal) : null;
+            const proposalChanged = Boolean(incomingProposal
+                && proposalSignature(incomingProposal) !== proposalSignature(session.proposal));
+            const startNewAttempt = Boolean(saved && (attemptChanged
+                || (proposalChanged && session.proposalState !== 'proposed' && issue.status === 'needs_review')));
             session.issueRevision = issue.revision;
             session.suppliedCriteria = criteria || session.suppliedCriteria;
-            session.baselineFiles = session.baselineFiles || clone(localWorkspace.files());
-            session.baselineFingerprint = session.baselineFingerprint || baselineFingerprint;
-            if (proposal?.length && session.proposalState === 'proposed') session.proposal = clone(proposal);
-            if (checks) session.checks = relatedIssueChecks(checks, issue);
+            if (startNewAttempt) {
+                session.history.push({
+                    at: nowMs(clock),
+                    kind: 'attempt_changed',
+                    fromAttemptId: session.attemptId,
+                    toAttemptId: nextAttemptId,
+                    proposalState: session.proposalState,
+                    proposal: clone(session.proposal),
+                });
+                session.attemptId = nextAttemptId;
+                session.proposal = incomingProposal || [];
+                session.proposalState = session.proposal.length ? 'proposed' : 'corrected';
+                session.manuals = {};
+                session.developerConfirmed = false;
+                session.appliedFingerprint = null;
+                session.restoreFingerprint = null;
+                session.appliedFiles = null;
+                session.discardedProposal = null;
+                session.staleProposal = false;
+                session.pendingRevision = null;
+                session.baselineFingerprint = baselineFingerprint;
+                session.baselineFiles = clone(localWorkspace.files());
+                if (checks) session.checks = relatedIssueChecks(checks, issue);
+                else markChecksStale(session, 'A new repair attempt needs fresh verification.');
+            } else {
+                session.baselineFiles = session.baselineFiles || clone(localWorkspace.files());
+                session.baselineFingerprint = session.baselineFingerprint || baselineFingerprint;
+                if (nextAttemptId) session.attemptId = nextAttemptId;
+                if (proposal?.length && session.proposalState === 'proposed') session.proposal = clone(proposal);
+                if (checks) session.checks = relatedIssueChecks(checks, issue);
+            }
             session.timeline = clone(issue.activity || session.timeline || []);
             if (issue.status === 'closed' && session.confirmation) session.verificationHistorical = true;
             persist(attachDerived(session, issue));
@@ -394,25 +453,30 @@ export function createPluginIssueVerificationController({
             if (active.appliedFingerprint && fingerprint !== active.appliedFingerprint && active.proposalState === 'applied') {
                 markChecksStale(active, 'The workspace changed after these checks ran.');
             }
-            active.checks = relatedIssueChecks(checks, issue);
+            if (issue) currentIssue = issue;
+            active.checks = relatedIssueChecks(checks, issue || currentIssue);
             active.evidenceFingerprint = fingerprint;
             if (issue?.revision) active.issueRevision = issue.revision;
-            persist(attachDerived(active, issue));
+            retireHistorical(active);
+            persist(attachDerived(active, issue || currentIssue));
             return {ok: true, session: snapshot(), writeAuthority: false};
         },
-        recordManualCheck({criterionId, note, confirmed = true} = {}) {
+        recordManualCheck({criterionId, note, confirmed = true, issue} = {}) {
             if (!active) return {ok: false, error: 'Open Review before recording a manual check.'};
             const text = String(note || '').trim();
             if (!text) return {ok: false, error: 'Describe the manual check you performed.'};
+            if (issue) currentIssue = issue;
             active.manuals = {...active.manuals, [criterionId]: {note: text, confirmed: confirmed === true, at: nowMs(clock)}};
-            persist(attachDerived(active, null));
+            retireHistorical(active);
+            persist(attachDerived(active, issue || currentIssue));
             return {ok: true, session: snapshot()};
         },
-        confirmExpectedBehavior({confirmed = true, note} = {}) {
+        confirmExpectedBehavior({confirmed = true, note, issue} = {}) {
             if (!active) return {ok: false, error: 'Open Review before confirming expected behavior.'};
+            if (issue) currentIssue = issue;
             active.developerConfirmed = confirmed === true;
             active.confirmationNote = String(note || '').trim();
-            persist(attachDerived(active, null));
+            persist(attachDerived(active, issue || currentIssue));
             return {ok: true, session: snapshot(), writeAuthority: false};
         },
         revalidate(expectedFingerprint) {
@@ -428,6 +492,7 @@ export function createPluginIssueVerificationController({
             return {ok: true, fingerprint: current};
         },
         applyProposal({issue} = {}) {
+            if (issue) currentIssue = issue;
             if (!active?.proposal?.length) return {ok: false, error: 'No proposal is available to apply.'};
             const check = this.revalidate(active.baselineFingerprint);
             if (!check.ok) {
@@ -453,6 +518,7 @@ export function createPluginIssueVerificationController({
             return {ok: true, session: snapshot(), files: applied.files, writeAuthority: false};
         },
         recordApplied({issue, fingerprint} = {}) {
+            if (issue) currentIssue = issue;
             if (!active) return {ok: false, error: 'Open Review before recording an apply.'};
             active.proposalState = 'applied';
             active.appliedFiles = clone(active.proposal);
@@ -531,6 +597,7 @@ export function createPluginIssueVerificationController({
             return {ok: true, session: snapshot(), unresolved: true, recoverable: true, writeAuthority: false};
         },
         async requestChanges({issue, feedback} = {}) {
+            if (issue) currentIssue = issue;
             const text = String(feedback || '').trim();
             if (text.length < ACTIONABLE_FEEDBACK) {
                 return {ok: false, error: 'Describe the change needed. Request changes requires actionable feedback.'};
@@ -565,6 +632,7 @@ export function createPluginIssueVerificationController({
             };
         },
         async verifyAndClose({issue, commandId, confirmed, how = 'developer confirmation'} = {}) {
+            if (issue) currentIssue = issue;
             if (!issue) return {ok: false, error: 'The issue is required to close.'};
             if (issue.status === 'closed') {
                 return {ok: true, issue, session: snapshot(), duplicate: true, closed: true};
@@ -632,6 +700,7 @@ export function createPluginIssueVerificationController({
             return {ok: true, issue: closed, session: snapshot(), closed: true, writeAuthority: false};
         },
         async reopen({issue, commandId} = {}) {
+            if (issue) currentIssue = issue;
             if (!issue) return {ok: false, error: 'The issue is required to reopen.'};
             if (issue.status !== 'closed') return {ok: false, error: 'Only a closed issue can be reopened.'};
             const opened = await transition(issue, 'open', {commandId: commandId || ('reopen-' + issue.revision)});
@@ -645,6 +714,7 @@ export function createPluginIssueVerificationController({
                 markChecksStale(active, 'The issue was reopened. Previous verification is historical.');
                 active.timeline = clone(opened.activity || active.timeline);
                 active.history.push({at: nowMs(clock), kind: 'reopened'});
+                currentIssue = opened;
                 persist(attachDerived(active, opened));
             }
             return {

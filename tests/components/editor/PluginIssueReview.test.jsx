@@ -109,6 +109,21 @@ test('Review proposal on the issue opens the review surface and Back to issue re
     expect(await screen.findByRole('heading', {name: '0.1 + 0.2 shows 0.30000000000000004'})).toBeVisible();
 });
 
+test('does not mark a proposal applied when the host write is cancelled or rejected', async () => {
+    const {controller, issue, session} = reviewSetup();
+    function Host() {
+        const [current, setCurrent] = React.useState(session);
+        return <PluginIssueReview issue={issue} session={current} controller={controller} attempt={issue.attempts[0]}
+            onApply={async () => ({ok: false, error: 'Approval was cancelled. The proposal was not applied.'})}
+            onChanged={() => setCurrent(controller.snapshot())}/>;
+    }
+    render(<Host/>);
+    fireEvent.click(screen.getByRole('button', {name: 'Apply proposed changes'}));
+    expect(await screen.findByText('Approval was cancelled. The proposal was not applied.')).toBeVisible();
+    expect(screen.getByText('Proposal state: Proposed')).toBeVisible();
+    expect(controller.snapshot().proposalState).toBe('proposed');
+});
+
 test('discard keeps the issue unresolved and Review next is offered when another issue needs review', async () => {
     const issue = decimalReviewIssue();
     const next = {...ROSE_CALCULATOR_ISSUES[2], status: 'needs_review'};

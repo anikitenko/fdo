@@ -103,8 +103,12 @@ export default function PluginIssueReview({
                 onClick={() => run(async () => {
                     if (onApply) {
                         const applied = await onApply();
-                        if (applied?.ok === false) return applied;
-                        return controller.recordApplied({issue});
+                        if (!applied || applied.ok !== true) {
+                            return applied?.ok === false
+                                ? applied
+                                : {ok: false, error: 'The proposal was not applied. Approval may have been cancelled or the write was rejected.'};
+                        }
+                        return controller.recordApplied({issue, fingerprint: applied.fingerprint});
                     }
                     return controller.applyProposal({issue});
                 })}>Apply proposed changes</FdoButton>
@@ -154,7 +158,7 @@ export default function PluginIssueReview({
                     </FdoField>}
                     {item.kind === 'manual' && !closed && <FdoButton disabled={busy}
                         onClick={() => run(() => controller.recordManualCheck({
-                            criterionId: item.id, note: manualNotes[item.id], confirmed: true,
+                            criterionId: item.id, note: manualNotes[item.id], confirmed: true, issue,
                         }))}>Record manual check</FdoButton>}
                 </li>)}
             </ul>
@@ -189,7 +193,7 @@ export default function PluginIssueReview({
                 onChange={event => setConfirmNote(event.target.value)}/>
         </FdoField>}
         {!closed && <FdoButton disabled={busy} onClick={() => run(() => controller.confirmExpectedBehavior({
-            confirmed: true, note: confirmNote,
+            confirmed: true, note: confirmNote, issue,
         }))}>Confirm expected behavior</FdoButton>}
         {!closed && <FdoField label="Request changes feedback"
             description="Describe the remaining problem. Earlier evidence stays inspectable."

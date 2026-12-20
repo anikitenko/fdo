@@ -1080,7 +1080,12 @@ export default function AiCodingAgentPanel({ taskId = initialTask, taskActive = 
     const [isImagePreviewOpen, setIsImagePreviewOpen] = useState(false);
     const [operationSummary, setOperationSummary] = useState(null);
     const [guideRecovery, setGuideRecovery] = useState(null);
-    const [responseApplied, setResponseApplied] = useState(false);
+    const [responseApplied, setResponseAppliedState] = useState(false);
+    const responseAppliedRef = useRef(false);
+    const setResponseApplied = next => {
+        responseAppliedRef.current = next === true;
+        setResponseAppliedState(next === true);
+    };
     const [requestStatusEntries, setRequestStatusEntries] = useState([]);
     const [activityEntries, setActivityEntries] = useState([]);
     const [runProfile, setRunProfile] = useState(null);
@@ -7087,7 +7092,11 @@ ${problemsContext}`);
                 }}
                 onApply={async () => {
                     if (stale) return {ok: false, error: 'The workspace changed. Request a fresh proposal before applying.'};
+                    responseAppliedRef.current = false;
                     await (workspacePlan ? handleExecutePlan() : handleApplyResponse());
+                    if (!responseAppliedRef.current) {
+                        return {ok: false, error: 'The proposal was not applied. Approval may have been cancelled or the write was rejected.'};
+                    }
                     return {ok: true};
                 }}
                 onUndo={async () => {
