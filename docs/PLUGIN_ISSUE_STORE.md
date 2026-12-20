@@ -10,7 +10,7 @@ This document is the shared contract. Storage, migrations, authorization and win
 
 An issue records a plugin problem. A task records one attempt to solve it. The host owns both identities. Saving, listing or restoring an issue never sends a provider request, never writes plugin source, and never grants apply or approval authority.
 
-#119 persists the record, history, evidence references and attempt references. [#120](https://github.com/anikitenko/fdo/issues/120) adds the Issues workspace. [#121](https://github.com/anikitenko/fdo/issues/121) stores evidence bytes under the same host store; see [`PLUGIN_ISSUE_EVIDENCE.md`](PLUGIN_ISSUE_EVIDENCE.md). [#122](https://github.com/anikitenko/fdo/issues/122) captures issues from preview, checks, conversation and review through one local form. [#123](https://github.com/anikitenko/fdo/issues/123) turns an issue into a reviewable repair brief; see [`PLUGIN_ISSUE_REPAIR_BRIEF.md`](PLUGIN_ISSUE_REPAIR_BRIEF.md). Repair dispatch starts at [#124](https://github.com/anikitenko/fdo/issues/124).
+#119 persists the record, history, evidence references and attempt references. [#120](https://github.com/anikitenko/fdo/issues/120) adds the Issues workspace. [#121](https://github.com/anikitenko/fdo/issues/121) stores evidence bytes under the same host store; see [`PLUGIN_ISSUE_EVIDENCE.md`](PLUGIN_ISSUE_EVIDENCE.md). [#122](https://github.com/anikitenko/fdo/issues/122) captures issues from preview, checks, conversation and review through one local form. [#123](https://github.com/anikitenko/fdo/issues/123) turns an issue into a reviewable repair brief; see [`PLUGIN_ISSUE_REPAIR_BRIEF.md`](PLUGIN_ISSUE_REPAIR_BRIEF.md). [#124](https://github.com/anikitenko/fdo/issues/124) runs and resumes one linked repair through the AI Gateway; see [`PLUGIN_ISSUE_REPAIR_TASK.md`](PLUGIN_ISSUE_REPAIR_TASK.md).
 
 ## Identity
 
@@ -19,6 +19,7 @@ An issue records a plugin problem. A task records one attempt to solve it. The h
 | `id` | Host-generated UUID. Stable through edits, repairs, restarts and regressions. Never reused. |
 | `number` | Plugin-local positive integer assigned at create. Readable in later UI. Never reused in that store. |
 | Store key | Host-resolved only. Same generation rule as coding memory: installed plugin `id` plus `editorWorkspaceId`, otherwise plugin `id` plus the SHA-256 of `['installed', id, home]`. That fallback is the value `registerEditorBuild` later persists as `editorWorkspaceId`. |
+| Draft editor | A template or unsaved editor has no installed registry home. The host binds a sandbox identity slugged from the editor name, with home `sandbox:<id>` and a hashed workspace generation. Installed plugin identity stays unchanged. Saving a draft issue stays local and grants no write, approval or provider authority. |
 | Display name | `metadata.name` is never a store key. Two plugins with the same display name stay isolated. |
 
 The renderer cannot choose a plugin, workspace, store path or foreign issue. Forged cross-plugin reads, updates, subscriptions and paths are rejected.

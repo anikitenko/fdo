@@ -18,8 +18,8 @@ import {
     normalizePluginIssueOptionalText,
     pluginIssueCommandSchema,
     pluginIssueRecordSchema,
-    pluginIssueStoreKeyParts,
     pluginIssueEditorIdentity,
+    pluginIssueStoreKeyParts,
     pluginIssueDraftId,
 } from '../../src/utils/persistence/pluginIssueContract';
 
@@ -105,6 +105,22 @@ test('store keys use plugin id plus workspace generation or home, never a displa
     expect(pluginIssueStoreKeyParts({pluginId: 'rose'})).toBeNull();
 });
 
+test('draft editors get a host sandbox identity and installed plugins keep registry identity', () => {
+    const installed = pluginIssueEditorIdentity({
+        id: 'rose', home: '/plugins/rose', editorWorkspaceId: 'gen-1', metadata: {name: 'Rose Calculator'},
+    }, 'Rose Calculator');
+    expect(installed).toEqual({
+        id: 'rose', home: '/plugins/rose', editorWorkspaceId: 'gen-1', metadata: {name: 'Rose Calculator'},
+    });
+    const draft = pluginIssueEditorIdentity(null, 'Rose Calculator', 'draft-gen-1');
+    expect(draft).toMatchObject({id: 'rose-calculator', home: 'sandbox:rose-calculator', editorWorkspaceId: 'draft-gen-1'});
+    expect(pluginIssueStoreKeyParts({
+        pluginId: draft.id, editorWorkspaceId: draft.editorWorkspaceId, home: draft.home,
+    })).toEqual(['installed', 'rose-calculator', 'draft-gen-1']);
+    expect(pluginIssueEditorIdentity(null, '')).toBeNull();
+    expect(pluginIssueEditorIdentity(null, 'Rose Calculator')).toBeNull();
+});
+
 test('allowed transitions include pause, request changes, verified closure and reopen', () => {
     expect(PLUGIN_ISSUE_STATUSES).toEqual([
         'open', 'queued', 'in_progress', 'paused', 'needs_review', 'verified', 'closed',
@@ -142,7 +158,7 @@ test('approval transitions require a current verified revision', () => {
 
 test('editor identity keeps an installed plugin and binds a draft to its persisted generation', () => {
     expect(pluginIssueEditorIdentity({id: 'rose', home: '/tmp/plugin', editorWorkspaceId: 'gen-1'}, 'Rose Calculator', 'ignored')).toEqual({
-        id: 'rose', home: '/tmp/plugin', editorWorkspaceId: 'gen-1',
+        id: 'rose', home: '/tmp/plugin', editorWorkspaceId: 'gen-1', metadata: undefined,
     });
     expect(pluginIssueDraftId('Rose Calculator')).toBe('rose-calculator');
     const draft = pluginIssueEditorIdentity(null, 'Rose Calculator', 'draft-gen-1');
@@ -150,6 +166,7 @@ test('editor identity keeps an installed plugin and binds a draft to its persist
         id: 'rose-calculator',
         home: 'sandbox:rose-calculator',
         editorWorkspaceId: 'draft-gen-1',
+        metadata: {name: 'Rose Calculator'},
     });
     expect(pluginIssueEditorIdentity(null, 'Rose Calculator', 'draft-gen-1')).toEqual(draft);
     expect(pluginIssueEditorIdentity(null, 'Rose Calculator', 'draft-gen-2').editorWorkspaceId).toBe('draft-gen-2');

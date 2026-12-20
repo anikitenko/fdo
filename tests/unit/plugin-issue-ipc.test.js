@@ -3,7 +3,7 @@ import fs from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
 import {BrowserWindow, ipcMain} from 'electron';
-import {PLUGIN_ISSUE_ERROR, PLUGIN_ISSUE_IPC} from '../../src/utils/persistence/pluginIssueContract';
+import {PLUGIN_ISSUE_ERROR, PLUGIN_ISSUE_IPC, pluginIssueEditorIdentity} from '../../src/utils/persistence/pluginIssueContract';
 import {bindPluginIssues, registerPluginIssues} from '../../src/ipc/pluginIssues';
 import {resolvePluginIssueDraftGeneration} from '../../src/utils/persistence/pluginIssueDraftGeneration';
 
@@ -152,10 +152,12 @@ test('duplicate commands from two windows are idempotent and stale edits conflic
 
 test('a draft editor window can create a local issue without an installed plugin', async () => {
     const invoke = registeredHandler();
+    const generation = resolvePluginIssueDraftGeneration(dir, 'Rose Calculator', true);
+    const identity = pluginIssueEditorIdentity(null, 'Rose Calculator', generation);
     const url = entry + '#/editor?data=Rose%20Calculator';
     const sender = {mainFrame: {url}, getURL: () => url, send: jest.fn()};
-    const win = {__fdoEditorWindow: true, __fdoPluginId: 'rose-calculator', webContents: sender, isDestroyed: () => false};
-    bindPluginIssues(win, url, null, 'Rose Calculator');
+    const win = {__fdoEditorWindow: true, __fdoPluginId: identity.id, webContents: sender, isDestroyed: () => false};
+    bindPluginIssues(win, url, null, 'Rose Calculator', generation);
     const event = {sender, senderFrame: sender.mainFrame, win};
     BrowserWindow.fromWebContents.mockReturnValue(win);
 
@@ -166,6 +168,15 @@ test('a draft editor window can create a local issue without an installed plugin
         expect.objectContaining({id: created.id, title: issueTitle}),
     ]));
     expect(JSON.stringify(created)).not.toMatch(/providerRequest|writeAuthority|dispatch/i);
+    expect(JSON.stringify(listed)).not.toMatch(/provider|dispatch|openai|codex/i);
+
+    const unboundUrl = entry + '#/editor?data=unbound';
+    const unboundSender = {mainFrame: {url: unboundUrl}, getURL: () => unboundUrl, send: jest.fn()};
+    const unbound = {__fdoEditorWindow: true, __fdoPluginId: 'unbound', webContents: unboundSender, isDestroyed: () => false};
+    bindPluginIssues(unbound, unboundUrl, null, '');
+    BrowserWindow.fromWebContents.mockReturnValue(unbound);
+    expect(await invoke({sender: unboundSender, senderFrame: unboundSender.mainFrame, win: unbound}, {op: 'list'}))
+        .toMatchObject({ok: false, code: PLUGIN_ISSUE_ERROR.DENIED});
 });
 
 test('a fresh draft with the same name cannot reopen the previous draft issue store', async () => {

@@ -252,15 +252,19 @@ export function pluginIssueDraftId(name) {
     return String(name || '').toLowerCase().replace(/[^a-z0-9]+/g, '-').replace(/^-+|-+$/g, '');
 }
 
+export const pluginIssueEditorSlug = pluginIssueDraftId;
+
 // Installed plugins keep their registry identity. A template or unsaved draft
 // still opens in a real editor window, so bind that window to a host-only
 // sandbox identity. The renderer never supplies this id, home or generation.
+// Draft stores use the persisted generation, not a hash of the reusable name.
 export function pluginIssueEditorIdentity(plugin, draftName, draftGeneration) {
     if (plugin?.id && plugin.home) {
         return {
             id: plugin.id,
             home: plugin.home,
             editorWorkspaceId: plugin.editorWorkspaceId,
+            metadata: plugin.metadata,
         };
     }
     const id = pluginIssueDraftId(draftName || plugin?.id);
@@ -270,5 +274,6 @@ export function pluginIssueEditorIdentity(plugin, draftName, draftGeneration) {
         id,
         home: 'sandbox:' + id,
         editorWorkspaceId: generation,
+        metadata: {name: String(draftName || id)},
     };
 }

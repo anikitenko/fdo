@@ -6230,6 +6230,51 @@ test('arrow navigation keeps file mentions linked to the prompt and ignores IME 
     expect(input).not.toHaveAttribute('aria-controls');
 });
 
+test('a linked repair shows Pause and Stop and loads a staged proposal into Review', async () => {
+    const pause = jest.fn();
+    const stop = jest.fn();
+    const run = {
+        taskId: 'task-repair',
+        attemptId: 'attempt-1',
+        issueId: 'issue-1',
+        issueNumber: 1,
+        status: 'running',
+        progress: 'Repairing /src/calculator.js',
+        completed: [],
+        pending: ['/src/calculator.js'],
+        scope: ['/src/calculator.js'],
+        history: [],
+        writes: 0,
+        writeAuthority: false,
+    };
+    const {rerender} = render(<TestHarness writeGate={jest.fn()} repairBrief={{
+        issueId: 'issue-1', issueNumber: 1, attemptId: 'attempt-1', prompt: 'Repair the decimal display.',
+    }} repairRun={run} repairController={{pause, stop}} onNavigate={jest.fn()}/>);
+    const repair = await screen.findByRole('region', {name: 'Linked repair'});
+    expect(repair).toBeVisible();
+    expect(within(repair).getByRole('button', {name: 'Pause'})).toBeVisible();
+    expect(within(repair).getByRole('button', {name: 'Stop'})).toBeVisible();
+    fireEvent.click(within(repair).getByRole('button', {name: 'Pause'}));
+    expect(pause).toHaveBeenCalled();
+    fireEvent.click(within(repair).getByRole('button', {name: 'Stop'}));
+    expect(stop).toHaveBeenCalled();
+    expect(window.electron.aiCodingAgent.smartMode).not.toHaveBeenCalled();
+    expect(window.electron.aiCodingAgent.planCode).not.toHaveBeenCalled();
+
+    rerender(<TestHarness writeGate={jest.fn()} taskSection="Review" repairBrief={{
+        issueId: 'issue-1', issueNumber: 1, attemptId: 'attempt-1', prompt: 'Repair the decimal display.',
+        proposal: [{path: '/src/calculator.js', content: 'export function add(a, b) { return Number((a + b).toFixed(12)); }'}],
+        review: true,
+    }} repairRun={{...run, status: 'needs_review', progress: 'Proposal ready for review',
+        proposal: [{path: '/src/calculator.js', content: 'export function add(a, b) { return Number((a + b).toFixed(12)); }'}],
+        completed: [{path: '/src/calculator.js', content: 'export function add(a, b) { return Number((a + b).toFixed(12)); }'}],
+        pending: []}} repairController={{pause, stop}} onNavigate={jest.fn()}/>);
+    expect(await screen.findByRole('region', {name: 'Staged proposal'})).toBeVisible();
+    expect(screen.getAllByText(/toFixed\(12\)/).length).toBeGreaterThan(0);
+    expect(window.electron.aiCodingAgent.planCode).not.toHaveBeenCalled();
+    expect(window.electron.aiCodingAgent.smartMode).not.toHaveBeenCalled();
+});
+
 test('reopening the same repair attempt keeps an edited composer draft', async () => {
     const brief = {
         issueId: 'issue-1',
