@@ -2026,6 +2026,7 @@ export default function AiCodingAgentPanel({ taskId = initialTask, taskActive = 
         seenRepairAttempt.current = attemptKey;
         setPrompt(repairBrief.prompt);
         setAutoApply(false);
+        // Restoring a linked repair never resends the saved prompt.
     }, [repairBrief]);
     const seenGitDraft = useRef(null);
     useEffect(() => {
@@ -3713,6 +3714,15 @@ Rules:
                 handleStopRequest();
             }
         }
+    };
+
+    const handlePauseRequest = () => {
+        if (!repairBrief) return;
+        setOperationSummary({
+            intent: 'warning',
+            title: 'Repair paused',
+            message: 'The current step stays saved. Resume continues from the pending file or question. Pause does not stop or discard the attempt.',
+        });
     };
 
     const handleStopRequest = async () => {
@@ -7000,6 +7010,7 @@ ${problemsContext}`);
             {activityView && !hasActivity && !isLoading && <FdoEmptyState icon="timeline-events" title="No activity yet"
                 description="Run a request in Conversation to see its progress and verification results here."/>}
             {(!writeGate || activityView) && !showFloatingProgress && activityTimeline}
+            {activityView && isLoading && repairBrief && <Button text="Pause" icon="pause" onClick={handlePauseRequest}/>}
             {activityView && isLoading && <Button text="Stop" icon="stop" intent="danger" onClick={handleStopRequest}/>}
             <div className={styles.taskSection} hidden={!conversationView}>
             {(!writeGate || conversation.length > 0 || historyWarning) && <section aria-label="Conversation history" data-testid="ai-conversation-history" className={styles["conversation-history"]}>
@@ -7408,6 +7419,13 @@ ${problemsContext}`);
                         fill
                         title={shortcutCombos.submit}
                     />}
+                    {isLoading && !checkingProposal && repairBrief && (
+                        <Button
+                            text="Pause"
+                            icon="pause"
+                            onClick={handlePauseRequest}
+                        />
+                    )}
                     {isLoading && !checkingProposal && (!writeGate || reviewView) && (
                         <Button
                             intent="danger"

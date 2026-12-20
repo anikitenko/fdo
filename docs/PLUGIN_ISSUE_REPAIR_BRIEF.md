@@ -8,7 +8,7 @@ Part of [#118](https://github.com/anikitenko/fdo/issues/118) · implements [#123
 
 This phase adds issue-to-task mapping, Context inspector preview, Copy brief and consent revalidation. It reuses the existing context picker, assistant destination and inherited Global → Workspace → Task settings.
 
-Dispatch and recovery through the AI Gateway belong to [#124](https://github.com/anikitenko/fdo/issues/124). Capture entry points belong to [#122](https://github.com/anikitenko/fdo/issues/122).
+Dispatch and recovery through the AI Gateway belong to [#124](https://github.com/anikitenko/fdo/issues/124); see [`PLUGIN_ISSUE_REPAIR_TASK.md`](PLUGIN_ISSUE_REPAIR_TASK.md). Capture entry points belong to [#122](https://github.com/anikitenko/fdo/issues/122).
 
 ## Boundaries
 

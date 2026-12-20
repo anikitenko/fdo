@@ -34,7 +34,7 @@ export const REPAIR_BRIEF_SDK_CONSTRAINTS = [
 export const REPAIR_BRIEF_REGRESSION_REQUEST =
     'Add or run a regression check that the original reproduction now meets the expected outcome. Keep whole-number and unrelated behavior unchanged.';
 
-const ELIGIBLE_STATUSES = new Set(['open', 'queued', 'paused', 'needs_review', 'verified']);
+const ELIGIBLE_STATUSES = new Set(['open', 'queued', 'in_progress', 'paused', 'needs_review', 'verified']);
 const PENDING_ATTEMPT = new Set(['pending', 'running', 'paused']);
 
 export function fingerprintText(value) {

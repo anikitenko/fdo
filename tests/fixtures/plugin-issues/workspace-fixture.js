@@ -255,8 +255,11 @@ export function createPluginIssueFixtureClient(seed = []) {
                 }
                 if (payload.op === 'transition') {
                     const allowed = {
-                        open: ['queued', 'closed'],
-                        queued: ['open', 'closed'],
+                        open: ['queued', 'in_progress', 'closed'],
+                        queued: ['open', 'in_progress', 'closed'],
+                        in_progress: ['paused', 'needs_review', 'queued'],
+                        paused: ['in_progress', 'queued', 'needs_review'],
+                        needs_review: ['in_progress', 'paused'],
                     };
                     if (!allowed[current.status]?.includes(payload.to)) {
                         return {ok: false, code: PLUGIN_ISSUE_ERROR.ILLEGAL_TRANSITION, error: 'That status change is not available here.'};
@@ -265,6 +268,19 @@ export function createPluginIssueFixtureClient(seed = []) {
                     current.status = payload.to;
                     current.revision += 1;
                     current.activity = [...current.activity, activity('transitioned', current.revision, {fromStatus: from, toStatus: payload.to})];
+                    receipts.set(payload.commandId, clone(current));
+                    notify();
+                    return {ok: true, issue: clone(current)};
+                }
+                if (payload.op === 'updateAttempt') {
+                    const attempt = (current.attempts || []).find(item => item.id === payload.attemptId);
+                    if (!attempt) return {ok: false, code: PLUGIN_ISSUE_ERROR.NOT_FOUND, error: 'That attempt was not found.'};
+                    current.attempts = current.attempts.map(item => item.id !== payload.attemptId ? item : {
+                        ...item, status: payload.status, updatedAt: now + current.revision + 1,
+                    });
+                    current.revision += 1;
+                    current.updatedAt = now + current.revision;
+                    current.activity = [...current.activity, activity('attempt_updated', current.revision, {attemptId: payload.attemptId})];
                     receipts.set(payload.commandId, clone(current));
                     notify();
                     return {ok: true, issue: clone(current)};

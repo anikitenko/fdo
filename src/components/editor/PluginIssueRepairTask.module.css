@@ -1,0 +1,49 @@
+.task {
+    composes: tokens from "../common/FdoTokens.module.css";
+    display: grid;
+    gap: 12px;
+    min-width: 0;
+    color: var(--coding-ink, var(--fdo-ink));
+    font: var(--fdo-text);
+}
+.progress, .pending, .meta, .hint, .history li, .question p {
+    margin: 0;
+    overflow-wrap: anywhere;
+    white-space: normal;
+}
+.progress {
+    font: var(--fdo-heading);
+}
+.meta, .hint, .pending {
+    color: var(--coding-muted, var(--fdo-muted));
+    font: var(--fdo-caption);
+}
+.historyWrap, .question {
+    display: grid;
+    gap: 8px;
+    min-width: 0;
+}
+.history {
+    list-style: none;
+    margin: 0;
+    padding: 0;
+    display: grid;
+    gap: 8px;
+    max-height: 180px;
+    overflow: auto;
+}
+.history li {
+    padding-bottom: 8px;
+    border-bottom: 1px solid var(--coding-line, var(--fdo-line));
+}
+.question label {
+    display: grid;
+    gap: 4px;
+}
+.question input {
+    min-width: 0;
+    font: inherit;
+}
+.task :is(button) {
+    white-space: normal;
+}
