@@ -65,6 +65,27 @@ for (const [width, scheme] of [[1120,'dark'], [1120,'light'], [360,'light']]) {
         await button('Clear goal').click();
         await expect(page.getByLabel('Task description')).toHaveAccessibleDescription(/Enter a task description/);
         expect(await page.evaluate(()=>document.documentElement.scrollWidth)).toBe(width);
+        const issues = page.getByRole('region', {name:'Issues'});
+        await expect(issues.getByRole('heading', {name:'Issues'})).toBeVisible();
+        await expect(issues.getByRole('button', {name:'New issue'}).first()).toBeVisible();
+        await expect(issues.getByLabel('Search issues')).toBeVisible();
+        await expect(issues.getByRole('button', {name:/^Active/})).toBeVisible();
+        await expect(issues.getByRole('button', {name:/0\.1 \+ 0\.2/})).toBeVisible();
+        await issues.getByRole('button', {name:/0\.1 \+ 0\.2/}).click();
+        await expect(issues.getByRole('heading', {name:'0.1 + 0.2 shows 0.30000000000000004'})).toBeVisible();
+        await expect(issues.getByText('High priority')).toBeVisible();
+        await expect(issues.getByRole('button', {name:'Edit issue'})).toBeVisible();
+        await expect(issues.getByRole('button', {name:'Add to queue'})).toBeVisible();
+        await expect(issues.getByRole('heading', {name:'Evidence'})).toBeVisible();
+        await expect(issues.getByAltText('Calculator showing 0.30000000000000004')).toBeVisible({timeout: 10000});
+        await expect(issues.getByText('Excluded. Evidence stays local.')).toBeVisible();
+        await expect(issues.getByText('Local preview does not send a provider request.')).toBeVisible();
+        if (width === 360) {
+            await expect(issues.getByRole('button', {name:'Back to issues'})).toBeVisible();
+            await issues.getByRole('button', {name:'Back to issues'}).click();
+            await expect(issues.getByLabel('Search issues')).toBeVisible();
+        }
+        expect(await page.evaluate(()=>document.documentElement.scrollWidth)).toBe(width);
         expect(errors).toEqual([]);
     });
 }

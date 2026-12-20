@@ -9,7 +9,9 @@ import {createPortal} from 'react-dom';
 import {Icon} from '@blueprintjs/core';
 import AiCodingAgentPanel from './AiCodingAgentPanel.jsx';
 import AssistantPlugin from './AssistantPlugin';
+import PluginIssuesWorkspace from './PluginIssuesWorkspace';
 import virtualFS from './utils/VirtualFS';
+import {readPluginIssuesUi, writePluginIssuesUi} from './utils/pluginIssuesWorkspace';
 import {formatElapsedDuration} from '../../utils/presentation/formatElapsedDuration';
 import {createWriteGate, groups, initialTask, isUnusedDraft, restoreTasks, taskDestination, taskStatus} from './utils/assistantTasks';
 import {captureAssistantScroll} from './utils/assistantScroll';
@@ -91,6 +93,7 @@ export default function AiTaskWorkspace({workspace, eventDocument = document, vi
     const [collapsed, setCollapsed] = useState(false);
     const [folded, setFolded] = useState({});
     const [palette, setPalette] = useState(false);
+    const [issuesOpen, setIssuesOpen] = useState(() => readPluginIssuesUi(workspace).surface === 'issues');
     useLayoutEffect(() => {setPalette(false);}, [eventDocument, visible]);
     useLayoutEffect(() => {
         if (!commandRef) return;
@@ -108,7 +111,18 @@ export default function AiTaskWorkspace({workspace, eventDocument = document, vi
     const root = useRef(null);
     const current = tasks.find(task => task.id === activeId);
     const [group, status, icon] = taskStatus(current.activity);
-    const knowledgeOpen = current.section === utilities[0];
+    const knowledgeOpen = current.section === utilities[0] && !issuesOpen;
+    const pluginName = virtualFS.pluginName?.trim() || 'Untitled plugin';
+    const openIssues = () => {
+        setIssuesOpen(true);
+        writePluginIssuesUi(workspace, {...readPluginIssuesUi(workspace), surface: 'issues'});
+        void showAssistant?.();
+    };
+    const closeIssues = () => {
+        setIssuesOpen(false);
+        writePluginIssuesUi(workspace, {...readPluginIssuesUi(workspace), surface: 'tasks'});
+        focusDestination.current = true;
+    };
     const previousKnowledge = useRef(knowledgeOpen);
     useLayoutEffect(() => {
         if (previousCollapsed.current !== collapsed) {
@@ -135,7 +149,7 @@ export default function AiTaskWorkspace({workspace, eventDocument = document, vi
             opener.focus({preventScroll: true});
             if (eventDocument.activeElement === opener) return;
         }
-        if (!frame.current.contains(eventDocument.activeElement)) {
+        if (frame.current && !frame.current.contains(eventDocument.activeElement)) {
             frame.current.focus({preventScroll: true});
         }
     });
@@ -203,6 +217,7 @@ export default function AiTaskWorkspace({workspace, eventDocument = document, vi
             const focused = eventDocument.activeElement;
             knowledgeOpener.current = root.current.contains(focused) && !focused.closest('dialog, [role=dialog]') ? focused : null;
         }
+        if (issuesOpen) closeIssues();
         if (section === utilities[0] && source.plugin) id = initialTask;
         if (id === activeId && folded[group]) setFolded(previous => ({...previous, [group]: false}));
         setActiveId(id);
@@ -214,6 +229,7 @@ export default function AiTaskWorkspace({workspace, eventDocument = document, vi
                         {id: source.id, section: source.section}} : task.knowledge} : task));
     };
     const create = (plugin = false) => {
+        if (issuesOpen) closeIssues();
         focusDestination.current = true;
         const blank = tasks.find(task => task.plugin === plugin && isUnusedDraft(task));
         if (blank) {
@@ -293,13 +309,14 @@ export default function AiTaskWorkspace({workspace, eventDocument = document, vi
         if (target && target.id !== activeId) navigate(activeId, 'Conversation');
         select(target?.id || activeId, target?.section || 'Conversation');
     };
-    return <div ref={root} className={styles.workspace} data-collapsed={collapsed} data-knowledge={knowledgeOpen}>
+    return <div ref={root} className={styles.workspace} data-collapsed={collapsed} data-knowledge={knowledgeOpen} data-issues={issuesOpen}>
         {monitor && createPortal(<TaskMonitor grouped={grouped} current={current}
             openTask={task => {
+                closeIssues();
                 openTask(task);
                 void showAssistant();
             }}
-            newTask={() => {create(); void showAssistant();}}/>, monitor)}
+            newTask={() => {closeIssues(); create(); void showAssistant();}}/>, monitor)}
         <aside className={styles.rail} aria-label="Assistant tasks">
             <div className={styles.railTitle}>
                 <FdoButton primary className={styles.newTask} onClick={() => create()}><Icon icon="plus" size={14}/>New task</FdoButton>
@@ -321,6 +338,8 @@ export default function AiTaskWorkspace({workspace, eventDocument = document, vi
                     })}
                 </FdoDisclosure>)}
             </div>
+            <button type="button" className={styles.issues} aria-current={issuesOpen ? 'page' : undefined}
+                onClick={openIssues}><Icon icon="issue"/>Issues</button>
             <button type="button" className={styles.knowledge} aria-current={current.section === utilities[0] ? 'page' : undefined}
                 onClick={() => select(activeId, utilities[0])}><Icon icon="learning"/>Memory &amp; Knowledge</button>
             <button type="button" className={styles.settings} aria-current={current.section === utilities[1] ? 'page' : undefined}
@@ -346,6 +365,7 @@ export default function AiTaskWorkspace({workspace, eventDocument = document, vi
                 </div>
                 <button type="button" className={styles.compact} aria-label="New task" title="New task" onClick={() => create()}><Icon icon="plus"/></button>
                 <button type="button" className={styles.compact} aria-label="Create plugin" title="Create plugin" onClick={() => create(true)}><Icon icon="cube"/></button>
+                <button type="button" className={styles.compact} aria-label="Issues" title="Issues" onClick={openIssues}><Icon icon="issue"/></button>
                 {!utility && isUnusedDraft(current) && <button type="button" className={styles.dismiss}
                     aria-label="Dismiss empty draft" title="Dismiss empty draft" onClick={dismissDraft}><Icon icon="cross" size={15}/></button>}
                 <button type="button" className={styles.next} title="Next task needing attention (Alt+J)"
@@ -358,7 +378,10 @@ export default function AiTaskWorkspace({workspace, eventDocument = document, vi
                 items={sections.map(label => ({label, ariaLabel: label === setup ? label + ' setup' : label,
                     badge: badges[label], attention: label === 'Review' && needsReview && !reviewCount}))}
                 utilities={utilityLinks} eventDocument={eventDocument} onChange={section => select(activeId, section)}/>
-            <div ref={frame} className={styles.frame} role="group" tabIndex={-1}
+            {issuesOpen ? <div ref={frame} className={styles.frame} role="group" tabIndex={-1} aria-label={pluginName + ' · Issues'}>
+                <PluginIssuesWorkspace key={workspace} workspace={workspace} pluginName={pluginName} eventDocument={eventDocument}
+                    visible={visible} onBackToTasks={closeIssues}/>
+            </div> : <div ref={frame} className={styles.frame} role="group" tabIndex={-1}
                 onKeyDown={event => {
                     if (knowledgeOpen && event.target === event.currentTarget && event.key === 'Escape' &&
                         !event.nativeEvent.isComposing && !event.defaultPrevented) {
@@ -367,14 +390,14 @@ export default function AiTaskWorkspace({workspace, eventDocument = document, vi
                         backToTask();
                     }
                 }}
-                aria-label={current.label + ' · ' + current.section}/>
-            {tasks.filter(task => task.mounted).map(task => <TaskSession key={task.id} {...props} task={task} active={task === current} visible={visible}
+                aria-label={current.label + ' · ' + current.section}/>}
+            {tasks.filter(task => task.mounted).map(task => <TaskSession key={task.id} {...props} task={task} active={task === current && !issuesOpen} visible={visible && !issuesOpen}
                 memoryDraft={memoryDraft} frame={frame} report={report} navigate={navigate} backToTask={backToTask} eventDocument={eventDocument}
                 knowledgeAttention={knowledgeOpen ? {count: attention.length, next} : undefined}
                 writeGate={writeGate} workspaceBusy={busy}/>)}
         </div>
         {palette && <AssistantCommands close={() => setPalette(false)}
             onExecute={() => { focusDestination.current = true; }}
-            commands={assistantCommands({tasks, current, create, select, attention, next, shellCommands})}/>}
+            commands={assistantCommands({tasks, current, create, select, attention, next, shellCommands, openIssues})}/>}
     </div>;
 }

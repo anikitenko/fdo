@@ -5,7 +5,7 @@ import virtualFS from '../../../src/components/editor/utils/VirtualFS';
 import {createWriteGate, initialTask, rememberTask, restoreTasks, taskDestination, taskHistoryKey, taskStatus} from '../../../src/components/editor/utils/assistantTasks';
 import {historyStorageKey, writeHistory} from '../../../src/components/editor/utils/aiCodingAgentHistory';
 
-jest.mock('../../../src/components/editor/utils/VirtualFS', () => ({aiCodingBusy: false}));
+jest.mock('../../../src/components/editor/utils/VirtualFS', () => ({aiCodingBusy: false, pluginName: 'Rose Calculator'}));
 const mockReports = new Map();
 const mockSessions = new Map();
 jest.mock('../../../src/components/editor/AiCodingAgentPanel.jsx', () => function MockPanel(props) {

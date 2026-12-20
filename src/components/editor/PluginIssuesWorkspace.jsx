@@ -1,0 +1,705 @@
+import {FdoActionBar} from '../common/FdoActionBar';
+import {FdoButton, FdoStatusBadge} from '../common/FdoControls';
+import {FdoEmptyState} from '../common/FdoSections';
+import {FdoField} from '../common/FdoField';
+import {FdoNotification, FdoProgress} from '../common/FdoFeedback';
+import {FdoEvidenceViewer} from '../common/FdoEvidenceViewer';
+import {AssistantInput} from './AssistantInput';
+import React, {useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState} from 'react';
+import {Icon} from '@blueprintjs/core';
+import {
+    PLUGIN_ISSUE_FILTERS,
+    defaultPluginIssueEvidenceClient,
+    defaultPluginIssuesClient,
+    draftFromPluginIssue,
+    emptyPluginIssueDraft,
+    emptyPluginIssuesUi,
+    filterPluginIssues,
+    isPluginIssueRelativePath,
+    newPluginIssueCommandId,
+    pluginIssueActivityLabel,
+    pluginIssueCreatePayload,
+    pluginIssueEditPayload,
+    pluginIssueFilterCounts,
+    pluginIssuePriorityLabel,
+    pluginIssueSourceLabel,
+    pluginIssueStatusLabel,
+    pluginIssueStatusTone,
+    readPluginIssuesUi,
+    validatePluginIssueDraft,
+    writePluginIssuesUi,
+} from './utils/pluginIssuesWorkspace';
+import * as styles from './PluginIssuesWorkspace.module.css';
+
+function IssueStatus({status}) {
+    return <FdoStatusBadge tone={pluginIssueStatusTone(status)}>{pluginIssueStatusLabel(status)}</FdoStatusBadge>;
+}
+
+function IssueForm({draft, errors, disabled, onChange, onSubmit, onCancel, submitLabel}) {
+    return <form className={styles.form} onSubmit={event => {event.preventDefault(); onSubmit();}}>
+        <FdoField label="Title" error={errors.title}>
+            <AssistantInput value={draft.title} disabled={disabled} autoComplete="off"
+                onChange={event => onChange({title: event.target.value})}/>
+        </FdoField>
+        <FdoField label="Priority">
+            <AssistantInput as="select" value={draft.priority} disabled={disabled}
+                onChange={event => onChange({priority: event.target.value})}>
+                <option value="low">Low</option>
+                <option value="normal">Normal</option>
+                <option value="high">High</option>
+            </AssistantInput>
+        </FdoField>
+        <FdoField label="What happened" description="Optional. Leave blank to keep this observation missing.">
+            <AssistantInput as="textarea" rows={3} value={draft.observed} disabled={disabled}
+                onChange={event => onChange({observed: event.target.value})}/>
+        </FdoField>
+        <FdoField label="Acceptance criteria" description="Optional expected behavior.">
+            <AssistantInput as="textarea" rows={3} value={draft.expected} disabled={disabled}
+                onChange={event => onChange({expected: event.target.value})}/>
+        </FdoField>
+        <FdoField label="File paths" error={errors.paths} description="Optional workspace-relative paths, one per line.">
+            <AssistantInput as="textarea" rows={2} value={draft.paths} disabled={disabled}
+                onChange={event => onChange({paths: event.target.value})}/>
+        </FdoField>
+        <FdoActionBar label="Issue form actions" primary={
+            <FdoButton primary type="submit" disabled={disabled} loading={disabled}>{submitLabel}</FdoButton>
+        }>
+            <FdoButton type="button" onClick={onCancel} disabled={disabled}>Cancel</FdoButton>
+        </FdoActionBar>
+    </form>;
+}
+
+export default function PluginIssuesWorkspace({
+    workspace, pluginName = 'Untitled plugin', eventDocument = document, visible = true,
+    client, evidenceClient, layout = 'auto', onBackToTasks, persist = true,
+}) {
+    const api = useMemo(() => client || defaultPluginIssuesClient(), [client]);
+    const evidenceApi = useMemo(() => evidenceClient || defaultPluginIssueEvidenceClient(), [evidenceClient]);
+    const root = useRef(null);
+    const listBox = useRef(null);
+    const detailBox = useRef(null);
+    const restored = useRef(false);
+    const saving = useRef(false);
+    const [ui, setUi] = useState(() => persist ? readPluginIssuesUi(workspace) : emptyPluginIssuesUi());
+    const [issues, setIssues] = useState([]);
+    const [status, setStatus] = useState('loading');
+    const [error, setError] = useState('');
+    const [conflict, setConflict] = useState(null);
+    const [formErrors, setFormErrors] = useState({});
+    const [busy, setBusy] = useState(false);
+    const [narrow, setNarrow] = useState(layout === 'narrow');
+    const [evidenceItems, setEvidenceItems] = useState([]);
+    const [evidenceShare, setEvidenceShare] = useState(null);
+    const [evidenceError, setEvidenceError] = useState('');
+    const [replaceTarget, setReplaceTarget] = useState(null);
+    const [replacePath, setReplacePath] = useState('');
+    const [replaceError, setReplaceError] = useState('');
+    const [evidenceStatus, setEvidenceStatus] = useState('idle');
+    const workspaceRef = useRef(workspace);
+    const uiRef = useRef(ui);
+    const evidenceLoad = useRef(0);
+    uiRef.current = ui;
+    const selected = issues.find(issue => issue.id === ui.selectedId) || null;
+    const visibleIssues = useMemo(() => filterPluginIssues(issues, ui.filter, ui.query), [issues, ui.filter, ui.query]);
+    const counts = useMemo(() => pluginIssueFilterCounts(issues), [issues]);
+    const createDraft = ui.createDraft || emptyPluginIssueDraft();
+    const editDraft = selected ? (ui.drafts[selected.id] || draftFromPluginIssue(selected)) : null;
+
+    const patch = useCallback(update => {
+        setUi(previous => {
+            const next = typeof update === 'function' ? update(previous) : {...previous, ...update};
+            if (persist) writePluginIssuesUi(workspace, next);
+            return next;
+        });
+    }, [persist, workspace]);
+
+    const load = useCallback(async ({quiet} = {}) => {
+        if (!quiet) setStatus(current => current === 'ready' ? current : 'loading');
+        try {
+            const result = await api.command({op: 'list'});
+            if (!result || result.ok === false) {
+                setError(result?.error || 'Plugin issues could not be loaded.');
+                setStatus('error');
+                return;
+            }
+            const next = result.issues || [];
+            setIssues(next);
+            setError('');
+            setStatus('ready');
+            setUi(previous => {
+                if (!previous.selectedId) return previous;
+                const current = next.find(issue => issue.id === previous.selectedId);
+                if (!current) return previous;
+                const draft = previous.drafts[current.id];
+                if (draft?.dirty && draft.expectedRevision != null && draft.expectedRevision !== current.revision) {
+                    setConflict({issue: current, draft});
+                    return previous;
+                }
+                if (draft?.dirty) return previous;
+                if (!draft) return previous;
+                const drafts = {...previous.drafts, [current.id]: draftFromPluginIssue(current)};
+                const updated = {...previous, drafts};
+                if (persist) writePluginIssuesUi(workspace, updated);
+                return updated;
+            });
+        } catch (failure) {
+            setError(failure.message || 'Plugin issues could not be loaded.');
+            setStatus('error');
+        }
+    }, [api, persist, workspace]);
+
+    useEffect(() => {
+        if (workspaceRef.current === workspace) return;
+        if (persist) writePluginIssuesUi(workspaceRef.current, uiRef.current);
+        workspaceRef.current = workspace;
+        restored.current = false;
+        setConflict(null);
+        setFormErrors({});
+        setEvidenceItems([]);
+        setEvidenceShare(null);
+        setEvidenceError('');
+        setReplaceTarget(null);
+        setReplacePath('');
+        setReplaceError('');
+        setEvidenceStatus('idle');
+        setUi(persist ? readPluginIssuesUi(workspace) : emptyPluginIssuesUi());
+        setIssues([]);
+        setStatus('loading');
+    }, [persist, workspace]);
+    const loadEvidence = useCallback(async issue => {
+        const token = ++evidenceLoad.current;
+        if (!issue?.id || !issue.evidenceRefs?.length) {
+            if (token !== evidenceLoad.current) return;
+            setEvidenceItems([]);
+            setEvidenceShare(null);
+            setEvidenceError('');
+            setReplaceTarget(null);
+            setReplacePath('');
+            setReplaceError('');
+            setEvidenceStatus('idle');
+            return;
+        }
+        setEvidenceStatus(current => current === 'ready' ? current : 'loading');
+        try {
+            const listed = await evidenceApi.command({op: 'list', issueId: issue.id});
+            if (token !== evidenceLoad.current) return;
+            if (!listed || listed.ok === false) {
+                setEvidenceItems([]);
+                setEvidenceShare(null);
+                setEvidenceError(listed?.error || 'Evidence could not be inspected. The issue stays saved.');
+                setEvidenceStatus('error');
+                return;
+            }
+            const items = [];
+            for (const record of listed.evidence || []) {
+                const inspected = await evidenceApi.command({op: 'inspect', id: record.id});
+                if (token !== evidenceLoad.current) return;
+                items.push(inspected?.ok ? inspected : {evidence: record, preview: null});
+            }
+            const share = await evidenceApi.command({op: 'sharePreview', issueId: issue.id});
+            if (token !== evidenceLoad.current) return;
+            setEvidenceItems(items);
+            setEvidenceShare(share?.ok ? share : {
+                preview: (listed.evidence || []).map(item => ({id: item.id, included: false})),
+                providerRequest: false,
+            });
+            setEvidenceError('');
+            setEvidenceStatus('ready');
+        } catch (failure) {
+            if (token !== evidenceLoad.current) return;
+            setEvidenceItems([]);
+            setEvidenceShare(null);
+            setEvidenceError(failure.message || 'Evidence could not be inspected. The issue stays saved.');
+            setEvidenceStatus('error');
+        }
+    }, [evidenceApi]);
+
+    useEffect(() => { void load(); }, [load]);
+    useEffect(() => api.subscribe(() => { void load({quiet: true}); }), [api, load]);
+    useEffect(() => evidenceApi.subscribe(() => { void load({quiet: true}); }), [evidenceApi, load]);
+    useEffect(() => { void loadEvidence(selected); }, [loadEvidence, selected]);
+    useEffect(() => {
+        if (!persist) return undefined;
+        const onHide = () => writePluginIssuesUi(workspace, ui);
+        eventDocument.defaultView?.addEventListener('pagehide', onHide);
+        return () => eventDocument.defaultView?.removeEventListener('pagehide', onHide);
+    }, [eventDocument, persist, ui, workspace]);
+
+    useLayoutEffect(() => {
+        if (layout === 'narrow' || layout === 'wide') {
+            setNarrow(layout === 'narrow');
+            return undefined;
+        }
+        const node = root.current;
+        if (!node) return undefined;
+        const measure = () => setNarrow(node.clientWidth > 0 && node.clientWidth <= 720);
+        measure();
+        const view = eventDocument.defaultView;
+        if (!view?.ResizeObserver) return undefined;
+        const observer = new view.ResizeObserver(measure);
+        observer.observe(node);
+        return () => observer.disconnect();
+    }, [eventDocument, layout]);
+
+    useLayoutEffect(() => {
+        if (!visible || restored.current || status !== 'ready') return;
+        restored.current = true;
+        if (listBox.current) listBox.current.scrollTop = ui.listScroll || 0;
+        if (detailBox.current) detailBox.current.scrollTop = ui.detailScroll || 0;
+        const focus = ui.focus;
+        if (focus === 'search') root.current?.querySelector('[aria-label="Search issues"]')?.focus({preventScroll: true});
+        else if (focus === 'detail') detailBox.current?.focus({preventScroll: true});
+        else if (ui.selectedId) {
+            root.current?.querySelector(`[data-issue-id="${ui.selectedId}"]`)?.focus({preventScroll: true});
+        }
+    }, [status, ui.detailScroll, ui.focus, ui.listScroll, ui.selectedId, visible]);
+
+    const rememberScroll = () => {
+        patch({
+            listScroll: listBox.current?.scrollTop || 0,
+            detailScroll: detailBox.current?.scrollTop || 0,
+        });
+    };
+
+    const openIssue = (issue, {edit} = {}) => {
+        rememberScroll();
+        patch(previous => ({
+            ...previous,
+            selectedId: issue.id,
+            pane: 'detail',
+            composing: false,
+            editing: !!edit,
+            focus: 'detail',
+            drafts: previous.drafts[issue.id]?.dirty ? previous.drafts :
+                {...previous.drafts, [issue.id]: draftFromPluginIssue(issue)},
+        }));
+        setFormErrors({});
+        queueMicrotask(() => detailBox.current?.focus({preventScroll: true}));
+    };
+
+    const backToIssues = () => {
+        rememberScroll();
+        patch({pane: 'list', composing: false, focus: 'list'});
+        queueMicrotask(() => {
+            if (listBox.current) listBox.current.scrollTop = ui.listScroll || 0;
+            const row = ui.selectedId && root.current?.querySelector(`[data-issue-id="${ui.selectedId}"]`);
+            (row || root.current?.querySelector('[aria-label="Search issues"]'))?.focus({preventScroll: true});
+        });
+    };
+
+    const startCreate = () => {
+        patch({composing: true, editing: false, pane: 'detail', focus: 'detail'});
+        setFormErrors({});
+        queueMicrotask(() => detailBox.current?.querySelector('input')?.focus({preventScroll: true}));
+    };
+
+    const cancelCreate = () => {
+        patch({composing: false, createDraft: emptyPluginIssueDraft(), pane: selected ? 'detail' : 'list'});
+        setFormErrors({});
+    };
+
+    const changeCreate = fields => {
+        patch(previous => ({
+            ...previous,
+            createDraft: {...(previous.createDraft || emptyPluginIssueDraft()), ...fields, dirty: true},
+        }));
+    };
+
+    const changeEdit = fields => {
+        if (!selected) return;
+        patch(previous => ({
+            ...previous,
+            drafts: {
+                ...previous.drafts,
+                [selected.id]: {...(previous.drafts[selected.id] || draftFromPluginIssue(selected)), ...fields, dirty: true},
+            },
+        }));
+    };
+
+    const saveCreate = async () => {
+        if (saving.current) return;
+        const valid = validatePluginIssueDraft(createDraft);
+        if (!valid.ok) {
+            setFormErrors({[valid.field]: valid.error});
+            return;
+        }
+        const commandId = createDraft.commandId || newPluginIssueCommandId();
+        const payload = pluginIssueCreatePayload({...createDraft, commandId}, commandId);
+        if (!payload.ok) {
+            setFormErrors({[payload.field]: payload.error});
+            return;
+        }
+        saving.current = true;
+        setBusy(true);
+        patch(previous => ({...previous, createDraft: {...previous.createDraft, commandId}}));
+        try {
+            const result = await api.command(payload.payload);
+            if (!result || result.ok === false) {
+                setError(result?.error || 'The issue could not be saved.');
+                setStatus('ready');
+                return;
+            }
+            await load({quiet: true});
+            patch(previous => ({
+                ...previous,
+                composing: false,
+                createDraft: emptyPluginIssueDraft(),
+                selectedId: result.issue.id,
+                pane: 'detail',
+                filter: 'Active',
+                drafts: {...previous.drafts, [result.issue.id]: draftFromPluginIssue(result.issue)},
+            }));
+            setFormErrors({});
+            setConflict(null);
+        } finally {
+            saving.current = false;
+            setBusy(false);
+        }
+    };
+
+    const saveEdit = async () => {
+        if (!selected || saving.current) return;
+        const draft = editDraft;
+        const valid = validatePluginIssueDraft(draft);
+        if (!valid.ok) {
+            setFormErrors({[valid.field]: valid.error});
+            return;
+        }
+        const commandId = draft.commandId || newPluginIssueCommandId();
+        const payload = pluginIssueEditPayload(selected, {...draft, commandId}, commandId);
+        if (!payload.ok) {
+            setFormErrors({[payload.field]: payload.error});
+            return;
+        }
+        saving.current = true;
+        setBusy(true);
+        patch(previous => ({
+            ...previous,
+            drafts: {...previous.drafts, [selected.id]: {...draft, commandId}},
+        }));
+        try {
+            const result = await api.command(payload.payload);
+            if (result?.code === 'conflict') {
+                setConflict({issue: result.current, draft});
+                setError(result.error || 'The plugin issue changed. Your draft is still here.');
+                return;
+            }
+            if (!result || result.ok === false) {
+                setError(result?.error || 'The issue could not be saved.');
+                return;
+            }
+            await load({quiet: true});
+            patch(previous => ({
+                ...previous,
+                editing: false,
+                drafts: {...previous.drafts, [result.issue.id]: draftFromPluginIssue(result.issue)},
+            }));
+            setConflict(null);
+            setError('');
+            setFormErrors({});
+        } finally {
+            saving.current = false;
+            setBusy(false);
+        }
+    };
+
+    const cancelEdit = () => {
+        if (!selected) return;
+        patch(previous => ({
+            ...previous,
+            editing: false,
+            drafts: {...previous.drafts, [selected.id]: draftFromPluginIssue(selected)},
+        }));
+        setFormErrors({});
+        setConflict(null);
+    };
+
+    const queueIssue = async to => {
+        if (!selected || saving.current) return;
+        saving.current = true;
+        setBusy(true);
+        try {
+            const result = await api.command({
+                op: 'transition',
+                commandId: newPluginIssueCommandId(),
+                id: selected.id,
+                expectedRevision: selected.revision,
+                to,
+            });
+            if (result?.code === 'conflict') {
+                setConflict({issue: result.current, draft: editDraft});
+                setError(result.error || 'The plugin issue changed. Your draft is still here.');
+                return;
+            }
+            if (!result || result.ok === false) {
+                setError(result?.error || 'The issue could not be updated.');
+                return;
+            }
+            await load({quiet: true});
+        } finally {
+            saving.current = false;
+            setBusy(false);
+        }
+    };
+
+    const refreshSelectedEvidence = async () => {
+        await load({quiet: true});
+        if (!selected) return;
+        const latest = await api.command({op: 'get', id: selected.id});
+        await loadEvidence(latest?.ok ? latest.issue : selected);
+    };
+
+    const mutateEvidence = async (payload, failMessage) => {
+        if (!selected || saving.current) return;
+        saving.current = true;
+        setBusy(true);
+        try {
+            const result = await evidenceApi.command(payload);
+            if (!result || result.ok === false) {
+                setEvidenceError(result?.error || failMessage);
+                return;
+            }
+            setReplaceTarget(null);
+            setReplacePath('');
+            setReplaceError('');
+            await refreshSelectedEvidence();
+        } finally {
+            saving.current = false;
+            setBusy(false);
+        }
+    };
+
+    const removeEvidence = evidence => mutateEvidence({
+        op: 'remove',
+        commandId: newPluginIssueCommandId(),
+        id: evidence.id,
+        issueId: selected.id,
+        expectedRevision: selected.revision,
+    }, 'The evidence could not be removed. The editable report is unchanged.');
+
+    const omitEvidence = evidence => mutateEvidence({
+        op: 'omit',
+        commandId: newPluginIssueCommandId(),
+        id: evidence.id,
+        issueId: selected.id,
+        expectedRevision: selected.revision,
+    }, 'The evidence could not be omitted. The issue stays saved.');
+
+    const relinkEvidence = (evidence, relativePath) => {
+        const path = String(relativePath || '').trim();
+        if (!isPluginIssueRelativePath(path)) {
+            setEvidenceError('Use a workspace-relative path without .. or a drive letter.');
+            return;
+        }
+        return mutateEvidence({
+            op: 'relink',
+            commandId: newPluginIssueCommandId(),
+            id: evidence.id,
+            expectedRevision: evidence.revision,
+            relativePath: path,
+        }, 'The evidence could not be relinked. The issue stays saved.');
+    };
+
+    const acceptNewerEvidence = evidence => mutateEvidence({
+        op: 'replace',
+        commandId: newPluginIssueCommandId(),
+        id: evidence.id,
+        expectedRevision: evidence.revision,
+        acceptNewer: true,
+        issueId: selected.id,
+        issueExpectedRevision: selected.revision,
+    }, 'The newer content was not applied. The stored snapshot is unchanged.');
+
+    const startReplace = evidence => {
+        setReplaceTarget(evidence);
+        setReplacePath(evidence.relativePath || '');
+        setReplaceError('');
+    };
+
+    const submitReplace = () => {
+        if (!replaceTarget) return;
+        const path = String(replacePath || '').trim();
+        if (!isPluginIssueRelativePath(path)) {
+            setReplaceError('Use a workspace-relative path without .. or a drive letter.');
+            return;
+        }
+        return mutateEvidence({
+            op: 'replace',
+            commandId: newPluginIssueCommandId(),
+            id: replaceTarget.id,
+            expectedRevision: replaceTarget.revision,
+            relativePath: path,
+            issueId: selected.id,
+            issueExpectedRevision: selected.revision,
+        }, 'The evidence could not be replaced. Previous data was kept and the editable report is unchanged.');
+    };
+
+    const changeShare = (evidence, choice) => mutateEvidence({
+        op: 'setShare',
+        commandId: newPluginIssueCommandId(),
+        id: evidence.id,
+        expectedRevision: evidence.revision,
+        included: choice.included === true,
+        redact: choice.redact !== false,
+    }, 'The share preview could not be updated. Evidence stays local.');
+
+    const showDetail = !narrow || ui.pane === 'detail' || ui.composing;
+    const showList = !narrow || (!showDetail);
+    const empty = status === 'ready' && !issues.length;
+    const noMatch = status === 'ready' && issues.length > 0 && !visibleIssues.length;
+
+    return <section ref={root} className={styles.workspace} aria-label="Issues"
+        data-narrow={narrow} data-pane={ui.composing || ui.pane === 'detail' ? 'detail' : 'list'}>
+        {showList && <div className={styles.list}>
+            <div className={styles.header}>
+                <div>
+                    <h1>Issues</h1>
+                    <p className={styles.plugin}>{pluginName}</p>
+                </div>
+                {onBackToTasks && <FdoButton variant="quiet" onClick={onBackToTasks}>Back to tasks</FdoButton>}
+            </div>
+            <FdoButton primary onClick={startCreate}><Icon icon="plus" size={14}/>New issue</FdoButton>
+            <FdoField label="Search issues">
+                <AssistantInput type="search" aria-label="Search issues" value={ui.query}
+                    onChange={event => patch({query: event.target.value, focus: 'search'})}/>
+            </FdoField>
+            <div className={styles.filters} role="group" aria-label="Issue filters">
+                {PLUGIN_ISSUE_FILTERS.map(filter => <button key={filter} type="button"
+                    aria-pressed={ui.filter === filter} onClick={() => patch({filter, pane: 'list'})}>
+                    {filter}<b>{counts[filter]}</b>
+                </button>)}
+            </div>
+            {status === 'loading' && <div role="status"><FdoProgress label="Loading issues"/>Loading issues</div>}
+            {status === 'error' && <FdoNotification intent="danger">
+                {error} <FdoButton onClick={() => load()}>Retry</FdoButton>
+            </FdoNotification>}
+            {empty && <FdoEmptyState icon="issue" title="No issues yet"
+                description="Record a problem for this plugin. A title is enough to save it offline."
+                action={<FdoButton primary onClick={startCreate}>New issue</FdoButton>}/>}
+            {noMatch && <FdoEmptyState icon="search" title="No matching issues"
+                description="No issue in this filter matches the current search."/>}
+            {status === 'ready' && !!visibleIssues.length && <div ref={listBox} className={styles.rows}
+                aria-label="Issue list" onScroll={rememberScroll}>
+                {visibleIssues.map(issue => <button key={issue.id} type="button"
+                    className={styles.row} data-issue-id={issue.id}
+                    aria-current={issue.id === ui.selectedId ? 'true' : undefined}
+                    onClick={() => openIssue(issue)}>
+                    <span className={styles.number}>#{issue.number}</span>
+                    <span className={styles.rowBody}>
+                        <span className={styles.rowTitle}>{issue.title}</span>
+                        <small>
+                            <span>{pluginIssuePriorityLabel(issue.priority)}</span>
+                            <span>{pluginIssueSourceLabel(issue.source)}</span>
+                            <IssueStatus status={issue.status}/>
+                        </small>
+                    </span>
+                </button>)}
+            </div>}
+        </div>}
+        {showDetail && <div ref={detailBox} className={styles.detail} tabIndex={-1} onScroll={rememberScroll}
+            aria-label={ui.composing ? 'New issue' : selected ? 'Issue ' + selected.number : 'Issue detail'}>
+            <div className={styles.backRow}>
+                <button type="button" className={styles.back} onClick={backToIssues}>Back to issues</button>
+            </div>
+            {conflict && <FdoNotification intent="warning">
+                This issue changed while you were editing. Your draft is still here.
+                <FdoButton onClick={() => {
+                    if (!selected) return;
+                    patch(previous => ({
+                        ...previous,
+                        drafts: {...previous.drafts, [conflict.issue.id]: {
+                            ...draftFromPluginIssue(conflict.issue),
+                            ...conflict.draft,
+                            dirty: true,
+                            expectedRevision: conflict.issue.revision,
+                        }},
+                    }));
+                    setConflict(null);
+                    setError('');
+                }}>Keep draft on latest revision</FdoButton>
+            </FdoNotification>}
+            {error && status === 'ready' && !conflict && <FdoNotification intent="warning">{error}</FdoNotification>}
+            {ui.composing ? <>
+                <h2>New issue</h2>
+                <p className={styles.plugin}>Saved locally for {pluginName}. A title is enough.</p>
+                <IssueForm draft={createDraft} errors={formErrors} disabled={busy}
+                    submitLabel="Save issue" onChange={changeCreate} onSubmit={saveCreate} onCancel={cancelCreate}/>
+            </> : !selected ? <FdoEmptyState icon="issue" title="Select an issue"
+                description="Choose a row to inspect its status, notes and activity."/> :
+            ui.editing ? <>
+                <div className={styles.toolbar}>
+                    <span className={styles.number}>#{selected.number}</span>
+                    <IssueStatus status={selected.status}/>
+                </div>
+                <h2>Edit issue</h2>
+                <IssueForm draft={editDraft} errors={formErrors} disabled={busy}
+                    submitLabel="Save changes" onChange={changeEdit} onSubmit={saveEdit} onCancel={cancelEdit}/>
+            </> : <>
+                <div className={styles.toolbar}>
+                    <span className={styles.number}>#{selected.number}</span>
+                    <IssueStatus status={selected.status}/>
+                    <FdoButton onClick={() => openIssue(selected, {edit: true})}>Edit issue</FdoButton>
+                </div>
+                <h2>{selected.title}</h2>
+                <div className={styles.meta}>
+                    <span>{pluginIssuePriorityLabel(selected.priority)} priority</span>
+                    <span>{pluginIssueSourceLabel(selected.source)}</span>
+                    {!!selected.relativePaths?.length && <span className={styles.path}>{selected.relativePaths.join(', ')}</span>}
+                </div>
+                {selected.observed ? <section className={styles.section}>
+                    <h3>What happened</h3>
+                    <p>{selected.observed}</p>
+                </section> : null}
+                {selected.expected ? <section className={styles.section}>
+                    <h3>Acceptance criteria</h3>
+                    <p>{selected.expected}</p>
+                </section> : null}
+                {(selected.relativePaths?.length || selected.evidenceRefs?.length) ? <section className={styles.section}>
+                    <h3>Reproduction</h3>
+                    {selected.relativePaths?.map(path => <p key={path} className={styles.path}>{path}</p>)}
+                    {selected.evidenceRefs?.length ? <>
+                        {evidenceStatus === 'loading' && <div role="status"><FdoProgress label="Loading evidence"/>Loading evidence</div>}
+                        {(evidenceStatus === 'ready' || evidenceStatus === 'error') && <FdoEvidenceViewer
+                            items={evidenceItems} sharePreview={evidenceShare} error={evidenceError}
+                            comparison={selected.observed || selected.expected
+                                ? {observed: selected.observed, expected: selected.expected} : undefined}
+                            onRemove={removeEvidence} onReplace={startReplace} onRelink={relinkEvidence}
+                            onOmit={omitEvidence} onShareChange={changeShare} onAcceptNewer={acceptNewerEvidence}/>}
+                        {replaceTarget && <form className={styles.replaceForm} onSubmit={event => {event.preventDefault(); submitReplace();}}>
+                            <FdoField label="Replace from workspace path" error={replaceError}
+                                description="Replace uses a workspace file. Evidence stays on this device.">
+                                <AssistantInput value={replacePath} disabled={busy} autoComplete="off"
+                                    onChange={event => setReplacePath(event.target.value)}/>
+                            </FdoField>
+                            <FdoActionBar label="Replace evidence" primary={
+                                <FdoButton primary type="submit" disabled={busy}>Replace evidence</FdoButton>
+                            }>
+                                <FdoButton type="button" disabled={busy} onClick={() => {
+                                    setReplaceTarget(null);
+                                    setReplacePath('');
+                                    setReplaceError('');
+                                }}>Cancel replace</FdoButton>
+                            </FdoActionBar>
+                        </form>}
+                    </> : null}
+                </section> : null}
+                <FdoActionBar label="Issue actions" primary={
+                    selected.status === 'open' ?
+                        <FdoButton primary disabled={busy} onClick={() => queueIssue('queued')}>Add to queue</FdoButton> :
+                    selected.status === 'queued' ?
+                        <FdoButton primary disabled={busy} onClick={() => queueIssue('open')}>Remove from queue</FdoButton> :
+                        <FdoButton primary disabled={busy} onClick={() => openIssue(selected, {edit: true})}>Edit issue</FdoButton>
+                }/>
+                <section className={styles.section}>
+                    <h3>Activity</h3>
+                    <ol className={styles.activity}>
+                        {(selected.activity || []).map(entry => <li key={entry.sequence}>
+                            <strong>{pluginIssueActivityLabel(entry)}</strong>
+                            <div><small>{entry.actor} · revision {entry.revision}</small></div>
+                        </li>)}
+                    </ol>
+                </section>
+            </>}
+        </div>}
+    </section>;
+}

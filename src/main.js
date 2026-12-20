@@ -77,6 +77,7 @@ import {StartupChannels} from "./ipc/channels";
 import {registerAiChatHandlers} from "./ipc/ai/ai_chat";
 import {registerAiCodingAgentHandlers} from "./ipc/ai_coding_agent";
 import {registerPluginIssues} from "./ipc/pluginIssues";
+import {registerPluginIssueEvidence} from "./ipc/pluginIssueEvidence";
 
 // A Keychain denial is cached inside this process. Handle credential access in a
 // fresh process so Deny does not stop later certificate and credential prompts.
@@ -1028,6 +1029,7 @@ app.whenReady().then(async () => {
     registerAiChatHandlers();
     registerAiCodingAgentHandlers();
     registerPluginIssues(MAIN_WINDOW_WEBPACK_ENTRY, getUserDataRoot());
+    registerPluginIssueEvidence(MAIN_WINDOW_WEBPACK_ENTRY, getUserDataRoot());
     registerAiCodingActivityHandlers({rendererUrl: MAIN_WINDOW_WEBPACK_ENTRY});
 
     if (!existsSync(PLUGINS_DIR)) {

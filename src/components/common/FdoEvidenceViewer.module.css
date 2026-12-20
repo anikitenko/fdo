@@ -1,0 +1,108 @@
+.viewer { composes: tokens from './FdoTokens.module.css'; }
+.viewer {
+    display: grid;
+    gap: var(--fdo-space-3);
+    color: var(--fdo-ink);
+    font: var(--fdo-text);
+}
+.header h2 {
+    margin: 0;
+    font: var(--fdo-heading);
+}
+.header p, .privacy, .empty, .status, .share p {
+    margin: 0;
+    color: var(--fdo-muted);
+    font: var(--fdo-caption);
+}
+.error {
+    margin: 0;
+    color: var(--fdo-danger);
+}
+.comparison {
+    display: grid;
+    grid-template-columns: repeat(3, minmax(0, 1fr));
+    gap: var(--fdo-space-2);
+}
+.comparisonCell {
+    min-width: 0;
+    padding: var(--fdo-space-2);
+    border: 1px solid var(--fdo-line);
+    border-radius: var(--fdo-radius);
+    background: var(--fdo-code);
+}
+.comparisonCell h3 {
+    margin: 0 0 var(--fdo-space-1);
+    font: var(--fdo-label);
+}
+.comparisonCell pre, .preview pre, .share pre, .item pre {
+    margin: 0;
+    white-space: pre-wrap;
+    overflow-wrap: anywhere;
+    font-family: var(--fdo-mono);
+    font-size: 12px;
+}
+.list {
+    display: grid;
+    gap: var(--fdo-space-3);
+    margin: 0;
+    padding: 0;
+    list-style: none;
+}
+.item {
+    display: grid;
+    gap: var(--fdo-space-2);
+    padding: var(--fdo-space-3);
+    border: 1px solid var(--fdo-line);
+    border-radius: var(--fdo-radius-panel);
+    background: var(--fdo-entry);
+}
+.meta {
+    display: flex;
+    flex-wrap: wrap;
+    gap: var(--fdo-space-2);
+    font: var(--fdo-label);
+}
+.preview {
+    margin: 0;
+    display: grid;
+    gap: var(--fdo-space-1);
+}
+.preview img {
+    max-width: 100%;
+    height: auto;
+    border-radius: var(--fdo-radius);
+    background: var(--fdo-code);
+}
+.actions, .share {
+    display: flex;
+    flex-wrap: wrap;
+    gap: var(--fdo-space-2);
+    align-items: center;
+}
+.share {
+    margin: 0;
+    padding: var(--fdo-space-2);
+    border: 1px solid var(--fdo-line);
+    border-radius: var(--fdo-radius);
+}
+.relink {
+    display: flex;
+    flex-wrap: wrap;
+    gap: var(--fdo-space-2);
+    align-items: center;
+    font: var(--fdo-label);
+}
+.relink input {
+    min-height: var(--fdo-control);
+    min-width: 12rem;
+    padding: 0 var(--fdo-space-2);
+    border: 1px solid var(--fdo-line);
+    border-radius: var(--fdo-radius);
+    background: var(--fdo-bg);
+    color: var(--fdo-ink);
+}
+@media (max-width: 640px) {
+    .comparison {
+        grid-template-columns: 1fr;
+    }
+}

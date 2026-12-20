@@ -10,7 +10,7 @@ This document is the shared contract. Storage, migrations, authorization and win
 
 An issue records a plugin problem. A task records one attempt to solve it. The host owns both identities. Saving, listing or restoring an issue never sends a provider request, never writes plugin source, and never grants apply or approval authority.
 
-#119 persists the record, history, evidence references and attempt references. [#120](https://github.com/anikitenko/fdo/issues/120) adds the Issues workspace. [#121](https://github.com/anikitenko/fdo/issues/121) stores evidence bytes. Repair dispatch starts at [#123](https://github.com/anikitenko/fdo/issues/123)/[#124](https://github.com/anikitenko/fdo/issues/124).
+#119 persists the record, history, evidence references and attempt references. [#120](https://github.com/anikitenko/fdo/issues/120) adds the Issues workspace. [#121](https://github.com/anikitenko/fdo/issues/121) stores evidence bytes under the same host store; see [`PLUGIN_ISSUE_EVIDENCE.md`](PLUGIN_ISSUE_EVIDENCE.md). Repair dispatch starts at [#123](https://github.com/anikitenko/fdo/issues/123)/[#124](https://github.com/anikitenko/fdo/issues/124).
 
 ## Identity
 

@@ -19,6 +19,8 @@ import {FdoQuestionAnswer} from '../../src/components/common/FdoMessageBubble';
 import {FdoProgress, FdoNotification} from '../../src/components/common/FdoFeedback';
 import {FdoSectionHeader} from '../../src/components/common/FdoSections';
 import {FdoSectionNav} from '../../src/components/common/FdoSectionNav';
+import PluginIssuesWorkspace from '../../src/components/editor/PluginIssuesWorkspace';
+import {createPluginIssueWorkspaceClients} from '../fixtures/plugin-issues/workspace-fixture';
 import * as theme from '../../src/components/editor/AssistantDesign.module.css';
 import './gallery.css';
 
@@ -60,6 +62,7 @@ function Gallery() {
     const [goal, setGoal] = useState('Keep zero-cost AWS services');
     const [elapsed, setElapsed] = useState(42000);
     const [running, setRunning] = useState(true);
+    const [issueClients] = useState(() => createPluginIssueWorkspaceClients());
     useEffect(() => {
         const media = matchMedia('(prefers-color-scheme: dark)');
         const sync = () => setDark(media.matches);
@@ -133,6 +136,14 @@ function Gallery() {
                         ]}}/>
                         {review && <FdoNotification intent="success">{review}</FdoNotification>}
                     </FdoApprovalPanel>
+                </section>
+                <section className="sample wide">
+                    <FdoSectionHeader title="Issues workspace" meta="Plugin Factory"/>
+                    <div className="issuesGallery">
+                        <PluginIssuesWorkspace workspace="gallery-rose" pluginName="Rose Calculator"
+                            client={issueClients.client} evidenceClient={issueClients.evidenceClient}
+                            persist={false} layout="auto"/>
+                    </div>
                 </section>
                 <section className="sample"><FdoSectionHeader title="Knowledge and controls"/>
                     <div className="stack">

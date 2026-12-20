@@ -7,7 +7,7 @@ import {sections as knowledge} from './utils/assistantKnowledge';
 import {initialTask, taskStatus} from './utils/assistantTasks';
 import * as s from './AssistantCommands.module.css';
 
-export function assistantCommands({tasks, current, create, select, attention, next, shellCommands}) {
+export function assistantCommands({tasks, current, create, select, attention, next, shellCommands, openIssues}) {
     const open = (section, page) => () => select(current.id, section, page);
     const settings = page => open('Agent settings', page);
     const commands = [
@@ -15,6 +15,7 @@ export function assistantCommands({tasks, current, create, select, attention, ne
         ['Agent autonomy', settings('Autonomy'), 'Settings', 'permissions approval retry global workspace task', 'shield'],
         ['Multi-agent collaboration', settings('Collaboration'), 'Settings', 'reviewer consensus provider fallback solo', 'people'],
         ['Start a new task', () => create(), 'Tasks', 'draft', 'plus'],
+        ...(openIssues ? [['Open Issues', openIssues, 'Plugin', 'bugs triage', 'issue']] : []),
         ['Open conversation', open('Conversation'), 'Current task', 'chat messages', 'chat'],
         ...shellCommands.filter(command => command[2] === 'View'),
     ];
