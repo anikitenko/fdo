@@ -6329,6 +6329,7 @@ test('applying a linked repair proposal writes the staged file', async () => {
     await waitFor(() => expect(virtualFS.createFile).toHaveBeenCalledWith('/logic.ts', expect.anything(), undefined));
     expect(screen.queryByText(/proposal was not applied/i)).toBeNull();
     await waitFor(() => expect(screen.getByText('Proposal state: Applied')).toBeVisible());
+    expect(screen.queryByText(/workspace revision changed after verification evidence was recorded/i)).toBeNull();
 });
 
 test('a linked repair question after the provider reply stays answerable', async () => {

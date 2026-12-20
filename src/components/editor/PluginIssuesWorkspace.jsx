@@ -802,8 +802,9 @@ export default function PluginIssuesWorkspace({
                     }
                     const current = new Map((files || []).map(file => [file.path, file]));
                     for (const file of proposal) current.set(file.path, {path: file.path, content: file.content});
-                    localVerification.setFiles?.([...current.values()]);
-                    return {ok: true};
+                    const filesNow = [...current.values()];
+                    localVerification.setFiles?.(filesNow);
+                    return {ok: true, files: filesNow};
                 }}/> :
             briefing && selected ? <PluginIssueRepairBrief
                 issue={selected} pluginName={pluginName} workspace={workspace}

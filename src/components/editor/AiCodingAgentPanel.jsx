@@ -4037,7 +4037,9 @@ Rules:
             title: 'Plan Applied',
             message: `Created ${files.length} file(s) in the virtual workspace.`,
         });
-        return {ok: true, fingerprint: validationWorkspaceKey(getAllProjectFiles())};
+        const filesNow = getAllProjectFiles();
+        issueReviewController.current?.setFiles?.(filesNow);
+        return {ok: true, files: filesNow};
     };
     const executeCurrentPlan = async () => {
         if (currentRequestRef.current?.requestedAction === 'explain') return;

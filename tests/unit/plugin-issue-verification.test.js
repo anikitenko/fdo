@@ -172,6 +172,60 @@ test('decimal fixture: amend, manual confirmation, close, duplicate close, reope
     expect(workspace.files()[0].content).toContain('return a + b');
 });
 
+test('host apply records the verification workspace fingerprint and still blocks a later edit', async () => {
+    const {controller, workspace, clients, issue} = setup();
+    const appliedFiles = DECIMAL_REVIEW_FILES.map(file => file.path === DECIMAL_REVIEW_PROPOSAL[0].path
+        ? {...file, content: DECIMAL_REVIEW_PROPOSAL[0].content}
+        : file);
+    workspace.replace(appliedFiles);
+    const recorded = controller.recordApplied({
+        issue,
+        files: appliedFiles,
+        fingerprint: JSON.stringify(appliedFiles),
+    });
+    expect(recorded.ok).toBe(true);
+    expect(controller.snapshot().proposalState).toBe('applied');
+    expect(controller.snapshot().appliedFingerprint).toBe(workspace.fingerprint());
+    expect(controller.snapshot().blockers.join(' ')).not.toMatch(/workspace revision changed/i);
+
+    controller.recordChecks([
+        {id: 'build', label: 'Build', status: 'passed', required: true},
+        {id: 'regression', label: 'Decimal regression', status: 'passed', required: true, criterionId: 'display'},
+        {id: 'required-test', label: 'Whole-number sums', status: 'passed', required: true, criterionId: 'whole'},
+        {id: 'skipped-lint', label: 'Optional lint', status: 'skipped', required: false},
+    ], {issue});
+    controller.recordManualCheck({
+        criterionId: 'manual',
+        note: 'Entered 0.1 + 0.2 and 2 + 2 on the current calculator.',
+        issue,
+    });
+    controller.confirmExpectedBehavior({confirmed: true, note: 'Display shows 0.3.', issue});
+    let latest = await currentIssue(clients, issue);
+    expect(controller.snapshot().canClose).toBe(true);
+    expect((await controller.verifyAndClose({
+        issue: latest, confirmed: true, commandId: 'close-host-apply',
+    })).ok).toBe(true);
+
+    latest = await currentIssue(clients, issue);
+    const reopened = await controller.reopen({issue: latest, commandId: 'reopen-host-apply'});
+    expect(reopened.ok).toBe(true);
+    expect(reopened.issue.status).toBe('open');
+
+    const {controller: staleController, workspace: staleWorkspace, issue: staleIssue} = setup();
+    const staleApplied = DECIMAL_REVIEW_FILES.map(file => file.path === DECIMAL_REVIEW_PROPOSAL[0].path
+        ? {...file, content: DECIMAL_REVIEW_PROPOSAL[0].content}
+        : file);
+    staleWorkspace.replace(staleApplied);
+    staleController.recordApplied({issue: staleIssue, files: staleApplied});
+    staleWorkspace.replace(staleApplied.map(file => file.path === staleApplied[0].path
+        ? {...file, content: file.content + '\n// later edit'}
+        : file));
+    staleController.setFiles(staleWorkspace.files());
+    const blocked = await staleController.verifyAndClose({issue: staleIssue, confirmed: true});
+    expect(blocked.ok).toBe(false);
+    expect(blocked.error).toMatch(/workspace revision changed/);
+});
+
 test('request changes without actionable feedback is rejected and discard stays recoverable', async () => {
     const {controller, clients, issue} = setup();
     const denied = await controller.requestChanges({issue, feedback: 'no'});

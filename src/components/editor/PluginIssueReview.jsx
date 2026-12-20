@@ -108,7 +108,7 @@ export default function PluginIssueReview({
                                 ? applied
                                 : {ok: false, error: 'The proposal was not applied. Approval may have been cancelled or the write was rejected.'};
                         }
-                        return controller.recordApplied({issue, fingerprint: applied.fingerprint});
+                        return controller.recordApplied({issue, files: applied.files});
                     }
                     return controller.applyProposal({issue});
                 })}>Apply proposed changes</FdoButton>

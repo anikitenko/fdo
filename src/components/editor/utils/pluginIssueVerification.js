@@ -517,12 +517,16 @@ export function createPluginIssueVerificationController({
             persist(attachDerived(active, issue));
             return {ok: true, session: snapshot(), files: applied.files, writeAuthority: false};
         },
-        recordApplied({issue, fingerprint} = {}) {
+        recordApplied({issue, files} = {}) {
             if (issue) currentIssue = issue;
             if (!active) return {ok: false, error: 'Open Review before recording an apply.'};
+            if (files) this.setFiles(files);
             active.proposalState = 'applied';
             active.appliedFiles = clone(active.proposal);
-            active.appliedFingerprint = fingerprint || currentFingerprint();
+            // Bind to the same workspace fingerprint Review uses for closure.
+            // A host write key is not that fingerprint and must not mark the
+            // applied revision stale before any later edit.
+            active.appliedFingerprint = currentFingerprint();
             active.restoreFingerprint = active.appliedFingerprint;
             active.staleProposal = false;
             active.writeAuthority = false;
