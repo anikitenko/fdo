@@ -2,13 +2,14 @@ import {BrowserWindow, ipcMain} from 'electron';
 import {AiCodingAgentChannels} from './channels';
 import {editorSender} from './workspaceGit';
 import {assistantCompanionWindow} from '../utils/desktop/assistantWindowPolicy';
-import {pluginIssueStoreKeyParts} from '../utils/persistence/pluginIssueContract';
+import {pluginIssueEditorIdentity, pluginIssueStoreKeyParts} from '../utils/persistence/pluginIssueContract';
 import {
     PLUGIN_ISSUE_EVIDENCE_ERROR,
     isPluginIssueEvidenceRelativePath,
     pluginIssueEvidenceCommandSchema,
 } from '../utils/persistence/pluginIssueEvidenceContract';
 import {openPluginIssueEvidenceStore} from '../utils/persistence/pluginIssueEvidenceStore';
+import {resolvePluginIssueDraftGeneration} from '../utils/persistence/pluginIssueDraftGeneration';
 
 const owners = new WeakMap();
 const stores = new Map();
@@ -37,14 +38,18 @@ function cacheKey(storeKey) {
     return JSON.stringify(storeKey);
 }
 
-export function bindPluginIssueEvidence(win, url, plugin) {
-    if (!win || !plugin?.id || !plugin.home) return;
-    const storeKey = storeKeyFor(plugin);
+export function bindPluginIssueEvidence(win, url, plugin, draftName, draftGeneration) {
+    const generation = draftGeneration || (!(plugin?.id && plugin.home)
+        ? resolvePluginIssueDraftGeneration(userDataRoot, draftName || plugin?.id, false)
+        : undefined);
+    const identity = pluginIssueEditorIdentity(plugin, draftName, generation);
+    if (!win || !identity?.id || !identity.home) return;
+    const storeKey = storeKeyFor(identity);
     if (!storeKey) return;
     owners.set(win, {
-        pluginId: plugin.id,
-        home: plugin.home,
-        editorWorkspaceId: plugin.editorWorkspaceId,
+        pluginId: identity.id,
+        home: identity.home,
+        editorWorkspaceId: identity.editorWorkspaceId,
         storeKey,
         url: new URL(url).href,
     });

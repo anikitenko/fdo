@@ -17,6 +17,14 @@ test('Ask exposes the actual read-only state and preserves the previous editing 
     expect(props.setAutoApply).not.toHaveBeenCalled();
 });
 
+test('Conversation offers Attach selection for the current editor selection', () => {
+    const attachSelection = jest.fn();
+    render(<AssistantComposer assistants={[model]} assistant={model} action="edit"
+        selection="export const render = () => null;" attachSelection={attachSelection}/>);
+    fireEvent.click(screen.getByRole('button', {name: 'Attach selection'}));
+    expect(attachSelection).toHaveBeenCalledTimes(1);
+});
+
 test('Send and Stop use distinct semantic variants and disabled buttons do not dispatch', () => {
     const props = {assistants: [model], assistant: model, action: 'edit', onSend: jest.fn(), onStop: jest.fn()};
     const {rerender} = render(<AssistantComposer {...props} disabled/>);
@@ -32,14 +40,6 @@ test('Send and Stop use distinct semantic variants and disabled buttons do not d
     expect(stop).toHaveAttribute('data-variant', 'danger');
     fireEvent.click(stop);
     expect(props.onStop).toHaveBeenCalledTimes(1);
-});
-
-test('Conversation offers Attach selection for the current editor selection', () => {
-    const attachSelection = jest.fn();
-    render(<AssistantComposer assistants={[model]} assistant={model} action="edit"
-        selection="export const render = () => null;" attachSelection={attachSelection}/>);
-    fireEvent.click(screen.getByRole('button', {name: 'Attach selection'}));
-    expect(attachSelection).toHaveBeenCalledTimes(1);
 });
 
 test('conversation thread markers are named and select their matching request', () => {

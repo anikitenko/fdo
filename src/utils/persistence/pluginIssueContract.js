@@ -248,14 +248,17 @@ export function pluginIssueStoreKeyParts({pluginId, editorWorkspaceId, home} = {
     return generation ? ['installed', pluginId, generation] : null;
 }
 
-export function pluginIssueEditorSlug(name) {
+export function pluginIssueDraftId(name) {
     return String(name || '').toLowerCase().replace(/[^a-z0-9]+/g, '-').replace(/^-+|-+$/g, '');
 }
 
-// Installed plugins keep their registry identity. A template or unsaved editor
-// has no registry home, so the host binds a sandbox identity instead. That
-// identity stays local to this draft and never grants write or provider authority.
-export function pluginIssueEditorIdentity(plugin, editorName) {
+export const pluginIssueEditorSlug = pluginIssueDraftId;
+
+// Installed plugins keep their registry identity. A template or unsaved draft
+// still opens in a real editor window, so bind that window to a host-only
+// sandbox identity. The renderer never supplies this id, home or generation.
+// Draft stores use the persisted generation, not a hash of the reusable name.
+export function pluginIssueEditorIdentity(plugin, draftName, draftGeneration) {
     if (plugin?.id && plugin.home) {
         return {
             id: plugin.id,
@@ -264,12 +267,13 @@ export function pluginIssueEditorIdentity(plugin, editorName) {
             metadata: plugin.metadata,
         };
     }
-    const id = pluginIssueEditorSlug(editorName);
-    if (!id) return null;
+    const id = pluginIssueDraftId(draftName || plugin?.id);
+    const generation = typeof draftGeneration === 'string' ? draftGeneration.trim() : '';
+    if (!id || !generation) return null;
     return {
         id,
-        home: `sandbox:${id}`,
-        editorWorkspaceId: createHash('sha256').update(JSON.stringify(['sandbox', id])).digest('hex'),
-        metadata: {name: String(editorName || id)},
+        home: 'sandbox:' + id,
+        editorWorkspaceId: generation,
+        metadata: {name: String(draftName || id)},
     };
 }

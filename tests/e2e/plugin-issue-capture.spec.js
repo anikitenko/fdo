@@ -7,6 +7,8 @@ test('deterministic capture from checks, conversation sources and New issue stay
     try {
         const home = await electronApp.firstWindow();
         const opening = electronApp.waitForEvent('window');
+        // Plugin issue IPC is bound to a real editor window. The mocked main-window
+        // editor fixture cannot save issues and is not a valid capture host.
         await home.evaluate(() => window.electron.system.openEditorWindow({name: 'Rose Calculator', template: 'utility'}));
         const editorWindow = await opening;
         await editorWindow.waitForFunction(() => window.__editorTestApi?.getState().workspaceTreeIds.includes('/render.tsx'));

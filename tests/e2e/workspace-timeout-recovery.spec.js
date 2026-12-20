@@ -161,14 +161,17 @@ for (const scenario of ['recovers', 'persists', 'incomplete stream', 'planning t
             }
             const observed = await observePlan(page, 'timeout-test');
             const requests = await app.evaluate(() => globalThis.__timeoutRequests);
-            // Progress-aware recovery retries a planning timeout and an
-            // incomplete stream until the shared recovery budget stops. Streamed
-            // file requests already use source transport, so a missing
-            // completion event replays the same file request. A budget-blocked
-            // 503 keeps the provider error.
+            // Progress-aware recovery retries a planning timeout with
+            // minimumRequests=2 and an incomplete streamed file with
+            // pending=1 until retryWindow can no longer reserve the next
+            // share of the 12-request pool. Streamed file requests already
+            // use source transport, so a missing completion event replays
+            // the same /index.ts request. A 503 with no remaining live-AI
+            // quota keeps the provider error instead of a runner budget
+            // message.
             const expectedCalls = scenario === 'planning timeout' ? 4
                 : scenario === 'incomplete stream' ? 7
-                    : ['recovers'].includes(scenario) ? 4 : 3;
+                    : scenario === 'recovers' ? 4 : 3;
             expect(requests).toHaveLength(expectedCalls);
             if (scenario === 'recovers') {
                 expect(requests[2].stream).toBe(true);
@@ -179,6 +182,7 @@ for (const scenario of ['recovers', 'persists', 'incomplete stream', 'planning t
             }
             if (scenario === 'incomplete stream') {
                 expect(requests[2].stream).toBe(true);
+                expect(requests[2].response_format).toBeUndefined();
                 expect(requests[2].messages.at(-1).content).toContain('Generate ONLY /index.ts');
                 for (const replay of requests.slice(3)) {
                     expect(replay.stream).toBe(true);

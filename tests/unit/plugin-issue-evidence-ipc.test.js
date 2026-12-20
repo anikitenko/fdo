@@ -7,6 +7,7 @@ import {PLUGIN_ISSUE_EVIDENCE_ERROR, PLUGIN_ISSUE_EVIDENCE_IPC} from '../../src/
 import {bindPluginIssueEvidence, registerPluginIssueEvidence} from '../../src/ipc/pluginIssueEvidence';
 import {bindPluginIssues, registerPluginIssues} from '../../src/ipc/pluginIssues';
 import {PLUGIN_ISSUE_IPC, pluginIssueEditorIdentity} from '../../src/utils/persistence/pluginIssueContract';
+import {resolvePluginIssueDraftGeneration} from '../../src/utils/persistence/pluginIssueDraftGeneration';
 
 jest.mock('electron', () => ({
     BrowserWindow: {fromWebContents: jest.fn(), getAllWindows: jest.fn(() => [])},
@@ -104,14 +105,15 @@ test('local inspect and share preview make zero provider calls', async () => {
     fetchSpy.mockRestore();
 });
 
-test('draft evidence capture stays local and grants no write or approval authority', async () => {
+test('a draft editor window can capture local evidence without an installed plugin', async () => {
     const invoke = handlerFor(PLUGIN_ISSUE_EVIDENCE_IPC.COMMAND, PLUGIN_ISSUE_EVIDENCE_IPC.COMMAND);
-    const identity = pluginIssueEditorIdentity(null, 'Rose Calculator');
-    const url = entry + '#/editor?data=rose-calculator';
+    const generation = resolvePluginIssueDraftGeneration(dir, 'Rose Calculator', true);
+    const identity = pluginIssueEditorIdentity(null, 'Rose Calculator', generation);
+    const url = entry + '#/editor?data=Rose%20Calculator';
     const sender = {mainFrame: {url}, getURL: () => url, send: jest.fn()};
     const win = {__fdoEditorWindow: true, __fdoPluginId: identity.id, webContents: sender, isDestroyed: () => false};
-    bindPluginIssues(win, url, identity);
-    bindPluginIssueEvidence(win, url, identity);
+    bindPluginIssues(win, url, null, 'Rose Calculator', generation);
+    bindPluginIssueEvidence(win, url, null, 'Rose Calculator', generation);
     const event = {sender, senderFrame: sender.mainFrame, win};
     BrowserWindow.fromWebContents.mockReturnValue(win);
     const captured = await invoke(event, {
@@ -119,6 +121,7 @@ test('draft evidence capture stays local and grants no write or approval authori
         bytesBase64: PNG_1X1.toString('base64'), description: 'draft shot',
     });
     expect(captured.ok).toBe(true);
+    expect(captured).toMatchObject({writeAuthority: false, approvalAuthority: false, providerRequest: false});
     const listed = await invoke(event, {op: 'list'});
     expect(listed).toMatchObject({
         ok: true, writeAuthority: false, approvalAuthority: false, providerRequest: false,
@@ -126,6 +129,37 @@ test('draft evidence capture stays local and grants no write or approval authori
     const inspected = await invoke(event, {op: 'inspect', id: captured.evidence.id});
     expect(inspected.ok).toBe(true);
     expect(inspected).toMatchObject({writeAuthority: false, providerRequest: false});
+    expect(JSON.stringify(captured)).not.toMatch(/dispatch/i);
+});
+
+test('a fresh draft with the same name cannot reopen the previous draft evidence store', async () => {
+    const invoke = handlerFor(PLUGIN_ISSUE_EVIDENCE_IPC.COMMAND, PLUGIN_ISSUE_EVIDENCE_IPC.COMMAND);
+    const openDraft = generation => {
+        const url = entry + '#/editor?data=Rose%20Calculator';
+        const sender = {mainFrame: {url}, getURL: () => url, send: jest.fn()};
+        const win = {__fdoEditorWindow: true, __fdoPluginId: 'rose-calculator', webContents: sender, isDestroyed: () => false};
+        bindPluginIssues(win, url, null, 'Rose Calculator', generation);
+        bindPluginIssueEvidence(win, url, null, 'Rose Calculator', generation);
+        return {sender, senderFrame: sender.mainFrame, win};
+    };
+
+    const first = openDraft(resolvePluginIssueDraftGeneration(dir, 'Rose Calculator', true));
+    BrowserWindow.fromWebContents.mockReturnValue(first.win);
+    const captured = await invoke(first, {
+        op: 'capture', commandId: 'draft-cap', kind: 'message', source: 'conversation', text: 'archived draft evidence',
+    });
+    expect(captured.ok).toBe(true);
+
+    const fresh = openDraft(resolvePluginIssueDraftGeneration(dir, 'Rose Calculator', true));
+    BrowserWindow.fromWebContents.mockReturnValue(fresh.win);
+    expect((await invoke(fresh, {op: 'list'})).evidence).toEqual([]);
+    expect(await invoke(fresh, {op: 'get', id: captured.evidence.id}))
+        .toMatchObject({ok: false, code: PLUGIN_ISSUE_EVIDENCE_ERROR.NOT_FOUND});
+    expect(await invoke(fresh, {op: 'inspect', id: captured.evidence.id}))
+        .toMatchObject({ok: false});
+
+    BrowserWindow.fromWebContents.mockReturnValue(first.win);
+    expect((await invoke(first, {op: 'inspect', id: captured.evidence.id})).ok).toBe(true);
 });
 
 test('same display names stay isolated', async () => {
