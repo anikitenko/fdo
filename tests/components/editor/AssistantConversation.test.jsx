@@ -34,6 +34,14 @@ test('Send and Stop use distinct semantic variants and disabled buttons do not d
     expect(props.onStop).toHaveBeenCalledTimes(1);
 });
 
+test('Conversation offers Attach selection for the current editor selection', () => {
+    const attachSelection = jest.fn();
+    render(<AssistantComposer assistants={[model]} assistant={model} action="edit"
+        selection="export const render = () => null;" attachSelection={attachSelection}/>);
+    fireEvent.click(screen.getByRole('button', {name: 'Attach selection'}));
+    expect(attachSelection).toHaveBeenCalledTimes(1);
+});
+
 test('conversation thread markers are named and select their matching request', () => {
     const onSelect = jest.fn();
     render(<ConversationThreadMarkers threads={[{id: 'thread-one'}, {id: 'thread-two'}]} onSelect={onSelect}/>);

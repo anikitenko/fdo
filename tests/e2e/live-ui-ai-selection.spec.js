@@ -44,7 +44,7 @@ test('Live UI hands committed source to AI without replacing the prompt or losin
         await visual.getByRole('button', {name: 'Edit with AI', exact: true}).click();
         await expect(editor.getByRole('tab', {name: 'AI Coding Assistant'})).toHaveAttribute('aria-selected', 'true');
         await expect.poll(() => editor.evaluate(() => window.__editorTestApi.getState().activeTabId)).toBe('/render.tsx');
-        await expect(editor.getByRole('button', {name: 'Attach selected code', exact: true})).toBeVisible();
+        await expect(editor.getByRole('button', {name: 'Attach selection', exact: true})).toBeVisible();
         await expect(editor.locator('#prompt-input')).toHaveValue('Make this label clearer while keeping the existing behavior.');
         await expect(editor.locator('#prompt-input')).toBeFocused();
         await expect(editor.locator('#action-select')).toHaveValue('edit');

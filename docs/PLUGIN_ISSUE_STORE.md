@@ -19,6 +19,7 @@ An issue records a plugin problem. A task records one attempt to solve it. The h
 | `id` | Host-generated UUID. Stable through edits, repairs, restarts and regressions. Never reused. |
 | `number` | Plugin-local positive integer assigned at create. Readable in later UI. Never reused in that store. |
 | Store key | Host-resolved only. Same generation rule as coding memory: installed plugin `id` plus `editorWorkspaceId`, otherwise plugin `id` plus the SHA-256 of `['installed', id, home]`. That fallback is the value `registerEditorBuild` later persists as `editorWorkspaceId`. |
+| Draft editor | A template or unsaved editor has no installed registry home. The host binds a sandbox identity slugged from the editor name, with home `sandbox:<id>` and a hashed workspace generation. Installed plugin identity stays unchanged. Saving a draft issue stays local and grants no write, approval or provider authority. |
 | Display name | `metadata.name` is never a store key. Two plugins with the same display name stay isolated. |
 
 The renderer cannot choose a plugin, workspace, store path or foreign issue. Forged cross-plugin reads, updates, subscriptions and paths are rejected.

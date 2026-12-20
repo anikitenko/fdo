@@ -247,3 +247,29 @@ export function pluginIssueStoreKeyParts({pluginId, editorWorkspaceId, home} = {
     const generation = pluginIssueWorkspaceGeneration({pluginId, editorWorkspaceId, home});
     return generation ? ['installed', pluginId, generation] : null;
 }
+
+export function pluginIssueEditorSlug(name) {
+    return String(name || '').toLowerCase().replace(/[^a-z0-9]+/g, '-').replace(/^-+|-+$/g, '');
+}
+
+// Installed plugins keep their registry identity. A template or unsaved editor
+// has no registry home, so the host binds a sandbox identity instead. That
+// identity stays local to this draft and never grants write or provider authority.
+export function pluginIssueEditorIdentity(plugin, editorName) {
+    if (plugin?.id && plugin.home) {
+        return {
+            id: plugin.id,
+            home: plugin.home,
+            editorWorkspaceId: plugin.editorWorkspaceId,
+            metadata: plugin.metadata,
+        };
+    }
+    const id = pluginIssueEditorSlug(editorName);
+    if (!id) return null;
+    return {
+        id,
+        home: `sandbox:${id}`,
+        editorWorkspaceId: createHash('sha256').update(JSON.stringify(['sandbox', id])).digest('hex'),
+        metadata: {name: String(editorName || id)},
+    };
+}

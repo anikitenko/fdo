@@ -18,6 +18,7 @@ import {
     normalizePluginIssueOptionalText,
     pluginIssueCommandSchema,
     pluginIssueRecordSchema,
+    pluginIssueEditorIdentity,
     pluginIssueStoreKeyParts,
 } from '../../src/utils/persistence/pluginIssueContract';
 
@@ -101,6 +102,22 @@ test('store keys use plugin id plus workspace generation or home, never a displa
     expect(pluginIssueStoreKeyParts({pluginId: '', home: '/plugins/rose'})).toBeNull();
     expect(pluginIssueStoreKeyParts({displayName: 'Rose Calculator', home: '/plugins/rose'})).toBeNull();
     expect(pluginIssueStoreKeyParts({pluginId: 'rose'})).toBeNull();
+});
+
+test('draft editors get a host sandbox identity and installed plugins keep registry identity', () => {
+    const installed = pluginIssueEditorIdentity({
+        id: 'rose', home: '/plugins/rose', editorWorkspaceId: 'gen-1', metadata: {name: 'Rose Calculator'},
+    }, 'Rose Calculator');
+    expect(installed).toEqual({
+        id: 'rose', home: '/plugins/rose', editorWorkspaceId: 'gen-1', metadata: {name: 'Rose Calculator'},
+    });
+    const draft = pluginIssueEditorIdentity(null, 'Rose Calculator');
+    expect(draft).toMatchObject({id: 'rose-calculator', home: 'sandbox:rose-calculator'});
+    expect(draft.editorWorkspaceId).toBe(createHash('sha256').update(JSON.stringify(['sandbox', 'rose-calculator'])).digest('hex'));
+    expect(pluginIssueStoreKeyParts({
+        pluginId: draft.id, editorWorkspaceId: draft.editorWorkspaceId, home: draft.home,
+    })).toEqual(['installed', 'rose-calculator', draft.editorWorkspaceId]);
+    expect(pluginIssueEditorIdentity(null, '')).toBeNull();
 });
 
 test('allowed transitions include pause, request changes, verified closure and reopen', () => {

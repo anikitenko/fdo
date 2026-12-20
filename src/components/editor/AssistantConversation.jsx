@@ -139,7 +139,8 @@ function Picker({icon, label, value, selected, onChange, id, disabled, children,
 }
 
 export function AssistantComposer({children, context, loading, onStop, onSend, disabled, refine,
-    assistant, assistants, choose, action, changeAction, autoApply, setAutoApply, onKeyDown, onKeyUp, shortcut}) {
+    assistant, assistants, choose, action, changeAction, autoApply, setAutoApply, onKeyDown, onKeyUp, shortcut,
+    selection, attachSelection}) {
     const readOnly = action === 'explain';
     const applying = autoApply && !readOnly;
     return <footer data-context-controls="" className={styles.composer} onKeyDown={onKeyDown} onKeyUp={onKeyUp}>
@@ -149,6 +150,8 @@ export function AssistantComposer({children, context, loading, onStop, onSend, d
                 aria-expanded={context?.open} disabled={loading || context?.busy} onClick={context?.openPicker}/>
             <FdoIconButton label="Add attachment" icon="paperclip" disabled={loading || context?.busy}
                 onClick={context?.attachments}/>
+            {selection && <FdoIconButton label="Attach selection" title="Add the selected code to this message"
+                icon="selection" iconSize={13} disabled={loading} onClick={attachSelection}/>}
             <Picker id="action-select" icon="flash" label="Action" value={modes[action]} selected={action} onChange={changeAction} disabled={loading}>
                 {Object.entries(modes).map(([key, name]) => <option value={key} key={key}>{name}</option>)}
             </Picker>
