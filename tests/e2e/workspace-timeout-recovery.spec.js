@@ -161,15 +161,38 @@ for (const scenario of ['recovers', 'persists', 'incomplete stream', 'planning t
             }
             const observed = await observePlan(page, 'timeout-test');
             const requests = await app.evaluate(() => globalThis.__timeoutRequests);
-            const expectedCalls = scenario === 'planning timeout' ? 2 : ['recovers', 'incomplete stream'].includes(scenario) ? 4 : 3;
+            // Progress-aware recovery retries a planning timeout with
+            // minimumRequests=2 and an incomplete streamed file with
+            // pending=1 until retryWindow can no longer reserve the next
+            // share of the 12-request pool. Streamed file requests already
+            // use source transport, so a missing completion event replays
+            // the same /index.ts request. A 503 with no remaining live-AI
+            // quota keeps the provider error instead of a runner budget
+            // message.
+            const expectedCalls = scenario === 'planning timeout' ? 4
+                : scenario === 'incomplete stream' ? 7
+                    : scenario === 'recovers' ? 4 : 3;
             expect(requests).toHaveLength(expectedCalls);
-            if (expectedCalls === 4) {
+            if (scenario === 'recovers') {
                 expect(requests[2].stream).toBe(true);
                 expect(requests[2].response_format).toBeUndefined();
                 expect(requests[3].stream).toBe(true);
                 expect(requests[3].response_format).toBeUndefined();
                 expect(requests[3].max_tokens).toBe(requests[2].max_tokens);
-                if (scenario === 'incomplete stream') expect(requests[3].messages.at(-1).content).toContain('SOURCE FORMAT RECOVERY');
+            }
+            if (scenario === 'incomplete stream') {
+                expect(requests[2].stream).toBe(true);
+                expect(requests[2].response_format).toBeUndefined();
+                expect(requests[2].messages.at(-1).content).toContain('Generate ONLY /index.ts');
+                for (const replay of requests.slice(3)) {
+                    expect(replay.stream).toBe(true);
+                    expect(replay.response_format).toBeUndefined();
+                    expect(replay.max_tokens).toBe(requests[2].max_tokens);
+                    expect(replay.messages).toEqual(requests[2].messages);
+                }
+            }
+            if (scenario === 'planning timeout') {
+                expect(requests.every(request => request.stream === false && request.response_format)).toBe(true);
             }
             expect(observed.stages.some(stage => stage.label.startsWith('Splitting'))).toBe(false);
             const success = scenario === 'recovers';
@@ -185,7 +208,10 @@ for (const scenario of ['recovers', 'persists', 'incomplete stream', 'planning t
             } else if (scenario === 'persists') expect(observed.result.error).toContain('/index.ts timed out at the provider while streaming');
             else if (scenario === 'planning timeout') expect(observed.result.error).toContain('Planning workspace files');
             else if (scenario === 'aborted') expect(observed.result.error).toContain('3008');
-            else if (scenario === 'budget exhausted') expect(observed.result.error).toContain('1 requests needed, 0 remaining');
+            else if (scenario === 'budget exhausted') {
+                expect(observed.result.error).toContain('503');
+                expect(observed.result.error).toContain('Temporarily unavailable');
+            }
             else if (scenario === 'incomplete stream') expect(observed.result.error).toContain('before a completion event');
             else expect(observed.result.cancelled).toBe(true);
             const budget = await app.evaluate(() => globalThis.__FDO_E2E_LIVE_AI_BUDGET__);
