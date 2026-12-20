@@ -1,7 +1,7 @@
 // Issues workspace helpers for #120. Filtering, labels, drafts and UI session
 // state live here. Issue records stay in the host store and travel only through
-// the existing plugin-issues IPC. This module never stores evidence bytes,
-// never captures from preview or checks, and never dispatches a repair.
+// the existing plugin-issues IPC. This module never stores evidence bytes and
+// never dispatches a repair. Capture entry points live in pluginIssueCapture.
 
 // Keep this module browser-safe so the design gallery can render the workspace
 // without pulling the host contract's node:crypto identity helpers.
@@ -187,6 +187,7 @@ export function pluginIssueCreatePayload(draft, commandId) {
     if (expected) payload.expected = expected;
     if (draft.priority && draft.priority !== 'normal') payload.priority = draft.priority;
     if (valid.paths.length) payload.relativePaths = valid.paths;
+    if (draft.source && draft.source !== 'manual') payload.source = draft.source;
     return {ok: true, payload};
 }
 

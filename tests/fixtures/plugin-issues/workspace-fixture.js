@@ -156,7 +156,7 @@ export function createPluginIssueFixtureClient(seed = []) {
     return {
         failNext(result) { failNext = result; },
         delayList(ms) { listDelay = ms; },
-        replace(next) { issues = next.map(issue => clone(issue)); },
+        replace(next) { issues = next.map(issue => clone(issue)); notify(); },
         snapshot() { return clone(issues); },
         command(payload) {
             const run = async () => {
@@ -237,6 +237,18 @@ export function createPluginIssueFixtureClient(seed = []) {
                     current.revision += 1;
                     current.updatedAt = now + current.revision;
                     current.activity = [...current.activity, activity('evidence_linked', current.revision, {evidenceId: payload.evidence?.id})];
+                    receipts.set(payload.commandId, clone(current));
+                    notify();
+                    return {ok: true, issue: clone(current)};
+                }
+                if (payload.op === 'linkAttempt') {
+                    if ((current.attempts || []).some(item => item.id === payload.attempt?.id)) {
+                        return {ok: true, issue: clone(current), replayed: true};
+                    }
+                    current.attempts = [...(current.attempts || []), payload.attempt];
+                    current.revision += 1;
+                    current.updatedAt = now + current.revision;
+                    current.activity = [...current.activity, activity('attempt_linked', current.revision, {attemptId: payload.attempt?.id})];
                     receipts.set(payload.commandId, clone(current));
                     notify();
                     return {ok: true, issue: clone(current)};
@@ -441,6 +453,47 @@ export function createPluginIssueEvidenceFixtureClient(issueClient, seed = ROSE_
                     item.evidence.revision += 1;
                     item.live = {status: 'available'};
                     const result = inspectOf(item);
+                    receipts.set(payload.commandId, result);
+                    notify();
+                    return result;
+                }
+                if (payload.op === 'capture') {
+                    const id = payload.id || crypto.randomUUID();
+                    const record = evidenceRecord({
+                        id,
+                        kind: payload.kind || 'manual',
+                        source: payload.source || 'manual',
+                        snapshot: payload.snapshot !== false,
+                        mediaType: payload.mediaType || (payload.bytesBase64 ? 'image/png' : 'text/plain'),
+                        description: payload.description,
+                        excerpt: payload.excerpt || payload.text || '',
+                        relativePath: payload.relativePath,
+                        input: payload.input,
+                        observed: payload.observed,
+                        expected: payload.expected,
+                    });
+                    const item = {
+                        issueId: payload.issueId || null,
+                        evidence: record,
+                        preview: payload.bytesBase64
+                            ? {mediaType: record.mediaType, imageBase64: payload.bytesBase64, description: record.description, accessibleText: record.description || 'Screenshot evidence'}
+                            : {text: record.excerpt, excerpt: record.excerpt},
+                    };
+                    items.push(item);
+                    if (payload.issueId && issueClient) {
+                        const current = await issueClient.command({op: 'get', id: payload.issueId});
+                        if (current?.ok) {
+                            await issueClient.command({
+                                op: 'linkEvidence',
+                                commandId: payload.commandId,
+                                id: payload.issueId,
+                                expectedRevision: payload.expectedRevision || current.issue.revision,
+                                evidence: {id: record.id, kind: record.kind, capturedAt: record.capturedAt, snapshot: record.snapshot},
+                            });
+                        }
+                    }
+                    const latest = payload.issueId && issueClient ? await issueClient.command({op: 'get', id: payload.issueId}) : null;
+                    const result = {ok: true, evidence: clone(record), issue: latest?.issue, revision, providerRequest: false, instructions: false};
                     receipts.set(payload.commandId, result);
                     notify();
                     return result;

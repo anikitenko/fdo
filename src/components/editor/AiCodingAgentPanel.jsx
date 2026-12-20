@@ -58,6 +58,7 @@ import PluginAuthoringContract from '../plugin/PluginAuthoringContract';
 import {workspaceAuthoringContract} from '../../utils/sdk/pluginAuthoringContract';
 
 import {NewTask, Execution, Checks, ChangeReview, Handoff, SavedFileReply, VerificationAttempts} from './AssistantFlow';
+import {openPluginIssueCapture} from './utils/pluginIssueCapture';
 import {previewChanges} from './utils/assistantReview';
 import {RecoveryShortcut, AssistantComposer, AssistantMark, ConversationStart, ConversationThreadMarkers} from './AssistantConversation';
 import {FdoOptionList, fdoOptionId} from '../common/FdoOptionList';
@@ -740,7 +741,7 @@ const unfinishedSummary = {
 };
 
 export default function AiCodingAgentPanel({ taskId = initialTask, taskActive = true, taskVisible = true, taskSection = 'Conversation', knowledge, backToTask, knowledgeAttention, settingsTarget,
-    memoryDraft, writeGate, workspaceBusy = false, onNavigate, codeEditor, response, setResponse, onActivityChange, onShowTests, testRecoveryHost = null, eventDocument = document, selectionFocusRequest = 0, deploymentReviewRequest = null, gitDraft = null }) {
+    memoryDraft, writeGate, workspaceBusy = false, onNavigate, codeEditor, response, setResponse, onActivityChange, onShowTests, testRecoveryHost = null, eventDocument = document, selectionFocusRequest = 0, deploymentReviewRequest = null, gitDraft = null, repairBrief = null, onBackToIssue }) {
     const threadMapId = React.useId();
     const conversationThreadId = React.useCallback(index => `${threadMapId}-thread-${index}`, [threadMapId]);
     const scheduleUiFrame = callback => (eventDocument.defaultView || window).requestAnimationFrame(callback);
@@ -2017,6 +2018,13 @@ export default function AiCodingAgentPanel({ taskId = initialTask, taskActive = 
         setPrompt(current=>current.includes(DEPLOYMENT_REVIEW_PROMPT)?current:DEPLOYMENT_REVIEW_PROMPT+(current.trim()?'\n\nAdditional engineer context:\n'+current:''));
         setTimeout(()=>promptInputRef.current?.focus(),0);
     };
+    const seenRepairBrief = useRef(null);
+    useEffect(() => {
+        if (!repairBrief?.prompt || seenRepairBrief.current === repairBrief) return;
+        seenRepairBrief.current = repairBrief;
+        setPrompt(repairBrief.prompt);
+        setAutoApply(false);
+    }, [repairBrief]);
     const seenGitDraft = useRef(null);
     useEffect(() => {
         if (!gitDraft || seenGitDraft.current === gitDraft || isLoading || gitDraft.workspaceId !== virtualFS.sandboxName) return;
@@ -6917,6 +6925,11 @@ ${problemsContext}`);
             </div>}
 
             <div className={classnames(styles["panel-content"], writeGate && emptyThread && conversationView && styles.newConversation)}>
+            {repairBrief?.issueNumber && onBackToIssue && <div className={styles.returnBar}>
+                <FdoButton onClick={onBackToIssue}><Icon icon="arrow-left" size={13} aria-hidden="true"/>
+                    Back to issue #{repairBrief.issueNumber}
+                </FdoButton>
+            </div>}
             {writeGate && (executionView || activityView) && <div className={styles.returnBar}>
                 <FdoButton onClick={() => go('Conversation')}><Icon icon="arrow-left" size={13} aria-hidden="true"/>
                     Back to conversation
@@ -6935,7 +6948,19 @@ ${problemsContext}`);
                     go('Agent execution');
                     void handleSubmit();
                 }}/>}
-            {taskSection === 'Checks' && <Checks reports={verificationReports} current={stale ? null : currentVerification || null}/>}
+            {taskSection === 'Checks' && <>
+                <Checks reports={verificationReports} current={stale ? null : currentVerification || null}/>
+                {(currentVerification?.checks || []).filter(check => check.status === 'failed').map(check =>
+                    <FdoButton key={check.id} onClick={() => openPluginIssueCapture({
+                        source: check.id === 'tests' ? 'test' : 'build',
+                        originId: 'check:' + check.id + ':' + (check.detail || check.label || ''),
+                        title: (check.label || 'Check') + ' failed',
+                        excerpt: check.detail || check.label,
+                        observed: check.detail || check.label,
+                        pluginName: virtualFS.pluginName,
+                        eventDocument,
+                    })}>Save as issue</FdoButton>)}
+            </>}
             {executionView && <Execution entries={activityEntries} running={isLoading} approval={retryApproval}
                 stopped={operationSummary?.title === 'AI Request Stopped'} pending={!!(skillReview || decision || manifestApproval || policy.pending)}
                 stage={progressStage} status={streamStatus} elapsed={runProfile || isLoading ? requestElapsedMs : null} error={error}
@@ -7018,6 +7043,16 @@ ${problemsContext}`);
                                     summary={'Repair scope · ' + scope.files.length + (scope.files.length === 1 ? ' file' : ' files')}>
                                     <ul>{scope.files.map((path, i) => <li key={i}><code>{path}</code></li>)}</ul>
                                 </FdoDisclosure>}
+                                {!message.taskOnly && <FdoButton onClick={() => openPluginIssueCapture({
+                                    source: 'conversation',
+                                    originId: taskId + ':' + index + ':' + String(message.content || '').slice(0, 80),
+                                    title: String(message.content || '').replace(/\s+/g, ' ').slice(0, 80),
+                                    excerpt: message.content,
+                                    observed: message.content,
+                                    message: message.content,
+                                    pluginName: virtualFS.pluginName,
+                                    eventDocument,
+                                })}>Create issue from message</FdoButton>}
                             </FdoMessageBubble>
                         </div>;
                     }
@@ -7034,6 +7069,16 @@ ${problemsContext}`);
                             {snapshot}
                             <ReplyModels models={message.models}/>
                             {filePayload ? <SavedFileReply content={message.content}/> : content}
+                            {message.role !== 'snapshot' && <FdoButton onClick={() => openPluginIssueCapture({
+                                source: 'conversation',
+                                originId: taskId + ':' + index + ':' + String(message.content || '').slice(0, 80),
+                                title: String(message.content || '').replace(/\s+/g, ' ').slice(0, 80),
+                                excerpt: message.content,
+                                observed: message.content,
+                                message: message.content,
+                                pluginName: virtualFS.pluginName,
+                                eventDocument,
+                            })}>Create issue from message</FdoButton>}
                         </div>
                     </FdoDisclosure>;
                 })}
@@ -7424,6 +7469,21 @@ ${problemsContext}`);
                 {reviewRecovery && !contextLimited && !validationRecovery && <Callout intent="primary" title="Saved workspace review" data-testid="workspace-review-recovery">
                     <p>{reviewRecovery.report.findings.length} confirmed finding(s) and the investigation evidence are kept in this session. Continue from this review using the selected assistant.</p>
                     {reviewRecovery.report.findings.length > 0 && <p>{[...new Set(reviewRecovery.report.findings.map(finding => finding.file))].join(', ')}</p>}
+                    {reviewRecovery.report.findings.map((finding, index) => <div key={finding.file + ':' + finding.issue + ':' + index}>
+                        <p><strong>{finding.file}</strong> · {finding.issue}</p>
+                        <FdoButton onClick={() => openPluginIssueCapture({
+                            source: 'review',
+                            originId: 'review:' + finding.file + ':' + finding.issue,
+                            title: finding.issue,
+                            excerpt: finding.evidence,
+                            observed: finding.issue,
+                            expected: finding.repair,
+                            file: String(finding.file || '').replace(/^\//, ''),
+                            message: finding.evidence,
+                            pluginName: virtualFS.pluginName,
+                            eventDocument,
+                        })}>Convert to issue</FdoButton>
+                    </div>)}
                     {reviewRecovery.repairRecoveryPath && <p>Resume the saved repair for <code>{reviewRecovery.repairRecoveryPath}</code> using the selected assistant and the original file scope.</p>}
                     {(reviewRecovery.report.findings.length > 0 || reviewRecovery.repairRecoveryPath) && reviewRecovery.report.status !== 'blocked' && <Button
                         text={reviewRecovery.repairRecoveryPath ? 'Continue targeted repair' : 'Repair confirmed findings'} icon="wrench" disabled={isLoading || !selectedAssistant}

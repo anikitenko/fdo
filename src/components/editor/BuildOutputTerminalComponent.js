@@ -20,6 +20,9 @@ import FdoAiMark from '../ai/FdoAiMark';
 import {FdoPetActivity} from '../common/FdoPet';
 import {taskStatus} from './utils/assistantTasks';
 import AiCodingActivity from './AiCodingActivity';
+import {FdoButton} from '../common/FdoControls';
+import PluginIssueCaptureHost from './PluginIssueCaptureHost';
+import {openPluginIssueCapture} from './utils/pluginIssueCapture';
 
 function formatHistoryTimestamp(ts) {
     if (!ts) return "";
@@ -244,6 +247,10 @@ const BuildOutputTerminalComponent = ({selectedTabId, setSelectedTabId, codeEdit
     const [testRecoveryHost, setTestRecoveryHost] = useState(null);
     const [selectionFocusRequest, setSelectionFocusRequest] = useState(0);
     const [deploymentReviewRequest,setDeploymentReviewRequest]=useState(null);
+    useEffect(() => window.electron?.liveUi?.onIssueCapture?.(seed => {
+        if (seed?.workspaceId && seed.workspaceId !== virtualFS.sandboxName) return;
+        openPluginIssueCapture({...seed, source: 'preview', pluginName: seed.pluginName || virtualFS.pluginName});
+    }), [virtualFS.sandboxName, virtualFS.pluginName]);
     useEffect(() => window.electron?.aiCodingAgent?.onOpenActivity?.(() => {
         setSelectedTabId('ai-agent');
         setActivityOpenRequest(value => value + 1);
@@ -414,8 +421,14 @@ const BuildOutputTerminalComponent = ({selectedTabId, setSelectedTabId, codeEdit
                 </div>
             )}
             {selectedTabId === "problems" && (<ProblemsPanel markers={markers}/>)}
-            {selectedTabId === "output" && (<OutputPanel intent={buildOutputIntent} entries={buildOutput} revealOnMount emptyMessage="Build output will be here..." />)}
-            {selectedTabId === "tests" && (<OutputPanel entries={testOutput} revealOnMount emptyMessage="Test output will be here..." />)}
+            {selectedTabId === "output" && (<>
+                <FailedCheckCapture kind="build" entries={buildOutput} pluginName={virtualFS.pluginName}/>
+                <OutputPanel intent={buildOutputIntent} entries={buildOutput} revealOnMount emptyMessage="Build output will be here..." />
+            </>)}
+            {selectedTabId === "tests" && (<>
+                <FailedCheckCapture kind="test" entries={testOutput} pluginName={virtualFS.pluginName}/>
+                <OutputPanel entries={testOutput} revealOnMount emptyMessage="Test output will be here..." />
+            </>)}
             <AiAssistantWindow onAppearanceChange={setAssistantTheme} windowActions={assistantWindow} visible={selectedTabId === 'ai-agent'} focusRequest={activityOpenRequest + selectionFocusRequest} onReturnToTab={() => setSelectedTabId('ai-agent')}>
                 {({eventDocument, shellCommands, commandRef, monitor, showAssistant}) => <AiTaskWorkspace commandRef={commandRef} monitor={monitor} showAssistant={showAssistant} key={virtualFS.sandboxName} workspace={virtualFS.sandboxName}
                                     codeEditor={codeEditor} shellCommands={shellCommands} activityOpenRequest={activityOpenRequest}
@@ -425,8 +438,30 @@ const BuildOutputTerminalComponent = ({selectedTabId, setSelectedTabId, codeEdit
                                     eventDocument={eventDocument}
                                     onShowTests={() => setSelectedTabId('tests')}/>}
             </AiAssistantWindow>
+            <PluginIssueCaptureHost workspace={virtualFS.sandboxName} pluginName={virtualFS.pluginName?.trim() || 'Untitled plugin'}
+                currentWorkspace={virtualFS.sandboxName}
+                onOpenIssue={() => setSelectedTabId('ai-agent')}/>
         </div>
     )
+}
+
+function FailedCheckCapture({kind, entries, pluginName}) {
+    const failed = (entries || []).filter(entry => entry.error);
+    if (!failed.length) return null;
+    return <div className={design.theme} style={{padding: '8px 10px'}}>
+        {failed.map((entry, index) => <div key={(entry.ts || index) + '-' + index} style={{display: 'flex', gap: 8, alignItems: 'center', flexWrap: 'wrap', marginBottom: 6}}>
+            <span>{kind === 'test' ? 'Failed test' : 'Failed build'}</span>
+            <FdoButton type="button" onClick={() => openPluginIssueCapture({
+                source: kind,
+                originId: kind + ':' + (entry.ts || index) + ':' + String(entry.message || '').slice(0, 80),
+                title: (kind === 'test' ? 'Test failed: ' : 'Build failed: ') + String(entry.message || '').replace(/\s+/g, ' ').slice(0, 72),
+                excerpt: entry.message,
+                observed: entry.message,
+                pluginName,
+                message: entry.message,
+            })}>Save as issue</FdoButton>
+        </div>)}
+    </div>;
 }
 BuildOutputTerminalComponent.propTypes = {
     selectedTabId: PropTypes.string.isRequired,

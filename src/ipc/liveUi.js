@@ -205,6 +205,22 @@ export function registerLiveUiHandlers({entry, preload, draftStore}) {
         session.owner.webContents.send(LiveUiChannels.REVEAL_SOURCE, {workspaceId: session.state.workspaceId, ...source});
         return focusAssistantOwner(session.owner);
     });
+    ipcMain.handle(LiveUiChannels.REPORT_ISSUE, (event, id, seed) => {
+        const session = owned(event, id, 'window');
+        const clip = (value, limit) => String(value || '').slice(0, limit);
+        const payload = seed && typeof seed === 'object' ? {
+            source: 'preview',
+            originId: clip(seed.originId || 'preview', 200),
+            title: clip(seed.title || 'Problem in plugin preview', 200),
+            excerpt: clip(seed.excerpt, 8000),
+            observed: clip(seed.observed, 8000),
+            file: clip(seed.file, 512),
+            pluginName: clip(session.state.name || seed.pluginName, 200),
+            workspaceId: session.state.workspaceId,
+        } : {source: 'preview', originId: 'preview', title: 'Problem in plugin preview'};
+        session.owner.webContents.send(LiveUiChannels.ISSUE_CAPTURE, payload);
+        return focusAssistantOwner(session.owner);
+    });
     ipcMain.handle(LiveUiChannels.EDIT_WITH_AI, (event, id, revision, elementId) => {
         const session = owned(event, id, 'window');
         if (session.draft || session.savedDraft || session.recoveryError || session.pending || session.restoring) {

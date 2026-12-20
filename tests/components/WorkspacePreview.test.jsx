@@ -13,6 +13,7 @@ beforeEach(() => {
         discardDraft: jest.fn(async () => ({status: 'discarded'})),
         restoreDraft: jest.fn(),
         editWithAi: jest.fn(async () => ({success: true})),
+        reportIssue: jest.fn(async () => ({success: true})),
     };
     window.electron.system.getFdoSdkDomMetadata = jest.fn(async () => ({success: true, metadata: [], sdkVersion: '1.5.2'}));
 });
@@ -368,4 +369,17 @@ test('nested child navigation restores its item and component memory survives so
     expect(post).toHaveBeenCalledWith({type:'fdo-ui-component-state', token, id:'tabs-new', state:'hidden'}, '*');
     post.mockRestore();
     expect(window.electron.liveUi.propose).not.toHaveBeenCalled();
+});
+
+test('Report issue forwards a preview seed without writing plugin source', async () => {
+    window.electron.liveUi.preview.mockResolvedValue(mappedPreview());
+    render(<WorkspacePreview sessionId="session"/>);
+    fireEvent.click(await screen.findByRole('button', {name: 'button · Inspect JSON'}));
+    fireEvent.click(screen.getByRole('button', {name: 'Report issue'}));
+    expect(window.electron.liveUi.reportIssue).toHaveBeenCalledWith('session', expect.objectContaining({
+        source: 'preview',
+        title: 'Problem with button · Inspect JSON',
+        file: 'render.tsx',
+    }));
+    expect(window.electron.liveUi.editWithAi).not.toHaveBeenCalled();
 });

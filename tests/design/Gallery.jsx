@@ -20,6 +20,7 @@ import {FdoProgress, FdoNotification} from '../../src/components/common/FdoFeedb
 import {FdoSectionHeader} from '../../src/components/common/FdoSections';
 import {FdoSectionNav} from '../../src/components/common/FdoSectionNav';
 import PluginIssuesWorkspace from '../../src/components/editor/PluginIssuesWorkspace';
+import PluginIssueCaptureForm from '../../src/components/editor/PluginIssueCaptureForm';
 import {createPluginIssueWorkspaceClients} from '../fixtures/plugin-issues/workspace-fixture';
 import * as theme from '../../src/components/editor/AssistantDesign.module.css';
 import './gallery.css';
@@ -63,6 +64,7 @@ function Gallery() {
     const [elapsed, setElapsed] = useState(42000);
     const [running, setRunning] = useState(true);
     const [issueClients] = useState(() => createPluginIssueWorkspaceClients());
+    const [captureTitle, setCaptureTitle] = useState('History panel overlaps the keypad');
     useEffect(() => {
         const media = matchMedia('(prefers-color-scheme: dark)');
         const sync = () => setDark(media.matches);
@@ -144,6 +146,14 @@ function Gallery() {
                             client={issueClients.client} evidenceClient={issueClients.evidenceClient}
                             persist={false} layout="auto"/>
                     </div>
+                </section>
+                <section className="sample wide">
+                    <FdoSectionHeader title="Capture issue" meta="Plugin Factory"/>
+                    <PluginIssueCaptureForm pluginName="Rose Calculator" sourceLabel="Preview"
+                        draft={{title: captureTitle, observed: 'The history drawer covers the equals key.', expected: 'History stays beside the keypad.', priority: 'normal', paths: 'src/history.js', source: 'preview'}}
+                        evidence={[{id: 'preview-1', kind: 'diagnostic', excerpt: 'history drawer covers equals', redact: true, snapshot: true}]}
+                        onChange={fields => {if (fields.title != null) setCaptureTitle(fields.title);}}
+                        onSubmit={() => {}} onCancel={() => {}} onInspect={() => {}} onRedact={() => {}} onRemove={() => {}}/>
                 </section>
                 <section className="sample"><FdoSectionHeader title="Knowledge and controls"/>
                     <div className="stack">

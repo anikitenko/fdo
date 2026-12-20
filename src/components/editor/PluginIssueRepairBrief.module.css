@@ -1,0 +1,43 @@
+.brief {
+    composes: tokens from "../common/FdoTokens.module.css";
+    display: grid;
+    gap: 12px;
+    min-width: 0;
+    color: var(--coding-ink, var(--fdo-ink));
+    font: var(--fdo-text);
+}
+.hint, .brief p, .evidence p {
+    margin: 0;
+    color: var(--coding-muted, var(--fdo-muted));
+    font: var(--fdo-caption);
+    overflow-wrap: anywhere;
+}
+.facts {
+    display: grid;
+    gap: 8px;
+    margin: 0;
+}
+.facts div {
+    display: grid;
+    gap: 2px;
+}
+.facts dt {
+    color: var(--coding-muted, var(--fdo-muted));
+    font: var(--fdo-caption);
+}
+.facts dd {
+    margin: 0;
+    overflow-wrap: anywhere;
+}
+.evidence, .clarify, .picker, .budget {
+    display: grid;
+    gap: 8px;
+    min-width: 0;
+}
+.budget {
+    grid-template-columns: repeat(auto-fit, minmax(140px, 1fr));
+}
+.brief h3 {
+    margin: 0 0 6px;
+    font: var(--fdo-heading);
+}

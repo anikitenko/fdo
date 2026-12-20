@@ -352,6 +352,15 @@ export function WorkspacePreview({sessionId}) {
         <header className={styles.header}>
             <div><h1>Live UI · {workspace.name}</h1><p>Snapshot {workspace.snapshot || 'unsaved'} · Revision {workspace.revision.slice(0, 8)}</p></div>
             <Button icon="application" onClick={focus}>Show IDE</Button>
+            <Button icon="issue" onClick={() => window.electron.liveUi.reportIssue(sessionId, {
+                source: 'preview',
+                originId: 'preview:' + (selectedId || 'canvas') + ':' + (workspace.revision || ''),
+                title: selected ? 'Problem with ' + selected.label : 'Problem in plugin preview',
+                excerpt: selected ? selected.label + (selected.location?.path ? ' · ' + selected.location.path : '') : workspace.name,
+                observed: selected ? selected.label : 'The plugin preview did not match the expected behavior.',
+                file: selected?.location?.path ? String(selected.location.path).replace(/^\//, '') : '',
+                pluginName: workspace.name,
+            })}>Report issue</Button>
         </header>
         <div className={styles.workspaceRequirements}><PluginAuthoringContract context={workspace.authoringContract} disclosureComponent={EditorSection}>
             {workspace.authoringContract && <PluginSupportEditor context={draft?.supportOnly && draft.patches?.length

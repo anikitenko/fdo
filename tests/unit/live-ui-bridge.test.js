@@ -248,6 +248,31 @@ test('AI handoff uses the owning IDE and host source map, preserving the current
     handlers[LiveUiChannels.PUBLISH]({sender: owner.webContents}, sessionId, {...state, snapshot: 'newer'});
     expect(() => handlers[LiveUiChannels.EDIT_WITH_AI](event, sessionId, state.revision, button.id)).toThrow('selection');
 });
+test('preview Report issue forwards a sanitized seed to the owning IDE and never writes issues itself', async () => {
+    const {sessionId} = await open();
+    const event = {sender: child.webContents};
+    expect(() => handlers[LiveUiChannels.REPORT_ISSUE]({sender: owner.webContents}, sessionId, {title: 'forged'})).toThrow('does not belong');
+    handlers[LiveUiChannels.REPORT_ISSUE](event, sessionId, {
+        source: 'manual',
+        originId: 'preview:canvas',
+        title: 'Problem in plugin preview',
+        excerpt: 'History covers equals',
+        observed: 'History covers equals',
+        file: 'src/calculator.js',
+        pluginName: 'forged',
+        pluginId: 'other',
+    });
+    expect(owner.webContents.send).toHaveBeenCalledWith(LiveUiChannels.ISSUE_CAPTURE, expect.objectContaining({
+        source: 'preview',
+        originId: 'preview:canvas',
+        title: 'Problem in plugin preview',
+        excerpt: 'History covers equals',
+        file: 'src/calculator.js',
+        pluginName: 'A',
+        workspaceId: 'sandbox_a',
+    }));
+    expect(owner.webContents.send.mock.calls.at(-1)[1].pluginId).toBeUndefined();
+});
 test('AI handoff rejects a disconnected IDE', async () => {
     const {sessionId, state, button, draft} = await prepareDraft();
     await handlers[LiveUiChannels.DISCARD_DRAFT]({sender: child.webContents}, sessionId, draft.id);

@@ -50,6 +50,12 @@ contextBridge.exposeInMainWorld('electron', {
         applied: (session, requestId, result) => ipcRenderer.invoke(LiveUiChannels.APPLIED, session, requestId, result),
         reveal: (session, revision, elementId, target) => ipcRenderer.invoke(LiveUiChannels.REVEAL, session, revision, elementId, target),
         editWithAi: (session, revision, elementId) => ipcRenderer.invoke(LiveUiChannels.EDIT_WITH_AI, session, revision, elementId),
+        reportIssue: (session, seed) => ipcRenderer.invoke(LiveUiChannels.REPORT_ISSUE, session, seed),
+        onIssueCapture: callback => {
+            const listener = (_, seed) => callback(seed);
+            ipcRenderer.on(LiveUiChannels.ISSUE_CAPTURE, listener);
+            return () => ipcRenderer.removeListener(LiveUiChannels.ISSUE_CAPTURE, listener);
+        },
         onAiSelection: callback => {
             const listener = (_, selection) => callback(selection);
             ipcRenderer.on(LiveUiChannels.AI_SELECTION, listener);

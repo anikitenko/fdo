@@ -57,6 +57,8 @@ test('keyboard create, edit, search, details and back keep the selected issue', 
     const save = screen.getByRole('button', {name: 'Save issue'});
     save.focus();
     fireEvent.click(save);
+    expect(await screen.findByRole('heading', {name: 'Issue saved'})).toBeVisible();
+    fireEvent.click(screen.getByRole('button', {name: 'Open issue'}));
     expect(await screen.findByRole('heading', {name: 'Title only capture'})).toBeVisible();
     const edit = screen.getByRole('button', {name: 'Edit issue'});
     edit.focus();
@@ -121,6 +123,8 @@ test('saving a new issue keeps unsaved edits on another issue', async () => {
     fireEvent.click(screen.getByRole('button', {name: 'New issue'}));
     fireEvent.change(screen.getByLabelText('Title'), {target: {value: 'Fresh title only'}});
     fireEvent.click(screen.getByRole('button', {name: 'Save issue'}));
+    expect(await screen.findByRole('heading', {name: 'Issue saved'})).toBeVisible();
+    fireEvent.click(screen.getByRole('button', {name: 'Open issue'}));
     expect(await screen.findByRole('heading', {name: 'Fresh title only'})).toBeVisible();
     fireEvent.click(screen.getByRole('button', {name: /Second decimal point/}));
     fireEvent.click(screen.getByRole('button', {name: 'Edit issue'}));

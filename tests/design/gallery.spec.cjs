@@ -57,7 +57,7 @@ for (const [width, scheme] of [[1120,'dark'], [1120,'light'], [360,'light']]) {
         await expect(button('Changed files')).toHaveAttribute('aria-expanded','true');
         const search = page.getByRole('combobox', {name:'Find a file'});
         await search.press('ArrowUp');
-        await expect(page.getByRole('option', {selected:true})).toBeInViewport();
+        await expect(page.getByRole('listbox', {name:'Files'}).getByRole('option', {selected:true})).toBeInViewport();
         await search.press('Enter');
         await expect(search).toHaveValue('SKILL.md');
         await button('Approve example').click();
@@ -85,6 +85,13 @@ for (const [width, scheme] of [[1120,'dark'], [1120,'light'], [360,'light']]) {
             await issues.getByRole('button', {name:'Back to issues'}).click();
             await expect(issues.getByLabel('Search issues')).toBeVisible();
         }
+        const capture = page.getByRole('form', {name:'Capture issue'});
+        await expect(capture.getByRole('heading', {name:'Capture issue'})).toBeVisible();
+        await expect(capture.getByText('Plugin · Rose Calculator')).toBeVisible();
+        await expect(capture.getByText('Source · Preview')).toBeVisible();
+        await expect(capture.getByLabel('Title')).toHaveValue('History panel overlaps the keypad');
+        await expect(capture.getByRole('button', {name:'Save issue'})).toBeVisible();
+        await expect(capture.getByRole('button', {name:'Capture screenshot'})).toBeVisible();
         expect(await page.evaluate(()=>document.documentElement.scrollWidth)).toBe(width);
         expect(errors).toEqual([]);
     });

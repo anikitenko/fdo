@@ -4,7 +4,10 @@ import {FdoEmptyState} from '../common/FdoSections';
 import {FdoField} from '../common/FdoField';
 import {FdoNotification, FdoProgress} from '../common/FdoFeedback';
 import {FdoEvidenceViewer} from '../common/FdoEvidenceViewer';
+import PluginIssueCaptureForm from './PluginIssueCaptureForm';
 import {AssistantInput} from './AssistantInput';
+import PluginIssueRepairBrief from './PluginIssueRepairBrief';
+import {pendingPluginIssueAttempt, pluginIssueRepairEligible} from './utils/pluginIssueRepairBrief';
 import React, {useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState} from 'react';
 import {Icon} from '@blueprintjs/core';
 import {
@@ -29,6 +32,11 @@ import {
     validatePluginIssueDraft,
     writePluginIssuesUi,
 } from './utils/pluginIssuesWorkspace';
+import {
+    emptyCaptureEvidence,
+    PLUGIN_ISSUE_OPEN_EVENT,
+    savePluginIssueCapture,
+} from './utils/pluginIssueCapture';
 import * as styles from './PluginIssuesWorkspace.module.css';
 
 function IssueStatus({status}) {
@@ -72,6 +80,7 @@ function IssueForm({draft, errors, disabled, onChange, onSubmit, onCancel, submi
 export default function PluginIssuesWorkspace({
     workspace, pluginName = 'Untitled plugin', eventDocument = document, visible = true,
     client, evidenceClient, layout = 'auto', onBackToTasks, persist = true,
+    files = [], assistants, skills, clipboard, providerProbe, onLinkedRepair, onOpenLinkedTask,
 }) {
     const api = useMemo(() => client || defaultPluginIssuesClient(), [client]);
     const evidenceApi = useMemo(() => evidenceClient || defaultPluginIssueEvidenceClient(), [evidenceClient]);
@@ -95,6 +104,7 @@ export default function PluginIssuesWorkspace({
     const [replacePath, setReplacePath] = useState('');
     const [replaceError, setReplaceError] = useState('');
     const [evidenceStatus, setEvidenceStatus] = useState('idle');
+    const [briefing, setBriefing] = useState(false);
     const workspaceRef = useRef(workspace);
     const uiRef = useRef(ui);
     const evidenceLoad = useRef(0);
@@ -103,6 +113,9 @@ export default function PluginIssuesWorkspace({
     const visibleIssues = useMemo(() => filterPluginIssues(issues, ui.filter, ui.query), [issues, ui.filter, ui.query]);
     const counts = useMemo(() => pluginIssueFilterCounts(issues), [issues]);
     const createDraft = ui.createDraft || emptyPluginIssueDraft();
+    const [createEvidence, setCreateEvidence] = useState([]);
+    const [screenshotDraft, setScreenshotDraft] = useState(null);
+    const [savedCapture, setSavedCapture] = useState(null);
     const editDraft = selected ? (ui.drafts[selected.id] || draftFromPluginIssue(selected)) : null;
 
     const patch = useCallback(update => {
@@ -162,9 +175,13 @@ export default function PluginIssuesWorkspace({
         setReplacePath('');
         setReplaceError('');
         setEvidenceStatus('idle');
+        setBriefing(false);
         setUi(persist ? readPluginIssuesUi(workspace) : emptyPluginIssuesUi());
         setIssues([]);
         setStatus('loading');
+        setCreateEvidence([]);
+        setScreenshotDraft(null);
+        setSavedCapture(null);
     }, [persist, workspace]);
     const loadEvidence = useCallback(async issue => {
         const token = ++evidenceLoad.current;
@@ -215,6 +232,18 @@ export default function PluginIssuesWorkspace({
     }, [evidenceApi]);
 
     useEffect(() => { void load(); }, [load]);
+    useEffect(() => {
+        const onOpenIssue = event => {
+            if (event.detail?.workspace && event.detail.workspace !== workspace) return;
+            const issueId = event.detail?.issueId;
+            if (!issueId) return;
+            setBriefing(false);
+            patch({selectedId: issueId, pane: 'detail', composing: false, editing: false});
+            void load({quiet: true});
+        };
+        window.addEventListener(PLUGIN_ISSUE_OPEN_EVENT, onOpenIssue);
+        return () => window.removeEventListener(PLUGIN_ISSUE_OPEN_EVENT, onOpenIssue);
+    }, [load, patch, workspace]);
     useEffect(() => api.subscribe(() => { void load({quiet: true}); }), [api, load]);
     useEffect(() => evidenceApi.subscribe(() => { void load({quiet: true}); }), [evidenceApi, load]);
     useEffect(() => { void loadEvidence(selected); }, [loadEvidence, selected]);
@@ -290,12 +319,18 @@ export default function PluginIssuesWorkspace({
     const startCreate = () => {
         patch({composing: true, editing: false, pane: 'detail', focus: 'detail'});
         setFormErrors({});
+        setCreateEvidence([]);
+        setScreenshotDraft(null);
+        setSavedCapture(null);
         queueMicrotask(() => detailBox.current?.querySelector('input')?.focus({preventScroll: true}));
     };
 
     const cancelCreate = () => {
         patch({composing: false, createDraft: emptyPluginIssueDraft(), pane: selected ? 'detail' : 'list'});
         setFormErrors({});
+        setCreateEvidence([]);
+        setScreenshotDraft(null);
+        setSavedCapture(null);
     };
 
     const changeCreate = fields => {
@@ -333,16 +368,26 @@ export default function PluginIssuesWorkspace({
         setBusy(true);
         patch(previous => ({...previous, createDraft: {...previous.createDraft, commandId}}));
         try {
-            const result = await api.command(payload.payload);
+            const kept = createEvidence.filter(item => !item.removed);
+            const result = kept.length
+                ? await savePluginIssueCapture({
+                    draft: {...createDraft, commandId, source: createDraft.source || (kept.some(item => item.kind === 'screenshot') ? 'screenshot' : 'manual')},
+                    evidence: kept,
+                    commandId,
+                    issueClient: api,
+                    evidenceClient: evidenceApi,
+                })
+                : await api.command(payload.payload);
             if (!result || result.ok === false) {
                 setError(result?.error || 'The issue could not be saved.');
                 setStatus('ready');
                 return;
             }
             await load({quiet: true});
+            setSavedCapture(result.issue);
             patch(previous => ({
                 ...previous,
-                composing: false,
+                composing: true,
                 createDraft: emptyPluginIssueDraft(),
                 selectedId: result.issue.id,
                 pane: 'detail',
@@ -351,6 +396,7 @@ export default function PluginIssuesWorkspace({
             }));
             setFormErrors({});
             setConflict(null);
+            setCreateEvidence([]);
         } finally {
             saving.current = false;
             setBusy(false);
@@ -620,13 +666,62 @@ export default function PluginIssuesWorkspace({
             </FdoNotification>}
             {error && status === 'ready' && !conflict && <FdoNotification intent="warning">{error}</FdoNotification>}
             {ui.composing ? <>
-                <h2>New issue</h2>
-                <p className={styles.plugin}>Saved locally for {pluginName}. A title is enough.</p>
-                <IssueForm draft={createDraft} errors={formErrors} disabled={busy}
-                    submitLabel="Save issue" onChange={changeCreate} onSubmit={saveCreate} onCancel={cancelCreate}/>
+                <p className={styles.plugin}>Saved locally for {pluginName}. A title is enough. Add a screenshot or a manual note.</p>
+                <PluginIssueCaptureForm pluginName={pluginName} sourceLabel={createDraft.source === 'screenshot' ? 'Screenshot' : 'Manual'}
+                    draft={{...createDraft, source: createDraft.source || 'manual'}} errors={formErrors} disabled={busy}
+                    evidence={createEvidence} screenshotDraft={screenshotDraft} savedIssue={savedCapture}
+                    onChange={changeCreate} onSubmit={saveCreate} onCancel={cancelCreate}
+                    onInspect={() => {}}
+                    onRedact={(item, redact) => setCreateEvidence(previous => previous.map(entry =>
+                        entry.id === item.id ? {...entry, redact} : entry))}
+                    onRemove={item => setCreateEvidence(previous => previous.map(entry =>
+                        entry.id === item.id ? {...entry, removed: true} : entry))}
+                    onSelectScreenshot={file => {
+                        if (!file || !/^image\/(png|jpeg|gif|webp)$/.test(file.type)) {
+                            setError('Choose a PNG, JPEG, GIF or WebP screenshot.');
+                            return;
+                        }
+                        const reader = new FileReader();
+                        reader.onload = () => {
+                            const result = String(reader.result || '');
+                            const comma = result.indexOf(',');
+                            setScreenshotDraft({
+                                previewUrl: result,
+                                bytesBase64: comma >= 0 ? result.slice(comma + 1) : '',
+                                mediaType: file.type,
+                                description: file.name || 'Selected screenshot',
+                            });
+                        };
+                        reader.readAsDataURL(file);
+                    }}
+                    onConfirmScreenshot={() => {
+                        if (!screenshotDraft) return;
+                        setCreateEvidence(previous => [...previous, emptyCaptureEvidence({
+                            kind: 'screenshot', source: 'screenshot', description: screenshotDraft.description,
+                            previewUrl: screenshotDraft.previewUrl, bytesBase64: screenshotDraft.bytesBase64,
+                            mediaType: screenshotDraft.mediaType,
+                        })]);
+                        setScreenshotDraft(null);
+                        changeCreate({source: 'screenshot'});
+                    }}
+                    onCancelScreenshot={() => setScreenshotDraft(null)}
+                    onOpenIssue={issue => {
+                        setSavedCapture(null);
+                        patch({composing: false, selectedId: issue.id, pane: 'detail'});
+                    }}
+                    onReturn={cancelCreate}/>
             </> : !selected ? <FdoEmptyState icon="issue" title="Select an issue"
                 description="Choose a row to inspect its status, notes and activity."/> :
-            ui.editing ? <>
+            briefing && selected ? <PluginIssueRepairBrief
+                issue={selected} pluginName={pluginName} workspace={workspace}
+                evidenceItems={evidenceItems} files={files} assistants={assistants} skills={skills}
+                client={api} clipboard={clipboard} providerProbe={providerProbe}
+                onCancel={() => setBriefing(false)}
+                onConfirmed={result => {
+                    setBriefing(false);
+                    void load({quiet: true});
+                    onLinkedRepair?.(result);
+                }}/> : ui.editing ? <>
                 <div className={styles.toolbar}>
                     <span className={styles.number}>#{selected.number}</span>
                     <IssueStatus status={selected.status}/>
@@ -684,12 +779,26 @@ export default function PluginIssuesWorkspace({
                     </> : null}
                 </section> : null}
                 <FdoActionBar label="Issue actions" primary={
+                    pluginIssueRepairEligible(selected) ?
+                        <FdoButton primary disabled={busy} onClick={() => {
+                            const pending = pendingPluginIssueAttempt(selected);
+                            if (pending) {
+                                onOpenLinkedTask?.({...pending, issue: selected, issueId: selected.id, issueNumber: selected.number});
+                                return;
+                            }
+                            setBriefing(true);
+                        }}>{pendingPluginIssueAttempt(selected) ? 'Open linked repair' : 'Ask AI to fix'}</FdoButton> :
                     selected.status === 'open' ?
                         <FdoButton primary disabled={busy} onClick={() => queueIssue('queued')}>Add to queue</FdoButton> :
                     selected.status === 'queued' ?
                         <FdoButton primary disabled={busy} onClick={() => queueIssue('open')}>Remove from queue</FdoButton> :
                         <FdoButton primary disabled={busy} onClick={() => openIssue(selected, {edit: true})}>Edit issue</FdoButton>
-                }/>
+                }>
+                    {selected.status === 'open' && pluginIssueRepairEligible(selected) &&
+                        <FdoButton disabled={busy} onClick={() => queueIssue('queued')}>Add to queue</FdoButton>}
+                    {selected.status === 'queued' &&
+                        <FdoButton disabled={busy} onClick={() => queueIssue('open')}>Remove from queue</FdoButton>}
+                </FdoActionBar>
                 <section className={styles.section}>
                     <h3>Activity</h3>
                     <ol className={styles.activity}>
