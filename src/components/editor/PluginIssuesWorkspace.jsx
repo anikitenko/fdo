@@ -340,14 +340,15 @@ export default function PluginIssuesWorkspace({
                 return;
             }
             await load({quiet: true});
-            patch({
+            patch(previous => ({
+                ...previous,
                 composing: false,
                 createDraft: emptyPluginIssueDraft(),
                 selectedId: result.issue.id,
                 pane: 'detail',
                 filter: 'Active',
-                drafts: {[result.issue.id]: draftFromPluginIssue(result.issue)},
-            });
+                drafts: {...previous.drafts, [result.issue.id]: draftFromPluginIssue(result.issue)},
+            }));
             setFormErrors({});
             setConflict(null);
         } finally {

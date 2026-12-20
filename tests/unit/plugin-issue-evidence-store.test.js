@@ -186,6 +186,42 @@ test('guards traversal, symlink escapes and absolute paths', () => {
     expect(live.ok).toBe(true);
     expect(live.evidence.snapshot).toBe(false);
     expect(live.evidence.relativePath).toBe('src/index.ts');
+    expect(store.inspect(live.evidence.id).evidence.status).toBe('available');
+});
+
+test('live inspection rejects an oversized source before reading it and hashes only the stored file range', () => {
+    writePluginFile('src/range.ts', 'keep\nselected\nother\n');
+    const store = openEvidence();
+    const ranged = store.apply({
+        op: 'capture', commandId: 'range-1', kind: 'file_range', source: 'file',
+        relativePath: 'src/range.ts', snapshot: false, startLine: 2, endLine: 2,
+    });
+    expect(ranged.ok).toBe(true);
+    expect(store.inspect(ranged.evidence.id).evidence.status).toBe('available');
+    expect(store.inspect(ranged.evidence.id).preview.text).toBe('selected');
+
+    writePluginFile('src/range.ts', 'changed outside\nselected\nother\n');
+    expect(store.inspect(ranged.evidence.id).evidence.status).toBe('available');
+
+    writePluginFile('src/range.ts', 'changed outside\nselected now\nother\n');
+    const changed = store.inspect(ranged.evidence.id);
+    expect(changed.evidence.status).toBe('changed');
+    expect(changed.preview.text).toBe('selected');
+    expect(changed.live.newerPreview.text).toBe('selected now');
+
+    writePluginFile('logs/huge.log', 'seed\n');
+    const huge = store.apply({
+        op: 'capture', commandId: 'huge-live', kind: 'diagnostic', source: 'test',
+        relativePath: 'logs/huge.log', snapshot: false,
+    });
+    expect(huge.ok).toBe(true);
+    writePluginFile('logs/huge.log', 'x'.repeat(5 * 1024 * 1024 + 8));
+    const readSpy = jest.spyOn(fs, 'readFileSync');
+    const oversized = store.inspect(huge.evidence.id);
+    expect(oversized.evidence.status).toBe('unavailable');
+    expect(oversized.live.error).toMatch(/size limit/);
+    expect(readSpy.mock.calls.some(([file]) => String(file).endsWith(`${path.sep}huge.log`))).toBe(false);
+    readSpy.mockRestore();
 });
 
 test('recognizes moved, changed, unavailable and unsupported live evidence without substituting newer content', () => {

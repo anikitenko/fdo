@@ -219,6 +219,9 @@ export function inspectLiveEvidenceSource(home, record) {
         if (resolved.unavailable) return {status: 'unavailable', error: resolved.error};
         return {status: 'unsupported', error: resolved.error};
     }
+    if (resolved.size > Math.max(EVIDENCE_IMAGE_BYTE_LIMIT, EVIDENCE_TEXT_BYTE_LIMIT)) {
+        return {status: 'unavailable', error: 'That evidence file exceeds the host size limit.'};
+    }
     let bytes;
     try {
         bytes = fs.readFileSync(resolved.absolutePath);
@@ -229,12 +232,16 @@ export function inspectLiveEvidenceSource(home, record) {
     if (!detected.ok) {
         return {status: detected.unsupported ? 'unsupported' : 'unavailable', error: detected.error};
     }
-    const currentHash = hashEvidenceBytes(bytes);
+    let currentBytes = bytes;
+    if (detected.family === 'text' && (record.startLine || record.endLine || record.kind === 'file_range')) {
+        currentBytes = Buffer.from(sliceFileRange(detected.text, record.startLine, record.endLine), 'utf8');
+    }
+    const currentHash = hashEvidenceBytes(currentBytes);
     if (currentHash !== record.contentHash) {
         return {
             status: 'changed',
             currentHash,
-            currentBytes: bytes,
+            currentBytes,
             error: 'The live source changed. Choose whether to keep the stored snapshot or replace it.',
         };
     }

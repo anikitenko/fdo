@@ -112,6 +112,21 @@ test('a long path, a stale edit conflict and a recoverable load error stay inspe
     fireEvent.click(screen.getByRole('button', {name: 'Keep draft on latest revision'}));
 });
 
+test('saving a new issue keeps unsaved edits on another issue', async () => {
+    const {client, evidenceClient} = createPluginIssueWorkspaceClients();
+    await ready(client, {persist: false, evidenceClient});
+    fireEvent.click(screen.getByRole('button', {name: /Second decimal point/}));
+    fireEvent.click(screen.getByRole('button', {name: 'Edit issue'}));
+    fireEvent.change(screen.getByLabelText('Title'), {target: {value: 'Unsaved decimal draft'}});
+    fireEvent.click(screen.getByRole('button', {name: 'New issue'}));
+    fireEvent.change(screen.getByLabelText('Title'), {target: {value: 'Fresh title only'}});
+    fireEvent.click(screen.getByRole('button', {name: 'Save issue'}));
+    expect(await screen.findByRole('heading', {name: 'Fresh title only'})).toBeVisible();
+    fireEvent.click(screen.getByRole('button', {name: /Second decimal point/}));
+    fireEvent.click(screen.getByRole('button', {name: 'Edit issue'}));
+    expect(screen.getByLabelText('Title')).toHaveValue('Unsaved decimal draft');
+});
+
 test('Rose Calculator and AWS FinOps keep separate issue lists and drafts', async () => {
     const rose = createPluginIssueFixtureClient(ROSE_CALCULATOR_ISSUES);
     const finops = createPluginIssueFixtureClient(AWS_FINOPS_ISSUES);
