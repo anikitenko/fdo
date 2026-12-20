@@ -139,8 +139,11 @@ test.each([false,true])('the live free route reports a response model once (stre
         globalThis.__FDO_E2E_ROUTED_MODEL__ = spy;
         for (const [live, requested] of [['0',options.model],['1',model],['1',options.model]]) {
             process.env.FDO_E2E_LIVE_AI = live;
-            const result = await new AiProviderClient({...options,model:requested,fetchImpl}).chat('Build',{stream});
+            const onResponseModel = jest.fn();
+            const result = await new AiProviderClient({...options,model:requested,fetchImpl}).chat('Build',{stream, onResponseModel});
             if (stream) await consume(result);
+            expect(onResponseModel).toHaveBeenCalledTimes(1);
+            expect(onResponseModel).toHaveBeenCalledWith(model);
             expect(spy).toHaveBeenCalledTimes(live === '1' && requested === options.model ? 1 : 0);
         }
         expect(spy).toHaveBeenCalledWith(model);
@@ -387,6 +390,32 @@ test.each([429, 502, 503, 400, 402, 403, undefined])('preserves embedded SSE sta
     const {isAiCodingTransientError} = require('../../src/utils/ai/assistant/aiCodingTransientRecovery');
     expect(isAiCodingTransientError(error)).toBe([429, 502, 503].includes(code));
     await expect(response.complete()).rejects.toThrow('not completed');
+    expect(fetchImpl).toHaveBeenCalledTimes(1);
+});
+
+test.each([
+    [true, 503, undefined, true],
+    [false, 429, undefined, true],
+    [true, 503, 'insufficient_quota', false],
+    [false, 403, undefined, false],
+])('refuses failed choices before accepting text (stream=%s, code=%s, type=%s)', async (stream, code, error_type, transient) => {
+    const error = {code, message: 'Provider returned error', metadata: {error_type, raw: 'private upstream body'}};
+    const choice = {error, finish_reason: 'stop', [stream ? 'delta' : 'message']: {content: 'invalid draft'}};
+    const data = {choices: [choice]};
+    const fetchImpl = jest.fn(async () => stream ? new Response('data: ' + JSON.stringify(data) + '\n\n', {
+        headers: {'content-type':'text/event-stream'}}) : Response.json(data));
+    const client = new AiProviderClient({...options, fetchImpl});
+    const seen = [];
+    const run = async () => {
+        const reply = await client.chat('Build', {stream});
+        if (stream) for await (const chunk of reply.stream) seen.push(chunk);
+    };
+    const failure = await run().catch(value => value);
+    expect(failure).toMatchObject({status: code});
+    const {isAiCodingTransientError} = require('../../src/utils/ai/assistant/aiCodingTransientRecovery');
+    expect(isAiCodingTransientError(failure)).toBe(transient);
+    expect(JSON.stringify(failure)).not.toContain('private upstream body');
+    expect(seen).toEqual([]);
     expect(fetchImpl).toHaveBeenCalledTimes(1);
 });
 

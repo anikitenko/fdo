@@ -16,6 +16,21 @@ function blocker(task, {workspace, files, snapshot, sdk}) {
     return '';
 }
 
+// Only the request sent to the provider is compacted. The checkpoint remains
+// authoritative for scope, completed files, interaction checks and approvals.
+export function resumedRepairPrompt(record, summarized = false) {
+    const findings = record.findings.map(text => {
+        if (!summarized) return text;
+        let finding;
+        try { finding = JSON.parse(text); } catch { return text; }
+        if (typeof finding?.issue !== 'string' || !record.repair.paths.includes(finding.file)
+            || record.repair.interactionPaths.includes(finding.file)) return text;
+        const {file, code, issue, severity} = finding;
+        return JSON.stringify({file, code, issue, severity});
+    });
+    return [record.request, ...findings].join('\n');
+}
+
 export function openRepair(store, context, options) {
     const {workspace, files, sdk, snapshot} = context;
     const key = owner(workspace);
@@ -29,13 +44,20 @@ export function openRepair(store, context, options) {
         assertTask(task, options.resume);
         const reason = blocker(task, context);
         if (reason) throw new Error(reason);
+        if ((task.repair.imageFingerprint || '') !== (context.imageFingerprint || '')) {
+            throw new Error('Reattach the original screenshot to resume this repair.');
+        }
+        if ((task.repair.contextFingerprint || '') !== (context.contextFingerprint || '')) {
+            throw new Error('Reattach the same message references in the original order to resume this repair.');
+        }
         save({}); // Claim this exact revision before restoring a decision or dispatching.
     } else {
         const {paths, interactionPaths = [], answers, request, findings, recoveryPath, migrateGuide = false} = options;
         if (!paths.length || paths.length !== new Set(paths).size || paths.some(path =>
             sanitizeVirtualWorkspacePath(path) !== path || !files.some(file => file.path === path))) throw new Error('Invalid task scope.');
         task = store.save(key, {...newTask({workspace, revision: workspaceRevision(files), request, answers, findings, pending: paths}),
-            repair: {direct: options.direct === true, snapshot, sdk, sources: sourceReferences(files), paths, added: [], interactionPaths,
+            repair: {direct: options.direct === true, snapshot, sdk, imageFingerprint: context.imageFingerprint || undefined,
+                contextFingerprint: context.contextFingerprint || undefined, sources: sourceReferences(files), paths, added: [], interactionPaths,
                 recoveryPath, migrateGuide, completed: [], pending: paths, questions: [], checks: [], outstanding: checks, applying: false}}, task);
     }
     return {

@@ -14,8 +14,10 @@ function requireOpenRouterApiKey(apiKey) {
 
 function isOpenRouterFreeModel(model = {}) {
     const id = String(model?.id || "");
-    if (id.endsWith(":free")) return true;
     const pricing = model?.pricing;
+    // Reject contradictory catalog pricing even if an ID ends in :free.
+    if (['prompt', 'completion', 'image', 'request'].some(key => Number(pricing?.[key]) > 0)) return false;
+    if (id.endsWith(":free")) return true;
     return String(pricing?.prompt ?? "") === "0" && String(pricing?.completion ?? "") === "0";
 }
 
@@ -89,6 +91,26 @@ async function verifyOpenRouterApiKey(apiKey, {fetchImpl = globalThis.fetch, sig
     return true;
 }
 
+function positiveLimit(value) {
+    return Number.isSafeInteger(value) && value > 0 ? value : undefined;
+}
+
+// A router's maximum is not a guarantee. Use the smallest published window
+// among candidates matching the current input, with a conservative fallback
+// when the catalog cannot identify a serving model.
+function openRouterLimits(item, catalog, vision) {
+    const ceiling = positiveLimit(item.context_length);
+    const output = positiveLimit(item.top_provider?.max_completion_tokens);
+    if (item.id?.trim() !== 'openrouter/free') return {context_length: ceiling, max_output_tokens: output};
+    const windows = catalog.filter(({id, item: candidate}) => id !== 'openrouter/free' &&
+        isOpenRouterFreeModel(candidate) && isOpenRouterChatUsable(candidate) &&
+        (!vision || openRouterModelModalities(candidate)?.some(type => ['image', 'image_url'].includes(type))))
+        .map(({item}) => positiveLimit(item.context_length));
+    const shared = windows.length && windows.every(Boolean) ? Math.min(...windows) : undefined;
+    return {context_length: shared ? Math.min(shared, ceiling || shared) : ceiling && Math.min(ceiling, 32768),
+        routerCeiling: ceiling, max_output_tokens: output};
+}
+
 // Settings dropdown: free, chat-usable models only. A provided key is checked
 // first so a bad key surfaces where the user is still editing, not later.
 async function listOpenRouterModels(apiKey, options = {}) {
@@ -98,7 +120,10 @@ async function listOpenRouterModels(apiKey, options = {}) {
     const catalog = await fetchOpenRouterCatalog(options);
     const models = catalog
         .filter((entry) => isOpenRouterFreeModel(entry.item) && isOpenRouterChatUsable(entry.item))
-        .map((entry) => ({label: entry.id, value: entry.id, provider: "openrouter", inputModalities: openRouterModelModalities(entry.item)}))
+        .map((entry) => ({label: entry.id, value: entry.id, provider: "openrouter", inputModalities: openRouterModelModalities(entry.item),
+            ...(positiveLimit(entry.item.context_length) && {contextLength: entry.item.context_length}),
+            ...(positiveLimit(entry.item.top_provider?.max_completion_tokens) &&
+                {maxOutputTokens: entry.item.top_provider.max_completion_tokens})}))
         .sort((a, b) => a.label.localeCompare(b.label));
     if (!models.length) {
         throw new Error("OpenRouter currently lists no free chat-capable models.");
@@ -128,10 +153,12 @@ async function inspectOpenRouterModel(config = {}, {requireVision = false, ...op
             {code: 'AI_MODEL_UNAVAILABLE'});
     }
     const modalities = openRouterModelModalities(entry.item);
-    if (requireVision && modalities && !modalities.includes("image")) {
+    if (requireVision && modalities && !modalities.some(type => ["image", "image_url"].includes(type))) {
         throw new Error(`OpenRouter model "${model}" accepts text only. Choose a vision-capable model for screenshot requests.`);
     }
     return {id: entry.id, free: isOpenRouterFreeModel(entry.item), modalities,
+        ...openRouterLimits(entry.item, catalog, requireVision),
+        ...(model === 'openrouter/free' && {visionContext: openRouterLimits(entry.item, catalog, true).context_length}),
         supportedParameters: Array.isArray(entry.item.supported_parameters) ? entry.item.supported_parameters : []};
 }
 

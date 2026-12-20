@@ -32,10 +32,15 @@ export async function* openaiRequest(config, conversation, options, signal) {
         max_output_tokens: outputLimit(options), stream: !!options.stream, store: false,
         ...(options.responseSchema ? {text: {format: {type: 'json_schema', name: 'response', strict: true, schema: options.responseSchema}}} : {}),
         temperature: /^(gpt-5|o[134])/.test(options.model) ? undefined : options.temperature, reasoning: options.reasoning ? {summary: "auto", ...options.reasoning} : undefined, tools: openaiTools(options.tools)}, {signal});
-    if (!options.stream) { yield result(response); return; }
+    if (!options.stream) { options.onResponseModel?.(response.model); yield result(response); return; }
     let text = '';
     const calls = [];
+    let observe = options.onResponseModel;
     for await (const event of response) {
+        if (observe && event.response?.model) {
+            observe(event.response.model);
+            observe = undefined;
+        }
         if (event.type === 'response.output_text.delta') { text += event.delta; yield {type: 'content', content: event.delta}; }
         if (['response.reasoning_text.delta', 'response.reasoning_summary_text.delta'].includes(event.type)) yield {type: 'thinking', content: event.delta};
         if (event.type === 'response.output_item.done' && event.item?.type === 'function_call') calls.push({id: event.item.call_id, name: event.item.name, input: jsonInput(event.item.arguments)});
@@ -72,6 +77,7 @@ async function* chatCompletionRequest(client, conversation, options, signal) {
         ...(options.chatProvider ? {provider: options.chatProvider} : {}),
     }, {signal});
     if (!options.stream) {
+        options.checkChatResponse?.(response);
         options.onResponseModel?.(response.model);
         const choice = response.choices[0];
         const text = choice.message.content || '';
@@ -92,6 +98,7 @@ async function* chatCompletionRequest(client, conversation, options, signal) {
     const calls = new Map();
     let observeModel = options.onResponseModel;
     for await (const event of response) {
+        options.checkChatResponse?.(event);
         if (observeModel && event.model) {
             observeModel(event.model);
             observeModel = undefined;

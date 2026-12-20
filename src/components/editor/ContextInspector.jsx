@@ -1,3 +1,4 @@
+import ContextRecovery from './ContextRecovery';
 import {FdoDisclosure} from '../common/FdoDisclosure';
 import {FdoSectionHeader} from '../common/FdoSections';
 import React, {useState} from 'react';
@@ -15,9 +16,13 @@ function matchesLatestReport(report, receipt) {
     return revision(report.items) === revision(receipt.items);
 }
 
-export default function ContextInspector({policy, draft, back, backLabel, running, report, go, children}) {
+export default function ContextInspector({policy, draft, back, backLabel, running, report, go, children,
+    contextRecovery, assistant, recoveryDestinationMatches, onRecoveryChange, onRecoverySend, onRecoveryCompress, onRecoveryCancel, onRecoveryStop, onChooseAssistant}) {
     const [tab, select] = useState(0);
     const [choice, choose] = useState('');
+    if (contextRecovery) return <ContextRecovery draft={contextRecovery} assistant={assistant} running={running}
+        matches={recoveryDestinationMatches} change={onRecoveryChange} send={onRecoverySend} edit={onRecoveryCancel}
+        summarize={onRecoveryCompress} stop={onRecoveryStop} chooseAssistant={onChooseAssistant}/>;
     const history = policy.receipts;
     const latest = history.at(-1);
     const selected = choice === 'draft' ? draft : (choice ? history.find(item => item.id === choice) : latest) || draft;

@@ -135,6 +135,7 @@ export const AiCodingAgentChannels = withPrefix('ai-coding-agent', {
     FIX_CODE: 'fix-code',
     SMART_MODE: 'smart-mode',
     PLAN_CODE: 'plan-code',
+    COMPRESS_CONTEXT: 'compress-context',
     GET_GENERATION_CHECKPOINT: 'ai-coding-generation-checkpoint-get',
     DISCARD_GENERATION_CHECKPOINT: 'ai-coding-generation-checkpoint-discard',
     ANSWER_DECISION: 'answer-decision',

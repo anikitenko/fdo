@@ -147,6 +147,20 @@ FOLDER STRUCTURE AND TYPESCRIPT QUALITY
 `;
 }
 
+// An explicitly approved fixture edit cannot change the production UI,
+// manifest, services or styles. Avoid competing scaffold instructions.
+export function buildFixtureRepairPrompt(prompt) {
+    return `FDO TEST FIXTURE REPAIR
+${PLUGIN_PUBLISHING_GUIDANCE}
+Only change the authorized test fixture. Preserve assertions, permissions and all production code.
+Exercise the actual implementation with isolated local inputs. Do not contact services or require credentials.
+Use installed SDK contracts. For declarative actions, resolveRenderOnLoadSource on the real descriptor returns a self-invoking script. Run it once in an isolated DOM with matching window, document, event constructors, timers and selector/listener support. Setup precedes listener registration. The return value is cleanup, not a mount function. Run cleanup in finally.
+Do not simulate results, stub the behavior under test or hide errors with casts. Keep imports and fixtures type-safe.
+
+USER REQUEST
+${prompt}`;
+}
+
 export function buildPluginCodingPrompt(prompt = "") {
     return `${buildPluginAuthoringGuide()}\n\nUSER REQUEST\n${String(prompt || "").trim()}`;
 }

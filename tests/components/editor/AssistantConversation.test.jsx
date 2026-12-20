@@ -1,6 +1,7 @@
+import {contextOptions, readAttachments} from '../../../src/components/editor/PromptContext';
 import React from 'react';
-import {fireEvent, render, screen} from '@testing-library/react';
-import {AssistantComposer} from '../../../src/components/editor/AssistantConversation';
+import {fireEvent, render, screen, within} from '@testing-library/react';
+import {AssistantComposer, ConversationThreadMarkers} from '../../../src/components/editor/AssistantConversation';
 
 const model = {id: 'a', name: 'Test', model: 'Example'};
 
@@ -31,4 +32,57 @@ test('Send and Stop use distinct semantic variants and disabled buttons do not d
     expect(stop).toHaveAttribute('data-variant', 'danger');
     fireEvent.click(stop);
     expect(props.onStop).toHaveBeenCalledTimes(1);
+});
+
+test('conversation thread markers are named and select their matching request', () => {
+    const onSelect = jest.fn();
+    render(<ConversationThreadMarkers threads={[{id: 'thread-one'}, {id: 'thread-two'}]} onSelect={onSelect}/>);
+    const markers = screen.getByRole('navigation', {name: 'Conversation threads'});
+    const secondThread = within(markers).getByRole('button', {name: 'Jump to thread 2'});
+    expect(secondThread).toHaveAttribute('aria-controls', 'thread-two');
+    fireEvent.click(secondThread);
+    expect(onSelect).toHaveBeenCalledWith('thread-two');
+});
+
+test('markers have one tab stop and support keyboard previews without jumping until selected', () => {
+    const onSelect = jest.fn();
+    const {rerender} = render(<ConversationThreadMarkers threads={[{id: 'first'}]} onSelect={onSelect}/>);
+    expect(screen.queryByRole('navigation')).toBeNull();
+    rerender(<ConversationThreadMarkers threads={[{id: 'first'}, {id: 'next', title: 'Fix rounding'}]} onSelect={onSelect}/>);
+    const [first, next] = screen.getAllByRole('button');
+    expect(first).toHaveAttribute('tabindex', '0');
+    expect(next).toHaveAttribute('tabindex', '-1');
+    fireEvent.keyDown(first, {key: 'End'});
+    expect(next).toHaveFocus();
+    expect(screen.getByText(/Fix rounding/)).toBeVisible();
+    expect(onSelect).not.toHaveBeenCalled();
+    fireEvent.click(next);
+    expect(next).toHaveAttribute('aria-current', 'location');
+    fireEvent.keyDown(next, {key: 'ArrowUp'});
+    expect(first).toHaveFocus();
+});
+
+test('unified picker exposes the current selection and only assigned skills, with no duplicate references', () => {
+    const selection = {type:'selection', name:'/index.ts · 2–5', content:'selected code'};
+    const inputs = {query:'', group:'All', files:[{path:'/index.ts'}, {path:'/features/view.ts'}], path:'/index.ts',
+        selection, entries:[], assistant:{id:'a', provider:'codex-cli'}, skills:[
+            {name:'my-guide', enabled:true, assistantIds:['a']},
+            {name:'unassigned', enabled:true, assistantIds:['b']},
+            {name:'disabled', enabled:false, assistantIds:['a']},
+        ]};
+    const items = contextOptions(inputs);
+    expect(items.map(item => item.type)).toEqual(['skill','selection','file','attachment','file']);
+    expect(items[1].reference).toEqual(selection);
+    expect(contextOptions({...inputs, group:'Skills'}).map(item => item.title)).toEqual(['$my-guide']);
+    expect(contextOptions({...inputs, group:'Workspace', entries:[selection], query:'view'}).map(item => item.reference.name))
+        .toEqual(['/features/view.ts']);
+    expect(contextOptions({...inputs, entries:[items[0].reference,selection]}).map(item => item.type))
+        .toEqual(['file','file','attachment']);
+});
+
+test('image limits and text-only capability checks run before decoding', async () => {
+    const picture = {name:'image.png', type:'image/png', size:12};
+    await expect(readAttachments([picture], [], false, true)).rejects.toThrow('text only');
+    await expect(readAttachments([picture], [], true, false)).rejects.toThrow('One image');
+    await expect(readAttachments([{...picture, size: 6 * 1024 * 1024}], [], false, false)).rejects.toThrow('5 MB');
 });

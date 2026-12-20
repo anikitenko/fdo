@@ -11,6 +11,7 @@ import {
     PLUGIN_UI_HELPERS,
     buildPluginAuthoringGuide,
     buildPluginCodingPrompt,
+    buildFixtureRepairPrompt,
 } from "../../src/utils/plugins/authoring/pluginAuthoringGuide";
 
 describe("shared plugin authoring guide", () => {
@@ -121,6 +122,16 @@ process.stdout.write(result.renderView());`;
         const source = fs.readFileSync(path.resolve("src/ipc/ai_coding_agent.js"), "utf8");
         expect(source).toContain('reviewReport === INVESTIGATION_CONTRACT ? "" : buildPluginAuthoringGuide()');
         expect(source).toContain('reviewReport === true ? WORKSPACE_REVIEW_REPORT_CONTRACT : ""');
-        expect(source).toMatch(/const providerPrompt = isCliProvider\s*\? `\$\{buildPluginCodingPrompt\(prompt\)}\$\{providerInstructions}`\s*: prompt;/);
+        expect(source).toContain('contextCompression ? prompt : compactFixture ? buildFixtureRepairPrompt(prompt) : buildPluginCodingPrompt(prompt)');
+        expect(source).toContain('compactFixture: compactRepairContext && repairTask?.record.repair.added?.includes(workspaceStep)');
     });
+});
+
+test('scoped fixture prompt avoids unrelated scaffold instructions and preserves the request', () => {
+    const request = 'Repair the fixture for the SDK descriptor.';
+    const prompt = buildFixtureRepairPrompt(request);
+    expect(prompt).toContain('Preserve assertions');
+    expect(prompt).toContain('resolveRenderOnLoadSource');
+    expect(prompt.endsWith(request)).toBe(true);
+    expect(prompt.length).toBeLessThan(buildPluginCodingPrompt(request).length);
 });

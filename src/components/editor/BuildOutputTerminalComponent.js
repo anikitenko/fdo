@@ -67,6 +67,8 @@ const STATUS_POPOVER_MIDDLEWARE = {
 const ActivityStatusPopover = ({activity, label, testId, theme, onClose, closeButtonRef, onEscape}) => {
     // The log describes the last run even when a new unsent draft is open.
     const [, state] = taskStatus(activity, {lastRun: true});
+    const failure = {rate: 'Provider rate limit reached', stream: 'The reply was interrupted',
+        unavailable: 'Provider temporarily unavailable'}[activity.providerFailure];
     return <div className={styles["ai-agent-status-popover"] + (theme ? ' ' + design.theme + ' ' + styles.assistantActivity : '')}
          data-bp-color-scheme={theme} data-testid={testId} role="dialog" aria-label={`${label} status`}
          onKeyDown={event => {
@@ -94,8 +96,8 @@ const ActivityStatusPopover = ({activity, label, testId, theme, onClose, closeBu
             {theme
                 ? <div className={styles["ai-agent-status-current"]} data-error={!!activity.error}>
                     {activity.taskTitle && <div className={styles.activityTask} title={activity.taskTitle}>{activity.taskTitle}</div>}
-                    <AiCodingProgress stage={activity.error ? `${label} Error` : activity.stage || (activity.isLoading ? "Working on your request" : "Finished")}
-                        status={activity.error || activity.latestStatus} elapsedMs={activity.stageElapsedMs}
+                    <AiCodingProgress stage={failure || (activity.error ? `${label} Error` : activity.stage || (activity.isLoading ? "Working on your request" : "Finished"))}
+                        status={failure ? 'Open Conversation to review the draft and retry.' : activity.error || activity.latestStatus} elapsedMs={activity.stageElapsedMs}
                         generation={activity.generation} verification={activity.verification} active={activity.isLoading}
                         showUnverified={!activity.isLoading && activity.showUnverified}/>
                 </div>
@@ -147,8 +149,8 @@ const ActivityStatus = ({activity, label, id, theme, openRequest = 0, onLayoutCh
     }, [openRequest]);
     useEffect(() => {
         // The completed activity log must not obscure the docked review toolbar.
-        if (activity.detached || (!activity.isLoading && (activity.hasValidationRecovery || activity.needsReview))) setIsOpen(false);
-    }, [activity.isLoading, activity.detached, activity.hasValidationRecovery, activity.needsReview]);
+        if (activity.detached || (!activity.isLoading && (activity.hasValidationRecovery || activity.needsReview || activity.providerFailure))) setIsOpen(false);
+    }, [activity.isLoading, activity.detached, activity.hasValidationRecovery, activity.needsReview, activity.providerFailure]);
     // AI elapsed time already belongs to a task and run. Build and Test
     // operations each have a single local timer that resets on completion.
     const operationClock = useRef(0);

@@ -173,7 +173,7 @@ test('unmount closes the floating window and does not keep polling', () => {
     jest.useRealTimers();
 });
 
-test.each([[0, 600, 400], [120, 480, 400], [60, 480, 60]])(
+test.each([[0, 600, 400], [120, 480, 400], [102, 480, 400], [60, 480, 60]])(
     'docking a conversation at offset %i with height %i preserves the end or the reading position',
     (top, height, expected) => {
         const root = document.createElement('div');

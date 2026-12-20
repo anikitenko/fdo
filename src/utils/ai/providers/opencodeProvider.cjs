@@ -93,7 +93,8 @@ async function inspectOpenCodeModel(config = {}, {requireVision = false, ...opti
     if (requireVision && modalities && !modalities.includes("image") && !modalities.includes("image_url")) {
         throw new Error(`OpenCode Zen model "${model}" accepts text only. Choose a vision-capable model for screenshot requests.`);
     }
-    return {id: entry.id, free: isOpenCodeFreeModel(entry.id), modalities};
+    return {id: entry.id, free: isOpenCodeFreeModel(entry.id), modalities,
+        context_length: entry.item.context_length, max_output_tokens: entry.item.max_output_tokens};
 }
 
 module.exports = {OPENCODE_ZEN_BASE_URL, listOpenCodeModels, inspectOpenCodeModel};

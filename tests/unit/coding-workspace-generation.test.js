@@ -4193,7 +4193,8 @@ describe('resumed compact repair of a saved candidate', () => {
         const validateFile = jest.fn(() => []);
         const completed = jest.fn();
         const result = generateStagedWorkspace({prompt: 'Fix value', request, workspaceFiles,
-            repairPaths: [path], repairRecoveryPath: path, validateFile, onFileCompleted: completed});
+            repairPaths: [path], repairRecoveryPath: path, validateFile, onFileCompleted: completed,
+            getEvidence: () => 'INSTALLED SDK EVIDENCE for compact repair'});
         return {result, request, validateFile, workspaceFiles, completed};
     }
 
@@ -4210,6 +4211,7 @@ describe('resumed compact repair of a saved candidate', () => {
         expect(request).toHaveBeenCalledTimes(1);
         const prompt = request.mock.calls[0][0].prompt;
         expect(prompt.lastIndexOf('FINAL RESPONSE FORMAT')).toBeGreaterThan(prompt.indexOf('</plugin-skill>'));
+        expect(prompt).toContain('INSTALLED SDK EVIDENCE for compact repair');
         expect(workspaceFiles[0].content).toBe(original);
     });
 
@@ -4343,4 +4345,25 @@ export function render(): string { return new DOMInput("session-code").createInp
     await generateStagedWorkspace({prompt: 'Build plugin', request});
     const actionPrompt = request.mock.calls.find(([step]) => step.workspaceStep === paths[1])[0].prompt;
     expect(actionPrompt).toContain(JSON.stringify([paths[0], source]));
+});
+
+test('scoped calculator repair includes the target once and can compact dependency implementations', async () => {
+    const source = 'import {compute} from "./math"; export const result = compute(42);';
+    const dependency = 'export function compute(n: number): number { /*' + 'detail'.repeat(480) + '*/ return n; }';
+    const workspaceFiles = [{path: '/display.ts', content: source}, {path: '/math.ts', content: dependency}];
+    const generate = async compactRepairContext => {
+        const request = jest.fn().mockResolvedValue(file('/display.ts', source.replace('42', '43')));
+        await generateStagedWorkspace({prompt: 'Fix the display', workspaceFiles, repairPaths: ['/display.ts'],
+            compactRepairContext, request});
+        return request.mock.calls[0][0].prompt;
+    };
+    const full = await generate(false);
+    const reduced = await generate(true);
+    expect(full.split(source)).toHaveLength(2);
+    expect(full).toContain(dependency);
+    expect(reduced).toContain(source);
+    expect(reduced).not.toContain(dependency);
+    expect(reduced).toContain('function compute(n: number): number');
+    expect(reduced.length).toBeLessThan(full.length);
+    expect(workspaceFiles[1].content).toBe(dependency);
 });

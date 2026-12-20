@@ -51,6 +51,37 @@ export function createRecoveryBudget({provider, model, rate, limits = {}, saved,
         return {inputTokens, outputTokens, estimate};
     }
 
+    // Use the last admitted payload to forecast the cost of replay. Reserve
+    // headroom for other pending files. Each consecutive failure doubles
+    // the headroom required to justify another attempt. Dispatch still checks
+    // the actual bytes and destination, even if the forecast was optimistic.
+    let previous;
+    function retryWindow(pending = 1) {
+        let failures = 0;
+        return {
+            canWait(delay) {
+                if (!previous) return false;
+                const {input, output, target} = previous;
+                const share = 1 + Math.max(1, pending) * (2 ** failures - 1);
+                const estimate = price({input_tokens: input, output_tokens: output}, target);
+                return requests + share <= maxRequests && elapsed + delay < maxDurationMs &&
+                    tokens + (input + output) * share <= maxTokens &&
+                    (ceiling === undefined || (Number.isFinite(estimate) && cost + estimate * share <= ceiling));
+            },
+            async wait(pause) {
+                failures++;
+                const start = Date.now();
+                persist(start);
+                try { await pause(); }
+                finally {
+                    elapsed += Math.max(0, Date.now() - start);
+                    persist();
+                }
+                return elapsed < maxDurationMs;
+            },
+        };
+    }
+
     async function run(step, outputTokens, dispatch, cancel, destination = initial) {
         // Do not even probe a fallback endpoint when no retry is left.
         // Recheck and reserve the complete request at the transport boundary.
@@ -60,6 +91,7 @@ export function createRecoveryBudget({provider, model, rate, limits = {}, saved,
         const deadline = new Promise((_, reject) => { timeout = reject; });
         const admit = promptBytes => {
             if (expired) throw expired;
+            previous = {input: promptBytes, output: outputTokens, target: destination};
             if (!chargeInitial && !started.has(step) && !destination.handoff) {
                 started.add(step);
                 persist();
@@ -103,5 +135,5 @@ export function createRecoveryBudget({provider, model, rate, limits = {}, saved,
             }
         }
     }
-    return {run, usage: () => ({requests, tokens, cost})};
+    return {run, retryWindow, usage: () => ({requests, tokens, cost})};
 }

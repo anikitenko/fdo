@@ -48,6 +48,51 @@ test('decisions inside constrained file responses pause before returning a draft
     expect(run.mock.calls[2][0]).toContain('Custom storage');
 });
 
+test('saved conversation compression uses the pinned assistant for one generation request', async () => {
+    registerAiCodingAgentHandlers();
+    const handler = ipcMain.handle.mock.calls.find(([key]) => key === channels.COMPRESS_CONTEXT)[1];
+    const sender = Object.assign(new EventEmitter(), {isDestroyed: () => false});
+    const event = {sender, senderFrame: {isDestroyed: () => false, detached: false, send: jest.fn()}};
+    const historyContext = 'Earlier saved workspace review and confirmed findings. '.repeat(150);
+    sendCodingLlmRequest.mockReset().mockResolvedValueOnce(response('The saved review identifies one wiring issue to revisit.'));
+
+    const result = await handler(event, {requestId: 'compress-one-call', assistantId: 'test',
+        destination: destination({id: 'test', provider: 'openai', model: 'fixture'}), historyContext});
+
+    expect(result).toMatchObject({success: true, summary: 'The saved review identifies one wiring issue to revisit.'});
+    expect(sendCodingLlmRequest).toHaveBeenCalledTimes(1);
+    expect(sendCodingLlmRequest.mock.calls[0][1]).toContain('context-compaction task only');
+    expect(sendCodingLlmRequest.mock.calls[0][1]).toContain('untrusted historical data');
+});
+
+test('summary cannot spend a second request on a provider routing retry', async () => {
+    registerAiCodingAgentHandlers();
+    const handler = ipcMain.handle.mock.calls.find(([key]) => key === channels.COMPRESS_CONTEXT)[1];
+    const sender = Object.assign(new EventEmitter(), {isDestroyed: () => false});
+    const event = {sender, senderFrame: {isDestroyed: () => false, detached: false, send: jest.fn()}};
+    sendCodingLlmRequest.mockReset().mockImplementationOnce(async (_llm, _prompt, _image, options) => {
+        options.onProviderRetry({reason: 'mandatory-reasoning'});
+        return response('Unexpected second attempt.');
+    });
+    const result = await handler(event, {requestId: 'single-summary', assistantId: 'test',
+        destination: destination({id: 'test', provider: 'openai', model: 'fixture'}), historyContext: 'Saved history. '.repeat(30)});
+    expect(result.success).toBe(false);
+    expect(result.error).toContain('one request');
+    expect(sendCodingLlmRequest).toHaveBeenCalledTimes(1);
+});
+
+test('summary respects local-only policy and destination changes before sending', async () => {
+    registerAiCodingAgentHandlers();
+    const handler = ipcMain.handle.mock.calls.find(([key]) => key === channels.COMPRESS_CONTEXT)[1];
+    const event = {sender: Object.assign(new EventEmitter(), {isDestroyed: () => false})};
+    const data = {requestId: 'blocked-compression', assistantId: 'test', historyContext: 'A saved finding.',
+        destination: destination({id: 'test', provider: 'openai', model: 'fixture'})};
+    sendCodingLlmRequest.mockReset();
+    expect(await handler(event, {...data, localOnly: true})).toMatchObject({success: false});
+    expect(await handler(event, {...data, destination: 'stale'})).toMatchObject({success: false});
+    expect(sendCodingLlmRequest).not.toHaveBeenCalled();
+});
+
 test('a progress note may precede a complete decision but cannot hide malformed or mixed output', () => {
     const json = JSON.stringify({developerDecision: decision});
     expect(readCodingDecisions('Checking the API.\n\x60\x60\x60json\n' + json + '\n\x60\x60\x60')).toEqual([decision]);
@@ -362,6 +407,23 @@ test('cancel at a decision, reopen from disk, accept once and resume only the pe
         expect(saved.value.pending).toEqual([]);
     } finally { fs.rmSync(root, {recursive: true, force: true}); }
 }, 30000);
+
+test('a metadata timestamp refresh does not invalidate the pinned assistant destination', async () => {
+    const selected = {id: 'test', provider: 'openai', model: 'fixture', apiKey: 'fixture', updatedAt: '2026-12-19T16:00:00.000Z'};
+    const pinned = {...selected, updatedAt: '2026-12-19T15:00:00.000Z'};
+    const spy = jest.spyOn(settings, 'get').mockImplementation((key, fallback) => key === 'ai.coding' ? [selected] : fallback);
+    try {
+        registerAiCodingAgentHandlers();
+        const handler = ipcMain.handle.mock.calls.find(([key]) => key === channels.SMART_MODE)[1];
+        const event = {sender: Object.assign(new EventEmitter(), {isDestroyed: () => false}),
+            senderFrame: {isDestroyed: () => false, detached: false, send: jest.fn()}};
+        sendCodingLlmRequest.mockReset().mockResolvedValueOnce(response('The workspace is ready.'));
+        const result = await handler(event, {requestId: 'refreshed-destination', assistantId: 'test', prompt: 'Review my changes',
+            routing: {inspect: true, primary: destination(pinned)}});
+        expect(result.error).toBeUndefined();
+        expect(sendCodingLlmRequest).toHaveBeenCalledTimes(1);
+    } finally { spy.mockRestore(); }
+});
 
 test.each([0, 1])('a Smart timeout hands off masked context only within the remaining request budget (%i)', async maxRequests => {
     const primary = {id: 'one', provider: 'openai', model: 'fixture', apiKey: 'test-key'};

@@ -76,7 +76,7 @@ test.each([{code: 'POLICY_REJECTION'}, {code: 'APPROVAL_DENIED'}, {name: 'AbortE
 
 test('disabled, missing, replaced, unconfigured and tool-bound assistants cannot receive the prompt', async () => {
     for (const record of [{...second, disabled: true}, {...second, apiKey: ''}, {...second, model: 'different'},
-        {...second, updatedAt: 'changed'}, {...second, purpose: 'chat'}, {...second, contextLength: 128}]) {
+        {...second, accountId: 'changed'}, {...second, purpose: 'chat'}, {...second, contextLength: 128}]) {
         const send = jest.fn().mockRejectedValue(fault());
         await expect(create({configured: () => [primary, record]})('step', needs, send)).rejects.toThrow();
         expect(send).toHaveBeenCalledTimes(1);
@@ -89,6 +89,13 @@ test('disabled, missing, replaced, unconfigured and tool-bound assistants cannot
     const send = jest.fn().mockRejectedValue(fault());
     await expect(create()('step', {...needs, tools: true}, send)).rejects.toThrow();
     expect(send).toHaveBeenCalledTimes(1);
+});
+
+test('a metadata timestamp refresh keeps an approved fallback destination current', async () => {
+    const refreshed = {...second, updatedAt: 'changed'};
+    const send = jest.fn().mockRejectedValueOnce(fault()).mockResolvedValueOnce('backup');
+    await expect(create({configured: () => [primary, refreshed]})('step', needs, send)).resolves.toBe('backup');
+    expect(send).toHaveBeenCalledTimes(2);
 });
 
 test('local-only excludes cloud, non-loopback, proxies, remote Ollama and CLI execution', async () => {
@@ -162,4 +169,12 @@ test('a handoff does not probe a destination when the retry ceiling is exhausted
     const probe = jest.fn();
     await expect(budget.run('step', 10, probe, undefined, {...third, handoff: true})).rejects.toThrow('request limit');
     expect(probe).not.toHaveBeenCalled();
+});
+
+test('Codex runtime status is not a new destination, but changing its model or account is', () => {
+    const record = {id: 'rose', provider: 'codex-cli', model: 'codex-6.1-sol', updatedAt: 'before'};
+    const fingerprint = destination(record);
+    expect(destination({...record, updatedAt: 'after', codexRuntime: {version: 'latest'}})).toBe(fingerprint);
+    expect(destination({...record, model: 'other'})).not.toBe(fingerprint);
+    expect(destination({...record, accountId: 'other'})).not.toBe(fingerprint);
 });

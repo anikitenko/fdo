@@ -28,7 +28,7 @@ export async function* geminiRequest(config, conversation, options, signal) {
             ...(options.think === true ? {thinking_summaries: 'auto'} : {})},
         ...(options.tools?.length ? {tools: options.tools.map(tool => ({type: 'function', name: tool.name, description: tool.description, parameters: tool.input_schema}))} : {}),
     }, {signal, maxRetries: 0, timeout: config.timeout});
-    if (!options.stream) { yield completed(response, []); return; }
+    if (!options.stream) { options.onResponseModel?.(response.model); yield completed(response, []); return; }
     const steps = new Map();
     const argumentsText = new Map();
     for await (const event of response) {
@@ -52,6 +52,7 @@ export async function* geminiRequest(config, conversation, options, signal) {
         }
         if (event.event_type === 'step.stop' && argumentsText.has(event.index)) steps.get(event.index).arguments = jsonInput(argumentsText.get(event.index));
         if (event.event_type === 'interaction.completed') {
+            options.onResponseModel?.(event.interaction.model);
             const result = completed(event.interaction, [...steps.values()]);
             yield result;
             return;

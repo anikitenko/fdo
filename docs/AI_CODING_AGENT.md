@@ -35,9 +35,17 @@ FDO collapses equivalent labels only when they authorize the same paths. Check *
 
 FDO first tries local conversion, including a complete JSON edit after a short progress message. It never guesses missing JSON or applies a partial edit. Direct Edit and Fix requests can retry incomplete JSON once against the original selection. If a compact repair still returns truncated JSON after correction, FDO can request one anchored range for a single independent JavaScript or TypeScript file of at most 8,000 characters. This last attempt has a 2,048-token output ceiling on API transports. Normal workspace checks still apply. On failure, the editor shows the blocker and available recovery state. **Technical details** for a scoped repair contain only the error code, target path and applicable limit.
 
+### Review context and resume a saved repair
+
+In **Conversation**, open **Saved repair → Review context** before resuming. This opens a local preview. You can use dependency excerpts, keep full dependencies, or summarize the earlier findings. A summary costs one provider request. Inspect or edit the result, select **Use this summary**, then confirm the repair separately. The original evidence stays in the checkpoint. A changed task starts fresh with automatic apply off.
+
+The Codex CLI adapter checks the default window and effective percentage for the exact model in its local catalog. Missing, stale or invalid metadata leaves the existing estimate in place. A larger advertised maximum never opts the request into extended context. A smaller configured limit still applies.
+
+A saved repair retains the file order, completed proposals and pending decisions across restarts. Compact recovery can request line edits to approved test fixtures. Changes to protected assertions or named cases stop the repair before that file is saved. **Details** shows the run in Agent execution. Use **Back to conversation** in Agent execution or Activity to return to the previous reading position.
+
 ### Automatic retry limits
 
-The main process reads `ai.codingRecoveryLimits` from the host settings store. These limits apply to additional dispatches within one coding IPC request. The first dispatch of each planned step uses the ordinary provider and workspace limits. Question corrections, resuming after answers, edit corrections, and further transport or schema attempts share the retry allowance across steps.
+The main process reads `ai.codingRecoveryLimits` from the host settings store. These limits cover additional dispatches. A persisted repair carries its accumulated usage across resumes. Summarizing a conversation or switching assistants does not reset that allowance. The first dispatch of each planned step uses the ordinary provider and workspace limits. Question corrections, resuming after answers, edit corrections, and further transport or schema attempts share the retry allowance across steps.
 
 | Setting | Default | Accounting |
 | --- | --- | --- |
@@ -154,6 +162,43 @@ and runtime service failures with actionable setup/retry states, rather than
 permanently disabling checks behind an invented missing-adapter condition.
 API availability and declared capabilities do not prove grants or successful
 live access; only report verification actually performed.
+
+### Add context to a message
+
+In **Conversation**, type `@` or select **Add context** in either the editor or companion window. Type part of a name to filter the list. Use the arrow keys and Enter to add a reference, or click a result. Escape closes the picker. Tab still inserts an inline workspace path. The `$` shortcut still accepts a skill with Tab and leaves shell variables alone.
+
+- **Skills** lists enabled skills assigned to the selected Codex assistant. Choosing one loads its instructions for this request. Switching to an assistant without that skill blocks sending until you remove it or switch back.
+- **Workspace** captures the chosen file or editor selection as it is when you add it. Remove and add it again to refresh the snapshot. References do not grant write access.
+- **Attachments** opens a device file chooser. The paperclip opens the same section. Attach UTF-8 text, code, logs, documents or captions. The combined text reference limit is 256 KB. A failed import leaves the previous draft intact.
+- **Preview request** shows the prompt, selected references and image before submission. Remove an item with its × button. The Context inspector also shows automatic context and routing. Review text and screenshots for sensitive material before sending. A model may quote submitted material in its answer.
+
+Each task keeps its own draft when you dock or detach. Completing a request clears its chips. An unsuccessful request keeps the draft available. A saved repair records a fingerprint of the references. After reopening FDO, reattach the same references in the same order before resuming pending work.
+
+### Prepare attachments locally
+
+| Input | What the AI Coding Assistant sends |
+| --- | --- |
+| PDF | **Extract text** reads page text. For scanned content or layout, select **Page image** and enter a page number. |
+| DOCX or ODT | Paragraph text from the document body. Check the preview for omissions in complex layouts, tables or embedded objects. |
+| Screenshot or photo | One decoded PNG per message, up to 5 MB. |
+| Video | Choose a time in seconds to send one still, or select the video with a matching transcript to send text. |
+| Audio | Select a matching transcript alongside the recording, such as `meeting.wav` and `meeting.vtt`. You can also attach a TXT, SRT or VTT transcript on its own. |
+
+Documents can be up to 16 MB before extraction. FDO does not transcribe recordings, run OCR, or send the original document, video or audio file. A selected page or frame requires image support. Review visible secrets in images manually. Text references use FDO’s existing secret filter.
+
+### Review a destination
+
+Open **Preview request** to see estimated draft tokens, the reply reserve and the estimated context window. The draft count covers your prompt and selected references. Automatic project context, system instructions and schemas are checked separately at dispatch. An estimate cannot guarantee that the request will fit.
+
+**Review compatible models** lists saved alternatives for the current draft. Unknown image support is marked. In solo mode on `openrouter/free`, FDO also checks the public catalog for specific free models. Image requests only offer new free models with declared image support. Choose **Use for this task** and review the draft before submitting. **Restore free routing** returns to the router. This selection stays in the open task and leaves the saved assistant and credentials unchanged. Normal sharing approvals and local-only restrictions still apply.
+
+### Recovering from a provider interruption
+
+Conversation shows the model IDs reported for completed replies. A **Requested** label means FDO only knows which model it asked for. Activity records the reported model for each attempt, including changes behind a router.
+
+If a connection drops, open **Interrupted reply** to inspect the most recent incomplete text. FDO keeps it separate from the proposal and conversation history. Automatic retries reuse the submitted references and wait progressively longer within the task budget. Use **Stop** during the wait to cancel.
+
+After a temporary failure, use **Retry** for the unchanged draft, **Edit request** to put focus in the composer, or **Change assistant** when another assistant is available. Review the destination and attachments before submitting an edited draft. Saved repairs and generation checkpoints have their own resume actions. Reattach the original screenshot and references after reopening FDO. The checkpoint stores fingerprints, and a mismatch stops the request before dispatch.
 
 ### Choosing an action
 
@@ -837,9 +882,9 @@ When you click "Execute Plan":
 - Use the snapshot feature to undo and try again
 
 **Vision models not working:**
-- Ensure your selected AI assistant supports vision (GPT-4 Vision, Claude 3+)
-- Image must be in a supported format (PNG, JPEG, WebP)
-- Image size should be under 20MB
+- Choose a model that accepts images. FDO checks both the installed Codex CLI's `--image` option and the selected model's recent local catalog entry. Gemini CLI in FDO accepts text only.
+- In Conversation, attach one PNG, JPEG, WebP, GIF or BMP. The file and the PNG created from its pixels must each fit within 5 MB. Animated images contribute one frame.
+- FDO sends the image separately. Codex receives a temporary PNG in the isolated working directory. FDO removes that file after the attempt.
 
 ### Keyboard Shortcuts
 

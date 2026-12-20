@@ -53,6 +53,26 @@ test('skill completions require explicit selection and preserve dollar variables
                 window.__editorTestApi.createFile('/cost' + i + '.ts', 'export const cost' + i + ' = 0;');
             }
         });
+        await input.fill('Use @');
+        await expect(page.getByRole('option', {name: '$fdo-skill-smoke-test'})).toBeInViewport();
+        await page.screenshot({path:testInfo.outputPath('context-skills.png'),scale:'css'});
+        await input.fill('Use @fdo');
+        await expect(page.getByRole('option', {name: '$fdo-skill-smoke-test'})).toBeVisible();
+        await input.press('Enter');
+        await expect(input).toHaveValue('Use ');
+        await expect(page.getByRole('button', {name: 'Remove fdo-skill-smoke-test'})).toBeVisible();
+        await page.getByRole('button', {name:'Add attachment'}).click();
+        const picker = page.getByRole('region', {name: 'Add context'});
+        const upload = picker.getByRole('option', {name: 'Choose from device…'});
+        await expect(upload).toBeVisible();
+        await expect(upload).toContainText('Text, documents and transcripts · Text only');
+        await expect(picker.getByRole('button', {name: 'Review compatible models'})).toBeVisible();
+        await input.press('Escape');
+        await page.getByRole('button', {name: 'Remove fdo-skill-smoke-test'}).click();
+        await input.fill('Use @fdo');
+        await input.press('Tab');
+        await expect(input).toHaveValue('Use ');
+        await page.getByRole('button', {name:'Remove fdo-skill-smoke-test'}).click();
         await input.fill('Check @cost');
         const files = page.getByRole('listbox', {name: 'Workspace file suggestions'});
         await expect(files.getByRole('option')).toHaveCount(8);

@@ -575,7 +575,16 @@ export function registerSettingsHandlers() {
             .sort((a, b) => a.label.localeCompare(b.label));
     });
 
-    ipcMain.handle(SettingsChannels.ai_assistants.GET_INPUT_CAPABILITIES, (_event, config) => discoverAssistantInputCapabilities(config));
+    ipcMain.handle(SettingsChannels.ai_assistants.GET_INPUT_CAPABILITIES, (_event, config) => {
+        if (!config?.id) return discoverAssistantInputCapabilities(config);
+        // Resolve the entire saved record. Never send stored credentials to
+        // a URL, model or account supplied by the renderer.
+        const record = assistantRecords(settings, 'coding').find(a => a.id === config.id);
+        if (!record || record.provider !== config.provider || record.model !== config.model) {
+            throw new Error('Assistant changed. Refresh the assistant list.');
+        }
+        return discoverAssistantInputCapabilities(assistantCredentials(settings, 'coding', record));
+    });
 
     ipcMain.handle(SettingsChannels.ai_assistants.ADD, async (_, data) => {
         // Local inference options must not leak from the shared Settings form

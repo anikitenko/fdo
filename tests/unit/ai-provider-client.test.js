@@ -268,3 +268,14 @@ test('Stop cancels a pending request without retries', async () => {
     await expect(pending).rejects.toMatchObject({name: 'AbortError'});
     expect(fetchImpl).toHaveBeenCalledTimes(1);
 });
+
+test.each(['openai', 'anthropic', 'gemini', 'openrouter', 'ollama', 'opencode', 'cloudflare'])(
+    '%s classifies wrapped transport failures without retrying an abort', service => {
+        const client = new AiProviderClient({...cfOptions, service});
+        const socket = Object.assign(new Error('disconnected'), {code: 'ECONNRESET'});
+        const error = new Error('connection lost', {cause: socket});
+        expect(isAiCodingTransientError(client.normalizeError(error))).toBe(true);
+        socket.retryable = false;
+        expect(isAiCodingTransientError(client.normalizeError(error))).toBe(false);
+        expect(isAiCodingTransientError(client.normalizeError(new Error('ECONNRESET')))).toBe(false);
+    });

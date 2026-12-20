@@ -1,3 +1,8 @@
+// Keep the same tolerance during normal scrolling, task switches and docking.
+export function isNearConversationEnd(panel) {
+    return panel.clientHeight > 0 && panel.scrollHeight - panel.clientHeight - panel.scrollTop <= 24;
+}
+
 // Moving a portal between documents or detaching an inactive task destroys
 // Chromium's scroll boxes. Capture only moved elements, once per handoff.
 // Keep the element identity so a new section never inherits another's offset.
@@ -7,8 +12,7 @@ export function captureAssistantScroll(root) {
         const field = element.dataset.assistantInput;
         // A short conversation fits in the window at offset zero. Docking
         // should keep the latest reply visible, even when it no longer fits.
-        const atEnd = element.hasAttribute('data-assistant-thread') && element.clientHeight > 0 &&
-            element.scrollHeight - element.clientHeight - element.scrollTop <= 1;
+        const atEnd = element.hasAttribute('data-assistant-thread') && isNearConversationEnd(element);
         if (element.scrollTop || element.scrollLeft || field || atEnd) {
             offsets.push({previous: element, top: element.scrollTop, left: element.scrollLeft, field, atEnd});
         }

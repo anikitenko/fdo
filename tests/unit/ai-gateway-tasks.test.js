@@ -3,7 +3,7 @@ import fs from 'node:fs';
 import path from 'node:path';
 import os from 'node:os';
 import {createCoreTaskStore, callAIGateway} from '../../src/utils/ai/gateway/coreTasks';
-import {openRepair, repairCommand} from '../../src/utils/ai/gateway/repairTasks';
+import {openRepair, repairCommand, resumedRepairPrompt} from '../../src/utils/ai/gateway/repairTasks';
 import {pluginGateway} from '../../src/utils/ai/gateway/aiGateway';
 import {applyCapabilityToggle} from '../../src/utils/plugins/security/pluginCapabilitySelection';
 import {createRecoveryBudget} from '../../src/utils/ai/gateway/recoveryBudget';
@@ -187,4 +187,38 @@ test('identical manifest contents cannot carry approval to another source propos
     expect(approved(proposal)).toBe(true);
     expect(approved([files[0]])).toBe(false);
     expect(() => repairCommand(store, context, {op: 'validate', token, proposal: [files[0], file]})).toThrow(/authorized paths/);
+});
+
+test('review compression after overflow preserves completed files, original findings and SDK wiring evidence', () => {
+    const findings = [
+        JSON.stringify({file: '/view.ts', issue: 'Wrong value', evidence: 'repeated detail', repair: 'Fix value'}),
+        JSON.stringify({file: '/x.ts', issue: 'Bad wiring', evidence: 'SDK action requirement', repair: 'Wire action'}),
+    ];
+    const task = openRepair(store, context, {...options, paths: ['/view.ts', '/x.ts'], findings, interactionPaths: ['/x.ts']});
+    task.checkpoint({completed: proposal, pending: [{path: '/x.ts'}]});
+    const resumed = openRepair(restart(), context, {resume: task.token});
+    const prompt = resumedRepairPrompt(resumed.record, true);
+    expect(prompt).toContain('Wrong value');
+    expect(prompt).not.toContain('repeated detail');
+    expect(prompt).toContain('SDK action requirement');
+    expect(resumedRepairPrompt(resumed.record)).toContain('repeated detail');
+    expect(resumed.record.repair).toMatchObject({completed: proposal, pending: ['/x.ts']});
+    expect(resumed.record.findings).toEqual(findings);
+});
+
+test('resuming a saved repair requires the original message references without storing their contents', () => {
+    const withRefs = {...context, contextFingerprint: 'a'.repeat(64)};
+    const session = openRepair(store, withRefs, options);
+    const resume = {resume: session.token};
+    expect(() => openRepair(restart(), context, resume)).toThrow('Reattach');
+    expect(() => openRepair(restart(), {...withRefs, contextFingerprint: 'b'.repeat(64)}, resume)).toThrow('Reattach');
+    expect(openRepair(restart(), withRefs, resume).record.request).toBe(options.request);
+});
+
+test('saved repairs bind the original image without saving pixels or claiming a mismatched step', () => {
+    const original = {...context, imageFingerprint: 'c'.repeat(64)};
+    const resume = {resume: openRepair(store, original, options).token};
+    expect(() => openRepair(restart(), context, resume)).toThrow('original screenshot');
+    expect(() => openRepair(restart(), {...context, imageFingerprint: 'd'.repeat(64)}, resume)).toThrow('original screenshot');
+    expect(openRepair(restart(), original, resume).record.request).toBe(options.request);
 });

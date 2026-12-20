@@ -85,6 +85,12 @@ test('developer questions wait for explicit submission and support editing and c
         await expect(page.getByText('Question 2 of 2')).toBeVisible();
         await page.keyboard.press('4');
         const input = page.getByPlaceholder('Your answer...');
+        await expect(input).toBeVisible();
+        expect(await input.evaluate(field => {
+            const style = getComputedStyle(field);
+            return Math.min(parseFloat(style.paddingInlineStart), parseFloat(style.paddingInlineEnd)) >= 10 &&
+                Math.min(parseFloat(style.paddingBlockStart), parseFloat(style.paddingBlockEnd)) >= 8;
+        })).toBe(true);
         await expect(input).toBeFocused();
         await page.keyboard.type('24 hours');
         await page.keyboard.press('Enter');

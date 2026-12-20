@@ -53,6 +53,7 @@ export function teamFor(value, assistants) {
     let problem = '';
     if (!primary || primary.disabled || primary.enabled === false) problem = 'Select an available primary assistant.';
     else if (localOnly && !providerProfile(primary).local) problem = 'Choose a local Ollama primary on a loopback endpoint.';
+    else if (primary.taskFreeModel && value.mode !== 'solo') problem = 'Restore automatic free routing before using collaboration.';
     else if (value.mode !== 'solo') {
         if (providerProfile(primary).cli) problem = 'CLI sessions may use tools. Choose an API assistant or run solo.';
         else if (secondary && modelKey(primary) === modelKey(secondary)) problem = 'Choose two different models.';
@@ -64,18 +65,22 @@ export function routeFor(value, team) {
     if (team.problem) throw new Error(team.problem);
     const enabled = value.mode !== 'solo';
     return {primary: destination(team.primary), localOnly: team.localOnly, enabled, inspect: true,
+        ...(team.primary.taskFreeModel && {freeModel: team.primary.model}),
         mode: value.mode, chain: enabled ? [destination(team.secondary)] : []};
 }
 export const safeText = (text, assistants = []) => assistants.reduce((clean, a) =>
     maskPromptSecrets(clean, {apiKey: a.apiKey}), maskPromptSecrets(String(text || '')));
 export const byteSize = text => new Blob([text || '']).size;
-export function previewContext({prompt, selection, path, files = [], skills = [], assistants, assistant, plugin, image}) {
+export function previewContext({prompt, selection, path, files = [], skills = [], assistants, assistant, plugin, image, messageContext = []}) {
     const rows = [];
     const add = (source, action, reason, text, revision) => rows.push({source, action, reason, revision,
         ...(text !== undefined && {text: safeText(text, assistants), bytes: byteSize(safeText(text, assistants))})});
     add(plugin ? 'Plugin brief' : 'Task description', 'included', 'Editable request before gateway formatting.', prompt);
     if (selection) add(path || 'Selected code', 'included', 'Current editor selection. Routing determines the final target.', selection);
     if (image) add('Reference image', 'included', 'Sent separately to an image-capable model. Image bytes are outside the text count.');
+    for (const item of messageContext) {
+        if (item.type !== 'skill') add(item.name, 'included', 'Explicit message reference captured when added.', item.content);
+    }
     const references = new Set(String(prompt || '').split(/\s+/));
     for (const file of files) {
         if (references.has('@' + file.path.slice(1)) || references.has('@' + file.path)) {
@@ -84,7 +89,8 @@ export function previewContext({prompt, selection, path, files = [], skills = []
     }
     for (const skill of skills) {
         if (skill.enabled && skill.assistantIds?.includes(assistant?.id)) {
-            add('$' + skill.name, 'included', 'Assigned Codex skill. The runtime loads its instructions.', undefined, skill.revision || skill.updatedAt);
+            add('$' + skill.name, 'included', messageContext.some(r => r.type === 'skill' && r.name === skill.name)
+                ? 'Explicitly selected for this message.' : 'Assigned Codex skill. The runtime can load its instructions.', undefined, skill.revision || skill.updatedAt);
         }
     }
     add('Credentials', 'local', 'Secret values are masked in previews. Authentication stays in the host.');

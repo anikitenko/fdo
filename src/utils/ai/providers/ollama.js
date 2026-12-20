@@ -62,7 +62,7 @@ export async function* ollamaRequest(config, conversation, options, signal) {
                     if (event.message?.content) { text += event.message.content; started = true; yield {type: 'content', content: event.message.content}; }
                     if (event.message?.thinking) { started = true; yield {type: 'thinking', content: event.message.thinking}; }
                     for (const call of event.message?.tool_calls || []) calls.push({id: call.id || `ollama-${calls.length}`, name: call.function.name, input: call.function.arguments});
-                    if (event.done) { yield completion(text, calls, tokenUsage(event), event.done_reason); return; }
+                    if (event.done) { options.onResponseModel?.(event.model); yield completion(text, calls, tokenUsage(event), event.done_reason); return; }
                 }
             } catch (error) {
                 // A server-side rejection means the estimate was too low: plan again with a stricter one.

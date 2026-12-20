@@ -1,14 +1,14 @@
-import {assistantInputCapabilities} from '../assistant/aiAssistantInputCapabilities';
+import {assistantInputCapabilities, inputLimits} from '../assistant/aiAssistantInputCapabilities';
 import {STATIC_MODEL_CAPABILITIES} from '../../../ipc/ai/model_capabilities/static_map';
-import {modelContextLimit} from '../providers/ollamaContext';
 
+export const IMAGE_ALLOWANCE = 1500;
 const direct = new Set(['openai', 'anthropic', 'ollama', 'gemini', 'cloudflare', 'opencode', 'openrouter']);
 const minimum = (...values) => Math.min(...values.map(Number).filter(n => Number.isInteger(n) && n > 0));
 
-// Consent pins the configured destination, including changes made under the same ID.
-// Never serialize a credential or take a model/host from the renderer for dispatch.
+// Consent pins the configured destination, not metadata timestamps that can
+// change during routine assistant status updates. Never serialize credentials.
 export const destination = a => JSON.stringify([a.id, a.provider, a.model, a.baseUrl, a.accountId,
-    a.ollamaOpenAICompatible, a.updatedAt]);
+    a.ollamaOpenAICompatible]);
 export const modelKey = a => JSON.stringify([a.provider, a.model, providerProfile(a).endpoint, a.accountId]);
 
 export function providerProfile(a) {
@@ -31,16 +31,20 @@ export function providerProfile(a) {
     }
     // These are FDO dispatch ceilings, not promises of model capacity. Honor
     // smaller configured/catalog limits and the adapter's live model checks.
-    const context = minimum(a.contextLength, catalog.maxTokens, meta.context_length,
-        meta.inputTokenLimit, modelContextLimit(meta), catalog.maxTokens || a.contextLength || 32768);
-    const output = minimum(a.maxOutputTokens, meta.max_output_tokens, meta.outputTokenLimit,
-        meta.top_provider?.max_completion_tokens, 16384);
+    const saved = assistantInputCapabilities(a);
+    const live = assistantInputCapabilities(a, meta);
+    const inputs = live.imageSupport === 'unknown' ? saved : live;
+    const limits = inputLimits(meta);
+    const discovered = limits.contextLength || saved.contextLength;
+    const context = minimum(a.contextLength, catalog.maxTokens, discovered,
+        catalog.maxTokens || a.contextLength || discovered || 32768);
+    const output = minimum(a.maxOutputTokens, limits.maxOutputTokens || saved.maxOutputTokens, 16384);
     const supported = direct.has(a.provider);
     return {context, output, cli, local, endpoint,
         structured: supported && meta.structuredOutput !== false,
         streaming: (cli || supported) && catalog.streaming !== false && meta.streaming !== false,
         tools: cli ? a.provider === 'codex-cli' : supported && (catalog.tools ?? meta.capabilities?.includes?.('tools') ?? false),
-        images: assistantInputCapabilities(a).imageSupport === 'supported',
+        images: inputs.imageSupport === 'supported',
         // CLI launches can load independent hooks, tools or auth sessions.
         // Never start one implicitly as an automatic destination.
         available: !!(supported && a.id && a.model && !a.disabled && a.enabled !== false &&
@@ -51,5 +55,5 @@ export function providerProfile(a) {
 export function fitsStep(profile, {localOnly, image, schema, streaming, tools, inputBytes, outputTokens}) {
     return profile.available && (!localOnly || profile.local) && (!image || profile.images) &&
         (!schema || profile.structured) && (!streaming || profile.streaming) && (!tools || profile.tools) &&
-        outputTokens <= profile.output && Math.ceil(inputBytes / 3) + outputTokens + (image ? 1500 : 0) <= profile.context;
+        outputTokens <= profile.output && Math.ceil(inputBytes / 3) + outputTokens + (image ? IMAGE_ALLOWANCE : 0) <= profile.context;
 }

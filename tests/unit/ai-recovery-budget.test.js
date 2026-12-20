@@ -1,6 +1,8 @@
 /** @jest-environment node */
 import {createRecoveryBudget} from '../../src/utils/ai/gateway/recoveryBudget';
 
+import {withCodingTransientRecovery} from '../../src/utils/ai/assistant/aiCodingTransientRecovery';
+
 const make = limits => createRecoveryBudget({provider: 'openai', model: 'test', rate: {input: 1, output: 2}, limits});
 const send = (budget, step = 'fix', usage) => budget.run(step, 100, async admit => {
     admit(50);
@@ -55,4 +57,42 @@ test('priced APIs have a finite default USD ceiling even when no override is set
     const budget = createRecoveryBudget({provider: 'openai', model: 'test', rate: {input: 100000, output: 200000}});
     await send(budget);
     await expect(send(budget)).rejects.toThrow('estimated cost');
+});
+
+test.each([
+    [{maxRequests: 0}, 1, []],
+    [{maxRequests: 12}, 1, [2000, 4000, 8000, 16000]],
+    [{maxRequests: 12}, 11, [2000]],
+    [{maxDurationMs: 1900}, 1, []],
+    [{maxTokens: 149}, 1, []],
+    [{maxCostUsd: 0.0001}, 1, []],
+])('adaptive retries honor %o and %i pending steps', async (limits, pending, expected) => {
+    const pool = make(limits);
+    const failure = Object.assign(new Error('Provider returned error'), {status: 503});
+    const waits = [];
+    const run = () => pool.run('file', 100, async admit => {admit(50); throw failure;});
+    await expect(withCodingTransientRecovery({run, budget: pool.retryWindow(pending), random: () => 0,
+        onRetry: jest.fn(), wait: async ms => waits.push(ms)})).rejects.toBe(failure);
+    expect(waits).toEqual(expected);
+    expect(pool.usage().requests).toBe(expected.length);
+});
+
+test('provider waits survive checkpoint restore and a long Retry-After never gets shortened', async () => {
+    jest.useFakeTimers();
+    try {
+        let saved;
+        const pool = createRecoveryBudget({provider: 'test', limits: {maxDurationMs: 60000}, checkpoint: usage => {saved = usage;}});
+        const run = () => pool.run('file', 100, async admit => {
+            admit(50);
+            throw Object.assign(new Error('slow down'), {status: 429, retryAfterMs: 45000});
+        });
+        const wait = jest.fn(async delay => {jest.advanceTimersByTime(delay);});
+        await expect(withCodingTransientRecovery({run, budget: pool.retryWindow(), wait, onRetry: jest.fn()})).rejects.toThrow('slow down');
+        expect(wait).toHaveBeenCalledTimes(1);
+        expect(saved.elapsed).toBe(45000);
+        expect(saved.inFlight).toBeUndefined();
+        const restored = createRecoveryBudget({provider: 'test', limits: {maxDurationMs: 60000}, saved});
+        await send(restored);
+        expect(restored.retryWindow().canWait(15000)).toBe(false);
+    } finally {jest.useRealTimers();}
 });

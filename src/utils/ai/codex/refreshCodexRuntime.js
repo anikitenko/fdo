@@ -1,3 +1,5 @@
+import {codexImages} from './codexContext';
+
 export async function refreshCodexRuntime(assistant, resolveInvocation) {
     if (assistant.provider !== "codex-cli") return assistant;
     try {
@@ -6,6 +8,7 @@ export async function refreshCodexRuntime(assistant, resolveInvocation) {
         });
         return {...assistant, executablePath: invocation.entrypoint || assistant.executablePath, codexRuntime: {
             source: invocation.source,
+            supportsImage: await codexImages(invocation, assistant.model),
             version: invocation.version || "",
             bundled: !!invocation.bundled,
         }};

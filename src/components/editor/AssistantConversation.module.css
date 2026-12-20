@@ -12,6 +12,56 @@
 .start small { display: flex; align-items: center; gap: 5px; margin-top: 10px; color: var(--coding-muted); overflow-wrap: anywhere; }
 .quick, .tools { display: flex; align-items: center; gap: 6px; flex-wrap: wrap; }
 .quick { justify-content: center; gap: 9px; }
+.threadMarkers {
+    position: sticky;
+    top: 16px;
+    grid-area: 1 / 1;
+    align-self: start;
+    z-index: 2;
+}
+.threadList {
+    position: relative;
+    max-height: min(48vh, 320px);
+    overflow-y: auto;
+    scrollbar-width: none;
+}
+.threadMarkers button {
+    display: grid;
+    place-items: center;
+    width: 24px;
+    height: 26px;
+    padding: 0;
+    border: 0;
+    border-radius: 6px;
+    background: transparent;
+    cursor: pointer;
+}
+.threadMarkers button span {
+    width: 2px;
+    height: 13px;
+    border-radius: 2px;
+    background: var(--coding-muted);
+    opacity: .5;
+    transition: opacity 120ms ease;
+}
+.threadMarkers button[aria-current] span { width: 3px; height: 19px; background: var(--coding-accent); }
+.threadMarkers button:is(:hover, :focus-visible) { background: var(--coding-rail); }
+.threadMarkers button:is(:hover, :focus-visible) span { opacity: 1; }
+.threadMarkers button:focus-visible { outline: 2px solid var(--fdo-focus); outline-offset: -2px; }
+.threadPreview {
+    position: absolute;
+    left: calc(100% + 6px);
+    width: max-content;
+    max-width: min(260px, 65cqw);
+    pointer-events: none;
+    font: var(--fdo-label);
+    color: var(--coding-ink);
+    background: var(--coding-entry);
+    border: 1px solid var(--coding-line);
+    border-radius: 7px;
+    padding: 6px 10px;
+    overflow-wrap: anywhere;
+}
 .quick button, .picker {
     display: inline-flex;
     align-items: center;
@@ -37,7 +87,9 @@
 .quick button :global(.bp6-icon), .tools .picker:first-of-type { color: var(--coding-accent); }
 .quick button:last-child :global(.bp6-icon) { color: var(--coding-violet); }
 .quick button:enabled:hover, .picker:has(select:enabled):hover { background: var(--coding-rail); }
+.shortcut { display: flex; justify-content: center; margin-bottom: 6px; }
 .composer {
+    min-width: 0;
     background: var(--coding-entry);
     color: var(--coding-ink);
     border: 1px solid color-mix(in srgb, var(--coding-line) 85%, var(--coding-muted));
@@ -91,19 +143,17 @@
     .composer { margin-inline: 7px; }
 }
 
-.attachment, .attachment button:first-child {
-    display: flex;
-    gap: var(--fdo-space-2);
-    align-items: center;
-    min-width: 0;
+
+
+@media (prefers-reduced-motion: reduce) {
+    .threadMarkers button span { transition: none; }
 }
-.attachment button:first-child {
-    border: 1px solid var(--fdo-line);
-    background: var(--fdo-rail);
-    color: var(--fdo-ink);
-    padding: var(--fdo-space-1);
-    border-radius: var(--fdo-radius);
-    cursor: pointer;
+
+.tools .contextAction[aria-expanded=true] { background: color-mix(in srgb, var(--coding-accent) 12%, var(--coding-entry)); color: var(--coding-accent); }
+
+.tools button.preview { margin-inline-start: auto; min-width: var(--fdo-control-sm); padding: 5px 8px; }
+.tools button.preview[aria-expanded=true] { color: var(--coding-accent); background: var(--coding-rail); }
+.tools .preview + .send { margin-inline-start: 3px; }
+@container (max-width: 590px) {
+    .previewLabel { display: none; }
 }
-.attachment img { max-width: 54px; max-height: 36px; border-radius: 4px; }
-.attachment span { white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }

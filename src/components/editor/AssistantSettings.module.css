@@ -42,6 +42,29 @@
 .target select { margin-left: auto; }
 .source [data-fdo-trigger] { border-bottom: 1px solid var(--coding-line); }
 .source > [data-fdo-panel] > div { padding: 4px 15px 12px; background: var(--coding-rail); }
+.warning { color: var(--fdo-warning); font: var(--fdo-label); }
+.recovery { margin-block: 16px; padding-top: 4px; border-top: 1px solid var(--coding-line); }
+.recovery :is(textarea, select) { width: 100%; box-sizing: border-box; }
+.recovery textarea { min-height: 90px; }
+.recovery fieldset { margin-block: 12px; }
+.recovery legend { margin-bottom: 4px; font: var(--fdo-label); font-weight: 600; }
+.recovery fieldset label { display: flex; align-items: center; gap: 8px; min-height: var(--fdo-control); font: var(--fdo-label); }
+.recovery input[type=checkbox] { flex: none; margin: 0; accent-color: var(--coding-accent); }
+.recovery [data-variant] { white-space: normal; overflow-wrap: anywhere; }
+.budget { display: grid; grid-template-columns: repeat(auto-fit, minmax(min(118px, 100%), 1fr)); gap: 4px; background: var(--coding-rail); margin-top: 12px; border-radius: var(--fdo-radius); }
+.budget > div { padding: 10px; }
+.budget strong { font: var(--fdo-text); font-weight: 600; }
+.summary { margin-block: 12px; }
+.summary [data-variant] { max-width: 100%; white-space: normal; overflow-wrap: anywhere; }
+.summary p { margin: 6px 0; }
+.summaryProgress { display: flex; flex-wrap: wrap; align-items: center; gap: 8px 12px; }
+.summaryProgress [role="status"] { flex: 1 1 12rem; min-width: 0; }
+.summary .summaryProgress [data-variant] { flex: none; white-space: nowrap; overflow-wrap: normal; }
+@container policy (max-width: 365px) {
+    .budget { grid-template-columns: 1fr; padding: 6px; }
+    .budget > div { display: flex; align-items: baseline; justify-content: space-between; padding: 2px 5px; }
+    .budget strong { order: 1; }
+}
 .settings pre, .source code { color: var(--coding-ink); background: var(--coding-entry); box-shadow: none; border-radius: 6px; font: 12px/1.6 ui-monospace,monospace; }
 .settings pre { padding: 12px; white-space: pre-wrap; overflow-wrap: anywhere; max-height: 42vh; overflow: auto; margin: 10px 0; }
 .source code { font-size: 11px; padding: 3px; }

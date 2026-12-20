@@ -66,8 +66,22 @@ test('floating assistant preserves its draft, shares the IDE session, and redock
             win.webContents.setZoomFactor(1);
             win.setContentSize(...size);
         }, originalSize);
-        await editor.getByRole('tab', {name: 'Build', exact: true}).click();
-        await expect(taskMonitor).toHaveCount(0);
+        const stripGeometry = () => tab.evaluate(element => {
+            const list = element.closest('[role="tablist"]');
+            const row = list.getBoundingClientRect();
+            return [...list.querySelectorAll('[role="tab"]')].map(tab => {
+                const {x, y, width, height} = tab.getBoundingClientRect();
+                return [x, y, width, height, y - row.y];
+            });
+        });
+        const baseline = await stripGeometry();
+        for (const name of [/^Problems/, /^Test$/, /^Build$/]) {
+            const target = editor.getByRole('tab', {name});
+            await target.click();
+            await expect(taskMonitor).toHaveCount(0);
+            await expect(target).toHaveCSS('outline-style', 'none');
+            expect(await stripGeometry()).toEqual(baseline);
+        }
         await tab.click();
         await expect(taskMonitor).toBeVisible();
         expect(await app.evaluate(({BrowserWindow}) => BrowserWindow.getAllWindows().filter(w => w.webContents.getURL() === 'about:blank').length)).toBe(1);
@@ -314,8 +328,16 @@ test('floating assistant preserves its draft, shares the IDE session, and redock
         await working.getByRole('navigation', {name: 'Task sections'}).getByRole('button', {name: 'Conversation'}).click();
         await expect(working.getByTestId('ai-coding-request-progress')).toBeVisible();
         await expect(working.getByTestId('ai-coding-request-progress')).toBeInViewport();
-        await expect(working.getByTestId('ai-coding-request-progress').getByRole('list', {name: 'Coding activity'})).toBeVisible();
+        // Only the conversation scrolls. Detailed logs are available in Agent execution.
+        await expect(working.getByTestId('ai-coding-request-progress').getByRole('progressbar')).toBeVisible();
         const monitor = working.getByTestId('ai-coding-request-progress');
+        await expect(working.locator('#prompt-input')).toBeHidden();
+        await expect(working.getByRole('button', {name: 'View progress'})).toHaveCount(0);
+        const bottomGap = () => monitor.evaluate(element => {
+            const panel = element.previousElementSibling;
+            return panel.scrollHeight - panel.clientHeight - panel.scrollTop;
+        });
+        await expect.poll(bottomGap).toBeLessThanOrEqual(1);
         const beforeScroll = await monitor.boundingBox();
         const surface = await monitor.evaluate(element => {
             const scroll = element.previousElementSibling;
@@ -332,15 +354,27 @@ test('floating assistant preserves its draft, shares the IDE session, and redock
         await working.screenshot({path: testInfo.outputPath('execution-monitor-light.png')});
         await working.getByLabel(appearance).selectOption('dark');
         expect(await nativeSource()).toBe('system');
-        await monitor.getByRole('button', {name: 'Collapse execution progress'}).click();
-        await expect(monitor.getByRole('list', {name: 'Coding activity'})).toBeHidden();
-        await monitor.getByRole('button', {name: 'Expand execution progress'}).click();
-        await expect(monitor.getByRole('list', {name: 'Coding activity'})).toBeVisible();
-        await expect.poll(() => monitor.getByRole('list', {name: 'Coding activity'}).evaluate(list =>
-            getComputedStyle(list.parentElement).opacity)).toBe('1');
+        const checkMonitor = async () => {
+            await expect(monitor.getByRole('list', {name: 'Coding activity'})).toHaveCount(0);
+            expect(await monitor.evaluate(element => [element, ...element.querySelectorAll('*')].every(node =>
+                !['scroll', 'auto'].includes(getComputedStyle(node).overflowY) || node.scrollHeight <= node.clientHeight
+            ))).toBe(true);
+            await expect(working.getByRole('button', {name: 'Stop', exact: true})).toBeInViewport();
+        };
+        await checkMonitor();
+        await monitor.evaluate(element => { element.previousElementSibling.scrollTop = 120; });
+        await monitor.getByRole('button', {name: 'View execution details'}).click();
+        await expect(execution).toBeVisible();
+        await working.getByRole('button', {name: 'Back to conversation', exact: true}).click();
+        await expect(monitor).toBeVisible();
+        await expect.poll(() => monitor.evaluate(element => element.previousElementSibling.scrollTop)).toBe(120);
+        await working.getByRole('button', {name: 'Jump to latest', exact: true}).click();
+        await expect.poll(bottomGap).toBeLessThanOrEqual(1);
+        await expect(working.getByRole('button', {name: 'Jump to latest', exact: true})).toHaveCount(0);
         await app.evaluate(({BrowserWindow}) => {
             BrowserWindow.getAllWindows().find(window => window.webContents.getURL() === 'about:blank').setContentSize(360, 500);
         });
+        await checkMonitor();
         await working.screenshot({path: testInfo.outputPath('execution-monitor-narrow.png'), scale: 'css'});
         await expect.poll(async () => monitor.evaluate(element => {
             const panel = element.parentElement.getBoundingClientRect();
@@ -363,8 +397,11 @@ test('floating assistant preserves its draft, shares the IDE session, and redock
             stream.enqueue(new TextEncoder().encode(events.map(event => `data: ${JSON.stringify(event)}\n\n`).join('')));
             stream.close();
         }, {index, text});
-        await reply(0, 'Fixture response survived moving the assistant.');
+        const longReply = Array.from({length: 60}, (_, i) => '- Verified export ' + i).join('\n') + '\n\n';
+        await reply(0, longReply + 'Fixture response survived moving the assistant.');
         await expect(editor.getByTestId('ai-coding-response')).toContainText('Fixture response survived moving the assistant.');
+        const transcript = editor.locator('[data-assistant-thread]');
+        await expect.poll(() => transcript.evaluate(panel => panel.scrollHeight - panel.scrollTop - panel.clientHeight)).toBeLessThanOrEqual(1);
         await switchTask(editor, secondId);
         await expect(prompt).toHaveValue('Independent draft while the first request runs');
         await expect(editor.getByTestId('ai-coding-response')).toHaveCount(0);
@@ -383,8 +420,15 @@ test('floating assistant preserves its draft, shares the IDE session, and redock
         await expect(editor.getByRole('button', {name: 'Stop', exact: true})).toHaveCount(0);
         await switchTask(editor, 'workspace');
         await expect(editor.getByRole('button', {name: 'Stop', exact: true})).toBeVisible();
-        await reply(1, 'The entry point is intact.');
+        await transcript.evaluate(panel => { panel.scrollTop = 100; });
+        const jump = editor.getByRole('button', {name: 'Jump to latest', exact: true});
+        await expect(jump).toBeInViewport();
+        await reply(1, longReply + 'The entry point is intact.');
         await expect(editor.getByTestId('ai-coding-response')).toContainText('The entry point is intact.');
+        await expect.poll(() => transcript.evaluate(panel => panel.scrollTop)).toBe(100);
+        await expect(jump).toBeInViewport();
+        await jump.click();
+        await expect.poll(() => transcript.evaluate(panel => panel.scrollHeight - panel.scrollTop - panel.clientHeight)).toBeLessThanOrEqual(1);
         await switchTask(editor, secondId);
         await expect(editor.getByTestId('ai-coding-response')).toHaveCount(0);
     } finally {await closeElectronApp(app);}

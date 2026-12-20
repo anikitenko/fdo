@@ -180,6 +180,7 @@ contextBridge.exposeInMainWorld('electron', {
         fixCode: (data) => ipcRenderer.invoke(AiCodingAgentChannels.FIX_CODE, data),
         smartMode: (data) => ipcRenderer.invoke(AiCodingAgentChannels.SMART_MODE, data),
         planCode: (data) => ipcRenderer.invoke(AiCodingAgentChannels.PLAN_CODE, data),
+        compressContext: data => ipcRenderer.invoke(AiCodingAgentChannels.COMPRESS_CONTEXT, data),
         getGenerationCheckpoint: data => ipcRenderer.invoke(AiCodingAgentChannels.GET_GENERATION_CHECKPOINT, data),
         discardGenerationCheckpoint: data => ipcRenderer.invoke(AiCodingAgentChannels.DISCARD_GENERATION_CHECKPOINT, data),
         answerDecision: data => ipcRenderer.invoke(AiCodingAgentChannels.ANSWER_DECISION, data),

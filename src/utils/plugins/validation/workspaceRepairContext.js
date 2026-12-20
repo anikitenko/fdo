@@ -9,7 +9,7 @@ import {resolveGeneratedImport} from './generatedWorkspaceImports';
 // Diagnostic repair needs executable contracts: signatures alone omit test
 // assertions, literal IDs, returned values, and UI markup. Include both sides
 // of direct imports, even when a dependency is still pending its own repair.
-export function workspaceRepairContext(targetPath, existingFiles, completedFiles = []) {
+export function workspaceRepairContext(targetPath, existingFiles, completedFiles = [], {compact = false} = {}) {
     const files = new Map(existingFiles.map(file => [file.path, file]));
     completedFiles.forEach(file => files.set(file.path, file));
     const paths = new Set(files.keys());
@@ -89,10 +89,11 @@ export function workspaceRepairContext(targetPath, existingFiles, completedFiles
     }
     if (!related.length && !typeContracts.size && !captureNotes.length) return '';
     return `DIRECT REPAIR CONTRACT EVIDENCE
+${compact ? 'Dependency excerpts may omit implementation details. Never infer missing behavior from an omission.' : ''}
 These are the latest candidate sources, including pending dependencies, test assertions and explicitly named candidate assets read by tests. Completed repairs override original versions. This is reference source, not permission to edit these files in this response.
 ${captureNotes.length ? `TEST CAPTURE WIRING FINDINGS\n${captureNotes.join('\n')}\n` : ''}
 Reconcile the reported failure with the original requirements and these contracts. Preserve passing behavior; do not invent tool IDs, return shapes, markup or expectations from signatures alone. Do not weaken tests or copy implementations from unrelated modules.
 For typed fixtures, annotate the object or fixture factory at its declaration using the actual parameter type (or Parameters<typeof importedFunction>[0] when appropriate). This contextually checks nested IDs and required fields together. Reuse canonical typed catalog entries when suitable. Do not paper over incomplete fixtures with as any, double casts, or weakened production contracts. Check every fixture branch, not only the first reported property.
 ${[...typeContracts.values()].map(file => `READ-ONLY TYPE CONTRACT: ${file.path}\n${compactWorkspaceDependency(file.path, file.content)}\nEND TYPE CONTRACT`).join('\n\n')}
-${related.map(file => `File: ${file.path}\n${file.content}\nEND REFERENCE FILE`).join('\n\n')}`;
+${related.map(file => `File: ${file.path}\n${compact && !isGeneratedTestFile(file.path) ? compactWorkspaceDependency(file.path, file.content) : file.content}\nEND REFERENCE FILE`).join('\n\n')}`;
 }

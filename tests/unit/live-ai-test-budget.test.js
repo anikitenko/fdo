@@ -216,3 +216,14 @@ describe('validated progress in automatic live budgeting', () => {
         expect(state(auto)).toMatchObject({validatedFiles: 1, ceiling: 51});
     });
 });
+
+test('live repair allowance follows unfinished paths and prior usage, without renewal on a stalled resume', () => {
+    const {planLiveRepair} = require('../e2e/helpers/repairBudget.cjs');
+    const repair = {pending: ['/a', '/b'], completed: [{path:'/ready'}], usage: {requests:1, tokens:500}};
+    const measurements = ['/a','/b'].map(step => ({step, requiredBytes:300, responseTokens:50}));
+    const first = planLiveRepair(repair, measurements);
+    expect(first).toMatchObject({requests:3, limits:{maxRequests:4, maxTokens:1550}});
+    expect(planLiveRepair({...repair, usage:{requests:2, tokens:850}}, measurements, first)).toBe(first);
+    expect(planLiveRepair({...repair, pending:[]}, measurements)).toBeNull();
+    expect(() => planLiveRepair(repair, [])).toThrow('Missing live step');
+});

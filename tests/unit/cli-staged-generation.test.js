@@ -24,7 +24,7 @@ jest.mock('electron', () => ({app: {getVersion: () => '1.0', getPath: jest.fn(),
 jest.mock('../../src/utils/persistence/store', () => ({settings: {get: jest.fn(), set: jest.fn()}}));
 jest.mock('../../src/utils/ai/codex/codexCli', () => ({resolveCodexCliInvocation: jest.fn(async () => ({command: '/fdo/codex', args: [], native: true, source: 'bundled', version: '0.162.1', execCapabilities: {supportsSandbox: true, supportsSkipGitRepoCheck: true, supportsModel: true}}))}));
 jest.mock('../../src/utils/ai/generation/geminiCli', () => ({resolveGeminiCliInvocation: jest.fn(async () => ({command: '/electron', args: ['/external/gemini.js'], bundled: false}))}));
-jest.mock('../../src/utils/plugins/security/pluginAssistantIsolation', () => ({CODEX_PROPOSAL_FEATURES: ['shell_tool', 'unified_exec', 'view_image', 'code_mode_host'], createPluginAssistantIsolation: async (invocation, _provider, _hostPaths, options) => ({command: invocation.command, args: [], options: {cwd: '/private/empty', shell: false}, skillNames: options?.codexSkills?.map(skill => skill.name), setActiveSkills: async () => {}, cleanup: () => mockIsolationCleanup()})}));
+jest.mock('../../src/utils/plugins/security/pluginAssistantIsolation', () => ({CODEX_PROPOSAL_FEATURES: ['shell_tool', 'unified_exec', 'view_image', 'code_mode_host'], createPluginAssistantIsolation: async (invocation, _provider, _hostPaths, options) => ({command: invocation.command, args: [], options: {cwd: invocation.testWorkspace || '/private/empty', shell: false}, skillNames: options?.codexSkills?.map(skill => skill.name), setActiveSkills: async () => {}, cleanup: () => mockIsolationCleanup()})}));
 jest.mock('../../src/utils/sdk/installedSdkValidation', () => ({createInstalledSdkValidator: () => {const validate = () => []; validate.capabilities = {sdkVersion: 'test', fingerprint: 'test'}; validate.plan = () => []; return validate;}}));
 jest.mock('../../src/utils/ai/generation/codingWorkspaceGeneration', () => ({
     validateWorkspaceFile: jest.requireActual('../../src/utils/ai/generation/codingWorkspaceGeneration').validateWorkspaceFile,
@@ -403,6 +403,61 @@ test('ZIP repair evidence is equivalent across Codex CLI and API, with private d
         expect(new Set(previews.map(p => p.excerpt)).size).toBe(1);
         expect(new Set(previews.map(p => p.destination)).size).toBe(2);
     } finally {
+        await fs.rm(directory, {recursive: true, force: true});
+    }
+});
+
+test('Codex receives selected skill, reference data and a private temporary image for the same turn', async () => {
+    const directory = await fs.mkdtemp(path.join(os.tmpdir(), 'fdo-image-test-'));
+    const home = process.env.CODEX_HOME;
+    const assistant = {id: 'cli', purpose: 'coding', provider: 'codex-cli', model: 'vision-model'};
+    const invocation = {command: '/fdo/codex', args: [], native: true, testWorkspace: directory,
+        execCapabilities: {supportsSandbox: true, supportsImage: true, supportsModel: true}};
+    const image = 'data:image/png;base64,iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAQAAAC1HAwCAAAAC0lEQVR42mP8/x8AAusB9Y9Zxz0AAAAASUVORK5CYII=';
+    const messageContext = [{type:'skill', name:'team-review', content:''},
+        {type:'attachment',name:'prices.txt',content:'cost=15\npassword=mock-password'}];
+    try {
+        process.env.CODEX_HOME = directory;
+        await fs.writeFile(path.join(directory,'models_cache.json'), JSON.stringify({fetched_at:new Date().toISOString(),
+            models:[{slug:assistant.model, input_modalities:['text','image']}]}));
+        settings.get.mockImplementation((key, fallback) => key === 'ai.coding' ? [assistant] : key === 'ai.codexSkills'
+            ? [{enabled:true, assistantIds:['cli'], content:'---\nname: team-review\ndescription: Review conventions\n---\nREVIEW_BODY'}] : fallback);
+        resolveCodexCliInvocation.mockResolvedValue(invocation);
+        let supplied, file, permission, bytes;
+        spawn.mockReset().mockImplementationOnce((_, args) => {
+            file = args[args.indexOf('--image') + 1];
+            const child = Object.assign(new EventEmitter(), {kill:jest.fn(), stdout:new EventEmitter(), stderr:new EventEmitter(), stdin:new EventEmitter()});
+            child.stdin.end = async prompt => {
+                supplied = prompt;
+                try {
+                    permission = (await fs.stat(file)).mode & 0o777;
+                    bytes = await fs.readFile(file);
+                    child.stdout.emit('data', Buffer.from('Received the selected context.'));
+                } finally {child.emit('close',0);}
+            };
+            return child;
+        });
+        registerAiCodingAgentHandlers();
+        const handler = ipcMain.handle.mock.calls.find(([channel]) => channel === AiCodingAgentChannels.EXPLAIN_CODE)[1];
+        const event = {sender:Object.assign(new EventEmitter(),{isDestroyed:()=>false}),senderFrame:{send:jest.fn(),isDestroyed:()=>false,detached:false}};
+        const payload = {requestId:'context-with-image',assistantId:'cli',prompt:'Explain the price.',messageContext,image};
+        const result = await handler(event, payload);
+        expect(result).toMatchObject({success:true});
+        expect(spawn).toHaveBeenCalledTimes(1);
+        expect(path.dirname(file)).toBe(directory);
+        expect(permission).toBe(0o600);
+        expect(bytes.toString('base64')).toBe(image.split(',')[1]);
+        await expect(fs.stat(file)).rejects.toMatchObject({code:'ENOENT'});
+        expect(supplied).toContain('cost=15');
+        expect(supplied).not.toMatch(/mock-password|base64,/);
+        expect(supplied).toContain('Loaded for this step: ["team-review"]');
+        expect(event.senderFrame.send.mock.calls.some(([,data]) => data.metadata?.skills?.includes('team-review'))).toBe(true);
+        invocation.execCapabilities.supportsImage = false;
+        expect((await handler(event, {...payload, requestId:'unsupported-image'})).success).toBe(false);
+        expect(spawn).toHaveBeenCalledTimes(1);
+    } finally {
+        if (home === undefined) delete process.env.CODEX_HOME;
+        else process.env.CODEX_HOME = home;
         await fs.rm(directory, {recursive: true, force: true});
     }
 });

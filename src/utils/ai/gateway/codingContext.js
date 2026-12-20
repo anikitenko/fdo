@@ -6,7 +6,7 @@ import {skillRevisions} from '../../persistence/memoryDependencies';
 import {createHash} from 'node:crypto';
 import {readPluginAcceptanceCriteria} from '../../plugins/authoring/pluginAcceptanceCriteria';
 import {readSkillFingerprint} from '../../sdk/pluginGuideFingerprint';
-import {destination, providerProfile} from './providerProfile';
+import {destination, providerProfile, IMAGE_ALLOWANCE} from './providerProfile';
 import {assertLocal} from './providerRoute';
 import {maskPromptSecrets} from './promptSecrets';
 import {shortcutLabels} from './decisionMemory';
@@ -77,7 +77,7 @@ export function createCodingContext({files, intent, targets, primary, read, libr
     return async function assemble({assistant, prompt, step, reserve = 0, outputTokens, image, routed, skills = []}) {
         prompt = withoutRepairReferences(prompt);
         const profile = providerProfile(assistant);
-        const budget = (profile.context - outputTokens - (image ? 1500 : 0)) * 3;
+        const budget = (profile.context - outputTokens - (image ? IMAGE_ALLOWANCE : 0)) * 3;
         const task = item('request', 'task', 'host contracts, scope, request, source and diagnostics', 100, prompt);
         const records = [];
         function record({text, ...metadata}, action, reason) {
@@ -88,7 +88,8 @@ export function createCodingContext({files, intent, targets, primary, read, libr
         const checks = [];
         let failures = [];
         const skillStamp = revision(JSON.stringify(skillRevisions(skills)));
-        const report = () => inspect({destination: label(assistant), items: records, checks, ...(failures.length && {failures}),
+        const report = (requiredBytes = required) => inspect({destination: label(assistant), step, items: records, checks, ...(failures.length && {failures}),
+            budget: {contextTokens: profile.context, responseTokens: outputTokens, requiredBytes, maxInputBytes: Math.max(0, budget)},
             citations: citations.map(({id, revision, changes}) => ({id, revision, changes}))});
         const required = bytes(prompt) + reserve;
         if (required > budget) {
@@ -259,7 +260,10 @@ export function createCodingContext({files, intent, targets, primary, read, libr
             },
             verify(actualBytes) {
                 assertLocal(assistant, localOnly() || primary.routing?.localOnly || assistant.localOnly);
-                if (actualBytes > budget) throw overflow();
+                if (actualBytes > budget) {
+                    report(actualBytes);
+                    throw overflow();
+                }
                 if (block && !current()) throw new Error('Coding context changed. Start a new request with the current workspace.');
                 if (shared) {
                     if (includeLesson) {
@@ -279,7 +283,9 @@ export function createCodingContext({files, intent, targets, primary, read, libr
                         throw new Error('Memory permission expired after an assistant change. Start a new request.');
                     }
                     assertLocal(live, localOnly() || live.localOnly);
-                    if (Math.ceil(actualBytes / 3) + outputTokens + (image ? 1500 : 0) > providerProfile(live).context) throw overflow();
+                    if (Math.ceil(actualBytes / 3) + outputTokens + (image ? IMAGE_ALLOWANCE : 0) > providerProfile({
+                        ...live, modelMetadata: assistant.modelMetadata || live.modelMetadata,
+                    }).context) throw overflow();
                 }
             },
         };

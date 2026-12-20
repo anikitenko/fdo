@@ -4,7 +4,7 @@ import {MAX_PROVIDER_RETRY_WAIT_MS} from '../generation/codingRequestPolicy.cjs'
 const transientCodes = new Set(["overloaded_error", "server_error", "internal_server_error", "service_unavailable", "rate_limit_error", "rate_limit_exceeded",
     // FDO's own post-first-content watchdog: the stream hung mid-transfer or
     // trickled past the completion budget. The transport faulted, not the
-    // model, so the one bounded retry may replay the atomic workspace step.
+    // model. Only replay the atomic step within the shared recovery budget.
     "stream_stalled", "stream_incomplete"]);
 // Native SDK HTTP status, not a timeout keyword in generated text. Keep SDK
 // retries disabled: the application owns backoff, cancellation and accounting.
@@ -87,29 +87,32 @@ export function isAiCodingProviderTimeoutError(error) {
 export async function withCodingTransientRecovery({run, onRetry, onRetryStarted = () => {}, isCancelled = () => false,
     budget = {remaining: 1}, wait = waitForRetry, random = Math.random, shouldRetry = () => true,
     maxRetryDelayMs = MAX_PROVIDER_RETRY_WAIT_MS}) {
-    try {
-        return await run(budget.remaining > 0);
-    } catch (error) {
-        if (budget.remaining <= 0 || !isAiCodingTransientError(error) || isCancelled() || !shouldRetry(error)) throw error;
-        const retryAfterMs = providerRetryAfterMs(error);
-        // Never shorten a provider's wait hint to fit our automatic-retry
-        // ceiling. A long reset requires a later user-initiated request.
-        if (retryAfterMs > maxRetryDelayMs) throw error;
-        // A rate limit clears more slowly than a server blip: keep the retry
-        // count identical, but wait past the limit window instead of spending
-        // the single retry against the same wall.
-        const fallbackDelayMs = (Number(error?.status) || flattenedGatewayStatus(error?.message)) === 429 || isWorkerCapacityError(error)
-            ? 8000 + Math.floor(random() * 5000)
-            : 2000 + Math.floor(random() * 1000);
-        const delayMs = Math.max(fallbackDelayMs, retryAfterMs || 0);
-        if (delayMs > maxRetryDelayMs) throw error;
-        budget.remaining--;
-        await onRetry({delayMs});
+    const adaptive = typeof budget.canWait === 'function';
+    let waited = 0;
+    for (let retry = 0; ; retry++) {
+        let error;
+        try { return await run(adaptive || budget.remaining > 0); }
+        catch (failure) { error = failure; }
+        if ((!adaptive && budget.remaining <= 0) || !isAiCodingTransientError(error) ||
+            isCancelled() || !shouldRetry(error)) throw error;
+        const hint = providerRetryAfterMs(error) || 0;
+        const limited = (Number(error?.status) || flattenedGatewayStatus(error?.message)) === 429 ||
+            /^rate_limit/.test(error?.code || '') || isWorkerCapacityError(error);
+        const base = limited ? 8000 + Math.floor(random() * 5000) : 2000 + Math.floor(random() * 1000);
+        const delayMs = Math.max(base * 2 ** retry, hint);
+        // Never shorten Retry-After. A long reset belongs to the developer.
+        if (waited + delayMs > maxRetryDelayMs || (adaptive && !budget.canWait(delayMs))) throw error;
+        if (!adaptive) budget.remaining--;
+        waited += delayMs;
+        await onRetry(adaptive ? {delayMs, number: retry + 1, limited} : {delayMs});
         if (isCancelled()) throw error;
-        await wait(delayMs, isCancelled);
+        const pause = () => wait(delayMs, isCancelled);
+        if (adaptive) {
+            if (!await budget.wait(pause)) throw error;
+        } else await pause();
         if (isCancelled()) throw error;
         await onRetryStarted();
         if (isCancelled()) throw error;
-        return run(false);
+        if (!adaptive && !budget.remaining) return run(false);
     }
 }

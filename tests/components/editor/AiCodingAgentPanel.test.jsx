@@ -19,6 +19,7 @@ import {getPendingFiles, stagePendingFiles} from "../../../src/components/editor
 import AiPendingFiles from "../../../src/components/editor/AiPendingFiles";
 import BuildOutputTerminalComponent from "../../../src/components/editor/BuildOutputTerminalComponent";
 import {DEPLOYMENT_REVIEW_PROMPT} from '../../../src/utils/plugins/deployment/workspaceDeployment';
+import {historyStorageKey} from '../../../src/components/editor/utils/aiCodingAgentHistory';
 
 const mockAppToasterShow = jest.fn();
 
@@ -157,6 +158,192 @@ test('General settings pet opens Conversation and focuses the newly mounted requ
     fireEvent.click(await screen.findByRole('button', {name: 'FDO pet · Focus request field'}));
     await waitFor(() => expect(document.getElementById('prompt-input')).toHaveFocus());
     expect(window.electron.aiCodingAgent.smartMode).not.toHaveBeenCalled();
+});
+
+test('Agent settings lets you change the assistant for the current task', async () => {
+    window.electron.settings.ai.getAssistants.mockResolvedValueOnce([
+        {id: 'assistant-1', name: 'Codex', provider: 'codex-cli', model: 'gpt-5.4-mini', purpose: 'coding', default: true},
+        {id: 'assistant-2', name: 'OpenAI', provider: 'openai', model: 'gpt-4.1', purpose: 'coding'},
+    ]);
+    render(<TestHarness writeGate={jest.fn()} taskSection="Agent settings"/>);
+    const assistant = await screen.findByRole('combobox', {name: 'AI Assistant'});
+    expect(assistant).toBeEnabled();
+    fireEvent.change(assistant, {target: {value: 'assistant-2'}});
+    await waitFor(() => expect(assistant).toHaveValue('assistant-2'));
+});
+
+test('context overflow offers explicit assistant and request recovery without resending', async () => {
+    const overflow = 'Required coding context and response allowance exceed this assistant’s context limit. Narrow the task or choose a larger context. No request was sent.';
+    window.electron.settings.ai.getAssistants.mockResolvedValueOnce([
+        {id: 'assistant-1', name: 'Compact', provider: 'openai', model: 'small-context', purpose: 'coding', default: true},
+        {id: 'assistant-2', name: 'Roomy', provider: 'openai', model: 'large-context', purpose: 'coding'},
+    ]);
+    window.electron.aiCodingAgent.smartMode.mockResolvedValueOnce({success: false, error: overflow});
+    render(<TestHarness/>);
+    const request = await screen.findByLabelText(/Describe what you want to do/i);
+    fireEvent.change(request, {target: {value: 'Explain this plugin'} });
+    fireEvent.click(screen.getByRole('button', {name: 'Submit'}));
+    expect(await screen.findByText(/This request needs a smaller context/)).toBeInTheDocument();
+    const assistant = screen.getByRole('combobox', {name: 'AI Assistant'});
+    fireEvent.click(screen.getByRole('button', {name: 'Choose a larger-context assistant'}));
+    expect(assistant).toHaveFocus();
+    fireEvent.change(assistant, {target: {value: 'assistant-2'}});
+    expect(assistant).toHaveValue('assistant-2');
+
+    fireEvent.click(screen.getByRole('button', {name: 'Edit and narrow this request'}));
+    await waitFor(() => expect(request).toHaveFocus());
+    expect(request).toHaveValue('Explain this plugin');
+    expect(window.electron.aiCodingAgent.smartMode).toHaveBeenCalledTimes(1);
+    expect(virtualFS.setFileContent).not.toHaveBeenCalled();
+});
+
+test('context recovery sends a narrowed request with the same assistant and omits old conversation', async () => {
+    const overflow = 'Required coding context and response allowance exceed this assistant’s context limit. Narrow the task or choose a larger context. No request was sent.';
+    window.electron.settings.ai.getAssistants.mockResolvedValueOnce([
+        {id: 'assistant-1', name: 'Compact', provider: 'openai', model: 'small-context', purpose: 'coding', default: true},
+    ]);
+    window.electron.aiCodingAgent.smartMode.mockResolvedValueOnce({success: false, error: overflow})
+        .mockImplementationOnce(async ({requestId}) => ({success: true, requestId, content: 'Focused answer.'}));
+    function Workbench() {
+        const [section, setSection] = React.useState('Conversation');
+        return <TestHarness taskSection={section} onNavigate={setSection}/>;
+    }
+    render(<Workbench/>);
+    const request = await screen.findByLabelText(/Describe what you want to do/i);
+    fireEvent.change(request, {target: {value: 'Explain the whole workspace'} });
+    fireEvent.click(screen.getByRole('button', {name: 'Submit'}));
+    expect(await screen.findByText('This request needs a smaller context')).toBeInTheDocument();
+
+    const requestId = window.electron.aiCodingAgent.smartMode.mock.calls[0][0].requestId;
+    const budget = {requiredBytes: 24000, maxInputBytes: 18000, contextTokens: 8192, responseTokens: 2192};
+    act(() => {
+        streamHandlers.delta({requestId, type: 'coding-context', report: {items: [], budget}});
+        streamHandlers.delta({requestId: 'obsolete', type: 'coding-context', report: {items: [], budget: {...budget, requiredBytes: 90000}}});
+    });
+    fireEvent.click(screen.getByRole('button', {name: 'Review context for this assistant'}));
+    const revised = await screen.findByLabelText('Revised request');
+    expect(revised).toHaveValue('Explain the whole workspace');
+    expect(screen.getByText('6,000 bytes')).toBeVisible();
+    fireEvent.change(revised, {target: {value: 'Explain only the README title'} });
+    fireEvent.change(screen.getByLabelText('Project file context'), {target: {value: 'none'} });
+    fireEvent.click(screen.getByRole('button', {name: 'Review and send to Compact'}));
+
+    await waitFor(() => expect(window.electron.aiCodingAgent.smartMode).toHaveBeenCalledTimes(2));
+    const retry = window.electron.aiCodingAgent.smartMode.mock.lastCall[0];
+    expect(retry).toMatchObject({assistantId: 'assistant-1', prompt: 'Explain only the README title'});
+    expect(retry.context).not.toContain('Explain the whole workspace');
+    expect(window.electron.aiCodingAgent.smartMode).toHaveBeenCalledTimes(2);
+    expect(virtualFS.setFileContent).not.toHaveBeenCalled();
+});
+
+test('workspace repair context overflow exposes recovery actions in its operation summary', async () => {
+    const overflow = 'Required coding context and response allowance exceed this assistant’s context limit. Narrow the task or choose a larger context. No request was sent.';
+    virtualFS.getLatestContent.mockReturnValue({'/view.ts': 'export const value = 1;', '/package.json': '{"name":"plugin"}'});
+    runPluginTests.mockResolvedValue({success: true, skipped: false});
+    window.electron.plugin.checkPublishing.mockResolvedValue({valid: false, errors: [
+        'MISSING_FEATURE: package.json: Add "aiDesktopSessions" to fdo.compatibility.features.',
+    ]});
+    window.electron.aiCodingAgent.smartMode.mockImplementation(async ({requestId}) => ({
+        success: true, requestId, content: JSON.stringify({status: 'completed', summary: 'Review completed.', limitations: [],
+            findings: [{file: '/view.ts', severity: 'error', issue: 'Incorrect value', evidence: 'value = 1', repair: 'Fix value'}]}),
+    }));
+    const repairToken = {id: 'rose-review', sequence: 3};
+    virtualFS.sandboxName = 'rose-workspace';
+    window.electron.aiCodingAgent.gatewayTask = jest.fn().mockResolvedValue({success: true, value: null});
+    window.electron.aiCodingAgent.planCode.mockResolvedValue({success: false, error: overflow, repairToken});
+    render(<TestHarness/>);
+    const review = await screen.findByRole('button', {name: 'Review & repair'});
+    await waitFor(() => expect(review).toBeEnabled());
+    fireEvent.click(review);
+    await waitFor(() => expect(window.electron.aiCodingAgent.planCode).toHaveBeenCalled());
+
+    const error = await screen.findByTestId('ai-coding-error');
+    expect(error).toHaveTextContent('Workspace Repair Could Not Complete');
+    expect(within(error).getByRole('button', {name: 'Review context for this assistant'})).toBeEnabled();
+    expect(within(error).getByRole('button', {name: 'Edit and narrow this request'})).toBeInTheDocument();
+    const agent = window.electron.aiCodingAgent;
+    const investigations = agent.smartMode.mock.calls.length;
+    agent.compressContext = jest.fn().mockResolvedValue({success: true, summary: 'Correct the view value.', sourceCharacters: 120});
+    fireEvent.click(within(error).getByRole('button', {name: 'Review context for this assistant'}));
+    expect(await screen.findByRole('heading', {name: 'Resume repair'})).toBeVisible();
+    fireEvent.click(screen.getByRole('button', {name: /Summarize findings/}));
+    expect(await screen.findByLabelText('Summary preview')).toHaveValue('Correct the view value.');
+    expect(agent.compressContext.mock.calls[0][0].historyContext).toContain('Incorrect value');
+    expect(agent.compressContext.mock.calls[0][0].historyContext).not.toContain('export const value');
+    expect(agent.planCode).toHaveBeenCalledTimes(1);
+    fireEvent.click(screen.getByRole('button', {name: 'Use this summary'}));
+    fireEvent.click(screen.getByRole('button', {name: /Review and send to/}));
+    await waitFor(() => expect(agent.planCode).toHaveBeenCalledTimes(2));
+    expect(agent.smartMode).toHaveBeenCalledTimes(investigations);
+    const retry = agent.planCode.mock.lastCall[0];
+    expect(retry.compactRepairContext).toBe(true);
+    expect(retry.repairTask).toEqual({resume: repairToken});
+    expect(retry.summarizedReview).toBe(true);
+    expect(retry.context).toContain('Correct the view value.');
+    expect(retry.prompt).toContain('Incorrect value');
+    expect(retry.prompt).not.toContain('value = 1');
+    expect(retry.repairPaths).toEqual(agent.planCode.mock.calls[0][0].repairPaths);
+    fireEvent.click(await screen.findByRole('button', {name: 'Review context for this assistant'}));
+    expect(await screen.findByText(/still exceeds the limit/)).toBeVisible();
+    expect(screen.getByLabelText('Summary preview')).toHaveValue('Correct the view value.');
+    expect(screen.queryByRole('button', {name: /Summarize findings/})).toBeNull();
+    expect(agent.compressContext).toHaveBeenCalledTimes(1);
+    expect(virtualFS.setFileContent).not.toHaveBeenCalled();
+});
+
+test.each(['preflight', 'overflow'])('restored repair %s keeps the latest checkpoint and ignores a cancelled summary', async mode => {
+    const agent = window.electron.aiCodingAgent;
+    virtualFS.sandboxName = 'restored-rose';
+    virtualFS.getLatestContent.mockReturnValue({'/view.ts': 'export const value = 1;'});
+    const task = {id: 'checkpoint', sequence: 1, workspace: virtualFS.sandboxName, request: 'Fix the calculator',
+        answers: [], findings: ['Wire the calculator display to the SDK action'], steps: [], revision: 'test',
+        pending: ['/view.ts'], repair: {paths: ['/view.ts'], pending: ['/view.ts'], completed: [], questions: [],
+            interactionPaths: [], added: [], checks: [], outstanding: ['tests']}};
+    agent.gatewayTask = jest.fn(async () => ({success: true, value: {...task}}));
+    agent.planCode.mockImplementation(async () => ({success: false, error: 'Context window is full',
+        repairToken: {id: task.id, sequence: ++task.sequence}}));
+    let finish;
+    agent.compressContext = jest.fn(() => new Promise(resolve => { finish = resolve; }));
+    render(<TestHarness/>);
+    if (mode === 'preflight') {
+        fireEvent.click(await screen.findByRole('button', {name: 'Review context'}));
+        expect(agent.planCode).not.toHaveBeenCalled();
+        expect(screen.queryByText('Optional sources')).toBeNull();
+    } else {
+        fireEvent.click(await screen.findByRole('button', {name: /^Resume with/}));
+        await waitFor(() => expect(agent.gatewayTask.mock.calls.length).toBeGreaterThan(1));
+        fireEvent.click(await screen.findByRole('button', {name: 'Review context for this assistant'}));
+    }
+    fireEvent.click(await screen.findByRole('button', {name: /Summarize findings/}));
+    fireEvent.click(screen.getByRole('button', {name: 'Stop summary'}));
+    await act(async () => finish({success: true, summary: 'Obsolete summary', sourceCharacters: 40}));
+    expect(screen.queryByLabelText('Summary preview')).toBeNull();
+    expect(agent.cancelRequest).toHaveBeenCalledWith({requestId: agent.compressContext.mock.calls[0][0].requestId});
+    fireEvent.click(screen.getByRole('button', {name: /Review and send to/}));
+    const sequence = mode === 'preflight' ? 1 : 2;
+    await waitFor(() => expect(agent.planCode).toHaveBeenCalledTimes(sequence));
+    expect(agent.planCode.mock.lastCall[0]).toMatchObject({repairTask: {resume: {id: task.id, sequence}},
+        compactRepairContext: true, context: ''});
+    expect(agent.smartMode).not.toHaveBeenCalled();
+    expect(virtualFS.setFileContent).not.toHaveBeenCalled();
+});
+
+test('saved conversation thread markers jump to their matching request', async () => {
+    virtualFS.sandboxName = 'threaded-workspace';
+    localStorage.setItem(historyStorageKey(virtualFS.sandboxName), JSON.stringify([
+        {role: 'user', content: 'First request'},
+        {role: 'assistant', content: 'First reply'},
+        {role: 'user', content: 'Second request'},
+    ]));
+    render(<TestHarness writeGate={jest.fn()}/>);
+    const markers = await screen.findByRole('navigation', {name: 'Conversation threads'});
+    const secondThread = within(markers).getByRole('button', {name: 'Jump to thread 2'});
+    const target = document.getElementById(secondThread.getAttribute('aria-controls'));
+    const scrollIntoView = jest.fn();
+    target.scrollIntoView = scrollIntoView;
+    fireEvent.click(secondThread);
+    expect(target).toHaveTextContent('Second request');
+    expect(scrollIntoView).toHaveBeenCalledWith({block: 'start'});
 });
 
 test('Live UI handoff focuses the existing composer without changing or submitting its prompt', async () => {

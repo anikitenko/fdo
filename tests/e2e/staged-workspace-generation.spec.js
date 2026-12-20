@@ -240,8 +240,18 @@ for (const scenario of ['complete', 'incomplete final file', 'invalid plan recov
             // larger ceiling: repeating the budget that just cut the answer off
             // cannot produce a fitting plan. Non-limited retries (invalid JSON
             // or schema shape) keep the 2048-token plan budget.
-            expect(requests.map(request => request.max_tokens)).toEqual(budgetFailure ? retryExhausted ? [2048, 6144] : [2048] : invalidCount === 2 ? (truncated ? [2048, 4096] : [2048, 2048])
-                : [...Array(invalidCount).fill(2048), truncated ? 4096 : 2048, 6144, 6144, ...(incomplete ? [6144] : [])]);
+            // The time, cost and token budget determines the replay count.
+            // Every replay must target only the unfinished final file.
+            if (incomplete) {
+                expect(requests.length).toBeGreaterThan(3);
+                for (const replay of requests.slice(3)) {
+                    expect(replay.messages).toEqual(requests[2].messages);
+                    expect(replay.max_tokens).toBe(6144);
+                }
+            }
+            const initialRequests = incomplete ? requests.slice(0, 3) : requests;
+            expect(initialRequests.map(request => request.max_tokens)).toEqual(budgetFailure ? retryExhausted ? [2048, 6144] : [2048] : invalidCount === 2 ? (truncated ? [2048, 4096] : [2048, 2048])
+                : [...Array(invalidCount).fill(2048), truncated ? 4096 : 2048, 6144, 6144]);
             for (const request of requests) {
                 // Classify by schema shape, not token budget: the escalated
                 // plan retry no longer shares the 2048 value with first plans.
@@ -261,7 +271,12 @@ for (const scenario of ['complete', 'incomplete final file', 'invalid plan recov
             if (invalidCount) expect(requests[1].messages.at(-1).content).toContain('FILE PLAN VALIDATION RETRY');
             if (scenario === 'oversized contract recovery') expect(requests[1].messages.at(-1).content).toContain('has 787 characters; maximum is 240');
             expect(result.success).toBe(success);
-            if (budgetFailure) expect(result.error).toContain('2 requests needed, 1 remaining');
+            if (retryExhausted) {
+                // A blocked replay must preserve the actionable upstream error.
+                expect(result.error).toContain('503');
+                expect(result.error).toContain('Temporarily unavailable');
+                expect(await app.evaluate(() => globalThis.__FDO_E2E_LIVE_AI_BUDGET__.used)).toBe(2);
+            } else if (budgetFailure) expect(result.error).toContain('2 requests needed, 1 remaining');
             if (incomplete) expect(result.error).toContain('stream ended before a completion event');
             if (invalidCount === 2) expect(result.error).toContain('file-plan validation failed after one retry');
             if (success) await expect.poll(() => page.evaluate(() => window.__stageResult.done.length)).toBe(1);
@@ -277,7 +292,7 @@ for (const scenario of ['complete', 'incomplete final file', 'invalid plan recov
             }
             const usage = await page.evaluate(() => window.electron.aiUsage.get({surface: 'coding'}));
             expect(usage.entries).toHaveLength(requests.length);
-            expect(usage.entries.filter(entry => entry.status === 'completed')).toHaveLength(requests.length - (incomplete ? 2 : retryExhausted ? 1 : 0) - (truncated ? invalidCount : 0));
+            expect(usage.entries.filter(entry => entry.status === 'completed')).toHaveLength(incomplete ? 2 : requests.length - (retryExhausted ? 1 : 0) - (truncated ? invalidCount : 0));
         } finally { await closeElectronApp(app); }
     });
 }

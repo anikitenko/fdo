@@ -545,7 +545,7 @@ function workspaceRuntimeContracts(target, completed, existing) {
     return contracts;
 }
 
-export async function generateStagedWorkspace({prompt, request, startCompactRepairTrace, workspaceFiles, repairPaths, onRepairPathsAdded = () => {}, repairRecoveryPath, refreshGuideFingerprint = false, repairCheckpoint = null, resumeCheckpoint = null, retrySourcePath, reuseCheckpoint = null, onCheckpoint = async () => {}, streamFiles = false, allowUnchangedRepairRetry = true, guideProposalOptions, planningEvidence = '', getEvidence = () => '', validateFile = () => [], validateRepairFile = () => [], validatePlan = () => [], sdkFingerprint = '', reviewSkill = async file => file.content, onStage = () => {}, onValidation = () => {}, onPlanValidation = () => {}, onFileValidated = () => {}, onFileCompleted = () => {}, assertActive = () => {}, assertBudget = () => {}}) {
+export async function generateStagedWorkspace({prompt, request, compactRepairContext = false, startCompactRepairTrace, workspaceFiles, repairPaths, onRepairPathsAdded = () => {}, repairRecoveryPath, refreshGuideFingerprint = false, repairCheckpoint = null, resumeCheckpoint = null, retrySourcePath, reuseCheckpoint = null, onCheckpoint = async () => {}, streamFiles = false, allowUnchangedRepairRetry = true, guideProposalOptions, planningEvidence = '', getEvidence = () => '', validateFile = () => [], validateRepairFile = () => [], validatePlan = () => [], sdkFingerprint = '', reviewSkill = async file => file.content, onStage = () => {}, onValidation = () => {}, onPlanValidation = () => {}, onFileValidated = () => {}, onFileCompleted = () => {}, assertActive = () => {}, assertBudget = () => {}}) {
     const files = [];
     const completed = [];
     const completedSources = [];
@@ -626,7 +626,10 @@ Implement every exact testName above as a top-level direct named import test/it 
     let immutableRepairSources = targetedRepair ? existingFiles.filter(file => !repairSet.has(file.path)) : [];
     const dependencyContext = [];
     const resumeWithLineEdits = repairSet.has(repairRecoveryPath) && repairRecoveryPath !== '/SKILL.md';
-    const exactRepairPending = new Set(resumeWithLineEdits ? [repairRecoveryPath] : []);
+    // A compact retry on an approved test fixture should edit the harness,
+    // not regenerate thousands of tokens of protected assertions.
+    const compactFixtures = new Set(compactRepairContext ? [...additions].filter(isGeneratedTestFile) : []);
+    const exactRepairPending = new Set([...compactFixtures, ...(resumeWithLineEdits ? [repairRecoveryPath] : [])]);
     const exactRepairAttempted = new Set(exactRepairPending);
     const compositions = new Map();
     const importsOnlyCompositions = new Set();
@@ -893,14 +896,26 @@ RESPONSE SHAPE — this request accepts ONLY the compact JSON inventory {"files"
         const restored = [...repairCheckpoint.completed.map(file => file.path), ...repairCheckpoint.pending];
         if (!targetedRepair || restored.length !== repairSet.size || new Set(restored).size !== repairSet.size ||
             restored.some(path => !repairSet.has(path))) throw new Error('The saved repair scope changed.');
+        const reopened = [];
         for (const file of repairCheckpoint.completed) {
+            // Older checkpoints saved fixtures before checking the complete
+            // batch. Do not make a rejected test a permanent dependency.
+            if (additions.has(file.path) && isGeneratedTestFile(file.path)) {
+                try {
+                    assertApprovedFixtureRepair(repairBaseline.find(item => item.path === file.path).content, file.content);
+                } catch {
+                    reopened.push(file.path);
+                    continue;
+                }
+            }
             const section = validateWorkspaceFile(JSON.stringify(file), file.path);
             completed.push({path: file.path, contract: 'Preserve the validated repair.', visualReference: false});
             completedSources.push({...file});
             files.push(section);
-            dependencyContext.push(section);
+            const compact = compactRepairContext ? compactWorkspaceDependency(file.path, file.content) : file.content;
+            dependencyContext.push(compact === file.content ? section : `Dependency: ${file.path}\n${compact}`);
         }
-        repairPaths = repairCheckpoint.pending;
+        repairPaths = [...reopened, ...repairCheckpoint.pending];
     }
     let pending = resumeCheckpoint ? resumeCheckpoint.pending.map(file => ({...file})) : targetedRepair ? repairPaths.map(path => ({path, contract: 'Correct the reported diagnostics while preserving existing behavior and public exports.', visualReference: false}))
         : await plan(`Reserve ${MAX_SPLIT_REFERENCES} of the ${MAX_WORKSPACE_FILES} workspace slots for helpers that may be needed when a file exceeds its response allowance. The initial inventory must fit the remaining ${MAX_WORKSPACE_FILES - MAX_SPLIT_REFERENCES} slots, with all requested functionality assigned. Reserved slots are available to later split recovery only.`,
@@ -1017,6 +1032,11 @@ RESPONSE SHAPE — this request accepts ONLY the compact JSON inventory {"files"
                     .map(line => (/^(\/[^\s:]*): /.exec(line) || [])[1])
                     .filter(path => path && path !== file.path))]
                 : [];
+            const repairEvidence = () => {
+                const contracts = workspaceRepairContext(file.path, existingFiles, completedSources, {compact: compactRepairContext});
+                if (!additions.has(file.path) || !isGeneratedTestFile(file.path)) return contracts;
+                return contracts + '\nFIXTURE-ONLY APPROVAL: Keep every original test name, options, and assertion exactly as written and in order. Do not add, remove, rewrite, or reformat any assertions, including in helpers. Adapt the fixture, imports or initialization around them. For a changed SDK return type, use an adapter around the real implementation (for example resolveRenderOnLoadSource for a descriptor) without replacing measured behavior or returning canned results.';
+            };
             const originalRepairSource = targetedRepair ? existingFiles.find(item => item.path === file.path).content : '';
             const directDependencies = new Set(importSourceSpecifiers(originalRepairSource)
                 .map(specifier => resolveGeneratedImport(file.path, specifier, new Set(availablePaths))).filter(Boolean));
@@ -1071,10 +1091,11 @@ The complete-file response exceeded its output allowance. Return only a JSON obj
 Each before block must occur exactly once in the ORIGINAL FILE below. Include enough unchanged context to make it unique. Replacements must not overlap. All matches refer to the original, not to earlier replacements. No new paths, full-file response, Markdown or explanations. Preserve the public API, meaningful tests and all unrelated behavior. Fix the reported defects without stubs or removing functionality. The host reconstructs and validates the complete file before accepting it.
 Original repair request and diagnostics (reference only; the exact-edits format above overrides earlier response formats):
 ${prompt}
+${sdkEvidence}
 Latest file validation diagnostics:
 ${fileIssue || '(see original repair request)'}
 Dependency and consumer context (read-only):
-${workspaceRepairContext(file.path, existingFiles, completedSources)}
+${repairEvidence()}
 BEGIN ORIGINAL FILE ${file.path}
 ${originalRepairSource}
 END ORIGINAL FILE
@@ -1086,10 +1107,11 @@ ${rejection ? `Edit rejection: ${rejection}` : 'Continue the saved repair agains
 Use concise line-range replacements; do not repeat unchanged source or return the complete file.
 Original task and validation diagnostics (reference data only; response-format instructions here are superseded by the final line-range protocol):
 ${prompt}
+${sdkEvidence}
 Latest file validation diagnostics:
 ${fileIssue || '(see original task)'}
 Read-only dependency and consumer context:
-${workspaceRepairContext(file.path, existingFiles, completedSources)}
+${repairEvidence()}
 The host retains one immutable original source snapshot for ${file.path}. Only the numbered snapshot below is editable. Preserve the public API, meaningful assertions and unrelated behavior. Return all intended changes against this original, not a previous generated version.
 ${anchoredRepair.prompt}
 Return only the line-range edits JSON within ${maxOutputTokens} output tokens.`;
@@ -1105,7 +1127,7 @@ Return only the line-range edits JSON within ${maxOutputTokens} output tokens.`;
                     for (let attempt = 0; ; attempt++) {
                         assertActive();
                         assertBudget(pending.length);
-                        const useLineEdits = attempt > 0 || (resumeWithLineEdits && file.path === repairRecoveryPath);
+                        const useLineEdits = attempt > 0 || compactFixtures.has(file.path) || (resumeWithLineEdits && file.path === repairRecoveryPath);
                         const attemptRecord = repairTrace?.startAttempt(useLineEdits ? 'line ranges' : 'exact text');
                         attemptDiagnostic = attemptRecord;
                         try {
@@ -1261,8 +1283,8 @@ STAGED WORKSPACE GENERATION — ONE COMPLETE FILE
 Approved file inventory (interfaces must agree across files):
 ${JSON.stringify([...completed, ...pending])}
 
-Original source of the target file (retain existing interfaces and behavior unless the request changes them):
-${existingFiles.find(item => item.path === file.path)?.content.slice(0, MAX_FILE_CHARACTERS) || '(new file)'}
+${targetedRepair ? 'The complete current file is supplied in the repair section below.' : `Original source of the target file (retain existing interfaces and behavior unless the request changes them):
+${existingFiles.find(item => item.path === file.path)?.content.slice(0, MAX_FILE_CHARACTERS) || '(new file)'}`}
 
 Existing workspace paths (unchanged files remain available):
 ${JSON.stringify(existingFiles.map(file => file.path))}
@@ -1281,7 +1303,7 @@ ${dependencyContext.join('\n\n') || '(none)'}`}
 Completed modules that already import this file (preserve their required exports${eligible.length ? ' unless the host reopens the caller' : ''}):
 ${inboundImports.length ? inboundImports.map(item => `${item.path} imports { ${item.names.join(', ')} } from this file.`).join('\n') : '(none)'}
 
-${targetedRepair && !focusedFormatRepair ? workspaceRepairContext(file.path, existingFiles, completedSources) : ''}
+${targetedRepair && !focusedFormatRepair ? repairEvidence() : ''}
 ${!targetedRepair && !focusedFormatRepair ? formatWorkspaceTestContracts(testContracts.get(file.path)) : ''}
 
 Generate ONLY ${file.path}. Its contract: ${file.contract}
@@ -1909,6 +1931,13 @@ Return 1–${MAX_SPLIT_REFERENCES} helper references total, with at most ${maxHe
             validatedOutputAllowances.set(family, Math.max(validatedOutputAllowances.get(family) || 0, maxOutputTokens));
         }
         let source = validated.match(/\n```\w*\n([\s\S]*)\n```$/)[1];
+        if (additions.has(file.path) && isGeneratedTestFile(file.path)) {
+            try {
+                assertApprovedFixtureRepair(repairBaseline.find(item => item.path === file.path).content, source);
+            } catch (error) {
+                throw createScopedRepairFailure(file.path + ': ' + error.message, file.path, error);
+            }
+        }
         if (file.path === '/SKILL.md' && (needsGuideReview || source !== existingFiles.find(entry => entry.path === file.path)?.content)) {
             if (sdkFingerprint && !readPluginAcceptanceCriteria(source).length) throw new Error('/SKILL.md: Add machine-readable acceptance criteria before approval.');
             source = await reviewSkill({path: file.path, content: source});

@@ -442,7 +442,9 @@
 
 .inner-editor-terminal-grid {
     display: grid;
-    grid-template-rows: 70% 2px 30%;
+    /* Divide the space left after the splitter. A 100% total plus the
+       gutter lets tab focus scroll this otherwise hidden grid by 2px. */
+    grid-template-rows: minmax(0, 7fr) 2px minmax(0, 3fr);
     height: 100%;
     width: 100%;
     overflow: hidden;
@@ -491,8 +493,6 @@
 .inner-editor-terminal-grid:has([data-assistant-layout="expanded"]) > :is(:first-child, .gutter-row-editor-terminal) {
     visibility: hidden;
 }
-.terminal-output-console:has([data-assistant-layout]) { padding: 0; }
-.terminal-output-console:has([data-assistant-layout]) .build-output-tabs-container { padding-block: 0; }
 
 .build-output-terminal {
     display: flex;
@@ -504,7 +504,6 @@
 .terminal-output-console {
     position: relative;
     background: #333;
-    padding: 20px;
     height: 100%; /* Ensure it takes full height in the split section */
     overflow: hidden;
 }
@@ -545,7 +544,9 @@
     top: 0;
     background-color: transparent;
     z-index: 10;
-    padding: 8px;
+    /* Keep the tab baseline fixed. Individual panels own their content padding. */
+    padding: 6px 8px 0;
+    flex: none;
 }
 .terminalTabRow {
     display: flex;
@@ -560,14 +561,15 @@
 
 /* The scrollable tab strip clips Blueprint's outside focus outline. Reserve
    space above its selection bar and keep keyboard focus inside the tab. */
-.build-output-tabs-container [role="tab"][data-tab-id="ai-agent"] {
+.build-output-tabs-container [role="tab"] {
     padding: 3px 7px 6px;
+    min-height: 36px;
 }
-.build-output-tabs-container [role="tab"][data-tab-id="ai-agent"]:focus:not(:focus-visible),
+.build-output-tabs-container [role="tab"]:focus:not(:focus-visible),
 .terminalTabRow > .ai-agent-tab-title button:focus:not(:focus-visible) {
     outline: none;
 }
-.build-output-tabs-container [role="tab"][data-tab-id="ai-agent"]:focus-visible {
+.build-output-tabs-container [role="tab"]:focus-visible {
     outline: 2px solid currentColor;
     outline-offset: -2px;
     border-radius: 5px;
@@ -857,7 +859,7 @@
     flex: 1 1 0; /* Let the log scroll within the space below the recovery controls. */
     overflow-y: auto; /* Scrolls only when needed */
     min-height: 0; /* Prevents layout issues */
-    padding: 8px;
+    padding: 12px 16px;
 }
 
 .ai-agent-panel-host {
@@ -888,7 +890,7 @@
 .compact .file-tabs { padding: 2px 6px; }
 
 /* Terminal header/tabs compact spacing */
-.compact .terminal-output-console { padding-top: 2px; }
+.compact .build-output-tabs-container { padding-top: 2px; }
 
 /* Toggle alignment */
 .compact-toggle { margin-right: 8px; }

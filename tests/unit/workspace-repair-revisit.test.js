@@ -185,3 +185,28 @@ test.each([true, false])('compact repair adds the existing root manifest only on
         expect(request.mock.lastCall[0].prompt).toContain('fdo.compatibility.features');
     }
 });
+
+test('a rejected fixture is reopened alone before the next checkpoint, preserving verified siblings', async () => {
+    const saves = [];
+    const approved = {path:actions, content:'export const ready = true;'};
+    const invalid = {path:spec, content:fixtureSource.replace('evaluations, 1','evaluations, 2')};
+    const request = jest.fn(async ({workspaceStep}) => workspaceStep === spec ? file(spec, fixtureRepair) : file(view, 'export const wired = true;'));
+    await run(request, {repairPaths:[actions,spec,view],
+        workspaceFiles:original.map(f => f.path === spec ? {...f,content:fixtureSource} : f),
+        repairCheckpoint:{added:[spec], completed:[approved,invalid],pending:[view]},
+        onCheckpoint:saved => saves.push(saved)});
+    expect(saves[0].completed.map(f => f.path)).toEqual([actions]);
+    expect(request.mock.calls.map(([data]) => data.workspaceStep)).toEqual([spec,view]);
+    expect(request.mock.calls[0][0].prompt).toContain('FIXTURE-ONLY APPROVAL');
+    expect(request.mock.calls[1][0].prompt).not.toContain('evaluations, 2');
+});
+
+test('compact resume requests only line edits to an approved test fixture', async () => {
+    const request = jest.fn(async () => JSON.stringify({edits:[{start:3, end:3, after:'const evaluations: number = 1;'}]}));
+    const result = await run(request, {compactRepairContext:true, repairPaths:[actions,spec],
+        workspaceFiles:original.map(f => f.path === spec ? {...f,content:fixtureSource} : f),
+        repairCheckpoint:{added:[spec], completed:[{path:actions, content:'export const ready = true;'}],pending:[spec]}});
+    expect(request).toHaveBeenCalledTimes(1);
+    expect(request.mock.calls[0][0].prompt).toContain('SCOPED LINE RANGE REPAIR');
+    expect(result).toContain(fixtureRepair);
+});

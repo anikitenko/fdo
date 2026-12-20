@@ -21,6 +21,7 @@ export async function* anthropicRequest(config, conversation, options, signal) {
         ...(conversation.system ? {system: [{type: 'text', text: conversation.system, cache_control: {type: 'ephemeral'}}]} : {}),
         tools: options.tools?.map(({name, description, input_schema}) => ({name, description, input_schema}))}, {signal});
     if (!options.stream) {
+        options.onResponseModel?.(response.model);
         yield completion(response.content.filter(block => block.type === 'text').map(block => block.text).join(''),
             response.content.filter(block => block.type === 'tool_use').map(block => ({id: block.id, name: block.name, input: block.input})), tokenUsage(response.usage), response.stop_reason);
         return;
@@ -29,7 +30,7 @@ export async function* anthropicRequest(config, conversation, options, signal) {
     let usage = {};
     const blocks = new Map();
     for await (const event of response) {
-        if (event.type === 'message_start') { usage = {...event.message.usage}; yield {type: 'usage', usage: tokenUsage(usage), complete: false}; }
+        if (event.type === 'message_start') { options.onResponseModel?.(event.message.model); usage = {...event.message.usage}; yield {type: 'usage', usage: tokenUsage(usage), complete: false}; }
         if (event.type === 'content_block_start' && event.content_block.type === 'tool_use') blocks.set(event.index, {...event.content_block, json: ''});
         if (event.type === 'content_block_delta') {
             const delta = event.delta;

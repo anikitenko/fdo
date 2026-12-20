@@ -98,6 +98,18 @@ test('drop optional memory first and stop when mandatory diagnostics cannot fit'
     await expect(assemble({...input, assistant: {...primary, contextLength: 510}})).rejects.toThrow(/context limit/);
 });
 
+test('reports the selected model input and reserved reply budget when required context overflows', async () => {
+    const {assemble, inspect} = setup();
+    const oversized = 'x'.repeat(100000);
+    await expect(assemble({...input, prompt: oversized})).rejects.toThrow(/context limit/);
+    expect(inspect.mock.calls.at(-1)[0].budget).toEqual({
+        contextTokens: primary.contextLength,
+        responseTokens: input.outputTokens,
+        requiredBytes: Buffer.byteLength(oversized),
+        maxInputBytes: (primary.contextLength - input.outputTokens) * 3,
+    });
+});
+
 test('only the current reviewed guide contributes acceptance criteria, independent of Codex assignment', async () => {
     const fixture = repairContextFixture();
     const guide = {path: '/SKILL.md', content: '<!-- fdo-sdk-fingerprint: ' + fixture.sdk + ' -->\n' +
@@ -139,4 +151,11 @@ test.each([
     expect(JSON.stringify(report)).not.toContain('PRIVATE');
     expect(result.prompt).not.toContain(reason);
     expect(result.prompt).not.toContain('Prior local registry');
+});
+
+test('reports actual dispatch overhead and the blocked file when the prepared prompt initially fit', async () => {
+    const {assemble, inspect} = setup({read: async () => null});
+    const pending = await assemble({...input, step: '/display.ts'});
+    expect(() => pending.verify(100000)).toThrow(/context limit/);
+    expect(inspect.mock.lastCall[0]).toMatchObject({step: '/display.ts', budget: {requiredBytes: 100000}});
 });

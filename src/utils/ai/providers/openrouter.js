@@ -17,6 +17,17 @@ export function openRouterReasoning(options) {
     return {enabled: true, ...(options.reasoningEffort ? {effort: options.reasoningEffort} : {})};
 }
 
+// HTTP 200 does not guarantee that the chosen upstream completed. The
+// compatible client throws for top-level SSE errors, but can pass through
+// choice errors and buffered error bodies. Reject before accepting any delta.
+function checkOpenRouterResponse(response) {
+    const error = response?.error ?? response?.choices?.[0]?.error;
+    if (error == null) return;
+    const message = typeof error.message === 'string' ? error.message : 'OpenRouter returned an unsuccessful response.';
+    throw Object.assign(new Error(message), {error: {code: error.code,
+        metadata: {error_type: error.metadata?.error_type}}});
+}
+
 // This adapter uses OpenRouter's Chat Completions route with the official
 // OpenAI client. Keep the route explicit rather than inferring it from a
 // gateway model name.
@@ -43,8 +54,13 @@ ${JSON.stringify(options.responseSchema)}`} : input,
             chatProvider: nativeSchema ? {require_parameters: true} : undefined,
             chatJsonObject: jsonObjectFallback,
             // A different free model can answer each request, including retries.
-            onResponseModel: options.model === 'openrouter/free' && process.env.FDO_E2E_LIVE_AI === '1'
-                ? globalThis.__FDO_E2E_ROUTED_MODEL__ : undefined,
+            onResponseModel: model => {
+                if (options.model === 'openrouter/free' && process.env.FDO_E2E_LIVE_AI === '1') {
+                    globalThis.__FDO_E2E_ROUTED_MODEL__?.(model);
+                }
+                options.onResponseModel?.(model);
+            },
+            checkChatResponse: checkOpenRouterResponse,
             chatReasoning: reasoning},
         signal,
     );

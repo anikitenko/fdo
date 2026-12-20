@@ -181,6 +181,19 @@ export default class AiProviderClient {
         safe.status = error?.status ?? error?.statusCode ?? error?.status_code
             ?? (this.transport.status >= 400 ? this.transport.status : undefined);
         safe.code = error?.code ?? error?.error?.code ?? error?.error?.type;
+        // SDKs can wrap a dropped socket in a generic APIConnectionError.
+        // Only use a typed transport cause. Never infer a retry from prose.
+        if (!safe.status && !this.controller.signal.aborted && !['AbortError', 'APIUserAbortError'].includes(safe.name)) {
+            const seen = new Set();
+            for (let cause = error; cause && !seen.has(cause); cause = cause.cause) {
+                seen.add(cause);
+                if (cause.retryable === false || ['ABORT_ERR', 'ERR_ABORTED'].includes(cause.code) ||
+                    ['AbortError', 'APIUserAbortError'].includes(cause.name)) { safe.retryable = false; break; }
+                if (['ECONNRESET', 'EPIPE', 'UND_ERR_SOCKET', 'UND_ERR_BODY_TIMEOUT'].includes(cause.code)) {
+                    safe.code = 'stream_incomplete';
+                }
+            }
+        }
         if (safe.code === AI_PROVIDER_EMPTY_RESPONSE && error.reasoningOnly) safe.reasoningOnly = true;
         if (diagnostic) safe.diagnostics = diagnostic.diagnostics;
         if (this.service === 'openrouter') {

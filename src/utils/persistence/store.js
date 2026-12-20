@@ -66,6 +66,15 @@ const rawSettings = new Store({
         ai: {
             type: "object",
             properties: {
+                codingRecoveryLimits: {
+                    type: 'object', additionalProperties: false,
+                    properties: {
+                        maxRequests: {type:'integer', minimum:0, maximum:Number.MAX_SAFE_INTEGER},
+                        maxTokens: {type:'integer', minimum:0, maximum:Number.MAX_SAFE_INTEGER},
+                        maxDurationMs: {type:'integer', minimum:0, maximum:Number.MAX_SAFE_INTEGER},
+                        maxCostUsd: {type:'number', minimum:0},
+                    },
+                },
                 codingTimeoutDefaultsVersion: {type:'integer',minimum:0,default:0},
                 usageRates: {type: "object", default: {}},
                 // Ciphertext/base64 needs more room than the validated 8 KiB
@@ -191,6 +200,10 @@ const rawSettings = new Store({
                                 properties: {
                                     provider: {type: "string"},
                                     model: {type: "string"},
+                                    contextLength: {type: "integer", minimum: 1},
+                                    maxOutputTokens: {type: "integer", minimum: 1},
+                                    routerCeiling: {type: "integer", minimum: 1},
+                                    visionContext: {type: "integer", minimum: 1},
                                     imageSupport: {type: "string", enum: ["supported", "unsupported", "unknown"]},
                                     source: {type: "string", enum: ["provider-metadata", "integration"]},
                                     reason: {type: "string"},
@@ -210,6 +223,7 @@ const rawSettings = new Store({
                                 properties: {
                                     source: { type: "string" },
                                     version: { type: "string", nullable: true },
+                                    supportsImage: {type: "boolean"},
                                     bundled: { type: "boolean", default: false },
                                 },
                                 required: ["source", "bundled"],

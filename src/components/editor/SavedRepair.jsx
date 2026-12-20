@@ -7,7 +7,7 @@ import * as styles from './SavedRepair.module.css';
 const labels = {types: 'TypeScript', build: 'Build', tests: 'Tests'};
 const checks = items => items.map(id => labels[id] || id).join(' · ') || 'None';
 
-export default function SavedRepair({task, error, assistant, resume, recover, discard, readFile}) {
+export default function SavedRepair({task, error, assistant, resume, reviewContext, recover, discard, readFile}) {
     if (!task && !error) return null;
     const repair = task?.repair;
     const provider = assistant?.name || assistant?.model || assistant?.provider;
@@ -28,6 +28,9 @@ export default function SavedRepair({task, error, assistant, resume, recover, di
         {task && <>
             {!reason && <div>{repair.questions.length ? 'Waiting for your answer.' : needsProvider
                 ? 'Next file · ' + task.pending[0] : 'Source ready for local verification.'}</div>}
+            {needsProvider && (repair.imageFingerprint || repair.contextFingerprint) &&
+                <p>Resume with the original {repair.imageFingerprint && repair.contextFingerprint ? 'screenshot and message references' :
+                    repair.imageFingerprint ? 'screenshot' : 'message references'} in the composer.</p>}
             <FdoDisclosure summary="Inspect task and proposed changes">
                 <dl className={styles.details}>
                     <dt>Request</dt><dd>{request}</dd>
@@ -60,6 +63,8 @@ export default function SavedRepair({task, error, assistant, resume, recover, di
         <div className={styles.actions}>
             {!reason && <Button intent="primary" icon="play" disabled={needsProvider && !assistant}
                 text={needsProvider ? 'Resume with ' + (provider || 'selected assistant') : 'Resume validation and apply'} onClick={resume}/>}
+            {!reason && needsProvider && !repair.direct && !repair.questions.length && reviewContext &&
+                <Button text="Review context" disabled={!assistant} onClick={reviewContext}/>}
             {task && <Button text="Recover request" onClick={recover}/>}
             <Button variant="minimal" text="Discard saved repair" onClick={discard}/>
         </div>

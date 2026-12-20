@@ -121,6 +121,8 @@ test('consent pins identity, rejects CLI, duplicate, restricted and non-local de
     const [peer] = get();
     expect(() => peer.verify({inputBytes: 1e9, outputTokens: 1})).toThrow();
     settings[1] = {...b, updatedAt: 456};
+    expect(() => peer.verify()).not.toThrow();
+    settings[1] = {...b, model: 'changed', updatedAt: 457};
     expect(() => peer.verify()).toThrow();
 });
 

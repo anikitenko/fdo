@@ -3,10 +3,17 @@ const MAX_CONTENT = 20000;
 export function historyStorageKey(workspace) {
     return workspace ? `fdo:plugin-ai-history:v1:${workspace}` : null;
 }
+// Display metadata is separate from message content and never enters prompts.
+export function replyModels(values) {
+    return [...new Set((Array.isArray(values) ? values : []).filter(id =>
+        typeof id === 'string' && /^(?:Requested · )?[a-z0-9_@./:~+-]{1,160}$/i.test(id)))].slice(-12);
+}
 export function normalizeHistory(messages) {
     return (Array.isArray(messages) ? messages : []).filter(message =>
         message && ['user', 'assistant', 'snapshot'].includes(message.role) && typeof message.content === 'string'
-    ).slice(-MAX_MESSAGES).map(({role, content, snapshot, appliedSnapshot, taskOnly}) => ({role, content: content.slice(0, MAX_CONTENT),
+    ).slice(-MAX_MESSAGES).map(({role, content, snapshot, appliedSnapshot, taskOnly, models}) => ({role,
+        ...(role === 'assistant' && replyModels(models).length ? {models: replyModels(models)} : {}),
+        content: content.slice(0, MAX_CONTENT),
         ...(taskOnly === true ? {taskOnly: true} : {}),
         ...(snapshot != null ? {snapshot: String(snapshot)} : {}),
         ...(appliedSnapshot != null ? {appliedSnapshot: String(appliedSnapshot)} : {}),

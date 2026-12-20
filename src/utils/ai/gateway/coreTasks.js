@@ -20,6 +20,8 @@ const usage = z.strictObject({started: z.array(id), requests: count, tokens: cou
     cost: z.number().nonnegative(), ceiling: z.number().nonnegative().optional(), inFlight: count.optional()});
 const proposal = z.strictObject({path: id, content: z.string().max(120000)});
 const repair = z.strictObject({
+    imageFingerprint: z.string().regex(/^[a-f0-9]{64}$/).optional(),
+    contextFingerprint: z.string().regex(/^[a-f0-9]{64}$/).optional(),
     direct: z.boolean(), snapshot: z.string(), sdk: z.string(), sources: z.array(z.strictObject({path: id, hash: id})),
     paths: z.array(id).min(1).max(36), added: z.array(id), interactionPaths: z.array(id),
     completed: z.array(proposal), pending: z.array(id), questions: z.array(question).max(20),

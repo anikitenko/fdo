@@ -29,10 +29,28 @@ test('SSH metadata and advanced Git requests retrieve current installed contract
     expect(HOST_SERVICES_AUTHORING_GUIDE).toContain('remoteProcessStopped:null');
 });
 
+test('legacy listener migration gets installed action signatures without an existing SDK import', () => {
+    const evidence = buildCodingEvidence(getCachedFdoSdkKnowledgeIndex(), {
+        targetPath: '/features/calculator/actions.ts', source: 'root.addEventListener("click", onClick);',
+    });
+    for (const signature of ['function defineRenderOnLoadActions(options:', 'bindings: RenderOnLoadActionBinding[]',
+        'handler: string', 'setup?: string', 'lifecycleKey?: string', 'event: Event', 'element: Element']) {
+        expect(evidence).toContain(signature);
+    }
+    expect(evidence.length).toBeLessThanOrEqual(7000);
+    const fixture = buildCodingEvidence(getCachedFdoSdkKnowledgeIndex(), {
+        targetPath: '/tests/acceptance.test.ts', source: 'input.addEventListener("click", onClick);',
+    });
+    expect(fixture).toContain('resolveRenderOnLoadSource(output: RenderOnLoadOutput): string');
+    expect(fixture).toContain('type RenderOnLoadOutput = RenderOnLoadSource | RenderOnLoadModule');
+    expect(fixture).toContain('event: Event');
+});
+
 test('initial renderer includes the installed input builder and option types despite competing service evidence', () => {
     const evidence = buildCodingEvidence(getCachedFdoSdkKnowledgeIndex(), {
         targetPath: '/render.tsx', prompt: 'Render a styled credential input using the stylesheet and saved API credentials',
     });
+    expect(evidence).toContain('new DOM(true).createElement("input", attributes)');
     for (const signature of ['constructor(id?: string, styleOptions?: Partial<DOMOptions>', 'createInput(type: string): string',
         'interface DOMOptions', 'interface DOMStyleMap']) expect(evidence).toContain(signature);
 });
