@@ -11,6 +11,7 @@ import {
     pluginIssueStoreKeyParts,
 } from '../utils/persistence/pluginIssueContract';
 import {openPluginIssueStore} from '../utils/persistence/pluginIssueStore';
+import {resolvePluginIssueDraftGeneration} from '../utils/persistence/pluginIssueDraftGeneration';
 
 const owners = new WeakMap();
 const stores = new Map();
@@ -41,8 +42,11 @@ function cacheKey(storeKey) {
 
 // Bind once at editor creation. The renderer cannot select a plugin, store
 // path or workspace by putting those values in an IPC payload.
-export function bindPluginIssues(win, url, plugin, draftName) {
-    const identity = pluginIssueEditorIdentity(plugin, draftName);
+export function bindPluginIssues(win, url, plugin, draftName, draftGeneration) {
+    const generation = draftGeneration || (!(plugin?.id && plugin.home)
+        ? resolvePluginIssueDraftGeneration(userDataRoot, draftName || plugin?.id, false)
+        : undefined);
+    const identity = pluginIssueEditorIdentity(plugin, draftName, generation);
     if (!win || !identity?.id || !identity.home) return;
     const storeKey = storeKeyFor(identity);
     if (!storeKey) return;

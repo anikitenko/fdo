@@ -20,6 +20,7 @@ import {
     pluginIssueRecordSchema,
     pluginIssueStoreKeyParts,
     pluginIssueEditorIdentity,
+    pluginIssueDraftId,
 } from '../../src/utils/persistence/pluginIssueContract';
 
 const issueId = '11111111-1111-4111-8111-111111111111';
@@ -139,21 +140,24 @@ test('approval transitions require a current verified revision', () => {
     }).verifiedRevision).toBe(3);
 });
 
-test('editor identity keeps an installed plugin and derives a local key for a draft editor', () => {
-    expect(pluginIssueEditorIdentity({id: 'rose', home: '/tmp/plugin', editorWorkspaceId: 'gen-1'}, 'Rose Calculator')).toEqual({
+test('editor identity keeps an installed plugin and binds a draft to its persisted generation', () => {
+    expect(pluginIssueEditorIdentity({id: 'rose', home: '/tmp/plugin', editorWorkspaceId: 'gen-1'}, 'Rose Calculator', 'ignored')).toEqual({
         id: 'rose', home: '/tmp/plugin', editorWorkspaceId: 'gen-1',
     });
-    const draft = pluginIssueEditorIdentity(null, 'Rose Calculator');
+    expect(pluginIssueDraftId('Rose Calculator')).toBe('rose-calculator');
+    const draft = pluginIssueEditorIdentity(null, 'Rose Calculator', 'draft-gen-1');
     expect(draft).toEqual({
         id: 'rose-calculator',
         home: 'sandbox:rose-calculator',
-        editorWorkspaceId: expect.stringMatching(/^[a-f0-9]{64}$/),
+        editorWorkspaceId: 'draft-gen-1',
     });
-    expect(pluginIssueEditorIdentity(null, 'Rose Calculator')).toEqual(draft);
-    expect(pluginIssueEditorIdentity(null, '')).toBeNull();
+    expect(pluginIssueEditorIdentity(null, 'Rose Calculator', 'draft-gen-1')).toEqual(draft);
+    expect(pluginIssueEditorIdentity(null, 'Rose Calculator', 'draft-gen-2').editorWorkspaceId).toBe('draft-gen-2');
+    expect(pluginIssueEditorIdentity(null, 'Rose Calculator')).toBeNull();
+    expect(pluginIssueEditorIdentity(null, '', 'draft-gen-1')).toBeNull();
     expect(pluginIssueStoreKeyParts({
         pluginId: draft.id, editorWorkspaceId: draft.editorWorkspaceId, home: draft.home,
-    })).toEqual(['installed', 'rose-calculator', draft.editorWorkspaceId]);
+    })).toEqual(['installed', 'rose-calculator', 'draft-gen-1']);
 });
 
 test('get requires exactly one of id or number and commands reject forged identity fields', () => {

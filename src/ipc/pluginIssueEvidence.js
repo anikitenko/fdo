@@ -9,6 +9,7 @@ import {
     pluginIssueEvidenceCommandSchema,
 } from '../utils/persistence/pluginIssueEvidenceContract';
 import {openPluginIssueEvidenceStore} from '../utils/persistence/pluginIssueEvidenceStore';
+import {resolvePluginIssueDraftGeneration} from '../utils/persistence/pluginIssueDraftGeneration';
 
 const owners = new WeakMap();
 const stores = new Map();
@@ -37,8 +38,11 @@ function cacheKey(storeKey) {
     return JSON.stringify(storeKey);
 }
 
-export function bindPluginIssueEvidence(win, url, plugin, draftName) {
-    const identity = pluginIssueEditorIdentity(plugin, draftName);
+export function bindPluginIssueEvidence(win, url, plugin, draftName, draftGeneration) {
+    const generation = draftGeneration || (!(plugin?.id && plugin.home)
+        ? resolvePluginIssueDraftGeneration(userDataRoot, draftName || plugin?.id, false)
+        : undefined);
+    const identity = pluginIssueEditorIdentity(plugin, draftName, generation);
     if (!win || !identity?.id || !identity.home) return;
     const storeKey = storeKeyFor(identity);
     if (!storeKey) return;

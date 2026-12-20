@@ -5,6 +5,7 @@ import path from 'node:path';
 import {BrowserWindow, ipcMain} from 'electron';
 import {PLUGIN_ISSUE_ERROR, PLUGIN_ISSUE_IPC} from '../../src/utils/persistence/pluginIssueContract';
 import {bindPluginIssues, registerPluginIssues} from '../../src/ipc/pluginIssues';
+import {resolvePluginIssueDraftGeneration} from '../../src/utils/persistence/pluginIssueDraftGeneration';
 
 jest.mock('electron', () => ({
     BrowserWindow: {fromWebContents: jest.fn(), getAllWindows: jest.fn(() => [])},
@@ -165,6 +166,37 @@ test('a draft editor window can create a local issue without an installed plugin
         expect.objectContaining({id: created.id, title: issueTitle}),
     ]));
     expect(JSON.stringify(created)).not.toMatch(/providerRequest|writeAuthority|dispatch/i);
+});
+
+test('a fresh draft with the same name cannot reopen the previous draft issue store', async () => {
+    const invoke = registeredHandler();
+    const openDraft = generation => {
+        const url = entry + '#/editor?data=Rose%20Calculator';
+        const sender = {mainFrame: {url}, getURL: () => url, send: jest.fn()};
+        const win = {__fdoEditorWindow: true, __fdoPluginId: 'rose-calculator', webContents: sender, isDestroyed: () => false};
+        bindPluginIssues(win, url, null, 'Rose Calculator', generation);
+        return {sender, senderFrame: sender.mainFrame, win};
+    };
+
+    const firstGeneration = resolvePluginIssueDraftGeneration(dir, 'Rose Calculator', true);
+    const first = openDraft(firstGeneration);
+    BrowserWindow.fromWebContents.mockReturnValue(first.win);
+    const created = issueOf(await invoke(first, {op: 'create', commandId: 'draft-create', title: issueTitle}));
+    expect(created.title).toBe(issueTitle);
+
+    const resumed = openDraft(resolvePluginIssueDraftGeneration(dir, 'Rose Calculator', false));
+    BrowserWindow.fromWebContents.mockReturnValue(resumed.win);
+    expect((await invoke(resumed, {op: 'list'})).issues).toEqual(expect.arrayContaining([
+        expect.objectContaining({id: created.id, title: issueTitle}),
+    ]));
+
+    const fresh = openDraft(resolvePluginIssueDraftGeneration(dir, 'Rose Calculator', true));
+    BrowserWindow.fromWebContents.mockReturnValue(fresh.win);
+    expect((await invoke(fresh, {op: 'list'})).issues).toEqual([]);
+    expect(await invoke(fresh, {op: 'get', id: created.id})).toMatchObject({ok: false, code: PLUGIN_ISSUE_ERROR.NOT_FOUND});
+
+    BrowserWindow.fromWebContents.mockReturnValue(first.win);
+    expect(issueOf(await invoke(first, {op: 'get', id: created.id})).title).toBe(issueTitle);
 });
 
 test('reopening a bound plugin restores issues and never implies a provider request', async () => {

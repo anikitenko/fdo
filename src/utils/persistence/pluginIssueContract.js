@@ -248,14 +248,14 @@ export function pluginIssueStoreKeyParts({pluginId, editorWorkspaceId, home} = {
     return generation ? ['installed', pluginId, generation] : null;
 }
 
-function draftPluginIssueId(name) {
+export function pluginIssueDraftId(name) {
     return String(name || '').toLowerCase().replace(/[^a-z0-9]+/g, '-').replace(/^-+|-+$/g, '');
 }
 
 // Installed plugins keep their registry identity. A template or unsaved draft
 // still opens in a real editor window, so bind that window to a host-only
 // sandbox identity. The renderer never supplies this id, home or generation.
-export function pluginIssueEditorIdentity(plugin, draftName) {
+export function pluginIssueEditorIdentity(plugin, draftName, draftGeneration) {
     if (plugin?.id && plugin.home) {
         return {
             id: plugin.id,
@@ -263,11 +263,12 @@ export function pluginIssueEditorIdentity(plugin, draftName) {
             editorWorkspaceId: plugin.editorWorkspaceId,
         };
     }
-    const id = draftPluginIssueId(draftName || plugin?.id);
-    if (!id) return null;
+    const id = pluginIssueDraftId(draftName || plugin?.id);
+    const generation = typeof draftGeneration === 'string' ? draftGeneration.trim() : '';
+    if (!id || !generation) return null;
     return {
         id,
         home: 'sandbox:' + id,
-        editorWorkspaceId: createHash('sha256').update(JSON.stringify(['sandbox-issues', id])).digest('hex'),
+        editorWorkspaceId: generation,
     };
 }

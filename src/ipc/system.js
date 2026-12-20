@@ -23,6 +23,7 @@ import fs from "node:fs";
 import {bindCodingMemory, registerCodingMemory} from './codingMemory';
 import {bindPluginIssues, registerPluginIssues} from './pluginIssues';
 import {bindPluginIssueEvidence, registerPluginIssueEvidence} from './pluginIssueEvidence';
+import {resolvePluginIssueDraftGeneration} from '../utils/persistence/pluginIssueDraftGeneration';
 import {registerWorkspaceGit} from './workspaceGit';
 import {registerLiveUiHandlers, readLiveUiSdkMetadata} from './liveUi';
 
@@ -331,8 +332,12 @@ function systemOpenEditorWindow(data) {
     const confirmState = createEditorWindowConfirmState();
     const editorUrl = `${MAIN_WINDOW_WEBPACK_ENTRY}#/editor?data=${encodedData}`;
     bindCodingMemory(editorWindowInstance, editorUrl, plugin, !!data.template);
-    bindPluginIssues(editorWindowInstance, editorUrl, plugin, data.name);
-    bindPluginIssueEvidence(editorWindowInstance, editorUrl, plugin, data.name);
+    const issueUserData = process.env.FDO_E2E_USER_DATA_DIR || app.getPath('userData');
+    const draftGeneration = plugin?.id && plugin.home
+        ? undefined
+        : resolvePluginIssueDraftGeneration(issueUserData, data.name, !!data.template);
+    bindPluginIssues(editorWindowInstance, editorUrl, plugin, data.name, draftGeneration);
+    bindPluginIssueEvidence(editorWindowInstance, editorUrl, plugin, data.name, draftGeneration);
     editorWindowInstance.loadURL(editorUrl);
 
     editorWindowInstance.on('close', (event) => {
