@@ -36,6 +36,22 @@
     padding-bottom: 8px;
     border-bottom: 1px solid var(--coding-line, var(--fdo-line));
 }
+.proposal {
+    display: grid;
+    gap: 8px;
+    min-width: 0;
+}
+.proposal h3, .proposal p, .proposal pre {
+    margin: 0;
+    overflow-wrap: anywhere;
+    white-space: pre-wrap;
+}
+.proposal pre {
+    max-height: 160px;
+    overflow: auto;
+    padding: 8px;
+    border: 1px solid var(--coding-line, var(--fdo-line));
+}
 .question label {
     display: grid;
     gap: 4px;

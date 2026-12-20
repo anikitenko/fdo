@@ -3,7 +3,9 @@ import {
     createDeterministicRepairGateway,
     createMemoryRepairStore,
     createPluginIssueRepairController,
+    defaultPluginIssueRepairGateway,
     fingerprintWorkspaceFiles,
+    parseRepairGatewayFile,
 } from '../../src/components/editor/utils/pluginIssueRepairTask';
 import {
     ROSE_CALCULATOR_ISSUES,
@@ -284,4 +286,118 @@ test('delayed responses do not write files or close the issue', async () => {
     expect(gateway.sends.length).toBe(2);
     expect(gateway.writes).toHaveLength(0);
     expect(clients.client.snapshot()[0].status).toBe('needs_review');
+});
+
+test('parses a real-shaped Gateway plan response and rejects a missing requested file', () => {
+    const content = [
+        'Here is the repair.',
+        '### File: /src/calculator.js',
+        '```js',
+        'export function add(a, b) { return Number((a + b).toFixed(12)); }',
+        '```',
+        '',
+        'The format helper is unchanged.',
+    ].join('\n');
+    expect(parseRepairGatewayFile({success: true, content}, '/src/calculator.js')).toEqual({
+        path: '/src/calculator.js',
+        content: 'export function add(a, b) { return Number((a + b).toFixed(12)); }',
+    });
+    expect(parseRepairGatewayFile({success: true, content}, '/src/format.js')).toBeNull();
+    expect(parseRepairGatewayFile({success: true, content: 'I updated the calculator.'}, '/src/calculator.js')).toBeNull();
+});
+
+test('desktop Gateway dispatch uses planCode scope, checkpoint resume and parsed file contents', async () => {
+    const token = {id: 'repair-1', sequence: 2};
+    const planCode = jest.fn()
+        .mockResolvedValueOnce({
+            success: true,
+            repairToken: token,
+            content: '### File: /src/calculator.js\n```js\nexport function add(a, b) { return Number((a + b).toFixed(12)); }\n```\n',
+        })
+        .mockResolvedValueOnce({
+            success: true,
+            repairToken: {id: 'repair-1', sequence: 3},
+            content: 'The assistant explained the change without a file envelope.',
+        });
+    window.electron = {aiCodingAgent: {planCode, smartMode: jest.fn(), cancelRequest: jest.fn()}};
+    const gateway = defaultPluginIssueRepairGateway();
+    const first = await gateway.send({
+        requestId: 'req-1',
+        sequence: 1,
+        attemptId: 'attempt-1',
+        path: '/src/calculator.js',
+        paths: ['/src/calculator.js', '/src/format.js'],
+        files,
+        prompt: 'Fix decimals',
+        assistantId: 'coder',
+        workspace: 'sandbox_rose',
+        snapshot: '7',
+        resume: false,
+        findings: [],
+    });
+    expect(window.electron.aiCodingAgent.smartMode).not.toHaveBeenCalled();
+    expect(planCode).toHaveBeenCalledWith(expect.objectContaining({
+        repairPaths: ['/src/calculator.js', '/src/format.js'],
+        workspaceId: 'sandbox_rose',
+        snapshot: '7',
+        repairTask: {request: 'Fix decimals', findings: []},
+    }));
+    expect(first).toMatchObject({
+        ok: true,
+        type: 'file',
+        path: '/src/calculator.js',
+        content: 'export function add(a, b) { return Number((a + b).toFixed(12)); }',
+        checkpointToken: token,
+    });
+    expect(first.content).not.toContain('### File:');
+
+    const resumed = await gateway.send({
+        requestId: 'req-2',
+        sequence: 2,
+        attemptId: 'attempt-1',
+        path: '/src/format.js',
+        paths: ['/src/calculator.js', '/src/format.js'],
+        files,
+        prompt: 'Fix decimals',
+        assistantId: 'coder',
+        workspace: 'sandbox_rose',
+        snapshot: '7',
+        resume: true,
+        checkpointToken: token,
+        findings: [],
+    });
+    expect(planCode.mock.lastCall[0].repairTask).toEqual({resume: token});
+    expect(resumed.ok).toBe(false);
+    expect(resumed.code).toBe('missing_file');
+    expect(resumed.content).toBeUndefined();
+});
+
+test('a Gateway reply without the requested file does not advance the repair', async () => {
+    const issue = linkedIssue();
+    const clients = createPluginIssueWorkspaceClients([issue, ROSE_CALCULATOR_ISSUES[1]]);
+    window.electron = {
+        aiCodingAgent: {
+            planCode: jest.fn(async () => ({
+                success: true,
+                content: '### File: /other.js\n```js\nexport const other = 1;\n```\n',
+                repairToken: {id: 'repair-2', sequence: 1},
+            })),
+        },
+    };
+    const live = createPluginIssueRepairController({
+        pluginKey: 'rose',
+        pluginName: 'Rose Calculator',
+        workspace: 'sandbox_rose',
+        client: clients.client,
+        store: createMemoryRepairStore(),
+        gateway: defaultPluginIssueRepairGateway(),
+        files,
+    });
+    await live.start({issue, attempt: issue.attempts[0], files, brief: {title: 'Repair #1', brief: 'Fix'}});
+    expect(live.snapshot().completed).toEqual([]);
+    expect(live.snapshot().pending[0]).toBe('/src/calculator.js');
+    expect(live.snapshot().status).toBe('failed');
+    expect(live.snapshot().writes).toBe(0);
+    expect(clients.client.snapshot()[0].status).not.toBe('needs_review');
+    expect(clients.client.snapshot()[0].status).not.toBe('closed');
 });

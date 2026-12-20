@@ -4,6 +4,8 @@
 // or passed build never grants write authority and never closes an issue.
 
 import {fingerprintText, repairBriefTaskPrompt, workspaceFilePath} from './pluginIssueRepairBrief';
+import {parseAiWorkspacePlanResponse} from './aiCodingAgentPlanResponse';
+import {formatPlanFiles} from './aiCodingAgentPlanRepair';
 
 export const PLUGIN_ISSUE_REPAIR_STORE_PREFIX = 'fdo.pluginIssueRepair.v1.';
 export const ACTIVE_REPAIR_ATTEMPT = new Set(['pending', 'running', 'paused']);
@@ -247,43 +249,78 @@ export function createDeterministicRepairGateway(script = {}) {
     };
 }
 
+export function parseRepairGatewayFile(result, path) {
+    if (!path) return null;
+    if (Array.isArray(result?.files)) {
+        const listed = result.files.find(file => file?.path === path && typeof file.content === 'string');
+        if (listed) return {path: listed.path, content: listed.content};
+    }
+    const parsed = parseAiWorkspacePlanResponse(typeof result?.content === 'string' ? result.content : '');
+    const found = parsed.files.find(file => file.path === path);
+    return found ? {path: found.path, content: found.content} : null;
+}
+
+export function formatRepairProposal(files = []) {
+    return formatPlanFiles((files || []).filter(file => file?.path && typeof file.content === 'string'));
+}
+
+function repairGatewayUnavailable(request) {
+    return {
+        ok: false,
+        requestSent: false,
+        code: 'unavailable',
+        error: 'Open this plugin in its desktop editor to run a repair.',
+        requestId: request.requestId,
+        sequence: request.sequence,
+        attemptId: request.attemptId,
+    };
+}
+
 export function defaultPluginIssueRepairGateway() {
     const agent = typeof window !== 'undefined' ? window.electron?.aiCodingAgent : null;
     return {
         async send(request) {
-            if (typeof agent?.smartMode !== 'function') {
+            if (typeof agent?.planCode !== 'function') return repairGatewayUnavailable(request);
+            const scope = (request.paths || []).filter(Boolean);
+            const repairPaths = scope.length ? scope : (request.path ? [request.path] : []);
+            if (!request.workspace || !repairPaths.length) {
                 return {
                     ok: false,
                     requestSent: false,
-                    code: 'unavailable',
-                    error: 'Open this plugin in its desktop editor to run a repair.',
+                    code: 'invalid_scope',
+                    error: 'The repair scope or workspace is missing. Start a fresh brief.',
                     requestId: request.requestId,
                     sequence: request.sequence,
                     attemptId: request.attemptId,
                 };
             }
+            const resume = !!(request.resume && request.checkpointToken);
             try {
-                const result = await agent.smartMode({
+                const result = await agent.planCode({
                     requestId: request.requestId,
                     prompt: request.prompt,
                     assistantId: request.assistantId,
                     workspaceFiles: request.files,
-                    repairPaths: request.path ? [request.path] : request.paths,
+                    repairPaths,
                     userRequirements: request.prompt,
                     workspaceId: request.workspace,
-                    repairTask: request.resume
+                    snapshot: request.snapshot ?? '',
+                    repairTask: resume
                         ? {resume: request.checkpointToken}
                         : {request: request.prompt, findings: request.findings || []},
                 });
                 if (!result || result.success === false) {
                     return {
                         ok: false,
-                        requestSent: true,
+                        requestSent: result?.preflight === true ? false : true,
                         requestId: request.requestId,
                         sequence: request.sequence,
                         attemptId: request.attemptId,
                         error: result?.error || 'The provider request failed.',
                         code: result?.code,
+                        preflight: result?.preflight === true,
+                        cancelled: result?.cancelled === true,
+                        checkpointToken: result?.repairToken,
                     };
                 }
                 if (result.question || result.decision) {
@@ -295,17 +332,30 @@ export function defaultPluginIssueRepairGateway() {
                         attemptId: request.attemptId,
                         question: result.question || result.decision?.question,
                         options: result.options || result.decision?.options || [],
+                        checkpointToken: result.repairToken,
                     };
                 }
-                const proposed = Array.isArray(result.files) ? result.files.find(file => file.path === request.path) : null;
+                const proposed = parseRepairGatewayFile(result, request.path);
+                if (!proposed) {
+                    return {
+                        ok: false,
+                        requestSent: true,
+                        requestId: request.requestId,
+                        sequence: request.sequence,
+                        attemptId: request.attemptId,
+                        error: 'The Gateway response did not include the requested file. The repair did not advance.',
+                        code: 'missing_file',
+                        checkpointToken: result.repairToken,
+                    };
+                }
                 return {
                     ok: true,
                     type: 'file',
                     requestId: request.requestId,
                     sequence: request.sequence,
                     attemptId: request.attemptId,
-                    path: request.path,
-                    content: proposed?.content || result.content || '',
+                    path: proposed.path,
+                    content: proposed.content,
                     checkpointToken: result.repairToken,
                 };
             } catch (error) {
@@ -386,6 +436,7 @@ export function createPluginIssueRepairController({
     files = [],
     now = () => Date.now(),
     budget,
+    getSnapshot = () => '',
 } = {}) {
     let currentFiles = files;
     let currentPluginKey = pluginKey;
@@ -555,6 +606,7 @@ export function createPluginIssueRepairController({
             resume,
             checkpointToken: run.checkpointToken,
             pluginKey: run.pluginKey,
+            snapshot: typeof getSnapshot === 'function' ? getSnapshot() : '',
         });
         run.elapsedMs += Math.max(0, now() - started);
         run.sends += 1;
@@ -631,7 +683,7 @@ export function createPluginIssueRepairController({
                 }
                 return persist(run);
             }
-            return dispatchNext(run);
+            return dispatchNext(run, {resume: !!run.checkpointToken});
         }
         return persist(run);
     }

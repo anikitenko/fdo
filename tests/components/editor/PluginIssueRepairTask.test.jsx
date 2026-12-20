@@ -1,6 +1,7 @@
 import React from 'react';
 import {fireEvent, render, screen, waitFor} from '@testing-library/react';
 import PluginIssuesWorkspace from '../../../src/components/editor/PluginIssuesWorkspace';
+import PluginIssueRepairTask from '../../../src/components/editor/PluginIssueRepairTask';
 import {
     ROSE_CALCULATOR_ISSUES,
     createPluginIssueWorkspaceClients,
@@ -80,8 +81,53 @@ test('confirming a brief runs one Gateway repair and routes the proposal to Need
     expect(issue.status).toBe('needs_review');
     expect(issue.status).not.toBe('verified');
     expect(issue.status).not.toBe('closed');
+    expect(screen.getByRole('region', {name: 'Staged proposal'})).toBeVisible();
+    expect(screen.getByText('/src/calculator.js')).toBeVisible();
+    expect(screen.getByText(/toFixed\(12\)/)).toBeVisible();
     fireEvent.click(screen.getByRole('button', {name: /Back to issue #1/}));
     expect(await screen.findByRole('button', {name: 'Review proposal'})).toBeVisible();
+});
+
+test('opening the linked task keeps repair progress and Pause or Stop available', async () => {
+    let release;
+    const held = new Promise(resolve => { release = resolve; });
+    const setup = repairSetup({
+        onSend: async () => {
+            await held;
+            return null;
+        },
+    });
+    function Host() {
+        const [issuesOpen, setIssuesOpen] = React.useState(true);
+        const [run, setRun] = React.useState(() => setup.controller.snapshot());
+        React.useEffect(() => setup.controller.subscribe(setRun), []);
+        return <>
+            {issuesOpen ? <PluginIssuesWorkspace workspace="sandbox_rose" pluginName="Rose Calculator"
+                client={setup.clients.client} evidenceClient={setup.clients.evidenceClient} persist={false} layout="wide"
+                files={files} assistants={[assistant]} repairController={setup.controller}
+                onLinkedRepair={() => setIssuesOpen(false)}/> : null}
+            {!issuesOpen && run ? <PluginIssueRepairTask run={run}
+                onPause={() => setup.controller.pause()}
+                onStop={() => setup.controller.stop()}
+                onResume={() => setup.controller.resume({files})}
+                onReviewProposal={() => {}}/> : null}
+        </>;
+    }
+    render(<Host/>);
+    await waitFor(() => expect(screen.queryByText('Loading issues')).not.toBeInTheDocument());
+    fireEvent.click(screen.getByRole('button', {name: /0\.1 \+ 0\.2/}));
+    await waitFor(() => expect(screen.queryByText('Loading evidence')).not.toBeInTheDocument());
+    fireEvent.click(screen.getByRole('button', {name: 'Ask AI to fix'}));
+    fireEvent.click(await screen.findByRole('button', {name: 'Review brief'}));
+    fireEvent.click(screen.getByRole('button', {name: 'Confirm linked task'}));
+    expect(await screen.findByRole('region', {name: 'Linked repair'})).toBeVisible();
+    expect(await screen.findByRole('button', {name: 'Pause'})).toBeVisible();
+    expect(screen.getByRole('button', {name: 'Stop'})).toBeVisible();
+    expect(screen.getByRole('status')).toHaveTextContent(/Repairing/);
+    release();
+    await waitFor(() => expect(screen.getAllByText('Proposal ready for review').length).toBeGreaterThan(0));
+    expect(screen.getByRole('region', {name: 'Staged proposal'})).toBeVisible();
+    expect(setup.gateway.writes).toHaveLength(0);
 });
 
 test('interrupted repair shows Needs you with Resume and does not resend on reload', async () => {

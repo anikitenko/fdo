@@ -15,6 +15,8 @@ import {destination} from '../../utils/ai/gateway/providerProfile';
 import CodingMemory from './CodingMemory';
 import {DecisionCitations} from './DecisionMemory';
 import SavedRepair from './SavedRepair';
+import PluginIssueRepairTask from './PluginIssueRepairTask';
+import {formatRepairProposal} from './utils/pluginIssueRepairTask';
 import {publishingIntent, publishingTarget, publishingContext, wantsPublishingRepair} from './utils/publishingIntent';
 import {validatePublishingChange, readPublishingReport, manifestFeatureFindings} from './utils/publishingValidation';
 import {answerPaths} from '../../utils/ai/generation/repairDecision';
@@ -741,7 +743,7 @@ const unfinishedSummary = {
 };
 
 export default function AiCodingAgentPanel({ taskId = initialTask, taskActive = true, taskVisible = true, taskSection = 'Conversation', knowledge, backToTask, knowledgeAttention, settingsTarget,
-    memoryDraft, writeGate, workspaceBusy = false, onNavigate, codeEditor, response, setResponse, onActivityChange, onShowTests, testRecoveryHost = null, eventDocument = document, selectionFocusRequest = 0, deploymentReviewRequest = null, gitDraft = null, repairBrief = null, onBackToIssue }) {
+    memoryDraft, writeGate, workspaceBusy = false, onNavigate, codeEditor, response, setResponse, onActivityChange, onShowTests, testRecoveryHost = null, eventDocument = document, selectionFocusRequest = 0, deploymentReviewRequest = null, gitDraft = null, repairBrief = null, onBackToIssue, repairRun = null, repairController = null, onReviewRepairProposal }) {
     const threadMapId = React.useId();
     const conversationThreadId = React.useCallback(index => `${threadMapId}-thread-${index}`, [threadMapId]);
     const scheduleUiFrame = callback => (eventDocument.defaultView || window).requestAnimationFrame(callback);
@@ -2028,6 +2030,29 @@ export default function AiCodingAgentPanel({ taskId = initialTask, taskActive = 
         setAutoApply(false);
         // Restoring a linked repair never resends the saved prompt.
     }, [repairBrief]);
+    const seenRepairProposal = useRef(null);
+    useEffect(() => {
+        const files = repairBrief?.proposal || (repairRun?.status === 'needs_review' ? repairRun.proposal : null);
+        if (!files?.length || !setResponse) return;
+        const key = String(repairBrief?.attemptId || repairRun?.attemptId || '') + ':' + files.map(file => file.path).join(',');
+        if (!key || seenRepairProposal.current === key) return;
+        seenRepairProposal.current = key;
+        const content = formatRepairProposal(files);
+        currentRequestRef.current = {
+            requestId: repairBrief?.attemptId || repairRun?.attemptId,
+            action: 'plan',
+            userPrompt: repairBrief?.prompt || '',
+            prompt: repairBrief?.prompt || '',
+            repairPaths: files.map(file => file.path),
+            requestAutoApply: false,
+        };
+        proposalBaseline.current = validationWorkspaceKey(getAllProjectFiles());
+        setAutoApply(false);
+        setAction('plan');
+        setResponse(content);
+        responseRef.current = content;
+        // Loading a staged proposal never writes files or closes the issue.
+    }, [repairBrief, repairRun, setResponse]);
     const seenGitDraft = useRef(null);
     useEffect(() => {
         if (!gitDraft || seenGitDraft.current === gitDraft || isLoading || gitDraft.workspaceId !== virtualFS.sandboxName) return;
@@ -3718,6 +3743,7 @@ Rules:
 
     const handlePauseRequest = () => {
         if (!repairBrief) return;
+        void repairController?.pause?.();
         setOperationSummary({
             intent: 'warning',
             title: 'Repair paused',
@@ -3726,6 +3752,9 @@ Rules:
     };
 
     const handleStopRequest = async () => {
+        if (repairRun && ['running', 'paused', 'pending'].includes(repairRun.status)) {
+            await repairController?.stop?.();
+        }
         if (manifestWait.current) finishManifestApproval(false);
         investigationAbortRef.current?.abort();
         const activeRequestId = streamingRequestIdRef.current;
@@ -6942,6 +6971,20 @@ ${problemsContext}`);
                     Back to issue #{repairBrief.issueNumber}
                 </FdoButton>
             </div>}
+            {repairRun && <PluginIssueRepairTask
+                run={repairRun}
+                issue={{id: repairRun.issueId, number: repairRun.issueNumber}}
+                onPause={() => repairController?.pause?.()}
+                onStop={() => repairController?.stop?.()}
+                onResume={() => repairController?.resume?.()}
+                onReviewContext={() => repairController?.reviewContext?.()}
+                onAnswer={text => repairController?.answer?.(text)}
+                onDiscard={() => repairController?.discardProposal?.()}
+                onReviewProposal={run => {
+                    onReviewRepairProposal?.(run);
+                    go('Review');
+                }}
+                onBackToIssue={onBackToIssue}/>}
             {writeGate && (executionView || activityView) && <div className={styles.returnBar}>
                 <FdoButton onClick={() => go('Conversation')}><Icon icon="arrow-left" size={13} aria-hidden="true"/>
                     Back to conversation
@@ -7010,8 +7053,8 @@ ${problemsContext}`);
             {activityView && !hasActivity && !isLoading && <FdoEmptyState icon="timeline-events" title="No activity yet"
                 description="Run a request in Conversation to see its progress and verification results here."/>}
             {(!writeGate || activityView) && !showFloatingProgress && activityTimeline}
-            {activityView && isLoading && repairBrief && <Button text="Pause" icon="pause" onClick={handlePauseRequest}/>}
-            {activityView && isLoading && <Button text="Stop" icon="stop" intent="danger" onClick={handleStopRequest}/>}
+            {activityView && (repairRun?.status === 'running' || (isLoading && repairBrief)) && <Button text="Pause" icon="pause" onClick={handlePauseRequest}/>}
+            {activityView && (repairRun?.status === 'running' || isLoading) && <Button text="Stop" icon="stop" intent="danger" onClick={handleStopRequest}/>}
             <div className={styles.taskSection} hidden={!conversationView}>
             {(!writeGate || conversation.length > 0 || historyWarning) && <section aria-label="Conversation history" data-testid="ai-conversation-history" className={styles["conversation-history"]}>
 
@@ -7419,14 +7462,14 @@ ${problemsContext}`);
                         fill
                         title={shortcutCombos.submit}
                     />}
-                    {isLoading && !checkingProposal && repairBrief && (
+                    {(repairRun?.status === 'running' || (isLoading && !checkingProposal && repairBrief)) && (
                         <Button
                             text="Pause"
                             icon="pause"
                             onClick={handlePauseRequest}
                         />
                     )}
-                    {isLoading && !checkingProposal && (!writeGate || reviewView) && (
+                    {(repairRun?.status === 'running' || (isLoading && !checkingProposal && (!writeGate || reviewView))) && (
                         <Button
                             intent="danger"
                             text="Stop"

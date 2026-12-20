@@ -751,9 +751,11 @@ export default function PluginIssuesWorkspace({
                 onConfirmed={async result => {
                     setBriefing(false);
                     void load({quiet: true});
-                    onLinkedRepair?.(result);
-                    if (!repairController) return;
-                    const started = await repairController.start({
+                    if (!repairController) {
+                        onLinkedRepair?.(result);
+                        return;
+                    }
+                    const started = repairController.start({
                         issue: result.issue,
                         attempt: (result.issue.attempts || []).find(item => item.id === result.attemptId) || {
                             id: result.attemptId, taskId: result.taskId, issueRevisionAtStart: result.issue.revision,
@@ -763,12 +765,14 @@ export default function PluginIssuesWorkspace({
                         destination: result.brief?.destination,
                         assistantId: result.consent?.assistantId,
                     });
-                    if (started?.ok === false && started.code === 'active_repair') {
-                        setRepairBlock(started);
+                    onLinkedRepair?.({...result, run: repairController.snapshot()});
+                    const finished = await started;
+                    if (finished?.ok === false && finished.code === 'active_repair') {
+                        setRepairBlock(finished);
                         setRepairOpen(true);
                         return;
                     }
-                    setRepairRun(started?.run || repairController.snapshot());
+                    setRepairRun(finished?.run || repairController.snapshot());
                     setRepairOpen(true);
                 }}/> : repairOpen && (repairRun || repairBlock) ? <PluginIssueRepairTask
                 run={repairRun} issue={selected} blocked={repairBlock}
@@ -778,6 +782,13 @@ export default function PluginIssuesWorkspace({
                 onReviewContext={() => repairController?.reviewContext?.()}
                 onAnswer={text => repairController?.answer?.(text)}
                 onDiscard={() => repairController?.discardProposal?.()}
+                onReviewProposal={run => {
+                    const attempt = inspectablePluginIssueAttempt(selected);
+                    if (attempt) onOpenLinkedTask?.({
+                        ...attempt, issue: selected, issueId: selected.id, issueNumber: selected.number,
+                        proposal: run?.proposal || repairRun?.proposal, review: true,
+                    });
+                }}
                 onFreshBrief={() => {setRepairOpen(false); setBriefing(true);}}
                 onBackToIssue={() => {setRepairOpen(false); setRepairBlock(null);}}
                 onOpenCurrent={blocked => {
@@ -851,7 +862,15 @@ export default function PluginIssuesWorkspace({
                     selected.status === 'needs_review' ?
                         <FdoButton primary disabled={busy} onClick={() => {
                             const attempt = inspectablePluginIssueAttempt(selected);
-                            if (attempt) onOpenLinkedTask?.({...attempt, issue: selected, issueId: selected.id, issueNumber: selected.number});
+                            if (attempt && repairController) {
+                                repairController.restore?.(attempt.id);
+                                setRepairRun(repairController.snapshot());
+                            }
+                            const proposal = repairController?.snapshot?.()?.proposal || null;
+                            if (attempt) onOpenLinkedTask?.({
+                                ...attempt, issue: selected, issueId: selected.id, issueNumber: selected.number,
+                                proposal, review: true,
+                            });
                             setRepairOpen(true);
                         }}>Review proposal</FdoButton> :
                     pluginIssueRepairEligible(selected) ?

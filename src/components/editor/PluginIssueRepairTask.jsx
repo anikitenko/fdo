@@ -18,6 +18,7 @@ export default function PluginIssueRepairTask({
     onFreshBrief,
     onBackToIssue,
     onOpenCurrent,
+    onReviewProposal,
     blocked,
 }) {
     const historyBox = useRef(null);
@@ -95,6 +96,14 @@ export default function PluginIssueRepairTask({
         {run.status === 'needs_review' && <FdoNotification intent="warning">
             The proposal is staged for Needs review. A provider response or passed build cannot close this issue.
         </FdoNotification>}
+        {!!run.proposal?.length && <section className={styles.proposal} aria-label="Staged proposal">
+            <h3>Staged files</h3>
+            {run.proposal.map(file => <article key={file.path}>
+                <p className={styles.meta}>{file.path}</p>
+                <pre>{file.content}</pre>
+            </article>)}
+            <p className={styles.hint}>Inspect these files in Review. Applying still requires the existing host approval and validation flow. Writes stay at {run.writes || 0}.</p>
+        </section>}
         <div className={styles.historyWrap}>
             <ol ref={historyBox} className={styles.history} aria-label="Repair history"
                 onScroll={event => {
@@ -116,13 +125,13 @@ export default function PluginIssueRepairTask({
             canResume ? <FdoButton primary onClick={onResume}>Resume</FdoButton> :
             run.status === 'running' ? <FdoButton primary onClick={onPause}>Pause</FdoButton> :
             run.stale ? <FdoButton primary onClick={onFreshBrief}>Start fresh brief</FdoButton> :
-            run.status === 'needs_review' ? <FdoButton primary onClick={onBackToIssue}>Back to issue #{run.issueNumber}</FdoButton> :
+            run.status === 'needs_review' ? <FdoButton primary onClick={() => onReviewProposal?.(run)}>Review changes</FdoButton> :
             <FdoButton primary onClick={onReviewContext}>Review context</FdoButton>
         }>
             {run.status === 'running' && <FdoButton onClick={onStop}>Stop</FdoButton>}
             {showReview && !run.stale && <FdoButton onClick={onReviewContext}>Review context</FdoButton>}
             {run.proposal && <FdoButton onClick={onDiscard}>Discard proposal</FdoButton>}
-            {onBackToIssue && run.status !== 'needs_review' &&
+            {onBackToIssue &&
                 <FdoButton onClick={onBackToIssue}>Back to issue #{run.issueNumber || issue?.number}</FdoButton>}
         </FdoActionBar>
         <p className={styles.hint}>Proposed changes stay staged until host approval. This repair never grants write authority from a report, queue or saved answer.</p>
