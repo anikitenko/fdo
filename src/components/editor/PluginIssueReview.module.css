@@ -1,0 +1,59 @@
+.review {
+    composes: tokens from "../common/FdoTokens.module.css";
+    display: grid;
+    gap: 12px;
+    min-width: 0;
+    color: var(--coding-ink, var(--fdo-ink));
+    font: var(--fdo-text);
+}
+.nav, .together {
+    display: flex;
+    flex-wrap: wrap;
+    gap: 8px;
+    min-width: 0;
+}
+.together {
+    display: grid;
+    grid-template-columns: repeat(auto-fit, minmax(min(100%, 220px), 1fr));
+}
+.title, .section h3, .section p, .meta, .hint, .reason, .statusLine, .state, .path, .criteria, .diff pre {
+    margin: 0;
+    overflow-wrap: anywhere;
+    white-space: normal;
+}
+.title {
+    font: var(--fdo-heading);
+}
+.section, .diff {
+    display: grid;
+    gap: 6px;
+    min-width: 0;
+}
+.meta, .hint, .reason, .statusLine, .path {
+    color: var(--coding-muted, var(--fdo-muted));
+    font: var(--fdo-caption);
+}
+.criteria {
+    list-style: none;
+    padding: 0;
+    display: grid;
+    gap: 8px;
+}
+.criteria li {
+    display: grid;
+    gap: 4px;
+    min-width: 0;
+}
+.diff pre {
+    max-height: 180px;
+    overflow: auto;
+    padding: 8px;
+    border: 1px solid var(--coding-line, var(--fdo-line));
+    white-space: pre-wrap;
+}
+.review :is(button) {
+    white-space: normal;
+}
+@media (max-width: 740px) {
+    .together { grid-template-columns: minmax(0, 1fr); }
+}

@@ -1,0 +1,692 @@
+// Issue verification, request-changes and reopen for #125. Ties a developer
+// decision to the applied or independently corrected workspace revision.
+// A report, brief, proposal, passed build, task completion or assistant claim
+// never grants write authority and never closes an issue.
+
+import {fingerprintText} from './pluginIssueRepairBrief';
+import {fingerprintWorkspaceFiles} from './pluginIssueRepairTask';
+import {changedRegion} from './assistantReview';
+
+export const PLUGIN_ISSUE_VERIFICATION_STORE_PREFIX = 'fdo.pluginIssueVerification.v1.';
+export const ISSUE_CHECK_STATUSES = Object.freeze([
+    'passed', 'failed', 'skipped', 'stale', 'never-run', 'not-run', 'pending', 'running', 'blocked',
+]);
+export const PROPOSAL_STATES = Object.freeze(['proposed', 'applied', 'discarded', 'restored', 'corrected']);
+export const CHECK_STATUS_LABELS = Object.freeze({
+    passed: 'Passed',
+    failed: 'Failed',
+    skipped: 'Skipped',
+    stale: 'Stale',
+    'never-run': 'Never run',
+    'not-run': 'Never run',
+    pending: 'Pending',
+    running: 'Running',
+    blocked: 'Blocked',
+});
+
+const ACTIONABLE_FEEDBACK = 8;
+
+function clone(value) {
+    return value == null ? value : JSON.parse(JSON.stringify(value));
+}
+
+function nowMs(clock) {
+    return typeof clock === 'function' ? clock() : Date.now();
+}
+
+export function pluginIssueVerificationStoreKey(workspace) {
+    return PLUGIN_ISSUE_VERIFICATION_STORE_PREFIX + String(workspace || '');
+}
+
+export function checkStatusLabel(status) {
+    return CHECK_STATUS_LABELS[status] || 'Never run';
+}
+
+export function normalizeCheckStatus(status) {
+    if (status === 'not-run' || !status) return 'never-run';
+    return ISSUE_CHECK_STATUSES.includes(status) ? status : 'never-run';
+}
+
+export function parseAcceptanceCriteria(issue, supplied) {
+    if (Array.isArray(supplied) && supplied.length) {
+        return supplied.map((item, index) => ({
+            id: item.id || 'criterion-' + (index + 1),
+            text: String(item.text || item.label || '').trim(),
+            checkId: item.checkId || null,
+            manual: item.manual === true,
+        })).filter(item => item.text);
+    }
+    const expected = typeof issue?.expected === 'string' ? issue.expected.trim() : '';
+    if (!expected) return [];
+    const lines = expected.split(/\n+/).map(line => line.replace(/^\s*(?:[-*]|\d+[.)])\s*/, '').trim()).filter(Boolean);
+    const parts = lines.length > 1 ? lines : expected.split(/\s+and\s+/i).map(part => part.replace(/\.$/, '').trim()).filter(Boolean);
+    return (parts.length ? parts : [expected]).map((text, index) => ({
+        id: 'criterion-' + (index + 1),
+        text,
+        checkId: null,
+        manual: false,
+    }));
+}
+
+export function relatedIssueChecks(checks = [], issue) {
+    return (checks || []).filter(check => {
+        if (!check || check.unrelated === true) return false;
+        if (check.issueId && issue?.id && check.issueId !== issue.id) return false;
+        if (check.issueNumber != null && issue?.number != null && check.issueNumber !== issue.number) return false;
+        return true;
+    }).map(check => ({
+        ...check,
+        status: normalizeCheckStatus(check.status),
+        required: check.required !== false,
+    }));
+}
+
+export function mapCriteriaToChecks(criteria, checks, manuals = {}) {
+    const related = relatedIssueChecks(checks);
+    return (criteria || []).map(criterion => {
+        if (criterion.manual) {
+            const recorded = manuals[criterion.id];
+            return {
+                ...criterion,
+                kind: 'manual',
+                status: recorded?.confirmed ? 'passed' : 'never-run',
+                label: recorded?.confirmed ? 'Manual check recorded' : 'Manual verification step',
+                detail: recorded?.note || '',
+            };
+        }
+        const check = related.find(item => item.id === criterion.checkId)
+            || related.find(item => item.criterionId === criterion.id)
+            || related.find(item => String(item.label || '').toLowerCase().includes(String(criterion.text || '').slice(0, 18).toLowerCase()));
+        return {
+            ...criterion,
+            kind: check ? 'check' : 'manual',
+            status: check ? check.status : 'never-run',
+            checkId: check?.id || criterion.checkId || null,
+            label: check ? check.label : 'Manual verification step',
+            detail: check?.detail || '',
+        };
+    });
+}
+
+export function inspectableDiffs(beforeFiles = [], proposal = []) {
+    const before = new Map((beforeFiles || []).map(file => [normalizePath(file.path), file.content]));
+    return (proposal || []).filter(file => file?.path && typeof file.content === 'string').map(file => {
+        const path = normalizePath(file.path);
+        const previous = before.get(path) || '';
+        return {
+            path,
+            before: previous,
+            content: file.content,
+            lines: changedRegion(previous, file.content),
+        };
+    }).filter(file => file.before !== file.content);
+}
+
+export function normalizePath(path) {
+    const value = String(path || '');
+    return value.startsWith('/') ? value : '/' + value.replace(/^\/+/, '');
+}
+
+export function createMemoryIssueWorkspace(files = []) {
+    let current = clone(files).map(file => ({path: normalizePath(file.path), content: String(file.content ?? '')}));
+    const snapshots = [clone(current)];
+    return {
+        files() { return clone(current); },
+        fingerprint() { return fingerprintWorkspaceFiles(current); },
+        replace(next) {
+            current = clone(next).map(file => ({path: normalizePath(file.path), content: String(file.content ?? '')}));
+        },
+        snapshot() { snapshots.push(clone(current)); return snapshots.length - 1; },
+        restoreIndex(index) {
+            if (!snapshots[index]) return false;
+            current = clone(snapshots[index]);
+            return true;
+        },
+        applyProposal(proposal, expectedFingerprint) {
+            if (expectedFingerprint && fingerprintWorkspaceFiles(current) !== expectedFingerprint) {
+                return {ok: false, code: 'stale', error: 'The workspace changed. Intervening edits were left untouched.'};
+            }
+            const next = clone(current);
+            for (const file of proposal || []) {
+                const path = normalizePath(file.path);
+                const index = next.findIndex(item => item.path === path);
+                if (index >= 0) next[index] = {path, content: String(file.content ?? '')};
+                else next.push({path, content: String(file.content ?? '')});
+            }
+            snapshots.push(clone(current));
+            current = next;
+            return {ok: true, files: clone(current), fingerprint: fingerprintWorkspaceFiles(current)};
+        },
+        restorePrevious(expectedFingerprint) {
+            if (expectedFingerprint && fingerprintWorkspaceFiles(current) !== expectedFingerprint) {
+                return {ok: false, code: 'stale', error: 'The workspace changed after this edit. Undo did not overwrite intervening edits.'};
+            }
+            if (snapshots.length < 2) {
+                return {ok: false, code: 'missing', error: 'No earlier workspace snapshot is available to restore.'};
+            }
+            snapshots.pop();
+            current = clone(snapshots[snapshots.length - 1]);
+            return {ok: true, files: clone(current), fingerprint: fingerprintWorkspaceFiles(current)};
+        },
+    };
+}
+
+export function createMemoryVerificationStore() {
+    const records = new Map();
+    return {
+        load(issueId) { return records.has(issueId) ? clone(records.get(issueId)) : null; },
+        save(issueId, value) { records.set(issueId, clone(value)); },
+        list() { return [...records.values()].map(clone); },
+    };
+}
+
+export function createLocalVerificationStore(workspace) {
+    const key = pluginIssueVerificationStoreKey(workspace);
+    const read = () => {
+        try { return JSON.parse(localStorage.getItem(key) || '{}'); } catch { return {}; }
+    };
+    return {
+        load(issueId) {
+            const all = read();
+            return all[issueId] ? clone(all[issueId]) : null;
+        },
+        save(issueId, value) {
+            const all = read();
+            all[issueId] = value;
+            localStorage.setItem(key, JSON.stringify(all));
+        },
+        list() { return Object.values(read()).map(clone); },
+    };
+}
+
+function emptySession(issue, extras = {}) {
+    return {
+        issueId: issue.id,
+        issueNumber: issue.number,
+        issueRevision: issue.revision,
+        criteriaRevision: extras.criteriaRevision || fingerprintText(issue.expected || ''),
+        evidenceRevision: extras.evidenceRevision || fingerprintText(JSON.stringify(issue.evidenceRefs || [])),
+        attemptId: extras.attemptId || issue.attempts?.at(-1)?.id || null,
+        proposal: clone(extras.proposal || []),
+        proposalState: extras.proposal?.length ? 'proposed' : 'corrected',
+        baselineFingerprint: extras.baselineFingerprint || null,
+        appliedFingerprint: null,
+        restoreFingerprint: null,
+        checks: relatedIssueChecks(extras.checks || [], issue),
+        manuals: {},
+        developerConfirmed: false,
+        confirmation: null,
+        closures: [],
+        history: [],
+        timeline: clone(issue.activity || []),
+        verificationHistorical: false,
+        writeAuthority: false,
+        closedIssue: false,
+        pendingRevision: null,
+        requestFeedback: '',
+        discardedProposal: null,
+        assistantClaim: extras.assistantClaim || '',
+        taskCompleted: extras.taskCompleted === true,
+        buildPassed: extras.buildPassed === true,
+        actor: extras.actor || 'developer',
+    };
+}
+
+export function closureBlockers(session, {issue, workspaceFingerprint} = {}) {
+    const missing = [];
+    if (!session) return ['Open Review for this issue before verifying.'];
+    if (session.proposalState === 'proposed') {
+        missing.push('Apply the proposal or correct the workspace independently. A proposed diff cannot close this issue.');
+    }
+    if (session.proposalState === 'discarded') {
+        missing.push('The proposal was discarded. The issue stays unresolved until a later attempt is verified.');
+    }
+    if (session.proposalState === 'restored') {
+        missing.push('The applied change was undone. Verify the restored workspace only after new evidence.');
+    }
+    const checks = relatedIssueChecks(session.checks, issue);
+    const required = checks.filter(check => check.required !== false);
+    if (!required.length && !(session.criteria || []).some(item => item.manual || item.kind === 'manual')) {
+        missing.push('No required check or documented manual step is available for the current criteria.');
+    }
+    for (const check of required) {
+        if (check.status !== 'passed') {
+            missing.push((check.label || check.id) + ' is ' + checkStatusLabel(check.status) + '.');
+        }
+    }
+    const mapped = mapCriteriaToChecks(session.criteria || [], checks, session.manuals);
+    for (const criterion of mapped) {
+        if (criterion.kind === 'manual' && criterion.status !== 'passed') {
+            missing.push('Document the manual check for “' + criterion.text + '”.');
+        } else if (criterion.kind === 'check' && criterion.status !== 'passed') {
+            missing.push('Acceptance criterion “' + criterion.text + '” is ' + checkStatusLabel(criterion.status) + '.');
+        }
+    }
+    if (!session.developerConfirmed) {
+        missing.push('Confirm the expected behavior. A successful build, completed task or assistant claim is not enough.');
+    }
+    if (session.appliedFingerprint && workspaceFingerprint && session.appliedFingerprint !== workspaceFingerprint
+        && session.proposalState !== 'corrected') {
+        missing.push('The workspace revision changed after verification evidence was recorded.');
+    }
+    if (issue && session.issueRevision !== issue.revision && issue.status !== 'closed') {
+        missing.push('The issue revision changed. Recheck the current criteria before closing.');
+    }
+    if (session.verificationHistorical) {
+        missing.push('Previous verification is historical. Record current evidence before closing again.');
+    }
+    return [...new Set(missing)];
+}
+
+export function canVerifyAndClose(session, context) {
+    return closureBlockers(session, context).length === 0;
+}
+
+export function createPluginIssueVerificationController({
+    workspace,
+    client,
+    store,
+    files = [],
+    clock,
+    actor = 'developer',
+} = {}) {
+    const memory = store || createMemoryVerificationStore();
+    const localWorkspace = workspace && typeof workspace.files === 'function'
+        ? workspace
+        : createMemoryIssueWorkspace(files);
+    let currentFiles = files;
+    const listeners = new Set();
+    let active = null;
+
+    const emit = () => { for (const listener of listeners) listener(snapshot()); };
+    const persist = session => {
+        if (!session) return;
+        session.writeAuthority = false;
+        memory.save(session.issueId, session);
+        active = session;
+        emit();
+    };
+    const snapshot = () => active ? clone(active) : null;
+
+    async function loadIssue(id) {
+        if (!client) return null;
+        const result = await client.command({op: 'get', id});
+        return result?.ok ? result.issue : null;
+    }
+
+    async function transition(issue, to, extra = {}) {
+        if (!client || !issue) return issue;
+        const result = await client.command({
+            op: 'transition',
+            commandId: extra.commandId || ('verify-' + to + '-' + issue.revision + '-' + nowMs(clock)),
+            id: issue.id,
+            expectedRevision: issue.revision,
+            to,
+            reason: extra.reason,
+            verifiedRevision: extra.verifiedRevision,
+        });
+        return result?.ok ? result.issue : issue;
+    }
+
+    function currentFingerprint() {
+        return localWorkspace.fingerprint();
+    }
+
+    function markChecksStale(session, reason) {
+        session.checks = (session.checks || []).map(check => ({
+            ...check,
+            status: check.status === 'never-run' ? 'never-run' : 'stale',
+            detail: reason,
+        }));
+        session.developerConfirmed = false;
+        session.confirmation = null;
+        session.history.push({at: nowMs(clock), kind: 'invalidated', reason});
+    }
+
+    function attachDerived(session, issue) {
+        session.criteria = parseAcceptanceCriteria(issue, session.suppliedCriteria);
+        session.mappedCriteria = mapCriteriaToChecks(session.criteria, session.checks, session.manuals);
+        session.relatedChecks = relatedIssueChecks(session.checks, issue);
+        session.diffs = inspectableDiffs(
+            session.baselineFiles || localWorkspace.files(),
+            session.proposalState === 'applied' || session.proposalState === 'restored'
+                ? session.appliedFiles || session.proposal
+                : session.proposal,
+        );
+        session.blockers = closureBlockers(session, {issue, workspaceFingerprint: currentFingerprint()});
+        session.canClose = session.blockers.length === 0 && issue?.status !== 'closed';
+        session.writeAuthority = false;
+        session.statusLabels = Object.fromEntries((session.relatedChecks || []).map(check =>
+            [check.id, checkStatusLabel(check.status)]));
+        return session;
+    }
+
+    return {
+        snapshot,
+        subscribe(callback) { listeners.add(callback); return () => listeners.delete(callback); },
+        workspace: localWorkspace,
+        setFiles(next) {
+            currentFiles = next || [];
+            if (localWorkspace.replace) localWorkspace.replace(currentFiles);
+        },
+        open({issue, proposal, checks, criteria, attemptId, assistantClaim, taskCompleted, buildPassed} = {}) {
+            if (!issue) return null;
+            const saved = memory.load(issue.id);
+            const baselineFingerprint = localWorkspace.fingerprint();
+            const session = saved && saved.issueId === issue.id ? saved : emptySession(issue, {
+                proposal, checks, attemptId, assistantClaim, taskCompleted, buildPassed, actor,
+                baselineFingerprint,
+            });
+            session.issueRevision = issue.revision;
+            session.suppliedCriteria = criteria || session.suppliedCriteria;
+            session.baselineFiles = session.baselineFiles || clone(localWorkspace.files());
+            session.baselineFingerprint = session.baselineFingerprint || baselineFingerprint;
+            if (proposal?.length && session.proposalState === 'proposed') session.proposal = clone(proposal);
+            if (checks) session.checks = relatedIssueChecks(checks, issue);
+            session.timeline = clone(issue.activity || session.timeline || []);
+            if (issue.status === 'closed' && session.confirmation) session.verificationHistorical = true;
+            persist(attachDerived(session, issue));
+            return snapshot();
+        },
+        recordChecks(checks, {issue, workspaceRevision} = {}) {
+            if (!active) return {ok: false, error: 'Open Review before recording checks.'};
+            const fingerprint = workspaceRevision || currentFingerprint();
+            if (active.appliedFingerprint && fingerprint !== active.appliedFingerprint && active.proposalState === 'applied') {
+                markChecksStale(active, 'The workspace changed after these checks ran.');
+            }
+            active.checks = relatedIssueChecks(checks, issue);
+            active.evidenceFingerprint = fingerprint;
+            if (issue?.revision) active.issueRevision = issue.revision;
+            persist(attachDerived(active, issue));
+            return {ok: true, session: snapshot(), writeAuthority: false};
+        },
+        recordManualCheck({criterionId, note, confirmed = true} = {}) {
+            if (!active) return {ok: false, error: 'Open Review before recording a manual check.'};
+            const text = String(note || '').trim();
+            if (!text) return {ok: false, error: 'Describe the manual check you performed.'};
+            active.manuals = {...active.manuals, [criterionId]: {note: text, confirmed: confirmed === true, at: nowMs(clock)}};
+            persist(attachDerived(active, null));
+            return {ok: true, session: snapshot()};
+        },
+        confirmExpectedBehavior({confirmed = true, note} = {}) {
+            if (!active) return {ok: false, error: 'Open Review before confirming expected behavior.'};
+            active.developerConfirmed = confirmed === true;
+            active.confirmationNote = String(note || '').trim();
+            persist(attachDerived(active, null));
+            return {ok: true, session: snapshot(), writeAuthority: false};
+        },
+        revalidate(expectedFingerprint) {
+            const current = currentFingerprint();
+            if (expectedFingerprint && current !== expectedFingerprint) {
+                return {
+                    ok: false,
+                    code: 'stale',
+                    error: 'The workspace changed. Review the current files before applying or undoing. Intervening edits stay in place.',
+                    fingerprint: current,
+                };
+            }
+            return {ok: true, fingerprint: current};
+        },
+        applyProposal({issue} = {}) {
+            if (!active?.proposal?.length) return {ok: false, error: 'No proposal is available to apply.'};
+            const check = this.revalidate(active.baselineFingerprint);
+            if (!check.ok) {
+                active.proposalState = 'proposed';
+                active.staleProposal = true;
+                persist(attachDerived(active, issue));
+                return {...check, session: snapshot(), writeAuthority: false};
+            }
+            const applied = localWorkspace.applyProposal(active.proposal, active.baselineFingerprint);
+            if (!applied.ok) {
+                persist(attachDerived(active, issue));
+                return {...applied, session: snapshot(), writeAuthority: false};
+            }
+            active.proposalState = 'applied';
+            active.appliedFiles = clone(active.proposal);
+            active.appliedFingerprint = applied.fingerprint;
+            active.restoreFingerprint = applied.fingerprint;
+            active.staleProposal = false;
+            active.writeAuthority = false;
+            active.history.push({at: nowMs(clock), kind: 'applied', fingerprint: applied.fingerprint});
+            if (issue?.revision) active.issueRevision = issue.revision;
+            persist(attachDerived(active, issue));
+            return {ok: true, session: snapshot(), files: applied.files, writeAuthority: false};
+        },
+        recordApplied({issue, fingerprint} = {}) {
+            if (!active) return {ok: false, error: 'Open Review before recording an apply.'};
+            active.proposalState = 'applied';
+            active.appliedFiles = clone(active.proposal);
+            active.appliedFingerprint = fingerprint || currentFingerprint();
+            active.restoreFingerprint = active.appliedFingerprint;
+            active.staleProposal = false;
+            active.writeAuthority = false;
+            active.history.push({at: nowMs(clock), kind: 'applied', fingerprint: active.appliedFingerprint});
+            persist(attachDerived(active, issue));
+            return {ok: true, session: snapshot(), writeAuthority: false};
+        },
+        markIndependentlyCorrected({issue} = {}) {
+            if (!active) return {ok: false, error: 'Open Review before recording a correction.'};
+            active.proposalState = 'corrected';
+            active.appliedFingerprint = currentFingerprint();
+            active.history.push({at: nowMs(clock), kind: 'corrected', fingerprint: active.appliedFingerprint});
+            persist(attachDerived(active, issue));
+            return {ok: true, session: snapshot(), writeAuthority: false};
+        },
+        recordRestored({issue, fingerprint} = {}) {
+            if (!active) return {ok: false, error: 'There is no applied change to undo.'};
+            active.proposalState = 'restored';
+            active.appliedFingerprint = fingerprint || currentFingerprint();
+            markChecksStale(active, 'Undo restored an earlier workspace revision.');
+            active.history.push({at: nowMs(clock), kind: 'restored', fingerprint: active.appliedFingerprint});
+            persist(attachDerived(active, issue));
+            return {ok: true, session: snapshot()};
+        },
+        undo({issue} = {}) {
+            if (!active || !['applied', 'corrected'].includes(active.proposalState)) {
+                return {ok: false, error: 'There is no applied change to undo.'};
+            }
+            const check = this.revalidate(active.restoreFingerprint || active.appliedFingerprint);
+            if (!check.ok) {
+                persist(attachDerived(active, issue));
+                return {...check, session: snapshot()};
+            }
+            const restored = localWorkspace.restorePrevious(active.restoreFingerprint || active.appliedFingerprint);
+            if (!restored.ok) return {...restored, session: snapshot()};
+            active.proposalState = 'restored';
+            active.appliedFingerprint = restored.fingerprint;
+            markChecksStale(active, 'Undo restored an earlier workspace revision.');
+            active.history.push({at: nowMs(clock), kind: 'restored', fingerprint: restored.fingerprint});
+            persist(attachDerived(active, issue));
+            return {ok: true, session: snapshot(), files: restored.files};
+        },
+        discard({issue} = {}) {
+            if (!active) return {ok: false, error: 'No proposal to discard.'};
+            active.discardedProposal = clone(active.proposal);
+            active.proposal = [];
+            active.proposalState = 'discarded';
+            active.closedIssue = false;
+            markChecksStale(active, 'The proposal was discarded.');
+            active.history.push({at: nowMs(clock), kind: 'discarded'});
+            persist(attachDerived(active, issue));
+            return {
+                ok: true,
+                session: snapshot(),
+                issue,
+                unresolved: true,
+                recoverable: true,
+                writeAuthority: false,
+            };
+        },
+        restoreDiscarded({issue} = {}) {
+            if (!active?.discardedProposal?.length) return {ok: false, error: 'No discarded proposal is available.'};
+            active.proposal = clone(active.discardedProposal);
+            active.proposalState = 'proposed';
+            persist(attachDerived(active, issue));
+            return {ok: true, session: snapshot(), recoverable: true};
+        },
+        stop({issue} = {}) {
+            if (!active) return {ok: false, error: 'No review is open.'};
+            active.history.push({at: nowMs(clock), kind: 'stopped'});
+            persist(attachDerived(active, issue));
+            return {ok: true, session: snapshot(), unresolved: true, recoverable: true, writeAuthority: false};
+        },
+        async requestChanges({issue, feedback} = {}) {
+            const text = String(feedback || '').trim();
+            if (text.length < ACTIONABLE_FEEDBACK) {
+                return {ok: false, error: 'Describe the change needed. Request changes requires actionable feedback.'};
+            }
+            if (!issue) return {ok: false, error: 'The issue is required to request changes.'};
+            if (!['needs_review', 'verified'].includes(issue.status)) {
+                return {ok: false, error: 'Request changes is available while the issue needs review.'};
+            }
+            const next = await transition(issue, 'in_progress', {reason: text, commandId: 'changes-' + issue.revision});
+            if (active) {
+                active.requestFeedback = text;
+                active.pendingRevision = {
+                    issueId: issue.id,
+                    fromAttemptId: active.attemptId,
+                    feedback: text,
+                    confirmationRequired: true,
+                    providerRequest: false,
+                };
+                markChecksStale(active, 'Changes were requested. Earlier verification is no longer current.');
+                active.history.push({at: nowMs(clock), kind: 'changes_requested', feedback: text});
+                persist(attachDerived(active, next));
+            }
+            return {
+                ok: true,
+                issue: next,
+                session: snapshot(),
+                evidenceKept: true,
+                verificationCleared: true,
+                pendingRevision: snapshot()?.pendingRevision,
+                writeAuthority: false,
+                providerRequest: false,
+            };
+        },
+        async verifyAndClose({issue, commandId, confirmed, how = 'developer confirmation'} = {}) {
+            if (!issue) return {ok: false, error: 'The issue is required to close.'};
+            if (issue.status === 'closed') {
+                return {ok: true, issue, session: snapshot(), duplicate: true, closed: true};
+            }
+            if (confirmed !== true && !active?.developerConfirmed) {
+                return {
+                    ok: false,
+                    error: 'Confirm the expected behavior before Verify and close.',
+                    blockers: closureBlockers(active, {issue, workspaceFingerprint: currentFingerprint()}),
+                    writeAuthority: false,
+                };
+            }
+            if (active) active.developerConfirmed = true;
+            const latest = await loadIssue(issue.id) || issue;
+            if (latest.revision !== issue.revision) {
+                return {
+                    ok: false,
+                    code: 'stale_revision',
+                    error: 'The issue revision changed. Recheck the current criteria before closing.',
+                    issue: latest,
+                };
+            }
+            const currentWorkspace = currentFingerprint();
+            if (active?.appliedFingerprint && active.proposalState === 'applied' && active.appliedFingerprint !== currentWorkspace) {
+                markChecksStale(active, 'The workspace revision changed before closure.');
+                persist(attachDerived(active, latest));
+                return {ok: false, code: 'stale', error: 'The workspace revision changed before closure.', session: snapshot()};
+            }
+            if (active && latest?.revision) active.issueRevision = latest.revision;
+            const blockers = closureBlockers(active, {issue: latest, workspaceFingerprint: currentWorkspace});
+            if (blockers.length) {
+                return {ok: false, error: blockers[0], blockers, session: snapshot(), writeAuthority: false};
+            }
+            const id = commandId || ('close-' + latest.id + '-' + latest.revision);
+            if (active?.closures?.some(item => item.commandId === id)) {
+                const closed = await loadIssue(latest.id) || latest;
+                return {ok: true, issue: closed, session: snapshot(), duplicate: true, closed: closed.status === 'closed'};
+            }
+            let closed = latest;
+            if (latest.status === 'needs_review' || latest.status === 'verified') {
+                closed = await transition(latest, 'closed', {
+                    commandId: id,
+                    verifiedRevision: latest.revision,
+                    reason: how,
+                });
+            }
+            if (closed.status !== 'closed') {
+                return {ok: false, error: 'The issue could not be closed with the current revision.', issue: closed};
+            }
+            if (active) {
+                active.closedIssue = true;
+                active.confirmation = {
+                    actor,
+                    at: nowMs(clock),
+                    how,
+                    attemptId: active.attemptId,
+                    issueRevision: latest.revision,
+                    workspaceRevision: currentWorkspace,
+                    commandId: id,
+                };
+                active.closures = [...(active.closures || []), active.confirmation];
+                active.history.push({at: nowMs(clock), kind: 'closed', ...active.confirmation});
+                persist(attachDerived(active, closed));
+            }
+            return {ok: true, issue: closed, session: snapshot(), closed: true, writeAuthority: false};
+        },
+        async reopen({issue, commandId} = {}) {
+            if (!issue) return {ok: false, error: 'The issue is required to reopen.'};
+            if (issue.status !== 'closed') return {ok: false, error: 'Only a closed issue can be reopened.'};
+            const opened = await transition(issue, 'open', {commandId: commandId || ('reopen-' + issue.revision)});
+            if (opened.status === 'closed') {
+                return {ok: false, error: 'The issue stayed closed.', issue: opened};
+            }
+            if (active) {
+                active.closedIssue = false;
+                active.verificationHistorical = true;
+                active.developerConfirmed = false;
+                markChecksStale(active, 'The issue was reopened. Previous verification is historical.');
+                active.timeline = clone(opened.activity || active.timeline);
+                active.history.push({at: nowMs(clock), kind: 'reopened'});
+                persist(attachDerived(active, opened));
+            }
+            return {
+                ok: true,
+                issue: opened,
+                session: snapshot(),
+                historical: true,
+                closed: false,
+            };
+        },
+        invalidate({issue, reason, evidenceRefs, expected} = {}) {
+            if (!active) return {ok: false, error: 'No review is open.'};
+            if (evidenceRefs) active.evidenceRevision = fingerprintText(JSON.stringify(evidenceRefs));
+            if (expected != null) active.criteriaRevision = fingerprintText(expected);
+            markChecksStale(active, reason || 'New evidence or changed criteria invalidated earlier results.');
+            persist(attachDerived(active, issue));
+            return {ok: true, session: snapshot()};
+        },
+        amendProposal({proposal, checks, issue} = {}) {
+            if (!active) return {ok: false, error: 'No review is open.'};
+            active.proposal = clone(proposal || []);
+            active.proposalState = 'proposed';
+            active.baselineFingerprint = currentFingerprint();
+            active.baselineFiles = clone(localWorkspace.files());
+            active.staleProposal = false;
+            if (checks) active.checks = relatedIssueChecks(checks, issue);
+            if (issue?.revision) active.issueRevision = issue.revision;
+            markChecksStale(active, 'An amended fix needs fresh verification.');
+            persist(attachDerived(active, issue));
+            return {ok: true, session: snapshot(), writeAuthority: false};
+        },
+        nextReviewIssue(issues = [], currentId) {
+            return (issues || []).find(issue => issue.status === 'needs_review' && issue.id !== currentId) || null;
+        },
+        inspectEarlierEvidence(issue) {
+            return {
+                evidenceRefs: clone(issue?.evidenceRefs || []),
+                attempts: clone(issue?.attempts || []),
+                activity: clone(issue?.activity || []),
+                historical: active?.verificationHistorical === true,
+                confirmation: clone(active?.confirmation || null),
+            };
+        },
+    };
+}

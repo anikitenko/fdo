@@ -16,7 +16,14 @@ import CodingMemory from './CodingMemory';
 import {DecisionCitations} from './DecisionMemory';
 import SavedRepair from './SavedRepair';
 import PluginIssueRepairTask from './PluginIssueRepairTask';
+import PluginIssueReview from './PluginIssueReview';
 import {formatRepairProposal} from './utils/pluginIssueRepairTask';
+import {defaultPluginIssuesClient} from './utils/pluginIssuesWorkspace';
+import {
+    createLocalVerificationStore,
+    createMemoryIssueWorkspace,
+    createPluginIssueVerificationController,
+} from './utils/pluginIssueVerification';
 import {publishingIntent, publishingTarget, publishingContext, wantsPublishingRepair} from './utils/publishingIntent';
 import {validatePublishingChange, readPublishingReport, manifestFeatureFindings} from './utils/publishingValidation';
 import {answerPaths} from '../../utils/ai/generation/repairDecision';
@@ -2030,6 +2037,41 @@ export default function AiCodingAgentPanel({ taskId = initialTask, taskActive = 
         setAutoApply(false);
         // Restoring a linked repair never resends the saved prompt.
     }, [repairBrief]);
+    const issueReviewController = useRef(null);
+    const [issueReview, setIssueReview] = useState(null);
+    const [issueReviewRecord, setIssueReviewRecord] = useState(null);
+    useEffect(() => {
+        if (!repairBrief?.issueId) {
+            setIssueReviewRecord(null);
+            setIssueReview(null);
+            return;
+        }
+        let cancelled = false;
+        const client = defaultPluginIssuesClient();
+        void client.command({op: 'get', id: repairBrief.issueId}).then(result => {
+            if (cancelled || !result?.ok) return;
+            const filesNow = getAllProjectFiles();
+            if (!issueReviewController.current) {
+                issueReviewController.current = createPluginIssueVerificationController({
+                    workspace: createMemoryIssueWorkspace(filesNow),
+                    client,
+                    store: createLocalVerificationStore(virtualFS.sandboxName),
+                    files: filesNow,
+                });
+            } else {
+                issueReviewController.current.setFiles(filesNow);
+            }
+            const session = issueReviewController.current.open({
+                issue: result.issue,
+                proposal: repairBrief.proposal || repairRun?.proposal || [],
+                attemptId: repairBrief.attemptId,
+                taskCompleted: repairRun?.status === 'needs_review',
+            });
+            setIssueReviewRecord(result.issue);
+            setIssueReview(session);
+        });
+        return () => { cancelled = true; };
+    }, [repairBrief, repairRun]);
     const seenRepairProposal = useRef(null);
     useEffect(() => {
         const files = repairBrief?.proposal || (repairRun?.status === 'needs_review' ? repairRun.proposal : null);
@@ -7030,7 +7072,31 @@ ${problemsContext}`);
                 {candidateReport && <CandidateReport report={candidateReport}/>}
                 {repairNotice && <p>{repairNotice.message}</p>}
             </Execution>}
-            {reviewView && reviewable && <ChangeReview changes={changes}
+            {reviewView && repairBrief?.issueNumber && issueReviewRecord && <PluginIssueReview
+                issue={issueReviewRecord}
+                session={issueReview}
+                controller={issueReviewController.current}
+                attempt={{id: repairBrief.attemptId, status: repairRun?.status || 'completed'}}
+                onBackToIssue={onBackToIssue}
+                onChanged={() => {
+                    setIssueReview(issueReviewController.current?.snapshot?.() || null);
+                    const id = repairBrief.issueId;
+                    if (id) void defaultPluginIssuesClient().command({op: 'get', id}).then(result => {
+                        if (result?.ok) setIssueReviewRecord(result.issue);
+                    });
+                }}
+                onApply={async () => {
+                    if (stale) return {ok: false, error: 'The workspace changed. Request a fresh proposal before applying.'};
+                    await (workspacePlan ? handleExecutePlan() : handleApplyResponse());
+                    return {ok: true};
+                }}
+                onUndo={async () => {
+                    undo();
+                    return {ok: true};
+                }}
+                onDiscard={() => {clearResponse(); go('Conversation');}}
+            />}
+            {reviewView && reviewable && !repairBrief?.issueNumber && <ChangeReview changes={changes}
                 stale={stale} applied={responseApplied} ready={proposal && !checkingProposal} onRevise={requestChanges}
                 onDiscard={() => {clearResponse(); go('Conversation');}}
                 onCheck={proposal && changes.length && !workspaceBusy && !validationRecovery ? checkProposal : null}

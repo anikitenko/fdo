@@ -8,11 +8,17 @@ import PluginIssueCaptureForm from './PluginIssueCaptureForm';
 import {AssistantInput} from './AssistantInput';
 import PluginIssueRepairBrief from './PluginIssueRepairBrief';
 import PluginIssueRepairTask from './PluginIssueRepairTask';
+import PluginIssueReview from './PluginIssueReview';
 import {pendingPluginIssueAttempt, pluginIssueRepairEligible} from './utils/pluginIssueRepairBrief';
 import {
     activePluginRepair,
     inspectablePluginIssueAttempt,
 } from './utils/pluginIssueRepairTask';
+import {
+    createLocalVerificationStore,
+    createMemoryIssueWorkspace,
+    createPluginIssueVerificationController,
+} from './utils/pluginIssueVerification';
 import React, {useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState} from 'react';
 import {Icon} from '@blueprintjs/core';
 import {
@@ -86,7 +92,7 @@ export default function PluginIssuesWorkspace({
     workspace, pluginName = 'Untitled plugin', eventDocument = document, visible = true,
     client, evidenceClient, layout = 'auto', onBackToTasks, persist = true,
     files = [], assistants, skills, clipboard, providerProbe, onLinkedRepair, onOpenLinkedTask,
-    repairController, onRepairChange,
+    repairController, onRepairChange, verificationController,
 }) {
     const api = useMemo(() => client || defaultPluginIssuesClient(), [client]);
     const evidenceApi = useMemo(() => evidenceClient || defaultPluginIssueEvidenceClient(), [evidenceClient]);
@@ -114,6 +120,16 @@ export default function PluginIssuesWorkspace({
     const [repairRun, setRepairRun] = useState(() => repairController?.snapshot?.() || null);
     const [repairBlock, setRepairBlock] = useState(null);
     const [repairOpen, setRepairOpen] = useState(false);
+    const [reviewOpen, setReviewOpen] = useState(false);
+    const [reviewSession, setReviewSession] = useState(null);
+    const issueHeading = useRef(null);
+    const localVerification = useMemo(() => verificationController || createPluginIssueVerificationController({
+        workspace: createMemoryIssueWorkspace(files),
+        client: api,
+        store: persist ? createLocalVerificationStore(workspace) : undefined,
+        files,
+    }), [verificationController, api, persist, workspace]);
+    useEffect(() => { localVerification.setFiles?.(files); }, [files, localVerification]);
     const workspaceRef = useRef(workspace);
     const uiRef = useRef(ui);
     const evidenceLoad = useRef(0);
@@ -187,6 +203,7 @@ export default function PluginIssuesWorkspace({
         setEvidenceStatus('idle');
         setBriefing(false);
         setRepairOpen(false);
+        setReviewOpen(false);
         setRepairBlock(null);
         setUi(persist ? readPluginIssuesUi(workspace) : emptyPluginIssuesUi());
         setIssues([]);
@@ -743,6 +760,31 @@ export default function PluginIssuesWorkspace({
                     onReturn={cancelCreate}/>
             </> : !selected ? <FdoEmptyState icon="issue" title="Select an issue"
                 description="Choose a row to inspect its status, notes and activity."/> :
+            reviewOpen && selected ? <PluginIssueReview
+                issue={selected}
+                session={reviewSession || localVerification.snapshot()}
+                controller={localVerification}
+                attempt={inspectablePluginIssueAttempt(selected)}
+                nextIssue={localVerification.nextReviewIssue(issues, selected.id)}
+                onBackToIssue={() => {
+                    setReviewOpen(false);
+                    setTimeout(() => issueHeading.current?.focus?.({preventScroll: true}), 0);
+                }}
+                onReviewNext={next => {
+                    openIssue(next);
+                    const proposal = repairController?.snapshot?.()?.proposal || [];
+                    localVerification.setFiles(files);
+                    setReviewSession(localVerification.open({
+                        issue: next,
+                        proposal,
+                        attemptId: inspectablePluginIssueAttempt(next)?.id,
+                    }));
+                    setReviewOpen(true);
+                }}
+                onChanged={() => {
+                    setReviewSession(localVerification.snapshot());
+                    void load({quiet: true});
+                }}/> :
             briefing && selected ? <PluginIssueRepairBrief
                 issue={selected} pluginName={pluginName} workspace={workspace}
                 evidenceItems={evidenceItems} files={files} assistants={assistants} skills={skills}
@@ -811,7 +853,7 @@ export default function PluginIssuesWorkspace({
                     <IssueStatus status={selected.status}/>
                     <FdoButton onClick={() => openIssue(selected, {edit: true})}>Edit issue</FdoButton>
                 </div>
-                <h2>{selected.title}</h2>
+                <h2 ref={issueHeading} tabIndex={-1}>{selected.title}</h2>
                 <div className={styles.meta}>
                     <span>{pluginIssuePriorityLabel(selected.priority)} priority</span>
                     <span>{pluginIssueSourceLabel(selected.source)}</span>
@@ -858,6 +900,8 @@ export default function PluginIssuesWorkspace({
                     repairRun.issueId === selected.id && <FdoNotification intent="warning">
                     Needs you · {repairRun.progress}. {repairRun.stale ? 'Review context' : 'Resume'} is available. FDO will not resend this repair automatically.
                 </FdoNotification>}
+                {(selected.status === 'needs_review' || selected.status === 'verified' || selected.status === 'closed') &&
+                    <p className={styles.section}>Active proposal stays available from this issue. Review keeps the original reproduction, expected outcome and current attempt together.</p>}
                 <FdoActionBar label="Issue actions" primary={
                     selected.status === 'needs_review' ?
                         <FdoButton primary disabled={busy} onClick={() => {
@@ -866,13 +910,27 @@ export default function PluginIssuesWorkspace({
                                 repairController.restore?.(attempt.id);
                                 setRepairRun(repairController.snapshot());
                             }
-                            const proposal = repairController?.snapshot?.()?.proposal || null;
+                            const proposal = repairController?.snapshot?.()?.proposal || [];
+                            localVerification.setFiles(files);
+                            setReviewSession(localVerification.open({
+                                issue: selected,
+                                proposal,
+                                attemptId: attempt?.id,
+                                taskCompleted: attempt?.status === 'completed',
+                            }));
+                            setReviewOpen(true);
                             if (attempt) onOpenLinkedTask?.({
                                 ...attempt, issue: selected, issueId: selected.id, issueNumber: selected.number,
                                 proposal, review: true,
                             });
-                            setRepairOpen(true);
                         }}>Review proposal</FdoButton> :
+                    selected.status === 'closed' ?
+                        <FdoButton primary disabled={busy} onClick={async () => {
+                            localVerification.open({issue: selected});
+                            const result = await localVerification.reopen({issue: selected});
+                            if (result?.ok) void load({quiet: true});
+                            else setError(result?.error || 'The issue could not be reopened.');
+                        }}>Reopen issue</FdoButton> :
                     pluginIssueRepairEligible(selected) ?
                         <FdoButton primary disabled={busy} onClick={() => {
                             const current = activePluginRepair(issues);

@@ -1,0 +1,245 @@
+import React, {useEffect, useMemo, useRef, useState} from 'react';
+import {FdoApprovalPanel} from '../common/FdoApprovalPanel';
+import {FdoButton} from '../common/FdoControls';
+import {FdoDisclosure} from '../common/FdoDisclosure';
+import {FdoField} from '../common/FdoField';
+import {FdoNotification} from '../common/FdoFeedback';
+import {FdoSectionHeader} from '../common/FdoSections';
+import {FdoVerificationSummary} from '../common/FdoVerificationSummary';
+import {AssistantInput} from './AssistantInput';
+import {
+    checkStatusLabel,
+    mapCriteriaToChecks,
+    parseAcceptanceCriteria,
+    relatedIssueChecks,
+} from './utils/pluginIssueVerification';
+import * as styles from './PluginIssueReview.module.css';
+
+function proposalStateLabel(state) {
+    if (state === 'applied') return 'Applied';
+    if (state === 'discarded') return 'Discarded';
+    if (state === 'restored') return 'Restored';
+    if (state === 'corrected') return 'Independently corrected';
+    return 'Proposed';
+}
+
+export default function PluginIssueReview({
+    issue,
+    session,
+    controller,
+    attempt,
+    nextIssue,
+    onBackToIssue,
+    onReviewNext,
+    onChanged,
+    onApply,
+    onUndo,
+    onDiscard,
+}) {
+    const heading = useRef(null);
+    const [feedback, setFeedback] = useState(session?.requestFeedback || '');
+    const [manualNotes, setManualNotes] = useState({});
+    const [confirmNote, setConfirmNote] = useState('');
+    const [error, setError] = useState('');
+    const [busy, setBusy] = useState(false);
+    const current = session || controller?.snapshot?.() || null;
+    const criteria = useMemo(() => parseAcceptanceCriteria(issue, current?.suppliedCriteria), [issue, current?.suppliedCriteria]);
+    const checks = relatedIssueChecks(current?.checks || [], issue);
+    const mapped = mapCriteriaToChecks(criteria, checks, current?.manuals || {});
+    const blockers = current?.blockers || [];
+    const closed = issue?.status === 'closed';
+    const applied = ['applied', 'corrected'].includes(current?.proposalState);
+    const proposed = current?.proposalState === 'proposed';
+    const staleProposal = current?.staleProposal === true;
+    const canClose = current?.canClose === true && !closed;
+    const closeReason = closed
+        ? 'This issue is closed. Reopen it to record a new decision.'
+        : blockers[0] || '';
+    const applyReason = staleProposal
+        ? 'The workspace changed. Request a fresh proposal before applying. Intervening edits stay in place.'
+        : !proposed
+            ? 'Apply is available while the proposal is still staged.'
+            : '';
+    const undoReason = !applied
+        ? 'Undo is available after a change is applied.'
+        : '';
+    const requestReason = feedback.trim().length < 8
+        ? 'Request changes requires actionable feedback.'
+        : '';
+
+    useEffect(() => {
+        heading.current?.focus?.({preventScroll: true});
+    }, [issue?.id]);
+
+    const refresh = result => {
+        if (result?.error && result.ok === false) setError(result.error);
+        else setError('');
+        onChanged?.(result);
+        return result;
+    };
+
+    const run = async work => {
+        setBusy(true);
+        try { return refresh(await work()); }
+        finally { setBusy(false); }
+    };
+
+    if (!issue) return null;
+
+    const report = {
+        attempt: attempt?.id || current?.attemptId,
+        checks: checks.map(check => ({
+            id: check.id,
+            label: check.label || check.id,
+            status: check.status === 'never-run' ? 'never-run' : check.status,
+            detail: check.detail,
+        })),
+    };
+
+    const primary = closed
+        ? <FdoButton primary disabled={busy} onClick={() => run(() => controller.reopen({issue}))}>Reopen issue</FdoButton>
+        : proposed
+            ? <FdoButton primary disabled={busy || !!applyReason} aria-describedby="issue-review-apply-reason"
+                onClick={() => run(async () => {
+                    if (onApply) {
+                        const applied = await onApply();
+                        if (applied?.ok === false) return applied;
+                        return controller.recordApplied({issue});
+                    }
+                    return controller.applyProposal({issue});
+                })}>Apply proposed changes</FdoButton>
+            : <FdoButton primary disabled={busy || !canClose} aria-describedby="issue-review-close-reason"
+                onClick={() => run(() => controller.verifyAndClose({
+                    issue, confirmed: true, commandId: 'close-' + issue.id + '-' + issue.revision,
+                }))}>Verify and close</FdoButton>;
+
+    return <section className={styles.review} aria-label={'Review issue ' + issue.number}>
+        <div className={styles.nav}>
+            {onBackToIssue && <FdoButton onClick={onBackToIssue}>Back to issue #{issue.number}</FdoButton>}
+            {nextIssue && onReviewNext &&
+                <FdoButton onClick={() => onReviewNext(nextIssue)}>Review next · #{nextIssue.number}</FdoButton>}
+        </div>
+        <FdoSectionHeader title={'Review issue #' + issue.number} meta={proposalStateLabel(current?.proposalState)}/>
+        <h2 ref={heading} tabIndex={-1} className={styles.title}>{issue.title}</h2>
+        <p className={styles.meta}>
+            Current attempt {attempt?.id ? attempt.id.slice(0, 8) : current?.attemptId ? String(current.attemptId).slice(0, 8) : 'none'}
+            {issue.status ? ' · ' + issue.status.replace('_', ' ') : ''}
+            {current?.verificationHistorical ? ' · Previous verification is historical' : ''}
+        </p>
+        <div className={styles.together}>
+            <section className={styles.section}>
+                <h3>Original reproduction</h3>
+                <p>{issue.observed || 'No reproduction text was saved.'}</p>
+                {(issue.relativePaths || []).map(path => <p key={path} className={styles.path}>{path}</p>)}
+            </section>
+            <section className={styles.section}>
+                <h3>Expected outcome</h3>
+                <p>{issue.expected || 'No expected outcome was saved.'}</p>
+            </section>
+            <section className={styles.section}>
+                <h3>Current attempt</h3>
+                <p>{attempt?.status ? 'Attempt ' + attempt.status : 'No linked attempt is active.'}
+                    {current?.proposalState ? ' · Proposal ' + proposalStateLabel(current.proposalState).toLowerCase() : ''}</p>
+            </section>
+        </div>
+        <section className={styles.section} aria-label="Acceptance criteria mapping">
+            <h3>Acceptance criteria</h3>
+            <ul className={styles.criteria}>
+                {mapped.map(item => <li key={item.id}>
+                    <strong>{item.text}</strong>
+                    <span>{item.kind === 'manual' ? 'Manual verification step' : item.label} · {checkStatusLabel(item.status)}</span>
+                    {item.kind === 'manual' && !closed && <FdoField label={'Manual check for ' + item.text}>
+                        <AssistantInput value={manualNotes[item.id] || ''} disabled={busy}
+                            onChange={event => setManualNotes(previous => ({...previous, [item.id]: event.target.value}))}/>
+                    </FdoField>}
+                    {item.kind === 'manual' && !closed && <FdoButton disabled={busy}
+                        onClick={() => run(() => controller.recordManualCheck({
+                            criterionId: item.id, note: manualNotes[item.id], confirmed: true,
+                        }))}>Record manual check</FdoButton>}
+                </li>)}
+            </ul>
+        </section>
+        <FdoVerificationSummary report={report} showUnverified attemptLabel="Current checks"/>
+        {checks.map(check => <p key={check.id} className={styles.statusLine}>
+            {check.label || check.id}: {checkStatusLabel(check.status)}
+        </p>)}
+        <FdoDisclosure variant="compact" summary={'Changed files · ' + (current?.diffs?.length || 0)} defaultOpen>
+            {(current?.diffs || []).map(file => <article key={file.path} className={styles.diff} aria-label={'Diff ' + file.path}>
+                <p className={styles.path}>{file.path}</p>
+                <pre>{(file.lines || []).map(([, line]) => line).join('\n')}</pre>
+            </article>)}
+            {!(current?.diffs || []).length && <p>No file changes are staged.</p>}
+        </FdoDisclosure>
+        <p className={styles.state} role="status">Proposal state: {proposalStateLabel(current?.proposalState)}</p>
+        {staleProposal && <FdoNotification intent="danger">
+            The proposal is stale. Applying or undoing will not overwrite intervening edits.
+        </FdoNotification>}
+        {current?.verificationHistorical && <FdoNotification intent="warning">
+            Previous verification is historical. New evidence is required before this issue can close again.
+        </FdoNotification>}
+        {current?.pendingRevision && <FdoNotification intent="warning">
+            A linked revision is ready for confirmation. Earlier evidence stays inspectable. No provider request was sent.
+        </FdoNotification>}
+        {!!current?.requestFeedback && <FdoDisclosure variant="compact" summary="Earlier review feedback" defaultOpen>
+            <p>{current.requestFeedback}</p>
+        </FdoDisclosure>}
+        {!closed && <FdoField label="Expected behavior confirmation"
+            description="Confirm the original reproduction now meets the expected outcome.">
+            <AssistantInput value={confirmNote} disabled={busy}
+                onChange={event => setConfirmNote(event.target.value)}/>
+        </FdoField>}
+        {!closed && <FdoButton disabled={busy} onClick={() => run(() => controller.confirmExpectedBehavior({
+            confirmed: true, note: confirmNote,
+        }))}>Confirm expected behavior</FdoButton>}
+        {!closed && <FdoField label="Request changes feedback"
+            description="Describe the remaining problem. Earlier evidence stays inspectable."
+            error={requestReason && feedback ? requestReason : ''}>
+            <AssistantInput as="textarea" rows={2} value={feedback} disabled={busy}
+                onChange={event => setFeedback(event.target.value)}/>
+        </FdoField>}
+        {closeReason && !closed && <p id="issue-review-close-reason" className={styles.reason}>{closeReason}</p>}
+        {applyReason && proposed && <p id="issue-review-apply-reason" className={styles.reason}>{applyReason}</p>}
+        {undoReason && <p id="issue-review-undo-reason" className={styles.reason}>{undoReason}</p>}
+        {canClose && !closed && <p className={styles.reason}>Current required checks passed and expected behavior is confirmed.</p>}
+        {error && <FdoNotification intent="danger">{error}</FdoNotification>}
+        {current?.confirmation && <p className={styles.meta}>
+            Verified by {current.confirmation.actor} · {new Date(current.confirmation.at).toISOString()} · {current.confirmation.how}
+            {current.confirmation.attemptId ? ' · attempt ' + String(current.confirmation.attemptId).slice(0, 8) : ''}
+        </p>}
+        <FdoApprovalPanel sticky label="Issue review decision"
+            scope={'Issue #' + issue.number + ' · revision ' + issue.revision + ' · local evidence stays private'}
+            primary={primary}
+            actions={<>
+                {!closed && proposed && <FdoButton disabled aria-describedby="issue-review-close-reason">Verify and close</FdoButton>}
+                {!closed && <FdoButton disabled={busy || !!requestReason} aria-describedby="issue-review-request-reason"
+                    onClick={() => run(() => controller.requestChanges({issue, feedback}))}>Request changes</FdoButton>}
+                {!closed && proposed && <FdoButton disabled={busy} onClick={() => run(async () => {
+                    if (onDiscard) await onDiscard();
+                    return controller.discard({issue});
+                })}>
+                    Discard proposal
+                </FdoButton>}
+                {!closed && current?.proposalState === 'discarded' &&
+                    <FdoButton disabled={busy} onClick={() => run(() => controller.restoreDiscarded({issue}))}>
+                        Restore discarded proposal
+                    </FdoButton>}
+                {!closed && <FdoButton disabled={busy || !!undoReason} aria-describedby="issue-review-undo-reason"
+                    onClick={() => run(async () => {
+                        if (onUndo) {
+                            const undone = await onUndo();
+                            if (undone?.ok === false) return undone;
+                        }
+                        if (onUndo) return controller.recordRestored({issue});
+                        return controller.undo({issue});
+                    })}>Undo</FdoButton>}
+                {!closed && <FdoButton disabled={busy} onClick={() => run(() => controller.stop({issue}))}>Stop review</FdoButton>}
+            </>}>
+            <p className={styles.hint}>
+                A report, brief, proposal, passed build, completed task or assistant claim never grants write authority
+                and never closes this issue. Evidence stays on this device.
+            </p>
+            {requestReason && !closed &&
+                <p id="issue-review-request-reason" className={styles.reason}>{requestReason}</p>}
+        </FdoApprovalPanel>
+    </section>;
+}

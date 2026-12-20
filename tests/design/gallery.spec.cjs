@@ -85,6 +85,20 @@ for (const [width, scheme] of [[1120,'dark'], [1120,'light'], [360,'light']]) {
             await issues.getByRole('button', {name:'Back to issues'}).click();
             await expect(issues.getByLabel('Search issues')).toBeVisible();
         }
+        const review = page.getByRole('region', {name:'Review issue 1'});
+        await expect(review.getByRole('heading', {name:'Original reproduction'})).toBeVisible();
+        await expect(review.getByRole('heading', {name:'Expected outcome'})).toBeVisible();
+        await expect(review.getByRole('heading', {name:'Current attempt'})).toBeVisible();
+        await expect(review.getByText('Decimal regression: Failed', {exact:true})).toBeVisible();
+        await expect(review.getByText('Whole-number sums: Never run', {exact:true})).toBeVisible();
+        await expect(review.getByText('Build: Passed', {exact:true})).toBeVisible();
+        await expect(review.getByText('Optional lint: Skipped', {exact:true})).toBeVisible();
+        await expect(review.getByRole('button', {name:'Apply proposed changes'})).toBeVisible();
+        await expect(review.getByRole('button', {name:'Verify and close'})).toBeDisabled();
+        await expect(review.getByText('AWS FinOps totals')).toHaveCount(0);
+        await page.evaluate(() => { document.documentElement.style.zoom = '200%'; });
+        await expect(review.getByRole('button', {name:'Apply proposed changes'})).toBeVisible();
+        await page.evaluate(() => { document.documentElement.style.zoom = ''; });
         const capture = page.getByRole('form', {name:'Capture issue'});
         await expect(capture.getByRole('heading', {name:'Capture issue'})).toBeVisible();
         await expect(capture.getByText('Plugin · Rose Calculator')).toBeVisible();

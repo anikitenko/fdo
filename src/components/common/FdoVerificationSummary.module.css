@@ -36,7 +36,9 @@ button.link[data-status] {
     color: var(--fdo-muted);
 }
 .verification [data-status=passed] .status, button.link[data-status=passed] { color: var(--fdo-good); }
-.verification [data-status=blocked] .status, button.link[data-status=blocked] { color: var(--fdo-warning); }
+.verification [data-status=blocked] .status, button.link[data-status=blocked],
+.verification [data-status=stale] .status, button.link[data-status=stale],
+.verification [data-status=skipped] .status, button.link[data-status=skipped] { color: var(--fdo-warning); }
 .verification [data-status=failed] .status, button.link[data-status=failed] { color: var(--fdo-danger); }
 
 .verification [data-fdo-disclosure] {

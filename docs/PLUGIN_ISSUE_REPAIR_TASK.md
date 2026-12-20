@@ -6,7 +6,7 @@ Run and resume one confirmed linked repair through the existing AI Gateway, chec
 
 ## Scope
 
-This phase starts the scoped Gateway request after a confirmed brief, persists completed steps, and restores interrupted work. Verification close belongs to [#125](https://github.com/anikitenko/fdo/issues/125). Queue scheduling belongs to [#126](https://github.com/anikitenko/fdo/issues/126). Learning belongs to [#127](https://github.com/anikitenko/fdo/issues/127).
+This phase starts the scoped Gateway request after a confirmed brief, persists completed steps, and restores interrupted work. Verification close belongs to [#125](https://github.com/anikitenko/fdo/issues/125); see [`PLUGIN_ISSUE_VERIFICATION.md`](PLUGIN_ISSUE_VERIFICATION.md). Queue scheduling belongs to [#126](https://github.com/anikitenko/fdo/issues/126). Learning belongs to [#127](https://github.com/anikitenko/fdo/issues/127).
 
 ## Boundaries
 

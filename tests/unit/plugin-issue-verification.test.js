@@ -1,0 +1,201 @@
+import {
+    canVerifyAndClose,
+    checkStatusLabel,
+    closureBlockers,
+    createMemoryIssueWorkspace,
+    createMemoryVerificationStore,
+    createPluginIssueVerificationController,
+    mapCriteriaToChecks,
+    parseAcceptanceCriteria,
+    relatedIssueChecks,
+} from '../../src/components/editor/utils/pluginIssueVerification';
+import {
+    DECIMAL_AMENDED_PROPOSAL,
+    DECIMAL_REVIEW_CHECKS,
+    DECIMAL_REVIEW_CRITERIA,
+    DECIMAL_REVIEW_FILES,
+    DECIMAL_REVIEW_PROPOSAL,
+    ROSE_CALCULATOR_ISSUES,
+    createPluginIssueWorkspaceClients,
+    decimalReviewIssue,
+} from '../fixtures/plugin-issues/workspace-fixture';
+
+function setup(issue = decimalReviewIssue(), checks = DECIMAL_REVIEW_CHECKS) {
+    const clients = createPluginIssueWorkspaceClients([issue, ROSE_CALCULATOR_ISSUES[1], ROSE_CALCULATOR_ISSUES[2]]);
+    const workspace = createMemoryIssueWorkspace(DECIMAL_REVIEW_FILES);
+    const store = createMemoryVerificationStore();
+    const controller = createPluginIssueVerificationController({
+        workspace, client: clients.client, store, files: DECIMAL_REVIEW_FILES, actor: 'developer',
+        clock: () => 1_700_000_100_000,
+    });
+    controller.open({
+        issue,
+        proposal: DECIMAL_REVIEW_PROPOSAL,
+        checks,
+        criteria: DECIMAL_REVIEW_CRITERIA,
+        attemptId: issue.attempts[0].id,
+        taskCompleted: true,
+        buildPassed: true,
+        assistantClaim: 'The repair is complete.',
+    });
+    return {clients, workspace, store, controller, issue};
+}
+
+async function currentIssue(clients, issue) {
+    return (await clients.client.command({op: 'get', id: issue.id})).issue;
+}
+
+test('maps decimal criteria and distinguishes check states without unrelated reports', () => {
+    const issue = decimalReviewIssue();
+    const related = relatedIssueChecks(DECIMAL_REVIEW_CHECKS, issue);
+    expect(related.map(check => check.id)).toEqual(['build', 'regression', 'required-test', 'skipped-lint']);
+    expect(related.some(check => check.id === 'unrelated-finops')).toBe(false);
+    expect(checkStatusLabel('passed')).toBe('Passed');
+    expect(checkStatusLabel('failed')).toBe('Failed');
+    expect(checkStatusLabel('skipped')).toBe('Skipped');
+    expect(checkStatusLabel('stale')).toBe('Stale');
+    expect(checkStatusLabel('never-run')).toBe('Never run');
+    const mapped = mapCriteriaToChecks(DECIMAL_REVIEW_CRITERIA, related, {});
+    expect(mapped[0]).toMatchObject({checkId: 'regression', status: 'failed'});
+    expect(mapped[1]).toMatchObject({checkId: 'required-test', status: 'never-run'});
+    expect(mapped[2]).toMatchObject({kind: 'manual', status: 'never-run'});
+    expect(parseAcceptanceCriteria(issue, DECIMAL_REVIEW_CRITERIA)).toHaveLength(3);
+});
+
+test('failed, unrun, proposed and claimed evidence never enable closure', async () => {
+    const {controller, issue} = setup();
+    const session = controller.snapshot();
+    expect(session.proposalState).toBe('proposed');
+    expect(session.writeAuthority).toBe(false);
+    expect(canVerifyAndClose(session, {issue})).toBe(false);
+    const missing = closureBlockers(session, {issue}).join(' ');
+    expect(missing).toMatch(/proposed diff/i);
+    expect(missing).toMatch(/Decimal regression is Failed/);
+    expect(missing).toMatch(/Whole-number sums is Never run/);
+    expect(missing).toMatch(/Confirm the expected behavior/);
+    const closed = await controller.verifyAndClose({issue, confirmed: true});
+    expect(closed.ok).toBe(false);
+    expect(closed.writeAuthority).toBe(false);
+});
+
+test('stale apply and undo never overwrite intervening edits', () => {
+    const {controller, workspace, issue} = setup();
+    workspace.replace([{path: '/src/calculator.js', content: 'intervening developer edit'}]);
+    const stale = controller.applyProposal({issue});
+    expect(stale.ok).toBe(false);
+    expect(stale.code).toBe('stale');
+    expect(workspace.files()[0].content).toBe('intervening developer edit');
+    expect(controller.snapshot().writeAuthority).toBe(false);
+});
+
+test('decimal fixture: amend, manual confirmation, close, duplicate close, reopen and undo', async () => {
+    const {controller, workspace, clients, issue} = setup();
+    expect(controller.applyProposal({issue}).ok).toBe(true);
+    expect(controller.snapshot().proposalState).toBe('applied');
+    expect(workspace.files()[0].content).toContain('toFixed(12)');
+    let latest = await currentIssue(clients, issue);
+    expect((await controller.verifyAndClose({issue: latest, confirmed: true})).ok).toBe(false);
+
+    const requested = await controller.requestChanges({
+        issue: latest,
+        feedback: 'Keep 0.1 + 0.2 at 0.3 and leave whole-number sums unchanged.',
+    });
+    expect(requested.ok).toBe(true);
+    expect(requested.issue.status).toBe('in_progress');
+    expect(requested.evidenceKept).toBe(true);
+    expect(requested.verificationCleared).toBe(true);
+    expect(requested.pendingRevision.confirmationRequired).toBe(true);
+    expect(requested.providerRequest).toBe(false);
+    expect(controller.inspectEarlierEvidence(requested.issue).evidenceRefs.length).toBeGreaterThan(0);
+    expect(controller.snapshot().checks.every(check => check.status === 'stale' || check.status === 'never-run')).toBe(true);
+
+    latest = await currentIssue(clients, issue);
+    await clients.client.command({
+        op: 'transition', commandId: 'review-again', id: latest.id, expectedRevision: latest.revision, to: 'needs_review',
+    });
+    latest = await currentIssue(clients, issue);
+    controller.amendProposal({proposal: DECIMAL_AMENDED_PROPOSAL, issue: latest, checks: [
+        {id: 'build', label: 'Build', status: 'passed', required: true},
+        {id: 'regression', label: 'Decimal regression', status: 'passed', required: true, criterionId: 'display'},
+        {id: 'required-test', label: 'Whole-number sums', status: 'passed', required: true, criterionId: 'whole'},
+        {id: 'skipped-lint', label: 'Optional lint', status: 'skipped', required: false},
+        {id: 'unrelated-finops', label: 'AWS FinOps totals', status: 'passed', unrelated: true},
+    ]});
+    expect(controller.snapshot().relatedChecks.some(check => check.id === 'unrelated-finops')).toBe(false);
+    expect(controller.applyProposal({issue: latest}).ok).toBe(true);
+    controller.recordChecks([
+        {id: 'build', label: 'Build', status: 'passed', required: true},
+        {id: 'regression', label: 'Decimal regression', status: 'passed', required: true, criterionId: 'display'},
+        {id: 'required-test', label: 'Whole-number sums', status: 'passed', required: true, criterionId: 'whole'},
+        {id: 'skipped-lint', label: 'Optional lint', status: 'skipped', required: false},
+    ], {issue: latest});
+    expect((await controller.verifyAndClose({issue: latest, confirmed: true})).ok).toBe(false);
+    expect(controller.recordManualCheck({
+        criterionId: 'manual',
+        note: 'Entered 0.1 + 0.2 and 2 + 2 on the current calculator.',
+    }).ok).toBe(true);
+    controller.confirmExpectedBehavior({confirmed: true, note: 'Display shows 0.3 and whole-number sums stay unchanged.'});
+    latest = await currentIssue(clients, issue);
+    const closed = await controller.verifyAndClose({
+        issue: latest, confirmed: true, commandId: 'close-decimal-1', how: 'manual confirmation',
+    });
+    expect(closed).toMatchObject({ok: true});
+    expect(closed.issue.status).toBe('closed');
+    expect(controller.snapshot().confirmation).toMatchObject({
+        actor: 'developer', how: 'manual confirmation', attemptId: issue.attempts[0].id,
+    });
+    const duplicate = await controller.verifyAndClose({
+        issue: closed.issue, confirmed: true, commandId: 'close-decimal-1',
+    });
+    expect(duplicate.duplicate).toBe(true);
+    expect((await currentIssue(clients, issue)).status).toBe('closed');
+    expect((await currentIssue(clients, issue)).activity.filter(entry => entry.toStatus === 'closed')).toHaveLength(1);
+
+    const reopened = await controller.reopen({issue: closed.issue, commandId: 'reopen-decimal-1'});
+    expect(reopened.ok).toBe(true);
+    expect(reopened.issue.status).toBe('open');
+    expect(reopened.issue.status).not.toBe('closed');
+    expect(reopened.historical).toBe(true);
+    expect(reopened.issue.activity.length).toBeGreaterThan(closed.issue.activity.length - 1);
+    expect(controller.snapshot().verificationHistorical).toBe(true);
+    expect((await controller.verifyAndClose({issue: reopened.issue, confirmed: true})).ok).toBe(false);
+
+    controller.recordChecks([
+        {id: 'build', label: 'Build', status: 'passed', required: true},
+        {id: 'regression', label: 'Decimal regression', status: 'passed', required: true},
+        {id: 'required-test', label: 'Whole-number sums', status: 'passed', required: true},
+    ], {issue: reopened.issue});
+    const undone = controller.undo({issue: reopened.issue});
+    expect(undone.ok).toBe(true);
+    expect(controller.snapshot().proposalState).toBe('restored');
+    expect(controller.snapshot().checks.some(check => check.status === 'stale')).toBe(true);
+    expect(workspace.files()[0].content).toContain('return a + b');
+});
+
+test('request changes without actionable feedback is rejected and discard stays recoverable', async () => {
+    const {controller, clients, issue} = setup();
+    const denied = await controller.requestChanges({issue, feedback: 'no'});
+    expect(denied.ok).toBe(false);
+    expect((await currentIssue(clients, issue)).status).toBe('needs_review');
+    const discarded = controller.discard({issue});
+    expect(discarded.unresolved).toBe(true);
+    expect(discarded.recoverable).toBe(true);
+    expect((await currentIssue(clients, issue)).status).toBe('needs_review');
+    expect(controller.restoreDiscarded({issue}).ok).toBe(true);
+    expect(controller.snapshot().proposalState).toBe('proposed');
+    const stopped = controller.stop({issue});
+    expect(stopped.unresolved).toBe(true);
+    expect((await currentIssue(clients, issue)).status).not.toBe('closed');
+});
+
+test('new evidence, changed criteria and a passed build alone cannot close a reopened issue', async () => {
+    const {controller, issue} = setup();
+    controller.invalidate({issue, reason: 'New screenshot evidence arrived.', evidenceRefs: [{id: 'new'}]});
+    expect(controller.snapshot().checks.some(check => check.status === 'stale')).toBe(true);
+    controller.invalidate({issue, reason: 'Acceptance criteria changed.', expected: 'Show 0.30'});
+    expect(canVerifyAndClose(controller.snapshot(), {issue})).toBe(false);
+    expect(controller.snapshot().buildPassed).toBe(true);
+    expect(controller.snapshot().taskCompleted).toBe(true);
+    expect(controller.snapshot().assistantClaim).toMatch(/complete/);
+    expect((await controller.verifyAndClose({issue, confirmed: false})).ok).toBe(false);
+});
