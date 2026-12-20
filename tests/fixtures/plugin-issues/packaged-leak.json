@@ -1,0 +1,20 @@
+{
+  "schema": 1,
+  "marker": "FDO_PLUGIN_ISSUE_LEAK_MARKER_7f3c9e2a",
+  "storeDirname": "plugin-issues",
+  "allowedRelativeRoots": [
+    "userData/plugin-issues"
+  ],
+  "forbiddenTrees": [
+    "generated-plugin",
+    "git-working-tree",
+    "published-artifact"
+  ],
+  "forbiddenRepoGlobs": [
+    "src",
+    "dist",
+    "release",
+    "website"
+  ],
+  "notes": "Issue records belong in host userData under plugin-issues. They must stay out of generated plugin code, the Git working tree and published artifacts."
+}

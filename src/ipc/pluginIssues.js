@@ -1,0 +1,159 @@
+import {BrowserWindow, ipcMain} from 'electron';
+import {AiCodingAgentChannels} from './channels';
+import {editorSender} from './workspaceGit';
+import {assistantCompanionWindow} from '../utils/desktop/assistantWindowPolicy';
+import {
+    PLUGIN_ISSUE_ERROR,
+    isPluginIssueGetTarget,
+    isPluginIssueRelativePath,
+    pluginIssueCommandSchema,
+    pluginIssueStoreKeyParts,
+} from '../utils/persistence/pluginIssueContract';
+import {openPluginIssueStore} from '../utils/persistence/pluginIssueStore';
+
+const owners = new WeakMap();
+const stores = new Map();
+const FORBIDDEN_AUTHORITY_KEYS = Object.freeze([
+    'pluginId', 'plugin', 'storeKey', 'scope', 'home', 'directory',
+    'path', 'userData', 'workspaceId', 'editorWorkspaceId',
+]);
+
+let editorEntry;
+let userDataRoot;
+let registered = false;
+
+const fail = (code, error, extra = {}) => ({ok: false, code, error, ...extra});
+const denied = () => fail(PLUGIN_ISSUE_ERROR.DENIED,
+    'Open this plugin in its desktop editor to manage issues.');
+
+function storeKeyFor(plugin) {
+    return pluginIssueStoreKeyParts({
+        pluginId: plugin?.id,
+        editorWorkspaceId: plugin?.editorWorkspaceId,
+        home: plugin?.home,
+    });
+}
+
+function cacheKey(storeKey) {
+    return JSON.stringify(storeKey);
+}
+
+// Bind once at editor creation. The renderer cannot select a plugin, store
+// path or workspace by putting those values in an IPC payload.
+export function bindPluginIssues(win, url, plugin) {
+    if (!win || !plugin?.id || !plugin.home) return;
+    const storeKey = storeKeyFor(plugin);
+    if (!storeKey) return;
+    owners.set(win, {
+        pluginId: plugin.id,
+        home: plugin.home,
+        editorWorkspaceId: plugin.editorWorkspaceId,
+        storeKey,
+        url: new URL(url).href,
+    });
+}
+
+function allowedSender(event, win, owner) {
+    return !!owner && !!win && !win.isDestroyed()
+        && editorSender(event, win, editorEntry)
+        && event.senderFrame?.url === owner.url;
+}
+
+function hasForgedAuthority(command) {
+    if (!command || typeof command !== 'object' || Array.isArray(command)) return false;
+    return FORBIDDEN_AUTHORITY_KEYS.some(key => Object.hasOwn(command, key));
+}
+
+function invalidPaths(command) {
+    return Array.isArray(command?.relativePaths)
+        && command.relativePaths.some(path => !isPluginIssueRelativePath(path));
+}
+
+function storeFor(owner) {
+    const key = cacheKey(owner.storeKey);
+    if (!stores.has(key)) {
+        stores.set(key, openPluginIssueStore({
+            pluginId: owner.pluginId,
+            editorWorkspaceId: owner.editorWorkspaceId,
+            home: owner.home,
+        }, {userDataRoot}));
+    }
+    return stores.get(key);
+}
+
+function committedRevision(result) {
+    if (Number.isInteger(result?.issue?.revision)) return result.issue.revision;
+    if (Number.isInteger(result?.revision)) return result.revision;
+    return undefined;
+}
+
+function notifyWindow(win, payload, seen) {
+    if (!win || win.isDestroyed() || seen.has(win)) return;
+    seen.add(win);
+    win.webContents.send(AiCodingAgentChannels.PLUGIN_ISSUES_CHANGED, payload);
+}
+
+function notifyBoundWindows(storeKey, revision) {
+    const payload = Number.isInteger(revision) ? {revision} : undefined;
+    const seen = new Set();
+    const key = cacheKey(storeKey);
+    for (const win of BrowserWindow.getAllWindows()) {
+        const peer = owners.get(win);
+        if (!peer || cacheKey(peer.storeKey) !== key || win.isDestroyed()) continue;
+        if (win.webContents.getURL() !== peer.url) continue;
+        notifyWindow(win, payload, seen);
+        // The detached assistant is a companion of the bound editor. Coding
+        // memory still authorizes only the editor frame; notify the companion
+        // so both surfaces can refresh the same plugin store.
+        notifyWindow(assistantCompanionWindow(win), payload, seen);
+    }
+}
+
+function readStore(store, command) {
+    if (command.op === 'list') return store.list();
+    return store.get(command.id ? {id: command.id} : {number: command.number});
+}
+
+export function registerPluginIssues(entry, directory) {
+    editorEntry = entry;
+    if (userDataRoot !== directory) stores.clear();
+    userDataRoot = directory;
+    if (registered) return;
+    registered = true;
+    ipcMain.handle(AiCodingAgentChannels.PLUGIN_ISSUES, async (event, command) => {
+        const win = BrowserWindow.fromWebContents(event.sender);
+        const owner = owners.get(win);
+        if (!allowedSender(event, win, owner)) return denied();
+        if (hasForgedAuthority(command)) return denied();
+
+        const parsed = pluginIssueCommandSchema.safeParse(command);
+        if (!parsed.success) return fail(PLUGIN_ISSUE_ERROR.INVALID, 'Invalid plugin issue command.');
+        const data = parsed.data;
+        if (data.op === 'get' && !isPluginIssueGetTarget(data)) {
+            return fail(PLUGIN_ISSUE_ERROR.INVALID, 'Identify one issue by id or number.');
+        }
+        if (invalidPaths(data)) {
+            return fail(PLUGIN_ISSUE_ERROR.DENIED, 'Issue paths must stay inside the bound plugin workspace.');
+        }
+        if (!allowedSender(event, win, owner)) return denied();
+
+        try {
+            const store = storeFor(owner);
+            const mutating = data.op !== 'list' && data.op !== 'get';
+            const result = mutating ? store.apply(data) : readStore(store, data);
+            if (!allowedSender(event, win, owner)) return denied();
+            if (result?.ok === false) {
+                return fail(result.code || PLUGIN_ISSUE_ERROR.IO_FAILED,
+                    result.error || 'Plugin issues could not be saved.',
+                    result.current ? {current: result.current} : {});
+            }
+            // Listing or restoring issues never starts or replays a provider request.
+            if (mutating && !result?.replayed) {
+                notifyBoundWindows(owner.storeKey, committedRevision(result));
+            }
+            return result;
+        } catch {
+            return fail(PLUGIN_ISSUE_ERROR.IO_FAILED, 'Plugin issues could not be saved.');
+        }
+    });
+}

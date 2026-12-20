@@ -127,6 +127,8 @@ export const AiCodingAgentChannels = withPrefix('ai-coding-agent', {
     NATIVE_THEME_CHANGED: 'native-theme-changed',
     MEMORY: 'memory',
     MEMORY_CHANGED: 'memory-changed',
+    PLUGIN_ISSUES: 'plugin-issues',
+    PLUGIN_ISSUES_CHANGED: 'plugin-issues-changed',
     GATEWAY_TASK: 'gateway-task',
     ROUTE_JUDGE: 'route-judge',
     GENERATE_CODE: 'generate-code',
