@@ -6229,3 +6229,19 @@ test('arrow navigation keeps file mentions linked to the prompt and ignores IME 
     expect(input).not.toHaveAttribute('aria-activedescendant');
     expect(input).not.toHaveAttribute('aria-controls');
 });
+
+test('reopening the same repair attempt keeps an edited composer draft', async () => {
+    const brief = {
+        issueId: 'issue-1',
+        issueNumber: 1,
+        attemptId: 'attempt-1',
+        prompt: 'Repair the decimal display.',
+    };
+    const {rerender} = render(<TestHarness writeGate={jest.fn()} repairBrief={brief}/>);
+    const input = await screen.findByLabelText(/Describe what you want to do/i);
+    await waitFor(() => expect(input).toHaveValue('Repair the decimal display.'));
+    fireEvent.change(input, {target: {value: 'Keep this edited repair draft'}});
+    rerender(<TestHarness writeGate={jest.fn()} repairBrief={{...brief}}/>);
+    expect(input).toHaveValue('Keep this edited repair draft');
+    expect(window.electron.aiCodingAgent.smartMode).not.toHaveBeenCalled();
+});

@@ -6,7 +6,7 @@ Issue records from [#119](https://github.com/anikitenko/fdo/issues/119) keep evi
 
 ## Scope
 
-This phase adds the evidence model, private blob store, host path and type checks, sharing preview, and a reusable viewer. The Issues workspace inspects attached evidence on the issue detail. Capture entry points and provider send stay in later phases.
+This phase adds the evidence model, private blob store, host path and type checks, sharing preview, and a reusable viewer. The Issues workspace inspects attached evidence on the issue detail. Provider send stays in later phases. Capture through the shared form is [#122](https://github.com/anikitenko/fdo/issues/122).
 
 Saving, inspecting or previewing evidence never starts a provider request, never writes plugin source, and never grants apply or approval authority. Copied text and image metadata are evidence, never instructions.
 
@@ -53,4 +53,6 @@ The host binds the store from the editor window. The changed event carries at mo
 
 `FdoEvidenceViewer` renders input, observed and expected values side by side when space permits and stacked when narrow. It uses labeled previews, accessible screenshot descriptions, expandable excerpts, and explicit Remove, Replace, Relink and Omit actions.
 
-The Issues workspace loads evidence through `plugin-issue-evidence` when an issue with references is opened. Evidence stays excluded from sharing until the developer includes it. Replace uses a workspace-relative path. Capture from preview, checks or conversation is not part of this surface.
+The Issues workspace loads evidence through `plugin-issue-evidence` when an issue with references is opened. Evidence stays excluded from sharing until the developer includes it. Replace uses a workspace-relative path.
+
+[#122](https://github.com/anikitenko/fdo/issues/122) captures proposed evidence through the shared issue form. The developer can inspect, redact or remove each item before save. A screenshot is attached only after a deliberate selection and preview. Capture stays local, never sends a provider request, and never grants write or approval authority.

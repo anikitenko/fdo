@@ -161,6 +161,7 @@ export const LiveUiChannels = withPrefix('live-ui', {
     PROPOSE: 'propose', APPLY: 'apply', APPLY_REQUEST: 'apply-request', APPLIED: 'applied', CAN_COMMIT: 'can-commit',
     REVEAL: 'reveal', REVEAL_SOURCE: 'reveal-source',
     EDIT_WITH_AI: 'edit-with-ai', AI_SELECTION: 'ai-selection',
+    REPORT_ISSUE: 'report-issue', ISSUE_CAPTURE: 'issue-capture',
     RESTORE_DRAFT: 'restore-draft', DISCARD_DRAFT: 'discard-draft',
 });
 

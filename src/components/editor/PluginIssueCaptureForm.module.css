@@ -1,0 +1,46 @@
+.form {
+    composes: tokens from "../common/FdoTokens.module.css";
+    display: grid;
+    gap: 8px;
+    min-width: 0;
+    color: var(--coding-ink, var(--fdo-ink));
+    font: var(--fdo-text);
+}
+.meta, .actions, .evidenceActions, .success {
+    display: flex;
+    flex-wrap: wrap;
+    align-items: center;
+    gap: 8px;
+    min-width: 0;
+}
+.plugin, .source, .hint {
+    margin: 0;
+    color: var(--coding-muted, var(--fdo-muted));
+    font: var(--fdo-caption);
+    overflow-wrap: anywhere;
+}
+.picker {
+    display: grid;
+    gap: 8px;
+    padding: 8px 0;
+}
+.item {
+    display: grid;
+    gap: 6px;
+    padding: 8px 0;
+    border-bottom: 1px solid var(--coding-line, var(--fdo-line));
+}
+.item pre, .preview {
+    margin: 0;
+    white-space: pre-wrap;
+    overflow-wrap: anywhere;
+    font: var(--fdo-caption);
+}
+.preview img {
+    max-width: 100%;
+    height: auto;
+}
+.form :is(button, input, select, textarea):focus-visible {
+    outline: 2px solid var(--fdo-focus);
+    outline-offset: -2px;
+}
