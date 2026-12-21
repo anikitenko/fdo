@@ -82,6 +82,11 @@ export async function videoFrame(file, seconds) {
     const video = document.createElement('video');
     video.muted = true;
     const src = URL.createObjectURL(file);
+    // createObjectURL only mints blob: URLs. Pin that scheme before video.src.
+    if (typeof src !== 'string' || !src.startsWith('blob:')) {
+        URL.revokeObjectURL(src);
+        throw new Error('Cannot decode this video. Attach a screenshot or transcript.');
+    }
     const wait = type => new Promise((resolve, reject) => {
         const finish = error => {
             clearTimeout(timer);
