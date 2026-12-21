@@ -87,6 +87,7 @@ async function launchElectronApp(electron, options = {}) {
         ...(executablePath ? {executablePath} : {}),
         // Electron loads this after Playwright's own preload, before app ready.
         args: [...(packagedLoader ? ['-r', packagedLoader] : []), '-r', require.resolve('./credentialStoreBootstrap.cjs'),
+          ...(options.offlineRegistry ? ['-r', require.resolve('./offlineRegistry.cjs')] : []),
           ...(process.platform === 'darwin' ? ['--use-mock-keychain'] : []),
           ...(executablePath ? [] : ['.']), ...(options.args || [])],
         env: {

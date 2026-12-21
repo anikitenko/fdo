@@ -2,7 +2,7 @@ const {test, expect, _electron: electron} = require('@playwright/test');
 const {launchElectronApp, closeElectronApp} = require('./helpers/electronApp');
 
 test('native URL events and second-instance argv dispatch only valid registry links', async () => {
-    const app = await launchElectronApp(electron, {isolatedUserDataDir:true});
+    const app = await launchElectronApp(electron, {isolatedUserDataDir:true, offlineRegistry:true});
     try {
         await app.evaluate(({app}) => {
             globalThis.deepLinkRequests = [];
