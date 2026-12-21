@@ -2,6 +2,8 @@ const {test, expect} = require('@playwright/test');
 const fs = require('node:fs');
 const path = require('node:path');
 
+test.use({channel:process.env.PLAYWRIGHT_BROWSER_CHANNEL});
+
 test.beforeEach(async ({page}) => {
     const source = fs.readFileSync(path.join(__dirname, '../../src/components/editor/utils/rasterImagePreview.js'), 'utf8');
     await page.addScriptTag({type: 'module', content: `${source}\nwindow.rasterImagePreview = rasterImagePreview;`});
