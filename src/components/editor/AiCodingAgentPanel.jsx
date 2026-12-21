@@ -4369,6 +4369,9 @@ Rules:
                 receipt:requestMeta.repairReceipt};
             if (savedRequest) {
                 const receipt = await saveRepairStep(savedRequest, {op:'observe', ...evidence});
+                if (receipt.baselineRetained) {
+                    throw new Error('The proposal broke a passing workspace test. Review a fresh repair. No files were applied.');
+                }
                 if (receipt.retained) {
                     throw new Error('This proposal did not preserve the best verified progress. The earlier proposal is saved for review. No files were applied.');
                 }

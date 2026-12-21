@@ -235,3 +235,16 @@ test('compacting rejection summaries keeps the best draft and rejects a replay o
     expect(task.repair.history.best).toEqual(history.best);
     expect(()=>appendRepairAttempt(task,files,{...record,dispatchId:'earlier-0'},revisionOf(6))).toThrow(/already been processed/);
 });
+
+test('a first regression retains the workspace baseline and cannot become a resumable draft',()=>{
+    expect(observe(6)).toMatchObject({verdict:'regressed',baselineRetained:true});
+    const saved=repairCommand(store(),context,{op:'inspect'});
+    expect(saved.reason).toMatch(/passing workspace test/);
+    expect(saved.steps).toEqual([]);
+    expect(saved.repair.completed).toEqual([]);
+    expect(saved.repair.history.best).toBeNull();
+    expect(JSON.stringify(saved)).not.toContain('n = 6;');
+    expect(()=>call('resume')).toThrow(/fresh repair/);
+    expect(()=>call('apply',prepare(6))).toThrow(/candidate changed/);
+    expect(observe(13).verdict).toBe('improved');
+});

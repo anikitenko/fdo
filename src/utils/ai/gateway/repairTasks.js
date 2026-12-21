@@ -89,12 +89,17 @@ export function repairCommand(store, context, command) {
     if (command.op === 'discard') return store.discard(key, command.token);
     const task = store.inspect(key);
     if (command.op === 'inspect' && task?.repair?.issueAttempt) return null;
-    if (command.op === 'inspect') return task && {...task, reason: blocker(task, context)};
+    const lostBaseline = task?.repair?.history && !task.repair.completed.length && !task.repair.pending.length;
+    const review = lostBaseline ? 'The proposal broke a passing workspace test. Review a fresh repair.' : '';
+    if (command.op === 'inspect') return task && {...task, reason: blocker(task, context) || review};
     assertTask(task, command.token);
     const reason = blocker(task, context) || historyBlocker(task, command.requirements, command.paths);
     if (reason) throw new Error(reason);
     const state = task.repair;
-    const update = fields => token(store.save(key, {...task, repair: {...state, ...fields}}, task));
+    if (review && command.op === 'resume') throw new Error(review);
+    const update = fields => token(store.save(key, {...task,
+        steps:(fields.completed || state.completed).map(file=>file.path),
+        repair: {...state, ...fields}}, task));
     if (state.issueAttempt && (command.op !== 'issueEvidence' || command.issueAttempt !== state.issueAttempt)) {
         throw new Error('Return to the linked issue to review this repair.');
     }
@@ -141,6 +146,12 @@ export function repairCommand(store, context, command) {
         const best = history.best;
         const completed = best ? best.files.filter(file=>state.paths.includes(file.path)) : state.completed;
         const current = history.attempts.at(-1);
+        // A first regression has no earlier proposal to restore. The original
+        // workspace is the protected baseline. Keep only the rejection facts.
+        if (!best && !history.reference && current.verdict === 'regressed') {
+            const next = update({history, completed:[], candidate:undefined, checks:[], outstanding:checks});
+            return {...next, verdict:current.verdict, baselineRetained:true};
+        }
         // Check receipts only ever belong to the exact proposal that earned them.
         const retained = best || history.reference;
         const rollback = retained && retained.candidate !== candidate;
@@ -151,6 +162,6 @@ export function repairCommand(store, context, command) {
     if (command.op === 'passed' && state.outstanding.includes(command.check)) {
         return update({checks: [...state.checks, command.check], outstanding: state.outstanding.filter(step => step !== command.check)});
     }
-    if (command.op === 'apply' && !state.outstanding.length) return update({applying: true});
+    if (command.op === 'apply' && !state.outstanding.length && state.completed.length) return update({applying: true});
     throw new Error('Finish validation before applying a saved repair.');
 }
