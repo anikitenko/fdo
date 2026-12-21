@@ -16,6 +16,7 @@ export default function PluginIssueRepairTask({
     onAnswer,
     onDiscard,
     onFreshBrief,
+    applied = false,
     onBackToIssue,
     onOpenCurrent,
     onReviewProposal,
@@ -47,6 +48,13 @@ export default function PluginIssueRepairTask({
 
     if (!run) return null;
 
+    if (['closed', 'revised'].includes(run.status)) {
+        return <section className={styles.task} aria-label="Linked repair">
+            <FdoSectionHeader title={'Repair #' + run.issueNumber} meta={run.progress}/>
+            <FdoButton onClick={onBackToIssue}>Back to issue #{run.issueNumber}</FdoButton>
+        </section>;
+    }
+
     const completed = run.completed?.length || 0;
     const total = run.scope?.length || 0;
     const pending = run.pendingQuestion
@@ -54,7 +62,7 @@ export default function PluginIssueRepairTask({
         : run.pending?.[0]
             ? 'Pending file · ' + run.pending[0]
             : run.status === 'needs_review'
-                ? 'Proposal ready for review'
+                ? applied ? 'Applied · Verify the expected behavior in Review' : 'Proposal ready for review'
                 : 'No pending file';
     const canResume = ['interrupted', 'paused', 'failed', 'stopped'].includes(run.status) && !run.stale;
     const showReview = run.interrupted || run.stale || run.status === 'failed' || run.status === 'paused';
@@ -65,7 +73,7 @@ export default function PluginIssueRepairTask({
         <p className={styles.meta}>
             {completed} of {total} {total === 1 ? 'file' : 'files'} saved
             {run.elapsedMs ? ' · ' + formatElapsedDuration(run.elapsedMs, {compact: true}) + ' elapsed' : ''}
-            {run.checkpointId ? ' · checkpoint ' + run.checkpointId.slice(0, 8) : ''}
+
         </p>
         {run.status === 'running' && <FdoProgress label={run.progress} value={completed} max={Math.max(total, 1)}
             valueText={completed + ' of ' + total + ' files saved'}/>}
@@ -74,14 +82,13 @@ export default function PluginIssueRepairTask({
             Needs you · This repair was interrupted. Resume or review context before another provider request. FDO will not resend, reapply or reuse earlier consent.
         </FdoNotification>}
         {run.stale && <FdoNotification intent="warning">
-            {run.stale} Start a fresh brief. The saved checkpoint will not be reused.
+            {run.stale} The saved checkpoint will not be reused.
         </FdoNotification>}
         {run.error && <FdoNotification intent="danger">
             <strong>{run.error.title}</strong>
             <p>{run.error.explanation}</p>
             <p>{run.error.nextStep}</p>
-            <p>{run.requestSent ? 'A provider request was sent.' : 'No provider request was sent.'}
-                {' '}Completed work stays saved. Writes: {run.writes || 0}.</p>
+            {run.error.kind !== 'guide' && <p>Workspace writes: {run.writes || 0}.</p>}
         </FdoNotification>}
         {run.pendingQuestion && <div className={styles.question}>
             <p>{run.pendingQuestion.question}</p>
@@ -93,16 +100,16 @@ export default function PluginIssueRepairTask({
                 Submit answer
             </FdoButton>
         </div>}
-        {run.status === 'needs_review' && <FdoNotification intent="warning">
+        {!applied && run.status === 'needs_review' && <FdoNotification intent="warning">
             The proposal is staged for Needs review. A provider response or passed build cannot close this issue.
         </FdoNotification>}
-        {!!run.proposal?.length && <section className={styles.proposal} aria-label="Staged proposal">
+        {!applied && !!run.proposal?.length && <section className={styles.proposal} aria-label="Staged proposal">
             <h3>Staged files</h3>
             {run.proposal.map(file => <article key={file.path}>
                 <p className={styles.meta}>{file.path}</p>
                 <pre>{file.content}</pre>
             </article>)}
-            <p className={styles.hint}>Inspect these files in Review. Applying still requires the existing host approval and validation flow. Writes stay at {run.writes || 0}.</p>
+            <p className={styles.hint}>Inspect changes and verification in Review.</p>
         </section>}
         <div className={styles.historyWrap}>
             <ol ref={historyBox} className={styles.history} aria-label="Repair history"
@@ -122,7 +129,9 @@ export default function PluginIssueRepairTask({
             }}>Jump to latest</FdoButton>}
         </div>
         <FdoActionBar label="Repair actions" primary={
-            canResume ? <FdoButton primary onClick={onResume}>Resume</FdoButton> :
+            canResume ? <FdoButton primary onClick={() => onResume?.({reviewGuide: run.error?.kind === 'guide'})}>
+                {run.error?.kind === 'guide' ? 'Review SKILL.md and resume' : 'Resume'}
+            </FdoButton> :
             run.status === 'running' ? <FdoButton primary onClick={onPause}>Pause</FdoButton> :
             run.stale ? <FdoButton primary onClick={onFreshBrief}>Start fresh brief</FdoButton> :
             run.status === 'needs_review' ? <FdoButton primary onClick={() => onReviewProposal?.(run)}>Review changes</FdoButton> :
@@ -130,7 +139,7 @@ export default function PluginIssueRepairTask({
         }>
             {run.status === 'running' && <FdoButton onClick={onStop}>Stop</FdoButton>}
             {showReview && !run.stale && <FdoButton onClick={onReviewContext}>Review context</FdoButton>}
-            {run.proposal && <FdoButton onClick={onDiscard}>Discard proposal</FdoButton>}
+            {!applied && run.proposal && <FdoButton onClick={onDiscard}>Discard proposal</FdoButton>}
             {onBackToIssue &&
                 <FdoButton onClick={onBackToIssue}>Back to issue #{run.issueNumber || issue?.number}</FdoButton>}
         </FdoActionBar>

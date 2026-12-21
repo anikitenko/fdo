@@ -2,6 +2,7 @@
 // restore live here. Saving never sends a provider request, never writes
 // plugin source, and never grants apply, write or approval authority.
 
+import {safeBriefText} from '../../../utils/persistence/pluginIssueRedaction';
 import {
     defaultPluginIssueEvidenceClient,
     defaultPluginIssuesClient,
@@ -18,9 +19,6 @@ export const PLUGIN_ISSUE_OPEN_EVENT = 'fdo-plugin-issue-open';
 export const PLUGIN_ISSUE_CAPTURE_SOURCES = Object.freeze([
     'manual', 'preview', 'build', 'test', 'conversation', 'review', 'screenshot',
 ]);
-
-const SECRET = /(?:api[_-]?key|secret|token|password|passwd|authorization|bearer)\s*[:=]\s*\S+/gi;
-const ABSOLUTE_PATH = /(?:^|[\s"'`=(])(?:\/(?:home|Users|usr|var|tmp|opt|private|etc)\/[^\s"'`]+|[A-Za-z]:\\[^\s"'`]+)/g;
 
 export function pluginIssueCaptureKey(workspace) {
     return PLUGIN_ISSUE_CAPTURE_PREFIX + String(workspace || 'workspace');
@@ -60,10 +58,15 @@ export function evidenceCaptureCommandId(captureCommandId, item, index = 0) {
 }
 
 export function meaningfulCaptureTitle(seed = {}) {
-    const explicit = String(seed.title || '').trim();
+    if (['test', 'build'].includes(seed.source)) {
+        const target = String(seed.file || seed.relativePath || '').split(/[\\/]/).pop();
+        const code = String(seed.excerpt || seed.title || '').match(/\bTS\d{4,5}\b/)?.[0];
+        return [seed.source === 'test' ? 'Test failed' : 'Build failed', target, code].filter(Boolean).join(' · ');
+    }
+    const explicit = safeBriefText(String(seed.title || '').trim());
     if (explicit) return clipCaptureText(explicit, 200);
     const excerpt = String(seed.excerpt || seed.observed || seed.message || '').replace(/\s+/g, ' ').trim();
-    if (excerpt) return clipCaptureText(excerpt, 80);
+    if (excerpt && !seed.source) return clipCaptureText(safeBriefText(excerpt), 80);
     const file = String(seed.file || seed.relativePath || '').trim();
     if (file) return clipCaptureText('Problem in ' + file, 200);
     if (seed.source === 'preview') return 'Problem in plugin preview';
@@ -76,9 +79,9 @@ export function meaningfulCaptureTitle(seed = {}) {
 }
 
 export function redactCaptureText(value) {
-    return String(value || '')
-        .replace(SECRET, match => match.replace(/[:=]\s*\S+$/, match.includes(':') ? ': [redacted]' : '=[redacted]'))
-        .replace(ABSOLUTE_PATH, match => match.replace(/\/(?:home|Users|usr|var|tmp|opt|private|etc)\/[^\s"'`]+|[A-Za-z]:\\[^\s"'`]+/, '[local path]'));
+    return safeBriefText(String(value || ''))
+        .replaceAll('[FDO_REDACTED]', '[redacted]')
+        .replaceAll('[FDO_PATH]', '[local path]');
 }
 
 export function emptyCaptureEvidence(overrides = {}) {
@@ -147,7 +150,8 @@ export function draftFromCaptureSeed(seed = {}) {
     const path = file && isPluginIssueRelativePath(file) ? file : '';
     return {
         title: meaningfulCaptureTitle(seed),
-        observed: clipCaptureText(seed.observed || seed.excerpt || seed.message || ''),
+        observed: ['test', 'build', 'conversation'].includes(seed.source) ? ''
+            : safeBriefText(clipCaptureText(seed.observed || seed.excerpt || seed.message || '')),
         expected: clipCaptureText(seed.expected || ''),
         priority: seed.priority || 'normal',
         paths: path,
@@ -253,7 +257,11 @@ export async function savePluginIssueCapture({
     const evidenceApi = evidenceClient || defaultPluginIssueEvidenceClient();
     let issue = existingIssue || null;
     if (!addEvidenceOnly) {
-        const payload = pluginIssueCaptureCreatePayload(draft, commandId);
+        // A selected excerpt belongs to the attachment. Never duplicate it
+        // in a shareable field when the developer omits or unlinks evidence.
+        const derived = evidence.some(item => item && [item.observed, item.text, item.excerpt]
+            .some(value => value && safeBriefText(value) === draft.observed));
+        const payload = pluginIssueCaptureCreatePayload(derived ? {...draft, observed: ''} : draft, commandId);
         if (!payload.ok) return payload;
         const created = await issues.command(payload.payload);
         if (!created || created.ok === false) {
@@ -282,7 +290,10 @@ export async function savePluginIssueCapture({
             text: item.kind === 'screenshot' ? undefined : (text ? clipCaptureText(text) : undefined),
             bytesBase64: item.bytesBase64 || undefined,
             mediaType: item.mediaType || undefined,
-            relativePath: item.relativePath && isPluginIssueRelativePath(item.relativePath) ? item.relativePath : undefined,
+            // Selected excerpts are snapshots, including unsaved editor findings.
+            // A relativePath asks the host to read a file from disk instead.
+            relativePath: (!text || item.snapshot === false) && item.relativePath &&
+                isPluginIssueRelativePath(item.relativePath) ? item.relativePath : undefined,
             startLine: item.startLine,
             endLine: item.endLine,
             input: clipOptionalCaptureText(item.input),

@@ -1014,7 +1014,7 @@ function runCodingPrompt(event, requestId, assistantInfo, prompt, options) {
         executeCodingPrompt(metrics, event, requestId, assistantInfo, prompt, options));
 }
 
-async function executeCodingPrompt(metrics, event, requestId, assistantInfo, prompt, { image = null, messageContext, workspace = false, workspaceFiles, repairPaths, repairRecoveryPath, refreshGuideFingerprint, userRequirements, generationCheckpoint, repairTask, investigationStep = false, maxOutputTokens, developerAnswers, smartRequest, pluginId, responseMode, target, source, reviewWorkspace, originalTask, newPlugin, editorContext, contextTarget, compactRepairContext = false, contextCompression = false } = {}) {
+async function executeCodingPrompt(metrics, event, requestId, assistantInfo, prompt, { image = null, messageContext, workspace = false, workspaceFiles, repairPaths, repairRecoveryPath, refreshGuideFingerprint, userRequirements, generationCheckpoint, repairTask, investigationStep = false, maxOutputTokens, developerAnswers, smartRequest, pluginId, responseMode, target, source, reviewWorkspace, originalTask, newPlugin, editorContext, contextTarget, compactRepairContext = false, contextCompression = false, onDispatch } = {}) {
     registerActiveCodingRequest(requestId, {answers: developerAnswers});
     const validatedPaths = new Set();
     let stopObservingSender = () => {};
@@ -1063,7 +1063,7 @@ async function executeCodingPrompt(metrics, event, requestId, assistantInfo, pro
             },
         });
         const responseModels = new Set();
-        updateActiveCodingRequest(requestId, {gateway, recovery, route, metrics, mode, target, repairTask, references, responseModels, holdCandidate: !!policy,
+        updateActiveCodingRequest(requestId, {gateway, recovery, route, metrics, onDispatch, mode, target, repairTask, references, responseModels, holdCandidate: !!policy,
             explicitIntent: references ? editorContext?.intent ?? originalTask ?? userRequirements ?? smartRequest ?? prompt : undefined,
             inspection: assistantInfo.routing?.inspect ? {steps: new Set(), sequence: 0} : null});
         const assertReviewActive = () => {
@@ -1112,6 +1112,7 @@ async function executeCodingPrompt(metrics, event, requestId, assistantInfo, pro
                             onProviderDispatch: (bytes, retry) => {
                                 peer.verify(requirements);
                                 admit(bytes);
+                                onDispatch?.();
                                 metrics?.dispatch(peer.name, policy.mode, assistant, null, retry);
                             }}),
                     () => getActiveCodingRequestState(requestId)?.cancel?.(), {
@@ -1585,6 +1586,7 @@ async function runCodingPromptAttempt(event, requestId, assistantInfo, prompt, o
                                     assertLocal(destination, settings.get('ai.localOnly', false) === true);
                                 }
                                 admit(bytes);
+                                active.onDispatch?.();
                                 active.metrics?.dispatch(step, planStage ? 'plan' : workspaceStep ? 'file' : active.mode, destination, handoff?.reason, retry);
                                 options.onProviderDispatch?.();
                                 if (handoff) {
@@ -2618,6 +2620,7 @@ export async function reviewGeneratedGuide(event, requestId, file) {
 async function handlePlanCode(event, data) {
     const { requestId, prompt, image, context, assistantId, workspaceFiles, repairPaths: explicitRepairPaths, repairRecoveryPath, userRequirements, workspaceId, checkpointId, recoveryMode, recoveryPath } = data;
     let generationCheckpoint, repairTask;
+    let requestSent = false;
     let ownsLock = false;
 
     console.log('[AI Coding Agent Backend] Plan code request', { requestId, promptLength: prompt?.length, hasImage: !!image, assistantId });
@@ -2696,9 +2699,9 @@ async function handlePlanCode(event, data) {
         );
         const developerAnswers = repairTask ? [...repairTask.record.answers] :
             Array.isArray(data.developerAnswers) ? data.developerAnswers.slice() : [];
-        const result = await runCodingPrompt(event, requestId, assistantInfo, fullPrompt, {editorContext: data.editorContext, image: data.image, messageContext: data.messageContext, developerAnswers, workspace: true, pluginId: data.pluginId, workspaceFiles, repairPaths, repairRecoveryPath, compactRepairContext: data.compactRepairContext === true, refreshGuideFingerprint: data.refreshGuideFingerprint === true,
+        const result = await runCodingPrompt(event, requestId, assistantInfo, fullPrompt, {editorContext: data.editorContext, image: data.image, messageContext: data.messageContext, developerAnswers, onDispatch: () => { requestSent = true; }, workspace: true, pluginId: data.pluginId, workspaceFiles, repairPaths, repairRecoveryPath, compactRepairContext: data.compactRepairContext === true, refreshGuideFingerprint: data.refreshGuideFingerprint === true,
             repairTask, generationCheckpoint, newPlugin: data.newPlugin, userRequirements: typeof userRequirements === 'string' && userRequirements.trim() ? userRequirements : prompt });
-        if (repairTask) result.repairToken = repairTask.token;
+        if (repairTask) Object.assign(result, {repairToken: repairTask.token, requestSent});
         // Every provider/model must satisfy scaffold guide completeness,
         // independently of bulk versus staged transport.
         if (result?.success) {
@@ -2732,7 +2735,7 @@ async function handlePlanCode(event, data) {
             guideRecovery: pluginGuideRecoveryMetadata(error),
         });
         return { success: false, requestId, error: error.message, failure: codingFailureMetadata(error), ...interruptionResult(error),
-            ...(repairTask ? {repairToken: repairTask.token} : {}), guideRecovery: pluginGuideRecoveryMetadata(error) };
+            requestSent, ...(repairTask ? {repairToken: repairTask.token} : {}), guideRecovery: pluginGuideRecoveryMetadata(error) };
     } finally { if (ownsLock && generationWorkspaceLocks.get(workspaceId) === requestId) generationWorkspaceLocks.delete(workspaceId); }
 }
 

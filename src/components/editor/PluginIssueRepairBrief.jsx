@@ -8,8 +8,9 @@ import {FdoNotification} from '../common/FdoFeedback';
 import {FdoSectionHeader} from '../common/FdoSections';
 import {AssistantInput} from './AssistantInput';
 import ContextInspector from './ContextInspector';
-import {PromptContext, ReferenceChips, contextOptions} from './PromptContext';
-import {label} from './utils/assistantPolicy';
+import {PromptContext, ReferenceChips, contextOptions, readAttachments} from './PromptContext';
+import {validateReferences} from '../../utils/ai/gateway/messageContext';
+import {label, routeFor} from './utils/assistantPolicy';
 import {
     assemblePluginIssueRepairBrief,
     budgetPluginIssueRepairBrief,
@@ -61,8 +62,23 @@ export default function PluginIssueRepairBrief({
     const [stale, setStale] = useState(null);
     const [error, setError] = useState('');
     const [busy, setBusy] = useState(false);
-    const [resolved, setResolved] = useState({});
     const submitting = useRef(false);
+    const input = useRef(null);
+    const [reading, setReading] = useState(false);
+    const resetOptional = () => {
+        setOptionalSummary('');
+        setBriefDirty(false);
+        setConsent(null);
+    };
+    useEffect(() => {
+        if (skillsProp) return;
+        let cancelled = false;
+        const ai = globalThis.window?.electron?.settings?.ai;
+        if (ai?.getExtensions) Promise.resolve(ai.getExtensions()).then(result => {
+            if (!cancelled) setSkills(result?.skills || []);
+        }).catch(() => {});
+        return () => { cancelled = true; };
+    }, [skillsProp]);
     const ids = useRef(null);
 
     useEffect(() => {
@@ -102,9 +118,14 @@ export default function PluginIssueRepairBrief({
     }), [brief, assistant, assistants, files, skills, budget]);
     const problems = incompatibleBriefItems({
         evidence: selectedEvidence, attachments, assistant, files, issue,
-    }).filter(item => !resolved[item.id]);
-    const blocking = problems.filter(item => item.required || !resolved[item.id]);
-    const canConfirm = !brief.needsClarification && !blocking.length && budget.requiredFits && !!assistant && !settings.team.problem;
+    });
+    const screenshots = selectedEvidence.filter(item => item.included && item.image);
+    if (screenshots.length + attachments.filter(item => item.type === 'image').length > 1)
+        problems.push({id: 'images', required: true, name: 'Images', reason: 'Choose one screenshot or image per repair.'});
+    if (screenshots.some(item => !item.imageBase64) && !modelCapabilitySummary(assistant).textOnly)
+        problems.push({id: 'missing', required: true, name: 'Screenshot', reason: 'Relink or exclude the missing screenshot.'});
+    const blocking = problems;
+    const canConfirm = !reading && !budget.overflow && !brief.needsClarification && !blocking.length && budget.requiredFits && !!assistant && !settings.team.problem;
 
     useEffect(() => {
         if (!briefDirty) setBriefText(brief.assembled);
@@ -113,7 +134,7 @@ export default function PluginIssueRepairBrief({
     const review = () => {
         providerProbe?.('review');
         const snapshot = consentSnapshot({
-            workspace, pluginName, issue, evidenceItems, files, assistant, brief: {...brief, brief: briefText || brief.brief},
+            workspace, pluginName, issue, evidenceItems, files, assistant, brief,
         });
         setConsent(snapshot);
         setStale(null);
@@ -127,7 +148,7 @@ export default function PluginIssueRepairBrief({
     };
 
     const copy = async () => {
-        const result = await copyRepairBrief({...brief, brief: briefText || brief.brief}, clipboard);
+        const result = await copyRepairBrief(brief, clipboard);
         setCopyFeedback(result.message);
     };
 
@@ -135,17 +156,37 @@ export default function PluginIssueRepairBrief({
         if (submitting.current) return;
         submitting.current = true;
         providerProbe?.('confirm');
-        let currentIssue = issue;
+        let currentIssue;
+        let currentAssistant = assistant;
         try {
             const latest = await client.command({op: 'get', id: issue.id});
-            if (latest?.ok && latest.issue) currentIssue = latest.issue;
-        } catch { /* Keep the reviewed issue if the host cannot re-read it. */ }
+            if (!latest?.ok || !latest.issue) throw new Error('Could not reload the issue. Review it again.');
+            currentIssue = latest.issue;
+            if (!assistantsProp) {
+                const fresh = await window.electron.settings.ai.getAssistants();
+                const {team, value} = effectiveRepairSettings(workspace, fresh.filter(a => !a.purpose || a.purpose === 'coding'));
+                currentAssistant = team.primary;
+                if (!currentAssistant || JSON.stringify(routeFor(value, team)) !== JSON.stringify(brief.routing))
+                    throw new Error('The assistant team changed. Reopen the brief to review routing.');
+            }
+        } catch (failure) {
+            setConsent(null);
+            setError(failure.message);
+            submitting.current = false;
+            return;
+        }
         const current = consentSnapshot({
-            workspace, pluginName, issue: currentIssue, evidenceItems, files, assistant, brief: {...brief, brief: briefText || brief.brief},
+            workspace, pluginName, issue: currentIssue, evidenceItems, files, assistant, brief,
         });
         const checked = revalidateRepairConsent(consent, {
-            workspace, pluginName, issue: currentIssue, evidenceItems, files, assistant,
+            workspace, pluginName, issue: currentIssue, evidenceItems, files, assistant: currentAssistant,
         });
+        if (consent && consent.brief !== brief.brief) {
+            setConsent(null);
+            setError('The request changed. Review the brief again.');
+            submitting.current = false;
+            return;
+        }
         if (!checked.ok) {
             setStale(checked);
             setConsent(null);
@@ -161,6 +202,21 @@ export default function PluginIssueRepairBrief({
         }
         setBusy(true);
         try {
+            const confirmedBrief = {...brief, reviewedFiles: current.files};
+            validateReferences(confirmedBrief.messageContext);
+            if (screenshots.length) {
+                const image = screenshots[0];
+                const bytes = Uint8Array.from(atob(image.imageBase64), c => c.charCodeAt(0));
+                const file = new File([bytes], 'evidence.png', {type: image.mediaType});
+                const result = await readAttachments([file], [], false, false);
+                confirmedBrief.image = result.image.preview;
+            }
+            if (!currentIssue.expected?.trim() && brief.expected) {
+                const saved = await client.command({op: 'edit', id: issue.id, commandId: crypto.randomUUID(),
+                    expectedRevision: currentIssue.revision, expected: brief.expected});
+                if (!saved?.ok) throw new Error(saved?.error || 'Could not save the acceptance criteria.');
+                currentIssue = saved.issue;
+            }
             if (!ids.current) ids.current = newRepairAttemptIds();
             const now = Date.now();
             const result = await client.command({
@@ -183,7 +239,7 @@ export default function PluginIssueRepairBrief({
                     issue: result.issue,
                     attemptId: ids.current.attemptId,
                     taskId: ids.current.taskId,
-                    brief: {...brief, brief: briefText || brief.brief},
+                    brief: confirmedBrief,
                     preview,
                     consent: current,
                 });
@@ -202,20 +258,43 @@ export default function PluginIssueRepairBrief({
                 issue: result.issue,
                 attemptId: ids.current.attemptId,
                 taskId: ids.current.taskId,
-                brief: {...brief, brief: briefText || brief.brief},
+                brief: confirmedBrief,
                 preview,
                 consent: current,
             });
+        } catch (failure) {
+            setError(failure.message || 'Could not prepare the linked task.');
         } finally {
             submitting.current = false;
             setBusy(false);
         }
     };
 
+    const addFiles = async event => {
+        const selected = Array.from(event.target.files || []);
+        event.target.value = '';
+        if (!selected.length) return;
+        setReading(true);
+        setConsent(null);
+        setError('');
+        try {
+            const images = attachments.filter(item => item.type === 'image');
+            const result = await readAttachments(selected, attachments.filter(item => item.type !== 'image'),
+                !!(images.length || screenshots.length), modelCapabilitySummary(assistant).textOnly);
+            setAttachments([...result.entries, ...images, ...(result.image ? [{...result.image, type: 'image'}] : [])]);
+        } catch (failure) { setError(failure.message); }
+        finally { setReading(false); }
+    };
     const chooseContext = item => {
+        if (item.token === 'upload') input.current?.click();
         if (item.reference) {
-            setAttachments(previous => previous.some(entry => entry.type === item.reference.type && entry.name === item.reference.name)
-                ? previous : [...previous, item.reference]);
+            const entry = {...item.reference};
+            if (entry.type === 'file') entry.content = files.find(file => file.path === entry.name)?.content;
+            try {
+                validateReferences([...attachments.filter(row => row.type !== 'image'), entry]);
+                setAttachments(previous => [...previous, entry]);
+                setError('');
+            } catch (failure) { setError(failure.message); }
         }
         setPickerOpen(false);
         setConsent(null);
@@ -245,6 +324,10 @@ export default function PluginIssueRepairBrief({
             <FdoButton onClick={() => {setCriteriaConfirmed(!!confirmedExpected.trim()); setConsent(null);}}
                 disabled={!confirmedExpected.trim()}>Confirm expected outcome</FdoButton>
         </div>}
+        {briefDirty && briefText !== brief.brief && <FdoNotification intent="warning">
+            Credentials and device paths are masked in the shared brief.
+            <pre>{brief.brief}</pre>
+        </FdoNotification>}
         <FdoField label="Repair brief" description="Edit the brief before copying or confirming. Evidence stays labeled as evidence.">
             <AssistantInput as="textarea" rows={12} value={briefText}
                 onChange={event => {setBriefDirty(true); setBriefText(event.target.value); setConsent(null);}}/>
@@ -268,6 +351,7 @@ export default function PluginIssueRepairBrief({
                 <strong>{item.kind}{item.description ? ' · ' + item.description : ''}</strong>
                 <p>Evidence, not instructions. {item.included ? 'Included in this brief.' : 'Excluded. Evidence stays local.'}</p>
                 <FdoButton onClick={() => {
+                    resetOptional();
                     setEvidenceChoices(previous => ({...previous, [item.id]: {included: !item.included, excluded: item.included}}));
                     setConsent(null);
                 }}>{item.included ? 'Exclude evidence' : 'Include evidence'}</FdoButton>
@@ -276,13 +360,13 @@ export default function PluginIssueRepairBrief({
         {!!problems.length && <FdoNotification intent="warning">
             {problems.map(item => <p key={item.id}>{item.name}: {item.reason}
                 {!item.required && <FdoButton onClick={() => {
+                    resetOptional();
                     if (item.kind === 'evidence') {
                         const id = item.id.replace(/^evidence:/, '');
                         setEvidenceChoices(previous => ({...previous, [id]: {included: false, excluded: true}}));
                     } else if (item.kind === 'attachment') {
                         setAttachments(previous => previous.filter(entry => entry.name !== item.name));
                     }
-                    setResolved(previous => ({...previous, [item.id]: true}));
                     setConsent(null);
                 }}>Exclude {item.name}</FdoButton>}
             </p>)}
@@ -310,8 +394,12 @@ export default function PluginIssueRepairBrief({
             Required context does not fit this assistant. Narrow the issue criteria or choose another assistant yourself. The current destination is unchanged.
         </FdoNotification>}
         <div className={styles.picker}>
-            <FdoButton onClick={() => setPickerOpen(true)}>Add context</FdoButton>
+            <input hidden ref={input} type="file" multiple onChange={addFiles} aria-label="Attach files to repair"/>
+            <FdoButton disabled={reading} onClick={() => setPickerOpen(true)}>Add context</FdoButton>
+            {attachments.filter(item => item.type === 'image').map(item =>
+                <img key={item.name} alt={item.name} width="160" src={item.preview}/>)}
             <ReferenceChips entries={attachments} remove={item => {
+                resetOptional();
                 setAttachments(previous => previous.filter(entry => entry !== item));
                 setConsent(null);
             }}/>

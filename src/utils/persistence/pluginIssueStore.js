@@ -4,7 +4,6 @@
 
 import fs from 'node:fs';
 import path from 'node:path';
-import {createRequire} from 'node:module';
 import {randomUUID} from 'node:crypto';
 import {writeAtomicJson} from './atomicJsonFile.js';
 import {
@@ -34,9 +33,7 @@ export function resolvePluginIssueUserDataRoot(explicitRoot) {
     if (typeof explicitRoot === 'string' && explicitRoot.trim()) return explicitRoot;
     if (process.env.FDO_E2E_USER_DATA_DIR) return process.env.FDO_E2E_USER_DATA_DIR;
     try {
-        // Resolve from the package root so Jest's CommonJS transform and the
-        // Electron main bundle can both load this module without import.meta.
-        const electron = createRequire(path.join(process.cwd(), 'package.json'))('electron');
+        const electron = require('electron');
         const userData = electron?.app?.getPath?.('userData');
         if (userData) return userData;
     } catch {
@@ -306,6 +303,11 @@ export function openPluginIssueStore(storeKey, options = {}) {
             return fail(PLUGIN_ISSUE_ERROR.ILLEGAL_TRANSITION, 'That status change is not allowed.');
         }
         if (isPluginIssueApprovalTransition(current.issue.status, command.to)) {
+            const latest = current.issue.attempts.at(-1);
+            if (latest?.taskLink === 'linked' && (latest.status !== 'completed' ||
+                command.attemptId !== latest.id || !command.workspaceRevision)) {
+                return fail(PLUGIN_ISSUE_ERROR.STALE_APPROVAL, 'Verify the current completed repair and workspace first.');
+            }
             if (command.verifiedRevision !== current.issue.revision) {
                 return fail(PLUGIN_ISSUE_ERROR.STALE_APPROVAL, 'Verification must match the current issue revision.');
             }
@@ -320,6 +322,11 @@ export function openPluginIssueStore(storeKey, options = {}) {
         const next = commitIssue(current.issue, patch, {
             at, actor, kind: 'transitioned', commandId: command.commandId,
             fromStatus: current.issue.status, toStatus: command.to,
+            ...(command.to === 'in_progress' && ['verified', 'needs_review'].includes(current.issue.status) &&
+                command.reason && {feedback: command.reason}),
+            ...(command.to === 'closed' && command.attemptId && {
+                attemptId: command.attemptId, workspaceRevision: command.workspaceRevision,
+            }),
         });
         if (!next) return fail(PLUGIN_ISSUE_ERROR.INVALID, 'The status change could not be saved.');
         if (command.to === 'open' && current.issue.status === 'closed') delete next.verifiedRevision;
@@ -357,9 +364,20 @@ export function openPluginIssueStore(storeKey, options = {}) {
         return replaceIssue(envelope, next, command);
     }
 
+    // The store serializes commands for a plugin. Check ownership here, in
+    // the same read/modify/write as the revision comparison, across windows.
+    function conflictingAttempt(envelope, exceptId) {
+        return envelope.issues.some(issue => issue.attempts.some(item =>
+            item.id !== exceptId && item.taskLink === 'linked' &&
+            ['pending', 'running', 'paused'].includes(item.status)));
+    }
+
     function applyAttempt(envelope, command, actor, at) {
         const current = requireCurrent(envelope, command);
         if (!current.ok) return current;
+        if (command.attempt.taskLink === 'linked' && conflictingAttempt(envelope)) {
+            return fail(PLUGIN_ISSUE_ERROR.CONFLICT, 'Open the active plugin repair before starting another.');
+        }
         if (current.issue.attempts.some(item => item.id === command.attempt.id)) {
             return fail(PLUGIN_ISSUE_ERROR.INVALID, 'That attempt is already linked.');
         }
@@ -375,6 +393,11 @@ export function openPluginIssueStore(storeKey, options = {}) {
         if (!current.ok) return current;
         const attempt = current.issue.attempts.find(item => item.id === command.attemptId);
         if (!attempt) return fail(PLUGIN_ISSUE_ERROR.NOT_FOUND, 'That attempt was not found.');
+        if (!clear && command.status === 'running' && (attempt.taskLink !== 'linked' ||
+            attempt.status === 'completed' || current.issue.attempts.at(-1).id !== attempt.id ||
+            conflictingAttempt(envelope, attempt.id))) {
+            return fail(PLUGIN_ISSUE_ERROR.CONFLICT, 'The active plugin repair changed. Review the current attempt.');
+        }
         const attempts = current.issue.attempts.map(item => item.id !== command.attemptId ? item : {
             ...item,
             status: clear ? item.status : command.status,

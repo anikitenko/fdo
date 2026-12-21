@@ -94,9 +94,8 @@ export function mapCriteriaToChecks(criteria, checks, manuals = {}) {
                 detail: recorded?.note || '',
             };
         }
-        const check = related.find(item => item.id === criterion.checkId)
-            || related.find(item => item.criterionId === criterion.id)
-            || related.find(item => String(item.label || '').toLowerCase().includes(String(criterion.text || '').slice(0, 18).toLowerCase()));
+        const check = related.find(item => criterion.checkId && item.id === criterion.checkId)
+            || related.find(item => item.criterionId === criterion.id);
         if (check) {
             return {
                 ...criterion,
@@ -246,6 +245,12 @@ function emptySession(issue, extras = {}) {
 export function closureBlockers(session, {issue, workspaceFingerprint} = {}) {
     const missing = [];
     if (!session) return ['Open Review for this issue before verifying.'];
+    if (session.issueId !== issue?.id && issue) missing.push('This verification belongs to another issue.');
+    if (issue?.attempts?.length && session.attemptId !== issue.attempts.at(-1).id)
+        missing.push('Open the latest attempt before closing.');
+    if (session.attemptId && session.proposalState === 'corrected' && !session.appliedFingerprint)
+        missing.push('Verify a current workspace correction before closing.');
+    if (!session.criteria?.length) missing.push('Confirm the expected outcome before closing.');
     if (session.proposalState === 'proposed') {
         missing.push('Apply the proposal or correct the workspace independently. A proposed diff cannot close this issue.');
     }
@@ -277,8 +282,7 @@ export function closureBlockers(session, {issue, workspaceFingerprint} = {}) {
     if (!session.developerConfirmed) {
         missing.push('Confirm the expected behavior. A successful build, completed task or assistant claim is not enough.');
     }
-    if (session.appliedFingerprint && workspaceFingerprint && session.appliedFingerprint !== workspaceFingerprint
-        && session.proposalState !== 'corrected') {
+    if (session.appliedFingerprint && workspaceFingerprint && session.appliedFingerprint !== workspaceFingerprint) {
         missing.push('The workspace revision changed after verification evidence was recorded.');
     }
     if (issue && session.issueRevision !== issue.revision && issue.status !== 'closed') {
@@ -331,12 +335,13 @@ export function createPluginIssueVerificationController({
         if (!client || !issue) return issue;
         const result = await client.command({
             op: 'transition',
-            commandId: extra.commandId || ('verify-' + to + '-' + issue.revision + '-' + nowMs(clock)),
+            commandId: extra.commandId || ('verify-' + issue.id + '-' + issue.revision),
             id: issue.id,
             expectedRevision: issue.revision,
             to,
             reason: extra.reason,
             verifiedRevision: extra.verifiedRevision,
+            ...(extra.workspaceRevision && {workspaceRevision: extra.workspaceRevision, attemptId: active?.attemptId || undefined}),
         });
         return result?.ok ? result.issue : issue;
     }
@@ -351,6 +356,8 @@ export function createPluginIssueVerificationController({
             status: check.status === 'never-run' ? 'never-run' : 'stale',
             detail: reason,
         }));
+        session.manuals = {};
+        session.evidenceFingerprint = null;
         session.developerConfirmed = false;
         session.confirmation = null;
         session.history.push({at: nowMs(clock), kind: 'invalidated', reason});
@@ -409,6 +416,12 @@ export function createPluginIssueVerificationController({
                 && proposalSignature(incomingProposal) !== proposalSignature(session.proposal));
             const startNewAttempt = Boolean(saved && (attemptChanged
                 || (proposalChanged && session.proposalState !== 'proposed' && issue.status === 'needs_review')));
+            if (saved && (saved.issueRevision !== issue.revision || (saved.appliedFingerprint &&
+                saved.appliedFingerprint !== baselineFingerprint))) {
+                markChecksStale(session, 'The issue or workspace changed. Recheck the current revision.');
+                if (session.criteriaRevision !== fingerprintText(issue.expected || '')) session.suppliedCriteria = null;
+            }
+            session.criteriaRevision = fingerprintText(issue.expected || '');
             session.issueRevision = issue.revision;
             session.suppliedCriteria = criteria || session.suppliedCriteria;
             if (startNewAttempt) {
@@ -450,8 +463,10 @@ export function createPluginIssueVerificationController({
         recordChecks(checks, {issue, workspaceRevision} = {}) {
             if (!active) return {ok: false, error: 'Open Review before recording checks.'};
             const fingerprint = workspaceRevision || currentFingerprint();
-            if (active.appliedFingerprint && fingerprint !== active.appliedFingerprint && active.proposalState === 'applied') {
+            if (fingerprint !== currentFingerprint() || (active.appliedFingerprint && fingerprint !== active.appliedFingerprint)) {
                 markChecksStale(active, 'The workspace changed after these checks ran.');
+                persist(attachDerived(active, issue));
+                return {ok: false, code: 'stale', error: 'Run checks on the current workspace.'};
             }
             if (issue) currentIssue = issue;
             active.checks = relatedIssueChecks(checks, issue || currentIssue);
@@ -466,7 +481,11 @@ export function createPluginIssueVerificationController({
             const text = String(note || '').trim();
             if (!text) return {ok: false, error: 'Describe the manual check you performed.'};
             if (issue) currentIssue = issue;
-            active.manuals = {...active.manuals, [criterionId]: {note: text, confirmed: confirmed === true, at: nowMs(clock)}};
+            if (!active.appliedFingerprint || active.appliedFingerprint !== currentFingerprint() ||
+                !active.criteria.some(item => item.id === criterionId))
+                return {ok: false, error: 'Record checks on the current applied revision.'};
+            active.manuals = {...active.manuals, [criterionId]: {note: text, confirmed: confirmed === true, at: nowMs(clock),
+                workspaceRevision: active.appliedFingerprint, attemptId: active.attemptId, criteriaRevision: active.criteriaRevision}};
             retireHistorical(active);
             persist(attachDerived(active, issue || currentIssue));
             return {ok: true, session: snapshot()};
@@ -478,6 +497,17 @@ export function createPluginIssueVerificationController({
             active.confirmationNote = String(note || '').trim();
             persist(attachDerived(active, issue || currentIssue));
             return {ok: true, session: snapshot(), writeAuthority: false};
+        },
+        workspaceChanged() {
+            if (!active || active.closedIssue) return snapshot();
+            const fingerprint = currentFingerprint();
+            if (active.proposalState === 'proposed') {
+                active.staleProposal = fingerprint !== active.baselineFingerprint;
+            } else if (active.appliedFingerprint && active.appliedFingerprint !== fingerprint) {
+                markChecksStale(active, 'The workspace changed after the repair.');
+            } else return snapshot();
+            persist(attachDerived(active, currentIssue));
+            return snapshot();
         },
         revalidate(expectedFingerprint) {
             const current = currentFingerprint();
@@ -506,6 +536,7 @@ export function createPluginIssueVerificationController({
                 persist(attachDerived(active, issue));
                 return {...applied, session: snapshot(), writeAuthority: false};
             }
+            markChecksStale(active, 'Applying a change requires fresh evidence.');
             active.proposalState = 'applied';
             active.appliedFiles = clone(active.proposal);
             active.appliedFingerprint = applied.fingerprint;
@@ -521,6 +552,7 @@ export function createPluginIssueVerificationController({
             if (issue) currentIssue = issue;
             if (!active) return {ok: false, error: 'Open Review before recording an apply.'};
             if (files) this.setFiles(files);
+            markChecksStale(active, 'Applying a change requires fresh evidence.');
             active.proposalState = 'applied';
             active.appliedFiles = clone(active.proposal);
             // Bind to the same workspace fingerprint Review uses for closure.
@@ -536,6 +568,7 @@ export function createPluginIssueVerificationController({
         },
         markIndependentlyCorrected({issue} = {}) {
             if (!active) return {ok: false, error: 'Open Review before recording a correction.'};
+            markChecksStale(active, 'A correction requires fresh evidence.');
             active.proposalState = 'corrected';
             active.appliedFingerprint = currentFingerprint();
             active.history.push({at: nowMs(clock), kind: 'corrected', fingerprint: active.appliedFingerprint});
@@ -544,6 +577,8 @@ export function createPluginIssueVerificationController({
         },
         recordRestored({issue, fingerprint} = {}) {
             if (!active) return {ok: false, error: 'There is no applied change to undo.'};
+            if (currentFingerprint() !== active.baselineFingerprint)
+                return {ok: false, error: 'The original workspace was not restored.'};
             active.proposalState = 'restored';
             active.appliedFingerprint = fingerprint || currentFingerprint();
             markChecksStale(active, 'Undo restored an earlier workspace revision.');
@@ -610,7 +645,8 @@ export function createPluginIssueVerificationController({
             if (!['needs_review', 'verified'].includes(issue.status)) {
                 return {ok: false, error: 'Request changes is available while the issue needs review.'};
             }
-            const next = await transition(issue, 'in_progress', {reason: text, commandId: 'changes-' + issue.revision});
+            const next = await transition(issue, 'in_progress', {reason: text, commandId: 'changes-' + issue.id + '-' + issue.revision});
+            if (next.status !== 'in_progress') return {ok: false, error: 'The request was not saved. Refresh the issue and try again.'};
             if (active) {
                 active.requestFeedback = text;
                 active.pendingRevision = {
@@ -649,9 +685,11 @@ export function createPluginIssueVerificationController({
                     writeAuthority: false,
                 };
             }
-            if (active) active.developerConfirmed = true;
-            const latest = await loadIssue(issue.id) || issue;
-            if (latest.revision !== issue.revision) {
+            if (!active || active.issueId !== issue.id) return {ok: false, error: 'Open the current review before closing.'};
+            active.developerConfirmed = true;
+            const latest = await loadIssue(issue.id);
+            if (!latest) return {ok: false, error: 'The issue could not be reloaded. Try again.'};
+            if (latest.revision !== issue.revision || active?.issueRevision !== latest.revision) {
                 return {
                     ok: false,
                     code: 'stale_revision',
@@ -660,12 +698,12 @@ export function createPluginIssueVerificationController({
                 };
             }
             const currentWorkspace = currentFingerprint();
-            if (active?.appliedFingerprint && active.proposalState === 'applied' && active.appliedFingerprint !== currentWorkspace) {
+            if (active?.appliedFingerprint && active.appliedFingerprint !== currentWorkspace) {
                 markChecksStale(active, 'The workspace revision changed before closure.');
                 persist(attachDerived(active, latest));
                 return {ok: false, code: 'stale', error: 'The workspace revision changed before closure.', session: snapshot()};
             }
-            if (active && latest?.revision) active.issueRevision = latest.revision;
+
             const blockers = closureBlockers(active, {issue: latest, workspaceFingerprint: currentWorkspace});
             if (blockers.length) {
                 return {ok: false, error: blockers[0], blockers, session: snapshot(), writeAuthority: false};
@@ -680,6 +718,7 @@ export function createPluginIssueVerificationController({
                 closed = await transition(latest, 'closed', {
                     commandId: id,
                     verifiedRevision: latest.revision,
+                    workspaceRevision: currentWorkspace,
                     reason: how,
                 });
             }
@@ -707,12 +746,13 @@ export function createPluginIssueVerificationController({
             if (issue) currentIssue = issue;
             if (!issue) return {ok: false, error: 'The issue is required to reopen.'};
             if (issue.status !== 'closed') return {ok: false, error: 'Only a closed issue can be reopened.'};
-            const opened = await transition(issue, 'open', {commandId: commandId || ('reopen-' + issue.revision)});
+            const opened = await transition(issue, 'open', {commandId: commandId || ('reopen-' + issue.id + '-' + issue.revision)});
             if (opened.status === 'closed') {
                 return {ok: false, error: 'The issue stayed closed.', issue: opened};
             }
             if (active) {
                 active.closedIssue = false;
+                active.issueRevision = opened.revision;
                 active.verificationHistorical = true;
                 active.developerConfirmed = false;
                 markChecksStale(active, 'The issue was reopened. Previous verification is historical.');

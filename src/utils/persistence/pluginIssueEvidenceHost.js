@@ -4,7 +4,8 @@
 import fs from 'node:fs';
 import path from 'node:path';
 import {createHash} from 'node:crypto';
-import {maskPromptSecrets} from '../ai/gateway/promptSecrets.js';
+import {redactEvidenceText, safeBriefText} from './pluginIssueRedaction.js';
+export {redactEvidenceText, stripAbsoluteDevicePaths} from './pluginIssueRedaction.js';
 import {MAX_IMAGE_BYTES, MAX_REFERENCE_BYTES, textExtensions} from '../ai/gateway/messageContext.js';
 import {
     PLUGIN_ISSUE_EVIDENCE_IMAGE_TYPES,
@@ -13,8 +14,6 @@ import {
 } from './pluginIssueEvidenceContract.js';
 
 const TEXT_EXTENSIONS = new Set(textExtensions.split(',').map(item => item.trim().toLowerCase()).filter(Boolean));
-const ABSOLUTE_PATH = /(?:^|[\s"'`=(])(?:\/(?:home|Users|usr|var|tmp|opt|private|etc)\/[^\s"'`]+|[A-Za-z]:\\[^\s"'`]+|\\\\[^\s"'`]+)/g;
-
 export const EVIDENCE_IMAGE_BYTE_LIMIT = Math.min(MAX_IMAGE_BYTES, PLUGIN_ISSUE_EVIDENCE_LIMITS.imageBytes);
 export const EVIDENCE_TEXT_BYTE_LIMIT = Math.min(MAX_REFERENCE_BYTES, PLUGIN_ISSUE_EVIDENCE_LIMITS.textBytes);
 
@@ -193,22 +192,6 @@ export function clipEvidenceText(text, limit = PLUGIN_ISSUE_EVIDENCE_LIMITS.exce
     return text.slice(0, limit);
 }
 
-export function stripAbsoluteDevicePaths(text) {
-    if (typeof text !== 'string' || !text) return text;
-    return text.replace(ABSOLUTE_PATH, match => match.replace(/[^\s"'`=(]+$/, '[FDO_PATH]'));
-}
-
-export function redactEvidenceText(text, {fullLogs = false} = {}) {
-    if (typeof text !== 'string') return text;
-    let next = maskPromptSecrets(text);
-    next = stripAbsoluteDevicePaths(next);
-    const limit = fullLogs ? PLUGIN_ISSUE_EVIDENCE_LIMITS.excerpt : PLUGIN_ISSUE_EVIDENCE_LIMITS.shareExcerpt;
-    if (next.length > limit) {
-        next = next.slice(0, limit) + '\n[FDO_TRUNCATED]';
-    }
-    return next;
-}
-
 export function inspectLiveEvidenceSource(home, record) {
     if (!record || record.snapshot || !record.relativePath) {
         return {status: record?.omitted ? 'omitted' : 'available'};
@@ -260,7 +243,7 @@ export function buildSharePreviewItem(record, bytes, previewText) {
         redact,
         localOnly: !included,
         mediaType: record.mediaType,
-        description: record.description,
+        description: safeBriefText(record.description),
         text: included ? redactedText : undefined,
         omittedFields: included ? [] : ['bytes', 'text', 'metadata', 'paths'],
         redactions: included && redact ? ['credentials', 'absolute device paths', 'full logs'] : [],

@@ -380,3 +380,42 @@ test('new evidence, changed criteria and a passed build alone cannot close a reo
     expect(controller.snapshot().assistantClaim).toMatch(/complete/);
     expect((await controller.verifyAndClose({issue, confirmed: false})).ok).toBe(false);
 });
+
+function manualSetup() {
+    const issue = decimalReviewIssue({ expected: 'Show 0.3\nKeep integer sums' });
+    const clients = createPluginIssueWorkspaceClients([issue]);
+    const workspace = createMemoryIssueWorkspace(DECIMAL_REVIEW_FILES);
+    const controller = createPluginIssueVerificationController({
+        workspace,
+        client: clients.client,
+        store: createMemoryVerificationStore(),
+        files: DECIMAL_REVIEW_FILES,
+    });
+    const initial = controller.open({ issue, proposal: DECIMAL_REVIEW_PROPOSAL, attemptId: issue.attempts[0].id });
+    const record = (c) => controller.recordManualCheck({ criterionId: c.id, note: 'Checked ' + c.id, issue });
+    return { issue, clients, controller, workspace, initial, record };
+}
+test('checks recorded before apply must not prove the new revision', async () => {
+    const { issue, controller, initial, record } = manualSetup();
+    initial.mappedCriteria.forEach(record);
+    controller.recordApplied({ issue, files: DECIMAL_REVIEW_PROPOSAL });
+    const result = await controller.verifyAndClose({ issue, confirmed: true });
+    expect(result.closed).not.toBe(true);
+});
+test('reopened issue with two criteria requires two new checks', async () => {
+    const { issue, controller, initial, record } = manualSetup();
+    controller.recordApplied({ issue, files: DECIMAL_REVIEW_PROPOSAL });
+    initial.mappedCriteria.forEach(record);
+    const closed = await controller.verifyAndClose({ issue, confirmed: true });
+    expect(closed.closed).toBe(true);
+    const reopened = await controller.reopen({ issue: closed.issue });
+    expect(reopened.ok).toBe(true);
+    controller.recordManualCheck({
+        criterionId: initial.mappedCriteria[0].id,
+        note: 'Rechecked just one',
+        issue: reopened.issue,
+    });
+    const result = await controller.verifyAndClose({ issue: reopened.issue, confirmed: true });
+    expect(initial.mappedCriteria.length).toBeGreaterThan(1);
+    expect(result.closed).not.toBe(true);
+});

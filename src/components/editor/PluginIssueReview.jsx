@@ -81,6 +81,7 @@ export default function PluginIssueReview({
     const run = async work => {
         setBusy(true);
         try { return refresh(await work()); }
+        catch (failure) { return refresh({ok: false, error: failure.message || 'Review could not be saved.'}); }
         finally { setBusy(false); }
     };
 
@@ -96,7 +97,9 @@ export default function PluginIssueReview({
         })),
     };
 
-    const primary = closed
+    const primary = current?.pendingRevision && !closed && onBackToIssue
+        ? <FdoButton primary onClick={onBackToIssue}>Review revised brief</FdoButton>
+        : closed
         ? <FdoButton primary disabled={busy} onClick={() => run(() => controller.reopen({issue}))}>Reopen issue</FdoButton>
         : proposed
             ? <FdoButton primary disabled={busy || !!applyReason} aria-describedby="issue-review-apply-reason"
@@ -108,7 +111,9 @@ export default function PluginIssueReview({
                                 ? applied
                                 : {ok: false, error: 'The proposal was not applied. Approval may have been cancelled or the write was rejected.'};
                         }
-                        return controller.recordApplied({issue, files: applied.files});
+                        const recorded = controller.recordApplied({issue, files: applied.files});
+                        if (!recorded.ok || !applied.checks) return recorded;
+                        return controller.recordChecks(applied.checks, {issue, workspaceRevision: applied.fingerprint});
                     }
                     return controller.applyProposal({issue});
                 })}>Apply proposed changes</FdoButton>
@@ -126,8 +131,8 @@ export default function PluginIssueReview({
         <FdoSectionHeader title={'Review issue #' + issue.number} meta={proposalStateLabel(current?.proposalState)}/>
         <h2 ref={heading} tabIndex={-1} className={styles.title}>{issue.title}</h2>
         <p className={styles.meta}>
-            Current attempt {attempt?.id ? attempt.id.slice(0, 8) : current?.attemptId ? String(current.attemptId).slice(0, 8) : 'none'}
-            {issue.status ? ' · ' + issue.status.replace('_', ' ') : ''}
+            Current attempt {Math.max(1, issue.attempts?.length || 1)}
+            {issue.status ? ' · ' + issue.status.replaceAll('_', ' ') : ''}
             {current?.verificationHistorical ? ' · Previous verification is historical' : ''}
         </p>
         <div className={styles.together}>
@@ -152,11 +157,11 @@ export default function PluginIssueReview({
                 {mapped.map(item => <li key={item.id}>
                     <strong>{item.text}</strong>
                     <span>{item.kind === 'manual' ? 'Manual verification step' : item.label} · {checkStatusLabel(item.status)}</span>
-                    {item.kind === 'manual' && !closed && <FdoField label={'Manual check for ' + item.text}>
+                    {item.kind === 'manual' && applied && !closed && <FdoField label={'Manual check for ' + item.text}>
                         <AssistantInput value={manualNotes[item.id] || ''} disabled={busy}
                             onChange={event => setManualNotes(previous => ({...previous, [item.id]: event.target.value}))}/>
                     </FdoField>}
-                    {item.kind === 'manual' && !closed && <FdoButton disabled={busy}
+                    {item.kind === 'manual' && applied && !closed && <FdoButton disabled={busy}
                         onClick={() => run(() => controller.recordManualCheck({
                             criterionId: item.id, note: manualNotes[item.id], confirmed: true, issue,
                         }))}>Record manual check</FdoButton>}
@@ -187,12 +192,12 @@ export default function PluginIssueReview({
         {!!current?.requestFeedback && <FdoDisclosure variant="compact" summary="Earlier review feedback" defaultOpen>
             <p>{current.requestFeedback}</p>
         </FdoDisclosure>}
-        {!closed && <FdoField label="Expected behavior confirmation"
+        {!closed && applied && <FdoField label="Expected behavior confirmation"
             description="Confirm the original reproduction now meets the expected outcome.">
             <AssistantInput value={confirmNote} disabled={busy}
                 onChange={event => setConfirmNote(event.target.value)}/>
         </FdoField>}
-        {!closed && <FdoButton disabled={busy} onClick={() => run(() => controller.confirmExpectedBehavior({
+        {!closed && applied && <FdoButton disabled={busy} onClick={() => run(() => controller.confirmExpectedBehavior({
             confirmed: true, note: confirmNote, issue,
         }))}>Confirm expected behavior</FdoButton>}
         {!closed && <FdoField label="Request changes feedback"
@@ -208,7 +213,7 @@ export default function PluginIssueReview({
         {error && <FdoNotification intent="danger">{error}</FdoNotification>}
         {current?.confirmation && <p className={styles.meta}>
             Verified by {current.confirmation.actor} · {new Date(current.confirmation.at).toISOString()} · {current.confirmation.how}
-            {current.confirmation.attemptId ? ' · attempt ' + String(current.confirmation.attemptId).slice(0, 8) : ''}
+
         </p>}
         <FdoApprovalPanel sticky label="Issue review decision"
             scope={'Issue #' + issue.number + ' · revision ' + issue.revision + ' · local evidence stays private'}
@@ -231,7 +236,7 @@ export default function PluginIssueReview({
                     onClick={() => run(async () => {
                         if (onUndo) {
                             const undone = await onUndo();
-                            if (undone?.ok === false) return undone;
+                            if (!undone?.ok) return undone || {ok: false, error: 'The workspace was not restored.'};
                         }
                         if (onUndo) return controller.recordRestored({issue});
                         return controller.undo({issue});

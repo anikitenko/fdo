@@ -81,7 +81,7 @@ test('failed evidence keeps Verify and close disabled after apply until checks a
     fireEvent.click(screen.getByRole('button', {name: 'Apply proposed changes'}));
     await waitFor(() => expect(screen.getByText('Proposal state: Applied')).toBeVisible());
     expect(screen.getByRole('button', {name: 'Verify and close'})).toBeDisabled();
-    expect(screen.getByText(/Decimal regression is Failed/)).toBeVisible();
+    expect(screen.getByText(/Decimal regression: Stale/)).toBeVisible();
     fireEvent.change(screen.getByLabelText('Request changes feedback'), {target: {value: 'no'}});
     expect(screen.getByRole('button', {name: 'Request changes'})).toBeDisabled();
     expect(screen.getAllByText('Request changes requires actionable feedback.').length).toBeGreaterThan(0);

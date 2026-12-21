@@ -6291,7 +6291,7 @@ test('reopening the same repair attempt keeps an edited composer draft', async (
     expect(window.electron.aiCodingAgent.smartMode).not.toHaveBeenCalled();
 });
 
-test('applying a linked repair proposal writes the staged file', async () => {
+test('a failed linked proposal typecheck prevents the staged file from being written', async () => {
     const {createWriteGate} = require('../../../src/components/editor/utils/assistantTasks');
     const issue = {
         id: 'issue-1',
@@ -6314,7 +6314,11 @@ test('applying a linked repair proposal writes the staged file', async () => {
         '/logic.ts': 'export function add(a, b) { return a + b; }',
     });
     const proposal = [{path: '/logic.ts', content: 'export function add(a, b) { return Number((a + b).toFixed(12)); }'}];
-    render(<TestHarness writeGate={createWriteGate()} taskSection="Review" repairBrief={{
+    const {fingerprintWorkspaceFiles} = require('../../../src/components/editor/utils/pluginIssueRepairTask');
+    const workspaceRevision = fingerprintWorkspaceFiles(Object.entries(virtualFS.getLatestContent())
+        .map(([path, content]) => ({path, content})));
+    render(<TestHarness writeGate={createWriteGate()} taskSection="Review"
+        repairController={{lookup: () => ({status: 'needs_review', proposal, workspaceRevision})}} repairBrief={{
         issueId: 'issue-1', issueNumber: 1, attemptId: 'attempt-1', prompt: 'Repair the decimal display.',
         proposal, review: true,
     }} repairRun={{
@@ -6326,10 +6330,11 @@ test('applying a linked repair proposal writes the staged file', async () => {
     window.electron.plugin.typecheck.mockResolvedValue({success: false, errors: ['starter tests still describe inspectJson']});
     window.electron.plugin.runTests.mockResolvedValue({success: false, skipped: false});
     fireEvent.click(screen.getByRole('button', {name: 'Apply proposed changes'}));
-    await waitFor(() => expect(virtualFS.createFile).toHaveBeenCalledWith('/logic.ts', expect.anything(), undefined));
-    expect(screen.queryByText(/proposal was not applied/i)).toBeNull();
-    await waitFor(() => expect(screen.getByText('Proposal state: Applied')).toBeVisible());
-    expect(screen.queryByText(/workspace revision changed after verification evidence was recorded/i)).toBeNull();
+    await waitFor(() => expect(window.electron.plugin.typecheck).toHaveBeenCalled());
+    await waitFor(() => expect(screen.getByRole('button', {name: 'Apply proposed changes'})).toBeEnabled());
+    expect(virtualFS.createFile).not.toHaveBeenCalled();
+    expect(screen.getByText('Proposal state: Proposed')).toBeVisible();
+    expect(screen.getByRole('button', {name: 'Verify and close'})).toBeDisabled();
 });
 
 test('a linked repair question after the provider reply stays answerable', async () => {
