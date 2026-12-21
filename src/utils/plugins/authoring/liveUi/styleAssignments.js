@@ -44,9 +44,12 @@ export function describeClassNames(files,elements,calls) {
         if (node && typeof actual !== 'string') continue;
         let value='',base=node ? files[target.file].slice(node.start,node.end) : '';
         if (node?.type === 'StringLiteral') {value=node.value;base='';}
-        else if (node?.type === 'BinaryExpression' && node.operator === '+' && node.right.type === 'StringLiteral'
-            && node.right.value.startsWith(' ') && !classNamesError(node.right.value.trim())) {
-            value=node.right.value.trim();base=files[target.file].slice(node.left.start,node.left.end);
+        else if (node?.type === 'BinaryExpression' && node.operator === '+') {
+            if (node.right.type === 'StringLiteral' && node.right.value.startsWith(' ') && !classNamesError(node.right.value.trim())) {
+                value=node.right.value.trim();base=files[target.file].slice(node.left.start,node.left.end);
+            } else if (node.left.type === 'StringLiteral' && /\s$/.test(node.left.value) && !classNamesError(node.left.value.trim())) {
+                value=node.left.value.trim();base=files[target.file].slice(node.right.start,node.right.end);
+            }
         }
         element.classNameAssignment={...target,value,base};
     }
