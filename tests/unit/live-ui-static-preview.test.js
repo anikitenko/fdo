@@ -86,3 +86,13 @@ test('workspace publication uses current source models and skips dependency/buil
     expect(liveUiWorkspacePayload(workspace)).toEqual({workspaceId: 'sandbox_a', name: 'a', snapshot: 'blue', files: {'/index.ts': 'current', '/styles.css': '.panel {}'}});
     expect(pickLiveUiSources({'/../a.ts': 'bad', '/README.md': 'text'})).toEqual({});
 });
+
+test('blank plugins ship scoped SDK toast colors, separated action states and a narrow layout',async()=>{
+    const result=await createStaticUiPreview(createPluginTemplateFiles({name:'preview'}),sdk);
+    expect(result.status).toBe('ready');
+    expect(result.html).toContain('--fdo-ui-background:#1b2936');
+    expect(result.html).toContain('.fdo-ui-toast:not([hidden])');
+    expect(result.html).toContain('button[data-fdo-ui-toast-region]');
+    expect(result.html).toContain('.fdo-ui-toast__dismiss');
+    expect(result.html).toMatch(/@media\s*\(max-width:\s*440px\)/);
+});

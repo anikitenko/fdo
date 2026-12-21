@@ -21,11 +21,19 @@ Run `npm run test:design` with Playwright Chromium available. It builds the file
 - **Full picker** — use the existing `@` and `$` menus in the composer when developers need to browse context, attachments or skills.
 - **Compact autocomplete** — for a single-purpose field, show matching choices directly below the input. Keep focus in the field. Use the arrow keys to move, Enter or a click to accept, Escape to dismiss and Tab to leave. In a multiline path field, replace only the active line. Allow free text and preserve other paths. A suggestion never attaches, reads or sends the file.
 
+## Conversation navigation
+
+Use one floating location just above the composer or execution monitor. At the latest message, three teal dots indicate work in progress. Pause the animation for reduced motion and hide it when a decision is pending. When earlier content is being read, use the same location for a **Jump to latest** arrow. A reply must not take away the reader's place. Activating the arrow restores following and moves keyboard focus to the transcript.
+
+Keep thread markers in a left gutter beside long conversations. Use horizontal strokes of increasing length near the current request. Make the active stroke solid teal, with a 24 px or larger hit area per marker. Hover or keyboard focus previews a request. Arrow keys, Home and End navigate without changing the reading position until activation. The same behavior applies in the docked and separate windows.
+
 ## SDK plugin surfaces
 
 Use the [component gallery](../tests/e2e/sdk-ui-components.spec.js) and its [scoped style map](../tests/fixtures/sdk-ui-gallery.cjs) as an example for sandboxed plugins. Host Blueprint styles do not cross the iframe boundary. Register the styles with the SDK's DOM collector and keep them local to the plugin root.
 
 A wall of edge-to-edge controls, unlabelled fields, exposed test counters and unstyled disclosure triangles are design anti-patterns. Use distinct surfaces for activity, preferences and actions. Retain keyboard semantics and visible focus, group secondary buttons and give the primary action a full row at narrow widths. Never repurpose internal revision markers as visible copy.
+
+A white SDK notification on a dark starter and a line of touching action buttons are anti-patterns. The [blank template](../src/components/editor/utils/templates/starterStyles.js) scopes toast colors and controls to its shell. Give action feedback its own space and a readable disabled state. Test the authored result after deployment, including a full queue and automatic dismissal.
 
 See the [light gallery](assets/sdk-gallery/light.png) and [360 px dark gallery](assets/sdk-gallery/dark-narrow.png). After building FDO, regenerate both with `FDO_GALLERY_CAPTURE=1 npm run test:e2e -- tests/e2e/sdk-ui-components.spec.js --workers=1`. The fixture exercises real SDK controls. Its styles are opt-in and do not change existing plugins.
 
