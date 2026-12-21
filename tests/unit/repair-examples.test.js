@@ -123,3 +123,21 @@ test('unreduced arithmetic checks omit comments and never attribute an unverifie
     expect(focus.examples[0].input).toBeUndefined();
     expect(focus.examples[0].original).not.toMatch(/ignore|rules/);
 });
+
+test('later boundary constants survive earlier literal cases without claiming a new replay',()=>{
+    const f=fixture({body:'assert.equal(subject(-0.1,-0.2),-0.3);'});
+    const file=f.workspace[1];
+    file.content=file.content.replace('add as subject','add').replace('subject(','add(');
+    for(let i=0;i<12;i++) {
+        file.content+="\ntest('ok"+i+"',()=>assert.equal(add("+i+",0),"+i+"));";
+        f.results.push({file:file.path,name:'ok'+i,passed:true});
+    }
+    file.content+="\ntest('tiny',()=>assert.equal(add(Number.MIN_VALUE,0),Number.MIN_VALUE));";
+    f.results.push({file:file.path,name:'tiny',passed:true});
+    const focus=focusedFailure(f);
+    const prompt = correctionPrompt({focus,source:decimal,goal:'Add',budget:3000}).text;
+    expect(prompt).toContain('alreadyPassingCheck');
+    expect(prompt).toContain('add(Number.MIN_VALUE,0)');
+    expect(prompt).not.toContain('tiny');
+    expect(focus.examples).toHaveLength(1);
+});

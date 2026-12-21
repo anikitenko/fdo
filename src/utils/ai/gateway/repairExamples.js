@@ -114,7 +114,7 @@ function example(row, file, files, draft, limits) {
     const check = {symbol:site.name, test:file.path,
         line:site.calls.length===1 ? site.calls[0].call.loc.start.line : undefined,
         start:node.loc.start.line, end:node.loc.end.line};
-    if (!pair || pair.actual.type!=='number' || pair.expected.type!=='number') return {...check,reason:'missing'};
+    if (!pair || pair.actual.type!=='number' || pair.expected.type!=='number') return {...check,reason:'missing',original:numericCheck(site)};
     const result = replayAssertion({...site, implementation:node.declaration,pair,...limits});
     const measured = {expected:pair.expected.value, actual:pair.actual.value};
     // A single literal assertion may be cited verbatim as data. It is not a
@@ -172,21 +172,30 @@ export function focusedFailure({workspace, files, results, selection, references
     if (!examples.length || !examples.every(e=>e.symbol===examples[0].symbol)) return {reason, comparisons};
     examples.sort((a,b)=>Number(!!b.verified)-Number(!!a.verified) || Number(!!b.literal)-Number(!!a.literal));
     const first = examples[0];
-    const invariants = [];
-    // Reuse only literal assertions in selected files. A passing test name
-    // alone never establishes an expected value or a specific input.
+    const invariants = [], originalChecks = new Set();
+    // Keep small numeric checks with setup or boundary constants intact.
+    // Do not let the first few literal assertions crowd out later invariants.
+    let available = 4096;
     for (const row of results) {
-        if (performance.now()>=deadline || invariants.length>=8) break;
+        if (performance.now()>=deadline || available<=0) break;
         if (!row.passed || row.skipped || row.todo || !examples.some(e=>e.test===row.file)) continue;
         try {
             const file = workspace.find(f=>f.path===row.file);
             const site = assertionSite(file,row,workspace,draft.path);
             if (site?.name!==first.symbol) continue;
-            for (const {call,expected} of site.calls) {
-                const args=call.arguments.map(number);
-                if (args.length>0 && args.length<=8 && args.every(Number.isFinite) && number(expected)!==null)
-                    invariants.push([showInput(args),showNumber(number(expected))]);
-                if (invariants.length>=8) break;
+            const {call,expected} = site.calls[0];
+            const args = call.arguments.map(number);
+            if (site.calls.length===1 && args.length>0 && args.length<=8 && args.every(Number.isFinite) &&
+                Number.isFinite(number(expected))) {
+                const invariant = [showInput(args),showNumber(number(expected))];
+                const cost = bytes(JSON.stringify(invariant));
+                if (cost<=available) { invariants.push(invariant); available-=cost; }
+            } else {
+                const original = numericCheck(site);
+                if (original && !originalChecks.has(original) && bytes(original)<=available) {
+                    originalChecks.add(original);
+                    available-=bytes(original);
+                }
             }
         } catch { /* Omit unverifiable setup. */ }
     }
@@ -195,7 +204,7 @@ export function focusedFailure({workspace, files, results, selection, references
     let operations;
     try { operations = observedOperations(locate(draft,first.symbol).declaration.body); }
     catch { /* Strategy hints are optional. */ }
-    return {path:draft.path, symbol:first.symbol, examples, invariants, operations, comparisons:unresolved, reason:first.reason,
+    return {path:draft.path, symbol:first.symbol, examples, invariants, originalChecks:[...originalChecks], operations, comparisons:unresolved, reason:first.reason,
         verified:first.verified, before:first.before, bytes:first.bytes, measured:first.measured};
 }
 
@@ -258,6 +267,11 @@ export function correctionPrompt({focus, source, goal, feedback, budget}) {
     for (const pair of focus.comparisons || []) {
         const original = JSON.stringify({check:safeBriefText(pair.test), observed:pair.actual,
             expected:pair.expected, attribution:'input and cause uncertain'});
+        if (measure([...lines,original])<=budget) lines.push(original);
+        else omitted++;
+    }
+    for (const check of focus.originalChecks || []) {
+        const original = JSON.stringify({alreadyPassingCheck:check});
         if (measure([...lines,original])<=budget) lines.push(original);
         else omitted++;
     }
