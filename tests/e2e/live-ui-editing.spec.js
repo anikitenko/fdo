@@ -963,6 +963,9 @@ test('a new unstyled button can create its own named class and immediately enter
         await visual.getByLabel('Add component', {exact: true}).selectOption('button');
         await visual.getByRole('button', {name: 'Preview addition', exact: true}).click();
         await visual.getByRole('button', {name: 'button · New button', exact: true}).click();
+        const inserted = frame.getByRole('button', {name: 'New button', exact: true});
+        await expect(inserted).toHaveCSS('border-radius', '8px');
+        await expect(inserted).toHaveCSS('background-color', 'rgb(25, 37, 49)');
         await visual.getByText('Create a new class', {exact: true}).click();
         const disclosure = visual.locator('summary').filter({hasText: 'Create a new class'});
         await disclosure.focus();

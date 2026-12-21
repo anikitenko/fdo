@@ -1,6 +1,6 @@
 const {test,expect,_electron:electron}=require('@playwright/test');
 const fs=require('node:fs'),os=require('node:os'),path=require('node:path');
-const {launchElectronApp,closeElectronApp}=require('./helpers/electronApp');
+const {launchElectronApp,closeElectronApp,dismissBlueprintOverlays}=require('./helpers/electronApp');
 const {deploySdkExample,selectPluginOpen,removePlugin}=require('./helpers/sdkExamples');
 test('visual dialog/popover openers deploy with native controllers and preserve existing plugin actions',async()=>{
     test.setTimeout(150000);
@@ -50,6 +50,19 @@ test('visual dialog/popover openers deploy with native controllers and preserve 
             // Wait for the preview's selection message before choosing the next parent.
             await expect(visual.getByLabel('Overlay to open',{exact:true})).toHaveValue(id);
         }
+        const checkActions = async surface => {
+            const actions = surface.locator('button[data-fdo-ui-open]');
+            await expect(actions).toHaveCount(3);
+            await expect(actions.first()).toHaveCSS('border-radius', '8px');
+            await expect(actions.first()).toHaveCSS('background-color', 'rgb(32, 48, 64)');
+            await expect.poll(() => actions.evaluateAll(buttons => buttons.every((button, index) => {
+                const box = button.getBoundingClientRect();
+                const previous = buttons[index - 1]?.getBoundingClientRect();
+                return box.height >= 36 && box.right <= button.ownerDocument.documentElement.clientWidth &&
+                    (!previous || box.left >= previous.right + 8 || box.top >= previous.bottom + 8);
+            }))).toBe(true);
+        };
+        await checkActions(preview);
         await visual.getByLabel('Overlay to open',{exact:true}).scrollIntoViewIfNeeded();
         expect(await visual.getByLabel('Confirmed result text',{exact:true}).evaluate(node=>{
             const field=node.getBoundingClientRect(),group=node.closest('.bp6-form-group').getBoundingClientRect();
@@ -70,6 +83,22 @@ test('visual dialog/popover openers deploy with native controllers and preserve 
         await deploySdkExample(home,{absPath:path.join(folder,'index.ts'),relativePath:'visual-openers'},{pluginName,compiledContent});
         await selectPluginOpen(home,pluginName);
         const frame=home.frameLocator(`iframe[data-plugin-id="${pluginName}"]`);
+        await dismissBlueprintOverlays(home);
+        await checkActions(frame);
+        await expect(home.locator('.bp6-toast:visible')).toHaveCount(0);
+        const surface = home.locator(`iframe[data-plugin-id="${pluginName}"]`);
+        await surface.screenshot({path:test.info().outputPath('plugin-actions.png'),scale:'css'});
+        // Resize the plugin viewport independently of the host's minimum window size.
+        const previousWidth = await surface.evaluate(node => {
+            const width = node.style.maxWidth;
+            node.style.maxWidth = '360px';
+            return width;
+        });
+        await expect.poll(() => frame.locator('main').evaluate(() => innerWidth)).toBe(360);
+        await checkActions(frame);
+        await expect(frame.locator('button[data-fdo-ui-open]').first()).toHaveCSS('margin-right','0px');
+        await surface.screenshot({path:test.info().outputPath('plugin-actions-narrow.png'),scale:'css'});
+        await surface.evaluate((node,width) => {node.style.maxWidth = width;},previousWidth);
         await frame.getByRole('button',{name:'Open settings',exact:true}).click();
         await expect(frame.getByRole('dialog',{name:'New Dialog',exact:true})).toBeVisible();
         await frame.getByRole('button',{name:'Cancel',exact:true}).click();
@@ -84,6 +113,9 @@ test('visual dialog/popover openers deploy with native controllers and preserve 
         const result=frame.locator('[data-fdo-result="visual-result-1"]');
         await frame.getByRole('button',{name:'Confirm settings',exact:true}).click();
         await expect(confirmation).toBeVisible();
+        await expect(confirmation.getByRole('button',{name:'Confirm',exact:true})).toHaveCSS('background-color','rgb(0, 117, 104)');
+        await expect(confirmation.getByRole('button',{name:'Cancel',exact:true})).toHaveCSS('border-radius','8px');
+        await surface.screenshot({path:test.info().outputPath('plugin-confirm.png'),scale:'css'});
         await confirmation.getByRole('button',{name:'Cancel',exact:true}).click();
         await expect(confirmation).toBeHidden();
         await expect(result).toHaveText('Results appear here');

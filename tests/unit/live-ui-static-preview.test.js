@@ -12,6 +12,10 @@ test.each(PLUGIN_TEMPLATES.map(template => template.value))('previews the real %
     expect(result.html).toContain('Preview &lt;Team&gt;');
     expect(result.html).toContain('#101820');
     expect(result.html).toContain('<style');
+    // Check the emitted selectors. The SDK can split nested pseudo-classes
+    // into two selectors even when the source CSS parses correctly.
+    expect(result.html).toContain('button:disabled:not([class]){');
+    expect(result.html).toContain('button:enabled:hover:not([class]){');
 });
 
 test('does not execute module initialization, constructors, init or backend handlers', async () => {
@@ -94,5 +98,5 @@ test('blank plugins ship scoped SDK toast colors, separated action states and a 
     expect(result.html).toContain('.fdo-ui-toast:not([hidden])');
     expect(result.html).toContain('button[data-fdo-ui-toast-region]');
     expect(result.html).toContain('.fdo-ui-toast__dismiss');
-    expect(result.html).toMatch(/@media\s*\(max-width:\s*440px\)/);
+    expect(result.html).toMatch(/@media\s*\(max-width:\s*480px\)/);
 });

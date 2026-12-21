@@ -33,6 +33,8 @@ Use the [component gallery](../tests/e2e/sdk-ui-components.spec.js) and its [sco
 
 A wall of edge-to-edge controls, unlabelled fields, exposed test counters and unstyled disclosure triangles are design anti-patterns. Use distinct surfaces for activity, preferences and actions. Retain keyboard semantics and visible focus, group secondary buttons and give the primary action a full row at narrow widths. Never repurpose internal revision markers as visible copy.
 
+Use the same starter button treatment for unstyled preview controls, deployed actions and SDK confirmations. Give adjacent controls room to wrap, use teal for the primary action and keep Cancel visually secondary. Preserve custom button classes and the plugin's layout when styling in Live UI.
+
 A white SDK notification on a dark starter and a line of touching action buttons are anti-patterns. The [blank template](../src/components/editor/utils/templates/starterStyles.js) scopes toast colors and controls to its shell. Give action feedback its own space and a readable disabled state. Test the authored result after deployment, including a full queue and automatic dismissal.
 
 See the [light gallery](assets/sdk-gallery/light.png) and [360 px dark gallery](assets/sdk-gallery/dark-narrow.png). After building FDO, regenerate both with `FDO_GALLERY_CAPTURE=1 npm run test:e2e -- tests/e2e/sdk-ui-components.spec.js --workers=1`. The fixture exercises real SDK controls. Its styles are opt-in and do not change existing plugins.
