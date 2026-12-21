@@ -1414,6 +1414,15 @@ async function executeCodingPrompt(metrics, event, requestId, assistantInfo, pro
             const addedRepairPaths = [...(repairTask?.record.repair.added || [])];
             const generate = async ({workspace = workspaceFiles, feedback} = {}) => {
                 const logicalSteps = new Set();
+                // A correction may reuse the reviewed host migration, never
+                // regenerate it or change verification rules.
+                const savedRepair = repairTask?.record.repair;
+                const migration = feedback && savedRepair?.migrateGuide &&
+                    savedRepair.completed.find(file => file.path === '/SKILL.md');
+                const repairCheckpoint = !feedback ? savedRepair : migration ? {
+                    completed:[migration], pending:repairPaths.filter(path => path !== migration.path),
+                    added:savedRepair.added,
+                } : null;
                 const content = await generateStagedWorkspace({
                     onRepairPathsAdded: paths => addedRepairPaths.push(...paths),
                     prompt: feedback ? [prompt, feedback].join('\n\n') : prompt,
@@ -1423,7 +1432,7 @@ async function executeCodingPrompt(metrics, event, requestId, assistantInfo, pro
                     regressionBudget: Math.max(0, Math.floor(((providerProfile(assistantInfo).context -
                         Math.min(providerProfile(assistantInfo).output, DEFAULT_REPLY_TOKENS)) * 3 -
                         Buffer.byteLength(prompt) - Buffer.byteLength(references?.text || '')) / 3)),
-                    compactRepairContext, repairCheckpoint: feedback ? null : repairTask?.record.repair,
+                    compactRepairContext, repairCheckpoint,
                     resumeCheckpoint: generationCheckpoint?.mode === 'resume' ? savedCheckpoint : null,
                     retrySourcePath: generationCheckpoint?.mode === 'resume' ? generationCheckpoint.retrySourcePath : undefined,
                     reuseCheckpoint: generationCheckpoint?.mode === 'smaller-scope' ? savedCheckpoint : null,

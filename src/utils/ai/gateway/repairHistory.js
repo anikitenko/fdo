@@ -1,3 +1,6 @@
+import {stampSkillFingerprint} from '../../sdk/pluginGuideFingerprint';
+import {starterGuideWithCriteria} from '../../plugins/authoring/starterGuideMigration';
+import {readPluginAcceptanceCriteria} from '../../plugins/authoring/pluginAcceptanceCriteria';
 import {createHash} from 'node:crypto';
 import {z} from 'zod';
 import {compareTestExecutions, indexTestExecutions} from '../../../components/editor/utils/aiTestRepairProgress';
@@ -32,6 +35,21 @@ export const repairHistorySchema = proposal => z.strictObject({
 
 const testRevision = files => revisionOf(files.filter(file => isGeneratedTestFile(file.path))
     .map(({path,content}) => [path,content]).sort(([a],[b]) => a < b ? -1 : a > b ? 1 : 0));
+// Review SKILL.md and resume authorizes only the installed SDK stamp and
+// the starter's own test mapping. An arbitrary model-authored guide, even
+// one with the right fingerprint, cannot redefine what counts as progress.
+export function approvedMigration(state, files, proposal) {
+    if (!state.migrateGuide) return false;
+    const before = files.find(file => file.path === '/SKILL.md')?.content;
+    const after = proposal.find(file => file.path === '/SKILL.md')?.content;
+    const fingerprint = state.sdk.split('/').at(-1);
+    if (!before || !after || !/^[0-9a-f]{64}$/.test(fingerprint)) return false;
+    try {
+        const guide = readPluginAcceptanceCriteria(before).length ? before : starterGuideWithCriteria(before, files);
+        return !!guide && after.trimEnd() === stampSkillFingerprint(guide, fingerprint).trimEnd();
+    } catch { return false; }
+}
+
 const scopeRevision = state => revisionOf([[...state.paths].sort(), [...state.interactionPaths].sort()]);
 const testIdentity = row => revisionOf([row.file,row.name]);
 
@@ -115,7 +133,7 @@ export function appendRepairAttempt(task, files, command, candidate, baselineChe
     const failures = [...new Set(measured.filter(item=>item.signature).map(item=>revisionOf(item.signature)))].sort();
     const feature = tests !== history.tests ? 'fixture' : changed.length > 1 ? 'multi-file' : changed.length ? 'single-file' : 'unchanged';
     const decision = tests !== history.tests || !executed || !changed.length ||
-        changed.some(file=>file.path==='/SKILL.md') ? 'incomparable' :
+        (changed.some(file=>file.path==='/SKILL.md') && !approvedMigration(state,files,proposal)) ? 'incomparable' :
         !passesRequiredGates(gates,executed,measured,results,files,merged,history.best || history.reference) ? 'blocked' : compare(history,executed);
     const repeated = failures.length > 0 && history.attempts.findLast(item=>item.strategy===feature &&
         item.failures.length===failures.length && item.failures.every((value,i)=>value===failures[i]));

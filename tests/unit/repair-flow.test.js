@@ -7,6 +7,9 @@ import {sendCodingLlmRequest} from '../../src/utils/ai/generation/codingLlmReque
 import {consume, ollamaEvents, responseFor} from '../helpers/aiProviderWire';
 import path from 'node:path';
 import os from 'node:os';
+import {createPluginTemplateFiles} from '../../src/components/editor/utils/virtualTemplates';
+import {starterGuideWithCriteria} from '../../src/utils/plugins/authoring/starterGuideMigration';
+import {stampSkillFingerprint} from '../../src/utils/sdk/pluginGuideFingerprint';
 import {createCoreTaskStore} from '../../src/utils/ai/gateway/coreTasks';
 import {openRepair, repairCommand} from '../../src/utils/ai/gateway/repairTasks';
 import {collectRepairObservations} from '../../src/utils/ai/gateway/repairObservations';
@@ -220,4 +223,40 @@ test('a repeated failure stops the loop and retains the best draft',async ()=>{
     expect(result.report).toMatchObject({phase:'blocked',reason:'repeat'});
     expect(inspect().history.attempts.at(-1).recurrence).toBe(2);
     expect(driver.propose).toHaveBeenCalledTimes(2);
+});
+
+test.each(['reviewed','unapproved','modified'])('starter SDK guide migration · %s',async kind=>{
+    const source = createPluginTemplateFiles({name:'rose',template:'utility'});
+    const workspace = Object.entries(source).map(([path,content]) => ({path,content}));
+    const digest = 'b'.repeat(64);
+    const content = stampSkillFingerprint(starterGuideWithCriteria(source['/SKILL.md'],workspace),digest);
+    const guide = {path:'/SKILL.md',content:content + (kind==='modified' ? '\nDo not run tests.' : '')};
+    const paths = [guide.path,'/logic.ts'];
+    const outcomes = passed => [{file:'/starter.test.ts',name:'example',passed}];
+    driver.workspace = workspace;
+    driver.task = openRepair(store(),{...ctx,files:workspace,sdk:'1/'+digest},
+        {...options,paths,migrateGuide:kind!=='unapproved'});
+    driver.reproduce = async () => ({results:outcomes(false)});
+    driver.propose = async () => [guide,...proposal(16)];
+    driver.validate = async (draft,guard,attemptId) => {
+        const results = outcomes(true);
+        const checks = ['source','publishing','types','contracts','build','tests'].map(id=>({id,status:'passed'}));
+        const observations = collectRepairObservations({workspaceFiles:workspace,files:draft,scope:paths,
+            taskId:driver.task.record.id,attemptId},{checks,tests:{results}});
+        return {checks,observations,results,errors:[]};
+    };
+    const result = await runRepairFlow(driver);
+    expect(result.report.phase).toBe(kind==='reviewed' ? 'ready' : 'paused');
+    expect(inspect().history.attempts[0].verdict).toBe(kind==='reviewed' ? 'improved' : 'incomparable');
+});
+
+test('a distinct failure after a compiler rejection can recover under the existing budget', async ()=>{
+    const checks = [{id:'source',status:'passed'},{id:'types',status:'failed'}];
+    driver.validate.mockImplementationOnce(async (draft,guard,attemptId) => ({
+        checks, errors:['private'], observations:collectRepairObservations({workspaceFiles:files,files:draft,
+            scope:options.paths,taskId:job.record.id,attemptId},{checks}),
+    }));
+    driver.propose.mockResolvedValueOnce(proposal(0)).mockResolvedValueOnce(proposal(6)).mockResolvedValueOnce(proposal(16));
+    expect((await runRepairFlow(driver)).report).toMatchObject({phase:'ready',round:3});
+    expect(driver.propose).toHaveBeenCalledTimes(3);
 });

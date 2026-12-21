@@ -1,6 +1,6 @@
 import {testExecutionFingerprint} from '../../../components/editor/utils/aiTestRepairProgress';
 import {proposalRevision} from './coreTasks';
-import {appendRepairAttempt, measuredTests, revisionOf} from './repairHistory';
+import {appendRepairAttempt, approvedMigration, measuredTests, revisionOf} from './repairHistory';
 import {isGeneratedTestFile} from '../../plugins/validation/generatedWorkspaceTestDiagnostics';
 
 // Only the host owns the checkpoint. Neither the renderer nor the provider
@@ -135,8 +135,11 @@ export async function runRepairFlow({task, workspace, destination, assertActive,
             const missing = !result.observations.length || result.observations.some(unavailable) || (hasTests && !attempt.executed && !result.errors.length);
             const changedTest = files.some(file => isGeneratedTestFile(file.path) &&
                 file.content !== workspace.find(before => before.path === file.path)?.content);
+            const guide = files.find(file => file.path === '/SKILL.md');
+            const migrated = guide && approvedMigration(state, workspace, files);
+            const changedGuide = guide && !migrated && guide.content !== workspace.find(file => file.path === guide.path)?.content;
             const comparable = !hasTests || ['unchanged','improved'].includes(attempt.verdict);
-            const ready = !missing && !changedTest && !result.errors.length && comparable &&
+            const ready = !missing && !changedGuide && !changedTest && !result.errors.length && comparable &&
                 !gates.some(([,status]) => status === 'failed') &&
                 ['source','contracts','publishing','types','build', ...(hasTests ? ['tests'] : [])]
                     .every(id => gates.some(([name,status]) => name === id && status === 'passed'));
@@ -148,8 +151,13 @@ export async function runRepairFlow({task, workspace, destination, assertActive,
                 return finish();
             }
             const restricted = state.questions.length || changedTest || state.paths.some(path =>
-                isGeneratedTestFile(path) || ['/SKILL.md','/package.json'].includes(path));
-            const stalled = attempt.recurrence > 1 || (flow.round > 1 && attempt.verdict !== 'improved');
+                isGeneratedTestFile(path) || path === '/package.json' || (path === '/SKILL.md' && !migrated));
+            // A new failure after a compiler fix is useful evidence, even if
+            // the first executable draft regressed. Repeated failures or
+            // losing a verified improvement must never spend another retry.
+            const previous = state.history?.attempts || [];
+            const stalled = attempt.recurrence > 1 || (previous.length > 0 && attempt.verdict !== 'improved' &&
+                (state.history.best || !attempt.failures.some(key => !previous.some(row => row.failures.includes(key)))));
             let reason;
             if (missing) reason = 'unavailable';
             else if (restricted) reason = 'scope';
