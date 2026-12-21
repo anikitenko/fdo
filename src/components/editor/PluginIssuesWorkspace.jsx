@@ -108,6 +108,7 @@ export default function PluginIssuesWorkspace({
     const [ui, setUi] = useState(() => persist ? readPluginIssuesUi(workspace) : emptyPluginIssuesUi());
     const [issues, setIssues] = useState([]);
     const [queue, setQueue] = useState(null);
+    const [previewRows, setPreviewRows] = useState(null);
     const [queueView, setQueueView] = useState(null);
     const [evidenceOwner, setEvidenceOwner] = useState(null);
     const listRead = useRef(0);
@@ -167,10 +168,12 @@ export default function PluginIssuesWorkspace({
     // Keep the filter count and list in the same order as the host snapshot,
     // including the current item when it moves into Review.
     const queueItems = useMemo(() => {
-        if (!queue || !['running', 'paused', 'draft'].includes(queue.status)) return null;
+        const preview = !progress?.active && previewRows;
+        if (!preview && (!queue || !['running', 'paused', 'draft'].includes(queue.status))) return null;
         const byId = new Map(issues.map(issue => [issue.id, issue]));
-        return queue.entries.filter(row => row.result === 'pending').map(row => byId.get(row.id)).filter(Boolean);
-    }, [issues, queue]);
+        const rows = preview || queue.entries.filter(row => row.result === 'pending');
+        return rows.map(row => byId.get(row.id)).filter(Boolean);
+    }, [issues, queue, previewRows, progress?.active]);
     const visibleIssues = useMemo(() => ui.filter === 'Queue' && queueItems
         ? queueItems.filter(issue => pluginIssueMatchesQuery(issue, ui.query))
         : filterPluginIssues(issues, ui.filter, ui.query), [issues, ui.filter, ui.query, queueItems]);
@@ -791,7 +794,9 @@ export default function PluginIssuesWorkspace({
             </div>}
         </div>}
         {showDetail && <div ref={detailBox} className={styles.detail} tabIndex={-1} onScroll={rememberScroll}
-            aria-label={queueView ? 'Queue details' : ui.composing ? 'New issue' : selected ? 'Issue ' + selected.number : 'Issue detail'}>
+            aria-label={queueView ? 'Queue details' : ui.composing ? 'New issue' : briefing && selected ?
+                'Repair brief for issue ' + selected.number + (!selected.expected ? '. Confirm the expected outcome before sending.' : '') :
+                selected ? 'Issue ' + selected.number : 'Issue detail'}>
             <div className={styles.backRow}>
                 <button type="button" className={styles.back} onClick={() => {
                     setQueueView(null);
@@ -819,7 +824,7 @@ export default function PluginIssuesWorkspace({
             {error && status === 'ready' && !conflict && <FdoNotification intent="warning">{error}</FdoNotification>}
             {queueView ? <PluginIssueQueue key={queueView.nonce || 'queue'} pluginName={pluginName} issues={issues}
                 queue={queue} priority={queueView.priority} command={payload => api.command(payload)}
-                reload={reloadQueue} open={openIssue} proceed={proceed}/> :
+                reload={reloadQueue} open={openIssue} proceed={proceed} onPreview={setPreviewRows}/> :
             ui.composing ? <>
                 <p className={styles.plugin}>Saved locally for {pluginName}. A title is enough. Add a screenshot or a manual note.</p>
                 <PluginIssueCaptureForm pluginName={pluginName} sourceLabel={createDraft.source === 'screenshot' ? 'Screenshot' : 'Manual'}

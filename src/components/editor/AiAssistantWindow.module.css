@@ -38,6 +38,16 @@
 .windowToolbar { padding: 8px 10px; }
 .brand { display: inline-flex; align-items: center; gap: 9px; margin-inline-end: auto; font: var(--fdo-text); color: var(--coding-ink); white-space: nowrap; }
 .brand > span { color: var(--coding-muted); }
+.windowToolbar:has(.plugin) .brand { margin-inline-end: 0; }
+.plugin {
+    flex: 1 1 0;
+    min-width: 0;
+    overflow: hidden;
+    text-overflow: ellipsis;
+    white-space: nowrap;
+    font: var(--fdo-caption);
+    color: var(--coding-muted);
+}
 .controls, .windowToolbar { container: brand / inline-size; }
 :is(.controls, .windowToolbar) button:is(.commands, .windowAction) {
     min-height: var(--fdo-control-sm);

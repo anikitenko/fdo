@@ -210,8 +210,11 @@ for (const edit of [false, true])
                     expect(await content()).toContain('intervening');
                     expect((await issue()).status).toBe('needs_review');
                 } else {
-                    await button('Verify and close').click();
+                    await button('Verify and close').press('Enter');
                     await expect(button('Reopen issue')).toBeVisible();
+                    const title = page.getByRole('heading',{name:'Decimal addition',exact:true});
+                    await expect(title).toBeFocused();
+                    await expect(title).toHaveAccessibleDescription(/closed/i);
                     expect((await issue()).status).toBe('closed');
                     const region = page.getByRole('region', {name: 'Review issue 1'});
                     const win = await app.browserWindow(page);
@@ -240,6 +243,8 @@ for (const edit of [false, true])
                     await button('Reopen issue').scrollIntoViewIfNeeded();
                     await evidence('closed', 'dark');
                     await button('Reopen issue').press('Enter');
+                    await expect(title).toBeFocused();
+                    await expect(title).toHaveAccessibleDescription(/historical/i);
                     await expect(button('Verify and close')).toBeDisabled();
                     await region.getByText(/Previous verification is historical/).last().scrollIntoViewIfNeeded();
                     await evidence('reopened', 'light');

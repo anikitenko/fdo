@@ -23,6 +23,10 @@
 }
 .title {
     font: var(--fdo-heading);
+    border-radius: var(--fdo-radius);
+}
+.review .title[tabindex]:focus-visible {
+    outline-offset: 3px;
 }
 .section, .diff {
     display: grid;
@@ -45,8 +49,8 @@
     min-width: 0;
 }
 .diff pre {
-    max-height: 180px;
-    overflow: auto;
+    min-width: 0;
+    overflow-wrap: anywhere;
     padding: 8px;
     border: 1px solid var(--coding-line, var(--fdo-line));
     white-space: pre-wrap;

@@ -41,6 +41,8 @@ export default function PluginIssueReview({
     onDiscard,
 }) {
     const heading = useRef(null);
+    const decisionOrigin = useRef(null);
+    const id = React.useId();
     const [feedback, setFeedback] = useState('');
     const [failedChecks, setFailedChecks] = useState('');
     const [manualNotes, setManualNotes] = useState({});
@@ -84,6 +86,10 @@ export default function PluginIssueReview({
     }, [issue?.id, current?.attemptId]);
 
     const refresh = result => {
+        if (decisionOrigin.current && result?.ok && (result.closed || result.historical)) {
+            // The issue record may arrive one render after its verification session.
+            decisionOrigin.current.changed = true;
+        }
         setFailedChecks(result?.failedChecks || '');
         if (result?.error && !result.failedChecks && result.ok === false) setError(result.error);
         else setError('');
@@ -91,7 +97,24 @@ export default function PluginIssueReview({
         return result;
     };
 
+    // A disabled decision loses native focus. Return to the same control, or
+    // read the new state when Apply, closure or reopening replaces it.
+    React.useLayoutEffect(() => {
+        const origin = decisionOrigin.current;
+        if (busy || !origin || !heading.current) return;
+        decisionOrigin.current = null;
+        const doc = heading.current.ownerDocument;
+        if (doc.activeElement !== doc.body && doc.activeElement !== origin.node) return;
+        const same = !origin.changed && origin.node.isConnected && !origin.node.disabled &&
+            origin.node.textContent === origin.label && origin.closed === closed;
+        (same ? origin.node : heading.current).focus();
+    }, [busy, closed]);
+
     const run = async work => {
+        const node = heading.current?.ownerDocument.activeElement;
+        if (node && heading.current.closest('section')?.contains(node)) {
+            decisionOrigin.current = {node, label:node.textContent, closed};
+        }
         setBusy(true);
         try { return refresh(await work()); }
         catch (failure) { return refresh({ok: false, error: failure.message || 'Review could not be saved.'}); }
@@ -115,7 +138,7 @@ export default function PluginIssueReview({
         : closed
         ? <FdoButton primary disabled={busy} onClick={() => run(() => controller.reopen({issue}))}>Reopen issue</FdoButton>
         : proposed
-            ? <FdoButton primary disabled={busy || !!applyReason} aria-describedby="issue-review-apply-reason"
+            ? <FdoButton primary disabled={busy || !!applyReason} aria-describedby={applyReason ? id + '-apply' : undefined}
                 onClick={() => run(async () => {
                     if (onApply) {
                         const applied = await onApply();
@@ -130,7 +153,7 @@ export default function PluginIssueReview({
                     }
                     return controller.applyProposal({issue});
                 })}>Apply proposed changes</FdoButton>
-            : <FdoButton primary disabled={busy || !canClose} aria-describedby="issue-review-close-reason"
+            : <FdoButton primary disabled={busy || !canClose} aria-describedby={closeReason ? id + '-close' : undefined}
                 onClick={() => run(() => controller.verifyAndClose({
                     issue, confirmed: true, commandId: 'close-' + issue.id + '-' + issue.revision,
                 }))}>Verify and close</FdoButton>;
@@ -143,8 +166,8 @@ export default function PluginIssueReview({
                 <FdoButton onClick={() => onReviewNext(nextIssue)}>Review next · #{nextIssue.number}</FdoButton>}
         </div>
         <FdoSectionHeader title={'Review issue #' + issue.number} meta={proposalStateLabel(current?.proposalState)}/>
-        <h2 ref={heading} tabIndex={-1} className={styles.title}>{issue.title}</h2>
-        <p className={styles.meta}>
+        <h2 ref={heading} tabIndex={-1} className={styles.title} aria-describedby={id + '-attempt'}>{issue.title}</h2>
+        <p className={styles.meta} id={id + '-attempt'} aria-live="polite" aria-atomic="true">
             Current attempt {Math.max(1, issue.attempts?.length || 1)}
             {issue.status ? ' · ' + issue.status.replaceAll('_', ' ') : ''}
             {current?.verificationHistorical ? ' · Previous verification is historical' : ''}
@@ -231,9 +254,9 @@ export default function PluginIssueReview({
             <AssistantInput as="textarea" rows={failedChecks ? 6 : 2} value={feedback} disabled={busy}
                 onChange={event => setFeedback(event.target.value)}/>
         </FdoField>}
-        {closeReason && !closed && <p id="issue-review-close-reason" className={styles.reason}>{closeReason}</p>}
-        {applyReason && proposed && <p id="issue-review-apply-reason" className={styles.reason}>{applyReason}</p>}
-        {undoReason && <p id="issue-review-undo-reason" className={styles.reason}>{undoReason}</p>}
+        {closeReason && !closed && <p id={id + '-close'} className={styles.reason}>{closeReason}</p>}
+        {applyReason && proposed && <p id={id + '-apply'} className={styles.reason}>{applyReason}</p>}
+        {undoReason && <p id={id + '-undo'} className={styles.reason}>{undoReason}</p>}
         {canClose && !closed && <p className={styles.reason}>Current required checks passed and expected behavior is confirmed.</p>}
         {error && <FdoNotification intent="danger">{error}</FdoNotification>}
         {current?.confirmation && <p className={styles.meta}>
@@ -244,8 +267,8 @@ export default function PluginIssueReview({
             scope={'Issue #' + issue.number + ' · revision ' + issue.revision + ' · local evidence stays private'}
             primary={primary}
             actions={<>
-                {!closed && proposed && <FdoButton disabled aria-describedby="issue-review-close-reason">Verify and close</FdoButton>}
-                {!closed && <FdoButton disabled={busy || !!requestReason} aria-describedby="issue-review-request-reason"
+                {!closed && proposed && <FdoButton disabled aria-describedby={closeReason ? id + '-close' : undefined}>Verify and close</FdoButton>}
+                {!closed && <FdoButton disabled={busy || !!requestReason} aria-describedby={requestReason ? id + '-request' : undefined}
                     onClick={() => run(() => controller.requestChanges({issue, feedback}))}>Request changes</FdoButton>}
                 {!closed && proposed && <FdoButton disabled={busy} onClick={() => run(async () => {
                     if (onDiscard) await onDiscard();
@@ -257,7 +280,7 @@ export default function PluginIssueReview({
                     <FdoButton disabled={busy} onClick={() => run(() => controller.restoreDiscarded({issue}))}>
                         Restore discarded proposal
                     </FdoButton>}
-                {!closed && <FdoButton disabled={busy || !!undoReason} aria-describedby="issue-review-undo-reason"
+                {!closed && <FdoButton disabled={busy || !!undoReason} aria-describedby={undoReason ? id + '-undo' : undefined}
                     onClick={() => run(async () => {
                         if (onUndo) {
                             const undone = await onUndo();
@@ -273,7 +296,7 @@ export default function PluginIssueReview({
                 and never closes this issue. Evidence stays on this device.
             </p>
             {requestReason && !closed &&
-                <p id="issue-review-request-reason" className={styles.reason}>{requestReason}</p>}
+                <p id={id + '-request'} className={styles.reason}>{requestReason}</p>}
         </FdoApprovalPanel>
     </section>;
 }

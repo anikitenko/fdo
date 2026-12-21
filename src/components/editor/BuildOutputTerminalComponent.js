@@ -429,7 +429,7 @@ const BuildOutputTerminalComponent = ({selectedTabId, setSelectedTabId, codeEdit
                 <FailedCheckCapture kind="test" entries={testOutput} pluginName={virtualFS.pluginName}/>
                 <OutputPanel entries={testOutput} revealOnMount emptyMessage="Test output will be here..." />
             </>)}
-            <AiAssistantWindow onAppearanceChange={setAssistantTheme} windowActions={assistantWindow} visible={selectedTabId === 'ai-agent'} focusRequest={activityOpenRequest + selectionFocusRequest} onReturnToTab={() => setSelectedTabId('ai-agent')}>
+            <AiAssistantWindow pluginName={virtualFS.pluginName?.trim() || virtualFS.sandboxName} onAppearanceChange={setAssistantTheme} windowActions={assistantWindow} visible={selectedTabId === 'ai-agent'} focusRequest={activityOpenRequest + selectionFocusRequest} onReturnToTab={() => setSelectedTabId('ai-agent')}>
                 {({eventDocument, shellCommands, commandRef, monitor, showAssistant}) => <AiTaskWorkspace commandRef={commandRef} monitor={monitor} showAssistant={showAssistant} key={virtualFS.sandboxName} workspace={virtualFS.sandboxName}
                                     codeEditor={codeEditor} shellCommands={shellCommands} activityOpenRequest={activityOpenRequest}
                                     visible={selectedTabId === 'ai-agent' || eventDocument !== document}
