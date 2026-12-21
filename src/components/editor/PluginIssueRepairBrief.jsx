@@ -45,6 +45,7 @@ export default function PluginIssueRepairBrief({
     onConfirmed,
 }) {
     const [assistants, setAssistants] = useState(assistantsProp || []);
+    const [loadingAssistants, setLoadingAssistants] = useState(!assistantsProp);
     const [skills, setSkills] = useState(skillsProp || []);
     const [briefText, setBriefText] = useState('');
     const [briefDirty, setBriefDirty] = useState(false);
@@ -94,7 +95,11 @@ export default function PluginIssueRepairBrief({
             try {
                 const all = await globalThis.window?.electron?.settings?.ai?.getAssistants?.();
                 if (!cancelled && Array.isArray(all)) setAssistants(all.filter(item => item.purpose === 'coding' || !item.purpose));
-            } catch { /* Tests and the gallery inject assistants. */ }
+            } catch {
+                if (!cancelled) setError('Could not load coding assistants. Reopen the brief to try again.');
+            } finally {
+                if (!cancelled) setLoadingAssistants(false);
+            }
         };
         void load();
         return () => { cancelled = true; };
@@ -132,6 +137,7 @@ export default function PluginIssueRepairBrief({
     }, [brief.assembled, briefDirty]);
 
     const review = () => {
+        if (loadingAssistants || !assistant || settings.team.problem) return;
         providerProbe?.('review');
         const snapshot = consentSnapshot({
             workspace, pluginName, issue, evidenceItems, files, assistant, brief,
@@ -417,9 +423,12 @@ export default function PluginIssueRepairBrief({
                 Confirm linked task
             </FdoButton>}
             actions={<>
-                <FdoButton onClick={review}>Review brief</FdoButton>
+                <FdoButton disabled={loadingAssistants || !assistant || !!settings.team.problem || busy}
+                    onClick={review}>Review brief</FdoButton>
                 <FdoButton onClick={cancel}>Cancel</FdoButton>
             </>}>
+            {loadingAssistants ? <p role="status">Loading coding assistants…</p> :
+                settings.team.problem && <FdoNotification intent="warning">{settings.team.problem}</FdoNotification>}
             <p>Review records consent for this plugin, issue revision, evidence, files and destination. A metadata refresh does not change an unchanged destination. Confirming never grants write authority. A provider response cannot mark the issue fixed.</p>
         </FdoApprovalPanel>
     </section>;

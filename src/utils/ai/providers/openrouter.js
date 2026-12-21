@@ -87,9 +87,14 @@ ${JSON.stringify(options.responseSchema)}`} : input,
         // Some routed endpoints advertise structured output but explicitly
         // reject JSON Schema while supporting plain JSON. Downgrade only on
         // that capability error, never on malformed schemas or generic 400s.
+        // Some upstream grammar compilers reject an otherwise valid schema
+        // keyword. Fall back only for the exact capability error and retain
+        // the full schema in the prompt and downstream validation.
+        const grammarUnsupported = /^(?:400\s+)?(?:Upstream error from [a-z][a-z0-9 ._-]{0,63}:\s*)?Grammar error: Unimplemented keys: \["uniqueItems"\]\.?$/i
+            .test(String(error.message || '').trim());
         const schemaUnsupported = Number(status) === 400 && structured
-            && /does not support ['"]json_schema['"] response format\./i.test(error.message || '')
-            && /Supported formats:\s*json_object\.?\s*$/i.test(error.message || '');
+            && (grammarUnsupported || (/does not support ['"]json_schema['"] response format\./i.test(error.message || '')
+            && /Supported formats:\s*json_object\.?\s*$/i.test(error.message || '')));
         if (!routing && !mandatoryReasoning && !schemaUnsupported) throw error;
         nativeSchemaFallback = (routing || schemaUnsupported) && structured;
         jsonObjectFallback = schemaUnsupported;

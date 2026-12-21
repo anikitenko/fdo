@@ -4,13 +4,16 @@
 .meter { composes: tokens from "./FdoTokens.module.css"; }
 .indeterminate { composes: tokens from "./FdoTokens.module.css"; }
 
-.host :global(.bp6-callout),
-.notice:global(.bp6-callout) {
-    --tone: var(--fdo-muted);
-    color: var(--fdo-body);
+/* A light assistant can be embedded inside a dark Blueprint editor.
+   The local FDO color scheme owns the callout, including the intent icon. */
+.host :global(.bp6-callout:not(.bp6-minimal)),
+.notice:global(.bp6-callout[role]),
+:global(.bp6-dark) .host :global(.bp6-callout:not(.bp6-minimal)),
+:global(.bp6-dark) .notice:global(.bp6-callout[role]) {
+    color: var(--fdo-ink);
     border-radius: 9px;
-    border: 1px solid color-mix(in srgb, var(--tone) 26%, var(--fdo-line));
-    background: color-mix(in srgb, var(--tone) 6%, var(--fdo-bg));
+    border: 1px solid color-mix(in srgb, var(--tone, var(--fdo-muted)) 26%, var(--fdo-line));
+    background: color-mix(in srgb, var(--tone, var(--fdo-muted)) 6%, var(--fdo-bg));
     line-height: 1.5;
     font-size: 13px;
     overflow-wrap: anywhere;
@@ -23,10 +26,14 @@
 .notice:global(.bp6-callout.bp6-intent-warning) { --tone: var(--fdo-warning); }
 .host :global(.bp6-callout.bp6-intent-danger),
 .notice:global(.bp6-callout.bp6-intent-danger) { --tone: var(--fdo-danger); }
-.host :global(.bp6-callout > .bp6-icon),
-.notice:global(.bp6-callout > .bp6-icon),
-.host :global(.bp6-callout > .bp6-heading),
-.notice:global(.bp6-callout > .bp6-heading) { color: var(--tone); }
+.host :global(.bp6-callout:not(.bp6-minimal) > .bp6-icon:first-child),
+.notice:global(.bp6-callout[role] > .bp6-icon:first-child),
+.host :global(.bp6-callout:not(.bp6-minimal) > .bp6-heading),
+.notice:global(.bp6-callout[role] > .bp6-heading),
+:global(.bp6-dark) .host :global(.bp6-callout:not(.bp6-minimal) > .bp6-icon:first-child),
+:global(.bp6-dark) .notice:global(.bp6-callout[role] > .bp6-icon:first-child),
+:global(.bp6-dark) .host :global(.bp6-callout:not(.bp6-minimal) > .bp6-heading),
+:global(.bp6-dark) .notice:global(.bp6-callout[role] > .bp6-heading) { color: var(--tone, var(--fdo-muted)); }
 .host :global(.bp6-dialog),
 .dialog:global(.bp6-dialog) {
     background: var(--fdo-bg);

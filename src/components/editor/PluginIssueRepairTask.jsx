@@ -84,7 +84,7 @@ export default function PluginIssueRepairTask({
         {run.stale && <FdoNotification intent="warning">
             {run.stale} The saved checkpoint will not be reused.
         </FdoNotification>}
-        {run.error && <FdoNotification intent="danger">
+        {run.error && <FdoNotification intent={run.error.kind === 'guide' ? 'warning' : 'danger'}>
             <strong>{run.error.title}</strong>
             <p>{run.error.explanation}</p>
             <p>{run.error.nextStep}</p>
@@ -118,7 +118,9 @@ export default function PluginIssueRepairTask({
                     setFollowing(node.scrollHeight - node.scrollTop - node.clientHeight < 24);
                 }}>
                 {history.map((entry, index) => <li key={index}>
-                    <strong>{entry.type}</strong>
+                    <strong>{entry.label || ({
+                        file: 'File staged', question: 'Question', error: 'Repair paused', cancelled: 'Repair stopped',
+                    })[entry.type] || 'Repair update'}</strong>
                     {entry.path ? ' · ' + entry.path : ''}
                     {entry.question ? ' · ' + entry.question : ''}
                 </li>)}

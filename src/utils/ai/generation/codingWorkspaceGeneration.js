@@ -17,6 +17,7 @@ import {repairConcreteStateResult} from "../../plugins/validation/workspaceState
 import {repairGeneratedUnusedImports} from '../../plugins/validation/generatedUnusedImports';
 import {repairAsyncTestCallbacks} from "../../plugins/validation/workspaceAsyncTests";
 import {repairPluginBootstrap} from "../../plugins/validation/workspacePluginBootstrap";
+import {starterGuideWithCriteria} from '../../plugins/authoring/starterGuideMigration';
 import {generateGuideProposal} from '../../plugins/authoring/pluginGuideProposal';
 import {
     readPluginAcceptanceCriteria,
@@ -610,12 +611,15 @@ Implement every exact testName above as a top-level direct named import test/it 
     if (targetedRepair && existingGuide && needsGuideReview && !repairPaths.includes('/SKILL.md')) {
         throw createPluginGuideRecoveryError();
     }
-    // A compatible guide needs only a host-computed metadata change. Older guides
-    // with incompatible examples or missing criteria use the usual editable proposal.
+    // Explicit SDK review can reuse an approved guide or map the original
+    // starter's own executable tests. Custom guides still need an editable proposal.
     let fingerprintRevision;
-    if (refreshGuideFingerprint && targetedRepair && repairPaths.includes('/SKILL.md') && existingGuide && sdkFingerprint && guideCriteriaValid) {
-        const content = stampSkillFingerprint(existingGuide.content, sdkFingerprint);
-        if (content.length <= 16000 && !(await validateFile({path: '/SKILL.md', content})).length) fingerprintRevision = content;
+    if (refreshGuideFingerprint && targetedRepair && repairPaths.includes('/SKILL.md') && existingGuide && sdkFingerprint) {
+        const guide = guideCriteriaValid ? existingGuide.content : starterGuideWithCriteria(existingGuide.content, existingFiles);
+        if (guide) {
+            const content = stampSkillFingerprint(guide, sdkFingerprint);
+            if (content.length <= 16000 && !(await validateFile({path: '/SKILL.md', content})).length) fingerprintRevision = content;
+        }
     }
     if (repairCheckpoint?.guide) fingerprintRevision = repairCheckpoint.guide;
     const repairSet = new Set(repairPaths || []);

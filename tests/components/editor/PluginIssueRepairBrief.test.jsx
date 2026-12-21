@@ -163,3 +163,16 @@ test('repeated activation returns to the same pending attempt', async () => {
     expect(open.mock.calls[0][0].taskId).toBe('bbbbbbbb-bbbb-4bbb-8bbb-bbbbbbbbbbb9');
     expect(open.mock.calls[1][0].taskId).toBe(open.mock.calls[0][0].taskId);
 });
+
+test('review waits for an actual assistant before capturing the destination', async () => {
+    const clients = createPluginIssueWorkspaceClients();
+    const {rerender} = await openBrief({clients, assistants: []});
+    expect(screen.getByRole('button', {name: 'Review brief'})).toBeDisabled();
+    rerender(<PluginIssuesWorkspace workspace="sandbox_rose" pluginName="Rose Calculator"
+        client={clients.client} evidenceClient={clients.evidenceClient} persist={false} layout="wide"
+        files={files} assistants={[assistant]}/>);
+    const review = screen.getByRole('button', {name: 'Review brief'});
+    await waitFor(() => expect(review).toBeEnabled());
+    fireEvent.click(review);
+    expect(screen.getByRole('button', {name: 'Confirm linked task'})).toBeEnabled();
+});

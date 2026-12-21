@@ -110,3 +110,41 @@ for (const [width, scheme] of [[1120,'dark'], [1120,'light'], [360,'light']]) {
         expect(errors).toEqual([]);
     });
 }
+
+for (const scheme of ['light', 'dark']) {
+    test('feedback contrast in a ' + scheme + ' assistant inside a dark editor', async ({page}, info) => {
+        await page.emulateMedia({colorScheme: scheme});
+        await page.goto(pathToFileURL(path.resolve(__dirname, '../../test-results-design/gallery/index.html')).href);
+        await page.locator('body').evaluate(body => body.classList.add('bp6-dark'));
+        const examples = page.getByTestId('notification-examples');
+        await examples.screenshot({path: info.outputPath('feedback-' + scheme + '.png')});
+        const ratios = await examples.locator('.bp6-callout').evaluateAll(nodes => {
+            const ctx = document.createElement('canvas').getContext('2d');
+            function luminance(color) {
+                ctx.clearRect(0, 0, 1, 1);
+                ctx.fillStyle = color;
+                ctx.fillRect(0, 0, 1, 1);
+                const [r, g, b] = Array.from(ctx.getImageData(0, 0, 1, 1).data, value => {
+                    const c = value / 255;
+                    return c <= 0.04045 ? c / 12.92 : ((c + 0.055) / 1.055) ** 2.4;
+                });
+                return 0.2126 * r + 0.7152 * g + 0.0722 * b;
+            }
+            return nodes.map(node => {
+                const surface = luminance(getComputedStyle(node).backgroundColor);
+                const ratio = element => {
+                    const ink = luminance(getComputedStyle(element).color);
+                    return (Math.max(ink, surface) + 0.05) / (Math.min(ink, surface) + 0.05);
+                };
+                const heading = node.querySelector('.bp6-heading');
+                return {text: ratio(node), icon: ratio(node.querySelector('.bp6-icon')), heading: heading && ratio(heading)};
+            });
+        });
+        expect(ratios).toHaveLength(5);
+        expect(ratios[0].heading).toBeGreaterThanOrEqual(4.5);
+        for (const ratio of ratios) {
+            expect(ratio.text).toBeGreaterThanOrEqual(4.5);
+            expect(ratio.icon).toBeGreaterThanOrEqual(3);
+        }
+    });
+}

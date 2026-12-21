@@ -65,6 +65,10 @@ test('restart preserves the first file and requires an explicit resume for the r
         await button('Confirm linked task').click();
         const scopes = () => app.evaluate(() => globalThis.scopes);
         await expect.poll(scopes).toHaveLength(2);
+        await expect(page.getByTestId('ai-agent-status-trigger').locator('time')).toHaveText(/[1-9]\d*s/);
+        const activity = page.getByTestId('ai-agent-status-popover');
+        if (!await activity.isVisible()) await page.getByTestId('ai-agent-status-trigger').click();
+        await expect(activity).toContainText(/[1-9]\d*s elapsed/);
         const pending = (await scopes())[1];
         expect(pending).toHaveLength(1);
         const first = await issue();

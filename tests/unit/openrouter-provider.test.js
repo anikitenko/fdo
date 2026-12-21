@@ -478,16 +478,18 @@ test.each(['partial', 'repeated', 'missing status'])('mandatory reasoning SSE re
 });
 
 const schemaRejection = "Model 'apodex/apodex-1.1-mini' does not support 'json_schema' response format. Supported formats: json_object.";
-test.each(['http', 'sse'])('explicit JSON Schema capability rejection falls back to JSON once (%s)', async transport => {
+const grammarRejection = 'Upstream error from Nvidia: Grammar error: Unimplemented keys: ["uniqueItems"]';
+test.each([['http', schemaRejection], ['sse', schemaRejection], ['http', grammarRejection], ['sse', grammarRejection]])(
+    'explicit JSON Schema capability rejection falls back to JSON once (%s, %s)', async (transport, rejection) => {
     const reject = () => transport === 'http'
-        ? Response.json({error: {message: schemaRejection}}, {status: 400})
-        : new Response(`data: ${JSON.stringify({error: {code: 400, message: schemaRejection}})}\n\n`, {headers: {'content-type': 'text/event-stream'}});
+        ? Response.json({error: {message: rejection}}, {status: 400})
+        : new Response(`data: ${JSON.stringify({error: {code: 400, message: rejection}})}\n\n`, {headers: {'content-type': 'text/event-stream'}});
     const success = () => transport === 'http'
         ? Response.json({choices: [{message: {content: '{"ok":true}'}, finish_reason: 'stop'}]})
         : new Response('data: {"choices":[{"delta":{"content":"{\\"ok\\":true}"},"finish_reason":"stop"}]}\n\ndata: [DONE]\n\n', {headers: {'content-type': 'text/event-stream'}});
     const fetchImpl = jest.fn().mockImplementationOnce(reject).mockImplementationOnce(success);
     const onProviderRetry = jest.fn();
-    const responseSchema = {type: 'object', properties: {ok: {type: 'boolean'}}};
+    const responseSchema = {type: 'object', properties: {ok: {type: 'boolean'}, items: {type: 'array', uniqueItems: true}}};
     const client = new AiProviderClient({...options, fetchImpl, think: false, modelMetadata: {supportedParameters: ['structured_outputs']}});
     const response = await client.chat('Build', {responseSchema, stream: transport === 'sse', max_tokens: 2048, onProviderRetry});
     if (transport === 'sse') await consume(response);

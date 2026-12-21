@@ -51,11 +51,6 @@
     border: 1px solid var(--coding-line, var(--fdo-line));
     white-space: pre-wrap;
 }
-.review :global(.bp6-callout.bp6-intent-warning),
-.review :global(.bp6-callout.bp6-intent-danger) {
-    color: var(--coding-ink, var(--fdo-ink));
-    background: var(--fdo-bg);
-}
 .review :is(button) {
     white-space: normal;
 }

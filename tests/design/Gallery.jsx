@@ -1,6 +1,6 @@
 import React, {useEffect, useId, useState} from 'react';
 import {createRoot} from 'react-dom/client';
-import {Popover} from '@blueprintjs/core';
+import {Callout, Popover} from '@blueprintjs/core';
 import '@blueprintjs/core/lib/css/blueprint.css';
 import {FdoIconButton} from '../../src/components/common/FdoIconButton';
 import {FdoActivityTimer} from '../../src/components/common/FdoActivityTimer';
@@ -157,6 +157,16 @@ function Gallery() {
                         ]}}/>
                         {review && <FdoNotification intent="success">{review}</FdoNotification>}
                     </FdoApprovalPanel>
+                </section>
+                <section className="sample wide">
+                    <FdoSectionHeader title="Notifications"/>
+                    <div data-testid="notification-examples">
+                        <Callout intent="warning" title="Review the plugin guide">Check the SDK update before resuming the repair.</Callout>
+                        <FdoNotification intent="warning">The assistant destination changed. Review the new destination before confirming.</FdoNotification>
+                        <FdoNotification intent="danger">The repair could not be saved. Check available storage before resuming.</FdoNotification>
+                        <FdoNotification intent="success">All required checks passed.</FdoNotification>
+                        <FdoNotification intent="primary">The proposed changes are ready for review.</FdoNotification>
+                    </div>
                 </section>
                 <section className="sample wide">
                     <FdoSectionHeader title="Issues workspace" meta="Plugin Factory"/>

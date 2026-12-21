@@ -2072,12 +2072,15 @@ export default function AiCodingAgentPanel({ taskId = initialTask, taskActive = 
         });
     }, [repairController, repairBrief?.attemptId]);
     useEffect(() => {
+        // The linked repair owns its guide warning and recovery action. Drop
+        // the duplicate stream error, including when resuming a saved request.
+        if (repairRun?.error?.kind === 'guide' || repairRun?.status === 'running') setError(null);
         const requestId = repairRun?.activeRequestId;
         if (!requestId || !['running', 'paused'].includes(repairRun?.status)) return;
         repairActiveRequestIdRef.current = requestId;
         streamingRequestIdRef.current = requestId;
         requestSnapshotRef.current = {revision: virtualFS.fs.snapshotSwitchRevision || 0, workspace: virtualFS.sandboxName};
-    }, [repairRun?.activeRequestId, repairRun?.status]);
+    }, [repairRun?.activeRequestId, repairRun?.status, repairRun?.error?.kind]);
     const issueReviewController = useRef(null);
     const [issueReview, setIssueReview] = useState(null);
     const [issueReviewRecord, setIssueReviewRecord] = useState(null);

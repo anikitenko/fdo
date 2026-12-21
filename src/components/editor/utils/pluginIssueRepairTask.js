@@ -656,12 +656,15 @@ export function createPluginIssueRepairController({
         run.sequence += 1;
         run.status = 'running';
         run.interrupted = false;
-        run.progress = 'Repairing ' + path;
+        run.progress = run.refreshGuideFingerprint && path === '/SKILL.md' && run.pending.length > 1
+            ? 'Updating the guide and repairing ' + run.pending.slice(1).join(', ')
+            : 'Repairing ' + path;
         run.requestSent = false;
         const requestId = uuid();
         run.activeRequestId = requestId;
-        persist(run);
         const started = now();
+        run.dispatchStartedAt = started;
+        persist(run);
         if (!run.startedAt) run.startedAt = started;
         const result = await gateway.send({
             requestId,
@@ -704,6 +707,7 @@ export function createPluginIssueRepairController({
         run.waitingDecision = null;
         if (run.progress === 'Waiting for your answer') run.progress = 'Repairing ' + path;
         run.elapsedMs += Math.max(0, now() - started);
+        run.dispatchStartedAt = null;
 
         run.requestSent = result?.requestSent !== false && result?.preflight !== true && result?.code !== 'unavailable';
         if (run.requestSent) {
@@ -736,6 +740,7 @@ export function createPluginIssueRepairController({
         }
         if (event.ok === false) {
             const failure = classifyRepairFailure(event);
+            run.history.at(-1).label = failure.kind === 'guide' ? 'SDK review requested' : failure.title;
             run.error = failure;
             run.requestSent = failure.requestSent;
             run.progress = failure.title;

@@ -1017,6 +1017,7 @@ function runCodingPrompt(event, requestId, assistantInfo, prompt, options) {
 async function executeCodingPrompt(metrics, event, requestId, assistantInfo, prompt, { image = null, messageContext, workspace = false, workspaceFiles, repairPaths, repairRecoveryPath, refreshGuideFingerprint, userRequirements, generationCheckpoint, repairTask, investigationStep = false, maxOutputTokens, developerAnswers, smartRequest, pluginId, responseMode, target, source, reviewWorkspace, originalTask, newPlugin, editorContext, contextTarget, compactRepairContext = false, contextCompression = false, onDispatch } = {}) {
     registerActiveCodingRequest(requestId, {answers: developerAnswers});
     const validatedPaths = new Set();
+    const dispatchedPaths = new Set();
     let stopObservingSender = () => {};
     let cliSession;
     // Validation failures intentionally share this boundary with operation failures.
@@ -1424,7 +1425,8 @@ async function executeCodingPrompt(metrics, event, requestId, assistantInfo, pro
                 },
                 onFileValidated: path => {
                     metrics?.validation(path, 'passed');
-                    recordLiveAiTestValidatedFile(path);
+                    // A local SDK metadata refresh or restored checkpoint earns no live request credit.
+                    if (dispatchedPaths.has(path)) recordLiveAiTestValidatedFile(path);
                     validatedPaths.add(path);
                 },
                 onFileCompleted: path => sendCodingEvent(event, AiCodingAgentChannels.on_off.STREAM_DELTA,
@@ -1449,7 +1451,11 @@ async function executeCodingPrompt(metrics, event, requestId, assistantInfo, pro
                                 compactFixture: compactRepairContext && repairTask?.record.repair.added?.includes(workspaceStep)
                                     && isGeneratedTestFile(workspaceStep),
                                 cliSession, image: includeImage ? image : null, maxOutputTokens, maximumResponseCharacters, responseSchema, bufferedResponse, workspaceStep, planStage, deferCompletion: true, suppressOutputLimitError: true,
-                                suppressProviderTimeoutError: true, suppressTransientError, onProviderDispatch, onFileReply, compactDiagnostic,
+                                suppressProviderTimeoutError: true, suppressTransientError, onFileReply, compactDiagnostic,
+                                onProviderDispatch: () => {
+                                    onProviderDispatch?.();
+                                    if (workspaceStep) dispatchedPaths.add(workspaceStep);
+                                },
                             });
                         },
                         onRetry: announceRetry,

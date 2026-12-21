@@ -154,6 +154,18 @@ export default function AiTaskWorkspace({workspace, eventDocument = document, vi
         getSnapshot: () => String(virtualFS.fs?.version?.()?.version ?? ''),
     }), [pluginName, repairStore, workspace]);
     const [repairRun, setRepairRun] = useState(() => repairController.snapshot());
+    // Tick only the monitor. A timer tick must never save a checkpoint,
+    // refresh the verification session or reset the conversation scroll.
+    useEffect(() => {
+        if (repairRun?.status !== 'running' || !repairRun.dispatchStartedAt) return;
+        const {taskId, elapsedMs, dispatchStartedAt} = repairRun;
+        const timer = setInterval(() => {
+            const stageElapsedMs = Math.max(0, Date.now() - dispatchStartedAt);
+            setTasks(previous => previous.map(task => task.id !== taskId || !task.activity.isLoading ? task :
+                {...task, activity: {...task.activity, elapsedMs: elapsedMs + stageElapsedMs, stageElapsedMs}}));
+        }, 1000);
+        return () => clearInterval(timer);
+    }, [repairRun?.status, repairRun?.dispatchStartedAt, repairRun?.elapsedMs, repairRun?.taskId]);
     useEffect(() => {
         const sync = run => {
             setRepairRun(run);
@@ -163,11 +175,12 @@ export default function AiTaskWorkspace({workspace, eventDocument = document, vi
                 activity: {
                     ...task.activity,
                     isLoading: run.status === 'running',
-                    unfinished: run.status === 'revised' || !!run.interrupted || ['paused', 'failed', 'stopped', 'interrupted'].includes(run.status),
+                    unfinished: !!run.interrupted || ['paused', 'failed', 'stopped', 'interrupted'].includes(run.status),
                     needsReview: run.status === 'needs_review',
                     requestStopped: run.status === 'stopped',
                     error: run.error?.title || '',
                     elapsedMs: run.elapsedMs,
+                    stageElapsedMs: run.dispatchStartedAt ? Math.max(0, Date.now() - run.dispatchStartedAt) : run.elapsedMs,
                     stage: run.progress,
                     latestStatus: run.progress,
                     hasDraft: false,

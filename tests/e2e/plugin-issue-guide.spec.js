@@ -68,16 +68,10 @@ test('SDK recovery identifies an unsent request and resumes the same linked atte
             );
         const first = await attempt();
         await recovery.click();
-        await expect
-            .poll(
-                async () =>
-                    (await page.getByTestId('approve-plugin-guide').isVisible()) ||
-                    (await app.evaluate(() => globalThis.__generationCalls.length)) > 0,
-                {timeout: 12000},
-            )
-            .toBe(true);
         const approval = page.getByTestId('approve-plugin-guide');
-        if (await approval.isVisible()) await approval.click();
+        await expect(approval).toBeVisible({timeout: 12000});
+        expect(await app.evaluate(() => globalThis.__generationCalls)).toEqual([]);
+        await approval.click();
         await expect.poll(() => app.evaluate(() => globalThis.__generationCalls.length)).toBeGreaterThan(0);
         const calls = await app.evaluate(() => globalThis.__generationCalls);
         expect(calls.some(call => call.reviewed)).toBe(true);
