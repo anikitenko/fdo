@@ -37,7 +37,8 @@ export default function PluginIssueReview({
     onDiscard,
 }) {
     const heading = useRef(null);
-    const [feedback, setFeedback] = useState(session?.requestFeedback || '');
+    const [feedback, setFeedback] = useState('');
+    const [failedChecks, setFailedChecks] = useState('');
     const [manualNotes, setManualNotes] = useState({});
     const [confirmNote, setConfirmNote] = useState('');
     const [error, setError] = useState('');
@@ -63,16 +64,24 @@ export default function PluginIssueReview({
     const undoReason = !applied
         ? 'Undo is available after a change is applied.'
         : '';
-    const requestReason = feedback.trim().length < 8
-        ? 'Request changes requires actionable feedback.'
-        : '';
+    const requestReason = feedback.trim().length > 2000
+        ? 'Keep feedback within 2,000 characters.'
+        : feedback.trim().length < 8 ? 'Request changes requires actionable feedback.' : '';
 
     useEffect(() => {
         heading.current?.focus?.({preventScroll: true});
-    }, [issue?.id]);
+        setFailedChecks('');
+        // Earlier feedback is visible in its disclosure. A fresh attempt
+        // must not resubmit it or suppress a repeated failure.
+        setFeedback('');
+        setManualNotes({});
+        setConfirmNote('');
+        setError('');
+    }, [issue?.id, current?.attemptId]);
 
     const refresh = result => {
-        if (result?.error && result.ok === false) setError(result.error);
+        if (result?.ok || result?.failedChecks) setFailedChecks(result.failedChecks || '');
+        if (result?.error && !result.failedChecks && result.ok === false) setError(result.error);
         else setError('');
         onChanged?.(result);
         return result;
@@ -200,10 +209,20 @@ export default function PluginIssueReview({
         {!closed && applied && <FdoButton disabled={busy} onClick={() => run(() => controller.confirmExpectedBehavior({
             confirmed: true, note: confirmNote, issue,
         }))}>Confirm expected behavior</FdoButton>}
+        {failedChecks && proposed && !closed && !staleProposal && <FdoNotification intent="danger">
+            <strong>Tests blocked Apply. Your workspace is unchanged.</strong>
+            <p className={styles.failedChecks}>{failedChecks}</p>
+            <FdoButton disabled={busy || feedback.includes(failedChecks)} onClick={() => {
+                const draft = [feedback.trim(), failedChecks, 'Fix these failures while preserving passing cases and existing assertions.']
+                    .filter(Boolean).join('\n\n');
+                setFeedback(draft);
+            }}>Add failed checks to feedback</FdoButton>
+            <p>Review the feedback before requesting changes. No retry starts automatically.</p>
+        </FdoNotification>}
         {!closed && <FdoField label="Request changes feedback"
             description="Describe the remaining problem. Earlier evidence stays inspectable."
             error={requestReason && feedback ? requestReason : ''}>
-            <AssistantInput as="textarea" rows={2} value={feedback} disabled={busy}
+            <AssistantInput as="textarea" rows={failedChecks ? 6 : 2} value={feedback} disabled={busy}
                 onChange={event => setFeedback(event.target.value)}/>
         </FdoField>}
         {closeReason && !closed && <p id="issue-review-close-reason" className={styles.reason}>{closeReason}</p>}

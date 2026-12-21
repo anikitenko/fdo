@@ -51,6 +51,11 @@
     border: 1px solid var(--coding-line, var(--fdo-line));
     white-space: pre-wrap;
 }
+.failedChecks {
+    white-space: pre-wrap;
+    overflow-wrap: anywhere;
+    margin: 8px 0;
+}
 .review :is(button) {
     white-space: normal;
 }

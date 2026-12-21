@@ -21,6 +21,7 @@ import {fingerprintWorkspaceFiles, formatRepairProposal} from './utils/pluginIss
 import {defaultPluginIssuesClient} from './utils/pluginIssuesWorkspace';
 import {
     createLocalVerificationStore,
+    failedTestFeedback,
     createPluginIssueVerificationController,
 } from './utils/pluginIssueVerification';
 import {publishingIntent, publishingTarget, publishingContext, wantsPublishingRepair} from './utils/publishingIntent';
@@ -4060,7 +4061,7 @@ Rules:
                 allowProblemsRetry: false, protectTests: true, reviewedIssue: latest.issue,
             });
             if (!result.successCount || result.errorCount) {
-                return {ok: false, error: result.errorDetails.join('\n') || 'The repair did not pass validation.'};
+                return {ok: false, failedChecks: result.failedChecks, error: result.errorDetails.join('\n') || 'The repair did not pass validation.'};
             }
             const filesNow = getAllProjectFiles();
             if (fingerprintWorkspaceFiles(filesNow) !== result.appliedFingerprint)
@@ -4232,6 +4233,12 @@ Rules:
         const prepared = invalidPaths.length || !proposed.length ? {files: proposed}
             : await prepareFeatureChanges(existingWorkspaceFiles, proposed, repairScope);
         const {files} = prepared;
+        if (reviewedIssue) {
+            for (const file of files.filter(file => isGeneratedTestFile(file.path))) {
+                const original = existingWorkspaceFiles.find(item => item.path === file.path);
+                if (original) assertApprovedFixtureRepair(original.content, file.content);
+            }
+        }
         if (prepared.repair) stagePendingFiles(formatPlanFiles(files));
         const requiredInteractionPaths=currentRequestRef.current?.requiredInteractionPaths||[];
         const candidate = {proposal: files.map(({path, content}) => ({path, content})), requirements: {requiredInteractionPaths, requiredTestRuns}};
@@ -4276,6 +4283,7 @@ Rules:
                 checkpoint: validation && {completed: validation.passed,
                     passed: check => saveRepairStep(savedRequest, {op: 'passed', check, ...candidate})},
                 staticOnly: pluginValidation.errors.length > 0,
+                requireTestEvidence: !!reviewedIssue,
                 checkPublishing: window.electron.plugin?.checkPublishing,
                 newPlugin: isNewPluginCreationRequest(requestMeta.userPrompt || ''),
                 build: window.electron.plugin?.build,
@@ -4305,6 +4313,14 @@ Rules:
         prepared.assertCurrent?.();
         outcome?.checked(outcomeChecks, pluginValidation.errors.length > 0, runnerUnavailable ? 'tests' : undefined);
         verification.finish(pluginValidation.errors.length > 0, cancelledRequestIdsRef.current.has(streamingRequestIdRef.current));
+        if (reviewedIssue && candidateTestsFailed && !runnerUnavailable) {
+            const feedback = failedTestFeedback(candidateTestResults);
+            if (feedback) {
+                updatePendingFiles({activePath: '', status: 'stopped'});
+                return {successCount: 0, errorCount: 1, errorDetails: ['Candidate tests failed. No changes were applied.'],
+                    failedChecks: feedback};
+            }
+        }
         if (pluginValidation.errors.length && (reviewedIssue || prepared.repair || requestMeta.localManifest)) {
             throw new Error('The source and manifest failed validation. No changes were applied.\n' + pluginValidation.errors.join('\n'));
         }

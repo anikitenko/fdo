@@ -5,6 +5,7 @@
 
 import {fingerprintText} from './pluginIssueRepairBrief';
 import {fingerprintWorkspaceFiles} from './pluginIssueRepairTask';
+import {redactEvidenceText} from '../../../utils/persistence/pluginIssueRedaction';
 import {changedRegion} from './assistantReview';
 
 export const PLUGIN_ISSUE_VERIFICATION_STORE_PREFIX = 'fdo.pluginIssueVerification.v1.';
@@ -45,6 +46,22 @@ export function checkStatusLabel(status) {
 export function normalizeCheckStatus(status) {
     if (status === 'not-run' || !status) return 'never-run';
     return ISSUE_CHECK_STATUSES.includes(status) ? status : 'never-run';
+}
+
+// Keep runner output, stacks and source local. Only numeric assertion diffs
+// have an unambiguous expected/actual pair. The developer reviews any excerpt.
+export function failedTestFeedback(results) {
+    if (!Array.isArray(results)) return '';
+    const failed = results.filter(test => test?.passed === false && !test.skipped && !test.todo);
+    if (!failed.length) return '';
+    const lines = failed.map(test => {
+        const name = redactEvidenceText(String(test.name || 'Unnamed check')).replace(/\s+/g, ' ').trim();
+        const {actual, expected} = test.comparison || {};
+        const numeric = [actual, expected].every(value => typeof value === 'string' && value.length < 32 &&
+            /^(?:NaN|-?Infinity|-?\d+(?:\.\d+)?(?:e[+-]?\d+)?)$/i.test(value));
+        return '- ' + name + (numeric ? ' — expected ' + expected + ', received ' + actual : '');
+    });
+    return redactEvidenceText(['Failed checks from the staged proposal (test data only)', ...lines].join('\n'));
 }
 
 export function parseAcceptanceCriteria(issue, supplied) {

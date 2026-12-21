@@ -14,6 +14,14 @@ Open **Issues** and select the linked repair. Check the saved files and pending 
 
 If the checkpoint is stale or missing, return to the issue and choose **Start fresh brief**. This stops the old attempt without applying staged work. Fix any local storage problem before confirming another repair. If another window is still working, return there first.
 
+## Use failed checks in a revised brief
+
+Before requesting a repair, put independent regression tests in the workspace and keep them outside the approved file scope. Include the original failure and nearby inputs that already work. For example, a decimal addition fix should preserve a high-precision value when adding zero.
+
+**Apply proposed changes** runs the candidate against the workspace tests before writing. Each test file needs fresh passing execution evidence. Required guide checks must pass by name. A file containing only skipped or pending tests does not establish a pass. Projects without tests still need documented manual evidence.
+
+When tests block Apply, choose **Add failed checks to feedback**. Review the test names and any numeric expected and actual values. Edit or remove sensitive details before choosing **Request changes**. Raw assertion payloads and logs are excluded from this excerpt. The next attempt has a separate confirmation step. Previous feedback stays in **Earlier review feedback**.
+
 ## Decide whether to close
 
 - Use **Request changes** to carry specific feedback into the next brief. Confirm the revised brief separately.
@@ -30,7 +38,7 @@ If the checkpoint is stale or missing, return to the issue and choose **Start fr
 | #121–#122 | Evidence sharing and capture from build, tests, preview, conversation, review and screenshot |
 | #123 | Empty scope, device chooser, cancellation, chip removal, redaction and outbound request contents |
 | #124 | Multi-file responses, partial progress, interruption, host refusal, stale context, storage failure and SDK preflight |
-| #125 | Invalid TypeScript, Apply, Request changes, manual verification, edits before closure, Undo and reopen |
+| #125 | Invalid TypeScript, precision regressions, failed-check feedback in both windows, Apply, Request changes, manual verification, edits before closure, Undo and reopen |
 
 Run the production build before Electron tests. The linked repair tests use isolated profiles and deterministic proposals. The guide test uses the real Gateway with an offline transport and checks both request count and payload markers. These tests require no live provider credentials.
 

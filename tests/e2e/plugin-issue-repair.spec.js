@@ -1,11 +1,13 @@
 const {test, expect, _electron: electron} = require('@playwright/test');
 const {launchElectronApp, closeElectronApp} = require('./helpers/electronApp');
 
-async function repair({invalid = false, detached = false, attach = false, revise = false, next = false}, check) {
+const decimalTests = require('../fixtures/plugin-issues/decimal-regression.cjs');
+
+async function repair({regression = false, invalid = false, detached = false, attach = false, revise = false, next = false}, check) {
     const app = await launchElectronApp(electron, {isolatedUserDataDir: true, env: {FDO_E2E_LIVE_AI: '0'}});
     let page;
     try {
-        await app.evaluate(({ipcMain}, broken) => {
+        await app.evaluate(({ipcMain}, {broken, regression}) => {
             globalThis.requests = [];
             ipcMain.removeHandler('ai-coding-agent:plan-code');
             ipcMain.handle('ai-coding-agent:plan-code', (_event, request) => {
@@ -17,7 +19,9 @@ async function repair({invalid = false, detached = false, attach = false, revise
                     files: [
                         {
                             ...source,
-                            content: broken ? 'export const invalid = ;' : source.content + '\n// Reviewed change',
+                            content: broken ? 'export const invalid = ;' : regression
+                                ? source.content.replace('return a + b;', 'return Number((a + b).toFixed(10));')
+                                : source.content + '\n// Reviewed change',
                         },
                     ],
                 };
@@ -33,7 +37,7 @@ async function repair({invalid = false, detached = false, attach = false, revise
                     default: true,
                 },
             ]);
-        }, invalid);
+        }, {broken: invalid, regression});
         const home = await app.firstWindow();
         const opening = app.waitForEvent('window');
         await home.evaluate(() =>
@@ -42,6 +46,11 @@ async function repair({invalid = false, detached = false, attach = false, revise
         const editor = await opening;
         await editor.waitForFunction(() => window.__editorTestApi?.getState().workspaceTreeIds.includes('/render.tsx'));
         const content = () => editor.evaluate(() => window.__editorTestApi.getFileContent('/logic.ts'));
+        if (regression) await editor.evaluate(tests => {
+            const api = window.__editorTestApi;
+            api.createFile('/logic.ts', 'export function add(a: number, b: number) { return a + b; }\n' + api.getFileContent('/logic.ts'));
+            api.createFile('/decimal.test.ts', tests);
+        }, decimalTests);
         const before = await content();
         const issue = () =>
             editor.evaluate(async () => (await window.electron.aiCodingAgent.pluginIssues({op: 'list'})).issues[0]);
@@ -120,7 +129,7 @@ async function repair({invalid = false, detached = false, attach = false, revise
             .getByRole('button', {name: /^Approve$|^Allow once$|^Apply and continue$|^Continue$/})
             .first();
         if (await approve.isVisible()) await approve.click();
-        await check({button, page, editor, before, content, issue});
+        await check({button, page, editor, before, content, issue, app});
     } finally {
         await closeElectronApp(app);
     }
@@ -211,3 +220,31 @@ test('Review next switches to the other staged proposal without applying either 
         expect(await app.evaluate(() => globalThis.requests.length)).toBe(2);
     });
 });
+
+for (const detached of [false, true]) {
+    test('precision regression blocks Apply and carries reviewed evidence into the brief · ' + (detached ? 'window' : 'editor'), async () => {
+        test.setTimeout(60000);
+        await repair({regression: true, detached}, async ({button, page, editor, before, content, issue, app}) => {
+            const include = button('Add failed checks to feedback');
+            await expect(include).toBeVisible({timeout: 20000});
+            expect(await content()).toBe(before);
+            expect(await editor.evaluate(() => window.__editorTestApi.getFileContent('/decimal.test.ts'))).toBe(decimalTests);
+            await expect(button('Verify and close')).toBeDisabled();
+            expect((await issue()).status).toBe('needs_review');
+            const feedback = page.getByLabel('Request changes feedback');
+            await expect(feedback).toHaveValue('');
+            await feedback.fill('Retain the decimal fix.');
+            await include.click();
+            await expect(include).toBeDisabled();
+            await expect(feedback).toHaveValue(/Retain the decimal fix\.[\s\S]*Preserve 1\.00000000001 \+ 0/);
+            await expect(feedback).toHaveValue(/expected 1\.00000000001, received 1\b/);
+            await button('Request changes').click();
+            await expect.poll(async () => (await issue()).status).toBe('in_progress');
+            await button('Back to issue #1').click();
+            await button('Ask AI to fix').click();
+            await expect(page.getByLabel('Repair brief', {exact: true}).filter({visible: true}).last())
+                .toHaveValue(/expected 1\.00000000001, received 1\b/);
+            expect(await app.evaluate(() => globalThis.requests.length)).toBe(1);
+        });
+    });
+}

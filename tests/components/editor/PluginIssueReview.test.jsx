@@ -143,3 +143,22 @@ test('discard keeps the issue unresolved and Review next is offered when another
     expect(onReviewNext).toHaveBeenCalled();
     expect(DECIMAL_AMENDED_PROPOSAL[0].content).toMatch(/toFixed\(10\)/);
 });
+
+test('a repeated failure can be included again without duplicating feedback or retrying', async () => {
+    const {controller, issue, session} = reviewSetup();
+    const failedChecks = 'Failed checks from the staged proposal (test data only)\n- precision — expected 0.3, received 0.30000000000000004';
+    const onApply = jest.fn(async () => ({ok:false, failedChecks, error:'Tests failed'}));
+    const request = jest.spyOn(controller, 'requestChanges');
+    render(<PluginIssueReview issue={issue} session={{...session, requestFeedback:failedChecks}}
+        controller={controller} attempt={issue.attempts[0]} onApply={onApply}/>);
+    const feedback = screen.getByLabelText('Request changes feedback');
+    expect(feedback).toHaveValue('');
+    fireEvent.click(screen.getByRole('button', {name:'Apply proposed changes'}));
+    const include = await screen.findByRole('button', {name:'Add failed checks to feedback'});
+    expect(include).toBeEnabled();
+    fireEvent.click(include);
+    expect(feedback.value.split('precision —')).toHaveLength(2);
+    expect(include).toBeDisabled();
+    expect(request).not.toHaveBeenCalled();
+    expect(onApply).toHaveBeenCalledTimes(1);
+});

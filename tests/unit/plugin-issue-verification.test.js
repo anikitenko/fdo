@@ -419,3 +419,16 @@ test('reopened issue with two criteria requires two new checks', async () => {
     expect(initial.mappedCriteria.length).toBeGreaterThan(1);
     expect(result.closed).not.toBe(true);
 });
+
+test('review feedback limits the excerpt to redacted failed names and numeric assertion pairs', () => {
+    const {failedTestFeedback} = require('../../src/components/editor/utils/pluginIssueVerification');
+    const feedback = failedTestFeedback([
+        {name:'decimal token=PRIVATE /Users/fixture/file', passed:false, comparison:{actual:'-1.4e-10', expected:'0.3'}, message:'stack secret\n+ -1.4e-10\n- 0.3\n'},
+        {name:'passing', passed:true}, {name:'ignored', passed:false, skipped:true},
+        {name:'pending', passed:false, todo:true},
+        {name:'other', passed:false, comparison:{actual:'secret', expected:'0'}, message:'+ secret text\n- expected text'},
+    ]);
+    expect(feedback).toContain('expected 0.3, received -1.4e-10');
+    expect(feedback).not.toMatch(/PRIVATE|fixture|passing|ignored|pending|secret|stack/);
+    expect(failedTestFeedback([])).toBe('');
+});
