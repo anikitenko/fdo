@@ -85,12 +85,15 @@ test('assistant wait handles partial replies, fast results, errors, deadlines an
 test('cleanup terminates its Electron process when the automation close path is lost', async () => {
   const app = await launchElectronApp(electron, {isolatedUserDataDir: true});
   const child = app.process();
+  let closed = false;
+  child.once('close', () => {closed = true;});
   try {
     // Model the observed failure: no Playwright pages, but Electron is alive.
     await closeElectronApp({windows: () => [], process: () => child,
       close: async () => { throw new Error('Browser connection closed'); }});
     expect(child.exitCode !== null || child.signalCode !== null).toBe(true);
   } finally { await closeElectronApp(app); }
+  expect(closed).toBe(true);
 });
 
 test('live GUI power guard uses the native API and releases its assertion', async () => {
