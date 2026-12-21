@@ -81,7 +81,7 @@ function TaskMonitor({grouped, current, openTask, newTask, queue, openQueue, nee
             onClick={openQueue}>
             <Icon icon="list" size={14}/>
             <strong>{queue.label}</strong>
-            <span>{queue.reason}</span>
+            <span>{queue.decision}</span>
             <small>View queue</small>
             <Icon icon="arrow-top-right" size={12}/>
         </button>}
@@ -547,9 +547,9 @@ export default function AiTaskWorkspace({workspace, eventDocument = document, vi
                     variant="compact" triggerClassName={styles.group} expanded={!folded[i]}
                     onExpandedChange={expanded => setFolded(previous => ({...previous, [i]: !expanded}))}
                     summary={<>{name}<b>{i === 0 ? needsCount : grouped[i].length}</b></>}>
-                    {i === 0 && queueAttention && <button type="button" className={styles.item} onClick={() => openQueue()}>
+                    {i === 0 && queueAttention && <button type="button" className={styles.item} title={queue.reason} onClick={() => openQueue()}>
                         <span><span className={styles.itemTitle}>{queue.label}</span>
-                            <small><Icon icon="list" size={12}/>{queue.reason}</small></span>
+                            <small className={styles.queueDecision}><Icon icon="list" size={12}/>{queue.decision}</small></span>
                     </button>}
                     {grouped[i].map(task => {
                         const [, status, icon] = taskStatus(task.activity);

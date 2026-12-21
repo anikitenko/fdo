@@ -103,14 +103,16 @@ export default function PluginIssueQueue({issues, queue, priority, pluginName, c
                 const isCurrent = active && progress.row?.id === row.id;
                 const historical = row.result === 'verified' && (issue?.status !== 'closed' || issue.revision !== row.revision);
                 const changed = issue && row.revision !== issue.revision && row.result === pending && !row.attemptId;
+                const missing = !issue || row.attemptId ? '' :
+                    !issue.relativePaths?.length ? 'Files required' : !issue.expected ? 'Clarification required' : '';
                 const label = '#' + (issue?.number || row.number);
                 return <li key={row.id} className={styles.line} aria-current={isCurrent ? 'step' : undefined}>
                     <span className={styles.index}>{index + 1}</span>
                     <button className={styles.title} type="button" disabled={!issue || busy} onClick={() => open(issue)}>
                         {label} {issue?.title || 'Unavailable issue'}
                         <small>{issue && pluginIssuePriorityLabel(issue.priority)}
-                            {planning ? (!issue?.expected ? ' · Clarification required' : '') :
-                                ' · ' + (isCurrent ? 'Current' : historical ? 'Historical verification' : labels[row.result])}
+                            {!planning && ' · ' + (isCurrent ? 'Current' : historical ? 'Historical verification' : labels[row.result])}
+                            {missing && (planning || row.result === pending) && ' · ' + missing}
                             {changed && ' · Revision changed'}
                             {row.reason && ' · ' + row.reason}
                         </small>

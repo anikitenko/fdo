@@ -75,9 +75,14 @@ test('a conversational queue stays local, frozen and sequential across the monit
         await button('Verify and close').click();
         await expect.poll(async () => (await snapshot()).queue.entries[0].result).toBe('verified');
         const monitor = editor.getByRole('region',{name:'Task monitor'});
-        await expect(monitor.getByRole('button',{name:/Queue · 2 of 3/})).toBeVisible();
+        await expect(monitor.getByRole('button',{name:/Queue · 2 of 3/})).toContainText('Clarify outcome');
+        const decision = page.getByRole('button',{name:/Queue · 2 of 3.*Clarify outcome/}).first();
+        if (await decision.isVisible()) {
+            expect(await decision.locator('small').evaluate(node => node.scrollWidth <= node.clientWidth)).toBe(true);
+        }
         await button('View queue · 2 of 3').click();
         await expect(queue).toContainText('1 verified');
+        await expect(rows.nth(1)).toContainText('Clarification required');
         await page.screenshot({path:test.info().outputPath('queue-progress.png'),scale:'css'});
         await button('Resume queue').click();
         await expect(page.getByText(/missing a confirmed expected outcome/)).toBeVisible();

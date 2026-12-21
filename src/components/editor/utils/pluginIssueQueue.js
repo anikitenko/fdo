@@ -51,6 +51,17 @@ export function queueProgress(queue, issues = []) {
     const position = row ? queue.entries.indexOf(row) + 1 : total;
     const inFlight = ['pending','running'].includes(attempt?.status);
     const changed = !!row && !row.attemptId && current?.revision !== row.revision;
+    // Show the decision in the rail even when a general pause reason
+    // (for example, verification of the previous item) is also available.
+    const decision = !active ? '' :
+        !current ? 'Issue unavailable' :
+        changed ? 'Review changes' :
+        current.status === 'needs_review' ? 'Review repair' :
+        inFlight ? (queue.status === 'paused' ? 'Queue paused' : 'Repair in progress') :
+        attempt && attempt.status !== 'completed' ? 'Inspect repair' :
+        !current.relativePaths?.length ? 'Add files' :
+        !current.expected ? 'Clarify outcome' :
+        queue.status === 'paused' ? 'Resume queue' : 'Review brief';
     const reason = !active ? queue.reason :
         !current ? 'This issue is unavailable. Remove it or stop the queue.' :
         changed ? 'This issue changed. Review the current revision before continuing.' :
@@ -61,7 +72,7 @@ export function queueProgress(queue, issues = []) {
             !current.relativePaths?.length ? 'Add the affected files before repair.' :
             'Review the brief before sending this repair.');
     const title = active ? position + ' of ' + total + ' · #' + row?.number : queue.status === 'stopped' ? 'Stopped' : 'Complete';
-    return {active,needsAttention:active && (!inFlight || queue.status === 'paused'),position,total,
+    return {active,decision,needsAttention:active && (!inFlight || queue.status === 'paused'),position,total,
         verified,historical:completed.length - verified,remaining:pending.length,skipped,current:current || null,next:byId.get(pending[1]?.id) || null,
         reason,label:'Queue · ' + title,row,changed};
 }
