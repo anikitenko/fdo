@@ -687,6 +687,8 @@ export const Home = () => {
     const pendingActivationStartedAtRef = useRef(new Map());
     const pluginToastDedupRef = useRef(new Map());
     const pendingDeactivateTimersRef = useRef(new Map());
+    const pluginOpenEpochRef = useRef(new Map());
+    const deactivateInFlightRef = useRef(new Map());
     const stateRef = useRef(state);
     // GitOps and the editor both install new plugin directories. A deployment
     // already remounts its frame, so advance the same baseline for both paths.
@@ -1269,41 +1271,66 @@ export const Home = () => {
             });
     };
 
+    const bumpPluginOpenEpoch = (pluginId) => {
+        const next = (pluginOpenEpochRef.current.get(pluginId) || 0) + 1;
+        pluginOpenEpochRef.current.set(pluginId, next);
+        return next;
+    };
+
     const deselectPlugin = (plugin) => {
         const MIN_UPTIME_BEFORE_DEACTIVATE_MS = 1500;
         const lastActivatedAt = pluginLastActivationMsRef.current.get(plugin.id) || 0;
-        const deactivateNow = () => window.electron.plugin.deactivate(plugin.id).then(async (result) => {
-            if (result) {
-                if (result.success) {
-                    setState(prevState => {
-                        // Check if plugin exists
-                        const pluginExists = prevState.activePlugins.some(item => item.id === plugin.id);
+        const deactivateEpoch = bumpPluginOpenEpoch(plugin.id);
+        const deactivateNow = () => {
+            const work = window.electron.plugin.deactivate(plugin.id).then(async (result) => {
+                const superseded = (pluginOpenEpochRef.current.get(plugin.id) || 0) !== deactivateEpoch;
+                if (result) {
+                    if (result.success) {
+                        setState(prevState => {
+                            // Check if plugin exists
+                            const pluginExists = prevState.activePlugins.some(item => item.id === plugin.id);
 
-                        if (pluginExists) {
-                            // Remove the plugin
-                            return {
-                                ...prevState,
-                                activePlugins: prevState.activePlugins.filter(item => item.id !== plugin.id)
+                            if (pluginExists) {
+                                // Remove the plugin
+                                return {
+                                    ...prevState,
+                                    activePlugins: prevState.activePlugins.filter(item => item.id !== plugin.id)
+                                }
+                            } else {
+                                return prevState;
                             }
-                        } else {
-                            return prevState;
+                        });
+                        // A newer open owns the selection. The unload still happened,
+                        // so the waiting open has to start the plugin again.
+                        if (!superseded && selectedPluginRef.current === plugin.id) {
+                            selectedPluginRef.current = "";
+                            setPlugin("")
+                            setSelectedPluginStatusMessage("")
+                            setSelectedPluginLifecycleStage("")
                         }
-                    });
-                    if (selectedPluginRef.current === plugin.id) {
-                        selectedPluginRef.current = "";
-                        setPlugin("")
-                        setSelectedPluginStatusMessage("")
-                        setSelectedPluginLifecycleStage("")
+                        return true;
+                    } else {
+                        expectedManualUnloadRef.current.delete(plugin.id);
+                        (await AppToaster).show({message: operationError(`Could not stop ${pluginDisplayName(plugin)}`, result.error), intent: "danger"});
                     }
                 } else {
                     expectedManualUnloadRef.current.delete(plugin.id);
-                    (await AppToaster).show({message: operationError(`Could not stop ${pluginDisplayName(plugin)}`, result.error), intent: "danger"});
+                    (await AppToaster).show({message: `Could not stop ${pluginDisplayName(plugin)}. Try again from Manage Plugins.`, intent: "danger"});
                 }
-            } else {
+                return false;
+            }).catch(async () => {
                 expectedManualUnloadRef.current.delete(plugin.id);
                 (await AppToaster).show({message: `Could not stop ${pluginDisplayName(plugin)}. Try again from Manage Plugins.`, intent: "danger"});
-            }
-        });
+                return false;
+            });
+            deactivateInFlightRef.current.set(plugin.id, work);
+            work.finally(() => {
+                if (deactivateInFlightRef.current.get(plugin.id) === work) {
+                    deactivateInFlightRef.current.delete(plugin.id);
+                }
+            });
+            return work;
+        };
 
         const pendingTimer = pendingDeactivateTimersRef.current.get(plugin.id);
         if (pendingTimer) {
@@ -1341,6 +1368,7 @@ export const Home = () => {
 
     const selectPlugin = (plugin, options = {}) => {
         const { open = false } = options;
+        const openEpoch = bumpPluginOpenEpoch(plugin.id);
         const pendingTimer = pendingDeactivateTimersRef.current.get(plugin.id);
         if (pendingTimer) {
             clearTimeout(pendingTimer);
@@ -1349,46 +1377,63 @@ export const Home = () => {
             pluginTrace("home.selectPlugin.cancelPendingDeactivate", {id: plugin.id});
         }
         pluginTrace("home.selectPlugin.request", {id: plugin.id, open, selected: selectedPluginRef.current || ""});
-        const alreadyActive = state.activePlugins.some((item) => item.id === plugin.id);
 
-        if (alreadyActive) {
-            pendingActivationStartedAtRef.current.delete(plugin.id);
-            if (open || !selectedPluginRef.current) {
-                pluginTrace("home.selectPlugin.alreadyActive.open", {id: plugin.id});
-                handlePluginChange(plugin.id);
+        const finishSelect = (runtimeStopped = false) => {
+            if ((pluginOpenEpochRef.current.get(plugin.id) || 0) !== openEpoch) {
+                return;
             }
-            return;
-        }
+            const alreadyActive = !runtimeStopped
+                && (stateRef.current?.activePlugins || []).some((item) => item.id === plugin.id);
 
-        pendingActivationStartedAtRef.current.set(plugin.id, Date.now());
-        window.electron.plugin.activate(plugin.id).then(async (result) => {
-            if (result) {
-                if (result.success) {
-                    setState(prevState => {
-                        // Check if plugin already exists
-                        const pluginExists = prevState.activePlugins.some(item => item.id === plugin.id);
+            if (alreadyActive) {
+                pendingActivationStartedAtRef.current.delete(plugin.id);
+                if (open || !selectedPluginRef.current) {
+                    pluginTrace("home.selectPlugin.alreadyActive.open", {id: plugin.id});
+                    handlePluginChange(plugin.id);
+                }
+                return;
+            }
 
-                        if (pluginExists) {
-                            return prevState;
+            pendingActivationStartedAtRef.current.set(plugin.id, Date.now());
+            window.electron.plugin.activate(plugin.id).then(async (result) => {
+                if ((pluginOpenEpochRef.current.get(plugin.id) || 0) !== openEpoch) {
+                    return;
+                }
+                if (result) {
+                    if (result.success) {
+                        setState(prevState => {
+                            // Check if plugin already exists
+                            const pluginExists = prevState.activePlugins.some(item => item.id === plugin.id);
+
+                            if (pluginExists) {
+                                return prevState;
+                            }
+                            return {
+                                ...prevState,
+                                activePlugins: [...prevState.activePlugins, plugin]
+                            };
+                        });
+                        if (open || !selectedPluginRef.current) {
+                            pluginTrace("home.selectPlugin.activated.open", {id: plugin.id});
+                            handlePluginChange(plugin.id);
                         }
-                        return {
-                            ...prevState,
-                            activePlugins: [...prevState.activePlugins, plugin]
-                        };
-                    });
-                    if (open || !selectedPluginRef.current) {
-                        pluginTrace("home.selectPlugin.activated.open", {id: plugin.id});
-                        handlePluginChange(plugin.id);
+                    } else {
+                        pendingActivationStartedAtRef.current.delete(plugin.id);
+                        if (!result.notified) (await AppToaster).show({message: operationError(`Could not start ${pluginDisplayName(plugin)}`, result.error), intent: "danger"});
                     }
                 } else {
                     pendingActivationStartedAtRef.current.delete(plugin.id);
-                    if (!result.notified) (await AppToaster).show({message: operationError(`Could not start ${pluginDisplayName(plugin)}`, result.error), intent: "danger"});
+                    (await AppToaster).show({message: `Could not start ${pluginDisplayName(plugin)}. Try again from Manage Plugins.`, intent: "danger"});
                 }
-            } else {
-                pendingActivationStartedAtRef.current.delete(plugin.id);
-                (await AppToaster).show({message: `Could not start ${pluginDisplayName(plugin)}. Try again from Manage Plugins.`, intent: "danger"});
-            }
-        });
+            });
+        };
+
+        const inFlightDeactivate = deactivateInFlightRef.current.get(plugin.id);
+        if (inFlightDeactivate) {
+            inFlightDeactivate.then((stopped) => finishSelect(!!stopped)).catch(() => finishSelect(false));
+            return;
+        }
+        finishSelect(false);
     };
 
     const syncActivePluginLoadingState = async (activePlugins = []) => {
@@ -2275,7 +2320,7 @@ export const Home = () => {
         window.__homeTestApi = {
             openPluginById: (pluginId) => handlePluginChange(pluginId),
             getSelectedPlugin: () => selectedPluginRef.current,
-            getActivePluginIds: () => state.activePlugins.map((item) => item.id),
+            getActivePluginIds: () => (stateRef.current?.activePlugins || []).map((item) => item.id),
             getSearchActionsSnapshot: () => searchActionsRef.current.map((action) => ({
                 id: action?.id || "",
                 name: action?.name || "",
@@ -2300,14 +2345,16 @@ export const Home = () => {
             })),
             isRightSidebarVisible: () => !!showRightSideBarRef.current,
             selectPluginById: (pluginId, options = {open: true}) => {
-                const target = state.plugins.find((item) => item.id === pluginId);
+                const current = stateRef.current || {};
+                const target = (current.plugins || []).find((item) => item.id === pluginId);
                 if (!target) return false;
                 selectPlugin(target, options);
                 return true;
             },
             deselectPluginById: (pluginId) => {
-                const target = state.activePlugins.find((item) => item.id === pluginId)
-                    || state.plugins.find((item) => item.id === pluginId);
+                const current = stateRef.current || {};
+                const target = (current.activePlugins || []).find((item) => item.id === pluginId)
+                    || (current.plugins || []).find((item) => item.id === pluginId);
                 if (!target) return false;
                 deselectPlugin(target);
                 return true;
