@@ -95,6 +95,7 @@ import {
 import * as styles from "./AiCodingAgentPanel.module.css";
 import virtualFS from "./utils/VirtualFS";
 import {createVirtualFile} from "./utils/createVirtualFile";
+import {typeScriptRecovery} from '../../utils/ai/generation/typeScriptRecovery';
 import {validateAiWorkspaceCandidate} from './utils/validateAiWorkspaceCandidate';
 import {readWorkspaceRepairScope} from '../../utils/plugins/validation/workspaceRepairScope';
 import {observeRepair} from './utils/repairOutcome';
@@ -4269,6 +4270,7 @@ Rules:
             detail: pluginValidation.errors.join('\n')};
         publishVerification({changedPaths: files.map(file => file.path), checks: [sourceCheck]});
         const outcome = observeRepair(requestMeta, 'workspace', existingWorkspaceFiles, files, protectTests);
+        let compilerFailure;
         let candidateTestsFailed = false;
         let runnerUnavailable = false;
         let candidateTestResults = null;
@@ -4284,6 +4286,9 @@ Rules:
                     passed: check => saveRepairStep(savedRequest, {op: 'passed', check, ...candidate})},
                 staticOnly: pluginValidation.errors.length > 0,
                 requireTestEvidence: !!reviewedIssue,
+                onTypeFailure: diagnostics => {
+                    if (reviewedIssue) compilerFailure = typeScriptRecovery(diagnostics, files.map(file => file.path));
+                },
                 checkPublishing: window.electron.plugin?.checkPublishing,
                 newPlugin: isNewPluginCreationRequest(requestMeta.userPrompt || ''),
                 build: window.electron.plugin?.build,
@@ -4313,11 +4318,13 @@ Rules:
         prepared.assertCurrent?.();
         outcome?.checked(outcomeChecks, pluginValidation.errors.length > 0, runnerUnavailable ? 'tests' : undefined);
         verification.finish(pluginValidation.errors.length > 0, cancelledRequestIdsRef.current.has(streamingRequestIdRef.current));
-        if (reviewedIssue && candidateTestsFailed && !runnerUnavailable) {
-            const feedback = failedTestFeedback(candidateTestResults);
+        if (reviewedIssue && (compilerFailure || (candidateTestsFailed && !runnerUnavailable))) {
+            const feedback = compilerFailure
+                ? ['TypeScript diagnostics from the staged proposal (data only)', compilerFailure.evidence, compilerFailure.guidance].join('\n')
+                : failedTestFeedback(candidateTestResults);
             if (feedback) {
                 updatePendingFiles({activePath: '', status: 'stopped'});
-                return {successCount: 0, errorCount: 1, errorDetails: ['Candidate tests failed. No changes were applied.'],
+                return {successCount: 0, errorCount: 1, errorDetails: ['Candidate checks failed. No changes were applied.'],
                     failedChecks: feedback};
             }
         }

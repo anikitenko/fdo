@@ -3,11 +3,11 @@ const {launchElectronApp, closeElectronApp} = require('./helpers/electronApp');
 
 const decimalTests = require('../fixtures/plugin-issues/decimal-regression.cjs');
 
-async function repair({regression = false, invalid = false, detached = false, attach = false, revise = false, next = false}, check) {
+async function repair({compilerError = false, regression = false, invalid = false, detached = false, attach = false, revise = false, next = false}, check) {
     const app = await launchElectronApp(electron, {isolatedUserDataDir: true, env: {FDO_E2E_LIVE_AI: '0'}});
     let page;
     try {
-        await app.evaluate(({ipcMain}, {broken, regression}) => {
+        await app.evaluate(({ipcMain}, {broken, regression, compilerError}) => {
             globalThis.requests = [];
             ipcMain.removeHandler('ai-coding-agent:plan-code');
             ipcMain.handle('ai-coding-agent:plan-code', (_event, request) => {
@@ -19,7 +19,9 @@ async function repair({regression = false, invalid = false, detached = false, at
                     files: [
                         {
                             ...source,
-                            content: broken ? 'export const invalid = ;' : regression
+                            content: compilerError
+                                ? source.content + '\nexport function sum(a: BigInt, b: BigInt) { return a + b; }'
+                                : broken ? 'export const invalid = ;' : regression
                                 ? source.content.replace('return a + b;', 'return Number((a + b).toFixed(10));')
                                 : source.content + '\n// Reviewed change',
                         },
@@ -37,7 +39,7 @@ async function repair({regression = false, invalid = false, detached = false, at
                     default: true,
                 },
             ]);
-        }, {broken: invalid, regression});
+        }, {broken: invalid, regression, compilerError});
         const home = await app.firstWindow();
         const opening = app.waitForEvent('window');
         await home.evaluate(() =>
@@ -134,6 +136,28 @@ async function repair({regression = false, invalid = false, detached = false, at
         await closeElectronApp(app);
     }
 }
+
+test('compiler rejection keeps Apply blocked and drafts scoped advice for developer review', async () => {
+    await repair({compilerError: true, detached: true}, async ({button, page, content, before, issue, app}) => {
+        const include = button('Add failed checks to feedback');
+        await expect(include).toBeVisible({timeout:20000});
+        expect(await content()).toBe(before);
+        expect((await issue()).status).toBe('needs_review');
+        await expect(button('Verify and close')).toBeDisabled();
+        const feedback = page.getByLabel('Request changes feedback');
+        await expect(feedback).toHaveValue('');
+        await include.click();
+        await expect(feedback).toHaveValue(/\/logic\.ts:\d+:\d+: TS2365[\s\S]*bigint for values/);
+        await expect(feedback).not.toHaveValue(/export function sum/);
+        await button('Request changes').click();
+        await expect.poll(async () => (await issue()).status).toBe('in_progress');
+        await button('Back to issue #1').click();
+        await button('Ask AI to fix').click();
+        await expect(page.getByLabel('Repair brief', {exact:true}).filter({visible:true}).last())
+            .toHaveValue(/TS2365[\s\S]*bigint for values/);
+        expect(await app.evaluate(() => globalThis.requests.length)).toBe(1);
+    });
+});
 
 test('invalid proposal stays unapplied and cannot be verified', async () => {
     await repair({invalid: true}, async ({button, page, content, before, issue}) => {
@@ -238,6 +262,7 @@ for (const detached of [false, true]) {
             await expect(include).toBeDisabled();
             await expect(feedback).toHaveValue(/Retain the decimal fix\.[\s\S]*Preserve 1\.00000000001 \+ 0/);
             await expect(feedback).toHaveValue(/expected 1\.00000000001, received 1\b/);
+            await expect(feedback).toHaveValue(/Check scale and precision/);
             await button('Request changes').click();
             await expect.poll(async () => (await issue()).status).toBe('in_progress');
             await button('Back to issue #1').click();

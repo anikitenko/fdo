@@ -20,7 +20,11 @@ Before requesting a repair, put independent regression tests in the workspace an
 
 **Apply proposed changes** runs the candidate against the workspace tests before writing. Each test file needs fresh passing execution evidence. Required guide checks must pass by name. A file containing only skipped or pending tests does not establish a pass. Projects without tests still need documented manual evidence.
 
-When tests block Apply, choose **Add failed checks to feedback**. Review the test names and any numeric expected and actual values. Edit or remove sensitive details before choosing **Request changes**. Raw assertion payloads and logs are excluded from this excerpt. The next attempt has a separate confirmation step. Previous feedback stays in **Earlier review feedback**.
+During a scoped repair, FDO checks each proposed file against the current candidate. When the compiler rejects it, the next permitted correction uses the file's diagnostics and guidance for those errors. The same rules apply to every provider. A correction still needs to pass validation. Scope, retry limits and approval requirements stay in force.
+
+If TypeScript blocks Apply, **Add failed checks to feedback** drafts a redacted excerpt with the proposed files' locations, compiler codes and corrective guidance. The excerpt excludes source listings, unrelated files and environment failures. Review it before sharing. Adding feedback leaves the workspace unchanged and sends no provider request.
+
+When tests block Apply, choose **Add failed checks to feedback**. Review the test names and any numeric expected and actual values. Numeric discrepancies can suggest checks for precision, signs or nonfinite values. These suggestions are hypotheses to review. Edit or remove sensitive details before choosing **Request changes**. Raw assertion payloads and logs are excluded from this excerpt. The next attempt has a separate confirmation step. Previous feedback stays in **Earlier review feedback**.
 
 ## Decide whether to close
 

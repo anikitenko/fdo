@@ -432,3 +432,17 @@ test('review feedback limits the excerpt to redacted failed names and numeric as
     expect(feedback).not.toMatch(/PRIVATE|fixture|passing|ignored|pending|secret|stack/);
     expect(failedTestFeedback([])).toBe('');
 });
+
+test('review suggests checks from numeric differences only, with space for editable feedback', () => {
+    const {failedTestFeedback} = require('../../src/components/editor/utils/pluginIssueVerification');
+    const failed = (actual, expected) => ({name:'calculation', passed:false, comparison:{actual, expected}});
+    const draft = failedTestFeedback([failed('-0', '0'), failed('1', '-1'), failed('NaN', '2'),
+        failed('5e-324', '0'), ...Array(100).fill(failed('0.30000000000000004', '0.3'))]);
+    expect(draft.length).toBeLessThanOrEqual(1650);
+    expect(draft).toContain('signed zero');
+    expect(draft).toContain('second negation');
+    expect(draft).toContain('nonfinite');
+    expect(draft.match(/Check scale/g)).toHaveLength(1);
+    expect(failedTestFeedback([{name:'0.3', passed:false, message:'expected 0.3'}])).not.toContain('Suggested checks');
+    expect(failedTestFeedback([failed('2','3')])).not.toContain('Suggested checks');
+});

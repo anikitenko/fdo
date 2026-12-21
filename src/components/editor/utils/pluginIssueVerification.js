@@ -54,14 +54,35 @@ export function failedTestFeedback(results) {
     if (!Array.isArray(results)) return '';
     const failed = results.filter(test => test?.passed === false && !test.skipped && !test.todo);
     if (!failed.length) return '';
+    const hints = new Set();
     const lines = failed.map(test => {
         const name = redactEvidenceText(String(test.name || 'Unnamed check')).replace(/\s+/g, ' ').trim();
         const {actual, expected} = test.comparison || {};
         const numeric = [actual, expected].every(value => typeof value === 'string' && value.length < 32 &&
             /^(?:NaN|-?Infinity|-?\d+(?:\.\d+)?(?:e[+-]?\d+)?)$/i.test(value));
+        if (numeric) {
+            // Suggest checks only from observed numeric differences. Never
+            // interpret a test name or exception message as a repair rule.
+            const got = Number(actual);
+            const want = Number(expected);
+            if (got === 0 && want === 0 && !Object.is(got, want)) {
+                hints.add('Check signed zero and cancellation. Preserve the specified zero sign.');
+            } else if (!Number.isFinite(got) || !Number.isFinite(want)) {
+                hints.add('Check nonfinite inputs and intermediate values before normalization.');
+            } else if (want === -got && want !== 0) {
+                hints.add('Trace the sign through conversion and output. Check for a second negation.');
+            }
+            if ([got, want].some(value => Number.isFinite(value) && !Number.isInteger(value))) {
+                hints.add('Check scale and precision. If exact decimals are required, align signed integer coefficients using both the fractional digit count and any exponent. Convert back once. Avoid fixed rounding that erases small values.');
+            }
+        }
         return '- ' + name + (numeric ? ' — expected ' + expected + ', received ' + actual : '');
     });
-    return redactEvidenceText(['Failed checks from the staged proposal (test data only)', ...lines].join('\n'));
+    const evidence = redactEvidenceText(['Failed checks from the staged proposal (test data only)', ...lines].join('\n'));
+    const guidance = hints.size ? '\n\nSuggested checks\n' + [...hints].join('\n') : '';
+    // Leave room for the action text and editable comments in the review field.
+    const limit = 1650 - guidance.length;
+    return (evidence.length > limit ? evidence.slice(0, limit - 1) + '…' : evidence) + guidance;
 }
 
 export function parseAcceptanceCriteria(issue, supplied) {

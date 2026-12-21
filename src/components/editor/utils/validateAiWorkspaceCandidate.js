@@ -13,7 +13,7 @@ const fingerprint = files => JSON.stringify(files.map(({path, content}) => [path
 
 // Compile a detached candidate, including retained dependencies. Never mutate
 // editor models while awaiting a build, and never apply over concurrent edits.
-export async function validateAiWorkspaceCandidate({files, workspaceFiles, readWorkspace, checkPublishing, publishingReport, newPlugin, build, typecheck, runTests, staticOnly = false, requireTestEvidence = false, requiredInteractionPaths = [], requiredTestRuns = [], onTestStart, onTestFailure, assertActive, checkpoint, onUnavailable, onVerification = () => {}}) {
+export async function validateAiWorkspaceCandidate({files, workspaceFiles, readWorkspace, checkPublishing, publishingReport, newPlugin, build, typecheck, runTests, staticOnly = false, requireTestEvidence = false, requiredInteractionPaths = [], requiredTestRuns = [], onTypeFailure, onTestStart, onTestFailure, assertActive, checkpoint, onUnavailable, onVerification = () => {}}) {
     const report = {
         changedPaths: files.map(file => file.path),
         checks: [
@@ -103,6 +103,7 @@ export async function validateAiWorkspaceCandidate({files, workspaceFiles, readW
                 const diagnostics = types?.diagnostics?.length ? types.diagnostics.map(item =>
                     `${item.path || 'TypeScript environment'}:${item.line}:${item.column}: TS${item.code}: ${item.message}`)
                     : [`TypeScript check failed: ${types?.error || 'No successful result returned.'}`];
+                onTypeFailure?.(diagnostics);
                 update('types', 'failed', diagnostics.join('\n'));
                 errors.push(...diagnostics);
             } else {

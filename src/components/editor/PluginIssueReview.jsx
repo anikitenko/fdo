@@ -80,7 +80,7 @@ export default function PluginIssueReview({
     }, [issue?.id, current?.attemptId]);
 
     const refresh = result => {
-        if (result?.ok || result?.failedChecks) setFailedChecks(result.failedChecks || '');
+        setFailedChecks(result?.failedChecks || '');
         if (result?.error && !result.failedChecks && result.ok === false) setError(result.error);
         else setError('');
         onChanged?.(result);
@@ -210,7 +210,7 @@ export default function PluginIssueReview({
             confirmed: true, note: confirmNote, issue,
         }))}>Confirm expected behavior</FdoButton>}
         {failedChecks && proposed && !closed && !staleProposal && <FdoNotification intent="danger">
-            <strong>Tests blocked Apply. Your workspace is unchanged.</strong>
+            <strong>Checks blocked Apply. Your workspace is unchanged.</strong>
             <p className={styles.failedChecks}>{failedChecks}</p>
             <FdoButton disabled={busy || feedback.includes(failedChecks)} onClick={() => {
                 const draft = [feedback.trim(), failedChecks, 'Fix these failures while preserving passing cases and existing assertions.']
