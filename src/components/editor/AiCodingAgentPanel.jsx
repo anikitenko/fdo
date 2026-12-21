@@ -1584,6 +1584,7 @@ export default function AiCodingAgentPanel({ taskId = initialTask, taskActive = 
         onActivityChange({
             unusedDraft, runId, unfinished,
             hasValidationRecovery: !!validationRecovery,
+            hasReviewRecovery: !!reviewRecovery,
             guideReviewPending: !!(skillReview || decision || manifestApproval || policy.pending),
             taskTitle, taskHint,
             hasHistory: conversation.length > 0,
@@ -1609,7 +1610,7 @@ export default function AiCodingAgentPanel({ taskId = initialTask, taskActive = 
             entries: activityEntries,
             detached: eventDocument !== document,
         });
-    }, [onActivityChange, taskTitle, taskHint, unusedDraft, references, uploadedImage, runId, unfinished, changes.length, stale, policy.pending, manifestApproval, proposal, checkingProposal, conversation, prompt, validationRecovery, skillReview, decision, isLoading, hasResponse, streamStatus, error, interruption, requestElapsedMs, stageElapsedMs, progressStage, operationSummary, finishEstimate, estimateDetails, estimateProgress, currentVerification, responseNeedsVerification, displayedGeneration, activityEntries, eventDocument]);
+    }, [onActivityChange, taskTitle, taskHint, unusedDraft, references, uploadedImage, runId, unfinished, changes.length, stale, policy.pending, manifestApproval, proposal, checkingProposal, conversation, prompt, validationRecovery, reviewRecovery, skillReview, decision, isLoading, hasResponse, streamStatus, error, interruption, requestElapsedMs, stageElapsedMs, progressStage, operationSummary, finishEstimate, estimateDetails, estimateProgress, currentVerification, responseNeedsVerification, displayedGeneration, activityEntries, eventDocument]);
 
     const operations = useMemo(() => activityEntries.filter(entry => entry.metadata.operation), [activityEntries]);
     const history = useMemo(() => activityEntries.filter(entry => !entry.metadata.operation), [activityEntries]);

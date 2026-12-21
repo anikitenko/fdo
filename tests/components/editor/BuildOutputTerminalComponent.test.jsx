@@ -511,6 +511,15 @@ test('a proposal releases the docked toolbar for review and keeps the log availa
     expect(screen.getByTestId('ai-agent-status-trigger')).toHaveAttribute('aria-expanded', 'false');
 });
 
+test('a saved workspace review releases the docked toolbar and keeps the log available', () => {
+    render(<BuildOutputTerminalComponent selectedTabId="ai-agent" setSelectedTabId={jest.fn()}/>);
+    act(() => mockReportAiActivity({isLoading: true, stage: 'Analyzing evidence and choosing the next useful check.'}));
+    act(() => mockReportAiActivity({isLoading: false, hasReviewRecovery: true, entries: [{message: 'Analyzing evidence and choosing the next useful check.'}]}));
+    expect(screen.getByTestId('ai-agent-status-trigger')).toHaveAttribute('aria-expanded', 'false');
+    fireEvent.click(screen.getByTestId('ai-agent-status-trigger'));
+    expect(screen.getByTestId('ai-agent-status-popover')).toHaveTextContent('Analyzing evidence and choosing the next useful check.');
+});
+
 test('candidate testing selects the Tests tab', () => {
     const select = jest.fn();
     render(<BuildOutputTerminalComponent selectedTabId="ai-agent" setSelectedTabId={select}/>);

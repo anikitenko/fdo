@@ -5988,6 +5988,7 @@ test.each(['repair','continue','stale','late-stale','failed','allowance','missin
     await waitFor(()=>expect(review).toBeEnabled());fireEvent.click(review);
     const recover=await screen.findByRole('button',{name:'Repair confirmed findings'});
     await waitFor(()=>expect(recover).toBeEnabled());
+    await waitFor(()=>expect(screen.getByTestId('ai-agent-status-trigger')).toHaveAttribute('aria-expanded','false'));
     expect(screen.getByTestId('ai-coding-response')).toHaveTextContent('1 confirmed finding(s) are saved');
     expect(screen.getByTestId('ai-coding-response')).not.toHaveTextContent('No confirmed issues were identified');
     expect(window.electron.aiCodingAgent.planCode).not.toHaveBeenCalled();
