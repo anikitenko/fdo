@@ -50,10 +50,11 @@ test('shows reproduction, expected outcome, attempt, mapped checks and inspectab
     expect(screen.getByRole('heading', {name: 'Expected outcome'})).toBeVisible();
     expect(screen.getByText('The display shows 0.3 and whole-number sums stay unchanged.')).toBeVisible();
     expect(screen.getByRole('heading', {name: 'Current attempt'})).toBeVisible();
-    expect(screen.getByText('Decimal regression: Failed')).toBeVisible();
-    expect(screen.getByText('Whole-number sums: Never run')).toBeVisible();
-    expect(screen.getByText('Build: Passed')).toBeVisible();
-    expect(screen.getByText('Optional lint: Skipped')).toBeVisible();
+    const results = screen.getByRole('region', {name: 'Current checks'}).querySelectorAll('li');
+    expect(results).toHaveLength(4);
+    expect(Array.from(results, row => row.textContent)).toEqual(expect.arrayContaining([
+        'Decimal regression: failed', 'Whole-number sums: never run', 'Build: passed', 'Optional lint: skipped',
+    ]));
     expect(screen.queryByText('AWS FinOps totals')).toBeNull();
     expect(screen.getByRole('button', {name: /Changed files/})).toBeVisible();
     expect(screen.getByLabelText('Diff /src/calculator.js')).toBeVisible();
@@ -81,7 +82,7 @@ test('failed evidence keeps Verify and close disabled after apply until checks a
     fireEvent.click(screen.getByRole('button', {name: 'Apply proposed changes'}));
     await waitFor(() => expect(screen.getByText('Proposal state: Applied')).toBeVisible());
     expect(screen.getByRole('button', {name: 'Verify and close'})).toBeDisabled();
-    expect(screen.getByText(/Decimal regression: Stale/)).toBeVisible();
+    expect(screen.getByText('Decimal regression:').closest('li')).toHaveTextContent(/Decimal regression: stale/i);
     fireEvent.change(screen.getByLabelText('Request changes feedback'), {target: {value: 'no'}});
     expect(screen.getByRole('button', {name: 'Request changes'})).toBeDisabled();
     expect(screen.getAllByText('Request changes requires actionable feedback.').length).toBeGreaterThan(0);

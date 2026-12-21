@@ -46,13 +46,17 @@ Record both checks and explicitly confirm the expected behavior. Verify and clos
 
 ## Visual comparisons
 
+The [design system](FDO_DESIGN_SYSTEM.md#visual-separation-and-autocomplete) requires visible boundaries across three or more sections. The gallery checks group borders, insets and horizontal overflow. Compare **Issue details**, **Related files** and **Evidence** in Capture. In Review, verify the reproduction, outcome, attempt, criteria, checks, changed files and decision are visually distinct. Check that guidance stays readable above the actions.
+
+In the gallery, add a new line below `src/history.js` and type `key`. Use Down and Enter to accept `src/keys.js`. Repeat with Escape and check that the partial line remains editable. The [capture tests](../tests/components/editor/PluginIssueCapture.test.jsx) also cover editing a middle line and excluding dependencies, invalid paths and duplicates. Electron exercises the preview dialog and both assistant layouts.
+
 These captures use isolated fixtures. For keyboard testing, use Tab and Shift+Tab to move between controls, Enter or Space to act and the labeled return controls to go back. The queue title includes its position so a screen reader can report it even if a simultaneous focus change interrupts the live region.
 
 | State | Desktop | Narrow |
 | --- | --- | --- |
 | Empty | [Light](assets/plugin-factory/desktop-empty.png) | [Dark](assets/plugin-factory/narrow-empty.png) |
 | Populated | [Dark](assets/plugin-factory/desktop-populated.png) | [Light](assets/plugin-factory/narrow-populated.png) |
-| Capture | [Preview in editor](assets/plugin-factory/capture.png) | [Form](assets/plugin-factory/narrow-capture.png) |
+| Capture | [Preview in editor](assets/plugin-factory/capture.png) | [Inline file suggestions](assets/plugin-factory/narrow-capture.png) |
 | Queued | [Inline](assets/plugin-factory/queued.png) | [Order](assets/plugin-factory/narrow-queue.png) |
 | Paused | [Interrupted repair](assets/plugin-factory/paused.png) | [Companion, 200%](assets/plugin-factory/paused-360.png) |
 | Error | [Context limit](assets/plugin-factory/context.png) | [Load error and Retry](assets/plugin-factory/narrow-load-error.png) |

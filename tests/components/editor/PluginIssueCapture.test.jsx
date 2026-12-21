@@ -217,3 +217,31 @@ test('shared form stays keyboard accessible', () => {
     expect(screen.getByRole('button', {name: 'Save issue'})).toBeEnabled();
     expect(screen.getByRole('button', {name: 'Cancel'})).toBeEnabled();
 });
+
+test('file completion edits only the active line, skips selected and non-project paths, and preserves manual input', () => {
+    const submit = jest.fn();
+    function Form() {
+        const [paths, setPaths] = React.useState('');
+        return <PluginIssueCaptureForm draft={{title:'Test', observed:'', expected:'', priority:'normal', paths}}
+            files={['/src/key.ts', '/tests/key.ts', '/src/key.ts', '/dist/key.ts', '/node_modules/key.ts',
+                '/nested/node_modules/key.ts', '/.git/key', '/../key', {path:'/keypad.ts', content:'Private draft'}]}
+            onChange={fields => setPaths(fields.paths)} onSubmit={submit}/>;
+    }
+    render(<Form/>);
+    const input = screen.getByLabelText('File paths');
+    const value = 'src/key.ts\nKEY\nother.ts';
+    fireEvent.change(input, {target:{value, selectionStart:14, selectionEnd:14}});
+    const options = screen.getAllByRole('option').filter(option => option.tagName === 'BUTTON');
+    expect(options.map(node => node.textContent)).toEqual(['keypad.ts', 'tests/key.ts']);
+    expect(screen.queryByText('Private draft')).toBeNull();
+    fireEvent.keyDown(input, {key:'ArrowUp'});
+    expect(input).toHaveAttribute('aria-activedescendant', options[1].id);
+    fireEvent.keyDown(input, {key:'Enter'});
+    expect(input).toHaveValue('src/key.ts\ntests/key.ts\nother.ts');
+    expect(input.selectionStart).toBe('src/key.ts\ntests/key.ts'.length);
+    expect(screen.queryByRole('listbox')).toBeNull();
+    fireEvent.change(input, {target:{value:'new/file.ts'}});
+    expect(input).toHaveValue('new/file.ts');
+    expect(screen.queryByRole('listbox')).toBeNull();
+    expect(submit).not.toHaveBeenCalled();
+});

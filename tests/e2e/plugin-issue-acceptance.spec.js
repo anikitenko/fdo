@@ -132,7 +132,16 @@ test('Plugin Factory · offline capture, ordered recovery, verification and work
         await form.getByLabel('Title', { exact: true }).fill('Rose decimal addition');
         await form.getByLabel('Priority').selectOption('high');
         await form.getByLabel('What happened').fill('0.1 + 0.2 displays 0.30000000000000004');
-        await form.getByLabel('File paths').fill('logic.ts\nindex.ts');
+        const paths = form.getByLabel('File paths');
+        await paths.fill('logic.ts\nind');
+        await expect(form.getByRole('option', { name: 'index.ts' })).toBeVisible();
+        await paths.press('Escape');
+        await expect(form).toBeVisible();
+        await expect(paths).toHaveValue('logic.ts\nind');
+        await paths.press('e');
+        await paths.press('Enter');
+        await expect(paths).toHaveValue('logic.ts\nindex.ts');
+        await expect(paths).toBeFocused();
         await form
             .getByLabel('Select screenshot')
             .setInputFiles({
@@ -141,7 +150,12 @@ test('Plugin Factory · offline capture, ordered recovery, verification and work
                 buffer: await previewWindow.screenshot({ clip: { x: 0, y: 0, width: 120, height: 72 } }),
             });
         await activate('Use screenshot');
+        // Align the files and evidence sections in the single scrolling dialog.
+        await form.getByRole('region', { name: 'Related files' }).evaluate(node => node.scrollIntoView({ block: 'start' }));
+        await expect(form.getByRole('heading', { name: 'Related files' })).toBeInViewport();
         await capture('capture');
+        await form.getByRole('button', { name: 'Save issue' }).scrollIntoViewIfNeeded();
+        await expect(form.getByRole('button', { name: 'Save issue' })).toBeInViewport({ ratio: 1 });
         await activate('Save issue');
         await expect(button('Open issue')).toBeVisible();
         expect(await location()).toEqual(before);

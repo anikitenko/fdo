@@ -14,6 +14,8 @@ In **AI Coding Assistant → Issues**, save a problem while testing a plugin. An
 3. For multiple reports, open **Queue**, add a priority and review the order. **Start queue** freezes the selection. Check **Needs you** for clarification, approvals and interruptions. After verification, use **View queue** to review the next issue.
 4. After an interruption, inspect the saved work before choosing **Resume**. A changed workspace may require a fresh brief. Choose **Request changes** for a new attempt, or verify the applied files against each criterion and explicitly close. Reopening preserves the earlier history and withdraws its support for learning.
 
+Under **Related files**, type part of a filename or folder. Use ↑ and ↓ to choose a match and Enter to insert it, or click the path. Escape dismisses the list. You can enter any valid workspace-relative path, one per line. Choosing a path changes only that line and leaves the file contents private.
+
 See [Plugin Factory repair and review](PLUGIN_FACTORY_REPAIR.md) for the evidence picker, test selection, recovery and local learning controls.
 
 ## FDO AI Gateway response protocol

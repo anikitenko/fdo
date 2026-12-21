@@ -32,3 +32,18 @@
 @media (forced-colors: active) {
     .list > [aria-selected=true] { outline: 2px solid Highlight; outline-offset: -2px; }
 }
+
+/* Inline completion stays within the field, even inside a dialog. */
+.list[data-compact] {
+    max-block-size: 10rem;
+    padding: var(--fdo-space-1);
+    border: 1px solid var(--fdo-line);
+    border-radius: var(--fdo-radius);
+    scroll-padding: var(--fdo-space-1);
+}
+.list[data-compact] > [role=option] {
+    min-height: var(--fdo-control);
+    gap: var(--fdo-space-2);
+    padding: 6px var(--fdo-space-2);
+    font: var(--fdo-caption);
+}

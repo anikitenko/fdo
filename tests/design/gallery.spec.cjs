@@ -120,10 +120,11 @@ for (const [width, scheme] of [[1120,'dark'], [1120,'light'], [360,'light'], [36
         await expect(review.getByRole('heading', {name:'Original reproduction'})).toBeVisible();
         await expect(review.getByRole('heading', {name:'Expected outcome'})).toBeVisible();
         await expect(review.getByRole('heading', {name:'Current attempt'})).toBeVisible();
-        await expect(review.getByText('Decimal regression: Failed', {exact:true})).toBeVisible();
-        await expect(review.getByText('Whole-number sums: Never run', {exact:true})).toBeVisible();
-        await expect(review.getByText('Build: Passed', {exact:true})).toBeVisible();
-        await expect(review.getByText('Optional lint: Skipped', {exact:true})).toBeVisible();
+        const checks = review.getByRole('region', {name:'Current checks'}).getByRole('listitem');
+        await expect(checks).toHaveCount(4);
+        for (const result of [/Decimal regression: failed/i, /Whole-number sums: never run/i, /Build: passed/i, /Optional lint: skipped/i]) {
+            await expect(checks.filter({hasText:result})).toBeVisible();
+        }
         await expect(review.getByRole('button', {name:'Apply proposed changes'})).toBeVisible();
         await expect(review.getByRole('button', {name:'Verify and close'})).toBeDisabled();
         await expect(review.getByText('AWS FinOps totals')).toHaveCount(0);
@@ -138,7 +139,32 @@ for (const [width, scheme] of [[1120,'dark'], [1120,'light'], [360,'light'], [36
         await expect(capture.getByLabel('Title')).toHaveValue('History panel overlaps the keypad');
         await expect(capture.getByRole('button', {name:'Save issue'})).toBeVisible();
         await expect(capture.getByRole('button', {name:'Capture screenshot'})).toBeVisible();
+        for (const [panel, groups] of [[capture, ['Issue details', 'Related files', 'Evidence picker']],
+            [review, ['Original reproduction', 'Expected outcome', 'Current attempt', 'Acceptance criteria mapping', 'File changes', 'Review decision']]]) {
+            for (const name of groups) {
+                const group = panel.getByRole('region', {name, exact:true});
+                await expect(group).toHaveCSS('border-top-width', '1px');
+                await expect(group).toHaveCSS('padding-left', '12px');
+                expect(await group.evaluate(el => el.scrollWidth <= el.clientWidth + 1)).toBe(true);
+            }
+        }
+        const paths = capture.getByLabel('File paths');
+        await paths.fill('src/history.js\nkey');
+        const options = capture.getByRole('option', {name:/key/});
+        await expect(options).toHaveCount(3);
         await capture.screenshot({path:info.outputPath('capture.png')});
+        await paths.press('ArrowDown');
+        await expect(options.nth(1)).toHaveAttribute('aria-selected', 'true');
+        await paths.press('Enter');
+        await expect(paths).toHaveValue('src/history.js\nsrc/keys.js');
+        await expect(paths).toBeFocused();
+        await paths.fill('src/history.js\nkey');
+        await paths.press('Escape');
+        await expect(options).toHaveCount(0);
+        await expect(paths).toHaveValue('src/history.js\nkey');
+        await paths.fill('src/history.js\nkeyp');
+        await capture.getByRole('option', {name:'tests/keypad.test.js'}).click();
+        await expect(paths).toHaveValue('src/history.js\ntests/keypad.test.js');
         expect(await page.evaluate(()=>document.documentElement.scrollWidth)).toBe(width);
         expect(errors).toEqual([]);
     });

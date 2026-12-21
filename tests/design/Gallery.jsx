@@ -90,7 +90,7 @@ function Gallery() {
         return controller;
     });
     const [reviewSession, setReviewSession] = useState(() => reviewController.snapshot());
-    const [captureTitle, setCaptureTitle] = useState('History panel overlaps the keypad');
+    const [capture, setCapture] = useState({title: 'History panel overlaps the keypad', observed: 'The history drawer covers the equals key.', expected: 'History stays beside the keypad.', priority: 'normal', paths: 'src/history.js', source: 'preview'});
     useEffect(() => {
         const media = matchMedia('(prefers-color-scheme: dark)');
         const sync = () => setDark(media.matches);
@@ -194,9 +194,9 @@ function Gallery() {
                 <section className="sample wide">
                     <FdoSectionHeader title="Capture issue" meta="Plugin Factory"/>
                     <PluginIssueCaptureForm pluginName="Rose Calculator" sourceLabel="Preview"
-                        draft={{title: captureTitle, observed: 'The history drawer covers the equals key.', expected: 'History stays beside the keypad.', priority: 'normal', paths: 'src/history.js', source: 'preview'}}
+                        draft={capture} files={['/src/history.js', '/src/keypad.js', '/tests/keypad.test.js', '/src/keys.js']}
                         evidence={[{id: 'preview-1', kind: 'diagnostic', excerpt: 'history drawer covers equals', redact: true, snapshot: true}]}
-                        onChange={fields => {if (fields.title != null) setCaptureTitle(fields.title);}}
+                        onChange={fields => setCapture(previous => ({...previous, ...fields}))}
                         onSubmit={() => {}} onCancel={() => {}} onInspect={() => {}} onRedact={() => {}} onRemove={() => {}}/>
                 </section>
                 <section className="sample"><FdoSectionHeader title="Knowledge and controls"/>

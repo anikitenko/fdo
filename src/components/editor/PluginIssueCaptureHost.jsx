@@ -48,7 +48,7 @@ function readScreenshot(file) {
 
 export default function PluginIssueCaptureHost({
     workspace, pluginName = 'Untitled plugin', eventDocument = document,
-    client, evidenceClient, onOpenIssue, currentWorkspace,
+    client, evidenceClient, onOpenIssue, currentWorkspace, getPaths,
 }) {
     const api = useMemo(() => client || defaultPluginIssuesClient(), [client]);
     const evidenceApi = useMemo(() => evidenceClient || defaultPluginIssueEvidenceClient(), [evidenceClient]);
@@ -97,7 +97,7 @@ export default function PluginIssueCaptureHost({
         restore.current = captureReturnSnapshot(dialogDocument.current);
         originWorkspace.current = next.workspace || workspace;
         const sourceKey = pluginIssueCaptureSourceKey(next);
-        setSeed({...next, sourceKey});
+        setSeed({...next, sourceKey, paths: originWorkspace.current === workspace ? getPaths?.() : []});
         setDraft(draftFromCaptureSeed(next));
         setEvidence(proposedCaptureEvidence(next));
         setErrors({});
@@ -117,7 +117,7 @@ export default function PluginIssueCaptureHost({
             setLinkedIssue(null);
         }
         queueMicrotask(() => dialogDocument.current.querySelector('[aria-label="Capture issue"] input')?.focus({preventScroll: true}));
-    }, [api, eventDocument, workspace]);
+    }, [api, eventDocument, workspace, getPaths]);
 
     useEffect(() => subscribePluginIssueCapture(next => { void openSeed(next); }), [openSeed]);
 
@@ -179,11 +179,11 @@ export default function PluginIssueCaptureHost({
 
     if (!seed || !draft) return null;
     const hostDocument = dialogDocument.current || eventDocument;
-    return <FdoDialog isOpen title="Capture issue" onClose={() => close(true)} canEscapeKeyClose={!busy}
+    return <FdoDialog className={styles.dialog} isOpen title="Capture issue" onClose={() => close(true)} canEscapeKeyClose={!busy}
         canOutsideClickClose={false} portalContainer={hostDocument.body}>
-        <div className={styles.form}>
+        <div className={styles.body}>
             {error && <p role="alert">{error}</p>}
-            <PluginIssueCaptureForm
+            <PluginIssueCaptureForm inDialog files={seed.paths}
                 pluginName={seed.pluginName || pluginName}
                 sourceLabel={pluginIssueCaptureSourceLabel(draft.source)}
                 draft={draft} errors={errors} disabled={busy} evidence={evidence}

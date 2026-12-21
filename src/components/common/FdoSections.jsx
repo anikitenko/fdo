@@ -22,3 +22,12 @@ export function FdoEmptyState({icon, title, description, action, heading: Headin
 }
 
 export {FdoActionBar as FdoApprovalFooter} from './FdoActionBar';
+
+// Group one decision or subject. Use a divider between related rows inside it.
+export function FdoSectionGroup({title, icon, children, className = '', ...props}) {
+    const id = React.useId();
+    return <section className={styles.group + ' ' + className} aria-labelledby={title && !props['aria-label'] ? id : undefined} {...props}>
+        {title && <h3 id={id}>{icon && <Icon icon={icon} size={15} aria-hidden="true"/>}{title}</h3>}
+        {children}
+    </section>;
+}

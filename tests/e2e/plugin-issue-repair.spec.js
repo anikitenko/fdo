@@ -79,7 +79,10 @@ async function repair({learning = false, compilerError = false, regression = fal
         await button('New issue').click();
         await page.getByLabel('Title', {exact: true}).fill('Decimal addition');
         await page.getByLabel('Acceptance criteria', {exact: true}).fill('Show the expected sum.');
-        await page.getByLabel('File paths', {exact: true}).fill('logic.ts');
+        const filePaths = page.getByLabel('File paths', {exact: true});
+        await filePaths.fill('logi');
+        await page.getByRole('option', {name: 'logic.ts', exact: true}).click();
+        await expect(filePaths).toHaveValue('logic.ts');
         if (attach) {
             const buffer = await page.screenshot({clip: {x: 0, y: 0, width: 16, height: 16}});
             await page.getByLabel('Select screenshot').setInputFiles({name: 'sum.png', mimeType: 'image/png', buffer});

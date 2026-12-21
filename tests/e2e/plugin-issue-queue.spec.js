@@ -118,11 +118,7 @@ test('a conversational queue stays local, frozen and sequential across the monit
 test('queue preview preserves the focused row, position and gating when switching windows', async () => {
     const app = await launchElectronApp(electron, {isolatedUserDataDir:true, env:{FDO_E2E_LIVE_AI:'0'}});
     try {
-        const home = await app.firstWindow();
-        const opening = app.waitForEvent('window');
-        await home.evaluate(() => window.electron.system.openEditorWindow({name:'Rose Calculator',template:'utility'}));
-        const editor = await opening;
-        await editor.waitForFunction(() => window.__editorTestApi?.getState().workspaceTreeIds.includes('/logic.ts'));
+        // The editor reads settings at mount, even while its assistant tab is hidden.
         await app.evaluate(({ipcMain}) => {
             ipcMain.removeHandler('settings:ai_assistants:get');
             ipcMain.handle('settings:ai_assistants:get',() => [
@@ -132,6 +128,11 @@ test('queue preview preserves the focused row, position and gating when switchin
             ipcMain.removeHandler('ai-coding-agent:plan-code');
             ipcMain.handle('ai-coding-agent:plan-code',() => { globalThis.sends++; return {success:false}; });
         });
+        const home = await app.firstWindow();
+        const opening = app.waitForEvent('window');
+        await home.evaluate(() => window.electron.system.openEditorWindow({name:'Rose Calculator',template:'utility'}));
+        const editor = await opening;
+        await editor.waitForFunction(() => window.__editorTestApi?.getState().workspaceTreeIds.includes('/logic.ts'));
         for (const title of ['Rose decimal addition','Block a second decimal point']) {
             const result = await editor.evaluate(title => window.electron.aiCodingAgent.pluginIssues({
                 op:'create',title,priority:'high',commandId:crypto.randomUUID(),relativePaths:['logic.ts'],
@@ -142,7 +143,10 @@ test('queue preview preserves the focused row, position and gating when switchin
         const moved = window => window.getByRole('region',{name:'Repair queue'})
             .getByRole('button',{name:/Position 1 of 2.*Block a second decimal point/});
         await editor.getByRole('tab',{name:'AI Coding Assistant'}).click({modifiers:['Shift']});
-        await editor.getByPlaceholder(/Describe a task or type @/).first().fill('Address all high-priority issues one by one');
+        await expect(button(editor,'Open assistant window')).toBeVisible();
+        const composer = editor.getByPlaceholder(/Describe a task or type @/).first();
+        await expect(composer).toBeEditable();
+        await composer.fill('Address all high-priority issues one by one');
         await button(editor,'Preview issue queue').press('Enter');
         await button(editor,'Move #2 up').press('Enter');
         await expect(moved(editor)).toBeFocused();
