@@ -107,6 +107,8 @@ test('small context windows reserve required budget and omit unrelated history',
     const preview = previewPluginIssueRepairBrief({brief, assistant: tiny, files, budget});
     expect(preview.items.some(item => item.source === 'Chat history' && item.action === 'withheld')).toBe(true);
     expect(preview.items.some(item => item.source === 'Unrelated issues')).toBe(true);
+    expect(preview.items.some(item => item.source === 'Required context' && item.action === 'pending')).toBe(true);
+    expect(preview.items.some(item => item.source === 'Optional context')).toBe(false);
 });
 
 test('text-only models explain incompatible screenshots without switching destination', () => {

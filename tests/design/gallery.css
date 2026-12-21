@@ -12,5 +12,5 @@ body {margin:0}
 .log {padding:14px;width:min(280px,80vw);color:var(--fdo-ink)}
 .log p {margin:8px 0}
 .sample [role=listbox]{max-height:110px;overflow-y:auto}
-.issuesGallery {height:min(640px,80vh);min-height:420px;border:1px solid var(--fdo-line);border-radius:var(--fdo-radius-panel);overflow:hidden}
+.issuesGallery {margin-block-start:12px;height:min(640px,80vh);min-height:420px;border:1px solid var(--fdo-line);border-radius:var(--fdo-radius-panel);overflow:hidden}
 @media(max-width:740px){.specimens {grid-template-columns:minmax(0,1fr)}}

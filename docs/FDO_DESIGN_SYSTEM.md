@@ -14,6 +14,15 @@ With the project dependencies installed, run `npm run design:gallery` and open `
 
 Run `npm run test:design` with Playwright Chromium available. It builds the file, tests it in both color schemes and at 360 CSS pixels, and writes screenshots to `test-results-design/verification`.
 
+## Plugin Factory reference
+
+In the offline gallery, switch **Issue examples** between **Populated**, **Empty** and **Load error**. Use Retry, keyboard navigation, Queue and Back to issues in both themes. Check [the acceptance matrix](PLUGIN_FACTORY_ACCEPTANCE.md) for the editor, companion and task monitor.
+
+- Keep one scroll owner per pane. In a short editor, allow the list header and filters to scroll with the issues. An issue row must contain its title, priority, source and status without overlapping the next row.
+- Use teal for the primary decision and violet for queue and knowledge indicators. Keep status text visible. Pair a disabled confirmation with an accessible reason close to the decision. Keep approval, Apply and verification distinct.
+- In the monitor and sidebar, use a short action such as **Clarify outcome**. Keep the complete reason, current item and next item inside Queue. Preserve focus and reading position when returning to a selected issue.
+- At 360 CSS pixels and 200% zoom, check keyboard reachability, wrapping and return paths. Use the existing System, Light and Dark controls. Gallery accessibility assertions supplement a manual screen reader pass.
+
 ## Visual reference
 
 The screenshots show isolated test workspaces and deterministic provider responses. They capture the Electron surfaces and the separate [Light component gallery](assets/assistant/gallery-light.png).

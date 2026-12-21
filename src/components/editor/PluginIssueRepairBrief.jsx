@@ -179,6 +179,13 @@ export default function PluginIssueRepairBrief({
     if (screenshots.some(item => !item.imageBase64) && !modelCapabilitySummary(assistant).textOnly)
         problems.push({id: 'missing', required: true, name: 'Screenshot', reason: 'Relink or exclude the missing screenshot.'});
     const blocking = problems;
+    const reasonId = React.useId();
+    const blockedReason = !assistant ? 'Select a coding assistant before reviewing.' :
+        settings.team.problem || (!budget.requiredFits
+            ? 'Required context does not fit this assistant. Narrow the files or criteria, or choose a larger context window. No request was sent.'
+            : budget.overflow ? 'Reduce optional context before confirming.' :
+            brief.needsClarification ? 'Confirm the expected outcome before sending.' :
+            blocking.length ? 'Resolve the flagged evidence or attachments before confirming.' : (reading ? 'Reading attachments…' : ''));
     const canConfirm = !reading && !budget.overflow && !brief.needsClarification && !blocking.length && budget.requiredFits && !!assistant && !settings.team.problem;
 
     useEffect(() => {
@@ -433,8 +440,10 @@ export default function PluginIssueRepairBrief({
             <FdoMetric label="Estimated allowance" value={budget.maxInputBytes.toLocaleString('en-US') + ' bytes'}/>
             <FdoMetric label="Reply reserve" value={budget.replyBytes.toLocaleString('en-US') + ' bytes'}/>
         </div>
-        {budget.overflow && <FdoNotification intent="warning">
-            Optional content exceeds the remaining budget. Required host instructions, source, SDK constraints, issue criteria and reply allowance stay reserved. Unrelated issues and chat history stay out.
+        {budget.overflow && base.includedEvidence.length > 0 && <FdoNotification intent="warning">
+            {budget.requiredFits
+                ? 'Reduce optional evidence to fit the available context. Required files and the reply allowance stay reserved.'
+                : 'You can shorten the selected evidence locally. The required context also needs to fit before sending.'}
             <FdoField label="Excerpt length">
                 <AssistantInput type="number" min="80" value={excerptLimit}
                     onChange={event => {setExcerptLimit(Number(event.target.value) || 80); setConsent(null);}}/>
@@ -446,9 +455,6 @@ export default function PluginIssueRepairBrief({
                 <AssistantInput as="textarea" rows={4} value={optionalSummary}
                     onChange={event => {setOptionalSummary(event.target.value); setConsent(null);}}/>
             </FdoField>}
-        </FdoNotification>}
-        {!budget.requiredFits && <FdoNotification intent="danger">
-            Required context does not fit this assistant. Narrow the issue criteria or choose another assistant yourself. The current destination is unchanged.
         </FdoNotification>}
         <div className={styles.picker}>
             <input hidden ref={input} type="file" multiple onChange={addFiles} aria-label="Attach files to repair"/>
@@ -474,7 +480,8 @@ export default function PluginIssueRepairBrief({
         {stale && <FdoNotification intent="warning">{stale.next}</FdoNotification>}
         {error && <FdoNotification intent="danger">{error}</FdoNotification>}
         <FdoApprovalPanel label="Repair brief confirmation" scope={'Issue #' + issue.number + ' · revision ' + issue.revision}
-            primary={<FdoButton primary disabled={!consent || busy || !canConfirm} loading={busy} onClick={confirm}>
+            primary={<FdoButton primary aria-describedby={!loadingAssistants && blockedReason ? reasonId : undefined}
+                disabled={!consent || busy || !canConfirm} loading={busy} onClick={confirm}>
                 Confirm linked task
             </FdoButton>}
             actions={<>
@@ -483,8 +490,10 @@ export default function PluginIssueRepairBrief({
                 <FdoButton onClick={cancel}>Cancel</FdoButton>
             </>}>
             {loadingAssistants ? <p role="status">Loading coding assistants…</p> :
-                settings.team.problem && <FdoNotification intent="warning">{settings.team.problem}</FdoNotification>}
-            <p>Review records consent for this plugin, issue revision, evidence, files and destination. A metadata refresh does not change an unchanged destination. Confirming never grants write authority. A provider response cannot mark the issue fixed.</p>
+                blockedReason ? <FdoNotification intent={budget.requiredFits ? 'warning' : 'danger'}>
+                    <span id={reasonId}>{blockedReason}</span>
+                </FdoNotification> :
+                <p>Review the current issue, evidence, files and destination. Confirming starts a linked task. Applying changes and closing the issue each need separate approval.</p>}
         </FdoApprovalPanel>
     </section>;
 }

@@ -2,7 +2,7 @@ const {test, expect} = require('@playwright/test');
 const {pathToFileURL} = require('node:url');
 const path = require('node:path');
 
-for (const [width, scheme] of [[1120,'dark'], [1120,'light'], [360,'light']]) {
+for (const [width, scheme] of [[1120,'dark'], [1120,'light'], [360,'light'], [360,'dark']]) {
     test(`gallery • ${width}px • ${scheme}`, async ({page}, info) => {
         const errors = [];
         page.on('pageerror', e => errors.push(e.message));
@@ -71,7 +71,17 @@ for (const [width, scheme] of [[1120,'dark'], [1120,'light'], [360,'light']]) {
         await expect(issues.getByLabel('Search issues')).toBeVisible();
         await expect(issues.getByRole('button', {name:/^Active/})).toBeVisible();
         await expect(issues.getByRole('button', {name:/0\.1 \+ 0\.2/})).toBeVisible();
-        await issues.getByRole('button', {name:/0\.1 \+ 0\.2/}).click();
+        await issues.screenshot({path:info.outputPath('populated.png')});
+        await button('Empty').press('Enter');
+        await expect(issues.getByText('No issues yet')).toBeVisible();
+        await issues.screenshot({path:info.outputPath('empty.png')});
+        await button('Load error').press('Enter');
+        await expect(issues.getByRole('alert')).toContainText('Plugin issues could not be loaded');
+        await issues.screenshot({path:info.outputPath('load-error.png')});
+        await issues.getByRole('button',{name:'Retry'}).press('Space');
+        await expect(issues.getByRole('alert')).toHaveCount(0);
+        await button('Populated').press('Enter');
+        await issues.getByRole('button', {name:/0\.1 \+ 0\.2/}).press('Enter');
         await expect(issues.getByRole('heading', {name:'0.1 + 0.2 shows 0.30000000000000004'})).toBeVisible();
         await expect(issues.getByText('High priority')).toBeVisible();
         await expect(issues.getByRole('button', {name:'Edit issue'})).toBeVisible();
@@ -92,7 +102,20 @@ for (const [width, scheme] of [[1120,'dark'], [1120,'light'], [360,'light']]) {
         await expect(queue.getByRole('button', {name:'Remove #2'})).toBeEnabled();
         await expect(queue.getByText('Clarification required', {exact:false})).toBeVisible();
         expect(await queue.evaluate(node => node.scrollWidth <= node.clientWidth)).toBe(true);
+        const remove = queue.getByRole('button',{name:'Remove #2'});
+        await remove.focus();
+        await page.keyboard.press('Tab');
+        await expect(queue.getByRole('button',{name:/^Skipped/})).toBeFocused();
+        await page.keyboard.press('Space');
+        await expect(queue.getByRole('button',{name:/^Skipped/})).toHaveAttribute('aria-expanded','true');
+        await page.keyboard.press('Space');
+        await page.emulateMedia({colorScheme:opposite.toLowerCase(), reducedMotion:'reduce'});
+        await expect(surface).toHaveCSS('color-scheme', opposite.toLowerCase());
+        await page.emulateMedia({colorScheme:scheme, reducedMotion:'reduce'});
+        await expect(surface).toHaveCSS('color-scheme', scheme);
         await queue.screenshot({path:info.outputPath('queue.png')});
+        expect(await queue.evaluate(node => Array.from(node.querySelectorAll('button')).every(button =>
+            button.scrollWidth <= button.clientWidth + 1 && button.scrollHeight <= button.clientHeight + 1))).toBe(true);
         const review = page.getByRole('region', {name:'Review issue 1'});
         await expect(review.getByRole('heading', {name:'Original reproduction'})).toBeVisible();
         await expect(review.getByRole('heading', {name:'Expected outcome'})).toBeVisible();
@@ -104,6 +127,7 @@ for (const [width, scheme] of [[1120,'dark'], [1120,'light'], [360,'light']]) {
         await expect(review.getByRole('button', {name:'Apply proposed changes'})).toBeVisible();
         await expect(review.getByRole('button', {name:'Verify and close'})).toBeDisabled();
         await expect(review.getByText('AWS FinOps totals')).toHaveCount(0);
+        await review.screenshot({path:info.outputPath('review.png')});
         await page.evaluate(() => { document.documentElement.style.zoom = '200%'; });
         await expect(review.getByRole('button', {name:'Apply proposed changes'})).toBeVisible();
         await page.evaluate(() => { document.documentElement.style.zoom = ''; });
@@ -114,6 +138,7 @@ for (const [width, scheme] of [[1120,'dark'], [1120,'light'], [360,'light']]) {
         await expect(capture.getByLabel('Title')).toHaveValue('History panel overlaps the keypad');
         await expect(capture.getByRole('button', {name:'Save issue'})).toBeVisible();
         await expect(capture.getByRole('button', {name:'Capture screenshot'})).toBeVisible();
+        await capture.screenshot({path:info.outputPath('capture.png')});
         expect(await page.evaluate(()=>document.documentElement.scrollWidth)).toBe(width);
         expect(errors).toEqual([]);
     });

@@ -82,7 +82,9 @@ test('confirming a brief runs one Gateway repair and routes the proposal to Need
     expect(issue.status).not.toBe('verified');
     expect(issue.status).not.toBe('closed');
     expect(screen.getByRole('region', {name: 'Staged proposal'})).toBeVisible();
-    expect(screen.getByText('/src/calculator.js')).toBeVisible();
+    const staged = screen.getByRole('button', {name: '/src/calculator.js'});
+    expect(staged).toHaveAttribute('aria-expanded', 'false');
+    fireEvent.click(staged);
     expect(screen.getByText(/toFixed\(12\)/)).toBeVisible();
     fireEvent.click(screen.getByRole('button', {name: /Back to issue #1/}));
     expect(await screen.findByRole('button', {name: 'Review proposal'})).toBeVisible();
@@ -193,6 +195,11 @@ test('interrupted repair shows Needs you with Resume and does not resend on relo
     fireEvent.click(screen.getByRole('button', {name: 'Open linked repair'}));
     expect(await screen.findByText('Repair interrupted')).toBeVisible();
     expect(screen.getByText(/Needs you · This repair was interrupted/)).toBeVisible();
+    const history = screen.getByRole('button', {name: /Repair history/});
+    expect(history).toHaveAttribute('aria-expanded', 'false');
+    fireEvent.click(history);
+    expect(screen.getByRole('list', {name: /Repair history/})).toHaveTextContent('/src/calculator.js');
+    fireEvent.click(history);
     expect(screen.getByRole('button', {name: 'Resume'})).toBeVisible();
     expect(screen.getByRole('button', {name: 'Review context'})).toBeVisible();
     expect(screen.getByRole('button', {name: /Back to issue #1/})).toBeVisible();
@@ -201,7 +208,7 @@ test('interrupted repair shows Needs you with Resume and does not resend on relo
     expect(setup.gateway.sends).toHaveLength(0);
 });
 
-test('long progress labels wrap and Jump to latest stays available', async () => {
+test('pending questions remain visible beside the return action', async () => {
     const setup = repairSetup({questionAt: 1});
     await openIssue(setup);
     fireEvent.click(screen.getByRole('button', {name: 'Ask AI to fix'}));

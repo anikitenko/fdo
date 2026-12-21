@@ -7096,7 +7096,7 @@ ${problemsContext}`);
                         </div>}
                     </div>
     );
-    const emptyThread = !conversation.length && !response && !isLoading && !error;
+    const emptyThread = !repairRun && !conversation.length && !response && !isLoading && !error;
     const dialogsVisible = taskActive && taskVisible;
     const showFloatingProgress = taskActive && (conversationView || reviewView) && isLoading && eventDocument !== document;
     const activityTimeline = hasActivity && <>

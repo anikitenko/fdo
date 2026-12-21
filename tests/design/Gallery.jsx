@@ -65,7 +65,14 @@ function Gallery() {
     const [goal, setGoal] = useState('Keep zero-cost AWS services');
     const [elapsed, setElapsed] = useState(42000);
     const [running, setRunning] = useState(true);
-    const [issueClients] = useState(() => createPluginIssueWorkspaceClients());
+    const [issueExample, setIssueExample] = useState('Populated');
+    const issueClients = React.useMemo(() => {
+        const clients = createPluginIssueWorkspaceClients(issueExample === 'Empty' ? [] : undefined);
+        if (issueExample === 'Load error') {
+            clients.client.failNext({ok:false, error:'Plugin issues could not be loaded. Retry after checking local storage.'});
+        }
+        return clients;
+    }, [issueExample]);
     const [reviewIssue] = useState(() => decimalReviewIssue());
     const [reviewController] = useState(() => {
         const controller = createPluginIssueVerificationController({
@@ -170,8 +177,10 @@ function Gallery() {
                 </section>
                 <section className="sample wide">
                     <FdoSectionHeader title="Issues workspace" meta="Plugin Factory"/>
+                    <FdoSegmentedControl label="Issue examples" value={issueExample}
+                        items={['Populated','Empty','Load error']} onChange={setIssueExample}/>
                     <div className="issuesGallery">
-                        <PluginIssuesWorkspace workspace="gallery-rose" pluginName="Rose Calculator"
+                        <PluginIssuesWorkspace key={issueExample} workspace="gallery-rose" pluginName="Rose Calculator"
                             client={issueClients.client} evidenceClient={issueClients.evidenceClient}
                             persist={false} layout="auto"/>
                     </div>

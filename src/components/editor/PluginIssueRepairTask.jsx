@@ -1,4 +1,5 @@
-import React, {useEffect, useRef, useState} from 'react';
+import React, {useState} from 'react';
+import {FdoDisclosure} from '../common/FdoDisclosure';
 import {FdoActionBar} from '../common/FdoActionBar';
 import {FdoButton} from '../common/FdoControls';
 import {FdoNotification, FdoProgress} from '../common/FdoFeedback';
@@ -22,15 +23,8 @@ export default function PluginIssueRepairTask({
     onReviewProposal,
     blocked,
 }) {
-    const historyBox = useRef(null);
     const [answer, setAnswer] = useState('');
-    const [following, setFollowing] = useState(true);
     const history = run?.history || [];
-
-    useEffect(() => {
-        if (!following || !historyBox.current) return;
-        historyBox.current.scrollTop = historyBox.current.scrollHeight;
-    }, [following, history.length, run?.progress]);
 
     if (blocked) {
         return <section className={styles.task} aria-label="Linked repair">
@@ -106,18 +100,16 @@ export default function PluginIssueRepairTask({
         {!applied && !!run.proposal?.length && <section className={styles.proposal} aria-label="Staged proposal">
             <h3>Staged files</h3>
             {run.proposal.map(file => <article key={file.path}>
-                <p className={styles.meta}>{file.path}</p>
-                <pre>{file.content}</pre>
+                <FdoDisclosure variant="compact" summary={file.path} resetKey={run.attemptId}>
+                    <pre>{file.content}</pre>
+                </FdoDisclosure>
             </article>)}
             <p className={styles.hint}>Inspect changes and verification in Review.</p>
         </section>}
-        <div className={styles.historyWrap}>
-            <ol ref={historyBox} className={styles.history} aria-label="Repair history"
-                onScroll={event => {
-                    const node = event.currentTarget;
-                    setFollowing(node.scrollHeight - node.scrollTop - node.clientHeight < 24);
-                }}>
-                {history.map((entry, index) => <li key={index}>
+        {!!history.length && <FdoDisclosure variant="compact" resetKey={run.attemptId}
+            summary={'Repair history · ' + history.length}>
+            <ol className={styles.history} aria-label="Repair history, latest first">
+                {history.slice().reverse().map((entry, index) => <li key={history.length - index}>
                     <strong>{entry.label || ({
                         file: 'File staged', question: 'Question', error: 'Repair paused', cancelled: 'Repair stopped',
                     })[entry.type] || 'Repair update'}</strong>
@@ -125,11 +117,7 @@ export default function PluginIssueRepairTask({
                     {entry.question ? ' · ' + entry.question : ''}
                 </li>)}
             </ol>
-            {!following && <FdoButton onClick={() => {
-                setFollowing(true);
-                if (historyBox.current) historyBox.current.scrollTop = historyBox.current.scrollHeight;
-            }}>Jump to latest</FdoButton>}
-        </div>
+        </FdoDisclosure>}
         <FdoActionBar label="Repair actions" primary={
             canResume ? <FdoButton primary onClick={() => onResume?.({reviewGuide: run.error?.kind === 'guide'})}>
                 {run.error?.kind === 'guide' ? 'Review SKILL.md and resume' : 'Resume'}

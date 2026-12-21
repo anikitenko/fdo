@@ -459,7 +459,13 @@ export function previewPluginIssueRepairBrief({
         action: 'withheld',
         reason: 'Conversation history is excluded from the repair brief.',
     });
-    if (budget?.overflow) {
+    if (budget && budget.requiredFits === false) {
+        omitted.push({
+            source: 'Required context',
+            action: 'pending',
+            reason: 'Narrow the scope or choose an assistant with a larger context window. Removing optional evidence alone cannot make this request fit.',
+        });
+    } else if (budget?.overflow) {
         omitted.push({
             source: 'Optional context',
             action: 'pending',

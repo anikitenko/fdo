@@ -18,7 +18,7 @@
     color: var(--coding-muted, var(--fdo-muted));
     font: var(--fdo-caption);
 }
-.historyWrap, .question {
+.question {
     display: grid;
     gap: 8px;
     min-width: 0;
@@ -29,8 +29,6 @@
     padding: 0;
     display: grid;
     gap: 8px;
-    max-height: 180px;
-    overflow: auto;
 }
 .history li {
     padding-bottom: 8px;
@@ -47,8 +45,7 @@
     white-space: pre-wrap;
 }
 .proposal pre {
-    max-height: 160px;
-    overflow: auto;
+    font: var(--fdo-code, 12px monospace);
     padding: 8px;
     border: 1px solid var(--coding-line, var(--fdo-line));
 }
