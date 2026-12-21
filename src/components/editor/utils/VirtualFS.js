@@ -661,7 +661,7 @@ const virtualFS = {
             this.parent.treeObject[0].label = this.parent.pluginName;
             this.parent.treeObject[0].icon =
                 <img className={styles["file-tree-icon"]} src={"static://assets/icons/files/" + getIconForOpenFolder(this.parent.pluginName)}
-                     width="20" height="20" alt="icon"/>;
+                     width="20" height="20" alt=""/>;
 
             this.setRestorePhase("restoring-models")
             for (const dir of this.versions[version].directories || []) {
@@ -1415,7 +1415,7 @@ const virtualFS = {
         this.treeObject[0].label = name;
         this.treeObject[0].icon =
             <img className={styles["file-tree-icon"]} src={"static://assets/icons/files/" + getIconForOpenFolder(name)}
-                 width="20" height="20" alt="icon"/>
+                 width="20" height="20" alt=""/>
         this.notifications.addToQueue("treeUpdate", this.getTreeObjectSortedAsc())
     },
 
@@ -1568,7 +1568,7 @@ const virtualFS = {
             label: name,
             icon: <img className={styles["file-tree-icon"]}
                        src={type === "folder" ? "static://assets/icons/files/" + getIconForFolder(name) : "static://assets/icons/files/" + getIconForFile(name)}
-                       width="20" height="20" alt="icon"/>,
+                       width="20" height="20" alt=""/>,
             isExpanded: false,
             type: type,
             isSelected: isSelected,
@@ -1634,14 +1634,14 @@ const virtualFS = {
             if (node.label) {
                 if (node.type === "folder") {
                     node.icon = <img className={styles["file-tree-icon"]} src={"static://assets/icons/files/" + getIconForFolder(node.label)} width="20" height="20"
-                                     alt="icon"/>
+                                     alt=""/>
                     if (node.isExpanded) {
                         node.icon = <img className={styles["file-tree-icon"]} src={"static://assets/icons/files/" + getIconForOpenFolder(node.label)} width="20" height="20"
-                                         alt="icon"/>
+                                         alt=""/>
                     }
                 } else {
                     node.icon = <img className={styles["file-tree-icon"]} src={"static://assets/icons/files/" + getIconForFile(node.label)} width="20" height="20"
-                                     alt="icon"/>
+                                     alt=""/>
                 }
             }
             if (node.childNodes?.length) stack.push(...node.childNodes);

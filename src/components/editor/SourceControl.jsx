@@ -1,4 +1,5 @@
 import React, { useId, useState } from 'react';
+import {FdoIcon} from '../common/FdoIcon';
 import { Callout, Icon, Menu, MenuDivider, MenuItem, PopoverNext } from '@blueprintjs/core';
 import * as styles from './SourceControl.module.css';
 import { getIconForFile } from './utils/fileIcons';
@@ -431,7 +432,7 @@ export default function SourceControl({ editor, activePath, wide = false, setWid
                                         return (
                                             <div key={name} className={styles.fileRow}>
                                                 {removed ? (
-                                                    <Icon icon="trash" size={14} />
+                                                    <FdoIcon name="removeFile" size={16}/>
                                                 ) : (
                                                     <img
                                                         src={
@@ -570,7 +571,7 @@ export default function SourceControl({ editor, activePath, wide = false, setWid
                     <button type="button" className={styles.sourceToggle} onClick={toggle}
                         aria-label="Source Control" title="Source Control"
                         aria-controls={panelId} aria-expanded={expanded || wide}>
-                        <Icon icon="git-branch" size={16} />
+                        <FdoIcon name="branch" size={18}/>
                     </button>
                 }
                 beforeBody={panel}

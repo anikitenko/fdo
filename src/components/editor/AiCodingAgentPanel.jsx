@@ -1,3 +1,5 @@
+import {FdoConfirmation} from '../common/FdoConfirmation';
+import {FdoIcon} from '../common/FdoIcon';
 import {FdoIconButton} from '../common/FdoIconButton';
 import {AssistantInput} from './AssistantInput';
 import {GuideReview} from './GuideReview';
@@ -83,7 +85,6 @@ import {
     Button,
     Callout,
     Icon,
-    Alert,
     Dialog,
     FormGroup,
     HTMLSelect,
@@ -7250,13 +7251,10 @@ ${problemsContext}`);
                             }
                         }}/>
                 <AiUsagePopover surface="coding" />
-                <Button
-                    size="small"
-                    disabled={isLoading}
-                    onClick={() => setIsResetConversationOpen(true)}
-                >
+                <FdoButton disabled={isLoading} onClick={() => setIsResetConversationOpen(true)}>
+                    <FdoIcon name="conversationReset" size={16}/>
                     {taskId === initialTask ? 'Reset workspace conversation' : 'Reset task conversation'}
-                </Button>
+                </FdoButton>
                 <div className={styles["panel-header-tags"]}>
                     <Tag minimal intent="success">
                         Plugin Scope Only
@@ -8054,14 +8052,9 @@ ${problemsContext}`);
             {writeGate && conversationView && <ConversationTail away={showLatest}
                 working={isLoading && !decision && !skillReview && !manifestApproval && !policy.pending}
                 onJump={() => { jumpToLatest(); panelContentRef.current?.focus({preventScroll: true}); }}/>}
-            <Alert
-                isOpen={dialogsVisible && isResetConversationOpen}
-                intent="warning"
-                icon="trash"
-                cancelButtonText="Cancel"
-                confirmButtonText="Reset conversation"
-                canEscapeKeyCancel
-                canOutsideClickCancel
+            <FdoConfirmation isOpen={dialogsVisible && isResetConversationOpen} destructive outsideCancel
+                icon="conversationReset" confirm="Reset conversation"
+                title={taskId === initialTask ? 'Reset workspace conversation?' : 'Reset task conversation?'}
                 onCancel={() => setIsResetConversationOpen(false)}
                 onConfirm={() => {
                     resetActivity();
@@ -8087,23 +8080,22 @@ ${problemsContext}`);
                     setIsResetConversationOpen(false);
                 }}
             >
-                <p>
-                    {writeGate ? "This removes only this task’s saved conversation from this device." : "This removes the saved AI conversation for the current plugin workspace from this device."}
-                    It does not delete files, snapshots, or provider-side data.
-                </p>
-            </Alert>
+                <p>{writeGate ? 'This clears the saved messages and current draft for this task on this device.'
+                    : 'This removes the saved AI conversation for the current plugin workspace from this device.'}</p>
+                <small>Files, snapshots and provider history stay unchanged.</small>
+            </FdoConfirmation>
             <RunApproval policy={policy} active={dialogsVisible} onEdit={() => editPolicy(policy.value.mode === 'solo' ? 'Autonomy' : 'Collaboration')}/>
-            {dialogsVisible && manifestApproval && <Alert isOpen icon="document" intent="primary"
-                confirmButtonText="Include /package.json" cancelButtonText="Keep files unchanged"
-                canEscapeKeyCancel onConfirm={() => finishManifestApproval(true)} onCancel={() => finishManifestApproval(false)}>
-                <strong>Include /package.json in this repair?</strong>
+            {dialogsVisible && manifestApproval && <FdoConfirmation isOpen
+                title="Include /package.json in this repair?"
+                confirm="Include /package.json" cancel="Keep files unchanged"
+                onConfirm={() => finishManifestApproval(true)} onCancel={() => finishManifestApproval(false)}>
                 <p>The registry requires an update to <code>fdo.compatibility.features</code>. This may exclude older hosts.</p>
                 {manifestApproval.move && <p>Move the existing <code>fdo.features</code> requirements into the compatibility list.</p>}
                 {manifestApproval.additions.length > 0 && <p>Add <code>{manifestApproval.additions.join(', ')}</code>.</p>}
                 <ul>{manifestApproval.evidence.map(({feature, location}) =>
                     <li key={feature}><code>{feature}</code> used at <code>{location}</code></li>)}</ul>
                 <p>FDO will validate both changes together. This grants no permissions. Declining leaves all files unchanged.</p>
-            </Alert>}
+            </FdoConfirmation>}
             {decision && <AiCodingDecisionDialog visible={dialogsVisible} key={decision.decisionId} eventDocument={eventDocument} decision={decision} generation={fileProgress}
                 onAnswer={answerDecision} onStop={handleStopRequest}/>}
             <FdoDialog isOpen={dialogsVisible && !!skillReview} title={skillReview?.proposal ? "Fix plugin guide draft" : "Review plugin guide"} canEscapeKeyClose={false} canOutsideClickClose={false} isCloseButtonShown={false} className={styles["guide-review-dialog"]}>

@@ -1,5 +1,8 @@
 import React, {useEffect, useMemo, useState} from 'react';
-import {Button, Classes, Dialog, DialogBody, InputGroup, Menu, MenuItem, Tree} from '@blueprintjs/core';
+import {FdoIcon} from '../common/FdoIcon';
+import {ProjectFileIcon} from './ProjectFileIcon';
+import {FdoIconButton} from '../common/FdoIconButton';
+import {Classes, Dialog, DialogBody, InputGroup, Menu, MenuItem, Tree} from '@blueprintjs/core';
 import virtualFS from './utils/VirtualFS';
 import {isEditableWorkspacePath} from './utils/workspaceFileOperations';
 import ContextMenu from './context_menu/CONTEXT_MENU';
@@ -82,13 +85,13 @@ export default function FileBrowserComponent() {
     const openFile = file => {const item = virtualFS.getTreeObjectItemById(file);if (item) select(item, true);setQuickOpen(false);};
     return <div className={styles.projectExplorer}>
         <div className={styles.projectToolbar} role="toolbar" aria-label="Project actions">
-            <Button size="small" variant="minimal" icon="document" title="New file" aria-label="New file" disabled={restoring} onClick={() => openDialog({})}/>
-            <Button size="small" variant="minimal" icon="folder-new" title="New directory" aria-label="New directory" disabled={restoring} onClick={() => openDialog({type: 'folder'})}/>
-            <Button size="small" variant="minimal" icon="edit" title="Rename (Shift F6 / F2)" aria-label="Rename selected" disabled={!editable || restoring} onClick={() => openDialog({action: 'rename'})}/>
-            <Button size="small" variant="minimal" icon="search" title="Find in files (⌘/Ctrl Shift F)" aria-label="Find in files" disabled={restoring} onClick={() => setFindOpen(true)}/>
-            <Button size="small" variant="minimal" icon="collapse-all" title="Collapse all" aria-label="Collapse all" onClick={() => {walk(virtualFS.treeObject, item => {item.isExpanded = item.id === '/';});virtualFS.notifications.addToQueue('treeUpdate', virtualFS.getTreeObjectSortedAsc());}}/>
+            <FdoIconButton icon={<FdoIcon name="newFile"/>} title="New file" label="New file" disabled={restoring} onClick={() => openDialog({})}/>
+            <FdoIconButton icon={<FdoIcon name="newFolder"/>} title="New directory" label="New directory" disabled={restoring} onClick={() => openDialog({type: 'folder'})}/>
+            <FdoIconButton icon={<FdoIcon name="rename"/>} title="Rename (Shift F6 / F2)" label="Rename selected" disabled={!editable || restoring} onClick={() => openDialog({action: 'rename'})}/>
+            <FdoIconButton icon={<FdoIcon name="search"/>} title="Find in files (⌘/Ctrl Shift F)" label="Find in files" disabled={restoring} onClick={() => setFindOpen(true)}/>
+            <FdoIconButton icon={<FdoIcon name="collapse"/>} title="Collapse all" label="Collapse all" onClick={() => {walk(virtualFS.treeObject, item => {item.isExpanded = item.id === '/';});virtualFS.notifications.addToQueue('treeUpdate', virtualFS.getTreeObjectSortedAsc());}}/>
         </div>
-        <InputGroup size="small" leftIcon="filter" aria-label="Filter project files" placeholder="Filter files…" value={filter} onChange={event => setFilter(event.target.value)}/>
+        <InputGroup size="small" leftElement={<FdoIcon name="filter" size={15} className={styles.projectFilter}/>} aria-label="Filter project files" placeholder="Filter files…" value={filter} onChange={event => setFilter(event.target.value)}/>
         {(restoring || loading || treeLoading) && <div className={styles.editorSubtleStatus} role="status">{restoring ? 'Restoring project tree…' : treeLoading ? 'Refreshing project tree…' : 'Loading dependencies and types…'}</div>}
         <div tabIndex={0} aria-label="Project file tree" onKeyDown={event => {
             if (restoring || event.target.tagName === 'INPUT') return;
@@ -130,7 +133,7 @@ export default function FileBrowserComponent() {
                     }}/>
                 <Menu role="listbox" aria-label="Matching project files" className={styles.quickFileResults}>
                     {files.map((file, index) => <MenuItem key={file} roleStructure="listoption" active={index === quickIndex} selected={index === quickIndex}
-                        text={file.split('/').pop()} label={file} icon="document" onClick={() => openFile(file)}/>)}
+                        text={file.split('/').pop()} label={file} icon={<ProjectFileIcon path={file}/>} onClick={() => openFile(file)}/>)}
                 </Menu>
                 {!files.length && <p role="status">No matching files.</p>}
             </DialogBody>

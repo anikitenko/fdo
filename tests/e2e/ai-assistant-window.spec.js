@@ -231,11 +231,20 @@ test('floating assistant preserves its draft, shares the IDE session, and redock
         await openTaskSection(assistant, 'Agent settings');
         await expect(assistant.getByText('Agent guidance', {exact: true})).toBeVisible();
         await assistant.getByRole('button', {name: 'Reset workspace conversation'}).click();
-        await expect(assistant.getByRole('alertdialog')).toBeVisible();
+        const reset = assistant.getByRole('alertdialog', {name:'Reset workspace conversation?'});
+        await expect(reset).toBeVisible();
+        await expect(reset.getByRole('button',{name:'Cancel'})).toBeFocused();
+        await expect(reset.getByRole('button',{name:'Reset conversation'})).toHaveAttribute('data-variant','danger');
+        await expect(reset.locator('[data-fdo-icon="conversationReset"]')).toHaveCount(1);
+        await assistant.screenshot({path:testInfo.outputPath('reset-conversation.png'),scale:'css',animations:'disabled'});
         expect(await editor.getByRole('alertdialog').count()).toBe(0);
         await assistant.getByRole('button', {name: 'Cancel', exact: true}).click();
-        await expect(assistant.locator('.bp6-alert')).toHaveCount(0);
+        await expect(reset).toHaveCount(0);
+        await assistant.getByRole('button', {name: 'Reset workspace conversation'}).click();
+        await reset.getByRole('button', {name:'Cancel'}).press('Escape');
+        await expect(reset).toHaveCount(0);
         await assistant.getByRole('button', {name: 'Conversation', exact: true}).click();
+        await expect(assistant.locator('#prompt-input')).toHaveValue('Trace the plugin startup flow');
         await assistant.screenshot({path: testInfo.outputPath('assistant-window.png'), scale: 'css'});
         await app.evaluate(({BrowserWindow}) => {
             BrowserWindow.getAllWindows().find(window => window.webContents.getURL() === 'about:blank').setContentSize(1020, 780);
@@ -261,6 +270,7 @@ test('floating assistant preserves its draft, shares the IDE session, and redock
         await expect(editor.getByRole('button', {name: 'Show assistant window'})).toBeVisible();
         await editor.getByRole('button', {name: /Return the assistant to the editor/}).click();
         await expect(prompt).toHaveValue('Edited in the floating window.');
+        await prompt.blur();
         const secondWindow = app.waitForEvent('window');
         await editor.getByRole('button', {name: 'Open assistant window'}).click();
         const reopened = await secondWindow;

@@ -21,6 +21,24 @@ Run `npm run test:design` with Playwright Chromium available. It builds the file
 - **Full picker** — use the existing `@` and `$` menus in the composer when developers need to browse context, attachments or skills.
 - **Compact autocomplete** — for a single-purpose field, show matching choices directly below the input. Keep focus in the field. Use the arrow keys to move, Enter or a click to accept, Escape to dismiss and Tab to leave. In a multiline path field, replace only the active line. Allow free text and preserve other paths. A suggestion never attaches, reads or sends the file.
 
+## Recognizing files and actions
+
+A developer scanning a project tree should be able to find the implementation, the UI, the tests and the project settings before reading every suffix. Use [FDO Icons](../packages/fdo-icons/README.md) in the Project Explorer. Use the same filename resolver everywhere a file appears. Render the icon at 20 px in a normal row and check it again at 16 px in compact layouts. Keep the filename visible. A decorative image next to it has an empty alt attribute.
+
+- **Shape first.** Use the full 24-unit grid. Give each family a distinctive silhouette and use diagonal cuts from the FDO mark. Logic has an open mark, a JSX or TSX component has a split panel and a separate violet diamond, declarations have brackets, and tests have a flask. The manifest is a parcel and a lockfile is a padlock. Specialized names such as `AGENTS.md` and `render.test.tsx` take precedence over their final extension.
+- **Color reinforces meaning.** Teal and violet connect the set to FDO. A small set of supporting hues distinguishes file families. An open folder changes its front edge as well as its color. Preserve the artwork in both themes and on selected rows. Avoid CSS inversion, identical documents with tiny abbreviations, and color-only distinctions.
+- **Actions are controls.** Use a single foreground color inherited from the control. Give icon-only buttons a specific accessible name and a visible keyboard focus state. Keep the filter inside its field and clear of the input text. Don't assign destructive intent to an icon alone.
+
+Run `npm run gallery --prefix packages/fdo-icons` and open `packages/fdo-icons/gallery.html`. Compare the example project at 16 and 20 px in both themes and search for compound filenames. After editing the sources, run `npm test --prefix packages/fdo-icons` and `node scripts/generate-file-icons.cjs`. Check the generated assets with `node scripts/generate-file-icons.cjs --check`. Record source and inventory changes in `third_party`. Redistribute the standalone package with its [MIT notice](../packages/fdo-icons/LICENSE).
+
+## Confirmations
+
+Use `FdoConfirmation` for a consequential choice. It uses BlueprintJS v6 through `FdoDialog` for the portal and keyboard behavior. Give the heading, explanation and footer distinct spacing. Explain which workspace or file will change, what will be lost and what remains. Give the confirmation button a precise verb. Reserve the danger treatment for destructive actions.
+
+For **Reset workspace conversation**, pair a speech bubble with a reset arrow. A generic trash can suggests deleting the workspace. For a manifest edit, use a file symbol and identify the proposed change. Avoid unstyled alerts and ambiguous **OK** buttons.
+
+The alert dialog announces its heading and description. Start focus on **Cancel**, keep Tab inside the dialog, let Escape cancel and return focus to the trigger. An outside click must never approve the action. Stack actions when space is tight. Test cancellation and confirmation with a keyboard in the owning window.
+
 ## Conversation navigation
 
 Use one floating location just above the composer or execution monitor. At the latest message, three teal dots indicate work in progress. Pause the animation for reduced motion and hide it when a decision is pending. When earlier content is being read, use the same location for a **Jump to latest** arrow. A reply must not take away the reader's place. Activating the arrow restores following and moves keyboard focus to the transcript.

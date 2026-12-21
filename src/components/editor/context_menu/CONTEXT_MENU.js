@@ -1,5 +1,6 @@
 import React from 'react';
 import {ContextMenuPopover, Menu, MenuDivider, MenuItem} from '@blueprintjs/core';
+import {FdoIcon} from '../../common/FdoIcon';
 import virtualFS from '../utils/VirtualFS';
 import {isEditableWorkspacePath} from '../utils/workspaceFileOperations';
 import * as styles from './contextMenu.module.css';
@@ -59,16 +60,16 @@ export default function ContextMenu({contextElement, offset, onClose, editor}) {
         popoverClassName={styles.popover}
         content={<Menu className={styles.menu} role="menu" aria-label="Editor and project actions">
             <MenuDivider title="Project"/>
-            <MenuItem icon="document" text="New file" label={macOS ? '⌘ N' : 'Ctrl+N'} aria-label="New file" disabled={!creatable} onClick={() => open({})}/>
-            <MenuItem icon="folder-new" text="New folder" label={macOS ? '⌘ ⌥ N' : 'Ctrl+Alt+N'} disabled={!creatable} onClick={() => open({type: 'folder'})}/>
+            <MenuItem icon={<FdoIcon name="newFile" size={16}/>} text="New file" label={macOS ? '⌘ N' : 'Ctrl+N'} aria-label="New file" disabled={!creatable} onClick={() => open({})}/>
+            <MenuItem icon={<FdoIcon name="newFolder" size={16}/>} text="New folder" label={macOS ? '⌘ ⌥ N' : 'Ctrl+Alt+N'} disabled={!creatable} onClick={() => open({type: 'folder'})}/>
             <MenuDivider/>
-            <MenuItem icon="edit" text="Rename…" label="Shift+F6" disabled={protectedEntry} onClick={() => open({action: 'rename'})}/>
-            <MenuItem icon="move" text="Move…" disabled={protectedEntry} onClick={() => open({action: 'move'})}/>
-            <MenuItem icon="duplicate" text="Duplicate…" disabled={!editable} onClick={() => open({action: 'duplicate'})}/>
-            <MenuItem icon="clipboard" text="Copy path" labelElement={<span className={styles.path} title={contextElement.id}>{contextElement.id}</span>}
+            <MenuItem icon={<FdoIcon name="rename" size={16}/>} text="Rename…" label="Shift+F6" disabled={protectedEntry} onClick={() => open({action: 'rename'})}/>
+            <MenuItem icon={<FdoIcon name="move" size={16}/>} text="Move…" disabled={protectedEntry} onClick={() => open({action: 'move'})}/>
+            <MenuItem icon={<FdoIcon name="duplicate" size={16}/>} text="Duplicate…" disabled={!editable} onClick={() => open({action: 'duplicate'})}/>
+            <MenuItem icon={<FdoIcon name="copyPath" size={16}/>} text="Copy path" labelElement={<span className={styles.path} title={contextElement.id}>{contextElement.id}</span>}
                 onClick={() => {void navigator.clipboard.writeText(contextElement.id);onClose?.();}}/>
             <MenuDivider/>
-            <MenuItem icon="trash" text="Delete…" intent="danger" disabled={protectedEntry} onClick={() => open({action: 'delete'})}/>
+            <MenuItem icon={<FdoIcon name="removeFile" size={16}/>} text="Delete…" intent="danger" disabled={protectedEntry} onClick={() => open({action: 'delete'})}/>
             {editor && <>
                 <MenuDivider title="Edit"/>
                 {resolvedEditActions.map(item => <MenuItem key={item.id} icon={item.icon} text={item.text} label={item.shortcut}

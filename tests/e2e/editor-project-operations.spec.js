@@ -22,8 +22,23 @@ async function create(kind, name) {
 }
 
 test('project tools create directories, refactor paths, duplicate, delete, and navigate files', async () => {
+    const tools = page.getByRole('toolbar',{name:'Project actions'});
+    await expect(tools.locator('svg[data-fdo-icon]')).toHaveCount(5);
+    const filter = page.getByLabel('Filter project files');
+    const icon = page.locator('[data-fdo-icon="filter"]');
+    await expect.poll(async () => {
+        const field = await filter.boundingBox(), mark = await icon.boundingBox();
+        return mark.y >= field.y && mark.y + mark.height <= field.y + field.height &&
+            mark.x + mark.width < field.x + await filter.evaluate(el => parseFloat(getComputedStyle(el).paddingLeft));
+    }).toBe(true);
+    await expect(tools.getByRole('button',{name:'New file'})).toHaveCSS('width','28px');
     await expect(page.getByRole('button', {name:'Show dependencies and build output'})).toHaveCount(0);
     await expect(treeNode('node_modules')).toBeVisible();
+    for (const id of ['ts', 'tsx', 'package']) {
+        const image = tools.locator('..').locator('img[src$="/file_' + id + '.svg"]').first();
+        await expect(image).toHaveAttribute('alt', '');
+        await expect.poll(() => image.evaluate(node => node.complete && node.naturalWidth > 0)).toBe(true);
+    }
     await create('New file', 'shared/website-check-ui.ts');
     await page.evaluate(() => {
         window.__editorTestApi.createFile('/shared/website-check-ui.ts', `import {theme} from '../theme'; export const ui = theme;`);
@@ -35,6 +50,7 @@ test('project tools create directories, refactor paths, duplicate, delete, and n
     await create('New directory', 'empty');
     await expect.poll(() => page.evaluate(() => window.__editorTestApi.getState().workspaceTreeIds)).toContain('/shared/empty');
     await page.screenshot({animations: 'disabled', path: test.info().outputPath('before-move.png')});
+    await tools.locator('..').screenshot({animations:'disabled',scale:'css',path:test.info().outputPath('explorer-actions.png')});
 
     await treeNode('shared').click({button: 'right'});
     await expect(page.getByRole('menuitem', {name: 'Move…', exact: true})).toBeVisible();
@@ -50,6 +66,8 @@ test('project tools create directories, refactor paths, duplicate, delete, and n
 
     await page.keyboard.press('ControlOrMeta+p');
     await page.getByRole('textbox', {name: 'Search project files'}).fill('website-check');
+    await expect(page.getByRole('listbox', {name: 'Matching project files'}).locator('img').first())
+        .toHaveAttribute('src', /file_ts\.svg$/);
     await page.getByRole('textbox', {name: 'Search project files'}).press('Enter');
     await expect.poll(() => page.evaluate(() => window.__editorTestApi.getState().activeTabId)).toBe('/src/checks/website-check-ui.ts');
 
@@ -123,4 +141,25 @@ test('project tools create directories, refactor paths, duplicate, delete, and n
     await expect.poll(() => page.evaluate(() => window.__editorTestApi.getState().workspaceTreeIds)).toContain('/right-click-dir');
     await expectNoUnexpectedErrorToasts(page);
     await page.screenshot({animations: 'disabled', path: test.info().outputPath('project-tools.png')});
+});
+
+test('project tree distinguishes logic, components and compound filenames', async () => {
+    const files = {
+        'calculator.ts': 'ts', 'calculatorView.tsx': 'tsx',
+        'calculator.js': 'js', 'calculatorView.jsx': 'jsx',
+        'calculator.test.tsx': 'test', 'calculator.d.ts': 'types',
+    };
+    await page.evaluate(names => {
+        for (const name of names) window.__editorTestApi.createFile('/' + name, 'export {};');
+    }, Object.keys(files));
+    const filter = page.getByLabel('Filter project files');
+    await filter.fill('calculator');
+    for (const [name, type] of Object.entries(files)) {
+        const icon = treeNode(name).locator('..').locator('img');
+        await expect(icon).toHaveAttribute('src', 'static://assets/icons/files/file_' + type + '.svg');
+        await expect.poll(() => icon.evaluate(node => node.complete && node.naturalWidth > 0)).toBe(true);
+    }
+    await page.getByRole('toolbar', {name:'Project actions'}).locator('..')
+        .screenshot({animations:'disabled', scale:'css', path:test.info().outputPath('explorer-types.png')});
+    await filter.clear();
 });
