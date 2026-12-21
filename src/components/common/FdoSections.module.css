@@ -111,3 +111,27 @@
 .metric[data-tone=warning] > strong { color: var(--fdo-warning); }
 .metric[data-tone=danger] > strong { color: var(--fdo-danger); }
 .metric[data-tone=success] > strong { color: var(--fdo-good); }
+
+.group {
+    composes: tokens from "./FdoTokens.module.css";
+    display: grid;
+    grid-template-columns: minmax(0, 1fr);
+    align-content: start;
+    gap: var(--fdo-space-3);
+    min-width: 0;
+    padding: var(--fdo-space-3);
+    background: var(--fdo-bg);
+    border: 1px solid var(--fdo-line);
+    border-radius: var(--fdo-radius-panel);
+    overflow-wrap: anywhere;
+}
+.group > h3 {
+    display: flex;
+    align-items: center;
+    gap: var(--fdo-space-2);
+    margin: 0;
+    color: var(--fdo-ink);
+    font: var(--fdo-heading);
+}
+.group > h3 :global(.bp6-icon) { color: var(--fdo-accent); }
+.group .field { margin-block: 0; }

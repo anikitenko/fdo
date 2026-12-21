@@ -7096,7 +7096,7 @@ ${problemsContext}`);
                         </div>}
                     </div>
     );
-    const emptyThread = !conversation.length && !response && !isLoading && !error;
+    const emptyThread = !repairRun && !conversation.length && !response && !isLoading && !error;
     const dialogsVisible = taskActive && taskVisible;
     const showFloatingProgress = taskActive && (conversationView || reviewView) && isLoading && eventDocument !== document;
     const activityTimeline = hasActivity && <>
@@ -7263,8 +7263,11 @@ ${problemsContext}`);
                     if (change?.ok && (change.closed || change.pendingRevision || change.historical)) repairController?.reviewed?.(repairBrief.attemptId, change.issue);
                     setIssueReview(issueReviewController.current?.snapshot?.() || null);
                     const id = repairBrief.issueId;
-                    if (id) void defaultPluginIssuesClient().command({op: 'get', id}).then(result => {
-                        if (result?.ok) setIssueReviewRecord(result.issue);
+                    if (id && change?.ok && change.issue?.id === id && (change.closed || change.historical)) {
+                        setIssueReviewRecord(change.issue);
+                    } else if (id) void defaultPluginIssuesClient().command({op: 'get', id}).then(result => {
+                        if (result?.ok) setIssueReviewRecord(previous =>
+                            previous?.id === id && previous.revision <= result.issue.revision ? result.issue : previous);
                     });
                 }}
                 onApply={async () => {

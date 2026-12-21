@@ -1,6 +1,7 @@
 const {test, expect, _electron: electron} = require('@playwright/test');
 const {launchElectronApp, closeElectronApp} = require('./helpers/electronApp');
 
+const fs = require('node:fs');
 const decimalTests = require('../fixtures/plugin-issues/decimal-regression.cjs');
 
 async function repair({learning = false, compilerError = false, regression = false, invalid = false, detached = false, attach = false, revise = false, next = false}, check) {
@@ -78,7 +79,10 @@ async function repair({learning = false, compilerError = false, regression = fal
         await button('New issue').click();
         await page.getByLabel('Title', {exact: true}).fill('Decimal addition');
         await page.getByLabel('Acceptance criteria', {exact: true}).fill('Show the expected sum.');
-        await page.getByLabel('File paths', {exact: true}).fill('logic.ts');
+        const filePaths = page.getByLabel('File paths', {exact: true});
+        await filePaths.fill('logi');
+        await page.getByRole('option', {name: 'logic.ts', exact: true}).click();
+        await expect(filePaths).toHaveValue('logic.ts');
         if (attach) {
             const buffer = await page.screenshot({clip: {x: 0, y: 0, width: 16, height: 16}});
             await page.getByLabel('Select screenshot').setInputFiles({name: 'sum.png', mimeType: 'image/png', buffer});
@@ -187,7 +191,7 @@ for (const edit of [false, true])
             : 'detached review with screenshot, file, verification and reopen',
         async () => {
             test.setTimeout(60000);
-            await repair({detached: !edit, attach: !edit}, async ({button, page, editor, issue, content}) => {
+            await repair({detached: !edit, attach: !edit}, async ({button, page, editor, issue, content, app}) => {
                 await expect(button('Record manual check')).toBeVisible({timeout: 22000});
                 expect(await content()).toContain('Reviewed change');
                 await expect(button('Verify and close')).toBeDisabled();
@@ -209,11 +213,44 @@ for (const edit of [false, true])
                     expect(await content()).toContain('intervening');
                     expect((await issue()).status).toBe('needs_review');
                 } else {
-                    await button('Verify and close').click();
+                    await button('Verify and close').press('Enter');
                     await expect(button('Reopen issue')).toBeVisible();
+                    const title = page.getByRole('heading',{name:'Decimal addition',exact:true});
+                    await expect(title).toBeFocused();
+                    await expect(title).toHaveAccessibleDescription(/closed/i);
                     expect((await issue()).status).toBe('closed');
-                    await button('Reopen issue').click();
+                    const region = page.getByRole('region', {name: 'Review issue 1'});
+                    const win = await app.browserWindow(page);
+                    await win.evaluate(window => {
+                        window.setContentSize(720, 860);
+                        window.webContents.setZoomFactor(2);
+                    });
+                    await expect.poll(() => page.evaluate(() => window.innerWidth)).toBe(360);
+                    const evidence = async (state, scheme) => {
+                        // Electron's nativeTheme belongs to this isolated test process.
+                        await app.evaluate(({nativeTheme}, value) => {nativeTheme.themeSource = value;}, scheme);
+                        await expect(region).toHaveCSS('color-scheme', scheme);
+                        await expect(region.locator('button[data-variant="primary"]:visible')).toHaveCount(1);
+                        expect(await region.evaluate(node => node.scrollWidth <= node.clientWidth + 1)).toBe(true);
+                        // Wait for Blueprint color transitions and the Electron compositor.
+                        await page.evaluate(async () => {
+                            await Promise.allSettled(document.getAnimations()
+                                .filter(animation => animation instanceof CSSTransition)
+                                .map(animation => animation.finished));
+                            await new Promise(resolve => requestAnimationFrame(() => requestAnimationFrame(resolve)));
+                        });
+                        // CDP screenshots crop the viewport at non-default Electron zoom.
+                        const capture = await win.evaluate(async window => (await window.capturePage()).toPNG().toString('base64'));
+                        fs.writeFileSync(test.info().outputPath(state + '-360-' + scheme + '.png'),Buffer.from(capture,'base64'));
+                    };
+                    await button('Reopen issue').scrollIntoViewIfNeeded();
+                    await evidence('closed', 'dark');
+                    await button('Reopen issue').press('Enter');
+                    await expect(title).toBeFocused();
+                    await expect(title).toHaveAccessibleDescription(/historical/i);
                     await expect(button('Verify and close')).toBeDisabled();
+                    await region.getByText(/Previous verification is historical/).last().scrollIntoViewIfNeeded();
+                    await evidence('reopened', 'light');
                     expect((await issue()).status).toBe('open');
                 }
             });

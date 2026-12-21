@@ -212,3 +212,24 @@ test('moving between documents restores scroll positions after Chromium removes 
     expect(input.scrollTop).toBe(174);
     append.mockRestore();
 });
+
+test('detaching and docking keeps the last workspace control focused across toolbar actions', () => {
+    // createHTMLDocument has no browsing context and cannot receive focus.
+    const frame = document.body.appendChild(document.createElement('iframe'));
+    popup.document = frame.contentDocument;
+    render(layout(true));
+    const draft = screen.getByLabelText('Draft');
+    draft.focus();
+    const open = screen.getByRole('button',{name:'Open assistant window'});
+    open.focus();
+    fireEvent.click(open);
+    expect(popup.document.activeElement).toBe(draft);
+    const floating = within(popup.document.body);
+    const action = floating.getByRole('button',{name:'Review guide'});
+    action.focus();
+    const dock = floating.getByRole('button',{name:'Return to editor'});
+    dock.focus();
+    fireEvent.click(dock);
+    expect(document.activeElement).toBe(action);
+    frame.remove();
+});

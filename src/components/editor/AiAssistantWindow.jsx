@@ -31,7 +31,7 @@ function Appearance({preference, choose}) {
 
 // The portal target never changes. Moving this host between documents keeps
 // the assistant mounted, including its draft, IPC listeners and active request.
-export default function AiAssistantWindow({visible, focusRequest = 0, onReturnToTab, children, windowActions, onAppearanceChange}) {
+export default function AiAssistantWindow({visible, pluginName, focusRequest = 0, onReturnToTab, children, windowActions, onAppearanceChange}) {
     const [monitor, setMonitor] = useState(null);
     const commandRef = useRef(null);
     const brand = <div className={styles.brand}><AssistantMark/><strong>FDO</strong><span>/</span><strong>AI Coding Assistant</strong></div>;
@@ -48,6 +48,25 @@ export default function AiAssistantWindow({visible, focusRequest = 0, onReturnTo
     const dock = useRef(null);
     const popup = useRef(null);
     const restoreScroll = useRef(null);
+    const lastControl = useRef(null);
+    const rememberControl = event => {
+        if (!event.target.closest('[data-assistant-toolbar]')) lastControl.current = event.target;
+    };
+    const captureHandoff = () => {
+        const scroll = captureAssistantScroll(host);
+        const previous = lastControl.current;
+        const field = previous?.dataset.assistantInput;
+        return () => {
+            scroll();
+            const target = host.contains(previous) ? previous :
+                field && host.querySelector(`[data-assistant-input="${field}"]`);
+            if (!target || target.disabled || target.closest('[hidden], [inert]')) return;
+            const doc = host.ownerDocument;
+            if (doc.activeElement === doc.body || !host.contains(doc.activeElement)) {
+                target.focus({preventScroll: true});
+            }
+        };
+    };
     const [detached, setDetached] = useState(false);
     const [expanded, setExpanded] = useState(false);
     const expandLabel = expanded ? 'Show code' : 'Expand';
@@ -66,10 +85,11 @@ export default function AiAssistantWindow({visible, focusRequest = 0, onReturnTo
         host.className = `${styles.host} ${themeClass}`;
         host.dataset.bpColorScheme = theme;
         if (eventDocument !== document) {
+            eventDocument.title = ['AI Coding Assistant', pluginName, 'FDO'].filter(Boolean).join(' · ');
             eventDocument.body.classList.toggle(Classes.DARK, theme === 'dark');
             eventDocument.body.style.colorScheme = theme;
         }
-    }, [eventDocument, host, overlays, theme, themeClass]);
+    }, [eventDocument, host, overlays, theme, themeClass, pluginName]);
 
     useLayoutEffect(() => {
         // Restore after the receiving layout is visible. A native close while
@@ -84,7 +104,7 @@ export default function AiAssistantWindow({visible, focusRequest = 0, onReturnTo
         const child = popup.current;
         if (!child) return;
         popup.current = null;
-        if (mounted.current) restoreScroll.current = captureAssistantScroll(host);
+        if (mounted.current) restoreScroll.current = captureHandoff();
         cleanupPopup.current();
         dock.current?.appendChild(host);
         if (mounted.current) {setDetached(false); setEventDocument(document);}
@@ -157,7 +177,7 @@ export default function AiAssistantWindow({visible, focusRequest = 0, onReturnTo
                 cleanupPopup.current = () => {};
             };
             popup.current = child;
-            restoreScroll.current = captureAssistantScroll(host);
+            restoreScroll.current = captureHandoff();
             target.body.appendChild(host);
             setEventDocument(target); setDetached(true); setError('');
             child.focus();
@@ -186,10 +206,11 @@ export default function AiAssistantWindow({visible, focusRequest = 0, onReturnTo
         <div ref={dock} style={{display: visible && !detached ? 'flex' : 'none'}} className={styles.dock} aria-hidden={!visible || detached}/>
         {createPortal(<AssistantDetached.Provider value={detached}>
             <PortalProvider portalContainer={overlays}>
-                <div className={styles.content}>
+                <div className={styles.content} onFocusCapture={rememberControl}>
                     {detached && <header className={styles.windowToolbar} data-assistant-toolbar="">
-                        {brand}{commands}
-                        {appearance}
+                        {brand}
+                        {pluginName && <span className={styles.plugin} title={pluginName}>{pluginName}</span>}
+                        {commands}{appearance}
                         <WindowAction icon="code" label="Show IDE" onClick={showIde}/>
                         <WindowAction icon="minimize" label="Return to editor" onClick={returnToTab}/>
                     </header>}

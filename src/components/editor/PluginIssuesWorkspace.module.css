@@ -116,7 +116,7 @@
 .section p, .activity li { margin: 0; overflow-wrap: anywhere; white-space: pre-wrap; }
 .activity { list-style: none; margin: 0; padding: 0; display: grid; gap: 8px; }
 .activity li { padding-bottom: 8px; border-bottom: 1px solid var(--coding-line, var(--fdo-line)); }
-.form { display: grid; gap: 4px; }
+.form { display: grid; gap: var(--fdo-space-3); }
 .back { display: none; }
 .narrow .back, .workspace[data-narrow=true] .back { display: inline-flex; }
 .workspace[data-narrow=true] { grid-template-columns: minmax(0, 1fr); }

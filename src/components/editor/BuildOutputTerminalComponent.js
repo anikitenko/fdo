@@ -429,7 +429,7 @@ const BuildOutputTerminalComponent = ({selectedTabId, setSelectedTabId, codeEdit
                 <FailedCheckCapture kind="test" entries={testOutput} pluginName={virtualFS.pluginName}/>
                 <OutputPanel entries={testOutput} revealOnMount emptyMessage="Test output will be here..." />
             </>)}
-            <AiAssistantWindow onAppearanceChange={setAssistantTheme} windowActions={assistantWindow} visible={selectedTabId === 'ai-agent'} focusRequest={activityOpenRequest + selectionFocusRequest} onReturnToTab={() => setSelectedTabId('ai-agent')}>
+            <AiAssistantWindow pluginName={virtualFS.pluginName?.trim() || virtualFS.sandboxName} onAppearanceChange={setAssistantTheme} windowActions={assistantWindow} visible={selectedTabId === 'ai-agent'} focusRequest={activityOpenRequest + selectionFocusRequest} onReturnToTab={() => setSelectedTabId('ai-agent')}>
                 {({eventDocument, shellCommands, commandRef, monitor, showAssistant}) => <AiTaskWorkspace commandRef={commandRef} monitor={monitor} showAssistant={showAssistant} key={virtualFS.sandboxName} workspace={virtualFS.sandboxName}
                                     codeEditor={codeEditor} shellCommands={shellCommands} activityOpenRequest={activityOpenRequest}
                                     visible={selectedTabId === 'ai-agent' || eventDocument !== document}
@@ -439,11 +439,14 @@ const BuildOutputTerminalComponent = ({selectedTabId, setSelectedTabId, codeEdit
                                     onShowTests={() => setSelectedTabId('tests')}/>}
             </AiAssistantWindow>
             <PluginIssueCaptureHost workspace={virtualFS.sandboxName} pluginName={virtualFS.pluginName?.trim() || 'Untitled plugin'}
-                currentWorkspace={virtualFS.sandboxName}
+                currentWorkspace={virtualFS.sandboxName} getPaths={capturePaths}
                 onOpenIssue={() => setSelectedTabId('ai-agent')}/>
         </div>
     )
 }
+
+// Capture only path names. Reading editor models here would also snapshot unsaved content.
+const capturePaths = () => Object.keys(virtualFS.files || {}).filter(path => path.startsWith('/'));
 
 function FailedCheckCapture({kind, entries, pluginName}) {
     const failed = (entries || []).filter(entry => entry.error);

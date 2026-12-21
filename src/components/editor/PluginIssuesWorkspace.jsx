@@ -4,7 +4,8 @@ import {FdoEmptyState} from '../common/FdoSections';
 import {FdoField} from '../common/FdoField';
 import {FdoNotification, FdoProgress} from '../common/FdoFeedback';
 import {FdoEvidenceViewer} from '../common/FdoEvidenceViewer';
-import PluginIssueCaptureForm from './PluginIssueCaptureForm';
+import WorkspacePathInput from './WorkspacePathInput';
+import PluginIssueCaptureForm, {IssueFields} from './PluginIssueCaptureForm';
 import {AssistantInput} from './AssistantInput';
 import PluginIssueQueue from './PluginIssueQueue';
 import {queueProgress} from './utils/pluginIssueQueue';
@@ -58,32 +59,9 @@ function IssueStatus({status}) {
     return <FdoStatusBadge tone={pluginIssueStatusTone(status)}>{pluginIssueStatusLabel(status)}</FdoStatusBadge>;
 }
 
-function IssueForm({draft, errors, disabled, onChange, onSubmit, onCancel, submitLabel}) {
+function IssueForm({files, draft, errors, disabled, onChange, onSubmit, onCancel, submitLabel}) {
     return <form className={styles.form} onSubmit={event => {event.preventDefault(); onSubmit();}}>
-        <FdoField label="Title" error={errors.title}>
-            <AssistantInput value={draft.title} disabled={disabled} autoComplete="off"
-                onChange={event => onChange({title: event.target.value})}/>
-        </FdoField>
-        <FdoField label="Priority">
-            <AssistantInput as="select" value={draft.priority} disabled={disabled}
-                onChange={event => onChange({priority: event.target.value})}>
-                <option value="low">Low</option>
-                <option value="normal">Normal</option>
-                <option value="high">High</option>
-            </AssistantInput>
-        </FdoField>
-        <FdoField label="What happened" description="Optional. Leave blank to keep this observation missing.">
-            <AssistantInput as="textarea" rows={3} value={draft.observed} disabled={disabled}
-                onChange={event => onChange({observed: event.target.value})}/>
-        </FdoField>
-        <FdoField label="Acceptance criteria" description="Optional expected behavior.">
-            <AssistantInput as="textarea" rows={3} value={draft.expected} disabled={disabled}
-                onChange={event => onChange({expected: event.target.value})}/>
-        </FdoField>
-        <FdoField label="File paths" error={errors.paths} description="Optional workspace-relative paths, one per line.">
-            <AssistantInput as="textarea" rows={2} value={draft.paths} disabled={disabled}
-                onChange={event => onChange({paths: event.target.value})}/>
-        </FdoField>
+        <IssueFields {...{files, draft, errors, disabled, onChange}}/>
         <FdoActionBar label="Issue form actions" primary={
             <FdoButton primary type="submit" disabled={disabled} loading={disabled}>{submitLabel}</FdoButton>
         }>
@@ -108,6 +86,7 @@ export default function PluginIssuesWorkspace({
     const [ui, setUi] = useState(() => persist ? readPluginIssuesUi(workspace) : emptyPluginIssuesUi());
     const [issues, setIssues] = useState([]);
     const [queue, setQueue] = useState(null);
+    const [previewRows, setPreviewRows] = useState(null);
     const [queueView, setQueueView] = useState(null);
     const [evidenceOwner, setEvidenceOwner] = useState(null);
     const listRead = useRef(0);
@@ -167,10 +146,12 @@ export default function PluginIssuesWorkspace({
     // Keep the filter count and list in the same order as the host snapshot,
     // including the current item when it moves into Review.
     const queueItems = useMemo(() => {
-        if (!queue || !['running', 'paused', 'draft'].includes(queue.status)) return null;
+        const preview = !progress?.active && previewRows;
+        if (!preview && (!queue || !['running', 'paused', 'draft'].includes(queue.status))) return null;
         const byId = new Map(issues.map(issue => [issue.id, issue]));
-        return queue.entries.filter(row => row.result === 'pending').map(row => byId.get(row.id)).filter(Boolean);
-    }, [issues, queue]);
+        const rows = preview || queue.entries.filter(row => row.result === 'pending');
+        return rows.map(row => byId.get(row.id)).filter(Boolean);
+    }, [issues, queue, previewRows, progress?.active]);
     const visibleIssues = useMemo(() => ui.filter === 'Queue' && queueItems
         ? queueItems.filter(issue => pluginIssueMatchesQuery(issue, ui.query))
         : filterPluginIssues(issues, ui.filter, ui.query), [issues, ui.filter, ui.query, queueItems]);
@@ -791,7 +772,9 @@ export default function PluginIssuesWorkspace({
             </div>}
         </div>}
         {showDetail && <div ref={detailBox} className={styles.detail} tabIndex={-1} onScroll={rememberScroll}
-            aria-label={queueView ? 'Queue details' : ui.composing ? 'New issue' : selected ? 'Issue ' + selected.number : 'Issue detail'}>
+            aria-label={queueView ? 'Queue details' : ui.composing ? 'New issue' : briefing && selected ?
+                'Repair brief for issue ' + selected.number + (!selected.expected ? '. Confirm the expected outcome before sending.' : '') :
+                selected ? 'Issue ' + selected.number : 'Issue detail'}>
             <div className={styles.backRow}>
                 <button type="button" className={styles.back} onClick={() => {
                     setQueueView(null);
@@ -819,10 +802,10 @@ export default function PluginIssuesWorkspace({
             {error && status === 'ready' && !conflict && <FdoNotification intent="warning">{error}</FdoNotification>}
             {queueView ? <PluginIssueQueue key={queueView.nonce || 'queue'} pluginName={pluginName} issues={issues}
                 queue={queue} priority={queueView.priority} command={payload => api.command(payload)}
-                reload={reloadQueue} open={openIssue} proceed={proceed}/> :
+                reload={reloadQueue} open={openIssue} proceed={proceed} onPreview={setPreviewRows}/> :
             ui.composing ? <>
                 <p className={styles.plugin}>Saved locally for {pluginName}. A title is enough. Add a screenshot or a manual note.</p>
-                <PluginIssueCaptureForm pluginName={pluginName} sourceLabel={createDraft.source === 'screenshot' ? 'Screenshot' : 'Manual'}
+                <PluginIssueCaptureForm files={files} pluginName={pluginName} sourceLabel={createDraft.source === 'screenshot' ? 'Screenshot' : 'Manual'}
                     draft={{...createDraft, source: createDraft.source || 'manual'}} errors={formErrors} disabled={busy}
                     evidence={createEvidence} screenshotDraft={screenshotDraft} savedIssue={savedCapture}
                     onChange={changeCreate} onSubmit={saveCreate} onCancel={cancelCreate}
@@ -974,7 +957,7 @@ export default function PluginIssuesWorkspace({
                     <IssueStatus status={selected.status}/>
                 </div>
                 <h2>Edit issue</h2>
-                <IssueForm draft={editDraft} errors={formErrors} disabled={busy}
+                <IssueForm files={files} draft={editDraft} errors={formErrors} disabled={busy}
                     submitLabel="Save changes" onChange={changeEdit} onSubmit={saveEdit} onCancel={cancelEdit}/>
             </> : <>
                 <div className={styles.toolbar}>
@@ -1010,8 +993,7 @@ export default function PluginIssuesWorkspace({
                         {replaceTarget && <form className={styles.replaceForm} onSubmit={event => {event.preventDefault(); submitReplace();}}>
                             <FdoField label="Replace from workspace path" error={replaceError}
                                 description="Replace uses a workspace file. Evidence stays on this device.">
-                                <AssistantInput value={replacePath} disabled={busy} autoComplete="off"
-                                    onChange={event => setReplacePath(event.target.value)}/>
+                                <WorkspacePathInput files={files} value={replacePath} disabled={busy} onChange={setReplacePath}/>
                             </FdoField>
                             <FdoActionBar label="Replace evidence" primary={
                                 <FdoButton primary type="submit" disabled={busy}>Replace evidence</FdoButton>

@@ -1,5 +1,13 @@
 # AI Coding Assistant reliability checks
 
+## Plugin Factory acceptance
+
+Run the [offline acceptance matrix](PLUGIN_FACTORY_ACCEPTANCE.md) with isolated profiles. Keep provider smoke tests separate. A captured problem belongs to one plugin and can outlive a failed, stopped or rejected task. Only the reviewed inputs can be sent. Attachment data, screenshots and provider output do not grant write permission.
+
+- When required context cannot fit, reduce the file scope or the criteria, or review a larger destination. Shortening optional evidence alone cannot resolve a required-context failure. Check the explanation beside **Confirm linked task**.
+- A restarted queue is paused. Inspect the active issue and checkpoint before resuming. Confirm the current workspace, SDK, evidence and destination. Completed files must stay out of subsequent dispatches. Stopping the queue and stopping the current request are independent actions.
+- Require current test or manual evidence and developer confirmation before closure. A restored or edited workspace invalidates stale results. Reopen preserves the previous decision. **Memory & Knowledge → Learning analytics** separates unique issues from attempts. Disabled or full storage cannot prevent saving and verifying an issue.
+
 ## Paired memory checks
 
 Run [the coding memory benchmark](ai-memory-benchmark.md) with `npm run test:memory-benchmark`. It exercises API and CLI dispatch locally without credentials and verifies candidate behavior separately from retrieval.

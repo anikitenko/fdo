@@ -1,34 +1,54 @@
+.dialog:global(.bp6-dialog) {
+    width: 580px;
+    padding: 0;
+    max-height: calc(100dvh - 48px);
+    margin: 24px auto;
+    overflow: hidden;
+}
+.dialog :global(.bp6-dialog-header) { flex-shrink: 0; }
+.body {
+    min-height: 0;
+    overflow: auto;
+    scroll-padding: 12px;
+}
+.body > [role=alert] { margin: 12px 16px; color: var(--fdo-danger); }
 .form {
     composes: tokens from "../common/FdoTokens.module.css";
     display: grid;
-    gap: 8px;
+    grid-template-columns: minmax(0, 1fr);
+    gap: var(--fdo-space-3);
+    padding: var(--fdo-space-3);
+    border-radius: var(--fdo-radius-panel);
     min-width: 0;
-    color: var(--coding-ink, var(--fdo-ink));
+    color: var(--fdo-ink);
     font: var(--fdo-text);
+    background: var(--fdo-rail);
 }
-.meta, .actions, .evidenceActions, .success {
+.form h2 { margin: 0; font: var(--fdo-title); }
+.meta, .actions, .evidenceActions {
     display: flex;
     flex-wrap: wrap;
     align-items: center;
-    gap: 8px;
+    gap: var(--fdo-space-2);
     min-width: 0;
 }
+.meta { justify-content: space-between; }
+.meta > strong::first-letter { text-transform: uppercase; }
 .plugin, .source, .hint {
     margin: 0;
-    color: var(--coding-muted, var(--fdo-muted));
+    color: var(--fdo-muted);
     font: var(--fdo-caption);
     overflow-wrap: anywhere;
 }
-.picker {
-    display: grid;
-    gap: 8px;
-    padding: 8px 0;
-}
+.form .footer { margin: 0; }
 .item {
     display: grid;
-    gap: 6px;
-    padding: 8px 0;
-    border-bottom: 1px solid var(--coding-line, var(--fdo-line));
+    grid-template-columns: minmax(0, 1fr);
+    gap: var(--fdo-space-2);
+    padding: var(--fdo-space-3);
+    background: var(--fdo-rail);
+    border-radius: var(--fdo-radius);
+    border: 1px solid var(--fdo-line);
 }
 .item pre, .preview {
     margin: 0;
@@ -36,11 +56,13 @@
     overflow-wrap: anywhere;
     font: var(--fdo-caption);
 }
-.preview img {
-    max-width: 100%;
-    height: auto;
-}
+.item pre { padding: 8px; border-radius: var(--fdo-radius); background: var(--fdo-code); }
+.preview img { display: block; margin-top: 6px; max-width: 100%; height: auto; border-radius: var(--fdo-radius); }
+.evidenceActions button { flex: 1 0 auto; }
 .form :is(button, input, select, textarea):focus-visible {
     outline: 2px solid var(--fdo-focus);
     outline-offset: -2px;
+}
+@media (max-height: 360px) {
+    .dialog:global(.bp6-dialog) { max-height: calc(100dvh - 16px); margin-block: 8px; }
 }

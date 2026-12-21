@@ -100,6 +100,9 @@ test('a store notification racing the start refresh opens the current brief exac
     const onLinkedRepair = jest.fn();
     setup({queueRequest:{priority:'high',nonce:1}, onQueueRequestHandled:jest.fn(), onLinkedRepair});
     await screen.findByRole('button',{name:'Start queue'});
+    expect(button(/^Queue\s*3$/)).toHaveAttribute('aria-pressed','true');
+    expect(screen.queryByText('No matching issues')).toBeNull();
+    expect(within(screen.getByRole('group',{name:'Issue list'})).getAllByRole('button')).toHaveLength(3);
     click('Start queue');
     const brief = await screen.findByRole('textbox',{name:'Repair brief'});
     expect(superseded).toBe(true);

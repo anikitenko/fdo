@@ -14,6 +14,22 @@ With the project dependencies installed, run `npm run design:gallery` and open `
 
 Run `npm run test:design` with Playwright Chromium available. It builds the file, tests it in both color schemes and at 360 CSS pixels, and writes screenshots to `test-results-design/verification`.
 
+## Visual separation and autocomplete
+
+**Three or more sections without visible separation are an anti-pattern.** Group related fields together. Give each distinct subject a heading and a visible boundary in both themes. Use a padded surface with a subtle outline for independent groups, or dividers between related rows. Leave room on both sides of the boundary for text, actions and keyboard focus. A change in font weight or color alone is insufficient. Keep one scroll owner and verify that the action bar never covers instructions.
+
+- **Full picker** — use the existing `@` and `$` menus in the composer when developers need to browse context, attachments or skills.
+- **Compact autocomplete** — for a single-purpose field, show matching choices directly below the input. Keep focus in the field. Use the arrow keys to move, Enter or a click to accept, Escape to dismiss and Tab to leave. In a multiline path field, replace only the active line. Allow free text and preserve other paths. A suggestion never attaches, reads or sends the file.
+
+## Plugin Factory reference
+
+In the offline gallery, switch **Issue examples** between **Populated**, **Empty** and **Load error**. Use Retry, keyboard navigation, Queue and Back to issues in both themes. Check [the acceptance matrix](PLUGIN_FACTORY_ACCEPTANCE.md) for the editor, companion and task monitor.
+
+- Keep one scroll owner per pane. In a short editor, allow the list header and filters to scroll with the issues. An issue row must contain its title, priority, source and status without overlapping the next row.
+- Use teal for the primary decision and violet for queue and knowledge indicators. Keep status text visible. Pair a disabled confirmation with an accessible reason close to the decision. Keep approval, Apply and verification distinct.
+- In the monitor and sidebar, use a short action such as **Clarify outcome**. Keep the complete reason, current item and next item inside Queue. Preserve focus and reading position when returning to a selected issue.
+- At 360 CSS pixels and 200% zoom, check keyboard reachability, wrapping and return paths. Use the existing System, Light and Dark controls. Gallery accessibility assertions supplement a manual screen reader pass.
+
 ## Visual reference
 
 The screenshots show isolated test workspaces and deterministic provider responses. They capture the Electron surfaces and the separate [Light component gallery](assets/assistant/gallery-light.png).
@@ -92,14 +108,15 @@ Import named components from [src/components/common](../src/components/common). 
 
 | Component | Contract |
 | --- | --- |
+| `FdoSectionGroup` | Group one subject with a title, optional Blueprint icon, 12 px inset and a visible boundary. A group can also use the heading of its embedded disclosure or summary. |
 | `FdoSectionNav` | Pass a named navigation region, labeled items, current value, change handler and receiving document. Optional utilities appear under **More**. Set `--fdo-nav-utilities: 0` while the same destinations are visible in a sidebar. |
 | `FdoIconButton` | Supply an action label and a Blueprint icon. Use pressed state for toggles. |
 | `FdoField` | Wrap one labelable control. Source, help and error extend its description. Pass a visible label that matches the accessible name. |
 | `FdoMarkdown` | Render partial streams literally. Format complete responses with raw HTML parsing disabled. |
 | `FdoCodeBlock` | Highlight recognized languages, preserve source and contain overflow. Copy uses the containing window and reports failure. |
 | `FdoVerificationSummary` | Supply a report for the current attempt. Use the compact link for navigation or the full results with expandable evidence. |
-| `FdoActionBar` | Supply an accessible group label, scope, secondary actions and one primary action. Use sticky placement for long reviews. |
-| `FdoOptionList` | Supply filtered options, a selected index and a selection callback. The input owns focus and keyboard handling. Connect it to the list and use `fdoOptionId` for the active descendant. |
+| `FdoActionBar` | Supply an accessible group label, scope, secondary actions and one primary action. Use sticky placement only when there is room to keep the guidance and focused controls unobscured. |
+| `FdoOptionList` | Use `compact` for inline suggestions. Supply filtered options, a selected index and a selection callback. The input owns focus and keyboard handling. Connect it to the list and use `fdoOptionId` for the active descendant. |
 | `FdoApprovalPanel` | Keep evidence and scope next to the action bar. The caller revalidates the permission and destination. |
 | `FdoTaskStatus` | Render a text label and semantic tone. Pass the status of the owning task. |
 | `FdoMetric` | Name the measurement, period and denominator. Preserve zero and identify unavailable data. |

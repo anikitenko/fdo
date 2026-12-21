@@ -12,7 +12,7 @@ const ref = ({id,revision}) => ({id,revision});
 const pending = 'pending';
 const labels = {verified:'verified', pending:'waiting', interrupted:'interrupted', skipped:'skipped'};
 
-export default function PluginIssueQueue({issues, queue, priority, pluginName, command, reload, open, proceed}) {
+export default function PluginIssueQueue({issues, queue, priority, pluginName, command, reload, open, proceed, onPreview}) {
     const [error,setError] = useState('');
     const [busy,setBusy] = useState(false);
     const submitting = useRef(false);
@@ -33,6 +33,10 @@ export default function PluginIssueQueue({issues, queue, priority, pluginName, c
     }, [busy, restore]);
     const [draft,setDraft] = useState(() => priority && !queueProgress(queue,issues)?.active ?
         priorityPreview(issues,priority).selected.map(ref) : null);
+    useLayoutEffect(() => {
+        onPreview?.(draft);
+        return () => onPreview?.(null);
+    }, [draft, onPreview]);
     const [newRun,setNewRun] = useState(false);
     const progress = queueProgress(queue,issues);
     const active = progress?.active;
@@ -133,8 +137,9 @@ export default function PluginIssueQueue({issues, queue, priority, pluginName, c
                     !issue.relativePaths?.length ? 'Files required' : !issue.expected ? 'Clarification required' : '';
                 const label = '#' + (issue?.number || row.number);
                 return <li key={row.id} className={styles.line} aria-current={isCurrent ? 'step' : undefined}>
-                    <span className={styles.index}>{index + 1}</span>
+                    <span className={styles.index} aria-hidden="true">{index + 1}</span>
                     <button data-queue-issue={row.id} className={styles.title} type="button" disabled={!issue || busy} onClick={() => open(issue)}>
+                        <span className={styles.announcement}>Position {index + 1} of {rows.length}. </span>
                         {label} {issue?.title || 'Unavailable issue'}
                         <small>{issue && pluginIssuePriorityLabel(issue.priority)}
                             {!planning && ' · ' + (isCurrent ? 'Current' : historical ? 'Historical verification' : labels[row.result])}

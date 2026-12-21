@@ -5,6 +5,19 @@ patterns, see the [FDO Design System reference](FDO_DESIGN_SYSTEM.md).
 
 Deployment tooling is shared with AI Coding and Live UI: see [Deployment authoring workflow](DEPLOYMENT_AUTHORING.md) for source review, tool editing, authentication and recovery.
 
+## Track plugin issues
+
+In **AI Coding Assistant → Issues**, save a problem while testing a plugin. An issue records what went wrong and the expected behavior. Each confirmed repair creates a linked task for that attempt. You can stop the task and keep the report, evidence and earlier decisions.
+
+1. Choose **Report issue** in preview, save a failed check or a conversation message, convert a review finding, or choose **New issue**. Review screenshots for private data before attaching them. Reports and evidence stay in the plugin's local store. Saving a report does not save unsaved source changes. Use a snapshot to keep editor changes across restarts.
+2. Select **Ask AI to fix**. Check the expected behavior, file scope, destination, context and selected evidence. Review and confirm the brief. Sending a request, applying a proposal and closing an issue are separate decisions.
+3. For multiple reports, open **Queue**, add a priority and review the order. **Start queue** freezes the selection. Check **Needs you** for clarification, approvals and interruptions. After verification, use **View queue** to review the next issue.
+4. After an interruption, inspect the saved work before choosing **Resume**. A changed workspace may require a fresh brief. Choose **Request changes** for a new attempt, or verify the applied files against each criterion and explicitly close. Reopening preserves the earlier history and withdraws its support for learning.
+
+Under **Related files**, type part of a filename or folder. Use ↑ and ↓ to choose a match and Enter to insert it, or click the path. Escape dismisses the list. You can enter any valid workspace-relative path, one per line. Choosing a path changes only that line and leaves the file contents private.
+
+See [Plugin Factory repair and review](PLUGIN_FACTORY_REPAIR.md) for the evidence picker, test selection, recovery and local learning controls.
+
 ## FDO AI Gateway response protocol
 
 See the [AI Gateway architecture and Mermaid diagrams](ai-gateway.md#how-the-desktop-gateway-works) for the full request path, a Agent mode ZIP repair and the boundary between recovery data and diagnostic traces.
