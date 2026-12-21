@@ -47,10 +47,11 @@ export function openRepair(store, context, options) {
         if (task.repair.issueAttempt !== options.issueAttempt) throw new Error('Return to the linked issue to resume this repair.');
         const reason = blocker(task, context) || historyBlocker(task, options.requirements, options.paths);
         if (reason) throw new Error(reason);
-        if ((task.repair.imageFingerprint || '') !== (context.imageFingerprint || '')) {
+        const validationOnly = !!task.repair.flow?.staged;
+        if (!validationOnly && (task.repair.imageFingerprint || '') !== (context.imageFingerprint || '')) {
             throw new Error('Reattach the original screenshot to resume this repair.');
         }
-        if ((task.repair.contextFingerprint || '') !== (context.contextFingerprint || '')) {
+        if (!validationOnly && (task.repair.contextFingerprint || '') !== (context.contextFingerprint || '')) {
             throw new Error('Reattach the same message references in the original order to resume this repair.');
         }
         save({}); // Claim this exact revision before restoring a decision or dispatching.
@@ -89,7 +90,7 @@ export function repairCommand(store, context, command) {
     if (command.op === 'discard') return store.discard(key, command.token);
     const task = store.inspect(key);
     if (command.op === 'inspect' && task?.repair?.issueAttempt) return null;
-    const lostBaseline = task?.repair?.history && !task.repair.completed.length && !task.repair.pending.length;
+    const lostBaseline = task?.repair?.history && !task.repair.flow?.staged && !task.repair.completed.length && !task.repair.pending.length;
     const review = lostBaseline ? 'The proposal broke a passing workspace test. Review a fresh repair.' : '';
     if (command.op === 'inspect') return task && {...task, reason: blocker(task, context) || review};
     assertTask(task, command.token);
@@ -124,7 +125,11 @@ export function repairCommand(store, context, command) {
     const stale = historyBlocker(task, requirements ?? null);
     if (stale) throw new Error(stale);
     if (command.op === 'validate') {
-        if (candidate === state.candidate) return {...token(task), passed: state.checks};
+        if (state.flow && state.flow.phase !== 'ready') throw new Error('Review the failed checks before applying.');
+        if (state.flow && workspaceRevision(proposal) !== workspaceRevision(state.completed)) {
+            throw new Error('The validated proposal changed. Review a fresh repair.');
+        }
+        if (!state.flow && candidate === state.candidate) return {...token(task), passed: state.checks};
         // Keep the latest normalized drafts, including corrections from a
         // validation retry. A supplemental manifest is host-derived on resume.
         const completed = filesOnly(proposal.filter(file => state.paths.includes(file.path)));

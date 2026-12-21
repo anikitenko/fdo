@@ -1,3 +1,12 @@
+import {fingerprintText} from './workspaceFingerprint';
+
+// Compare a fresh Apply run to the checked draft even after the queue has
+// advanced. Never copy test titles or diagnostics into task presentation state.
+export function testExecutionFingerprint(results) {
+    const entries = indexTestExecutions(results);
+    return entries ? fingerprintText(JSON.stringify([...entries.keys()].sort())) : null;
+}
+
 // A complete execution has one result per identity. A newly passing case
 // cannot compensate for losing an old pass or dropping a failed check.
 export function compareTestExecutions(before, after) {

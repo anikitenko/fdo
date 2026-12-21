@@ -1,0 +1,223 @@
+/** @jest-environment node */
+import fs from 'node:fs';
+import {execFileSync} from 'node:child_process';
+import {extractCodexJsonEventText} from '../../src/utils/ai/codex/codexCliJson';
+import AiProviderClient from '../../src/utils/ai/providers/aiProviderClient';
+import {sendCodingLlmRequest} from '../../src/utils/ai/generation/codingLlmRequest';
+import {consume, ollamaEvents, responseFor} from '../helpers/aiProviderWire';
+import path from 'node:path';
+import os from 'node:os';
+import {createCoreTaskStore} from '../../src/utils/ai/gateway/coreTasks';
+import {openRepair, repairCommand} from '../../src/utils/ai/gateway/repairTasks';
+import {collectRepairObservations} from '../../src/utils/ai/gateway/repairObservations';
+import {testExecutionFingerprint} from '../../src/components/editor/utils/aiTestRepairProgress';
+import {recoveryFacts, runRepairFlow} from '../../src/utils/ai/gateway/repairFlow';
+import {createRepairGuard} from '../../src/utils/ai/gateway/repairGuard';
+import {guardedRepair} from '../../src/components/editor/utils/repairGuard';
+
+const proposal = n => [{path:'/logic.ts',content:'export const n = '+n+';'}];
+const files = [...proposal(0),{path:'/proof.test.ts',content:'// private suite'}];
+const rows = n => Array.from({length:16},(_,i)=>({file:files[1].path,name:'private control '+i,passed:i<n}));
+const ctx = {workspace:'rose',files,snapshot:'snap',sdk:'sdk-1',policy:'granted'};
+const options = {paths:['/logic.ts'], request:'Fix pricing'};
+let dir, job, driver, reports;
+const store = () => createCoreTaskStore(dir);
+const inspect = () => store().inspect(['editor','rose']).repair;
+beforeEach(() => {
+    dir = fs.mkdtempSync(path.join(os.tmpdir(),'fdo-flow-'));
+    job = openRepair(store(),ctx,options);
+    reports = [];
+    driver = {
+        task:job, workspace:files, destination:'route', assertActive:jest.fn(),
+        authorize:jest.fn(async () => true), canRecover:() => null,
+        reproduce:jest.fn(async () => ({results:rows(9)})),
+        publish:report => reports.push(report),
+        propose:jest.fn(async ({feedback}) => proposal(feedback ? 16 : 13)),
+        validate:jest.fn(async (draft,guard,attemptId) => {
+            await guard('checks');
+            const n = Number(draft[0].content.match(/\d+/)[0]);
+            const results = rows(n);
+            const checks = ['source','publishing','types','contracts','build','tests']
+                .map(id => ({id,status:id==='tests' && n<16 ? 'failed' : 'passed'}));
+            const observations = collectRepairObservations({workspaceFiles:files,files:draft,scope:options.paths,
+                taskId:driver.task.record.id,attemptId}, {checks,tests:{results}});
+            return {checks,observations,results,errors:n<16 ? ['private error'] : []};
+        }),
+    };
+});
+afterEach(()=>fs.rmSync(dir,{recursive:true,force:true}));
+
+test.each([false,true])('checks and corrects on isolated bytes before Review, linked=%s',async linked => {
+    if (linked) driver.task=openRepair(store(),ctx,{...options,issueAttempt:'a1'});
+    const original = JSON.stringify(files);
+    const result = await runRepairFlow(driver);
+    expect(result.files).toEqual(proposal(16));
+    expect(result.report).toMatchObject({phase:'ready',baseline:'failing',round:2,retained:9,fixed:7,broken:0});
+    expect(driver.propose).toHaveBeenCalledTimes(2);
+    expect(driver.propose.mock.calls[1][0].workspace[0]).toEqual(proposal(13)[0]);
+    expect(driver.propose.mock.calls[1][0].feedback).toMatch(/4 fixed/);
+    expect(JSON.stringify([reports,driver.propose.mock.calls[1][0].feedback])).not.toMatch(/private|export const/);
+    expect(driver.authorize).toHaveBeenCalledWith('retry');
+    expect(new Set(reports.map(r=>r.transition)).size).toBe(reports.length);
+    expect(inspect().history.total).toBe(2);
+    expect(inspect().applying).toBe(false);
+    expect(JSON.stringify(files)).toBe(original);
+    if (!linked) {
+        expect(()=>repairCommand(store(),{...ctx,files:[...files,...proposal(1)]},{op:'validate',token:job.token,
+            proposal:result.files})).toThrow(/changed/);
+    }
+});
+
+test.each(['checks','budget'])('respects %s without resending a restored proposal',async reason=>{
+    driver.canRecover = () => reason;
+    const draft = await runRepairFlow(driver);
+    expect(draft.report).toMatchObject({reason,remaining:3});
+    driver.task = openRepair(store(),ctx,{resume:job.token});
+    expect(await runRepairFlow(driver)).toEqual(draft);
+    expect(driver.propose).toHaveBeenCalledTimes(1);
+});
+
+test('resumes interrupted validation without re-sending or spending a retry',async ()=>{
+    driver.validate.mockRejectedValueOnce(new Error('shutdown'));
+    await expect(runRepairFlow(driver)).rejects.toThrow('shutdown');
+    expect(inspect().flow.staged).toEqual(proposal(13));
+    driver.task = openRepair(store(),ctx,{resume:job.token});
+    expect((await runRepairFlow(driver)).report.phase).toBe('blocked');
+    expect(driver.propose).toHaveBeenCalledTimes(1);
+    expect(driver.reproduce).toHaveBeenCalledTimes(1);
+});
+
+test('a stop during the provider request discards the response',async ()=>{
+    let stopped = false;
+    driver.assertActive = () => {if (stopped) throw new Error('stop');};
+    let resolve,started;
+    const sending = new Promise(done=>{started=done;});
+    driver.propose = () => new Promise(done=>{resolve=done;started();});
+    const pending = runRepairFlow(driver);
+    await sending;
+    stopped = true;
+    resolve(proposal(16));
+    await expect(pending).rejects.toThrow('stop');
+    expect(inspect()).toMatchObject({completed:[],flow:{phase:'stopped'}});
+    expect(driver.validate).not.toHaveBeenCalled();
+});
+
+test('revoked retry permission pauses with measured results intact', async ()=>{
+    driver.authorize = action => action !== 'retry';
+    await expect(runRepairFlow(driver)).rejects.toThrow(/permissions/);
+    expect(inspect()).toMatchObject({completed:proposal(13),flow:{phase:'paused',reason:'stale'}});
+    expect(driver.propose).toHaveBeenCalledTimes(1);
+});
+
+test('only the owning window can confirm a step, and cancellation expires the challenge',async ()=>{
+    const host = createRepairGuard();
+    const owner = {}, other = {};
+    let receive;
+    const off = jest.fn();
+    const agent = {on:{streamDelta:fn=>{receive=fn;return off;}},gatewayTask:reply=>host.answer(owner,reply)};
+    await guardedRepair(agent,{requestId:'r',repairTask:{},repairPolicy:[{}]},action=>action==='read',async input=>{
+        expect(input.guardedRepair).toBe(true);
+        const ask = action=>host.ask(owner,'r',action,msg=>{
+            expect(host.answer(other,{...msg,valid:true})).toBe(false);
+            receive(msg);
+        });
+        expect(await ask('read')).toBe(true);
+        expect(await ask('send')).toBe(false);
+        const pending = host.ask(owner,'r','checks',()=>{});
+        host.cancel('r');
+        expect(await pending).toBe(false);
+    });
+    expect(off).toHaveBeenCalledTimes(1);
+});
+
+test.each(['ollama','codex-cli'])('scripted %s failure and correction keep the original scope', async transport => {
+    // Exercise the provider wire parsers with synthetic replies, without credentials.
+    const replies = [13,16].map(n => JSON.stringify(proposal(n)));
+    driver.propose = jest.fn(async ({feedback,guard}) => {
+        await guard('send');
+        const reply = replies.shift();
+        if (transport === 'codex-cli') {
+            const script = "console.log(JSON.stringify({type:'item.completed',item:{type:'agent_message',text:process.argv[1]}}))";
+            const line = execFileSync(process.execPath,['-e',script,reply],{encoding:'utf8', input:feedback || options.request});
+            return JSON.parse(extractCodexJsonEventText(line));
+        }
+        const client = new AiProviderClient({service:'ollama',model:'fixture',baseUrl:'http://localhost:11434',
+            fetchImpl:async () => responseFor(ollamaEvents(reply),'ollama',true)});
+        const stream = await sendCodingLlmRequest(client,feedback || options.request);
+        return JSON.parse((await consume(stream)).complete.content);
+    });
+    const result = await runRepairFlow(driver);
+    expect(result.report.phase).toBe('ready');
+    expect(driver.propose).toHaveBeenCalledTimes(2);
+    expect(driver.validate).toHaveBeenCalledTimes(2);
+    expect(result.files).toEqual(proposal(16));
+    expect(inspect().applying).toBe(false);
+});
+
+test('runner failure pauses before any model call and resumes at reproduction',async ()=>{
+    driver.reproduce.mockResolvedValueOnce({runnerUnavailable:true});
+    await expect(runRepairFlow(driver)).rejects.toThrow(/unavailable/);
+    expect(inspect().flow).toMatchObject({phase:'paused',reason:'unavailable'});
+    expect(driver.propose).not.toHaveBeenCalled();
+    driver.task=openRepair(store(),ctx,{resume:job.token});
+    expect((await runRepairFlow(driver)).report.phase).toBe('ready');
+    expect(driver.reproduce).toHaveBeenCalledTimes(2);
+});
+
+test('a regression retains the best candidate and labels discarded evidence',async ()=>{
+    driver.propose.mockResolvedValueOnce(proposal(13)).mockResolvedValueOnce(proposal(6));
+    const result = await runRepairFlow(driver);
+    expect(result.report).toMatchObject({phase:'blocked',rolledBack:true,broken:3,reason:'repeat'});
+    expect(result.files).toEqual(proposal(13));
+    expect(inspect().history.total).toBe(2);
+});
+
+test('approval requires exact checked bytes and a new round of checks',async ()=>{
+    const result = await runRepairFlow(driver);
+    const send = (op,token,proposal=result.files) => repairCommand(store(),ctx,{op,token,proposal,
+        requirements:{requiredInteractionPaths:[],requiredTestRuns:[]}});
+    expect(()=>send('validate',job.token,proposal(7))).toThrow(/proposal changed/);
+    const validation=send('validate',job.token);
+    expect(validation.passed).toEqual([]);
+    expect(()=>send('apply',validation)).toThrow(/validation/);
+});
+
+test('changed or duplicated test identities invalidate the Apply evidence', async () => {
+    const {report} = await runRepairFlow(driver);
+    const outcomes = rows(16);
+    expect(report.suite).toBe(testExecutionFingerprint(outcomes.reverse()));
+    outcomes[0].name = 'renamed';
+    expect(report.suite).not.toBe(testExecutionFingerprint(outcomes));
+    outcomes[0].name = outcomes[1].name;
+    expect(testExecutionFingerprint(outcomes)).toBeNull();
+});
+
+test('recovery only carries measured numbers and diagnostic coordinates', () => {
+    const facts = recoveryFacts({round:2, fixed:1, broken:0, remaining:3},[
+        {outcome:'failed', stage:'tests', comparison:{actual:{type:'number',value:'6'},expected:{type:'number',value:'5'}}},
+        {outcome:'failed', stage:'tests', comparison:{actual:{type:'string',value:'hidden'},expected:{type:'string',value:'secret'}}},
+        {outcome:'failed', stage:'types', diagnostic:{code:2322,line:8,column:3,file:'/private.ts',message:'raw data'}},
+    ]);
+    expect(facts).toContain('TS2322 at 8:3');
+    expect(facts).toContain('Expected 5, observed 6');
+    expect(facts).not.toMatch(/hidden|secret|private|raw data/);
+});
+
+test('a destination change and expanded scope cannot validate or dispatch a correction',async ()=>{
+    driver.propose.mockResolvedValueOnce([{path:'/unapproved.ts',content:'// wrong file'}]);
+    await expect(runRepairFlow(driver)).rejects.toThrow(/scope changed/);
+    expect(inspect().flow.phase).toBe('blocked');
+    driver.task=openRepair(store(),ctx,{resume:job.token});
+    driver.destination = 'other';
+    await expect(runRepairFlow(driver)).rejects.toThrow(/destination/);
+    expect(driver.propose).toHaveBeenCalledTimes(1);
+    expect(driver.validate).not.toHaveBeenCalled();
+});
+
+test('a repeated failure stops the loop and retains the best draft',async ()=>{
+    driver.propose.mockResolvedValue(proposal(13));
+    const result = await runRepairFlow(driver);
+    expect(result.report).toMatchObject({phase:'blocked',reason:'repeat'});
+    expect(inspect().history.attempts.at(-1).recurrence).toBe(2);
+    expect(driver.propose).toHaveBeenCalledTimes(2);
+});

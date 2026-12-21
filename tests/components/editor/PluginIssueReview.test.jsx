@@ -163,3 +163,16 @@ test('a repeated failure can be included again without duplicating feedback or r
     expect(request).not.toHaveBeenCalled();
     expect(onApply).toHaveBeenCalledTimes(1);
 });
+
+test('pre-apply failures block writes and can be added to feedback without sending', () => {
+    const {controller, issue, session} = reviewSetup();
+    const apply = jest.fn();
+    render(<PluginIssueReview issue={issue} session={session} controller={controller}
+        attempt={issue.attempts[0]} onApply={apply} repairReport={{phase:'blocked', reason:'checks', round:1,
+            gates:[['types','failed'],['build','blocked']],baseline:'failing'}}/>);
+    expect(screen.getByRole('button',{name:'Apply proposed changes'})).toBeDisabled();
+    fireEvent.click(screen.getByRole('button',{name:'Add check results to feedback'}));
+    expect(screen.getByDisplayValue(/Fix TypeScript/)).toBeVisible();
+    expect(apply).not.toHaveBeenCalled();
+    expect(screen.getByRole('button',{name:'Request changes'})).toBeEnabled();
+});

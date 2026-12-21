@@ -20,7 +20,19 @@ const question = z.strictObject({question: text, options: z.array(text).max(8),
 const usage = z.strictObject({started: z.array(id), requests: count, tokens: count, elapsed: count,
     cost: z.number().nonnegative(), ceiling: z.number().nonnegative().optional(), inFlight: count.optional()});
 const proposal = z.strictObject({path: id, content: z.string().max(120000)});
+const flow = z.strictObject({
+    phase: z.enum(['reproduce','propose','validate','recover','ready','blocked','paused','stopped','failed']),
+    transition: id, dispatch: id.optional(), round: count, destination: id,
+    baseline: z.enum(['pending','unavailable','passing','failing']),
+    reason: z.enum(['permission','unavailable','scope','budget','stale','question','checks','repeat','cancelled','interrupted']).optional(),
+    gates: z.array(z.tuple([id, z.enum(['passed','failed','not-run','blocked','stale','skipped'])])),
+    suite: id.optional(), measured: z.boolean().optional(), rolledBack: z.boolean().optional(),
+    retained: count, fixed: count, broken: count, remaining: count,
+    // Persist an unvalidated result separately from the strongest measured draft.
+    staged: z.array(proposal).optional(),
+});
 const repair = z.strictObject({
+    flow: flow.optional(),
     imageFingerprint: z.string().regex(/^[a-f0-9]{64}$/).optional(),
     contextFingerprint: z.string().regex(/^[a-f0-9]{64}$/).optional(),
     direct: z.boolean(), snapshot: z.string(), sdk: z.string(), sources: z.array(z.strictObject({path: id, hash: id})),

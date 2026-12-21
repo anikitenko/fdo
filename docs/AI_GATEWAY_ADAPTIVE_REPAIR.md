@@ -25,6 +25,18 @@ The last explicit workspace test run in this editor can supply a baseline when a
 - The checkpoint stores digests for parent, candidate, route, test identities and failure signatures. It records observed edit scope, gate results, elapsed time, request count and the turn cost estimate when available. Unknown prices stay unknown. Cumulative recovery reservations are separate. Repeated failures can match across providers. No private model reasoning is collected.
 - Rejection summaries rotate at 512 KiB, retaining the latest observation and compact dispatch identifiers for replay protection within the task limit. A rejected retry cannot replace a better saved draft. Resuming local validation does not send another model request. A linked Plugin Factory attempt can attach evidence only to its own matching checkpoint and still follows the issue's independent Review and Verify flow.
 
+## Phase 3 · What happens before Apply
+
+The [host repair loop](../src/utils/ai/gateway/repairFlow.js) handles scoped workspace plans in the AI Coding Assistant and linked Plugin Factory repairs. A workspace has one active generation owner. The issue queue continues to own scheduling. Direct single-file Fix and new plugin creation keep their own workflows.
+
+1. **Reproduce.** Use the last matching workspace test baseline or run the suite on the original files. A project with no tests shows an unavailable baseline. If tests exist and cannot be measured reliably, pause before sending the request.
+2. **Propose and validate.** Save the isolated draft separately from the strongest measured candidate. Check source rules, SDK and workspace contracts, registry publishing, TypeScript, build and applicable tests. Checkpoints carry a revision, a transition ID and an independent dispatch ID. Reloading a staged draft reruns local validation without sending it to a model.
+3. **Recover or stop.** The owning editor answers a request-specific challenge before each step. The host checks the destination. Changes to the workspace or grant invalidate the run. Automatic correction requires retry permission and remaining recovery budget. The correction uses the original scope and references, measured counts, compiler locations, approved numeric comparisons and failed stage names. Raw diagnostics and test names stay out of recovery feedback. Transport replay stays within the existing provider request. Independent review routes return failed candidates for manual review.
+4. **Review.** The diff and check summary distinguish fixed, retained and newly failing tests. When an earlier candidate survives, the summary identifies the discarded attempt. A blocked issue can add check results to editable feedback. Request changes remains a developer decision.
+5. **Apply.** Only explicit approval starts a fresh verification pass. It checks the workspace, proposal, current permissions and test identities. It does not consume another generation attempt. The developer retains control of Undo, manual criteria, Verify and close, and Reopen.
+
+A stopped request cannot promote a late response. A saved answer, a successful test run or a completed repair never grants permission to write files or close an issue. The [offline linked scenario](../tests/e2e/ai-gateway-recovery.spec.js) substitutes an Ollama HTTP response in an isolated Electron profile. The [loop tests](../tests/unit/repair-flow.test.js) also use a scripted subprocess emitting Codex JSON events. Neither fixture requires provider credentials.
+
 ## Compiler snapshots
 
 FDO uses TypeScript 6.0.3 for the registry's JavaScript parser and 7.1.2 for native program and SDK analysis. The publishing scanner and the desktop app need the same parser behavior. The two packages have different APIs and are installed separately.
@@ -61,14 +73,21 @@ node scripts/run-jest.cjs --maxWorkers=2 --runTestsByPath \
   tests/unit/ai-workspace-candidate.test.js tests/unit/ai-candidate-review.test.js \
   tests/unit/typescript-recovery.test.js tests/unit/plugin-test-runner-runtime.test.js \
   tests/unit/plugin-issue-verification.test.js tests/unit/validate-generated-plugin-files.test.js \
-  tests/unit/ai-coding-failure-ipc.test.js tests/unit/coding-context.test.js
+  tests/unit/ai-coding-failure-ipc.test.js tests/unit/coding-context.test.js \
+  tests/unit/repair-flow.test.js tests/unit/ai-gateway-tasks.test.js tests/unit/plugin-issue-queue.test.js \
+  tests/unit/plugin-issue-repair-brief.test.js tests/unit/plugin-issue-repair-task.test.js \
+  tests/components/editor/PluginIssueReview.test.jsx tests/components/editor/AiCodingAgentPanel.test.jsx \
+  tests/components/editor/AiTaskWorkspace.test.jsx tests/components/editor/AssistantFlow.test.jsx \
+  tests/components/editor/PluginIssueRepairBrief.test.jsx tests/components/editor/PluginIssueRepairTask.test.jsx
 ```
 
 After a production build, run the offline Plugin Factory repair and acceptance scenarios in Electron.
 
 ```sh
 npm run build
-npm run test:e2e -- tests/e2e/ai-gateway-resume.spec.js tests/e2e/plugin-issue-acceptance.spec.js tests/e2e/plugin-issue-repair.spec.js --workers=1 --retries=0
+npm run test:e2e -- tests/e2e/ai-gateway-resume.spec.js tests/e2e/ai-gateway-recovery.spec.js \
+  tests/e2e/plugin-issue-acceptance.spec.js tests/e2e/plugin-issue-queue.spec.js \
+  tests/e2e/plugin-issue-repair.spec.js --workers=1 --retries=0
 ```
 
 Offline fixtures can verify classification, isolation and Review behavior. Successful live repair and learning require separate provider and longitudinal evidence.

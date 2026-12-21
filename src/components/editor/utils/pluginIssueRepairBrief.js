@@ -344,6 +344,7 @@ export function assemblePluginIssueRepairBrief({
         fileScope: issue.relativePaths || [],
         attachments,
         reviewedEvidence: evidenceFingerprint(evidenceItems),
+        repairPolicy: settings?.value ? [settings.value] : undefined,
         routing: settings?.team?.primary && !settings.team.problem ? routeFor(settings.value, settings.team) : undefined,
         messageContext: attachments.filter(item => item.type !== 'image').map(item => ({
             ...item, name: safeBriefText(item.name), content: safeBriefText(item.content || ''),

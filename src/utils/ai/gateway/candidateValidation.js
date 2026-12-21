@@ -9,12 +9,17 @@ import {runPluginWorkspaceTests} from '../../plugins/runtime/pluginTestRunner';
 import {collectRepairObservations} from './repairObservations';
 import {maskPromptSecrets} from './promptSecrets';
 
-export function candidateValidator({workspace, task, newPlugin = isNewPluginCreationRequest(task), assertActive, build, observation, requiredInteractionPaths = []}) {
+export function candidateValidator({workspace, task, newPlugin = isNewPluginCreationRequest(task), assertActive, build, observation, beforeCheck, requireTestEvidence = false, requiredInteractionPaths = []}) {
     const metadata = workspaceMetadataContract(workspace, task);
     return async files => {
         assertActive();
         const errors = [];
-        let checks = [], observations = [];
+        let checks = [], observations = [], results;
+        const checked = run => async (...args) => {
+            if (beforeCheck) await beforeCheck('checks');
+            assertActive();
+            return run(...args);
+        };
         try {
             const generated = validateGeneratedPluginFiles(files, {workspaceFiles: workspace, requiredInteractionPaths});
             errors.push(...(metadata?.validate(files) || []), ...generated.errors,
@@ -28,13 +33,14 @@ export function candidateValidator({workspace, task, newPlugin = isNewPluginCrea
             if (!errors.length) errors.push(...await validateAiWorkspaceCandidate({
                 observation: observation && {...observation, sourceChecks},
                 files, workspaceFiles: workspace, readWorkspace: () => workspace, assertActive, requiredInteractionPaths,
-                checkPublishing: checkPublishingWorkspace, newPlugin,
-                typecheck: ({latestContent}) => typecheckPluginWorkspace(latestContent),
-                build: async ({latestContent}) => {
+                checkPublishing: checked(checkPublishingWorkspace), newPlugin, requireTestEvidence,
+                typecheck: checked(({latestContent}) => typecheckPluginWorkspace(latestContent)),
+                build: checked(async ({latestContent}) => {
                     try { await build(latestContent); return {success: true}; }
                     catch (error) { return {success: false, error: error.message}; }
-                },
-                runTests: ({latestContent}) => runPluginWorkspaceTests(latestContent),
+                }),
+                runTests: checked(({latestContent}) => runPluginWorkspaceTests(latestContent)),
+                onTestResults: report => { results = report?.results; },
                 onVerification: report => {
                     if (report.observations) observations = report.observations;
                     checks = [source, ...report.checks.map(({id, label, status}) =>
@@ -42,9 +48,10 @@ export function candidateValidator({workspace, task, newPlugin = isNewPluginCrea
                 },
             }));
         } catch (error) {
+            if (error.pause) throw error;
             errors.push(error.message || 'Candidate validation failed.');
         }
         assertActive();
-        return {checks, ...(observation && {observations}), errors: errors.slice(0, 8).map(error => maskPromptSecrets(String(error)).slice(0, 700))};
+        return {checks, ...(beforeCheck && {results}), ...(observation && {observations}), errors: errors.slice(0, 8).map(error => maskPromptSecrets(String(error)).slice(0, 700))};
     };
 }

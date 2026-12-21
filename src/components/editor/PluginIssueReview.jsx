@@ -1,5 +1,6 @@
 import React, {useEffect, useMemo, useRef, useState} from 'react';
 import {IssueLearningStatus} from './PluginIssueLearning';
+import {RepairChecks, repairFeedback} from './RepairChecks';
 import {FdoApprovalPanel} from '../common/FdoApprovalPanel';
 import {FdoButton} from '../common/FdoControls';
 import {FdoDisclosure} from '../common/FdoDisclosure';
@@ -37,6 +38,7 @@ export default function PluginIssueReview({
     getFiles,
     onChanged,
     onApply,
+    repairReport,
     onUndo,
     onDiscard,
 }) {
@@ -64,6 +66,8 @@ export default function PluginIssueReview({
         : blockers[0] || '';
     const applyReason = staleProposal
         ? 'The workspace changed. Request a fresh proposal before applying. Intervening edits stay in place.'
+        : repairReport && repairReport.phase !== 'ready'
+            ? 'Resolve the pre-apply checks before applying.'
         : !proposed
             ? 'Apply is available while the proposal is still staged.'
             : '';
@@ -186,6 +190,13 @@ export default function PluginIssueReview({
                 <p className={styles.state} role="status">Proposal state: {proposalStateLabel(current?.proposalState)}</p>
             </FdoSectionGroup>
         </div>
+        {proposed && !staleProposal && repairReport && <FdoSectionGroup title="Repair validation" icon="diagnosis">
+            <RepairChecks report={repairReport}/>
+            {repairReport.phase !== 'ready' && <FdoButton disabled={busy || feedback.includes(repairFeedback(repairReport))}
+                onClick={() => setFeedback([feedback.trim(), repairFeedback(repairReport)].filter(Boolean).join('\n\n'))}>
+                Add check results to feedback
+            </FdoButton>}
+        </FdoSectionGroup>}
         <FdoSectionGroup title="Acceptance criteria" icon="tick-circle" aria-label="Acceptance criteria mapping">
             <ul className={styles.criteria}>
                 {mapped.map(item => <li key={item.id} data-result={item.status}>

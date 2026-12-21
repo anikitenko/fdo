@@ -231,6 +231,7 @@ export default function AiTaskWorkspace({workspace, eventDocument = document, vi
                     const requests = {repairBrief: {
                         issueId: run.issueId, issueNumber: run.issueNumber, attemptId: run.attemptId, prompt: '',
                         proposal: run.status === 'needs_review' ? run.proposal : null,
+                        repairReport: run.repairReport,
                     }};
                     if (existing) {
                         next = next.map(task => task.id === run.taskId ? {...task, requests, mounted: true, activity: {...task.activity, ...activity},
@@ -269,7 +270,8 @@ export default function AiTaskWorkspace({workspace, eventDocument = document, vi
                     attemptId,
                     prompt: repairBriefTaskPrompt(saved, issue),
                 }),
-                proposal: staged || prior?.proposal || null,
+                proposal: staged || (prior?.attemptId === attemptId ? prior.proposal : null),
+                repairReport: savedRun?.taskId === taskId ? savedRun.repairReport : undefined,
                 review: review || !!staged,
             };
             const section = review || staged ? 'Review' : 'Conversation';

@@ -28,7 +28,9 @@ export default function SavedRepair({task, error, assistant, resume, reviewConte
         {reason && <div role="alert">{reason}</div>}
         {task && <>
             {!reason && <div>{repair.questions.length ? 'Waiting for your answer.' : needsProvider
-                ? 'Next file · ' + task.pending[0] : 'Source ready for local verification.'}</div>}
+                ? 'Next file · ' + task.pending[0] : repair.flow?.phase === 'ready'
+                    ? 'Validated proposal ready for review.' : repair.flow?.staged ? 'Validation interrupted. Resume with the saved draft.'
+                    : repair.flow ? 'Review the remaining checks.' : 'Source ready for local verification.'}</div>}
             {needsProvider && (repair.imageFingerprint || repair.contextFingerprint) &&
                 <p>Resume with the original {repair.imageFingerprint && repair.contextFingerprint ? 'screenshot and message references' :
                     repair.imageFingerprint ? 'screenshot' : 'message references'} in the composer.</p>}
@@ -67,7 +69,7 @@ export default function SavedRepair({task, error, assistant, resume, reviewConte
         </>}
         <div className={styles.actions}>
             {!reason && <Button intent="primary" icon="play" disabled={needsProvider && !assistant}
-                text={needsProvider ? 'Resume with ' + (provider || 'selected assistant') : 'Resume validation and apply'} onClick={resume}/>}
+                text={needsProvider ? 'Resume with ' + (provider || 'selected assistant') : repair.flow ? (repair.flow.staged ? 'Resume validation' : 'Review saved proposal') : 'Resume validation and apply'} onClick={resume}/>}
             {!reason && needsProvider && !repair.direct && !repair.questions.length && reviewContext &&
                 <Button text="Review context" disabled={!assistant} onClick={reviewContext}/>}
             {task && <Button text="Recover request" onClick={recover}/>}

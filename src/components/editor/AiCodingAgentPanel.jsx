@@ -1,3 +1,5 @@
+import {guardedRepair} from './utils/repairGuard';
+import {RepairChecks, repairFeedback} from './RepairChecks';
 import {FdoConfirmation} from '../common/FdoConfirmation';
 import {FdoIcon} from '../common/FdoIcon';
 import {FdoIconButton} from '../common/FdoIconButton';
@@ -101,6 +103,7 @@ import {createVirtualFile} from "./utils/createVirtualFile";
 import {typeScriptRecovery} from '../../utils/ai/generation/typeScriptRecovery';
 import {validateAiWorkspaceCandidate} from './utils/validateAiWorkspaceCandidate';
 import {readWorkspaceRepairScope} from '../../utils/plugins/validation/workspaceRepairScope';
+import {testExecutionFingerprint} from './utils/aiTestRepairProgress';
 import {recordTestSignals, testOutcomes, workspaceTestBaseline} from './utils/regressionSignals';
 import {collectRepairObservations} from '../../utils/ai/gateway/repairObservations';
 import {observeRepair} from './utils/repairOutcome';
@@ -901,6 +904,10 @@ export default function AiCodingAgentPanel({ taskId = initialTask, taskActive = 
         : savedAssistants, [savedAssistants, modelChoice]);
     const [legacyAssistant, setLegacyAssistant] = useState(null);
     const policy = useAssistantPolicy(virtualFS.sandboxName, assistants, !!writeGate, settingsTarget);
+    useEffect(() => {
+        if (!repairBrief?.attemptId || !repairController?.watchPolicy) return;
+        return repairController.watchPolicy(taskId, () => policy.repairPolicy?.()?.[0]);
+    }, [repairController, repairBrief?.attemptId, taskId, writeGate]);
     const selectedAssistant = writeGate ? policy.team.primary || assistants.find(a => a.default) || assistants[0] : legacyAssistant;
     const setSelectedAssistant = item => {
         if (!item) return;
@@ -947,9 +954,22 @@ export default function AiCodingAgentPanel({ taskId = initialTask, taskActive = 
         const invoke = async data => {
             const owner = currentRequestRef.current;
             const agent = window.electron.aiCodingAgent;
+            const dispatch = payload => {
+                const send = input => agent[method](input);
+                if (method !== 'planCode' || !writeGate || !payload.repairTask) return send(payload);
+                const baseline = validationWorkspaceKey(payload.workspaceFiles);
+                return guardedRepair(agent, payload, action => {
+                    const current = policy.repairPolicy?.();
+                    return currentRequestRef.current === owner && !cancelledRequestIdsRef.current.has(payload.requestId) &&
+                        (action !== 'retry' || current?.[0]?.retry === true) &&
+                        JSON.stringify(current) === JSON.stringify(payload.repairPolicy) &&
+                        payload.workspaceId === virtualFS.sandboxName && payload.snapshot === repairSnapshot() &&
+                        baseline === validationWorkspaceKey(getAllProjectFiles());
+                }, send);
+            };
             let result;
             if (!agent.memory || method === 'routeJudge' || data.investigation) {
-                result = await agent[method](data);
+                result = await dispatch(data);
             } else {
                 // Use current models, including unsaved edits. Detached retry drafts
                 // must never stand in for the developer's current workspace.
@@ -967,7 +987,7 @@ export default function AiCodingAgentPanel({ taskId = initialTask, taskActive = 
                     .map(name => virtualFS.notifications?.subscribe?.(name, changed));
                 if (owner) owner.contextBaseline = baseline;
                 try {
-                    result = await agent[method]({...data, editorContext: {files, attemptId: owner?.requestId || data.requestId,
+                    result = await dispatch({...data, editorContext: {files, attemptId: owner?.requestId || data.requestId,
                         resumed: !!data.repairTask?.resume, intent: owner?.userPrompt || data.userRequirements
                         || data.instruction || data.error || data.prompt || ''}});
                 } finally { dispose.forEach(fn => fn?.()); }
@@ -977,6 +997,7 @@ export default function AiCodingAgentPanel({ taskId = initialTask, taskActive = 
                 if (result?.success && (owner.repairPaths || data.repairPaths || data.repairTask)) {
                     owner.repairDispatch = data.requestId;
                     owner.repairReceipt = result.repairReceipt;
+                    if (result.repairReport) owner.repairReport = result.repairReport;
                 }
                 if (result?.success === false && (owner.repairPaths || data.repairPaths)) {
                     // Local to this dispatch. A provider failure is never a failed code check.
@@ -2871,6 +2892,20 @@ export default function AiCodingAgentPanel({ taskId = initialTask, taskActive = 
         }
     };
 
+    const stageCheckedRepair = (content, report) => {
+        pendingAutoFileCreateRef.current = false;
+        streamingRequestIdRef.current = null;
+        clearRequestTimeout();
+        currentRequestRef.current.requestAutoApply = false;
+        currentRequestRef.current.repairReport = report;
+        currentRequestRef.current.action = 'plan';
+        setAction('plan');
+        setResponse(content);
+        responseRef.current = content;
+        setResponseApplied(false);
+        stagePendingFiles(content);
+        onNavigate?.('Review');
+    };
     const requestWorkspacePlan = async payload => {
         const workspace = virtualFS.sandboxName;
         const revision = virtualFS.fs.snapshotSwitchRevision || 0;
@@ -4092,10 +4127,11 @@ Rules:
         setError(null);
         setCheckingProposal(true);
         try {
+            await repairController.validateForReview?.(run);
             const result = await executePlanResponse(formatRepairProposal(files), {
                 allowValidationRetry: false, allowTestRetry: false, allowProgressTestRetry: false,
                 allowProblemsRetry: false, protectTests: true, reviewedIssue: latest.issue,
-                issueCheckpoint:run.reviewToken,
+                issueCheckpoint:run.reviewToken, reviewedRun:run,
             });
             if (!result.successCount || result.errorCount) {
                 return {ok: false, failedChecks: result.failedChecks, error: result.errorDetails.join('\n') || 'The repair did not pass validation.'};
@@ -4148,11 +4184,13 @@ Rules:
                 const message = `Created ${execution.successCount} file(s) in the virtual workspace${execution.errorCount > 0 ? `, ${execution.errorCount} issue(s)` : ''}.`;
                 setOperationSummary({
                     intent: execution.errorCount > 0 ? "warning" : "success",
-                    title: "Plan Applied",
+                    title: currentRequestRef.current?.repairReport ? 'Repair complete' : 'Plan Applied',
+                    resumed: !!currentRequestRef.current?.resumedTask,
                     message: execution.errorDetails.length > 0
                         ? `${message} ${execution.errorDetails.join(' ; ')}`
                         : message,
                 });
+                if (currentRequestRef.current?.repairReport) setResponseApplied(true);
                 setError(execution.errorCount > 0 ? `Plan application failed: ${execution.errorDetails.join('; ')}` : null);
                 handleRemoveImage();
             } else {
@@ -4203,7 +4241,7 @@ Rules:
             requiredTestRuns = [],
             allowProgressTestRetry = true,
             allowProblemsRetry = true,
-            reviewedIssue, issueCheckpoint,
+            reviewedIssue, issueCheckpoint, reviewedRun,
             onApplied = () => {},
         } = {},
     ) => {
@@ -4211,6 +4249,10 @@ Rules:
 
         const originalSnapshot = repairSnapshot();
         const savedRequest = currentRequestRef.current?.repairToken ? currentRequestRef.current : null;
+        if (savedRequest?.repairReport) {
+            allowValidationRetry = allowTestRetry = allowProgressTestRetry = allowProblemsRetry = false;
+            protectTests = true;
+        }
         if (createSnapshot) {
             const previousSnapshot = repairSnapshot();
             if (savedRequest) await saveRepairStep(savedRequest, {op: 'verify'});
@@ -4328,7 +4370,7 @@ Rules:
                 checkpoint: validation && {completed: validation.passed,
                     passed: check => saveRepairStep(savedRequest, {op: 'passed', check, ...candidate})},
                 staticOnly: pluginValidation.errors.length > 0,
-                requireTestEvidence: !!reviewedIssue,
+                requireTestEvidence: !!reviewedIssue || !!savedRequest?.repairReport,
                 onTestResults: result => {
                     results = testOutcomes(result);
                     testRuns = recordTestSignals(virtualFS.sandboxName, existingWorkspaceFiles, result);
@@ -4362,10 +4404,16 @@ Rules:
                 },
             }));
         }
+        const checkedDraft = reviewedRun?.repairReport || savedRequest?.repairReport;
+        if (checkedDraft?.suite && !pluginValidation.errors.length && checkedDraft.suite !== testExecutionFingerprint(results)) {
+            pluginValidation.errors.push('The test cases changed since Review. Recheck the complete suite before applying.');
+        }
         prepared.assertCurrent?.();
         outcome?.checked(outcomeChecks, pluginValidation.errors.length > 0, runnerUnavailable ? 'tests' : undefined, testRuns);
         verification.finish(pluginValidation.errors.length > 0, cancelledRequestIdsRef.current.has(streamingRequestIdRef.current));
-        if (measured.length && (savedRequest || issueCheckpoint)) {
+        // Apply verifies a draft again. Recording it as another generation
+        // would duplicate the model request and its cost in repair history.
+        if (!checkedDraft && measured.length && (savedRequest || issueCheckpoint)) {
             const evidence = {...candidate, observations:measured, results,
                 dispatchId:requestMeta.repairDispatch || requestMeta.requestId || repairBrief?.attemptId,
                 receipt:requestMeta.repairReceipt};
@@ -4381,7 +4429,7 @@ Rules:
                 // A linked proposal has its own revision and approval checks.
                 // A replaced gateway checkpoint cannot authorize or veto those decisions.
                 await gatewayTask({op:'issueEvidence', ...evidence, token:issueCheckpoint, snapshot:originalSnapshot,
-                    issueAttempt:repairBrief?.attemptId}).catch(() => {});
+                    repairPolicy:reviewedRun?.repairPolicy, issueAttempt:repairBrief?.attemptId}).catch(() => {});
             }
         }
         if (reviewedIssue && (compilerFailure || (candidateTestsFailed && !runnerUnavailable))) {
@@ -4498,6 +4546,7 @@ Rules:
         }
 
         if (reviewedIssue) {
+            await repairController?.validateForReview?.(reviewedRun, false);
             const current = await defaultPluginIssuesClient().command({op: 'get', id: reviewedIssue.id});
             if (!current?.ok || current.issue.revision !== reviewedIssue.revision ||
                 validationWorkspaceKey(existingWorkspaceFiles) !== validationWorkspaceKey(getAllProjectFiles())) {
@@ -4867,7 +4916,7 @@ ${problemsContext}`);
                 if (!result?.success || !result.repairToken) throw new Error(result?.error || 'No changes proposed.');
                 task.repairToken = result.repairToken;
                 content = formatPlanFiles(result.proposedFiles);
-            } else if (repair.pending.length) {
+            } else if (repair.pending.length || repair.flow?.staged) {
                 scheduleRequestTimeout(selectedAssistant.provider);
                 const result = await requestWorkspacePlan({requestId, assistantId: selectedAssistant.id, workspaceFiles: files,
                     repairPaths: repair.paths, repairRecoveryPath: repair.recoveryPath, refreshGuideFingerprint: repair.migrateGuide,
@@ -4885,6 +4934,10 @@ ${problemsContext}`);
             active();
             if (snapshot !== repairSnapshot()) throw new Error('Snapshot changed before verification.');
             clearRequestTimeout();
+            if (writeGate && (task.repairReport || repair.flow)) {
+                stageCheckedRepair(content, task.repairReport || repair.flow);
+                return;
+            }
             const result = await executePlanResponse(content, {allowValidationRetry: false, allowTestRetry: false,
                 allowProgressTestRetry: false, allowProblemsRetry: false});
             if (!result.successCount || result.errorCount) throw new Error(result.errorDetails.join('\n') || 'No files applied.');
@@ -4900,8 +4953,10 @@ ${problemsContext}`);
         } finally {
             clearRequestTimeout(); streamingRequestIdRef.current = null;
             flushStreamContent();
-            responseRef.current = '';
-            setResponse('');
+            if (!task.repairReport) {
+                responseRef.current = '';
+                setResponse('');
+            }
             workspaceReviewInProgressRef.current = false;
             submitInFlightRef.current = false; setIsOperationActive(false); setIsLoading(false);
         }
@@ -5692,6 +5747,11 @@ ${problemsContext}`);
                     console.warn('[AI Coding Agent] RequestId mismatch in result', { expected: requestId, received: result.requestId });
                 }
 
+                if (result.repairReport && writeGate) {
+                    assertSnapshotUnchanged();
+                    stageCheckedRepair(result.content, result.repairReport);
+                    return;
+                }
                 if (reviewRequest) {
                     assertSnapshotUnchanged();
                     const parsedReport=parseWorkspaceReviewReport(result.content || responseRef.current,getAllProjectFiles());
@@ -5779,6 +5839,10 @@ ${problemsContext}`);
                         const scopedRepair = !providerPaths.length ? repaired.content : mergeValidationRepairResponse(
                             getAllProjectFiles().filter(file => providerPaths.includes(file.path)), repaired.content,
                             repaired.effectiveRepairPaths || providerPaths);
+                        if (repaired.repairReport && writeGate) {
+                            stageCheckedRepair(scopedRepair, repaired.repairReport);
+                            return;
+                        }
                         const execution = await executePlanResponse(scopedRepair, {allowProblemsRetry: true,onApplied:()=>{reviewChangesApplied=true;}});
                         reviewChangesApplied = reviewChangesApplied || execution.successCount > 0;
                         if (reviewChangesApplied) {
@@ -7016,7 +7080,10 @@ ${problemsContext}`);
     });
     const requestChanges = () => {
         go('Conversation');
-        if (!prompt.trim()) handleRefine();
+        if (prompt.trim()) return;
+        const report = currentRequestRef.current?.repairReport;
+        if (report && report.phase !== 'ready') setPrompt(repairFeedback(report));
+        else handleRefine();
     };
     const attachSelection = () => {
         const selected = getSelectedCode();
@@ -7343,6 +7410,8 @@ ${problemsContext}`);
                 getFiles={getAllProjectFiles}
                 issue={issueReviewRecord}
                 session={issueReview}
+                repairReport={repairRun?.attemptId === repairBrief.attemptId
+                    ? repairRun?.repairReport : repairBrief.repairReport}
                 controller={issueReviewController.current}
                 attempt={{id: repairBrief.attemptId, status: issueReviewRecord.attempts?.at(-1)?.status || 'completed'}}
                 onBackToIssue={onBackToIssue}
@@ -7395,12 +7464,14 @@ ${problemsContext}`);
                 onDiscard={() => updatePendingFiles({files: [], activePath: '', status: 'stopped'})}
             />}
             {reviewView && reviewable && !repairBrief?.issueNumber && <ChangeReview changes={changes}
-                stale={stale} applied={responseApplied} ready={proposal && !checkingProposal} onRevise={requestChanges}
+                stale={stale} applied={responseApplied} ready={proposal && !checkingProposal &&
+                    (!currentRequestRef.current?.repairReport || currentRequestRef.current.repairReport.phase === 'ready')} onRevise={requestChanges}
                 onDiscard={() => {clearResponse(); go('Conversation');}}
                 onCheck={proposal && changes.length && !workspaceBusy && !validationRecovery ? checkProposal : null}
                 checkStatus={checkStatus} onApply={workspacePlan ? handleExecutePlan : handleApplyResponse}
                 onCopy={workspacePlan ? handleCopyPlan : null}
                 onRestore={responseApplied && restorePointRef.current && !workspaceBusy ? undo : null}>
+                {!responseApplied && !stale && <RepairChecks report={currentRequestRef.current?.repairReport}/>}
                 {response && !showingDiff && <FdoMarkdown content={response}/>}
                 {currentReports.length > 0 && <FdoDisclosure defaultOpen resetKey={reviewView} className={styles.reviewChecks}
                     data-testid="workspace-verification-report" summary={<>Verification · {currentReports.length} {currentReports.length === 1 ? 'attempt' : 'attempts'}</>}>

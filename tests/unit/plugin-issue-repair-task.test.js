@@ -617,3 +617,13 @@ test('pins test context to the reviewed workspace before dispatch and preserves 
     expect(gateway.sends.map(send => send.regressionSelection)).toEqual([[],[]]);
     expect(controller.snapshot().regressionSelection).toEqual([]);
 });
+
+test('a task override revokes a queued review without changing its sibling', async () => {
+    const {controller} = setup();
+    const run = {taskId:'task',snapshotVersion:'',repairReport:{phase:'ready'},repairPolicy:[{retry:true}]};
+    const release = controller.watchPolicy(run.taskId, () => ({retry:false}));
+    await expect(controller.validateForReview(run)).rejects.toThrow(/permissions changed/);
+    await expect(controller.validateForReview({...run,taskId:'sibling'})).resolves.toBeUndefined();
+    release();
+    await expect(controller.validateForReview({...run,snapshotVersion:'old'})).rejects.toThrow(/Snapshot changed/);
+});
