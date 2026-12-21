@@ -85,6 +85,10 @@ test('project tools create directories, refactor paths, duplicate, delete, and n
     expect(await page.evaluate(() => window.__editorTestApi.getFileContent('/index.ts'))).toContain("from './src/checks/check-ui'");
 
     await treeNode('check-ui.ts').click({button: 'right'});
+    const menu = page.locator('[data-fdo-menu]');
+    await expect(menu.getByRole('group')).toHaveCount(3);
+    await expect(menu.getByRole('menuitem', {name: 'Delete…'})).toBeVisible();
+    await menu.screenshot({animations: 'disabled', scale:'css', path: test.info().outputPath('explorer-menu.png')});
     await page.getByRole('menuitem', {name: 'Duplicate…', exact: true}).click();
     await page.getByPlaceholder('Location/New name').fill('copy.ts');
     await page.getByRole('button', {name: 'Duplicate', exact: true}).click();
@@ -122,6 +126,7 @@ test('project tools create directories, refactor paths, duplicate, delete, and n
     const editor = page.locator('.monaco-editor').first();
     await editor.click({button: 'right', position: {x: 120, y: 80}});
     await expect(page.getByRole('menuitem', {name: 'New file', exact: true})).toBeVisible();
+    await menu.screenshot({animations: 'disabled', scale:'css', path:test.info().outputPath('code-menu.png')});
     await page.getByRole('menuitem', {name: /Command Palette/}).click();
     await expect(page.locator('.quick-input-widget')).toBeVisible();
     await page.keyboard.press('Escape');
@@ -162,4 +167,17 @@ test('project tree distinguishes logic, components and compound filenames', asyn
     await page.getByRole('toolbar', {name:'Project actions'}).locator('..')
         .screenshot({animations:'disabled', scale:'css', path:test.info().outputPath('explorer-types.png')});
     await filter.clear();
+    const tree = page.getByLabel('Project file tree');
+    await tree.press('Shift+F10');
+    const menu = page.locator('[data-fdo-menu]');
+    await expect(menu).toBeVisible();
+    await page.keyboard.press('End');
+    await expect(menu.locator('[role="menuitem"]:not([aria-disabled="true"])').last()).toBeFocused();
+    await page.keyboard.press('Home');
+    await expect(menu.locator('[role="menuitem"]:not([aria-disabled="true"])').first()).toBeFocused();
+    await page.keyboard.press('c');
+    await expect(menu.getByRole('menuitem', {name: 'Copy path'})).toBeFocused();
+    await page.keyboard.press('Escape');
+    await expect(menu).toHaveCount(0);
+    await expect(tree).toBeFocused();
 });

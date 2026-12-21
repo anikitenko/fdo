@@ -111,7 +111,7 @@
     "files": "src/assets/icons/files/*.svg",
     "generator": "scripts/generate-file-icons.cjs",
     "origin": "FDO-specific AI-assisted SVG geometry and labels in the local generator, mapped by src/components/editor/utils/fileIcons.js. No third-party icon files, brand marks or font binaries included. Replaces the previous 2026-11-19 set. Keep publication-rights review pending for the revised artwork.",
-    "relatedSource": "packages/fdo-icons/artwork.cjs, packages/fdo-icons/paths.cjs and packages/fdo-icons/catalog.json. Maintainer selected MIT for the standalone icon package. Includes 13 additional action icons generated only in the package.",
+    "relatedSource": "packages/fdo-icons/artwork.cjs, packages/fdo-icons/paths.cjs and packages/fdo-icons/catalog.json. Maintainer selected MIT for the standalone icon package. Includes 26 additional action icons generated only in the package.",
     "verification": "node scripts/generate-file-icons.cjs --check",
     "fileCount": 134
   },

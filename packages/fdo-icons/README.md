@@ -1,6 +1,6 @@
 # @anikitenko/fdo-icons
 
-A small standalone icon set for developer tools. The package includes 117 file types, a generic file, eight folders in open and closed states, and 13 interface actions. The core has no runtime dependencies. React is optional.
+A small standalone icon set for developer tools. The package includes 117 file types, a generic file, eight folders in open and closed states, and 26 interface actions. The core has no runtime dependencies. React is optional.
 
 ## Use in an editor
 
@@ -46,7 +46,7 @@ export function NewFileButton({onClick}) {
 }
 ```
 
-Action names are `conversationReset`, `file`, `newFile`, `newFolder`, `rename`, `move`, `duplicate`, `copyPath`, `removeFile`, `search`, `filter`, `collapse` and `branch`. TypeScript declarations are included. TypeScript users of the React entry point also need their React types.
+Action names are `conversationReset`, `file`, `newFile`, `newFolder`, `rename`, `move`, `duplicate`, `copyPath`, `removeFile`, `undo`, `redo`, `cut`, `copy`, `paste`, `selectAll`, `replace`, `format`, `quickFix`, `definition`, `commands`, `openFile`, `diff`, `search`, `filter`, `collapse` and `branch`. TypeScript declarations are included. TypeScript users of the React entry point also need their React types.
 
 ## Build from source
 

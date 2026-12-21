@@ -11,6 +11,7 @@ With the project dependencies installed, run `npm run design:gallery` and open `
 3. Use **Find a file** with the arrow keys and Enter. Clear the goal to hear the associated validation message.
 4. Expand **Changed files**, copy the code and compare the results for a completed check and a check that never ran. Approve the example and reset it.
 5. In **Section navigation**, shrink the window and open **More**. Use the arrow keys, Home and End to move through the choices. Escape returns focus to **More**. Choose a section and confirm its full label stays visible.
+6. Open the **Context menu** sample with Shift+F10. Use the arrow keys to skip unavailable actions. Choose Delete, inspect the target and cancel the confirmation.
 
 Run `npm run test:design` with Playwright Chromium available. It builds the file, tests it in both color schemes and at 360 CSS pixels, and writes screenshots to `test-results-design/verification`.
 
@@ -30,6 +31,21 @@ A developer scanning a project tree should be able to find the implementation, t
 - **Actions are controls.** Use a single foreground color inherited from the control. Give icon-only buttons a specific accessible name and a visible keyboard focus state. Keep the filter inside its field and clear of the input text. Don't assign destructive intent to an icon alone.
 
 Run `npm run gallery --prefix packages/fdo-icons` and open `packages/fdo-icons/gallery.html`. Compare the example project at 16 and 20 px in both themes and search for compound filenames. After editing the sources, run `npm test --prefix packages/fdo-icons` and `node scripts/generate-file-icons.cjs`. Check the generated assets with `node scripts/generate-file-icons.cjs --check`. Record source and inventory changes in `third_party`. Redistribute the standalone package with its [MIT notice](../packages/fdo-icons/LICENSE).
+
+## Context menus
+
+**Anti-pattern — an undifferentiated command list.** A menu fails this rule when it contains three or more distinct command groups with no visible boundary between them. Count the different purposes in the list. Rename, Move and Duplicate form one group. A list that runs from creating a file through organizing it to deleting it needs boundaries. A destructive command always gets its own divider, even in a shorter list.
+
+**The opposite anti-pattern is fragmenting the list.** Giving every row a card, heading or border makes it harder to scan. Use one continuous menu surface with a shared icon column, aligned verbs and a trailing column for platform shortcuts. Use a short inset divider with space on both sides at each change of purpose. Give groups accessible names. Leave visible headings out of compact menus when the verbs already make the groups clear.
+
+Use `FdoContextMenu` at the pointer and `FdoMenuSurface` inside an anchored popover. Both build on BlueprintJS v6. The single header identifies the target with its actual file or folder icon and name. Show the parent path once. Keep commands in a single scrolling region. Hide shortcut hints before they crowd a label. Use teal for hover, a visible keyboard outline for focus, and the danger color for destructive commands. An ellipsis signals a further decision. Deletion still requires confirmation.
+
+- **Explorer** groups creation, file operations and deletion. Preserve the order as availability changes. Protected targets keep unavailable actions visibly disabled.
+- **Editor** puts code and editing commands first. Keep file rename separate from symbol rename and display the appropriate shortcut.
+- **Source Control** keeps opening and comparing a file together. Discard belongs below a divider and stays hidden for staged changes.
+- **Keyboard** supports Shift+F10 and the context-menu key. Focus starts on the first enabled command. Up and Down wrap, Home and End jump, and typing locates a command. Enter or Space activates it. Escape closes without executing. Return focus to the invoking control unless an action opens a new surface.
+
+Verify long filenames, protected files, narrow windows, dense menus near a viewport edge, keyboard-only invocation, cancellation and focus handoff. Keep the menu in the scheme of its owning surface.
 
 ## Confirmations
 

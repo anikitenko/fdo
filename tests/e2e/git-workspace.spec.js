@@ -60,6 +60,9 @@ test('editor-only source attachment shares disk changes and preserves a dirty Mo
         await expect(stagedFile).toBeEnabled();
         await stagedFile.press('Shift+F10');
         await expect(win.getByText('Open in editor', { exact: true })).toBeVisible();
+        await win.locator('[data-fdo-menu]').screenshot({
+            animations: 'disabled', scale: 'css', path: test.info().outputPath('source-control-menu.png'),
+        });
         await win.keyboard.press('Escape');
         await expect(stagedFile).toBeFocused();
         await stagedFile.click();

@@ -96,7 +96,13 @@ export default function FileBrowserComponent() {
         <div tabIndex={0} aria-label="Project file tree" onKeyDown={event => {
             if (restoring || event.target.tagName === 'INPUT') return;
             const key = event.key;
-            if (key === 'F2' || key === 'F6' && event.shiftKey) {event.preventDefault();if (editable) openDialog({action: 'rename'});}
+            if (key === 'ContextMenu' || (key === 'F10' && event.shiftKey)) {
+                event.preventDefault();
+                const target = event.currentTarget.querySelector('.bp6-tree-node-selected > .bp6-tree-node-content') || event.currentTarget;
+                const rect = target.getBoundingClientRect();
+                setContext({node, offset: {left: rect.left + 24, top: rect.top + 12}});
+            }
+            else if (key === 'F2' || key === 'F6' && event.shiftKey) {event.preventDefault();if (editable) openDialog({action: 'rename'});}
             else if (key === 'Delete') {event.preventDefault();if (editable) openDialog({action: 'delete'});}
             else if ((event.metaKey || event.ctrlKey) && key.toLowerCase() === 'n') {event.preventDefault();openDialog(event.altKey ? {type: 'folder'} : {});}
             else if (key === 'Enter' && node) {event.preventDefault();if (node.type === 'file') select(node, true);else expand(node, !node.isExpanded);}
@@ -113,7 +119,7 @@ export default function FileBrowserComponent() {
             <Tree contents={visibleTree} className={styles['file-tree']}
                 onNodeClick={item => {if (restoring) return;select(item, item.type === 'file');if (item.type === 'folder') expand(item, !item.isExpanded);}}
                 onNodeExpand={item => !restoring && expand(item, true)} onNodeCollapse={item => !restoring && expand(item, false)}
-                onNodeContextMenu={(item, path, event) => {if (restoring) return;event.preventDefault();select(item);setContext({node: item, offset: {left: event.clientX, top: event.clientY}});}}/>
+                onNodeContextMenu={(item, path, event) => {if (restoring) return;event.preventDefault();event.currentTarget.closest('[aria-label="Project file tree"]')?.focus({preventScroll:true});select(item);setContext({node: item, offset: {left: event.clientX, top: event.clientY}});}}/>
         </div>
         {filter && visibleTree[0]?.childNodes?.length === 0 && <p className={`${Classes.TEXT_MUTED} ${Classes.TEXT_SMALL}`}>No files match “{filter}”.</p>}
         <FindInFilesDialog isOpen={findOpen} onClose={() => setFindOpen(false)} onResult={match => {

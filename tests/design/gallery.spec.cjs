@@ -152,6 +152,8 @@ for (const [width, scheme] of [[1120,'dark'], [1120,'light'], [360,'light'], [36
         await paths.fill('src/history.js\nkey');
         const options = capture.getByRole('option', {name:/key/});
         await expect(options).toHaveCount(3);
+        await expect.poll(() => options.locator('img').evaluateAll(images =>
+            images.filter(image => image.complete && image.naturalWidth > 0).length)).toBe(3);
         await capture.screenshot({path:info.outputPath('capture.png')});
         await paths.press('ArrowDown');
         await expect(options.nth(1)).toHaveAttribute('aria-selected', 'true');
@@ -205,5 +207,63 @@ for (const scheme of ['light', 'dark']) {
             expect(ratio.text).toBeGreaterThanOrEqual(4.5);
             expect(ratio.icon).toBeGreaterThanOrEqual(3);
         }
+    });
+}
+
+for (const scheme of ['light', 'dark']) {
+    test('context menu at the viewport edge • ' + scheme, async ({page}, info) => {
+        await page.setViewportSize({width:360, height:400});
+        await page.emulateMedia({colorScheme:scheme});
+        await page.goto(pathToFileURL(path.resolve(__dirname,'../../test-results-design/gallery/index.html')).href);
+        const target = page.getByRole('button', {name:'Calculator.tsx', exact:true});
+        await target.scrollIntoViewIfNeeded();
+        await target.focus();
+        await target.dispatchEvent('contextmenu', {clientX:354, clientY:396, button:2});
+        const menu = page.locator('[data-fdo-menu]');
+        const command = name => menu.getByRole('menuitem', {name, exact:true});
+        await expect(command('New file')).toBeFocused();
+        await expect(menu).toHaveCSS('color-scheme',scheme);
+        await expect.poll(() => menu.evaluate(el => {
+            const r = el.getBoundingClientRect();
+            return r.x >= 0 && r.y >= 0 && r.right <= innerWidth && r.bottom <= innerHeight;
+        })).toBe(true);
+        const groups = menu.getByRole('group');
+        await expect(groups).toHaveCount(3);
+        // A visible break between purposes, never a border around each command.
+        const geometry = await groups.evaluateAll(lists => lists.map(list => {
+            const rule = getComputedStyle(list.parentElement, '::before');
+            const rows = Array.from(list.querySelectorAll('[role="menuitem"]'));
+            const first = rows[0].getBoundingClientRect();
+            const last = rows.at(-1).getBoundingClientRect();
+            return {rule: rule.height, color: rule.backgroundColor, top:first.top, bottom:last.bottom,
+                left:first.left, internalGap:rows.length > 1 ? rows[1].getBoundingClientRect().top - first.bottom : 0};
+        }));
+        for (const [index, group] of geometry.entries()) {
+            expect(group.left).toBe(geometry[0].left);
+            expect(group.internalGap).toBeLessThanOrEqual(1);
+            if (!index) continue;
+            expect(group.rule).toBe('1px');
+            expect(group.color).not.toBe('rgba(0, 0, 0, 0)');
+            expect(group.top - geometry[index-1].bottom).toBeGreaterThanOrEqual(12);
+        }
+        await expect(command('Move…')).toHaveAttribute('aria-disabled','true');
+        await page.keyboard.press('ArrowDown');
+        await page.keyboard.press('ArrowDown');
+        await page.keyboard.press('ArrowDown');
+        await expect(command('Duplicate…')).toBeFocused();
+        await menu.screenshot({path:info.outputPath('context-menu.png'), animations:'disabled'});
+        await page.keyboard.press('Escape');
+        await expect(target).toBeFocused();
+        await target.press('Shift+F10');
+        await expect(command('New file')).toBeFocused();
+        await page.keyboard.press('End');
+        await expect(command('Delete…')).toBeFocused();
+        await page.keyboard.press('Enter');
+        const dialog = page.getByRole('alertdialog');
+        await expect(dialog).toBeVisible();
+        await expect(dialog.getByRole('button',{name:'Cancel'})).toBeFocused();
+        await page.keyboard.press('Escape');
+        await expect(dialog).toHaveCount(0);
+        await expect(menu).toHaveCount(0);
     });
 }

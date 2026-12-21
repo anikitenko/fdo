@@ -2,6 +2,12 @@ import React, {useEffect, useId, useState} from 'react';
 import {createRoot} from 'react-dom/client';
 import {Callout, Popover} from '@blueprintjs/core';
 import '@blueprintjs/core/lib/css/blueprint.css';
+import {FdoContextMenu} from '../../src/components/common/FdoContextMenu';
+import {FdoConfirmation} from '../../src/components/common/FdoConfirmation';
+import {FileIconSource} from '../../src/components/editor/ProjectFileIcon';
+import jsIcon from '../../src/assets/icons/files/file_js.svg';
+import testIcon from '../../src/assets/icons/files/file_test.svg';
+import componentIcon from '../../src/assets/icons/files/file_tsx.svg';
 import {FdoIconButton} from '../../src/components/common/FdoIconButton';
 import {FdoActivityTimer} from '../../src/components/common/FdoActivityTimer';
 import {FdoTaskStatus} from '../../src/components/common/FdoTaskStatus';
@@ -54,6 +60,42 @@ function Options() {
             renderOption={file => file}/>
         {!items.length && <p role="status">No matching files. Press Escape to clear.</p>}
     </>;
+}
+
+function MenuSample({dark}) {
+    const [offset, setOffset] = useState(null);
+    const [result, setResult] = useState('');
+    const [confirm, setConfirm] = useState(false);
+    const open = event => {
+        event.preventDefault();
+        const rect = event.currentTarget.getBoundingClientRect();
+        event.currentTarget.focus();
+        setOffset(event.type === 'contextmenu' ? {left:event.clientX, top:event.clientY}
+            : {left:rect.right, top:rect.bottom});
+    };
+    const item = (text, icon, shortcut) => ({text, icon, shortcut, run: () => setResult(text)});
+    return <section className="sample"><FdoSectionHeader title="Context menu"/>
+        <p>Right-click the file or press Shift+F10. These examples only change the preview.</p>
+        <FdoButton aria-haspopup="menu" aria-expanded={!!offset} onClick={open} onContextMenu={open}
+            onKeyDown={event => {
+                if (event.key === 'ContextMenu' || (event.key === 'F10' && event.shiftKey)) open(event);
+            }}>Calculator.tsx</FdoButton>
+        {offset && <FdoContextMenu offset={offset} onClose={() => setOffset(null)} scheme={dark ? 'dark' : 'light'}
+            label="Actions for Calculator.tsx" title="Calculator.tsx" detail="/src/components"
+            icon={<img src={componentIcon} width={20} height={20} alt=""/>}
+            groups={[
+                {name:'Project', items:[item('New file','newFile'), item('New folder','newFolder')]},
+                {name:'Organize', items:[item('Rename…','rename','Shift+F6'), {...item('Move…','move'), disabled:true},
+                    item('Duplicate…','duplicate'), item('Copy path','copyPath')]},
+                {name:'Remove', items:[{text:'Delete…',icon:'removeFile',danger:true,run:()=>setConfirm(true)}]},
+            ]}/>}
+        <FdoConfirmation isOpen={confirm} destructive icon="removeFile" title="Delete Calculator.tsx?"
+            confirm="Delete example" onCancel={() => setConfirm(false)}
+            onConfirm={() => {setResult('Example deleted');setConfirm(false);}}>
+            <p>This changes only the gallery example. Your project files stay unchanged.</p>
+        </FdoConfirmation>
+        <div role="status">{result}</div>
+    </section>;
 }
 
 function Gallery() {
@@ -199,6 +241,7 @@ function Gallery() {
                         onChange={fields => setCapture(previous => ({...previous, ...fields}))}
                         onSubmit={() => {}} onCancel={() => {}} onInspect={() => {}} onRedact={() => {}} onRemove={() => {}}/>
                 </section>
+                <MenuSample dark={dark}/>
                 <section className="sample"><FdoSectionHeader title="Knowledge and controls"/>
                     <div className="stack">
                         <FdoMetric label="Checked repairs" value={18} tone="knowledge" detail="Last four weeks"/>
@@ -213,4 +256,7 @@ function Gallery() {
         </div>
     </div>;
 }
-createRoot(document.getElementById('gallery')).render(<Gallery/>);
+const sampleIcons = {'file_js.svg': jsIcon, 'file_test.svg': testIcon, 'file_tsx.svg': componentIcon};
+createRoot(document.getElementById('gallery')).render(
+    <FileIconSource.Provider value={name => sampleIcons[name]}><Gallery/></FileIconSource.Provider>
+);
