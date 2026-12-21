@@ -1826,15 +1826,17 @@ test('CSS length controls preserve expressions until chosen, isolate responsive 
         await expect(visual.getByLabel('CSS value', {exact: true})).toHaveValue('1.5rem');
         await expect(frame.locator('[data-role="run"]')).toHaveCSS('padding-top', '16px');
         await length.press('Enter');
+        // Applying a draft replaces the entire iframe. Resolve the current frame on every attempt.
         const paddingInRem = () => frame.locator('[data-role="run"]').evaluate(node =>
             Number.parseFloat(getComputedStyle(node).paddingTop) / Number.parseFloat(getComputedStyle(document.documentElement).fontSize));
-        await expect.poll(paddingInRem).toBe(1.5);
+        const expectPadding = () => expect(async () => expect(await paddingInRem()).toBe(1.5)).toPass({timeout: 5000});
+        await expectPadding();
         await visual.getByRole('button', {name: 'Undo', exact: true}).click();
         await expect(frame.locator('[data-role="run"]')).toHaveCSS('padding-top', '16px');
         await expect(length).toHaveValue('16');
         await expect(visual.getByLabel('Unit', {exact: true})).toHaveValue('px');
         await visual.getByRole('button', {name: 'Redo', exact: true}).click();
-        await expect.poll(paddingInRem).toBe(1.5);
+        await expectPadding();
         await expect(visual.getByLabel('Draft changes')).toContainText('2 changed files');
         expect(await editor.evaluate(() => window.__editorTestApi.getFileContent('/styles.css'))).toBe(originalCss);
         await length.scrollIntoViewIfNeeded();
@@ -1860,7 +1862,7 @@ test('CSS length controls preserve expressions until chosen, isolate responsive 
         await chooseCssProperty(visual, 'padding');
         await expect(visual.getByLabel('Length', {exact: true})).toHaveValue('1.5');
         await expect(visual.getByLabel('Unit', {exact: true})).toHaveValue('rem');
-        await expect.poll(paddingInRem).toBe(1.5);
+        await expectPadding();
     } finally {await closeElectronApp(app);}
 });
 

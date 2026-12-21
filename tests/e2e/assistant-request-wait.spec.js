@@ -3,6 +3,7 @@ const {launchElectronApp, closeElectronApp} = require('./helpers/electronApp');
 const {waitForAssistantUiToSettle, createLiveAiTimeoutMonitor} = require('./helpers/assistantRequestWait.cjs');
 
 test('validated progress extends both the real Playwright deadline and assistant wait', async ({}, testInfo) => {
+  const originalTimeout = testInfo.timeout;
   const startedAt = Date.now();
   const app = await launchElectronApp(electron, {isolatedUserDataDir: true});
   try {
@@ -22,7 +23,12 @@ test('validated progress extends both the real Playwright deadline and assistant
       readBudget: async () => ({timeoutExtensionMs: 3000, validatedFiles: 1}),
     })});
     expect(testInfo.timeout).toBe(initialTimeout + 3000);
-  } finally { await closeElectronApp(app); }
+  } finally {
+    // The short deadline tests the request monitor. Electron shutdown uses
+    // the normal test timeout, including when the request assertion fails.
+    testInfo.setTimeout(originalTimeout);
+    await closeElectronApp(app);
+  }
 });
 
 test('assistant wait handles partial replies, fast results, errors, deadlines and closed pages', async () => {
