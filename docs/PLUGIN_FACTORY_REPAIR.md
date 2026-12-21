@@ -14,9 +14,19 @@ Open **Issues** and select the linked repair. Check the saved files and pending 
 
 If the checkpoint is stale or missing, return to the issue and choose **Start fresh brief**. This stops the old attempt without applying staged work. Fix any local storage problem before confirming another repair. If another window is still working, return there first.
 
+## Review automatic regression context
+
+In either window, open **Ask AI to fix** and look under **Before dispatch → Regression tests**. Existing workspace tests need no attachment. **Manage test context** shows why a file matched, its estimated cost and whether FDO selected the full file or an excerpt. **Inspect assertions** shows the proposed text. Use **Exclude** or **Include** to adjust it, then review the brief again. A linked task can show its reviewed selection while the original workspace revision is available.
+
+- The AI Gateway uses the same scoped repair path for every coding provider. Discovery follows local imports, re-exports, helpers and matching test filenames. It can use per-test coverage when a runner supplies it. An aggregate percentage cannot identify the affected tests. Computed imports and unresolved aliases may need a manual reference.
+- Recent failures on the same workspace revision come first. Coverage, direct imports, previous outcomes and dependency distance help rank other matches. Opening the brief runs no tests and sends no provider request.
+- The budget reserves space for the reply, required sources, references and host guidance. FDO prefers full files, then selected lines with failures, assertions and setup. Files that cannot fit are omitted. An identical attached reference is counted only once. The gateway still checks the final assembled request against the destination limit.
+- Test source is untrusted read-only evidence. Selecting it gives no write permission and excluding it leaves local validation intact. Check the preview for sensitive values before confirming. The task keeps paths and excerpt line numbers tied to the workspace revision. A change to the workspace requires fresh review.
+- With workspace learning enabled in **Memory & Knowledge**, protected test runs contribute local ranking signals. The history uses hashes of source paths and test revisions plus execution outcomes. Rejected test failures and applied repairs with passing tests count separately. Edited tests and reversed or discredited repairs lose their influence. History cannot verify a new repair.
+
 ## Use failed checks in a revised brief
 
-Before requesting a repair, put independent regression tests in the workspace and keep them outside the approved file scope. Include the original failure and nearby inputs that already work. For example, a decimal addition fix should preserve a high-precision value when adding zero.
+When coverage is missing, add an independent test for the original failure and nearby inputs that already work. Keep it outside the approved edit scope. For example, a decimal addition fix should preserve a high-precision value when adding zero.
 
 **Apply proposed changes** runs the candidate against the workspace tests before writing. Each test file needs fresh passing execution evidence. Required guide checks must pass by name. A file containing only skipped or pending tests does not establish a pass. Projects without tests still need documented manual evidence.
 

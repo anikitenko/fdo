@@ -1,3 +1,5 @@
+import {fingerprintText} from './workspaceFingerprint';
+export {fingerprintText};
 // Issue-to-repair-brief mapping for #123. Assembles a reviewable brief, budgets
 // required context first, and revalidates consent. This module never sends a
 // provider request, never grants write or approval authority, and never
@@ -40,16 +42,6 @@ export const REPAIR_BRIEF_REGRESSION_REQUEST =
 
 const ELIGIBLE_STATUSES = new Set(['open', 'queued', 'in_progress', 'paused', 'needs_review', 'verified']);
 const PENDING_ATTEMPT = new Set(['pending', 'running', 'paused']);
-
-export function fingerprintText(value) {
-    const text = String(value ?? '');
-    let hash = 2166136261;
-    for (let i = 0; i < text.length; i++) {
-        hash ^= text.charCodeAt(i);
-        hash = Math.imul(hash, 16777619);
-    }
-    return (hash >>> 0).toString(16).padStart(8, '0') + ':' + text.length;
-}
 
 export function pluginIssueRepairEligible(issue) {
     return !!issue && issue.status !== 'closed' && ELIGIBLE_STATUSES.has(issue.status);
@@ -383,7 +375,7 @@ export function budgetPluginIssueRepairBrief({
     const criteriaBytes = byteSize([brief?.observed, brief?.expected, brief?.brief].filter(Boolean).join('\n'));
     const sourceBytes = (brief?.files || filesForIssueScope({relativePaths: brief?.fileScope}, files))
         .reduce((sum, file) => sum + byteSize(file.content), 0);
-    const requiredBytes = hostBytes + sdkBytes + criteriaBytes + sourceBytes + replyBytes;
+    const requiredBytes = hostBytes + sdkBytes + criteriaBytes + sourceBytes;
     const maxInputBytes = Math.max(0, ((capabilities.context || 32768) - (capabilities.reply || DEFAULT_REPLY_TOKENS)) * 3);
     const optional = [];
     for (const item of brief?.optionalSummary ? [] : brief?.includedEvidence || []) {
@@ -436,6 +428,7 @@ export function previewPluginIssueRepairBrief({
     files = [],
     skills = [],
     budget,
+    regressionItems = [],
 } = {}) {
     const prompt = repairBriefTaskPrompt(brief, {number: brief.issueNumber});
     const messageContext = brief.messageContext || [];
@@ -475,7 +468,8 @@ export function previewPluginIssueRepairBrief({
     }
     return {
         ...preview,
-        items: [...preview.items, ...omitted],
+        bytes: preview.bytes + regressionItems.reduce((sum, item) => sum + item.bytes, 0),
+        items: [...preview.items, ...regressionItems, ...omitted],
         destination: label(assistant),
         draft: true,
         payload: {
@@ -511,6 +505,7 @@ export function consentSnapshot({
         missingFiles: fileStateForScope(issue, files).missing,
         destination: destinationStamp(assistant),
         assistantId: assistant?.id,
+        regression: JSON.stringify([brief?.regressionRevision, brief?.regressionSelection]),
         brief: brief?.brief || '',
         title: brief?.title || '',
     };

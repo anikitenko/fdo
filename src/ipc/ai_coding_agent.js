@@ -102,9 +102,10 @@ import {
 
 const activeCodingRequests = new Map();
 const generationWorkspaceLocks = new Map();
-const repairContext = ({workspaceId, workspaceFiles, snapshot, messageContext, image}) => ({
+const repairContext = ({workspaceId, workspaceFiles, snapshot, messageContext, regressionSelection, image}) => ({
     imageFingerprint: generationImageFingerprint(image),
-    contextFingerprint: generationImageFingerprint(messageContext?.length ? messageContext : null),
+    contextFingerprint: generationImageFingerprint(regressionSelection === undefined
+        ? (messageContext?.length ? messageContext : null) : {messageContext, regressionSelection}),
     workspace: workspaceId, files: workspaceFiles, snapshot,
     sdk: [app.getVersion(), createInstalledSdkValidator(workspaceFiles).capabilities.fingerprint].join('/'),
 });
@@ -1014,7 +1015,7 @@ function runCodingPrompt(event, requestId, assistantInfo, prompt, options) {
         executeCodingPrompt(metrics, event, requestId, assistantInfo, prompt, options));
 }
 
-async function executeCodingPrompt(metrics, event, requestId, assistantInfo, prompt, { image = null, messageContext, workspace = false, workspaceFiles, repairPaths, repairRecoveryPath, refreshGuideFingerprint, userRequirements, generationCheckpoint, repairTask, investigationStep = false, maxOutputTokens, developerAnswers, smartRequest, pluginId, responseMode, target, source, reviewWorkspace, originalTask, newPlugin, editorContext, contextTarget, compactRepairContext = false, contextCompression = false, onDispatch } = {}) {
+async function executeCodingPrompt(metrics, event, requestId, assistantInfo, prompt, { image = null, messageContext, workspace = false, workspaceFiles, repairPaths, repairRecoveryPath, regressionSelection, refreshGuideFingerprint, userRequirements, generationCheckpoint, repairTask, investigationStep = false, maxOutputTokens, developerAnswers, smartRequest, pluginId, responseMode, target, source, reviewWorkspace, originalTask, newPlugin, editorContext, contextTarget, compactRepairContext = false, contextCompression = false, onDispatch } = {}) {
     registerActiveCodingRequest(requestId, {answers: developerAnswers});
     const validatedPaths = new Set();
     const dispatchedPaths = new Set();
@@ -1385,6 +1386,10 @@ async function executeCodingPrompt(metrics, event, requestId, assistantInfo, pro
             let content = await generateStagedWorkspace({
                 onRepairPathsAdded: paths => addedRepairPaths.push(...paths),
                 prompt, workspaceFiles, repairPaths, repairRecoveryPath, startCompactRepairTrace, refreshGuideFingerprint, assertActive,
+                regressionSelection, references: messageContext || [],
+                regressionBudget: Math.max(0, Math.floor(((providerProfile(assistantInfo).context -
+                    Math.min(providerProfile(assistantInfo).output, DEFAULT_REPLY_TOKENS)) * 3 -
+                    Buffer.byteLength(prompt) - Buffer.byteLength(references?.text || '')) / 3)),
                 compactRepairContext, repairCheckpoint: repairTask?.record.repair,
                 resumeCheckpoint: generationCheckpoint?.mode === 'resume' ? savedCheckpoint : null,
                 retrySourcePath: generationCheckpoint?.mode === 'resume' ? generationCheckpoint.retrySourcePath : undefined,
@@ -1723,6 +1728,9 @@ async function runProviderAttempt(event, requestId, assistantInfo, prompt, {imag
         const inspection = getActiveCodingRequestState(requestId)?.inspection;
         let sources;
         const receipt = (body, retry) => {
+            if (process.env.FDO_E2E === '1') recordE2ECodingLifecycle('repair-context', requestId, {
+                regressionBlocks: body.split('END TEST SOURCE').length - 1,
+            });
             if (!inspection) return;
             const step = workspaceStep || 'task';
             const key = JSON.stringify([step, assistantInfo.id]);
@@ -2705,7 +2713,7 @@ async function handlePlanCode(event, data) {
         );
         const developerAnswers = repairTask ? [...repairTask.record.answers] :
             Array.isArray(data.developerAnswers) ? data.developerAnswers.slice() : [];
-        const result = await runCodingPrompt(event, requestId, assistantInfo, fullPrompt, {editorContext: data.editorContext, image: data.image, messageContext: data.messageContext, developerAnswers, onDispatch: () => { requestSent = true; }, workspace: true, pluginId: data.pluginId, workspaceFiles, repairPaths, repairRecoveryPath, compactRepairContext: data.compactRepairContext === true, refreshGuideFingerprint: data.refreshGuideFingerprint === true,
+        const result = await runCodingPrompt(event, requestId, assistantInfo, fullPrompt, {editorContext: data.editorContext, image: data.image, messageContext: data.messageContext, developerAnswers, onDispatch: () => { requestSent = true; }, workspace: true, pluginId: data.pluginId, workspaceFiles, repairPaths, repairRecoveryPath, regressionSelection: data.regressionSelection, compactRepairContext: data.compactRepairContext === true, refreshGuideFingerprint: data.refreshGuideFingerprint === true,
             repairTask, generationCheckpoint, newPlugin: data.newPlugin, userRequirements: typeof userRequirements === 'string' && userRequirements.trim() ? userRequirements : prompt });
         if (repairTask) Object.assign(result, {repairToken: repairTask.token, requestSent});
         // Every provider/model must satisfy scaffold guide completeness,

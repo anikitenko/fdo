@@ -1,3 +1,4 @@
+import {recordTestSignals} from './regressionSignals';
 import {observeRegression} from './repairOutcome';
 import {publishNotification, failureNotification} from '../../../utils/desktop/notificationContent';
 import virtualFS from "./VirtualFS";
@@ -17,6 +18,9 @@ const runTests = async () => {
         virtualFS.build.addMessage("Running plugin tests with bundled Node test runner...", false, "test");
 
         const result = await window.electron.plugin.runTests({latestContent});
+        recordTestSignals(virtualFS.sandboxName, Object.entries(latestContent)
+            .filter(([path]) => path.startsWith('/') && !/^\/(node_modules|dist)\//.test(path))
+            .map(([path, content]) => ({path, content})), result);
         if (!result.success) {
             if (result.results?.some(test => test.passed === false && !test.skipped && !test.todo)) {
                 observeRegression('tests', latestContent);

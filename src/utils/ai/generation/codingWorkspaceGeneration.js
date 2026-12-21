@@ -1,3 +1,4 @@
+import {planRegressionTests, regressionEvidence, regressionGraph, relatedTests} from '../../plugins/validation/regressionContext';
 import {safeBriefText} from '../../persistence/pluginIssueRedaction';
 import {typeScriptRecovery} from './typeScriptRecovery';
 import {repairRetry} from '../gateway/repairRetry';
@@ -548,7 +549,7 @@ function workspaceRuntimeContracts(target, completed, existing) {
     return contracts;
 }
 
-export async function generateStagedWorkspace({prompt, request, compactRepairContext = false, startCompactRepairTrace, workspaceFiles, repairPaths, onRepairPathsAdded = () => {}, repairRecoveryPath, refreshGuideFingerprint = false, repairCheckpoint = null, resumeCheckpoint = null, retrySourcePath, reuseCheckpoint = null, onCheckpoint = async () => {}, streamFiles = false, allowUnchangedRepairRetry = true, guideProposalOptions, planningEvidence = '', getEvidence = () => '', validateFile = () => [], validateRepairFile = () => [], validatePlan = () => [], sdkFingerprint = '', reviewSkill = async file => file.content, onStage = () => {}, onValidation = () => {}, onPlanValidation = () => {}, onFileValidated = () => {}, onFileCompleted = () => {}, assertActive = () => {}, assertBudget = () => {}}) {
+export async function generateStagedWorkspace({prompt, request, regressionSelection, regressionBudget = 32000, references = [], compactRepairContext = false, startCompactRepairTrace, workspaceFiles, repairPaths, onRepairPathsAdded = () => {}, repairRecoveryPath, refreshGuideFingerprint = false, repairCheckpoint = null, resumeCheckpoint = null, retrySourcePath, reuseCheckpoint = null, onCheckpoint = async () => {}, streamFiles = false, allowUnchangedRepairRetry = true, guideProposalOptions, planningEvidence = '', getEvidence = () => '', validateFile = () => [], validateRepairFile = () => [], validatePlan = () => [], sdkFingerprint = '', reviewSkill = async file => file.content, onStage = () => {}, onValidation = () => {}, onPlanValidation = () => {}, onFileValidated = () => {}, onFileCompleted = () => {}, assertActive = () => {}, assertBudget = () => {}}) {
     const files = [];
     const completed = [];
     const completedSources = [];
@@ -965,6 +966,9 @@ RESPONSE SHAPE — this request accepts ONLY the compact JSON inventory {"files"
     // checkpoint's next file. All later steps retain normal transport recovery.
     let retryWithFileSchema = !!retrySourcePath && resumeCheckpoint && pending[0]?.path === retrySourcePath;
     if (!repairCheckpoint) await saveCheckpoint();
+    // Excluded tests remain in the candidate for validation. Only the source
+    // evidence sent to the provider is filtered.
+    const discovery = targetedRepair && regressionSelection === undefined ? regressionGraph(existingFiles) : null;
     const testContracts = targetedRepair ? new Map() : workspaceTestContracts(existingFiles, pending.map(file => file.path));
     // The four ordered arrays represent the same drafts. Move a reopened
     // draft back to pending, retaining its latest source as the next input.
@@ -1040,7 +1044,15 @@ RESPONSE SHAPE — this request accepts ONLY the compact JSON inventory {"files"
                     .filter(path => path && path !== file.path))]
                 : [];
             const repairEvidence = () => {
-                const contracts = workspaceRepairContext(file.path, existingFiles, completedSources, {compact: compactRepairContext});
+                const include = item => repairSet.has(item.path) || !isGeneratedTestFile(item.path);
+                const context = workspaceRepairContext(file.path, existingFiles.filter(include), completedSources.filter(include),
+                    {compact: compactRepairContext});
+                const entries = regressionSelection ?? planRegressionTests({
+                    rows: relatedTests({graph: discovery, targets: [file.path]}).filter(row => !repairSet.has(row.path)),
+                    references, budget: regressionBudget,
+                }).entries;
+                const tests = regressionEvidence(existingFiles, entries);
+                const contracts = [tests, context].filter(Boolean).join('\n\n');
                 if (!additions.has(file.path) || !isGeneratedTestFile(file.path)) return contracts;
                 return contracts + '\nFIXTURE-ONLY APPROVAL: Keep every original test name, options, and assertion exactly as written and in order. Do not add, remove, rewrite, or reformat any assertions, including in helpers. Adapt the fixture, imports or initialization around them. For a changed SDK return type, use an adapter around the real implementation (for example resolveRenderOnLoadSource for a descriptor) without replacing measured behavior or returning canned results.';
             };
@@ -1073,7 +1085,8 @@ RESPONSE SHAPE — this request accepts ONLY the compact JSON inventory {"files"
             const focusedExportRepair = !!rejectedSource && !rejectedResponse && !typeImportRepair
                 && sourceImportIssue && crossFileRejections.length > 0 && requiredNames.length > 0;
             const exportRepairConsumers = focusedExportRepair ? [...immutableRepairSources, ...completedSources]
-                .filter(item => inboundImports.some(inbound => inbound.path === item.path)) : [];
+                .filter(item => (!isGeneratedTestFile(item.path) || repairSet.has(item.path))
+                    && inboundImports.some(inbound => inbound.path === item.path)) : [];
             const exportRepairPaths = new Set(availablePaths);
             const exportRepairDependencies = new Set((focusedExportRepair
                 ? [{path: file.path, content: rejectedSource}, ...exportRepairConsumers] : [])
@@ -1300,7 +1313,7 @@ ${JSON.stringify(existingFiles.map(file => file.path))}
 
 Unchanged dependency declarations from the current workspace snapshot (supersede older context):
 ${existingFiles.filter(item => ![...completed, ...pending].some(planned => planned.path === item.path)
-        && (!targetedRepair || directDependencies.has(item.path)))
+        && (!targetedRepair || (directDependencies.has(item.path) && (!isGeneratedTestFile(item.path) || repairSet.has(item.path)))))
     .map(item => `Dependency: ${item.path}\n${compactWorkspaceDependency(item.path, item.content)}`).join('\n\n') || '(none)'}
 
 Host-owned module splits (helpers implement the original module responsibilities):
@@ -2017,7 +2030,7 @@ Return 1–${MAX_SPLIT_REFERENCES} helper references total, with at most ${maxHe
         completedSources.forEach(file => merged.set(file.path, file));
         const corrected = await generateStagedWorkspace({
             prompt: `${prompt}\n\n${reason}\n${retry}`,
-            request, startCompactRepairTrace, reviewSkill, validatePlan, sdkFingerprint, guideProposalOptions, workspaceFiles: [...merged.values()], repairPaths: unchangedOwners, allowUnchangedRepairRetry: false,
+            request, regressionSelection, regressionBudget, references, startCompactRepairTrace, reviewSkill, validatePlan, sdkFingerprint, guideProposalOptions, workspaceFiles: [...merged.values()], repairPaths: unchangedOwners, allowUnchangedRepairRetry: false,
             streamFiles, getEvidence, validateFile, validateRepairFile, onRepairPathsAdded, onStage, onValidation, onPlanValidation, onFileValidated, onFileCompleted, assertActive, assertBudget,
         });
         assertActive();

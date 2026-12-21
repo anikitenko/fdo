@@ -13,7 +13,7 @@ const fingerprint = files => JSON.stringify(files.map(({path, content}) => [path
 
 // Compile a detached candidate, including retained dependencies. Never mutate
 // editor models while awaiting a build, and never apply over concurrent edits.
-export async function validateAiWorkspaceCandidate({files, workspaceFiles, readWorkspace, checkPublishing, publishingReport, newPlugin, build, typecheck, runTests, staticOnly = false, requireTestEvidence = false, requiredInteractionPaths = [], requiredTestRuns = [], onTypeFailure, onTestStart, onTestFailure, assertActive, checkpoint, onUnavailable, onVerification = () => {}}) {
+export async function validateAiWorkspaceCandidate({files, workspaceFiles, readWorkspace, checkPublishing, publishingReport, newPlugin, build, typecheck, runTests, staticOnly = false, requireTestEvidence = false, requiredInteractionPaths = [], requiredTestRuns = [], onTypeFailure, onTestResults, onTestStart, onTestFailure, assertActive, checkpoint, onUnavailable, onVerification = () => {}}) {
     const report = {
         changedPaths: files.map(file => file.path),
         checks: [
@@ -159,6 +159,7 @@ export async function validateAiWorkspaceCandidate({files, workspaceFiles, readW
                 return [message];
             }
             assertCurrent();
+            onTestResults?.(testResult);
             if (testResult?.success !== true || testResult?.skipped) {
                 onTestFailure?.(testResult?.results || [], {runnerUnavailable: isMissingTestSdk(testResult?.output || testResult?.error || '')});
                 const diagnostics = generatedWorkspaceTestDiagnostics(testResult, candidate);

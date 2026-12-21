@@ -12,7 +12,7 @@ async function repair({compilerError = false, regression = false, invalid = fals
             ipcMain.removeHandler('ai-coding-agent:plan-code');
             ipcMain.handle('ai-coding-agent:plan-code', (_event, request) => {
                 const {repairPaths, routing, messageContext, image, prompt} = request;
-                globalThis.requests.push({repairPaths, routing, messageContext, image, prompt});
+                globalThis.requests.push({regressionSelection:request.regressionSelection, repairPaths, routing, messageContext, image, prompt});
                 const source = request.workspaceFiles.find((f) => f.path === '/logic.ts');
                 return {
                     success: true,
@@ -252,6 +252,10 @@ for (const detached of [false, true]) {
             const include = button('Add failed checks to feedback');
             await expect(include).toBeVisible({timeout: 20000});
             expect(await content()).toBe(before);
+            const request = await app.evaluate(() => globalThis.requests.at(-1));
+            expect(request.regressionSelection).toEqual([{path:'/decimal.test.ts'}, {path:'/starter.test.ts'}]);
+            expect(request.repairPaths).toEqual(['/logic.ts']);
+            expect(request.messageContext || []).toHaveLength(0);
             expect(await editor.evaluate(() => window.__editorTestApi.getFileContent('/decimal.test.ts'))).toBe(decimalTests);
             await expect(button('Verify and close')).toBeDisabled();
             expect((await issue()).status).toBe('needs_review');
@@ -269,6 +273,9 @@ for (const detached of [false, true]) {
             await button('Ask AI to fix').click();
             await expect(page.getByLabel('Repair brief', {exact: true}).filter({visible: true}).last())
                 .toHaveValue(/expected 1\.00000000001, received 1\b/);
+            const tests = page.getByRole('region', {name:'Regression tests'});
+            await tests.getByRole('button', {name:'Manage test context'}).click();
+            await expect(tests.getByText(/Failed recently/)).toBeVisible();
             expect(await app.evaluate(() => globalThis.requests.length)).toBe(1);
         });
     });

@@ -1,3 +1,4 @@
+import {regressionGraph, relatedTests} from '../plugins/validation/regressionContext';
 import {readRepair, readRepairSchema} from './readContracts';
 import {pageRepair} from './pageContract';
 import {checkedBehavior, combineEvidence, lineageSchema, validationSchema} from './evidenceLineage';
@@ -14,6 +15,7 @@ const digest = z.string().regex(/^[a-f0-9]{64}$/);
 const count = z.int().nonnegative();
 export const outcomeFiles = z.array(z.strictObject({path: z.string().startsWith('/').max(4096), content: z.string()})).max(4096)
     .refine(items => new Set(items.map(item => item.path)).size === items.length);
+const testKey = file => hash([file.path, file.content]);
 const step = z.enum(['workspace', 'edit', 'repair']);
 const check = z.enum(['source', 'contracts', 'publishing', 'types', 'build', 'tests', 'acceptance', 'deployment', 'security']);
 const status = z.enum(['passed', 'failed', 'blocked', 'not-run', 'unavailable']);
@@ -21,10 +23,12 @@ const feedback = z.enum(['helpful', 'wrong', 'obsolete']);
 const capture = z.uuid();
 export const outcomeCommands = [
     z.strictObject({op: z.literal('captureState')}),
+    z.strictObject({op: z.literal('regressionHints'), targets: z.array(z.string()).max(4096), tests: outcomeFiles}),
     z.strictObject({op: z.literal('accepted'), capture, attemptId: z.string().max(256).optional(), task: z.string().min(1).max(256), step,
         assistantId: z.string().max(256).optional(), before: outcomeFiles, changes: outcomeFiles, scoped: z.boolean(), protectedTests: z.boolean()}),
     z.strictObject({op: z.literal('checked'), capture, id: z.uuid(), revision: count,
-        checks: z.partialRecord(check, status), rejected: z.boolean()}),
+        checks: z.partialRecord(check, status), rejected: z.boolean(),
+        runs: z.array(z.strictObject({path:z.string(), passed:z.boolean()})).max(4096).optional()}),
     z.strictObject({op: z.literal('applied'), capture, id: z.uuid(), revision: count, files: outcomeFiles}),
     z.strictObject({op: z.literal('regression'), capture, files: outcomeFiles, reason: z.enum(['tests', 'editor', 'reverted']),
         id: z.uuid().optional(), restored: outcomeFiles.optional()}),
@@ -34,6 +38,9 @@ export const feedbackCommand = {feedback, correction: z.string().trim().max(500)
 // Keep the durable allowlist separate from the transient editor payload.
 // Neither paths nor diagnostic strings (which can contain source) go to SQLite.
 export const outcomeSchema = z.strictObject({
+    regression: z.strictObject({owners:z.array(digest), tests:z.array(z.strictObject({
+        file:digest, version:digest, passed:z.boolean().optional(),
+    }))}).optional(),
     lineage: lineageSchema.optional(), validations: validationSchema.optional(),
     observation: observationSchema.optional(),
     readRepair: readRepairSchema.optional(),
@@ -108,7 +115,11 @@ function accepted(data, entries, services, trace) {
     const patterns = learnedPatterns(before, after, changes.map(file => file.path));
     const sdk = services.sdk(after);
     const proof = readRepair(before, changes, sdk);
+    const testFiles = data.protectedTests ? relatedTests({graph:regressionGraph(before),
+        targets:changes.map(file => file.path)}).map(row => row.file) : [];
     const outcome = {
+        ...(testFiles.length && {regression: {owners:changes.map(file => hash(file.path)),
+            tests:testFiles.map(file => ({file:hash(file.path), version:testKey(file)}))}}),
         ...(proof && {readRepair: proof}),
         ...(lineage && {lineage}), ...(pageRepair(before, changes) && {pagination: true}),
         observation: observeFindings(before, after, changes.map(file => file.path), initial, remaining),
@@ -135,7 +146,13 @@ export function transition(data, entries, services, trace) {
         const prior = current(entry).outcome;
         if (!prior || prior.applied || prior.claim === 'stale') return;
         if (data.op === 'checked') {
-            return {entry, outcome: {...prior, checked: true, checks: results(data.checks), rejected: data.rejected}};
+            const outcome = {...prior, checked:true, checks:results(data.checks), rejected:data.rejected};
+            if (prior.regression) {
+                const runs = new Map(data.runs?.map(run => [hash(run.path), run.passed]));
+                outcome.regression = {...prior.regression, tests:prior.regression.tests
+                    .filter(test => runs.has(test.file)).map(test => ({...test, passed:runs.get(test.file)}))};
+            }
+            return {entry, outcome};
         }
         if (!prior.checked || prior.rejected || fingerprint(data.files) !== prior.candidate) return;
         // A local publishing claim requires a real baseline failure and a clean
@@ -158,10 +175,35 @@ export function transition(data, entries, services, trace) {
     return {entry, outcome: {...current(entry).outcome, reversal: data.reason, claim: 'stale'}};
 }
 
+// Ranking signals only. Never confer verification or sharing authority on a later attempt.
+export function regressionHints(state, {targets, tests}) {
+    if (!state.enabled || !state.capture || state.error) return {};
+    const owners = new Set(targets.map(hash));
+    const currentTests = new Map(tests.map(file => [testKey(file), file.path]));
+    const hints = {};
+    for (const entry of state.entries) {
+        const outcome = current(entry).outcome;
+        if (!active(entry) || !outcome?.checked || outcome.reversal || outcome.claim === 'stale'
+            || ['wrong','obsolete'].includes(outcome.feedback) || !outcome.regression?.owners.some(owner => owners.has(owner))) continue;
+        for (const test of outcome.regression.tests) {
+            const path = currentTests.get(test.version);
+            if (!path) continue;
+            const passed = outcome.applied && !outcome.rejected && outcome.checks.tests === 'passed' && test.passed;
+            const failed = outcome.rejected && outcome.checks.tests === 'failed' && test.passed === false;
+            if (!passed && !failed) continue;
+            const hint = hints[path] ||= {passes:0, failures:0};
+            hint[passed ? 'passes' : 'failures']++;
+        }
+    }
+    return hints;
+}
+
 export function outcomeNote(outcome) {
     const {applied, claim, approach, rejected, initial, remaining, checks} = outcome;
     const stage = applied ? 'applied' : rejected ? 'rejected' : outcome.checked ? 'checked' : 'reply accepted';
+    const runs = outcome.regression?.tests.filter(test => test.passed !== undefined) || [];
+    const testSummary = runs.length ? ' · ' + runs.filter(test => !test.passed).length + ' of ' + runs.length + ' test files failed' : '';
     return {kind: 'case', outcome,
-        text: claim + ' · ' + approach + ' ' + stage + ' · registry findings ' + initial + ' → ' + remaining,
+        text: claim + ' · ' + approach + ' ' + stage + ' · registry findings ' + initial + ' → ' + remaining + testSummary,
         evidence: Object.entries(checks).map(([id, result]) => id + ' ' + result).join(' · ')};
 }

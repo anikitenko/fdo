@@ -1,3 +1,5 @@
+import {fingerprintWorkspaceFiles} from './workspaceFingerprint';
+export {fingerprintWorkspaceFiles};
 // Linked plugin-issue repair tasks for #124. Runs one confirmed attempt through
 // the existing Gateway, persists checkpoints, and restores interrupted work
 // without replaying a provider request. A report, queue, saved answer, proposal
@@ -16,13 +18,6 @@ export const TERMINAL_REPAIR_ATTEMPT = new Set(['stopped', 'failed', 'completed'
 
 export function pluginIssueRepairStoreKey(workspace) {
     return PLUGIN_ISSUE_REPAIR_STORE_PREFIX + String(workspace || '');
-}
-
-export function fingerprintWorkspaceFiles(files = []) {
-    return fingerprintText(JSON.stringify((files || [])
-        .map(file => [file.path, file.content])
-        .sort(([a], [b]) => a < b ? -1 : a > b ? 1 : 0)
-    ));
 }
 
 function fingerprintCriteria(issue) {
@@ -336,6 +331,7 @@ export function defaultPluginIssueRepairGateway() {
                     routing: request.routing,
                     image: request.image,
                     messageContext: request.messageContext,
+                    regressionSelection: request.regressionSelection,
                     refreshGuideFingerprint: request.refreshGuideFingerprint === true,
                     workspaceFiles: request.files,
                     repairPaths,
@@ -677,6 +673,7 @@ export function createPluginIssueRepairController({
             routing: run.routing,
             image: run.image,
             messageContext: run.messageContext,
+            regressionSelection: run.regressionSelection,
             refreshGuideFingerprint: run.refreshGuideFingerprint,
             files: currentFiles,
             prompt: run.prompt,
@@ -949,9 +946,13 @@ export function createPluginIssueRepairController({
             run.assistantId = assistantId;
             run.routing = brief?.routing;
             run.messageContext = brief?.messageContext;
+            run.regressionSelection = brief?.regressionSelection;
             run.image = brief?.image;
             run.reviewedEvidence = brief?.reviewedEvidence;
             active = run;
+            if (brief?.regressionRevision && brief.regressionRevision !== run.workspaceRevision) {
+                throw new Error('The workspace or tests changed. Review a fresh brief.');
+            }
             if (brief?.reviewedFiles && fileStateForScope(issue, currentFiles).key !== brief.reviewedFiles) {
                 throw new Error('The approved files changed. Review a fresh brief.');
             }

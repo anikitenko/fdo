@@ -7,6 +7,7 @@ import {FdoActionBar} from '../common/FdoActionBar';
 import {FdoDisclosure} from '../common/FdoDisclosure';
 import useAssistantPolicy from './useAssistantPolicy';
 import {AssistantSettings, RunApproval, SettingsTabs} from './AssistantSettings';
+import {ReviewedRegressionTests} from './RegressionTests';
 import ContextInspector from './ContextInspector';
 import {modes, previewContext, profileName} from './utils/assistantPolicy';
 import CandidateReport from './CandidateReport';
@@ -98,6 +99,7 @@ import {createVirtualFile} from "./utils/createVirtualFile";
 import {typeScriptRecovery} from '../../utils/ai/generation/typeScriptRecovery';
 import {validateAiWorkspaceCandidate} from './utils/validateAiWorkspaceCandidate';
 import {readWorkspaceRepairScope} from '../../utils/plugins/validation/workspaceRepairScope';
+import {recordTestSignals} from './utils/regressionSignals';
 import {observeRepair} from './utils/repairOutcome';
 import {applyAiWorkspaceFiles} from './utils/applyAiWorkspaceFiles';
 import {SDK_KNOWLEDGE_BASELINE_QUERY, formatSdkKnowledgeContext, shouldUseFdoSdkKnowledge} from "../../utils/sdk/fdoSdkKnowledge.js";
@@ -4275,6 +4277,7 @@ Rules:
         let candidateTestsFailed = false;
         let runnerUnavailable = false;
         let candidateTestResults = null;
+        let testRuns;
         {
             const candidateRequestId = streamingRequestIdRef.current;
             setWorkspaceStage(`Checking ${files.length} generated files`);
@@ -4287,6 +4290,9 @@ Rules:
                     passed: check => saveRepairStep(savedRequest, {op: 'passed', check, ...candidate})},
                 staticOnly: pluginValidation.errors.length > 0,
                 requireTestEvidence: !!reviewedIssue,
+                onTestResults: result => {
+                    testRuns = recordTestSignals(virtualFS.sandboxName, existingWorkspaceFiles, result);
+                },
                 onTypeFailure: diagnostics => {
                     if (reviewedIssue) compilerFailure = typeScriptRecovery(diagnostics, files.map(file => file.path));
                 },
@@ -4317,7 +4323,7 @@ Rules:
             }));
         }
         prepared.assertCurrent?.();
-        outcome?.checked(outcomeChecks, pluginValidation.errors.length > 0, runnerUnavailable ? 'tests' : undefined);
+        outcome?.checked(outcomeChecks, pluginValidation.errors.length > 0, runnerUnavailable ? 'tests' : undefined, testRuns);
         verification.finish(pluginValidation.errors.length > 0, cancelledRequestIdsRef.current.has(streamingRequestIdRef.current));
         if (reviewedIssue && (compilerFailure || (candidateTestsFailed && !runnerUnavailable))) {
             const feedback = compilerFailure
@@ -7428,6 +7434,7 @@ ${problemsContext}`);
                     }}/>}
             <div className={styles.taskSection} hidden={!!writeGate && taskSection !== 'Context'}>
                 {(taskSection === 'Context' || (!onNavigate && localContextOpen && contextRecovery)) && <ContextInspector policy={policy} go={go} running={isLoading} report={contextReport}
+                    regression={repairRun && <ReviewedRegressionTests run={repairRun} files={getAllProjectFiles()}/>}
                     draft={previewContext({messageContext: references, prompt: contextRecovery?.prompt ?? prompt, selection: liveSelectedCode, path: getCurrentFilePath(), image: uploadedImage,
                         files: getAllProjectFiles(), skills: mentionSkills, assistants, assistant: selectedAssistant})}
                     contextRecovery={contextRecovery} assistant={selectedAssistant}

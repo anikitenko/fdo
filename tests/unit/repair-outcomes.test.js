@@ -228,3 +228,26 @@ test('a schema 1 record can be reviewed, but migration cannot invent dependencie
         intent: 'Fix the ZIP export failure', sdk: services.sdk(), host: services.host(), publish: services.publish, onMiss})).toEqual([]);
     expect(onMiss).toHaveBeenCalledWith('dependencies unverified');
 });
+
+test('learning ranks only observed protected tests for the same source and test revision', async () => {
+    const testFile = {path:'/logic.test.ts',content:"import './private-view'; // sensitive test text"};
+    const unrelated = {path:'/unrelated.test.ts',content:'test("other", other);'};
+    const tests = [testFile,unrelated];
+    const targets = ['/private-view.ts'];
+    const hints = async (input = {}) => (await memory({op:'regressionHints',targets,tests,...input})).hints;
+    for (const rejected of [true,false]) {
+        const {id,revision} = await accept(rejected ? 5 : 0, {before:[...workspace(17),...tests],protectedTests:true});
+        expect(id).toBeTruthy();
+        const checked = await memory({op:'checked',id,revision,capture,rejected,
+            checks:{tests:rejected ? 'failed':'passed',build:'passed',publishing:rejected ? 'failed':'passed'},
+            runs:tests.map(({path}) => ({path,passed:!rejected}))});
+        expect(await hints()).toEqual({[testFile.path]:{passes:0,failures:1}});
+        if (!rejected) await memory({op:'applied',capture,id,revision:checked.revision,files:[...workspace(0),...tests]});
+    }
+    expect(await hints()).toEqual({[testFile.path]:{passes:1,failures:1}});
+    expect(await hints({targets:['/other.ts']})).toEqual({});
+    expect(await hints({tests:[{...testFile,content:'changed'}]})).toEqual({});
+    expect(JSON.stringify((await read()).entries)).not.toMatch(/sensitive test text|logic\.test\.ts/);
+    await update({op:'learning',enabled:false});
+    expect(await hints()).toEqual({});
+});

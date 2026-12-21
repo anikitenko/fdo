@@ -7,6 +7,10 @@ import {FdoMetric} from '../common/FdoMetric';
 import {FdoNotification} from '../common/FdoFeedback';
 import {FdoSectionHeader} from '../common/FdoSections';
 import {AssistantInput} from './AssistantInput';
+import RegressionTests from './RegressionTests';
+import {fingerprintWorkspaceFiles} from './utils/pluginIssueRepairTask';
+import {recentTestSignals} from './utils/regressionSignals';
+import {planRegressionTests, regressionGraph, relatedTests} from '../../utils/plugins/validation/regressionContext';
 import ContextInspector from './ContextInspector';
 import {PromptContext, ReferenceChips, contextOptions, readAttachments} from './PromptContext';
 import {validateReferences} from '../../utils/ai/gateway/messageContext';
@@ -109,18 +113,50 @@ export default function PluginIssueRepairBrief({
     const assistant = settings.team.primary || assistants[0] || null;
     const collaborators = [settings.team.primary, settings.team.secondary].filter(Boolean).map(label);
     const selectedEvidence = selectedEvidenceForBrief(issue, evidenceItems, evidenceChoices);
-    const brief = useMemo(() => assemblePluginIssueRepairBrief({
+    const base = useMemo(() => assemblePluginIssueRepairBrief({
         issue, pluginName, evidenceItems, evidenceChoices, files, attachments, assistant, settings,
         collaborators, clarification, confirmedExpected, criteriaConfirmed, excerptLimit, optionalSummary,
         briefOverride: briefDirty ? briefText : '',
     }), [issue, pluginName, evidenceItems, evidenceChoices, files, attachments, assistant, settings,
         collaborators, clarification, confirmedExpected, criteriaConfirmed, excerptLimit, optionalSummary,
         briefDirty, briefText]);
-    const budget = useMemo(() => budgetPluginIssueRepairBrief({brief, assistant, files, excerptLimit}),
-        [brief, assistant, files, excerptLimit]);
+    const budget = useMemo(() => budgetPluginIssueRepairBrief({brief:base, assistant, files, excerptLimit}),
+        [base, assistant, files, excerptLimit]);
+    const revision = fingerprintWorkspaceFiles(files);
+    const graph = useMemo(() => regressionGraph(files), [revision]);
+    const targets = useMemo(() => base.files.map(file => file.path), [revision, issue.id, issue.revision]);
+    const [excluded, setExcluded] = useState([]);
+    const [history, setHistory] = useState(null);
+    useEffect(() => {
+        let active = true;
+        const memory = globalThis.window?.electron?.aiCodingAgent?.memory;
+        if (memory && graph.tests.length) {
+            void (async () => {
+                const state = await memory({op:'captureState'});
+                if (!active || !state?.capture) return;
+                const result = await memory({op:'regressionHints', targets, tests:graph.tests.map(({path,content}) => ({path,content}))});
+                if (active && result?.hints) setHistory({graph, targets, hints:result.hints});
+            })().catch(() => {}); // Optional workspace learning never blocks review.
+        }
+        return () => {active = false;};
+    }, [graph, targets, workspace]);
+    const tests = useMemo(() => {
+        const rows = relatedTests({graph, targets, signals:recentTestSignals(workspace, revision),
+            history:history?.graph === graph && history.targets === targets ? history.hints : {}});
+        const available = Math.max(0, budget.remaining - budget.optionalBytes);
+        // Leave space for SDK and dependency context assembled by the host.
+        const plan = planRegressionTests({rows, budget:available / 3, excluded, references:base.messageContext});
+        return {...plan, unrelated:graph.tests.filter(file => !targets.includes(file.path)).length - rows.length};
+    }, [graph, history, targets, revision, workspace, budget, excluded, base]);
+    const brief = useMemo(() => ({...base, regressionSelection:tests.entries, regressionRevision:revision}),
+        [base, tests, revision]);
     const preview = useMemo(() => previewPluginIssueRepairBrief({
         brief, assistant, assistants, files, skills, budget,
-    }), [brief, assistant, assistants, files, skills, budget]);
+        regressionItems:tests.entries.length ? [{
+            source:'Regression tests', action:'included', bytes:tests.bytes, scope:tests.entries.length + ' read-only',
+            reason:'Inspect assertions or adjust the selection in Manage test context.',
+        }] : [],
+    }), [brief, assistant, assistants, files, skills, budget, tests]);
     const problems = incompatibleBriefItems({
         evidence: selectedEvidence, attachments, assistant, files, issue,
     });
@@ -187,7 +223,7 @@ export default function PluginIssueRepairBrief({
         const checked = revalidateRepairConsent(consent, {
             workspace, pluginName, issue: currentIssue, evidenceItems, files, assistant: currentAssistant,
         });
-        if (consent && consent.brief !== brief.brief) {
+        if (checked.ok && consent && (consent.brief !== brief.brief || consent.regression !== current.regression)) {
             setConsent(null);
             setError('The request changed. Review the brief again.');
             submitting.current = false;
@@ -415,7 +451,11 @@ export default function PluginIssueRepairBrief({
                 unsupported={modelCapabilitySummary(assistant).textOnly}/>}
         </div>
         <ContextInspector policy={{receipts: [], value: settings.value, team: settings.team, setPage() {}}}
-            draft={preview} backLabel="Back to issue" back={cancel} go={() => {}}/>
+            draft={preview} backLabel="Back to issue" back={cancel} go={() => {}}
+            regression={<RegressionTests plan={tests} disabled={busy} onToggle={path => {
+                setExcluded(previous => previous.includes(path) ? previous.filter(item => item !== path) : [...previous, path]);
+                setConsent(null);
+            }}/>}/>
         {stale && <FdoNotification intent="warning">{stale.next}</FdoNotification>}
         {error && <FdoNotification intent="danger">{error}</FdoNotification>}
         <FdoApprovalPanel label="Repair brief confirmation" scope={'Issue #' + issue.number + ' · revision ' + issue.revision}

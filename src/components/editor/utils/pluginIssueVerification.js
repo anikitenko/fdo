@@ -73,7 +73,7 @@ export function failedTestFeedback(results) {
                 hints.add('Trace the sign through conversion and output. Check for a second negation.');
             }
             if ([got, want].some(value => Number.isFinite(value) && !Number.isInteger(value))) {
-                hints.add('Check scale and precision. If exact decimals are required, align signed integer coefficients using both the fractional digit count and any exponent. Convert back once. Avoid fixed rounding that erases small values.');
+                hints.add('Check scale and precision. If exact decimals are required, parse the displayed digits as a signed integer coefficient and a power of ten (scientific exponent minus fractional digit count). Align to the smaller power with exact integer arithmetic. Restore that power when converting the result back once. Avoid fixed rounding that erases small values.');
             }
         }
         return '- ' + name + (numeric ? ' — expected ' + expected + ', received ' + actual : '');

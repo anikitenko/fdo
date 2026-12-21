@@ -16,7 +16,7 @@ function matchesLatestReport(report, receipt) {
     return revision(report.items) === revision(receipt.items);
 }
 
-export default function ContextInspector({policy, draft, back, backLabel, running, report, go, children,
+export default function ContextInspector({policy, draft, back, backLabel, running, report, go, children, regression,
     contextRecovery, assistant, recoveryDestinationMatches, onRecoveryChange, onRecoverySend, onRecoveryCompress, onRecoveryCancel, onRecoveryStop, onChooseAssistant}) {
     const [tab, select] = useState(0);
     const [choice, choose] = useState('');
@@ -44,6 +44,7 @@ export default function ContextInspector({policy, draft, back, backLabel, runnin
                 {history.map((receipt,i) => <option key={receipt.id} value={receipt.id}>{receipt.kind} · {i + 1}</option>)}
             </select>}
         </div>
+        {regression}
         <FdoSegmentedControl label="Inspect sources" className={s.choices} items={tabs}
             value={tabs[tab]} onChange={name => select(tabs.indexOf(name))}/>
         {tab === 2 ? <pre>{selected.text || 'No request text yet.'}</pre> :

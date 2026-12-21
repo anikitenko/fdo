@@ -34,9 +34,9 @@ export function observeRepair(request, step, before, changes, protectedTests = f
         if (receipt?.id) return (await channel)({...command, id: receipt.id, revision: receipt.revision});
     }
     return {
-        checked(report, rejected, unavailable) {
+        checked(report, rejected, unavailable, runs) {
             const checks = Object.fromEntries(report.map(({id, status}) => [id, id === unavailable ? 'unavailable' : status]));
-            checked = enqueue(() => advance(accepted, {op: 'checked', checks, rejected}));
+            checked = enqueue(() => advance(accepted, {op: 'checked', checks, rejected, ...(runs?.length && {runs})}));
         },
         applied(files) {
             applied = enqueue(() => advance(checked, {op: 'applied', files: source(files)}));

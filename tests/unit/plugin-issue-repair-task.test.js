@@ -605,3 +605,15 @@ test('a new plugin draft with the same name cannot restore an unrelated repair',
     expect(controller.restoreInterrupted({boot: true, issues: [issue]})).toHaveLength(1);
     expect(controller.snapshot().status).toBe('interrupted');
 });
+
+test('pins test context to the reviewed workspace before dispatch and preserves an explicit empty selection', async () => {
+    const brief = {title:'Fix decimals',brief:'Repair',regressionSelection:[],regressionRevision:fingerprintWorkspaceFiles(files)};
+    const stale = setup();
+    await stale.controller.start({issue:stale.issue,attempt:stale.attempt,files,
+        brief:{...brief,regressionRevision:fingerprintWorkspaceFiles([...files,{path:'/extra.test.js',content:'test();'}])}});
+    expect(stale.gateway.sends).toHaveLength(0);
+    const {controller, gateway, issue, attempt} = setup();
+    expect((await controller.start({issue,attempt,files,brief})).ok).toBe(true);
+    expect(gateway.sends.map(send => send.regressionSelection)).toEqual([[],[]]);
+    expect(controller.snapshot().regressionSelection).toEqual([]);
+});
