@@ -1271,7 +1271,7 @@ test('minimum and range rules preview boundaries and preserve overlapping CSS th
         await minimum.press('Enter');
         const context = visual.getByLabel('Responsive rule', {exact: true});
         await expect(context).toHaveValue('min:768');
-        await expect.poll(() => frame.locator('body').evaluate(() => innerWidth)).toBe(768);
+        await expect(async () => expect(await frame.locator('body').evaluate(() => innerWidth)).toBe(768)).toPass({timeout:5000});
         await chooseCssProperty(visual, 'padding');
         await visual.getByLabel('CSS value', {exact: true}).fill('11px');
         await visual.getByLabel('CSS value', {exact: true}).press('Enter');
@@ -1293,7 +1293,7 @@ test('minimum and range rules preview boundaries and preserve overlapping CSS th
         const picker = visual.getByRole('combobox', {name: 'CSS property', exact: true});
         await expect(picker).toBeFocused();
         await expect(context).toHaveValue('range:600:900');
-        await expect.poll(() => frame.locator('body').evaluate(() => innerWidth)).toBe(750);
+        await expect(async () => expect(await frame.locator('body').evaluate(() => innerWidth)).toBe(750)).toPass({timeout:5000});
         await chooseCssProperty(visual, 'color');
         await visual.getByLabel('CSS value', {exact: true}).fill('#ff00ff');
         await visual.getByLabel('CSS value', {exact: true}).press('Enter');

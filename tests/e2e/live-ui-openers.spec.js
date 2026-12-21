@@ -25,6 +25,7 @@ test('visual dialog/popover openers deploy with native controllers and preserve 
         await visual.getByRole('button',{name:'main',exact:true}).click();
         await visual.getByLabel('Add component',{exact:true}).selectOption('result');
         await visual.getByRole('button',{name:'Preview addition',exact:true}).click();
+        await expect(preview.locator('pre[role="status"]')).toHaveText('Results appear here');
         for(const [id,label] of [['fdo-dialog','Open settings'],['fdo-popover','Open details'],['fdo-confirmation-dialog','Confirm settings']]) {
             await visual.getByRole('button',{name:'main',exact:true}).click();
             await visual.getByLabel('Add component',{exact:true}).selectOption('button');
@@ -46,6 +47,8 @@ test('visual dialog/popover openers deploy with native controllers and preserve 
             // The static surface selects; it does not execute the authored opener.
             await preview.getByRole('button',{name:label,exact:true}).click();
             await expect(preview.locator('#'+id)).toBeHidden();
+            // Wait for the preview's selection message before choosing the next parent.
+            await expect(visual.getByLabel('Overlay to open',{exact:true})).toHaveValue(id);
         }
         await visual.getByLabel('Overlay to open',{exact:true}).scrollIntoViewIfNeeded();
         expect(await visual.getByLabel('Confirmed result text',{exact:true}).evaluate(node=>{
