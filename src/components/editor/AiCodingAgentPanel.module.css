@@ -375,6 +375,25 @@
     position: relative;
 }
 
+.suggesting:not([hidden]) {
+    display: grid;
+    grid-template-columns: minmax(0, 1fr) auto;
+    align-items: start;
+    gap: 6px;
+    margin-bottom: 8px;
+}
+.suggesting textarea:global(.bp6-input)::placeholder {
+    color: var(--coding-muted);
+    opacity: 1;
+}
+.suggesting button[data-variant="quiet"] {
+    min-height: 28px;
+    padding: 3px 8px;
+    color: var(--coding-accent);
+    border: 1px solid var(--coding-line);
+    border-radius: 7px;
+}
+
 .prompt-running {
     padding: 12px;
     border: 1px solid rgba(128, 128, 128, .3);

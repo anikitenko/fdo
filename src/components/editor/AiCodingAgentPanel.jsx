@@ -110,6 +110,7 @@ import {getAiCodingAgentIdleTimeoutMs} from "./utils/aiCodingAgentTimeouts.js";
 import {shouldIncludeProjectContext} from "./utils/aiCodingAgentContextPolicy.js";
 import {
     buildAiCodingFollowUpDraft,
+    suggestedNextMessage,
     buildAiCodingFollowUpPrompt,
     shouldTreatAsAiCodingFollowUp,
 } from "./utils/aiCodingAgentFollowup.js";
@@ -6126,6 +6127,7 @@ ${problemsContext}`);
         if (isLoading || reading) return;
         const nextValue = event.target.value;
         const selectionStart = typeof event.target.selectionStart === "number" ? event.target.selectionStart : nextValue.length;
+        if (suggestion && nextValue) setSuggestionDismissed(true);
         setPrompt(nextValue);
         if (!event.nativeEvent?.isComposing) updateMentionSuggestions(nextValue, selectionStart);
     };
@@ -6575,7 +6577,27 @@ ${problemsContext}`);
     const providerError = !!(error && interruption && !isLoading && !recoveryFailure &&
         !getAiCodingAgentErrorGuidance(error) && !isAiCodingOutputLimitError(error));
     const retryWait = useProviderRetryWait(providerError && retryCurrent ? interruption.until : undefined);
-    const canSend = !localFiles && !reading && !(writeGate && mentionState) && taskSection === 'Conversation' &&
+    const suggestionHint = React.useId();
+    const [suggestionDismissed, setSuggestionDismissed] = useState(false);
+    const latestTurn = conversation.at(-1);
+    useEffect(() => setSuggestionDismissed(false), [taskId, latestTurn]);
+    const suggestion = writeGate && taskVisible && taskSection === 'Conversation' && !prompt &&
+        !suggestionDismissed && !isLoading && selectedAssistant && !error && !blockIncompleteGeneration &&
+        !decision && !manifestApproval && !skillReview && !policy.pending && !composerMode &&
+        !mentionState && !previewDraft && !reviewModels && !references.length && !uploadedImage &&
+        !reading && !localFiles && !attachmentError && !savedRepair && !savedGenerationCheckpoint &&
+        !validationRecovery && !reviewRecovery && !repairRun && !repairBrief && !contextRecovery &&
+        operationSummary?.title !== 'AI Request Stopped'
+        ? suggestedNextMessage({conversation, action, verification: currentVerification,
+            applied: responseApplied, proposal, review: responseIsReviewReport}) : '';
+    const acceptSuggestion = () => {
+        if (!suggestion || promptInputRef.current?.value !== '') return;
+        setSuggestionDismissed(true);
+        setPrompt(suggestion);
+        focusPrompt(suggestion.length);
+    };
+    // Explain and Fix can otherwise send a file with an empty prompt.
+    const canSend = !suggestion && !localFiles && !reading && !(writeGate && mentionState) && taskSection === 'Conversation' &&
         !isLoading && canSubmitPrompt && (!!queueIntent ||
             (!retryWait && !attachmentError && !referenceBlocker && !liveFileTarget.error && !!selectedAssistant));
     const hotkeyConfigs = useMemo(() => ([
@@ -7096,7 +7118,7 @@ ${problemsContext}`);
     }
 
     const promptField = (
-                    <div className={classnames(styles["prompt-input-wrap"], !writeGate && isLoading && styles["prompt-running"])}
+                    <div className={classnames(styles["prompt-input-wrap"], suggestion && styles.suggesting, !writeGate && isLoading && styles["prompt-running"])}
                          hidden={!!writeGate && isLoading && (!prompt.trim() || conversation.findLast(message =>
                              message.role === 'user' && !message.taskOnly)?.content === prompt.trim())}>
                         <AssistantInput as={TextArea}
@@ -7115,16 +7137,22 @@ ${problemsContext}`);
                             }}
                             onFocus={writeGate ? undefined : handlePromptCursorActivity}
                             aria-label={writeGate ? promptLabel : undefined}
-                            aria-autocomplete="list"
+                            aria-autocomplete={suggestion ? 'inline' : 'list'}
                             aria-haspopup="listbox"
                             aria-controls={mentionMenuVisible && mentionState.suggestions.length ? mentionListId : undefined}
                             aria-activedescendant={mentionMenuVisible && mentionState.suggestions.length ? fdoOptionId(mentionListId, mentionState.selectedIndex) : undefined}
-                            placeholder={writeGate ? (conversation.length ? "Ask a follow-up or type @ for context…" : "Describe a task or type @ for context…") : promptPlaceholder}
+                            placeholder={suggestion || (writeGate ? (conversation.length ? "Ask a follow-up or type @ for context…" : "Describe a task or type @ for context…") : promptPlaceholder)}
                             fill
                             rows={writeGate ? 1 : 4}
                             readOnly={isLoading || reading}
-                            aria-describedby={mentionMenuVisible ? mentionListId + '-hint' : isLoading && !writeGate ? "prompt-running-hint" : undefined}
+                            aria-describedby={suggestion ? suggestionHint : mentionMenuVisible ? mentionListId + '-hint' : isLoading && !writeGate ? "prompt-running-hint" : undefined}
                         />
+                        {suggestion && <>
+                            <span id={suggestionHint} hidden>Suggestion “{suggestion}”. Press Right Arrow to insert or Escape to dismiss.</span>
+                            <FdoButton variant="quiet" aria-label="Insert suggested message"
+                                aria-keyshortcuts="ArrowRight" title="Insert suggestion (Right Arrow) · Dismiss (Esc)"
+                                onClick={acceptSuggestion}>Use <Icon icon="arrow-right" size={12} aria-hidden="true"/></FdoButton>
+                        </>}
                         {isLoading && !writeGate && <p id="prompt-running-hint" className={styles["prompt-running-hint"]}>
                             Your request is running. You can select and copy the text. Stop the run to edit it.
                         </p>}
@@ -8160,6 +8188,15 @@ ${problemsContext}`);
             selection={liveSelectedCode} attachSelection={attachSelection}
             onKeyDown={event => {
                 if (event.nativeEvent.isComposing || event.keyCode === 229) return;
+                if (suggestion && event.target === promptInputRef.current && !event.shiftKey &&
+                    !event.ctrlKey && !event.metaKey && !event.altKey && !event.repeat &&
+                    (event.key === 'ArrowRight' || event.key === 'Escape')) {
+                    event.preventDefault();
+                    event.stopPropagation();
+                    if (event.key === 'ArrowRight') acceptSuggestion();
+                    else setSuggestionDismissed(true);
+                    return;
+                }
                 if (event.target === promptInputRef.current && event.key === 'Enter' && !event.shiftKey &&
                     !event.ctrlKey && !event.metaKey && !event.altKey && !mentionMenuVisible) {
                     event.preventDefault();

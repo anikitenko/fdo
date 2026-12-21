@@ -1000,6 +1000,34 @@ describe("AiCodingAgentPanel auto-apply patch flow", () => {
         expect(screen.getByLabelText('Verification attempt 1')).toBeVisible();
     });
 
+    test.each(['keyboard', 'click', 'dismiss', 'typing'])('a suggested message is only an editable draft (%s)', async mode => {
+        virtualFS.sandboxName = 'local-suggestion';
+        localStorage.setItem('fdo:plugin-ai-history:v1:local-suggestion', JSON.stringify([
+            {role: 'user', content: 'Explain the tests.'},
+            {role: 'assistant', content: 'These tests cover ordinary input.'},
+        ]));
+        const writeGate = jest.fn();
+        render(<TestHarness writeGate={writeGate} taskSection="Conversation"/>);
+        const insert = await screen.findByRole('button', {name: 'Insert suggested message'});
+        const prompt = document.getElementById('prompt-input');
+        expect(prompt).toHaveValue('');
+        expect(prompt.placeholder).toMatch(/edge cases/);
+        const suggestion = prompt.placeholder;
+        expect(fireEvent.keyDown(prompt, {key:'Tab'})).toBe(true);
+        fireEvent.keyDown(prompt, {key:'ArrowRight', ctrlKey:true});
+        fireEvent.keyDown(prompt, {key:'ArrowRight', isComposing:true});
+        fireEvent.keyDown(prompt, {key:'Enter'});
+        expect(prompt).toHaveValue('');
+        if (mode === 'keyboard') fireEvent.keyDown(prompt, {key:'ArrowRight'});
+        if (mode === 'click') fireEvent.click(insert);
+        if (mode === 'dismiss') fireEvent.keyDown(prompt, {key:'Escape'});
+        if (mode === 'typing') fireEvent.change(prompt, {target:{value:'My own draft'}});
+        expect(prompt).toHaveValue(mode === 'dismiss' ? '' : mode === 'typing' ? 'My own draft' : suggestion);
+        expect(insert).not.toBeInTheDocument();
+        expect(writeGate).not.toHaveBeenCalled();
+        expect(window.electron.aiCodingAgent.explainCode).not.toHaveBeenCalled();
+    });
+
     test('an unfinished restored request explains recovery and requires review without resubmitting', async () => {
         virtualFS.sandboxName = 'unfinished-work';
         virtualFS.fs.version.mockReturnValue({version: 'start'});

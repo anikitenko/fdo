@@ -27,6 +27,10 @@ Use one floating location just above the composer or execution monitor. At the l
 
 Keep thread markers in a left gutter beside long conversations. Use horizontal strokes of increasing length near the current request. Make the active stroke solid teal, with a 24 px or larger hit area per marker. Hover or keyboard focus previews a request. Arrow keys, Home and End navigate without changing the reading position until activation. The same behavior applies in the docked and separate windows.
 
+### Suggested next message
+
+After an answer, the empty composer may preview one local follow-up. Keep this text separate from the draft and exclude it from requests and saved history. **Right Arrow** or **Use** inserts editable text. **Escape** dismisses it for the turn. Tab, Shift+Tab, text composition and context pickers keep their own keyboard behavior. Never turn an approval, a pending question or text from a model into a suggested instruction.
+
 ## SDK plugin surfaces
 
 Use the [component gallery](../tests/e2e/sdk-ui-components.spec.js) and its [scoped style map](../tests/fixtures/sdk-ui-gallery.cjs) as an example for sandboxed plugins. Host Blueprint styles do not cross the iframe boundary. Register the styles with the SDK's DOM collector and keep them local to the plugin root.
