@@ -14,6 +14,7 @@ export default function SavedRepair({task, error, assistant, resume, reviewConte
     const needsProvider = !!task?.pending.length;
     const reason = error || task?.reason;
     const usage = repair?.usage;
+    const best = repair?.history?.best;
     const scope = task && repairRequest(task.request);
     const request = scope ? scope.body || taskName(task.request) : task?.request;
     return <section className={styles.card} aria-label="Saved repair" data-testid="saved-repair">
@@ -44,6 +45,10 @@ export default function SavedRepair({task, error, assistant, resume, reviewConte
                         <dt>Pending decision</dt><dd>{question}</dd>
                     </React.Fragment>)}
                     {repair.checks.length > 0 && <><dt>Completed</dt><dd>{checks(repair.checks)}</dd></>}
+                    {best && <><dt>Best result</dt><dd>
+                        {best.executed.filter(([,passed]) => passed).length} of {best.executed.length} tests passed
+                        {' · '}{repair.history.total} {repair.history.total === 1 ? 'attempt' : 'attempts'}
+                    </dd></>}
                     <dt>Remaining checks</dt><dd>{checks(repair.outstanding)}</dd>
                     {usage && <><dt>Recovery usage</dt><dd>{usage.requests} {usage.requests === 1 ? 'request' : 'requests'} ·{' '}
                         {usage.tokens.toLocaleString()} tokens reserved or consumed · {Math.ceil(usage.elapsed / 1000)} s

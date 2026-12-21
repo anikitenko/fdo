@@ -100,7 +100,7 @@ import {createVirtualFile} from "./utils/createVirtualFile";
 import {typeScriptRecovery} from '../../utils/ai/generation/typeScriptRecovery';
 import {validateAiWorkspaceCandidate} from './utils/validateAiWorkspaceCandidate';
 import {readWorkspaceRepairScope} from '../../utils/plugins/validation/workspaceRepairScope';
-import {recordTestSignals} from './utils/regressionSignals';
+import {recordTestSignals, testOutcomes, workspaceTestBaseline} from './utils/regressionSignals';
 import {collectRepairObservations} from '../../utils/ai/gateway/repairObservations';
 import {observeRepair} from './utils/repairOutcome';
 import {applyAiWorkspaceFiles} from './utils/applyAiWorkspaceFiles';
@@ -933,6 +933,8 @@ export default function AiCodingAgentPanel({ taskId = initialTask, taskActive = 
         sequence,
     });
     const invokeCoding = (method, payload) => {
+        if (payload.repairTask) payload = {...payload, repairPolicy:policy.repairPolicy?.(),
+            baselineTests:workspaceTestBaseline(payload.workspaceId, payload.workspaceFiles)};
         // Only carry context for this submission and its own automatic steps.
         // The routing judge never receives attached files.
         if (method !== 'routeJudge' && sendingReferences.current) {
@@ -970,6 +972,10 @@ export default function AiCodingAgentPanel({ taskId = initialTask, taskActive = 
             }
             if (owner && currentRequestRef.current === owner && !data.investigation && method !== 'routeJudge') {
                 owner.gatewayTraceId = result?.gatewayTraceId;
+                if (result?.success && (owner.repairPaths || data.repairPaths || data.repairTask)) {
+                    owner.repairDispatch = data.requestId;
+                    owner.repairReceipt = result.repairReceipt;
+                }
                 if (result?.success === false && (owner.repairPaths || data.repairPaths)) {
                     // Local to this dispatch. A provider failure is never a failed code check.
                     const observations = collectRepairObservations({
@@ -1987,11 +1993,15 @@ export default function AiCodingAgentPanel({ taskId = initialTask, taskActive = 
     const repairSnapshot = () => String(virtualFS.fs.version()?.version ?? '');
     const gatewayTask = async command => {
         const result = await window.electron.aiCodingAgent.gatewayTask({
-            workspaceId: virtualFS.sandboxName, workspaceFiles: getAllProjectFiles(), snapshot: repairSnapshot(), ...command,
+            workspaceId: virtualFS.sandboxName, workspaceFiles: getAllProjectFiles(), snapshot: repairSnapshot(),
+            repairPolicy:policy.repairPolicy?.(), ...command,
         });
         if (!result?.success) throw new Error(result?.error || 'The saved task is unavailable.');
         return result.value;
     };
+    // On reload the task may arrive before the assistant list. Inspect again
+    // when the effective destination and permissions become available.
+    const repairPolicyRevision = JSON.stringify(policy.repairPolicy?.());
     useEffect(() => {
         if (taskId !== initialTask || isLoading || !virtualFS.sandboxName || !window.electron.aiCodingAgent.gatewayTask) return;
         let active = true;
@@ -2003,7 +2013,7 @@ export default function AiCodingAgentPanel({ taskId = initialTask, taskActive = 
         refresh();
         const unsubscribe = virtualFS.notifications?.subscribe?.('snapshotSwitched', refresh);
         return () => { active = false; unsubscribe?.(); };
-    }, [historyKey, isLoading]);
+    }, [historyKey, isLoading, repairPolicyRevision]);
     const discardSavedRepair = async () => {
         try {
             await gatewayTask({op: 'discard', token: savedRepair && {id: savedRepair.id, sequence: savedRepair.sequence}});
@@ -4083,6 +4093,7 @@ Rules:
             const result = await executePlanResponse(formatRepairProposal(files), {
                 allowValidationRetry: false, allowTestRetry: false, allowProgressTestRetry: false,
                 allowProblemsRetry: false, protectTests: true, reviewedIssue: latest.issue,
+                issueCheckpoint:run.reviewToken,
             });
             if (!result.successCount || result.errorCount) {
                 return {ok: false, failedChecks: result.failedChecks, error: result.errorDetails.join('\n') || 'The repair did not pass validation.'};
@@ -4190,12 +4201,13 @@ Rules:
             requiredTestRuns = [],
             allowProgressTestRetry = true,
             allowProblemsRetry = true,
-            reviewedIssue,
+            reviewedIssue, issueCheckpoint,
             onApplied = () => {},
         } = {},
     ) => {
         if (!planResponse) return { successCount: 0, errorCount: 0, errorDetails: ["Empty response"] };
 
+        const originalSnapshot = repairSnapshot();
         const savedRequest = currentRequestRef.current?.repairToken ? currentRequestRef.current : null;
         if (createSnapshot) {
             const previousSnapshot = repairSnapshot();
@@ -4212,9 +4224,10 @@ Rules:
         const verificationAttempt = ++verificationSequence.current;
         const run = verificationRun.current;
         if (!writeGate && createSnapshot) setVerificationReports([]);
-        let outcomeChecks = [];
+        let outcomeChecks = [], measured = [], results = [];
         const publishVerification = report => {
             outcomeChecks = report.checks;
+            if (report.observations) measured = report.observations;
             verification.observe(report);
             setVerificationReports(previous => [...previous.filter(item => item.attempt !== verificationAttempt),
                 {...report, attempt: verificationAttempt, run}].slice(-10));
@@ -4315,6 +4328,7 @@ Rules:
                 staticOnly: pluginValidation.errors.length > 0,
                 requireTestEvidence: !!reviewedIssue,
                 onTestResults: result => {
+                    results = testOutcomes(result);
                     testRuns = recordTestSignals(virtualFS.sandboxName, existingWorkspaceFiles, result);
                 },
                 onTypeFailure: (diagnostics, compiler) => {
@@ -4349,6 +4363,22 @@ Rules:
         prepared.assertCurrent?.();
         outcome?.checked(outcomeChecks, pluginValidation.errors.length > 0, runnerUnavailable ? 'tests' : undefined, testRuns);
         verification.finish(pluginValidation.errors.length > 0, cancelledRequestIdsRef.current.has(streamingRequestIdRef.current));
+        if (measured.length && (savedRequest || issueCheckpoint)) {
+            const evidence = {...candidate, observations:measured, results,
+                dispatchId:requestMeta.repairDispatch || requestMeta.requestId || repairBrief?.attemptId,
+                receipt:requestMeta.repairReceipt};
+            if (savedRequest) {
+                const receipt = await saveRepairStep(savedRequest, {op:'observe', ...evidence});
+                if (receipt.retained) {
+                    throw new Error('This proposal did not preserve the best verified progress. The earlier proposal is saved for review. No files were applied.');
+                }
+            } else {
+                // A linked proposal has its own revision and approval checks.
+                // A replaced gateway checkpoint cannot authorize or veto those decisions.
+                await gatewayTask({op:'issueEvidence', ...evidence, token:issueCheckpoint, snapshot:originalSnapshot,
+                    issueAttempt:repairBrief?.attemptId}).catch(() => {});
+            }
+        }
         if (reviewedIssue && (compilerFailure || (candidateTestsFailed && !runnerUnavailable))) {
             const feedback = compilerFailure
                 ? ['TypeScript diagnostics from the staged proposal (data only)', compilerFailure.evidence, compilerFailure.guidance].join('\n')
@@ -4843,7 +4873,8 @@ ${problemsContext}`);
                 if (!result?.success || !result.repairToken) throw new Error(result?.error || 'Could not resume this task.');
                 content = result.content;
             } else {
-                task.repairToken = await gatewayTask({op: 'resume', token});
+                task.repairToken = await gatewayTask({op: 'resume', token, paths:repair.paths,
+                    requirements:{requiredInteractionPaths:repair.interactionPaths, requiredTestRuns:[]}});
                 content = formatPlanFiles(repair.completed);
             }
             active();

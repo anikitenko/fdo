@@ -1,20 +1,32 @@
-// Extra inference is justified only by comparable execution evidence, never by
-// shorter error prose or deleted/renamed/skipped tests.
+// A complete execution has one result per identity. A newly passing case
+// cannot compensate for losing an old pass or dropping a failed check.
+export function compareTestExecutions(before, after) {
+    if (!before?.size || !after || before.size !== after.size ||
+        [...before.keys()].some(key => !after.has(key))) return 'incomparable';
+    let improved = false;
+    for (const [key, passed] of before) {
+        if (passed && !after.get(key)) return 'regressed';
+        if (!passed && after.get(key)) improved = true;
+    }
+    return improved ? 'improved' : 'unchanged';
+}
+
+export function indexTestExecutions(results, keyFor = row => JSON.stringify([row.file, row.name])) {
+    if (!Array.isArray(results) || !results.length) return null;
+    const entries = new Map();
+    for (const result of results) {
+        if (typeof result?.file !== 'string' || !result.file || typeof result.name !== 'string' || !result.name ||
+            typeof result.passed !== 'boolean' || result.skipped || result.todo) return null;
+        const key = keyFor(result);
+        if (entries.has(key)) return null;
+        entries.set(key, result.passed);
+    }
+    return entries;
+}
+
 export function hasStrictTestRepairProgress(previous, current) {
-    const index = results => {
-        if (!Array.isArray(results) || !results.length) return null;
-        const entries = new Map();
-        for (const result of results) {
-            if (!result.file || !result.name || typeof result.passed !== 'boolean' || result.skipped || result.todo) return null;
-            const key = JSON.stringify([result.file, result.name]);
-            if (entries.has(key)) return null;
-            entries.set(key, result.passed);
-        }
-        return entries;
-    };
-    const before = index(previous), after = index(current);
-    if (!before || !after || [...before.keys()].some(key => !after.has(key))) return false;
-    const failures = [...after].filter(([, passed]) => !passed).map(([key]) => key);
-    const oldFailures = [...before].filter(([, passed]) => !passed).map(([key]) => key);
-    return failures.length > 0 && failures.length < oldFailures.length && failures.every(key => before.get(key) === false);
+    const after = indexTestExecutions(current);
+    // A fully green candidate is an improvement, but needs no further retry.
+    return compareTestExecutions(indexTestExecutions(previous), after) === 'improved' &&
+        [...after.values()].includes(false);
 }

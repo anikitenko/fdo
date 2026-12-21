@@ -1,3 +1,4 @@
+import {workspaceTestBaseline} from './regressionSignals';
 import {fingerprintWorkspaceFiles} from './workspaceFingerprint';
 export {fingerprintWorkspaceFiles};
 // Linked plugin-issue repair tasks for #124. Runs one confirmed attempt through
@@ -334,6 +335,8 @@ export function defaultPluginIssueRepairGateway() {
                     regressionSelection: request.regressionSelection,
                     refreshGuideFingerprint: request.refreshGuideFingerprint === true,
                     workspaceFiles: request.files,
+                    baselineTests: workspaceTestBaseline(request.workspace, request.files),
+                    issueAttempt: request.attemptId,
                     repairPaths,
                     userRequirements: request.prompt,
                     workspaceId: request.workspace,
@@ -782,6 +785,7 @@ export function createPluginIssueRepairController({
             }
             // A successful batch consumed its Gateway checkpoint. A partial
             // response starts a new scoped request for only the remaining files.
+            if (!run.pending.length) run.reviewToken = run.checkpointToken;
             run.checkpointToken = null;
             return dispatchNext(run);
         }

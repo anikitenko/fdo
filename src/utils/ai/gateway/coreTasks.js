@@ -3,6 +3,7 @@ import fs from 'node:fs';
 import path from 'node:path';
 import {createHash, randomUUID} from 'node:crypto';
 import {z} from 'zod';
+import {repairHistorySchema, repairReceipt} from './repairHistory';
 
 const day = 86400000;
 const lifetime = 7 * day;
@@ -26,6 +27,8 @@ const repair = z.strictObject({
     paths: z.array(id).min(1).max(36), added: z.array(id), interactionPaths: z.array(id),
     completed: z.array(proposal), pending: z.array(id), questions: z.array(question).max(20),
     approvedManifest: id.optional(), guide: text.optional(), guideApproved: z.boolean().optional(),
+    issueAttempt:id.optional(), policy:id.optional(), baselineChecks:z.array(z.tuple([id,z.boolean()])).optional(), receipt:repairReceipt.optional(),
+    history: repairHistorySchema(proposal).optional(),
     candidate: id.optional(), checks: z.array(id), outstanding: z.array(id),
     usage: usage.optional(), applying: z.boolean(), recoveryPath: id.optional(), migrateGuide: z.boolean(),
 });

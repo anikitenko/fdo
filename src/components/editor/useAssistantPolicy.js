@@ -131,7 +131,15 @@ export default function useAssistantPolicy(workspace, assistants, enabled = true
         run.retries++;
         return true;
     }
-    return {rows, scope, setScope, page, setPage, update, value, team, problem, assistants,
+    // Read persisted overrides again at each checkpoint, even during a frozen run.
+    const repairPolicy = () => {
+        if (!enabled) return undefined;
+        const current = live.current;
+        const settings = resolveSettings(current.currentRows());
+        const team = teamFor(settings, current.assistants);
+        return [settings, team.primary && destination(team.primary), team.secondary && destination(team.secondary)];
+    };
+    return {repairPolicy, rows, scope, setScope, page, setPage, update, value, team, problem, assistants,
         pending, cancel, request, active, locked: !!frozen, inspect, receipts, clearReceipts: () => setReceipts([]), allowRetry,
         choose: item => item && update({primary: item.id}, 2)};
 }

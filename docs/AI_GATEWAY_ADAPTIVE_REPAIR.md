@@ -1,6 +1,6 @@
 # Adaptive repair in the AI Gateway
 
-[Implementation epic #136](https://github.com/anikitenko/fdo/issues/136) extends the [shared gateway](ai-gateway.md) and [scoped test repairs](AI_SCOPED_TEST_REPAIRS.md). The first implementation captures evidence. Automatic retry, checkpoint selection and learning are later phases.
+[Implementation epic #136](https://github.com/anikitenko/fdo/issues/136) extends the [shared gateway](ai-gateway.md) and [scoped test repairs](AI_SCOPED_TEST_REPAIRS.md). The first two phases capture evidence and keep the strongest comparable proposal in a local task checkpoint. Recovery orchestration and verified learning are separate phases.
 
 ## Phase 1 · What was observed
 
@@ -13,6 +13,17 @@ For a decimal assertion that expected 0.3 and measured 3, the runner can report 
 - Fingerprints support local correlation only. They cannot authorize reuse or prove equivalence. Check the full workspace and current permissions before resuming. An SDK version alone cannot prove the installed declarations are unchanged. Unknown or incomplete evidence cannot establish improvement.
 - The runner preserves strict numeric comparisons as canonical text, including negative zero and nonfinite values. Short string labels require independent host approval at capture and normalization. Arbitrary operands, test names, paths, source, logs and model prose stay out of the records. The human-readable Review remains separate.
 - The optional recording callback receives a detached batch. A failed write cannot change the validation result. The adapter does not persist history, publish observations to peers or add them to model context. Existing developer approval, Apply and Verify decisions remain authoritative.
+
+## Phase 2 · Which draft survives
+
+A scoped repair keeps its history in the [existing task file](../src/utils/ai/gateway/coreTasks.js). The host replaces the file atomically after checking the task ID and sequence. A conflicting window must reload the latest revision. Recovery works when long-term memory is off and uses the same seven-day expiration, size limit, credential checks and discard controls as the task.
+
+The last explicit workspace test run in this editor can supply a baseline when all source bytes still match. A staged run cannot overwrite it. With no trustworthy baseline, the first complete, comparable execution becomes a reference. It earns no improvement credit.
+
+- [Comparison](../src/utils/ai/gateway/repairHistory.js) requires the same suite revision and a complete, unique set of file and test identities. A candidate must preserve every passing check and required gate and fix at least one failure. A corrected fixture needs separate review. Changing the SDK, workspace, permissions, approved scope or criteria invalidates reuse.
+- With 9 of 16 tests passing initially, 13 becomes the best draft. A fall to 6 leaves the 13-pass files intact. Even 15 fails to advance if a previously passing case breaks. A comparable 15 and then 16 can advance. Review shows the best count in the existing saved-repair disclosure. A restored draft still needs its own validation receipts and explicit authority to apply.
+- The checkpoint stores digests for parent, candidate, route, test identities and failure signatures. It records observed edit scope, gate results, elapsed time, request count and the turn cost estimate when available. Unknown prices stay unknown. Cumulative recovery reservations are separate. Repeated failures can match across providers. No private model reasoning is collected.
+- Rejection summaries rotate at 512 KiB, retaining the latest observation and compact dispatch identifiers for replay protection within the task limit. A rejected retry cannot replace a better saved draft. Resuming local validation does not send another model request. A linked Plugin Factory attempt can attach evidence only to its own matching checkpoint and still follows the issue's independent Review and Verify flow.
 
 ## Compiler snapshots
 
@@ -46,7 +57,7 @@ Run the focused offline checks from the repository root with installed developme
 
 ```sh
 node scripts/run-jest.cjs --maxWorkers=2 --runTestsByPath \
-  tests/unit/repair-observations.test.js tests/unit/ai-candidate-validation.test.js \
+  tests/unit/repair-observations.test.js tests/unit/repair-history.test.js tests/unit/ai-candidate-validation.test.js \
   tests/unit/ai-workspace-candidate.test.js tests/unit/ai-candidate-review.test.js \
   tests/unit/typescript-recovery.test.js tests/unit/plugin-test-runner-runtime.test.js \
   tests/unit/plugin-issue-verification.test.js tests/unit/validate-generated-plugin-files.test.js \
@@ -57,7 +68,7 @@ After a production build, run the offline Plugin Factory repair and acceptance s
 
 ```sh
 npm run build
-npm run test:e2e -- tests/e2e/plugin-issue-acceptance.spec.js tests/e2e/plugin-issue-repair.spec.js --workers=1 --retries=0
+npm run test:e2e -- tests/e2e/ai-gateway-resume.spec.js tests/e2e/plugin-issue-acceptance.spec.js tests/e2e/plugin-issue-repair.spec.js --workers=1 --retries=0
 ```
 
 Offline fixtures can verify classification, isolation and Review behavior. Successful live repair and learning require separate provider and longitudinal evidence.

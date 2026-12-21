@@ -1,0 +1,142 @@
+import {createHash} from 'node:crypto';
+import {z} from 'zod';
+import {compareTestExecutions, indexTestExecutions} from '../../../components/editor/utils/aiTestRepairProgress';
+import {isGeneratedTestFile} from '../../plugins/validation/generatedWorkspaceTestDiagnostics';
+import {fingerprintWorkspaceFiles} from '../../../components/editor/utils/workspaceFingerprint';
+import {collectRepairObservations, RepairObservation} from './repairObservations';
+
+export const revisionOf = value => createHash('sha256').update(JSON.stringify(value)).digest('hex');
+const key = z.string().regex(/^[a-f0-9]{64}$/);
+const count = z.int().nonnegative();
+const checks = z.array(z.tuple([key, z.boolean()]));
+const strategy = z.enum(['single-file','multi-file','fixture','unchanged']);
+const verdict = z.enum(['reference','improved','regressed','unchanged','incomparable','blocked']);
+export const repairReceipt = z.strictObject({
+    route:key.nullable(), cost:z.number().nonnegative().nullable(), elapsed:count.nullable(), requests:count.nullable(),
+});
+const protectedChecks = {id:key, candidate:key, executed:checks, passedGates:z.array(RepairObservation.shape.stage)};
+const attempt = z.strictObject({
+    id:key, parent:key.nullable(), candidate:key, tests:key, strategy, verdict,
+    executed:checks.nullable(), gates:z.array(z.tuple([RepairObservation.shape.stage, RepairObservation.shape.outcome])),
+    failures:z.array(key), recurrence:count, ...repairReceipt.shape,
+});
+
+// Only the best proposal retains file contents. All other attempts contain
+// bounded local measurements. History is part of the same atomic task file.
+export const repairHistorySchema = proposal => z.strictObject({
+    version:z.literal(1), baseline:key, tests:key, scope:key, criteria:key, sdk:key,
+    baselineChecks:checks.nullable(), reference:z.strictObject(protectedChecks).nullable(),
+    best:z.strictObject({...protectedChecks, files:z.array(proposal)}).nullable(),
+    attempts:z.array(attempt), retired:z.array(key), total:count,
+});
+
+const testRevision = files => revisionOf(files.filter(file => isGeneratedTestFile(file.path))
+    .map(({path,content}) => [path,content]).sort(([a],[b]) => a < b ? -1 : a > b ? 1 : 0));
+const scopeRevision = state => revisionOf([[...state.paths].sort(), [...state.interactionPaths].sort()]);
+const testIdentity = row => revisionOf([row.file,row.name]);
+
+// Only the ordinary workspace test command can seed a baseline. Never infer
+// a pass from a process exit code, or substitute results from a staged edit.
+export function measuredTests(files, results) {
+    const index = indexTestExecutions(results, testIdentity);
+    if (!index) return null;
+    const expected = new Set(files.map(file=>file.path).filter(isGeneratedTestFile));
+    const reported = new Set(results.map(row=>row.file));
+    if (!expected.size || expected.size !== reported.size || [...expected].some(path=>!reported.has(path))) return null;
+    return [...index].sort(([a],[b]) => a.localeCompare(b));
+}
+
+export function historyBlocker(task, requirements, paths) {
+    const history = task.repair.history;
+    if (!history) return '';
+    if (paths && revisionOf([...paths].sort()) !== revisionOf([...task.repair.paths].sort()))
+        return 'Approved repair scope changed. Review a fresh proposal.';
+    if (history.baseline !== task.revision || history.scope !== scopeRevision(task.repair) ||
+        history.sdk !== revisionOf(task.repair.sdk)) return 'Repair inputs changed. Review a fresh proposal.';
+    if (requirements !== undefined && history.criteria !== revisionOf(requirements ?? null))
+        return 'Required checks changed. Review a fresh repair.';
+    return '';
+}
+
+function compare(history, executed) {
+    const reference = history.best?.executed ?? history.baselineChecks ?? history.reference?.executed;
+    if (!executed) return 'incomparable';
+    if (!reference) return 'reference';
+    const current = new Map(executed);
+    if (history.baselineChecks) {
+        const againstBaseline = compareTestExecutions(new Map(history.baselineChecks), current);
+        if (againstBaseline === 'regressed' || againstBaseline === 'incomparable') return againstBaseline;
+    }
+    return compareTestExecutions(new Map(reference), current);
+}
+
+function passesRequiredGates(gates, executed, measured, results, files, merged, previous) {
+    const status = new Map(gates);
+    if (status.size !== gates.length || !['source','contracts','types','build','publishing'].every(id=>status.get(id)==='passed')) return false;
+    if (previous?.passedGates.some(id=>status.get(id)!=='passed')) return false;
+    if (gates.some(([id, result]) => id !== 'tests' && result !== 'passed' &&
+        !(result === 'never-run' && ['security','deployment','acceptance'].includes(id)))) return false;
+    const failures = executed?.some(([,passed])=>!passed);
+    const baseline = fingerprintWorkspaceFiles(files), candidate = fingerprintWorkspaceFiles(merged);
+    if (measured.some(item=>item.baseline !== baseline || item.candidate !== candidate ||
+        item.reason === 'missing-evidence' || ['stale','cancelled','unavailable','skipped'].includes(item.outcome))) return false;
+    // Match every individual result to the same validation batch. Equal
+    // totals do not establish that the same checks actually passed.
+    const rows = new Map(measured.filter(item=>item.origin==='runner').map(item=>[item.check,item.outcome]));
+    const expected = collectRepairObservations({}, {tests:{results}});
+    return status.get('tests') === (failures ? 'failed' : 'passed') && rows.size === executed.length &&
+        expected.length === rows.size && expected.every(item=>rows.get(item.check)===item.outcome);
+}
+
+export function appendRepairAttempt(task, files, command, candidate, baselineChecks) {
+    const {proposal, requirements, dispatchId, observations, results, receipt} = command;
+    if (typeof dispatchId !== 'string' || !dispatchId) throw new Error('A repair dispatch identifier is required.');
+    const state = task.repair;
+    const history = state.history || {
+        version:1, baseline:task.revision, scope:scopeRevision(state), criteria:revisionOf(requirements ?? null),
+        sdk:revisionOf(state.sdk), tests:testRevision(files), baselineChecks:baselineChecks ?? null,
+        reference:null, best:null, attempts:[], retired:[], total:0,
+    };
+    const id = revisionOf([task.id,dispatchId]);
+    if (history.retired.includes(id)) throw new Error('This repair result has already been processed.');
+    const replay = history.attempts.find(item=>item.id===id);
+    if (replay) {
+        if (replay.candidate !== candidate) throw new Error('The repair dispatch already has a different candidate.');
+        return history;
+    }
+    const source = new Map(files.map(file=>[file.path,file.content]));
+    const changed = proposal.filter(file=>source.get(file.path)!==file.content);
+    const merged = [...new Map([...files,...proposal].map(file=>[file.path,file])).values()];
+    const tests = testRevision(merged);
+    const executed = measuredTests(merged,results);
+    const measured = observations.map(item=>RepairObservation.parse(item));
+    const gates = measured.filter(item=>['validator','checkpoint'].includes(item.origin) && !item.reason)
+        .map(({stage,outcome})=>[stage,outcome]);
+    const failures = [...new Set(measured.filter(item=>item.signature).map(item=>revisionOf(item.signature)))].sort();
+    const feature = tests !== history.tests ? 'fixture' : changed.length > 1 ? 'multi-file' : changed.length ? 'single-file' : 'unchanged';
+    const decision = tests !== history.tests || !executed || !changed.length ||
+        changed.some(file=>file.path==='/SKILL.md') ? 'incomparable' :
+        !passesRequiredGates(gates,executed,measured,results,files,merged,history.best || history.reference) ? 'blocked' : compare(history,executed);
+    const repeated = failures.length > 0 && history.attempts.findLast(item=>item.strategy===feature &&
+        item.failures.length===failures.length && item.failures.every((value,i)=>value===failures[i]));
+    const dispatch = receipt || (!history.total && state.receipt);
+    const item = {
+        id, parent:history.best?.id ?? history.reference?.id ?? null, candidate, tests, strategy:feature,
+        executed, gates, failures, verdict:decision, recurrence:repeated ? repeated.recurrence+1 : 1,
+        ...(dispatch ? repairReceipt.parse(dispatch) : {route:null,cost:null,elapsed:null,requests:null}),
+    };
+    const passedGates = gates.filter(([id,status])=>id!=='tests' && status==='passed').map(([id])=>id);
+    const checkpoint = {id,candidate,executed,passedGates};
+    const best = decision === 'improved' ? {...checkpoint,files:proposal.map(({path,content})=>({path,content}))} : history.best;
+    const attempts = [...history.attempts,item];
+    // Bound rejection data by serialized size independently of the retry budget.
+    let bytes = Buffer.byteLength(JSON.stringify(attempts));
+    const retired = [...history.retired];
+    while (bytes > 512 * 1024 && attempts.length > 1) {
+        const oldest = attempts.shift();
+        bytes -= Buffer.byteLength(JSON.stringify(oldest)) + 1;
+        retired.push(oldest.id); // Keep replay protection within the existing task size limit.
+    }
+    return {...history, total:history.total+1, best, attempts, retired,
+        reference:decision==='reference' ? checkpoint : history.reference};
+}

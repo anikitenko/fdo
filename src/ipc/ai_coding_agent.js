@@ -10,6 +10,7 @@ import {maskPromptSecrets} from '../utils/ai/gateway/promptSecrets';
 import {buildConversationCompressionPrompt, CONTEXT_COMPRESSION_MAX_RESPONSE_CHARS,
     CONTEXT_COMPRESSION_OUTPUT_TOKENS} from '../utils/ai/gateway/contextCompression';
 import {gatewayTasks} from '../utils/ai/gateway/aiGateway';
+import {measuredTests, revisionOf} from '../utils/ai/gateway/repairHistory';
 import {openRepair, repairCommand, resumedRepairPrompt} from '../utils/ai/gateway/repairTasks';
 import {startCompactRepairTrace, withGatewayTrace} from './ai/observability';
 import {buildPublishingAgentContext} from '../utils/plugins/publishing/publishingAgentContext';
@@ -102,7 +103,9 @@ import {
 
 const activeCodingRequests = new Map();
 const generationWorkspaceLocks = new Map();
-const repairContext = ({workspaceId, workspaceFiles, snapshot, messageContext, regressionSelection, image}) => ({
+const repairContext = ({workspaceId, workspaceFiles, snapshot, messageContext, regressionSelection, image, repairPolicy, baselineTests}) => ({
+    policy: repairPolicy ? revisionOf(repairPolicy) : undefined,
+    baselineChecks: baselineTests ? measuredTests(workspaceFiles, baselineTests) : undefined,
     imageFingerprint: generationImageFingerprint(image),
     contextFingerprint: generationImageFingerprint(regressionSelection === undefined
         ? (messageContext?.length ? messageContext : null) : {messageContext, regressionSelection}),
@@ -1014,11 +1017,24 @@ async function runGeminiCliStream(event, requestId, assistantInfo, prompt, {defe
 }
 
 function runCodingPrompt(event, requestId, assistantInfo, prompt, options) {
-    return withGatewayTrace(event.sender, metrics =>
-        executeCodingPrompt(metrics, event, requestId, assistantInfo, prompt, options));
+    return withGatewayTrace(event.sender, async metrics => {
+        if (!options?.repairTask && !options?.repairPaths?.length)
+            return executeCodingPrompt(metrics, event, requestId, assistantInfo, prompt, options);
+        const started = Date.now();
+        const routes = new Set();
+        const result = await executeCodingPrompt(metrics, event, requestId, assistantInfo, prompt, {...options, routes});
+        if (!result?.success) return result;
+        const usage = currentTurnUsage();
+        // Separate turn estimates from the cumulative recovery budget. Unknown
+        // prices and missing response models stay unknown, including on routers.
+        const receipt = {cost:usage.totalCost ?? null, requests:usage.usageRequests ?? null,
+            elapsed:Math.max(0, Date.now() - started), route:routes.size ? revisionOf([...routes]) : null};
+        options.repairTask?.save({receipt});
+        return {...result, repairReceipt:receipt};
+    });
 }
 
-async function executeCodingPrompt(metrics, event, requestId, assistantInfo, prompt, { image = null, messageContext, workspace = false, workspaceFiles, repairPaths, repairRecoveryPath, regressionSelection, refreshGuideFingerprint, userRequirements, generationCheckpoint, repairTask, investigationStep = false, maxOutputTokens, developerAnswers, smartRequest, pluginId, responseMode, target, source, reviewWorkspace, originalTask, newPlugin, editorContext, contextTarget, compactRepairContext = false, contextCompression = false, onDispatch } = {}) {
+async function executeCodingPrompt(metrics, event, requestId, assistantInfo, prompt, { image = null, messageContext, workspace = false, workspaceFiles, repairPaths, repairRecoveryPath, regressionSelection, refreshGuideFingerprint, userRequirements, generationCheckpoint, repairTask, routes, investigationStep = false, maxOutputTokens, developerAnswers, smartRequest, pluginId, responseMode, target, source, reviewWorkspace, originalTask, newPlugin, editorContext, contextTarget, compactRepairContext = false, contextCompression = false, onDispatch } = {}) {
     registerActiveCodingRequest(requestId, {answers: developerAnswers});
     const validatedPaths = new Set();
     const dispatchedPaths = new Set();
@@ -1068,7 +1084,7 @@ async function executeCodingPrompt(metrics, event, requestId, assistantInfo, pro
             },
         });
         const responseModels = new Set();
-        updateActiveCodingRequest(requestId, {gateway, recovery, route, metrics, onDispatch, mode, target, repairTask, references, responseModels, holdCandidate: !!policy,
+        updateActiveCodingRequest(requestId, {gateway, recovery, route, metrics, onDispatch, mode, target, repairTask, routes, references, responseModels, holdCandidate: !!policy,
             explicitIntent: references ? editorContext?.intent ?? originalTask ?? userRequirements ?? smartRequest ?? prompt : undefined,
             inspection: assistantInfo.routing?.inspect ? {steps: new Set(), sequence: 0} : null});
         const assertReviewActive = () => {
@@ -1627,6 +1643,7 @@ async function runCodingPromptAttempt(event, requestId, assistantInfo, prompt, o
                     // failed attempts independently, including router switches.
                     const model = result.responseModel || (result.requestedModel && 'Requested · ' + result.requestedModel);
                     if (model && !active.holdCandidate) active.responseModels?.add(model);
+                    active.routes?.add(revisionOf([destination.provider, result.responseModel || null]));
                     active.metrics?.normalized(normalized);
                     handoff?.report({...active.recovery.usage(), completed: true});
                     return {...result, ...normalized};
@@ -2652,7 +2669,7 @@ async function handlePlanCode(event, data) {
             generationWorkspaceLocks.set(workspaceId, requestId);
             ownsLock = true;
             repairTask = openRepair(gatewayTasks(), repairContext(data), {
-                ...data.repairTask, paths: repairPaths, answers: data.developerAnswers,
+                ...data.repairTask, issueAttempt:data.issueAttempt, paths: repairPaths, answers: data.developerAnswers,
                 recoveryPath: repairRecoveryPath, migrateGuide: data.refreshGuideFingerprint === true,
             });
             if (repairTask.record.repair.direct) throw new Error('Resume the saved Fix request from its original file.');
