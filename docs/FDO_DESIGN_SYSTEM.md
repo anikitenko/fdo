@@ -21,6 +21,14 @@ Run `npm run test:design` with Playwright Chromium available. It builds the file
 - **Full picker** — use the existing `@` and `$` menus in the composer when developers need to browse context, attachments or skills.
 - **Compact autocomplete** — for a single-purpose field, show matching choices directly below the input. Keep focus in the field. Use the arrow keys to move, Enter or a click to accept, Escape to dismiss and Tab to leave. In a multiline path field, replace only the active line. Allow free text and preserve other paths. A suggestion never attaches, reads or sends the file.
 
+## SDK plugin surfaces
+
+Use the [component gallery](../tests/e2e/sdk-ui-components.spec.js) and its [scoped style map](../tests/fixtures/sdk-ui-gallery.cjs) as an example for sandboxed plugins. Host Blueprint styles do not cross the iframe boundary. Register the styles with the SDK's DOM collector and keep them local to the plugin root.
+
+A wall of edge-to-edge controls, unlabelled fields, exposed test counters and unstyled disclosure triangles are design anti-patterns. Use distinct surfaces for activity, preferences and actions. Retain keyboard semantics and visible focus, group secondary buttons and give the primary action a full row at narrow widths. Never repurpose internal revision markers as visible copy.
+
+See the [light gallery](assets/sdk-gallery/light.png) and [360 px dark gallery](assets/sdk-gallery/dark-narrow.png). After building FDO, regenerate both with `FDO_GALLERY_CAPTURE=1 npm run test:e2e -- tests/e2e/sdk-ui-components.spec.js --workers=1`. The fixture exercises real SDK controls. Its styles are opt-in and do not change existing plugins.
+
 ## Plugin Factory reference
 
 In the offline gallery, switch **Issue examples** between **Populated**, **Empty** and **Load error**. Use Retry, keyboard navigation, Queue and Back to issues in both themes. Check [the acceptance matrix](PLUGIN_FACTORY_ACCEPTANCE.md) for the editor, companion and task monitor.
