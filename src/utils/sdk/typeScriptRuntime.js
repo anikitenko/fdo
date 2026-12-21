@@ -9,8 +9,8 @@ export function loadTypeScriptRuntime(requireRuntime) {
         throw new Error('The native TypeScript compiler is missing or not executable. Rebuild FDO with npm run build:main.');
     }
     return {
-        ...requireRuntime('typescript/unstable/sync'),
-        ...requireRuntime('typescript/unstable/fs'),
+        ...requireRuntime('typescript/sync'),
+        ...requireRuntime('typescript/fs'),
         nativeBinary,
     };
 }

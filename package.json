@@ -225,7 +225,7 @@
     "split-grid": "^1.0.11",
     "ssh2": "^1.17.0",
     "stylis": "^4.4.0",
-    "typescript": "7.0.2",
+    "typescript": "7.1.2",
     "unique-names-generator": "^4.7.1",
     "uuid": "^14.0.3",
     "yauzl": "^3.4.0"

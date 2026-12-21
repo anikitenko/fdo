@@ -13,7 +13,8 @@ module.exports = async function checkHostRuntime(context) {
     }
     if (!fs.existsSync(path.join(appDir, 'dist', 'main', 'gitSshHelper.cjs'))) throw new Error('Missing bundled Git SSH helper. Build the host before packaging.');
     const architecture=typeof context.arch==='string'?context.arch:require('electron-builder').Arch[context.arch];
-    for(const entry of ['typescript/package.json','typescript/dist/api/sync/api.js','typescript/dist/api/fs.js','@types/node/index.d.ts','undici-types/index.d.ts',
+    for(const entry of ['typescript/package.json','typescript/dist/api/sync/api.js','typescript/dist/api/fs.js','typescript/dist/ast/index.js',
+        'registry-typescript/index.cjs','registry-typescript/node_modules/typescript/lib/typescript.js','@types/node/index.d.ts','undici-types/index.d.ts',
         ...['lib.d.ts','lib.es2022.d.ts','lib.dom.d.ts'].map(name=>`@typescript/typescript-${context.electronPlatformName}-${architecture}/lib/${name}`)]) {
         if(!fs.existsSync(path.join(appDir,'dist/main/node_modules',entry)))throw new Error(`Missing bundled typechecker dependency ${entry}. Build the host before packaging.`);
     }

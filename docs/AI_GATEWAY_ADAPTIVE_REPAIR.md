@@ -14,6 +14,14 @@ For a decimal assertion that expected 0.3 and measured 3, the runner can report 
 - The runner preserves strict numeric comparisons as canonical text, including negative zero and nonfinite values. Short string labels require independent host approval at capture and normalization. Arbitrary operands, test names, paths, source, logs and model prose stay out of the records. The human-readable Review remains separate.
 - The optional recording callback receives a detached batch. A failed write cannot change the validation result. The adapter does not persist history, publish observations to peers or add them to model context. Existing developer approval, Apply and Verify decisions remain authoritative.
 
+## Compiler snapshots
+
+FDO uses TypeScript 6.0.3 for the registry's JavaScript parser and 7.1.2 for native program and SDK analysis. The publishing scanner and the desktop app need the same parser behavior. The two packages have different APIs and are installed separately.
+
+Each call to [typecheckPluginWorkspace](../src/utils/sdk/pluginWorkspaceTypecheck.js) creates a fresh full request filesystem from the merged workspace. An edit in one file can therefore produce a diagnostic owned by an unchanged consumer. Host declarations and a host-owned configuration supply CSS, UI and shared logic types. Only the compiler libraries and installed dependencies are mounted from disk. The compiler cannot run external content mappers or emit candidate files. Snapshot disposal and compiler shutdown also run on failure.
+
+This is an isolated view of the proposal for validation. It does not save a recovery point, change the plugin runtime target or grant Apply authority.
+
 ## Implementation order
 
 | Phase | Direct prerequisites | Integration and acceptance boundary |
