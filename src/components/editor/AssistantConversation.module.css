@@ -10,7 +10,7 @@
 .start h2 { font: 600 clamp(18px, 3.4cqw, 25px)/1.25 system-ui, sans-serif; color: var(--coding-ink); letter-spacing: -.65px; margin: 7px 0 0; }
 .start p { margin: 0 0 10px; color: var(--coding-muted); }
 .start small { display: flex; align-items: center; gap: 5px; margin-top: 10px; color: var(--coding-muted); overflow-wrap: anywhere; }
-.quick, .tools { display: flex; align-items: center; gap: 6px; flex-wrap: wrap; }
+.quick, .options { display: flex; align-items: center; gap: 6px; flex-wrap: wrap; }
 .quick { justify-content: center; gap: 9px; }
 .threadMarkers {
     position: sticky;
@@ -118,13 +118,29 @@
     max-height: min(25cqh, 112px);
     width: 100%;
 }
-.tools { gap: 2px; }
+/* Use the conversation pane's width so docking and zoom reflow together. */
+.tools {
+    display: grid;
+    grid-template-columns: minmax(0, 1fr) var(--fdo-control);
+    align-items: center;
+    gap: 8px 5px;
+}
+.options { min-width: 0; gap: 2px; }
+@container (min-width: 340px) {
+    .options { flex-wrap: nowrap; }
+    .options .picker:nth-of-type(2) { flex-shrink: 8; min-width: 48px; }
+}
+.tools button.send[data-variant] {
+    width: 100%;
+    min-height: var(--fdo-control);
+    padding: 5px;
+}
+.actionLabel { display: none; }
 .picker { position: relative; max-width: min(27cqw, 220px); }
 .picker span { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .picker select { cursor: pointer; position: absolute; inset: 0; width: 100%; height: 100%; opacity: 0; }
 .picker:focus-within { outline: 2px solid var(--coding-violet); }
 .picker select:disabled, .picker:has(select:disabled) { cursor: default; }
-.tools .send { margin-inline-start: auto; }
 .quick button:disabled { opacity: .55; cursor: default; }
 @container (max-height: 400px) {
     .start { padding: 5px; }
@@ -134,12 +150,12 @@
     .composer { margin-block: 2px 7px; padding: 5px 7px; }
     .composer textarea:global(.bp6-input) { min-height: 28px; }
 }
-@container (max-width: 460px) {
+@container (max-width: 510px) {
     .tools .picker { font-size: 11px; padding-inline: 3px; gap: 3px; }
     .tools .picker :global(.bp6-icon:first-child) { display: none; }
-    .tools .picker:nth-of-type(2) { max-width: 19cqw; }
+    .tools .picker:nth-of-type(2) { max-width: 32cqw; }
     .tools .picker:nth-of-type(3) { max-width: 30cqw; }
-    .tools button[data-variant] { width: var(--fdo-control-sm); height: var(--fdo-control-sm); }
+    .options button[data-variant] { width: var(--fdo-control-sm); height: var(--fdo-control-sm); }
     .composer { margin-inline: 7px; }
 }
 
@@ -153,7 +169,9 @@
 
 .tools button.preview { margin-inline-start: auto; min-width: var(--fdo-control-sm); padding: 5px 8px; }
 .tools button.preview[aria-expanded=true] { color: var(--coding-accent); background: var(--coding-rail); }
-.tools .preview + .send { margin-inline-start: 3px; }
 @container (max-width: 590px) {
     .previewLabel { display: none; }
+    .tools { grid-template-columns: minmax(0, 1fr); }
+    .tools button.send[data-variant] { min-height: 36px; }
+    .actionLabel { display: inline; }
 }

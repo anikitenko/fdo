@@ -1,3 +1,4 @@
+const {writeFileSync} = require('node:fs');
 const {test, expect, _electron: electron} = require('@playwright/test');
 const {launchElectronApp, closeElectronApp, openEditorWithMockedIPC} = require('./helpers/electronApp');
 
@@ -98,4 +99,68 @@ test('prompt references survive docking and reach the provider only on the selec
         await expect(page.getByRole('alert').filter({hasText:'UTF-8'})).toBeVisible();
         expect(await requests()).toHaveLength(2);
     } finally {await closeElectronApp(app);}
+});
+
+test('composer action gets its own full row in compact editor and companion layouts', async ({}, info) => {
+    const app = await launchElectronApp(electron, {isolatedUserDataDir: true});
+    try {
+        await app.evaluate(() => {
+            globalThis.fetch = async url => {
+                if (String(url).endsWith('/models')) return Response.json({data: [{id: 'fixture-model'}]});
+                if (String(url).endsWith('/models/fixture-model')) return Response.json({id:'fixture-model'});
+                throw new Error('Unexpected request during layout testing');
+            };
+        });
+        await (await app.firstWindow()).evaluate(() => window.electron.settings.ai.addAssistant({
+            name:'Rose validation', model:'fixture-model', provider:'openai', apiKey:'fixture', purpose:'coding', default:true}));
+        const editor = await openEditorWithMockedIPC(app, {__useRealAssistants:true});
+        await (await app.browserWindow(editor)).evaluate(win => win.setContentSize(1060, 820));
+        await editor.waitForFunction(() => window.__editorTestApi?.getState().initWorkspace);
+        await editor.getByRole('tab', {name:'AI Coding Assistant'}).click({modifiers:['Shift']});
+        await expect(editor.locator('#prompt-input')).toBeVisible();
+        await editor.locator('#prompt-input').fill('Review the calculator and explain the precision loss.');
+        const measure = async (page, name, compact, zoom = 1) => {
+            const composer = page.locator('footer[data-context-controls]');
+            const action = composer.getByRole('button', {name:'Submit', exact:true});
+            await expect(action).toBeInViewport({ratio:1});
+            await expect(action).toBeEnabled();
+            await expect.poll(() => action.evaluate(button => {
+                const row = button.closest('footer').querySelector('button[aria-label="Preview request"]');
+                const tools = button.parentElement;
+                const rect = button.getBoundingClientRect();
+                const preview = row.getBoundingClientRect();
+                const context = tools.querySelector('[aria-label="Add context"]').getBoundingClientRect();
+                if (Math.abs(preview.y - context.y) > 4 && tools.clientWidth > 300) return 'orphan preview';
+                if (tools.scrollWidth > tools.clientWidth + 1) return 'overflow';
+                if (rect.y > preview.bottom && Math.abs(rect.width - tools.clientWidth) < 1 && rect.height >= 36)
+                    return 'full';
+                if (Math.abs(rect.y - preview.y) < 3 && rect.width < 40) return 'inline';
+                return 'misaligned';
+            })).toBe(compact ? 'full' : 'inline');
+            if (compact) await expect(action.getByText('Submit')).toBeVisible();
+            else await expect(action.getByText('Submit')).toBeHidden();
+            const path = info.outputPath(name + '.png');
+            if (zoom !== 1) {
+                // Playwright crops Electron screenshots at non-default zoom.
+                const handle = await app.browserWindow(page);
+                const capture = await handle.evaluate(async win => (await win.capturePage()).toPNG().toString('base64'));
+                writeFileSync(path, Buffer.from(capture, 'base64'));
+            } else await composer.screenshot({path, scale:'css'});
+        };
+        await measure(editor, 'composer-editor', true);
+        const opened = app.waitForEvent('window');
+        await editor.getByRole('button', {name:'Open assistant window'}).click();
+        const assistant = await opened;
+        for (const [width, zoom] of [[688, 1], [480, 1], [720, 2], [1080, 1]]) {
+            await (await app.browserWindow(assistant)).evaluate((win, {width, zoom}) => {
+                win.setContentSize(width, 700);
+                win.webContents.setZoomFactor(zoom);
+            }, {width, zoom});
+            const cssWidth = width / zoom;
+            await expect.poll(() => assistant.evaluate(() => innerWidth)).toBe(cssWidth);
+            await measure(assistant, 'composer-' + cssWidth, cssWidth < 1080, zoom);
+        }
+    } finally {
+        await closeElectronApp(app);
+    }
 });
