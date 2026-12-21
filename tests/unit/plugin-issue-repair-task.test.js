@@ -1,11 +1,15 @@
+import {incompatibleBriefItems} from '../../src/components/editor/utils/pluginIssueRepairBrief';
 import {
     classifyRepairFailure,
     createDeterministicRepairGateway,
     createMemoryRepairStore,
+    createLocalRepairStore,
     createPluginIssueRepairController,
     defaultPluginIssueRepairGateway,
     fingerprintWorkspaceFiles,
+    inspectablePluginIssueAttempt,
     parseRepairGatewayFile,
+    pluginIssueNeedsFreshBrief,
 } from '../../src/components/editor/utils/pluginIssueRepairTask';
 import {
     ROSE_CALCULATOR_ISSUES,
@@ -100,9 +104,14 @@ test('interrupts after one saved step, restores without resending, then resumes 
     expect(controller.snapshot().completed).toHaveLength(1);
     expect(controller.snapshot().pending).toEqual(['/src/format.js']);
     const sendsBefore = gateway.sends.length;
+    // Restart from the durable state at the instant of interruption. The
+    // previous renderer can finish independently without advancing this host.
+    const restarted = createPluginIssueWorkspaceClients(clients.client.snapshot());
+    const recoveredStore = createMemoryRepairStore();
+    recoveredStore.save(attempt.id, store.load(attempt.id));
     const restored = createPluginIssueRepairController({
         pluginKey: 'rose', pluginName: 'Rose Calculator', workspace: 'sandbox_rose',
-        client: clients.client, store, gateway, files,
+        client: restarted.client, store: recoveredStore, gateway, files,
     });
     restored.restoreInterrupted({boot: true});
     expect(gateway.sends).toHaveLength(sendsBefore);
@@ -112,7 +121,7 @@ test('interrupts after one saved step, restores without resending, then resumes 
     release();
     await started;
     const writesBefore = gateway.writes.length;
-    await restored.resume({issue: clients.client.snapshot()[0], files});
+    await restored.resume({issue: restarted.client.snapshot().find(item => item.id === issue.id), files});
     expect(gateway.sends.length).toBeGreaterThan(sendsBefore);
     expect(gateway.writes).toHaveLength(writesBefore);
     expect(restored.snapshot().completed[0].path).toBe('/src/calculator.js');
@@ -400,4 +409,211 @@ test('a Gateway reply without the requested file does not advance the repair', a
     expect(live.snapshot().writes).toBe(0);
     expect(clients.client.snapshot()[0].status).not.toBe('needs_review');
     expect(clients.client.snapshot()[0].status).not.toBe('closed');
+});
+
+test('inspectable attempts prefer the active or latest linked repair', () => {
+    const issue = linkedIssue({
+        status: 'in_progress',
+        attempts: [
+            {id: 'old', taskId: 'task-old', taskLink: 'linked', status: 'completed'},
+            {id: 'new', taskId: 'task-new', taskLink: 'linked', status: 'completed'},
+        ],
+    });
+    expect(inspectablePluginIssueAttempt(issue).id).toBe('new');
+    expect(pluginIssueNeedsFreshBrief(issue)).toBe(true);
+    expect(pluginIssueNeedsFreshBrief({...issue, status: 'needs_review'})).toBe(false);
+});
+
+test('a Gateway developer question during planCode stays visible until it is answered', async () => {
+    const listeners = [];
+    let finish;
+    const planCode = jest.fn(({requestId}) => new Promise(resolve => {
+        finish = () => resolve({
+            success: true,
+            repairToken: {id: 'repair-q', sequence: 1},
+            content: '### File: /src/calculator.js\n```js\nexport function add(a, b) { return Number((a + b).toFixed(12)); }\n```\n',
+        });
+        listeners.forEach(listener => listener({
+            requestId,
+            type: 'developer-decision',
+            decisionId: 'q1',
+            questions: [{question: 'Keep whole-number sums unchanged?', options: ['Yes', 'No']}],
+        }));
+    }));
+    const answerDecision = jest.fn(async () => {
+        finish();
+        return {success: true};
+    });
+    window.electron = {aiCodingAgent: {
+        planCode,
+        answerDecision,
+        cancelRequest: jest.fn(),
+        on: {streamDelta: callback => { listeners.push(callback); return () => {}; }},
+        off: {streamDelta: jest.fn()},
+    }};
+    const issue = linkedIssue({relativePaths: ['src/calculator.js']});
+    const clients = createPluginIssueWorkspaceClients([issue, ROSE_CALCULATOR_ISSUES[1]]);
+    const live = createPluginIssueRepairController({
+        pluginKey: 'rose',
+        pluginName: 'Rose Calculator',
+        workspace: 'sandbox_rose',
+        client: clients.client,
+        store: createMemoryRepairStore(),
+        gateway: defaultPluginIssueRepairGateway(),
+        files,
+    });
+    const started = live.start({issue, attempt: issue.attempts[0], files, brief: {title: 'Repair #1', brief: 'Fix decimals'}});
+    await waitForQuestion(live);
+    expect(live.snapshot().pendingQuestion.question).toMatch(/whole-number/);
+    expect(live.snapshot().progress).toBe('Waiting for your answer');
+    const answered = await live.answer('Yes');
+    expect(answered.ok).toBe(true);
+    expect(answerDecision).toHaveBeenCalledWith(expect.objectContaining({decisionId: 'q1', answers: ['Yes']}));
+    await started;
+    expect(live.snapshot().status).toBe('needs_review');
+    expect(live.snapshot().writes).toBe(0);
+});
+
+async function waitForQuestion(controller) {
+    for (let i = 0; i < 40; i++) {
+        if (controller.snapshot()?.pendingQuestion) return;
+        await new Promise(resolve => setTimeout(resolve, 10));
+    }
+    throw new Error('Repair question did not appear.');
+}
+
+test('no file scope must never produce a ready proposal', async () => {
+    const { controller, gateway, issue, attempt } = setup({}, linkedIssue({ relativePaths: [] }));
+    const blockers = incompatibleBriefItems({ issue, files, assistant: { model: 'mock', provider: 'openai' } });
+    const result = await controller.start({ issue, attempt, files, prompt: 'Fix decimal addition' });
+    expect(gateway.sends).toHaveLength(0);
+    expect(blockers).toContainEqual(expect.objectContaining({ id: 'scope', required: true }));
+    expect(result.ok).toBe(false);
+    expect(controller.snapshot()?.status).not.toBe('needs_review');
+});
+test('changed expected outcome must invalidate a paused attempt', async () => {
+    const { controller, gateway, issue, attempt, clients } = setup({ questionAt: 1 });
+    await controller.start({ issue, attempt, files, prompt: 'Use original criteria' });
+    const latest = clients.client.snapshot().find((i) => i.id === issue.id);
+    const edited = { ...latest, expected: 'Entirely different request', revision: latest.revision + 1 };
+
+    const result = await controller.resume({ issue: edited, files });
+    expect(result.code).toBe('stale');
+});
+test('do not send if the host rejects running the attempt', async () => {
+    const { controller, gateway, issue, attempt, clients } = setup();
+    const command = clients.client.command.bind(clients.client);
+    clients.client.command = async (c) =>
+        ['transition', 'updateAttempt'].includes(c.op) ? { ok: false, code: 'conflict' } : command(c);
+    const result = await controller.start({ issue, attempt, files, prompt: 'Repair' });
+    expect(result.ok).toBe(false);
+    expect(gateway.sends).toHaveLength(0);
+});
+test('one multi-file proposal from planCode should not resend the entire repair', async () => {
+    const { clients, issue, attempt, store } = setup();
+    const calls = [];
+    const previous = window.electron;
+    try {
+        window.electron = {
+            aiCodingAgent: {
+                planCode: async (request) => {
+                    calls.push(request);
+                    return {
+                        success: true,
+                        repairToken: 'token',
+                        files: files.map((f) => ({ ...f, content: f.content + ' // v' + calls.length })),
+                    };
+                },
+            },
+        };
+        const controller = createPluginIssueRepairController({
+            pluginKey: 'rose',
+            workspace: 'rose',
+            files,
+            client: clients.client,
+            store,
+            gateway: defaultPluginIssueRepairGateway(),
+        });
+        await controller.start({ issue, attempt, files, prompt: 'Fix' });
+        expect(calls).toHaveLength(1);
+        expect(controller.snapshot().proposal).toHaveLength(2);
+    } finally {
+        window.electron = previous;
+    }
+});
+test('failed checkpoint persistence must be visible to the caller', () => {
+    const store = createLocalRepairStore('rose', {
+        getItem() {
+            return null;
+        },
+        setItem() {
+            throw new Error('quota exhausted');
+        },
+    });
+    const claimed = store.claim('rose', 'attempt');
+    expect(claimed).toBe(false);
+});
+test('changed outcome must block a resumed dispatch after one failed file', async () => {
+    const { controller, gateway, issue, attempt, clients } = setup({
+        failAt: 1,
+        failCode: 'unavailable',
+        failError: 'Network failure',
+    });
+    await controller.start({ issue, attempt, files, prompt: 'Use original criteria' });
+    const latest = clients.client.snapshot().find((i) => i.id === issue.id);
+    const edited = { ...latest, expected: 'Entirely different request', revision: latest.revision + 1 };
+    const result = await controller.resume({ issue: edited, files });
+    expect(result.code).toBe('stale');
+    expect(gateway.sends).toHaveLength(1);
+});
+
+test('a failed first save can be retired without sending a request or leaving a host claim', async () => {
+    const {clients, gateway, issue, attempt} = setup();
+    const store = createLocalRepairStore('rose', {
+        getItem: () => null,
+        setItem() { throw new Error('Storage quota exceeded'); },
+    });
+    const controller = createPluginIssueRepairController({
+        pluginKey: 'rose', workspace: 'sandbox_rose', client: clients.client, store, gateway, files,
+    });
+    const start = await controller.start({issue, attempt, files, prompt: 'Repair'});
+    expect(start).toMatchObject({ok: false, code: 'checkpoint', run: {status: 'failed'}});
+    expect(gateway.sends).toHaveLength(0);
+    const result = await controller.retire(issue);
+    expect(result.issue.attempts.at(-1).status).toBe('stopped');
+});
+
+test('an edit during evidence inspection cancels the dispatch', async () => {
+    const {clients, gateway, issue, attempt, store} = setup();
+    let current = files;
+    const controller = createPluginIssueRepairController({
+        pluginKey: 'rose', workspace: 'sandbox_rose', client: clients.client, store, gateway, files,
+        getFiles: () => current,
+        validateContext: async () => { current = [{...files[0], content: 'edited'}, files[1]]; },
+    });
+    const result = await controller.start({issue, attempt, files, prompt: 'Repair'});
+    expect(result.ok).toBe(false);
+    expect(gateway.sends).toHaveLength(0);
+});
+
+test('a new plugin draft with the same name cannot restore an unrelated repair', () => {
+    const {store, controller, issue, attempt} = setup();
+    store.save(attempt.id, {issueId: issue.id, taskId: attempt.taskId, attemptId: attempt.id, status: 'running'});
+    expect(controller.restoreInterrupted({boot: true, issues: []})).toEqual([]);
+    expect(controller.snapshot()).toBeNull();
+    expect(store.load(attempt.id).status).toBe('running');
+    expect(controller.restoreInterrupted({boot: true, issues: [issue]})).toHaveLength(1);
+    expect(controller.snapshot().status).toBe('interrupted');
+});
+
+test('pins test context to the reviewed workspace before dispatch and preserves an explicit empty selection', async () => {
+    const brief = {title:'Fix decimals',brief:'Repair',regressionSelection:[],regressionRevision:fingerprintWorkspaceFiles(files)};
+    const stale = setup();
+    await stale.controller.start({issue:stale.issue,attempt:stale.attempt,files,
+        brief:{...brief,regressionRevision:fingerprintWorkspaceFiles([...files,{path:'/extra.test.js',content:'test();'}])}});
+    expect(stale.gateway.sends).toHaveLength(0);
+    const {controller, gateway, issue, attempt} = setup();
+    expect((await controller.start({issue,attempt,files,brief})).ok).toBe(true);
+    expect(gateway.sends.map(send => send.regressionSelection)).toEqual([[],[]]);
+    expect(controller.snapshot().regressionSelection).toEqual([]);
 });

@@ -574,4 +574,39 @@ describe("Home plugin runtime backfill", () => {
 
         expect(screen.getByTestId("plugin-container")).toHaveTextContent("plugin-1");
     });
+
+    test("reopens a plugin when deactivate finishes after the next open", async () => {
+        let releaseDeactivate;
+        window.electron.plugin.deactivate.mockImplementation(() => new Promise((resolve) => {
+            releaseDeactivate = () => {
+                window.electron.plugin.getActivated.mockResolvedValue({plugins: []});
+                resolve({success: true});
+            };
+        }));
+        window.electron.plugin.activate.mockImplementation(async () => {
+            window.electron.plugin.getActivated.mockResolvedValue({plugins: ["plugin-1"]});
+            return {success: true};
+        });
+
+        render(<Home />);
+        await waitFor(() => {
+            expect(screen.getByTestId("plugin-container")).toHaveTextContent("plugin-1");
+        });
+
+        act(() => expect(window.__homeTestApi.deselectPluginById("plugin-1")).toBe(true));
+        await waitFor(() => expect(window.electron.plugin.deactivate).toHaveBeenCalledWith("plugin-1"));
+
+        act(() => expect(window.__homeTestApi.selectPluginById("plugin-1", {open: true})).toBe(true));
+        expect(window.electron.plugin.activate).not.toHaveBeenCalled();
+
+        await act(async () => {
+            releaseDeactivate();
+        });
+
+        await waitFor(() => {
+            expect(window.electron.plugin.activate).toHaveBeenCalledWith("plugin-1");
+            expect(screen.getByTestId("plugin-container")).toHaveTextContent("plugin-1");
+            expect(screen.getByTestId("plugin-container")).toHaveAttribute("data-active", "true");
+        });
+    });
 });

@@ -4,6 +4,7 @@
 // authority. Evidence text and image metadata are never instructions.
 
 import {z} from 'zod';
+import {excerptLimits} from './pluginIssueRedaction.js';
 import {
     PLUGIN_ISSUE_EVIDENCE_KINDS,
     PLUGIN_ISSUE_LIMITS,
@@ -25,8 +26,7 @@ export const PLUGIN_ISSUE_EVIDENCE_IMAGE_TYPES = Object.freeze([
 export const PLUGIN_ISSUE_EVIDENCE_LIMITS = Object.freeze({
     imageBytes: 5 * 1024 * 1024,
     textBytes: 256 * 1024,
-    excerpt: 8000,
-    shareExcerpt: 2000,
+    ...excerptLimits,
     description: 500,
     source: 200,
     label: 80,

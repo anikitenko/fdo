@@ -7,6 +7,7 @@ import {FdoActionBar} from '../common/FdoActionBar';
 import {FdoDisclosure} from '../common/FdoDisclosure';
 import useAssistantPolicy from './useAssistantPolicy';
 import {AssistantSettings, RunApproval, SettingsTabs} from './AssistantSettings';
+import {ReviewedRegressionTests} from './RegressionTests';
 import ContextInspector from './ContextInspector';
 import {modes, previewContext, profileName} from './utils/assistantPolicy';
 import CandidateReport from './CandidateReport';
@@ -16,7 +17,14 @@ import CodingMemory from './CodingMemory';
 import {DecisionCitations} from './DecisionMemory';
 import SavedRepair from './SavedRepair';
 import PluginIssueRepairTask from './PluginIssueRepairTask';
-import {formatRepairProposal} from './utils/pluginIssueRepairTask';
+import PluginIssueReview from './PluginIssueReview';
+import {fingerprintWorkspaceFiles, formatRepairProposal} from './utils/pluginIssueRepairTask';
+import {defaultPluginIssuesClient} from './utils/pluginIssuesWorkspace';
+import {
+    createLocalVerificationStore,
+    failedTestFeedback,
+    createPluginIssueVerificationController,
+} from './utils/pluginIssueVerification';
 import {publishingIntent, publishingTarget, publishingContext, wantsPublishingRepair} from './utils/publishingIntent';
 import {validatePublishingChange, readPublishingReport, manifestFeatureFindings} from './utils/publishingValidation';
 import {answerPaths} from '../../utils/ai/generation/repairDecision';
@@ -88,8 +96,10 @@ import {
 import * as styles from "./AiCodingAgentPanel.module.css";
 import virtualFS from "./utils/VirtualFS";
 import {createVirtualFile} from "./utils/createVirtualFile";
+import {typeScriptRecovery} from '../../utils/ai/generation/typeScriptRecovery';
 import {validateAiWorkspaceCandidate} from './utils/validateAiWorkspaceCandidate';
 import {readWorkspaceRepairScope} from '../../utils/plugins/validation/workspaceRepairScope';
+import {recordTestSignals} from './utils/regressionSignals';
 import {observeRepair} from './utils/repairOutcome';
 import {applyAiWorkspaceFiles} from './utils/applyAiWorkspaceFiles';
 import {SDK_KNOWLEDGE_BASELINE_QUERY, formatSdkKnowledgeContext, shouldUseFdoSdkKnowledge} from "../../utils/sdk/fdoSdkKnowledge.js";
@@ -1073,7 +1083,12 @@ export default function AiCodingAgentPanel({ taskId = initialTask, taskActive = 
     const [isImagePreviewOpen, setIsImagePreviewOpen] = useState(false);
     const [operationSummary, setOperationSummary] = useState(null);
     const [guideRecovery, setGuideRecovery] = useState(null);
-    const [responseApplied, setResponseApplied] = useState(false);
+    const [responseApplied, setResponseAppliedState] = useState(false);
+    const responseAppliedRef = useRef(false);
+    const setResponseApplied = next => {
+        responseAppliedRef.current = next === true;
+        setResponseAppliedState(next === true);
+    };
     const [requestStatusEntries, setRequestStatusEntries] = useState([]);
     const [activityEntries, setActivityEntries] = useState([]);
     const [runProfile, setRunProfile] = useState(null);
@@ -1116,6 +1131,10 @@ export default function AiCodingAgentPanel({ taskId = initialTask, taskActive = 
     const streamContentFlushTimerRef = useRef(null);
     const timeoutRef = useRef(null);
     const streamingRequestIdRef = useRef(null);
+    const repairActiveRequestIdRef = useRef(null);
+    if (repairRun?.activeRequestId && ['running', 'paused'].includes(repairRun?.status)) {
+        repairActiveRequestIdRef.current = repairRun.activeRequestId;
+    }
     const autoApplyRef = useRef(autoApply);
     const fileInputRef = useRef(null);
     const pendingAutoFileCreateRef = useRef(false);
@@ -1567,6 +1586,7 @@ export default function AiCodingAgentPanel({ taskId = initialTask, taskActive = 
         onActivityChange({
             unusedDraft, runId, unfinished,
             hasValidationRecovery: !!validationRecovery,
+            hasReviewRecovery: !!reviewRecovery,
             guideReviewPending: !!(skillReview || decision || manifestApproval || policy.pending),
             taskTitle, taskHint,
             hasHistory: conversation.length > 0,
@@ -1592,7 +1612,7 @@ export default function AiCodingAgentPanel({ taskId = initialTask, taskActive = 
             entries: activityEntries,
             detached: eventDocument !== document,
         });
-    }, [onActivityChange, taskTitle, taskHint, unusedDraft, references, uploadedImage, runId, unfinished, changes.length, stale, policy.pending, manifestApproval, proposal, checkingProposal, conversation, prompt, validationRecovery, skillReview, decision, isLoading, hasResponse, streamStatus, error, interruption, requestElapsedMs, stageElapsedMs, progressStage, operationSummary, finishEstimate, estimateDetails, estimateProgress, currentVerification, responseNeedsVerification, displayedGeneration, activityEntries, eventDocument]);
+    }, [onActivityChange, taskTitle, taskHint, unusedDraft, references, uploadedImage, runId, unfinished, changes.length, stale, policy.pending, manifestApproval, proposal, checkingProposal, conversation, prompt, validationRecovery, reviewRecovery, skillReview, decision, isLoading, hasResponse, streamStatus, error, interruption, requestElapsedMs, stageElapsedMs, progressStage, operationSummary, finishEstimate, estimateDetails, estimateProgress, currentVerification, responseNeedsVerification, displayedGeneration, activityEntries, eventDocument]);
 
     const operations = useMemo(() => activityEntries.filter(entry => entry.metadata.operation), [activityEntries]);
     const history = useMemo(() => activityEntries.filter(entry => !entry.metadata.operation), [activityEntries]);
@@ -1601,7 +1621,16 @@ export default function AiCodingAgentPanel({ taskId = initialTask, taskActive = 
     useEffect(() => {
         panelMountedRef.current = true;
         // Create handler functions
+        const bindRepairStream = (requestId) => {
+            if (!requestId || requestId !== repairActiveRequestIdRef.current) return false;
+            streamingRequestIdRef.current = requestId;
+            if (!requestSnapshotRef.current) {
+                requestSnapshotRef.current = {revision: virtualFS.fs.snapshotSwitchRevision || 0, workspace: virtualFS.sandboxName};
+            }
+            return true;
+        };
         const handleStreamDelta = (data) => {
+            bindRepairStream(data.requestId);
             if (requestSnapshotRef.current?.revision !== (virtualFS.fs.snapshotSwitchRevision || 0)) return;
             if (cancelledRequestIdsRef.current.has(data.requestId)) {
                 return;
@@ -1762,6 +1791,7 @@ export default function AiCodingAgentPanel({ taskId = initialTask, taskActive = 
         };
 
         const handleStreamDone = (data) => {
+            bindRepairStream(data.requestId);
             if (requestSnapshotRef.current?.revision !== (virtualFS.fs.snapshotSwitchRevision || 0)) return;
             if (cancelledRequestIdsRef.current.has(data.requestId)) {
                 clearRequestTimeout();
@@ -1793,6 +1823,7 @@ export default function AiCodingAgentPanel({ taskId = initialTask, taskActive = 
         };
 
         const handleStreamError = (data) => {
+            bindRepairStream(data.requestId);
             if (data.requestId !== streamingRequestIdRef.current) return;
             console.error('[AI Coding Agent] Stream error', data);
             // Keep a useful partial reply visible when the provider reports an
@@ -1816,6 +1847,7 @@ export default function AiCodingAgentPanel({ taskId = initialTask, taskActive = 
         };
 
         const handleStreamCancelled = (data) => {
+            bindRepairStream(data.requestId);
             const timedOut = timedOutRequestIdsRef.current.has(data.requestId);
             if (!timedOut && !cancelledRequestIdsRef.current.has(data.requestId) && data.requestId !== streamingRequestIdRef.current) {
                 return;
@@ -2030,6 +2062,90 @@ export default function AiCodingAgentPanel({ taskId = initialTask, taskActive = 
         setAutoApply(false);
         // Restoring a linked repair never resends the saved prompt.
     }, [repairBrief]);
+    useEffect(() => {
+        if (!repairController?.subscribe) return undefined;
+        return repairController.subscribe(run => {
+            if (!repairBrief || run?.attemptId !== repairBrief.attemptId) return;
+            const requestId = run?.activeRequestId;
+            if (!requestId || !['running', 'paused'].includes(run.status)) return;
+            repairActiveRequestIdRef.current = requestId;
+            streamingRequestIdRef.current = requestId;
+            requestSnapshotRef.current = {
+                revision: virtualFS.fs.snapshotSwitchRevision || 0,
+                workspace: virtualFS.sandboxName,
+            };
+        });
+    }, [repairController, repairBrief?.attemptId]);
+    useEffect(() => {
+        // The linked repair owns its guide warning and recovery action. Drop
+        // the duplicate stream error, including when resuming a saved request.
+        if (repairRun?.error?.kind === 'guide' || repairRun?.status === 'running') setError(null);
+        const requestId = repairRun?.activeRequestId;
+        if (!requestId || !['running', 'paused'].includes(repairRun?.status)) return;
+        repairActiveRequestIdRef.current = requestId;
+        streamingRequestIdRef.current = requestId;
+        requestSnapshotRef.current = {revision: virtualFS.fs.snapshotSwitchRevision || 0, workspace: virtualFS.sandboxName};
+    }, [repairRun?.activeRequestId, repairRun?.status, repairRun?.error?.kind]);
+    const issueReviewController = useRef(null);
+    const [issueReview, setIssueReview] = useState(null);
+    const [issueReviewRecord, setIssueReviewRecord] = useState(null);
+    const [nextReviewIssue, setNextReviewIssue] = useState(null);
+    useEffect(() => {
+        if (!repairBrief?.issueId) return undefined;
+        const refresh = () => {
+            const review = issueReviewController.current;
+            if (review) setIssueReview(review.workspaceChanged());
+        };
+        const unlisten = ['fileContentChanged', 'fileCreated', 'fileRemoved', 'workspacePathsChanged', 'snapshotSwitched']
+            .map(name => virtualFS.notifications?.subscribe?.(name, refresh));
+        return () => unlisten.forEach(dispose => dispose?.());
+    }, [repairBrief?.issueId]);
+    useEffect(() => {
+        if (!repairBrief?.issueId) {
+            setIssueReviewRecord(null);
+            setIssueReview(null);
+            return;
+        }
+        let cancelled = false;
+        const client = defaultPluginIssuesClient();
+        void client.command({op: 'list'}).then(result => {
+            if (!cancelled) setNextReviewIssue(result?.issues?.find(item => item.status === 'needs_review'
+                && item.id !== repairBrief.issueId && item.attempts?.at(-1)?.taskId) || null);
+        });
+        void client.command({op: 'get', id: repairBrief.issueId}).then(result => {
+            if (cancelled || !result?.ok) return;
+            if (result.issue.attempts?.at(-1)?.id !== repairBrief.attemptId) {
+                issueReviewController.current = null;
+                setIssueReviewRecord(null);
+                setIssueReview(null);
+                return;
+            }
+            const filesNow = getAllProjectFiles();
+            if (!issueReviewController.current) {
+                issueReviewController.current = createPluginIssueVerificationController({
+                    workspace: {
+                        files: getAllProjectFiles,
+                        fingerprint: () => fingerprintWorkspaceFiles(getAllProjectFiles()),
+                    },
+                    client,
+                    store: createLocalVerificationStore(virtualFS.sandboxName),
+                    files: filesNow,
+                });
+            } else {
+                issueReviewController.current.setFiles(filesNow);
+            }
+            const session = issueReviewController.current.open({
+                issue: result.issue,
+                proposal: repairBrief.proposal || repairRun?.proposal || [],
+                attemptId: repairBrief.attemptId,
+                taskCompleted: repairRun?.status === 'needs_review',
+            });
+            setIssueReviewRecord(result.issue);
+            setIssueReview(session);
+            if (session.proposalState === 'applied') setResponseApplied(true);
+        });
+        return () => { cancelled = true; };
+    }, [repairBrief, repairRun]);
     const seenRepairProposal = useRef(null);
     useEffect(() => {
         const files = repairBrief?.proposal || (repairRun?.status === 'needs_review' ? repairRun.proposal : null);
@@ -2044,6 +2160,7 @@ export default function AiCodingAgentPanel({ taskId = initialTask, taskActive = 
             userPrompt: repairBrief?.prompt || '',
             prompt: repairBrief?.prompt || '',
             repairPaths: files.map(file => file.path),
+            explicitRepairPaths: files.map(file => file.path),
             requestAutoApply: false,
         };
         proposalBaseline.current = validationWorkspaceKey(getAllProjectFiles());
@@ -3899,8 +4016,10 @@ Rules:
         }
         return true;
     };
-    const withWriter = run => writeGate ? writeGate(taskId, run, () =>
-        setError('Another task is working on this workspace. Wait for it to finish, then try again.')) : run();
+    const withWriter = run => writeGate ? writeGate(taskId, run, owner => {
+        console.debug('Workspace write blocked', {owner, taskId, snapshot: virtualFS.fs?.version?.()?.version});
+        setError('Another task is working on this workspace. Wait for it to finish, then try again.');
+    }) : run();
     const latestDraft = useRef(null);
     latestDraft.current = {prompt, action, autoApply, uploadedImage, response, mentionSkills, references, reading};
     const authorize = (start, {title = 'Workspace task', text, readOnly, writes} = {}) => policy.request({
@@ -3918,6 +4037,52 @@ Rules:
         return run();
     }), {title: 'Validate and apply proposal', text: response, writes: true});
     const handleExecutePlan = () => applyCurrentProposal(executeCurrentPlan);
+    const applyReviewedIssueProposal = async () => {
+        if (stale) return {ok: false, error: 'The workspace changed. Request a fresh proposal before applying.'};
+        const files = (issueReview?.proposal || repairBrief?.proposal || repairRun?.proposal || [])
+            .filter(file => file?.path && typeof file.content === 'string');
+        if (!files.length) return {ok: false, error: 'No staged proposal is available to apply.'};
+        const scope = currentRequestRef.current?.repairPaths || files.map(file => file.path);
+        if (files.some(file => !scope.includes(file.path))) {
+            return {ok: false, error: 'The proposal changes files outside the approved repair scope. No files were applied.'};
+        }
+        if (proposalBaseline.current !== null && proposalBaseline.current !== validationWorkspaceKey(getAllProjectFiles())) {
+            return {ok: false, error: 'Workspace files changed since this proposal. Send a new request against the current files before applying.'};
+        }
+        const latest = await defaultPluginIssuesClient().command({op: 'get', id: issueReviewRecord.id});
+        const run = repairController?.lookup?.(repairBrief.attemptId);
+        if (!latest?.ok || latest.issue.revision !== issueReviewRecord.revision ||
+            latest.issue.attempts.at(-1)?.id !== repairBrief.attemptId || latest.issue.status !== 'needs_review' ||
+            !run || run.status !== 'needs_review' || run.workspaceRevision !== fingerprintWorkspaceFiles(getAllProjectFiles()) ||
+            JSON.stringify(files) !== JSON.stringify(run.proposal)) {
+            return {ok: false, error: 'The issue, proposal or workspace changed. Review a fresh repair.'};
+        }
+        setError(null);
+        setCheckingProposal(true);
+        try {
+            const result = await executePlanResponse(formatRepairProposal(files), {
+                allowValidationRetry: false, allowTestRetry: false, allowProgressTestRetry: false,
+                allowProblemsRetry: false, protectTests: true, reviewedIssue: latest.issue,
+            });
+            if (!result.successCount || result.errorCount) {
+                return {ok: false, failedChecks: result.failedChecks, error: result.errorDetails.join('\n') || 'The repair did not pass validation.'};
+            }
+            const filesNow = getAllProjectFiles();
+            if (fingerprintWorkspaceFiles(filesNow) !== result.appliedFingerprint)
+                return {ok: false, error: 'Files changed during validation. Check the latest workspace.'};
+            const saved = persistSnapshotAfterApply(virtualFS.fs.version()?.version);
+            if (!saved || saved.error) return {ok: false, error: 'The resulting snapshot could not be saved. Check the current workspace.'};
+            const checks = result.checks.map(check => ({...check, issueId: latest.issue.id,
+                required: ['source', 'contracts', 'types', 'build'].includes(check.id) ||
+                    (check.id === 'tests' || check.id === 'acceptance') && check.status !== 'not-run'}));
+            return {ok: true, files: filesNow, checks, fingerprint: result.appliedFingerprint};
+        } catch (failure) {
+            updatePendingFiles({activePath: '', status: 'stopped'});
+            return {ok: false, error: failure.message};
+        } finally {
+            setCheckingProposal(false);
+        }
+    };
     const executeCurrentPlan = async () => {
         if (currentRequestRef.current?.requestedAction === 'explain') return;
         try {assertActionResponseApplicable(response);} catch (failure) {setError(failure.message); return;}
@@ -4005,6 +4170,7 @@ Rules:
             requiredTestRuns = [],
             allowProgressTestRetry = true,
             allowProblemsRetry = true,
+            reviewedIssue,
             onApplied = () => {},
         } = {},
     ) => {
@@ -4071,6 +4237,12 @@ Rules:
         const prepared = invalidPaths.length || !proposed.length ? {files: proposed}
             : await prepareFeatureChanges(existingWorkspaceFiles, proposed, repairScope);
         const {files} = prepared;
+        if (reviewedIssue) {
+            for (const file of files.filter(file => isGeneratedTestFile(file.path))) {
+                const original = existingWorkspaceFiles.find(item => item.path === file.path);
+                if (original) assertApprovedFixtureRepair(original.content, file.content);
+            }
+        }
         if (prepared.repair) stagePendingFiles(formatPlanFiles(files));
         const requiredInteractionPaths=currentRequestRef.current?.requiredInteractionPaths||[];
         const candidate = {proposal: files.map(({path, content}) => ({path, content})), requirements: {requiredInteractionPaths, requiredTestRuns}};
@@ -4101,9 +4273,11 @@ Rules:
             detail: pluginValidation.errors.join('\n')};
         publishVerification({changedPaths: files.map(file => file.path), checks: [sourceCheck]});
         const outcome = observeRepair(requestMeta, 'workspace', existingWorkspaceFiles, files, protectTests);
+        let compilerFailure;
         let candidateTestsFailed = false;
         let runnerUnavailable = false;
         let candidateTestResults = null;
+        let testRuns;
         {
             const candidateRequestId = streamingRequestIdRef.current;
             setWorkspaceStage(`Checking ${files.length} generated files`);
@@ -4115,6 +4289,13 @@ Rules:
                 checkpoint: validation && {completed: validation.passed,
                     passed: check => saveRepairStep(savedRequest, {op: 'passed', check, ...candidate})},
                 staticOnly: pluginValidation.errors.length > 0,
+                requireTestEvidence: !!reviewedIssue,
+                onTestResults: result => {
+                    testRuns = recordTestSignals(virtualFS.sandboxName, existingWorkspaceFiles, result);
+                },
+                onTypeFailure: diagnostics => {
+                    if (reviewedIssue) compilerFailure = typeScriptRecovery(diagnostics, files.map(file => file.path));
+                },
                 checkPublishing: window.electron.plugin?.checkPublishing,
                 newPlugin: isNewPluginCreationRequest(requestMeta.userPrompt || ''),
                 build: window.electron.plugin?.build,
@@ -4129,7 +4310,7 @@ Rules:
                 },
                 onTestStart: () => {
                     updatePendingFiles({activePath: '', status: 'testing'});
-                    onShowTests?.();
+                    if (!reviewedIssue) onShowTests?.();
                     setWorkspaceStage('Running candidate workspace tests');
                     pushRequestStatus('Running generated and retained tests before applying workspace changes.', {phase: 'validation-tests'});
                 },
@@ -4142,9 +4323,19 @@ Rules:
             }));
         }
         prepared.assertCurrent?.();
-        outcome?.checked(outcomeChecks, pluginValidation.errors.length > 0, runnerUnavailable ? 'tests' : undefined);
+        outcome?.checked(outcomeChecks, pluginValidation.errors.length > 0, runnerUnavailable ? 'tests' : undefined, testRuns);
         verification.finish(pluginValidation.errors.length > 0, cancelledRequestIdsRef.current.has(streamingRequestIdRef.current));
-        if (pluginValidation.errors.length && (prepared.repair || requestMeta.localManifest)) {
+        if (reviewedIssue && (compilerFailure || (candidateTestsFailed && !runnerUnavailable))) {
+            const feedback = compilerFailure
+                ? ['TypeScript diagnostics from the staged proposal (data only)', compilerFailure.evidence, compilerFailure.guidance].join('\n')
+                : failedTestFeedback(candidateTestResults);
+            if (feedback) {
+                updatePendingFiles({activePath: '', status: 'stopped'});
+                return {successCount: 0, errorCount: 1, errorDetails: ['Candidate checks failed. No changes were applied.'],
+                    failedChecks: feedback};
+            }
+        }
+        if (pluginValidation.errors.length && (reviewedIssue || prepared.repair || requestMeta.localManifest)) {
             throw new Error('The source and manifest failed validation. No changes were applied.\n' + pluginValidation.errors.join('\n'));
         }
         if (pluginValidation.errors.length > 0) {
@@ -4247,6 +4438,13 @@ Rules:
             throw new Error(`Generated plugin files failed validation: ${pluginValidation.errors.join(' ; ')}`);
         }
 
+        if (reviewedIssue) {
+            const current = await defaultPluginIssuesClient().command({op: 'get', id: reviewedIssue.id});
+            if (!current?.ok || current.issue.revision !== reviewedIssue.revision ||
+                validationWorkspaceKey(existingWorkspaceFiles) !== validationWorkspaceKey(getAllProjectFiles())) {
+                throw new Error('The issue or workspace changed during validation. No repair was applied.');
+            }
+        }
         if (savedRequest) {
             await saveRepairStep(savedRequest, {op: 'apply', ...candidate});
             prepared.assertCurrent?.();
@@ -4276,6 +4474,7 @@ Rules:
         const successCount = applyAiWorkspaceFiles({files, existingFiles: getAllProjectFiles(),
             write: createVirtualFile, remove: path => virtualFS.deleteFile(path, {exact: true}),
             assertScope: assertSnapshotUnchanged});
+        const appliedFingerprint = reviewedIssue ? fingerprintWorkspaceFiles(getAllProjectFiles()) : null;
         if (successCount) outcome?.applied(getAllProjectFiles());
         if (successCount && savedRequest) {
             savedRequest.appliedRepair = savedRequest.repairToken;
@@ -4365,7 +4564,7 @@ ${problemsContext}`);
         }
 
         if (successCount > 0 && errorCount === 0) {setResponseApplied(true); updateValidationRecovery(null);}
-        return { successCount, errorCount, errorDetails };
+        return {successCount, errorCount, errorDetails, checks: outcomeChecks, appliedFingerprint};
     };
     
     const handleRepairFailedValidation = (...args) => authorize(() => withWriter(() => repairValidation(...args)),
@@ -6966,17 +7165,18 @@ ${problemsContext}`);
             </div>}
 
             <div className={classnames(styles["panel-content"], writeGate && emptyThread && conversationView && styles.newConversation)}>
-            {repairBrief?.issueNumber && onBackToIssue && <div className={styles.returnBar}>
+            {repairBrief?.issueNumber && !reviewView && !repairRun && onBackToIssue && <div className={styles.returnBar}>
                 <FdoButton onClick={onBackToIssue}><Icon icon="arrow-left" size={13} aria-hidden="true"/>
                     Back to issue #{repairBrief.issueNumber}
                 </FdoButton>
             </div>}
-            {repairRun && <PluginIssueRepairTask
+            {repairRun && (!reviewView || !issueReviewRecord) && <PluginIssueRepairTask
                 run={repairRun}
                 issue={{id: repairRun.issueId, number: repairRun.issueNumber}}
                 onPause={() => repairController?.pause?.()}
                 onStop={() => repairController?.stop?.()}
-                onResume={() => repairController?.resume?.()}
+                onResume={options => repairController?.resume?.(options)}
+                onFreshBrief={onBackToIssue} applied={issueReview?.proposalState === 'applied'}
                 onReviewContext={() => repairController?.reviewContext?.()}
                 onAnswer={text => repairController?.answer?.(text)}
                 onDiscard={() => repairController?.discardProposal?.()}
@@ -7030,7 +7230,57 @@ ${problemsContext}`);
                 {candidateReport && <CandidateReport report={candidateReport}/>}
                 {repairNotice && <p>{repairNotice.message}</p>}
             </Execution>}
-            {reviewView && reviewable && <ChangeReview changes={changes}
+            {reviewView && repairBrief?.issueNumber && issueReviewRecord && <PluginIssueReview
+                issue={issueReviewRecord}
+                session={issueReview}
+                controller={issueReviewController.current}
+                attempt={{id: repairBrief.attemptId, status: issueReviewRecord.attempts?.at(-1)?.status || 'completed'}}
+                onBackToIssue={onBackToIssue}
+                nextIssue={nextReviewIssue}
+                onReviewNext={next => {
+                    const run = repairController?.restore?.(next.attempts.at(-1).id);
+                    if (run) onReviewRepairProposal?.(run);
+                }}
+                onChanged={change => {
+                    if (change?.ok && (change.closed || change.pendingRevision || change.historical)) repairController?.reviewed?.(repairBrief.attemptId, change.issue);
+                    setIssueReview(issueReviewController.current?.snapshot?.() || null);
+                    const id = repairBrief.issueId;
+                    if (id) void defaultPluginIssuesClient().command({op: 'get', id}).then(result => {
+                        if (result?.ok) setIssueReviewRecord(result.issue);
+                    });
+                }}
+                onApply={async () => {
+                    if (stale) return {ok: false, error: 'The workspace changed. Request a fresh proposal before applying.'};
+                    responseAppliedRef.current = false;
+                    const applied = await authorize(() => withWriter(() => applyReviewedIssueProposal()), {
+                        title: 'Apply reviewed proposal',
+                        text: response,
+                        writes: true,
+                    });
+                    if (!applied || applied.ok !== true || !responseAppliedRef.current) {
+                        return applied?.ok === false
+                            ? applied
+                            : {ok: false, error: applied?.error || 'The proposal was not applied. Approval may have been cancelled or the write was rejected.'};
+                    }
+                    return applied;
+                }}
+                onUndo={async () => await withWriter(async () => {
+                    const target = restorePointRef.current;
+                    const unchanged = () => virtualFS.fs.version()?.version === appliedSnapshotRef.current &&
+                        validationWorkspaceKey(getAllProjectFiles()) === appliedWorkspace.current;
+                    if (!target || workspaceBusy || !unchanged()) return {ok: false,
+                        error: 'Undo unavailable. The workspace changed or another task is running. Review Snapshots.'};
+                    const restored = await window.__requestSnapshotSwitch?.(target, unchanged);
+                    if (!restored || virtualFS.fs.version()?.version !== target ||
+                        fingerprintWorkspaceFiles(getAllProjectFiles()) !== issueReview.baselineFingerprint) {
+                        return {ok: false, error: 'Undo was cancelled or the original workspace could not be restored.'};
+                    }
+                    setResponseApplied(false);
+                    return {ok: true};
+                }) || {ok: false, error: 'The workspace is busy. Try Undo again when the current operation finishes.'}}
+                onDiscard={() => updatePendingFiles({files: [], activePath: '', status: 'stopped'})}
+            />}
+            {reviewView && reviewable && !repairBrief?.issueNumber && <ChangeReview changes={changes}
                 stale={stale} applied={responseApplied} ready={proposal && !checkingProposal} onRevise={requestChanges}
                 onDiscard={() => {clearResponse(); go('Conversation');}}
                 onCheck={proposal && changes.length && !workspaceBusy && !validationRecovery ? checkProposal : null}
@@ -7102,7 +7352,7 @@ ${problemsContext}`);
                                 {!message.taskOnly && <FdoButton onClick={() => openPluginIssueCapture({
                                     source: 'conversation',
                                     originId: taskId + ':' + index + ':' + String(message.content || '').slice(0, 80),
-                                    title: String(message.content || '').replace(/\s+/g, ' ').slice(0, 80),
+                                    title: 'Problem from ' + (message.role === 'user' ? 'my message' : 'assistant response'),
                                     excerpt: message.content,
                                     observed: message.content,
                                     message: message.content,
@@ -7128,7 +7378,7 @@ ${problemsContext}`);
                             {message.role !== 'snapshot' && <FdoButton onClick={() => openPluginIssueCapture({
                                 source: 'conversation',
                                 originId: taskId + ':' + index + ':' + String(message.content || '').slice(0, 80),
-                                title: String(message.content || '').replace(/\s+/g, ' ').slice(0, 80),
+                                title: 'Problem from ' + (message.role === 'user' ? 'my message' : 'assistant response'),
                                 excerpt: message.content,
                                 observed: message.content,
                                 message: message.content,
@@ -7184,6 +7434,7 @@ ${problemsContext}`);
                     }}/>}
             <div className={styles.taskSection} hidden={!!writeGate && taskSection !== 'Context'}>
                 {(taskSection === 'Context' || (!onNavigate && localContextOpen && contextRecovery)) && <ContextInspector policy={policy} go={go} running={isLoading} report={contextReport}
+                    regression={repairRun && <ReviewedRegressionTests run={repairRun} files={getAllProjectFiles()}/>}
                     draft={previewContext({messageContext: references, prompt: contextRecovery?.prompt ?? prompt, selection: liveSelectedCode, path: getCurrentFilePath(), image: uploadedImage,
                         files: getAllProjectFiles(), skills: mentionSkills, assistants, assistant: selectedAssistant})}
                     contextRecovery={contextRecovery} assistant={selectedAssistant}

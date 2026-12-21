@@ -77,11 +77,23 @@ export async function importDocument(file, pageNumber) {
     return {type: 'attachment', name: file.name + '.txt', content};
 }
 
+function videoMediaType(file) {
+    if (/\.webm$/i.test(file.name)) return 'video/webm';
+    if (/\.mov$/i.test(file.name)) return 'video/quicktime';
+    return 'video/mp4';
+}
+
 // Decode a developer-selected still locally. No file URL or audio crosses IPC.
 export async function videoFrame(file, seconds) {
     const video = document.createElement('video');
     video.muted = true;
-    const src = URL.createObjectURL(file);
+    // Mint the object URL from a typed media copy. The original File can carry
+    // a non-video type, and Chromium will not decode a File assigned to srcObject.
+    const src = URL.createObjectURL(new Blob([file], {type: videoMediaType(file)}));
+    if (typeof src !== 'string' || !src.startsWith('blob:')) {
+        URL.revokeObjectURL(src);
+        throw new Error('Cannot decode this video. Attach a screenshot or transcript.');
+    }
     const wait = type => new Promise((resolve, reject) => {
         const finish = error => {
             clearTimeout(timer);

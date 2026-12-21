@@ -205,7 +205,8 @@ export const SnapshotProvider = ({children}) => {
     }
   }, [creating]);
 
-  const switchTo = useCallback(async (versionId) => {
+  const pendingSwitch = useRef(null);
+  const switchTo = useCallback(async (versionId, guard) => {
     if (!versionId) return;
     if (switching) return;
     const startedAt = Date.now();
@@ -215,6 +216,7 @@ export const SnapshotProvider = ({children}) => {
       virtualFS.fs.setRestorePhase("overlay-mounted");
       await waitForNextPaint();
       virtualFS.fs.setRestorePhase("restore-start");
+      if (guard && !guard()) throw new Error('The workspace changed before restore.');
       const data = virtualFS.fs.set(versionId);
       // Restore tabs atomically, filtering missing files and setting the correct active tab
       virtualFS.tabs.replaceFromSaved(data?.tabs || []);
@@ -224,6 +226,7 @@ export const SnapshotProvider = ({children}) => {
       }
       resetUnsaved();
       (await AppToaster).show({message: `Workspace snapshot “${versionId}” restored in the editor.`, intent: "primary"});
+      return true;
     } catch (e) {
       (await AppToaster).show({message: operationError(`Could not restore snapshot “${versionId}”`, e, "Review the editor before making further changes."), intent: "danger"});
     } finally {
@@ -234,28 +237,33 @@ export const SnapshotProvider = ({children}) => {
   }, [switching]);
 
   // Request switch will gate via inline banner if there are unsaved edits
-  const requestSwitch = useCallback((versionId) => {
-    if (!versionId) return;
-    if (hasUnsavedChanges) {
+  const requestSwitch = useCallback((versionId, guard) => {
+    if (!versionId || pendingSwitch.current || switching) return Promise.resolve(false);
+    if (!hasUnsavedChanges) return switchTo(versionId, guard);
+    return new Promise(resolve => {
+      pendingSwitch.current = {resolve, guard};
       setConfirmSwitchTarget(versionId);
-    } else {
-      void switchTo(versionId);
-    }
-  }, [hasUnsavedChanges, switchTo]);
+    });
+  }, [hasUnsavedChanges, switchTo, switching]);
 
-  const confirmSwitchCancel = useCallback(() => setConfirmSwitchTarget(null), []);
-  const confirmSwitchProceed = useCallback(() => {
-    if (confirmSwitchTarget) void switchTo(confirmSwitchTarget);
+  const confirmSwitchCancel = useCallback(() => {
+    pendingSwitch.current?.resolve(false);
+    pendingSwitch.current = null;
     setConfirmSwitchTarget(null);
+  }, []);
+  const confirmSwitchProceed = useCallback(async () => {
+    const pending = pendingSwitch.current;
+    setConfirmSwitchTarget(null);
+    const restored = confirmSwitchTarget && await switchTo(confirmSwitchTarget, pending?.guard);
+    pending?.resolve(!!restored);
+    pendingSwitch.current = null;
   }, [confirmSwitchTarget, switchTo]);
   const confirmSwitchCreateAndSwitch = useCallback(async () => {
     const created = await createSnapshot();
     if (!created) return null;
-    const target = confirmSwitchTarget;
-    setConfirmSwitchTarget(null);
-    if (target) await switchTo(target);
+    await confirmSwitchProceed();
     return created;
-  }, [createSnapshot, confirmSwitchTarget, switchTo]);
+  }, [createSnapshot, confirmSwitchProceed]);
 
   const deleteSnapshot = useCallback(async (id) => {
     const ok = virtualFS.fs.deleteVersion(id);
@@ -276,7 +284,7 @@ export const SnapshotProvider = ({children}) => {
   useEffect(() => {
     try {
       window.__openSnapshotsPanel = () => setPanelOpen(true);
-      window.__requestSnapshotSwitch = (versionId) => requestSwitch(versionId);
+      window.__requestSnapshotSwitch = requestSwitch;
     } catch (_) {}
     return () => {
       try {

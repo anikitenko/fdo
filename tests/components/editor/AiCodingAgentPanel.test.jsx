@@ -5988,6 +5988,7 @@ test.each(['repair','continue','stale','late-stale','failed','allowance','missin
     await waitFor(()=>expect(review).toBeEnabled());fireEvent.click(review);
     const recover=await screen.findByRole('button',{name:'Repair confirmed findings'});
     await waitFor(()=>expect(recover).toBeEnabled());
+    await waitFor(()=>expect(screen.getByTestId('ai-agent-status-trigger')).toHaveAttribute('aria-expanded','false'));
     expect(screen.getByTestId('ai-coding-response')).toHaveTextContent('1 confirmed finding(s) are saved');
     expect(screen.getByTestId('ai-coding-response')).not.toHaveTextContent('No confirmed issues were identified');
     expect(window.electron.aiCodingAgent.planCode).not.toHaveBeenCalled();
@@ -6289,4 +6290,71 @@ test('reopening the same repair attempt keeps an edited composer draft', async (
     rerender(<TestHarness writeGate={jest.fn()} repairBrief={{...brief}}/>);
     expect(input).toHaveValue('Keep this edited repair draft');
     expect(window.electron.aiCodingAgent.smartMode).not.toHaveBeenCalled();
+});
+
+test('a failed linked proposal typecheck prevents the staged file from being written', async () => {
+    const {createWriteGate} = require('../../../src/components/editor/utils/assistantTasks');
+    const issue = {
+        id: 'issue-1',
+        number: 1,
+        title: '0.1 + 0.2 shows 0.30000000000000004',
+        status: 'needs_review',
+        revision: 3,
+        observed: 'Adding 0.1 and 0.2 displays 0.30000000000000004.',
+        expected: 'The display shows 0.3.',
+        relativePaths: ['logic.ts'],
+        attempts: [{id: 'attempt-1', taskId: 'task-repair', taskLink: 'linked', status: 'completed'}],
+        activity: [],
+    };
+    window.electron.aiCodingAgent.pluginIssues = jest.fn(async ({op, id}) => {
+        if (op === 'get' && id === issue.id) return {ok: true, issue};
+        return {ok: false, error: 'unexpected'};
+    });
+    virtualFS.getLatestContent.mockReturnValue({
+        '/index.ts': 'export const plugin = true;',
+        '/logic.ts': 'export function add(a, b) { return a + b; }',
+    });
+    const proposal = [{path: '/logic.ts', content: 'export function add(a, b) { return Number((a + b).toFixed(12)); }'}];
+    const {fingerprintWorkspaceFiles} = require('../../../src/components/editor/utils/pluginIssueRepairTask');
+    const workspaceRevision = fingerprintWorkspaceFiles(Object.entries(virtualFS.getLatestContent())
+        .map(([path, content]) => ({path, content})));
+    render(<TestHarness writeGate={createWriteGate()} taskSection="Review"
+        repairController={{lookup: () => ({status: 'needs_review', proposal, workspaceRevision})}} repairBrief={{
+        issueId: 'issue-1', issueNumber: 1, attemptId: 'attempt-1', prompt: 'Repair the decimal display.',
+        proposal, review: true,
+    }} repairRun={{
+        taskId: 'task-repair', attemptId: 'attempt-1', issueId: 'issue-1', issueNumber: 1,
+        status: 'needs_review', progress: 'Proposal ready for review', proposal,
+        completed: proposal, pending: [], scope: ['/logic.ts'], history: [], writes: 0, writeAuthority: false,
+    }}/>);
+    expect(await screen.findByRole('region', {name: 'Review issue 1'})).toBeVisible();
+    window.electron.plugin.typecheck.mockResolvedValue({success: false, errors: ['starter tests still describe inspectJson']});
+    window.electron.plugin.runTests.mockResolvedValue({success: false, skipped: false});
+    fireEvent.click(screen.getByRole('button', {name: 'Apply proposed changes'}));
+    await waitFor(() => expect(window.electron.plugin.typecheck).toHaveBeenCalled());
+    await waitFor(() => expect(screen.getByRole('button', {name: 'Apply proposed changes'})).toBeEnabled());
+    expect(virtualFS.createFile).not.toHaveBeenCalled();
+    expect(screen.getByText('Proposal state: Proposed')).toBeVisible();
+    expect(screen.getByRole('button', {name: 'Verify and close'})).toBeDisabled();
+});
+
+test('a linked repair question after the provider reply stays answerable', async () => {
+    window.electron.aiCodingAgent.answerDecision = jest.fn().mockResolvedValue({success: true});
+    const requestId = 'repair-live-1';
+    render(<TestHarness writeGate={jest.fn()} repairBrief={{
+        issueId: 'issue-1', issueNumber: 1, attemptId: 'attempt-1', prompt: 'Repair the decimal display.',
+    }} repairRun={{
+        taskId: 'task-repair', attemptId: 'attempt-1', issueId: 'issue-1', issueNumber: 1,
+        status: 'running', progress: 'Repairing /logic.ts', activeRequestId: requestId,
+        completed: [], pending: ['/logic.ts'], scope: ['/logic.ts'], history: [], writes: 0, writeAuthority: false,
+    }}/>);
+    expect(await screen.findByRole('region', {name: 'Linked repair'})).toBeVisible();
+    streamHandlers.delta({
+        requestId,
+        decisionId: 'decimal-choice',
+        type: 'developer-decision',
+        questions: [{question: 'Keep whole-number sums unchanged?', options: ['Yes', 'No']}],
+    });
+    expect(await screen.findByRole('dialog', {name: 'Developer input'})).toBeVisible();
+    expect(screen.getByText('Keep whole-number sums unchanged?')).toBeVisible();
 });

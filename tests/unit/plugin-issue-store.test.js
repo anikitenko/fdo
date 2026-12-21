@@ -278,3 +278,18 @@ test('issue records stay under userData plugin-issues and never grant write auth
     expect(fs.readFileSync(path.join(pluginHome, 'index.ts'), 'utf8')).not.toContain(created.id);
     expect(fs.readdirSync(dir)).toContain(PLUGIN_ISSUE_STORE_DIRNAME);
 });
+
+test('separate host clients cannot claim concurrent linked attempts for the same plugin', async () => {
+    const first = openStore(roseA);
+    const second = openStore(roseA);
+    const one = issueOf(await first.apply({op: 'create', commandId: 'one', title: 'First'}));
+    const two = issueOf(await second.apply({op: 'create', commandId: 'two', title: 'Second'}));
+    const link = issue => ({
+        op: 'linkAttempt', commandId: 'claim-' + issue.id, id: issue.id, expectedRevision: issue.revision,
+        attempt: {id: issue.id, taskId: issue.id, taskLink: 'linked', status: 'pending',
+            issueRevisionAtStart: issue.revision, createdAt: 1, updatedAt: 1},
+    });
+    expect(await first.apply(link(one))).toMatchObject({ok: true});
+    expect(await second.apply(link(two))).toMatchObject({ok: false, code: PLUGIN_ISSUE_ERROR.CONFLICT});
+    expect(issueOf(await second.get({id: two.id})).attempts).toEqual([]);
+});

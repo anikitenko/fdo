@@ -242,3 +242,18 @@ test('interrupted validation resumes at the unfinished check and still guards co
     args.readWorkspace = () => [];
     await expect(validateAiWorkspaceCandidate(args)).rejects.toThrow('changed');
 });
+
+test.each([
+    ['missing results', undefined],
+    ['empty results', []],
+    ['skipped', [{file:'/precision.test.ts', name:'precision', passed:true, skipped:true}]],
+    ['todo', [{file:'/precision.test.ts', name:'precision', passed:true, todo:true}]],
+    ['unrelated', [{file:'/other.test.ts', name:'precision', passed:true}]],
+    ['contradictory', [{file:'/precision.test.ts', name:'precision', passed:false}]],
+])('linked issue checks reject successful exits with %s evidence', async (_, results) => {
+    const args = context({requireTestEvidence:true, runTests:jest.fn(async () => ({success:true, results}))});
+    args.workspaceFiles.push({path:'/precision.test.ts', content:"import {test} from 'node:test'; test('precision', () => {});"});
+    const errors = await validateAiWorkspaceCandidate(args);
+    expect(errors.join(' ')).toMatch(/execution evidence|test failed/);
+    expect(args.runTests).toHaveBeenCalledTimes(1);
+});

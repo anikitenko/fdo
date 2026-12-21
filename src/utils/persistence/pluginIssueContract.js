@@ -128,6 +128,8 @@ export const pluginIssueActivitySchema = z.strictObject({
     attemptId: uuid.optional(),
     evidenceId: uuid.optional(),
     commandId: commandId.optional(),
+    feedback: z.string().trim().max(PLUGIN_ISSUE_LIMITS.reason).optional(),
+    workspaceRevision: z.string().min(1).max(128).optional(),
 });
 
 export const pluginIssueRecordSchema = z.strictObject({
@@ -176,6 +178,8 @@ export const pluginIssueCommandSchema = z.discriminatedUnion('op', [
         to: z.enum(PLUGIN_ISSUE_STATUSES),
         reason: z.string().trim().max(PLUGIN_ISSUE_LIMITS.reason).optional(),
         verifiedRevision: revision.optional(),
+        attemptId: uuid.optional(),
+        workspaceRevision: z.string().min(1).max(128).optional(),
     }),
     z.strictObject({
         op: z.literal('linkEvidence'), commandId, id: uuid, ...expectedRevision,

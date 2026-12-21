@@ -13,7 +13,7 @@ const fingerprint = files => JSON.stringify(files.map(({path, content}) => [path
 
 // Compile a detached candidate, including retained dependencies. Never mutate
 // editor models while awaiting a build, and never apply over concurrent edits.
-export async function validateAiWorkspaceCandidate({files, workspaceFiles, readWorkspace, checkPublishing, publishingReport, newPlugin, build, typecheck, runTests, staticOnly = false, requiredInteractionPaths = [], requiredTestRuns = [], onTestStart, onTestFailure, assertActive, checkpoint, onUnavailable, onVerification = () => {}}) {
+export async function validateAiWorkspaceCandidate({files, workspaceFiles, readWorkspace, checkPublishing, publishingReport, newPlugin, build, typecheck, runTests, staticOnly = false, requireTestEvidence = false, requiredInteractionPaths = [], requiredTestRuns = [], onTypeFailure, onTestResults, onTestStart, onTestFailure, assertActive, checkpoint, onUnavailable, onVerification = () => {}}) {
     const report = {
         changedPaths: files.map(file => file.path),
         checks: [
@@ -103,6 +103,7 @@ export async function validateAiWorkspaceCandidate({files, workspaceFiles, readW
                 const diagnostics = types?.diagnostics?.length ? types.diagnostics.map(item =>
                     `${item.path || 'TypeScript environment'}:${item.line}:${item.column}: TS${item.code}: ${item.message}`)
                     : [`TypeScript check failed: ${types?.error || 'No successful result returned.'}`];
+                onTypeFailure?.(diagnostics);
                 update('types', 'failed', diagnostics.join('\n'));
                 errors.push(...diagnostics);
             } else {
@@ -138,7 +139,7 @@ export async function validateAiWorkspaceCandidate({files, workspaceFiles, readW
             await passed('build');
             update('build', 'passed');
         }
-        if (restored('tests')) {
+        if (!requireTestEvidence && restored('tests')) {
             update('tests', candidate.some(file => isGeneratedTestFile(file.path)) ? 'passed' : 'not-run', 'Restored from this saved proposal.');
             if (criteria.length) update('acceptance', 'passed', 'Verified on this saved proposal.');
             return [];
@@ -158,11 +159,28 @@ export async function validateAiWorkspaceCandidate({files, workspaceFiles, readW
                 return [message];
             }
             assertCurrent();
+            onTestResults?.(testResult);
             if (testResult?.success !== true || testResult?.skipped) {
                 onTestFailure?.(testResult?.results || [], {runnerUnavailable: isMissingTestSdk(testResult?.output || testResult?.error || '')});
                 const diagnostics = generatedWorkspaceTestDiagnostics(testResult, candidate);
                 update('tests', 'failed', diagnostics.join('\n'));
                 return diagnostics;
+            }
+            if (requireTestEvidence) {
+                // Linked repairs must have fresh execution evidence, even if a
+                // runner returns a successful exit code for an empty suite.
+                const results = Array.isArray(testResult.results) ? testResult.results : [];
+                const executed = new Set(results.filter(row => row?.passed === true && !row.skipped && !row.todo && row.name)
+                    .map(row => row.file));
+                const missing = candidate.filter(file => isGeneratedTestFile(file.path) && !executed.has(file.path));
+                const failed = results.some(row => row?.passed !== true && !row?.skipped && !row?.todo);
+                if (missing.length || failed) {
+                    const message = failed ? 'A candidate test failed despite a successful runner status.'
+                        : 'No passing execution evidence for ' + missing.map(file => file.path).join(', ') + '.';
+                    onTestFailure?.(results);
+                    update('tests', 'failed', message);
+                    return [message];
+                }
             }
             const passing = new Map();
             for (const result of testResult.results || []) {

@@ -1,6 +1,6 @@
 import React, {useEffect, useId, useState} from 'react';
 import {createRoot} from 'react-dom/client';
-import {Popover} from '@blueprintjs/core';
+import {Callout, Popover} from '@blueprintjs/core';
 import '@blueprintjs/core/lib/css/blueprint.css';
 import {FdoIconButton} from '../../src/components/common/FdoIconButton';
 import {FdoActivityTimer} from '../../src/components/common/FdoActivityTimer';
@@ -21,7 +21,9 @@ import {FdoSectionHeader} from '../../src/components/common/FdoSections';
 import {FdoSectionNav} from '../../src/components/common/FdoSectionNav';
 import PluginIssuesWorkspace from '../../src/components/editor/PluginIssuesWorkspace';
 import PluginIssueCaptureForm from '../../src/components/editor/PluginIssueCaptureForm';
-import {createPluginIssueWorkspaceClients} from '../fixtures/plugin-issues/workspace-fixture';
+import PluginIssueReview from '../../src/components/editor/PluginIssueReview';
+import {createPluginIssueWorkspaceClients, decimalReviewIssue, DECIMAL_REVIEW_CHECKS, DECIMAL_REVIEW_CRITERIA, DECIMAL_REVIEW_FILES, DECIMAL_REVIEW_PROPOSAL} from '../fixtures/plugin-issues/workspace-fixture';
+import {createMemoryIssueWorkspace, createMemoryVerificationStore, createPluginIssueVerificationController} from '../../src/components/editor/utils/pluginIssueVerification';
 import * as theme from '../../src/components/editor/AssistantDesign.module.css';
 import './gallery.css';
 
@@ -64,6 +66,23 @@ function Gallery() {
     const [elapsed, setElapsed] = useState(42000);
     const [running, setRunning] = useState(true);
     const [issueClients] = useState(() => createPluginIssueWorkspaceClients());
+    const [reviewIssue] = useState(() => decimalReviewIssue());
+    const [reviewController] = useState(() => {
+        const controller = createPluginIssueVerificationController({
+            workspace: createMemoryIssueWorkspace(DECIMAL_REVIEW_FILES),
+            store: createMemoryVerificationStore(),
+            files: DECIMAL_REVIEW_FILES,
+        });
+        controller.open({
+            issue: reviewIssue,
+            proposal: DECIMAL_REVIEW_PROPOSAL,
+            checks: DECIMAL_REVIEW_CHECKS,
+            criteria: DECIMAL_REVIEW_CRITERIA,
+            attemptId: reviewIssue.attempts[0].id,
+        });
+        return controller;
+    });
+    const [reviewSession, setReviewSession] = useState(() => reviewController.snapshot());
     const [captureTitle, setCaptureTitle] = useState('History panel overlaps the keypad');
     useEffect(() => {
         const media = matchMedia('(prefers-color-scheme: dark)');
@@ -140,12 +159,28 @@ function Gallery() {
                     </FdoApprovalPanel>
                 </section>
                 <section className="sample wide">
+                    <FdoSectionHeader title="Notifications"/>
+                    <div data-testid="notification-examples">
+                        <Callout intent="warning" title="Review the plugin guide">Check the SDK update before resuming the repair.</Callout>
+                        <FdoNotification intent="warning">The assistant destination changed. Review the new destination before confirming.</FdoNotification>
+                        <FdoNotification intent="danger">The repair could not be saved. Check available storage before resuming.</FdoNotification>
+                        <FdoNotification intent="success">All required checks passed.</FdoNotification>
+                        <FdoNotification intent="primary">The proposed changes are ready for review.</FdoNotification>
+                    </div>
+                </section>
+                <section className="sample wide">
                     <FdoSectionHeader title="Issues workspace" meta="Plugin Factory"/>
                     <div className="issuesGallery">
                         <PluginIssuesWorkspace workspace="gallery-rose" pluginName="Rose Calculator"
                             client={issueClients.client} evidenceClient={issueClients.evidenceClient}
                             persist={false} layout="auto"/>
                     </div>
+                </section>
+                <section className="sample wide">
+                    <FdoSectionHeader title="Issue review" meta="Plugin Factory"/>
+                    <PluginIssueReview issue={reviewIssue} session={reviewSession} controller={reviewController}
+                        attempt={reviewIssue.attempts[0]}
+                        onChanged={() => setReviewSession(reviewController.snapshot())}/>
                 </section>
                 <section className="sample wide">
                     <FdoSectionHeader title="Capture issue" meta="Plugin Factory"/>

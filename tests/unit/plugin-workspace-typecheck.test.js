@@ -155,3 +155,27 @@ export const setup = defineRenderOnLoad(() => {
 });`});
     expect(result.diagnostics).toEqual([]);
 });
+
+test('a real boxed arithmetic rejection guides only the retry and the compiler accepts the correction', async () => {
+    const {generateStagedWorkspace} = require('../../src/utils/ai/generation/codingWorkspaceGeneration');
+    const {validatePluginTypeScriptRepair} = require('../../src/utils/sdk/pluginWorkspaceTypecheck');
+    const workspaceFiles = [{path:'/amount.ts', content:'export const amount = 0n;'}];
+    const rejected = 'const left: BigInt = 1n; const right: BigInt = 2n; export const amount = left + right;';
+    const fixed = 'const left = 1n; const right = 2n; export const amount = left + right;';
+    const request = jest.fn().mockResolvedValueOnce(JSON.stringify({path:'/amount.ts', content:rejected}))
+        .mockResolvedValueOnce(JSON.stringify({path:'/amount.ts', content:fixed}));
+    const validateRepairFile = jest.fn(validatePluginTypeScriptRepair);
+    const result = await generateStagedWorkspace({prompt:'Repair the total.', workspaceFiles,
+        repairPaths:['/amount.ts'], request, validateRepairFile});
+    expect(request).toHaveBeenCalledTimes(2);
+    expect(request.mock.calls[0][0].prompt).not.toContain('boxed types');
+    const retry = request.mock.calls[1][0];
+    expect(retry.workspaceStep).toBe('/amount.ts');
+    expect(retry.prompt).toContain('TS2365');
+    expect(retry.prompt).toContain('bigint for values');
+    expect(retry.prompt).toContain(rejected);
+    expect(retry.prompt).not.toContain('Single- and double-quoted');
+    expect(validateRepairFile).toHaveBeenCalledTimes(2);
+    expect(result).toContain(fixed);
+    expect(workspaceFiles[0].content).toBe('export const amount = 0n;');
+});

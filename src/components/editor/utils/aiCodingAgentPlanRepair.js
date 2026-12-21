@@ -1,3 +1,5 @@
+import {safeBriefText} from '../../../utils/persistence/pluginIssueRedaction';
+import {typeScriptRecovery} from '../../../utils/ai/generation/typeScriptRecovery';
 import {isImplementationRepairPath} from '../../../utils/plugins/validation/generatedWorkspaceTestDiagnostics';
 import {sanitizeVirtualWorkspacePath} from "./aiCodingAgentWorkspacePath";
 import {parseAiWorkspacePlanResponse} from "./aiCodingAgentPlanResponse";
@@ -79,8 +81,9 @@ export function buildValidationRepairPlanPrompt({
     const invalidPreview = trimmedInvalidResponse.length > 4000
         ? `${trimmedInvalidResponse.slice(0, 4000)}\n...[truncated]`
         : trimmedInvalidResponse;
+    const compiler = typeScriptRecovery(Array.isArray(validationErrors) ? validationErrors : [], repairPaths);
     const normalizedErrors = Array.isArray(validationErrors)
-        ? validationErrors.filter(Boolean).map((entry) => `- ${String(entry)}`)
+        ? validationErrors.filter(Boolean).map((entry) => `- ${safeBriefText(String(entry))}`)
         : [];
     const errorsBlock = normalizedErrors.length > 0
         ? normalizedErrors.join("\n")
@@ -93,6 +96,7 @@ Your previous response failed FDO plugin validation and must be corrected.
 
 Validation errors:
 ${errorsBlock}
+${compiler?.guidance || ''}
 
 ${repairPaths.length ? `Candidate workspace source is supplied separately. Repair only these diagnostic owners: ${JSON.stringify(repairPaths)}. All other candidate files are retained unchanged. Do not replan the workspace or create files. Preserve every requested feature and existing public interface.` : `Previous invalid response:\n${invalidPreview}`}
 

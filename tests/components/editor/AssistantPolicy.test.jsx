@@ -44,7 +44,7 @@ it('consumes consent once, lets a run finish on its frozen profile, and enforces
     let finish;
     const start = jest.fn(() => new Promise(resolve => {finish = resolve;}));
     const request = {describe: () => ({text:'check'}), start, onError: jest.fn()};
-    act(() => one.result.current.request(request));
+    act(() => { void one.result.current.request(request); });
     expect(start).not.toHaveBeenCalled();
     const offer = one.result.current.pending;
     act(() => {void offer.confirm(false); void offer.confirm(false);});
@@ -62,7 +62,7 @@ it.each(['input','model','workspace'])('rejects an offer if %s changes before di
     act(() => one.result.current.update({read:false}, 2));
     let text = 'original';
     const start = jest.fn(), onError = jest.fn();
-    act(() => one.result.current.request({describe: () => ({text}), start, onError}));
+    act(() => { void one.result.current.request({describe: () => ({text}), start, onError}); });
     const offer = one.result.current.pending;
     if (change === 'input') text = 'replacement';
     if (change === 'model') one.rerender({workspace:'sandbox_a', assistants:[{...models[0], model:'different'}]});
@@ -71,20 +71,37 @@ it.each(['input','model','workspace'])('rejects an offer if %s changes before di
     expect(start).not.toHaveBeenCalled();
     expect(onError).toHaveBeenCalledWith(expect.stringContaining('changed'));
 });
+it('request waits for approval and settles when the offer is cancelled', async () => {
+    const one = hooks();
+    act(() => one.result.current.update({mode:'fallback', secondary:'reviewer'}, 0));
+    const start = jest.fn();
+    let settled;
+    act(() => {
+        settled = one.result.current.request({describe: () => ({text:'apply'}), start, onError: jest.fn()});
+    });
+    expect(start).not.toHaveBeenCalled();
+    expect(one.result.current.pending).toBeTruthy();
+    let outcome;
+    const waiting = Promise.resolve(settled).then(value => { outcome = value; });
+    act(() => one.result.current.cancel());
+    await waiting;
+    expect(outcome).toEqual({cancelled: true});
+    expect(start).not.toHaveBeenCalled();
+});
 it('cancels without dispatch and a solo alternative never changes inherited defaults', async () => {
     const one = hooks();
     act(() => one.result.current.update({mode:'fallback', secondary:'reviewer'}, 0));
     const request = {describe: () => ({text:'secret task'}), start:jest.fn(), onError:jest.fn()};
-    act(() => one.result.current.request(request));
+    act(() => { void one.result.current.request(request); });
     const old = one.result.current.pending;
     act(() => one.result.current.cancel());
     await act(() => old.confirm(false));
     expect(request.start).not.toHaveBeenCalled();
-    act(() => one.result.current.request(request));
+    act(() => { void one.result.current.request(request); });
     await act(() => one.result.current.pending.confirm(true));
     expect(request.start.mock.calls[0][0].routing).toMatchObject({enabled:false,mode:'solo',chain:[]});
     expect(one.result.current.value.mode).toBe('fallback');
-    act(() => one.result.current.request(request));
+    act(() => { void one.result.current.request(request); });
     expect(one.result.current.pending).toBeTruthy();
 });
 it('shows only requested excerpts with filtered credentials, selection and UTF-8 sizes', () => {
@@ -102,11 +119,11 @@ it('Ask first approves just the applicable actions and never authorizes a retry'
     act(() => one.result.current.update({read:false, draftFiles:false, checks:false, retry:false}, 0));
     const start = jest.fn(() => expect(one.result.current.allowRetry()).toBe(false));
     const request = {describe: () => ({text:'inspect entry point'}), start, onError: jest.fn()};
-    act(() => one.result.current.request({...request, readOnly:true}));
+    act(() => { void one.result.current.request({...request, readOnly:true}); });
     expect(one.result.current.pending.stops).toEqual(['Read project context']);
     await act(() => one.result.current.pending.confirm(false));
     expect(start).toHaveBeenCalledTimes(1);
-    act(() => one.result.current.request(request));
+    act(() => { void one.result.current.request(request); });
     expect(one.result.current.pending.stops).toEqual(['Read project context','Draft files','Run checks']);
     expect(start).toHaveBeenCalledTimes(1);
 });

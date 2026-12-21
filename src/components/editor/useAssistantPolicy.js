@@ -30,7 +30,9 @@ export default function useAssistantPolicy(workspace, assistants, enabled = true
         window.addEventListener('storage', reload);
         return () => {
             mounted.current = false;
+            const offer = offered.current;
             offered.current = null;
+            offer?.settle?.({cancelled: true});
             window.removeEventListener(changed, reload);
             window.removeEventListener('storage', reload);
         };
@@ -54,7 +56,12 @@ export default function useAssistantPolicy(workspace, assistants, enabled = true
             window.dispatchEvent(new Event(changed));
         } catch {setProblem('Could not save assistant defaults in this profile.');}
     }
-    const cancel = () => {offered.current = null; setPending(null);};
+    const cancel = () => {
+        const offer = offered.current;
+        offered.current = null;
+        setPending(null);
+        offer?.settle?.({cancelled: true});
+    };
     const inspect = report => {
         if (!active.current) return;
         setReceipts(previous => [...previous.slice(-11), report]);
@@ -63,13 +70,19 @@ export default function useAssistantPolicy(workspace, assistants, enabled = true
     // configuration is ever serialized with preferences or conversation history.
     function request({describe, readOnly = false, start, onError, title, writes = false}) {
         if (!enabled) return start();
-        if (active.current || offered.current) return;
+        if (active.current || offered.current) {
+            onError?.('Another approval is already open. Finish or cancel it before applying.');
+            return Promise.resolve({ok: false, cancelled: true});
+        }
         const stops = approvals(value, readOnly);
         const input = describe();
         const stamp = route => [route.problem, route.primary && destination(route.primary),
             route.secondary && destination(route.secondary), route.localOnly];
         const signature = JSON.stringify([workspace, rows, input, stamp(team)]);
         const offer = {value, team, title, stops, writes, input, onError};
+        let settle;
+        const finished = new Promise(resolve => { settle = resolve; });
+        offer.settle = settle;
         offered.current = offer;
         offer.confirm = async solo => {
             if (offered.current !== offer || !mounted.current || active.current) return;
@@ -78,26 +91,37 @@ export default function useAssistantPolicy(workspace, assistants, enabled = true
             const next = resolveSettings(nextRows);
             const checked = teamFor(next, now.assistants);
             const fresh = JSON.stringify([now.workspace, nextRows, describe(), stamp(checked)]);
-            cancel();
+            offered.current = null;
+            setPending(null);
             if (signature !== fresh) {
                 onError('The request, scope or destination changed. Review the updated task and start again.');
+                settle({ok: false, cancelled: false});
                 return;
             }
             const chosen = solo ? {...value, mode: 'solo'} : value;
             const route = teamFor(chosen, now.assistants);
-            if (route.problem) {onError(route.problem); return;}
+            if (route.problem) {
+                onError(route.problem);
+                settle({ok: false, cancelled: false});
+                return;
+            }
             const run = {rows, value: chosen, team: route, routing: routeFor(chosen, route), retries: 0};
             active.current = run;
             freeze(run);
             setReceipts([]);
-            try {await start(run);}
-            catch (failure) {onError(failure.message);}
-            finally {
+            try {
+                const result = await start(run);
+                settle(result);
+                return result;
+            } catch (failure) {
+                onError(failure.message);
+                settle({ok: false, error: failure.message});
+            } finally {
                 if (active.current === run) active.current = null;
                 if (mounted.current) freeze(null);
             }
         };
-        if (team.problem || value.mode !== 'solo' || stops.length) {setPending(offer); return;}
+        if (team.problem || value.mode !== 'solo' || stops.length) {setPending(offer); return finished;}
         return offer.confirm(false);
     }
     function allowRetry() {

@@ -163,3 +163,53 @@ test('repeated activation returns to the same pending attempt', async () => {
     expect(open.mock.calls[0][0].taskId).toBe('bbbbbbbb-bbbb-4bbb-8bbb-bbbbbbbbbbb9');
     expect(open.mock.calls[1][0].taskId).toBe(open.mock.calls[0][0].taskId);
 });
+
+test('review waits for an actual assistant before capturing the destination', async () => {
+    const clients = createPluginIssueWorkspaceClients();
+    const {rerender} = await openBrief({clients, assistants: []});
+    expect(screen.getByRole('button', {name: 'Review brief'})).toBeDisabled();
+    rerender(<PluginIssuesWorkspace workspace="sandbox_rose" pluginName="Rose Calculator"
+        client={clients.client} evidenceClient={clients.evidenceClient} persist={false} layout="wide"
+        files={files} assistants={[assistant]}/>);
+    const review = screen.getByRole('button', {name: 'Review brief'});
+    await waitFor(() => expect(review).toBeEnabled());
+    fireEvent.click(review);
+    expect(screen.getByRole('button', {name: 'Confirm linked task'})).toBeEnabled();
+});
+
+test('can inspect and remove automatically selected assertions before approving a linked task', async () => {
+    const linked = jest.fn();
+    await openBrief({files:[...files,
+        {path:'/math.test.ts',content:"import {add} from './src/calculator';\ntest('sum', () => assert.equal(add(1,2),3));"},
+        {path:'/theme.spec.js',content:'test("hidden", untouched);'}],onLinkedRepair:linked});
+    const section = within(screen.getByRole('region',{name:'Regression tests'}));
+    expect(section.getByText(/1 selected/)).toBeVisible();
+    expect(section.getByText(/1 unrelated test file/)).toBeVisible();
+    fireEvent.click(section.getByRole('button',{name:'Manage test context'}));
+    expect(section.getByText('Direct import')).toBeVisible();
+    fireEvent.click(section.getByRole('button',{name:/Inspect assertions/}));
+    expect(screen.getByRole('region',{name:'Regression tests'})).toHaveTextContent('assert.equal');
+    fireEvent.click(screen.getByRole('button',{name:'Review brief'}));
+    fireEvent.click(section.getByRole('button',{name:'Exclude /math.test.ts'}));
+    expect(section.getByText(/0 selected/)).toBeVisible();
+    expect(screen.getByRole('button',{name:'Confirm linked task'})).toBeDisabled();
+    fireEvent.click(section.getByRole('button',{name:'Include /math.test.ts'}));
+    expect(section.getByText(/1 selected/)).toBeVisible();
+    expect(linked).not.toHaveBeenCalled();
+    expect(global.fetch).not.toHaveBeenCalled();
+});
+
+test('a changed test invalidates consent even when all editable sources are unchanged', async () => {
+    const clients = createPluginIssueWorkspaceClients(ROSE_CALCULATOR_ISSUES);
+    const linked = jest.fn();
+    const testFile = {path:'/math.test.ts',content:"import './src/calculator'; test('old', run);"};
+    const {rerender} = await openBrief({clients,files:[...files,testFile],onLinkedRepair:linked});
+    fireEvent.click(screen.getByRole('button',{name:'Review brief'}));
+    rerender(<PluginIssuesWorkspace workspace="sandbox_rose" pluginName="Rose Calculator"
+        client={clients.client} evidenceClient={clients.evidenceClient} persist={false} layout="wide"
+        onLinkedRepair={linked} files={[...files,{...testFile,content:"import './src/calculator'; test('new', run);"}]}
+        assistants={[assistant]}/>);
+    fireEvent.click(screen.getByRole('button',{name:'Confirm linked task'}));
+    expect(await screen.findByText(/request changed/i)).toBeVisible();
+    expect(linked).not.toHaveBeenCalled();
+});

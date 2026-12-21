@@ -148,7 +148,14 @@ async function executeNodeTestFiles(compiledDir, compiledTestFiles, nodeModulesP
     await fs.writeFile(reporter, `module.exports = async function* (events) {
         for await (const event of events) if (event.type === 'test:pass' || event.type === 'test:fail') {
             const {name, file, skip, todo} = event.data;
-            const record = JSON.stringify({name, file, ...(event.data.details?.error ? {message: event.data.details.error.message} : {}), passed: event.type === 'test:pass', skipped: !!skip, todo: !!todo}) + "\\n";
+            const cause = event.data.details?.error?.cause;
+            // Keep the two numbers for review without forwarding arbitrary
+            // assertion payloads, source, or stacks. JSON loses -0 and NaN.
+            const numberText = value => Object.is(value, -0) ? '-0' : String(value);
+            const comparison = cause?.code === 'ERR_ASSERTION' && cause.operator === 'strictEqual'
+                && typeof cause.actual === 'number' && typeof cause.expected === 'number'
+                ? {actual: numberText(cause.actual), expected: numberText(cause.expected)} : null;
+            const record = JSON.stringify({name, file, ...(comparison ? {comparison} : {}), ...(event.data.details?.error ? {message: event.data.details.error.message} : {}), passed: event.type === 'test:pass', skipped: !!skip, todo: !!todo}) + "\\n";
             ${host.restricted ? 'require("node:fs").appendFileSync(' + JSON.stringify(resultsPath) + ', record);' : ''}
             yield record;
         }

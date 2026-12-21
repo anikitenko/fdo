@@ -146,36 +146,42 @@ export function AssistantComposer({children, context, loading, onStop, onSend, d
     return <footer data-context-controls="" className={styles.composer} onKeyDown={onKeyDown} onKeyUp={onKeyUp}>
         {children}
         <div className={styles.tools}>
-            <FdoIconButton className={styles.contextAction} label="Add context" title="Add skills, files or attachments (@)" icon="at"
-                aria-expanded={context?.open} disabled={loading || context?.busy} onClick={context?.openPicker}/>
-            <FdoIconButton label="Add attachment" icon="paperclip" disabled={loading || context?.busy}
-                onClick={context?.attachments}/>
-            {selection && <FdoIconButton label="Attach selection" title="Add the selected code to this message"
-                icon="selection" iconSize={13} disabled={loading} onClick={attachSelection}/>}
-            <Picker id="action-select" icon="flash" label="Action" value={modes[action]} selected={action} onChange={changeAction} disabled={loading}>
-                {Object.entries(modes).map(([key, name]) => <option value={key} key={key}>{name}</option>)}
-            </Picker>
-            <Picker id="assistant-select" label="AI Assistant"
-                value={assistant?.taskFreeModel ? assistant.model.split('/').pop() : assistant?.name || 'Model'} selected={assistant?.id || ''}
-                title={assistant ? assistant.name + ' · ' + assistant.provider + ' / ' + assistant.model : 'Choose a model'}
-                onChange={e => choose(assistants.find(a => a.id === e.target.value))} disabled={loading}>
-                {assistants.map(a => <option value={a.id} key={a.id}>{a.name} · {a.model}</option>)}
-            </Picker>
-            <Picker id="ai-change-mode" label="Changes" value={readOnly ? 'Read only' : applying ? 'Make changes' : 'Review first'}
-                selected={readOnly ? 'read' : applying ? 'apply' : 'review'} icon={readOnly ? 'lock' : applying ? 'edit' : 'endorsed'}
-                onChange={e => setAutoApply(e.target.value === 'apply')} disabled={loading || readOnly}>
-                {readOnly ? <option value="read">Read only</option> : <>
-                    <option value="apply">Make changes</option>
-                    <option value="review">Review first</option>
-                </>}
-            </Picker>
-            {!loading && <FdoButton variant="quiet" className={styles.preview} aria-label="Preview request"
-                title="Preview request" disabled={context?.busy} aria-expanded={context?.preview} onClick={context?.inspect}>
-                <Icon icon="eye-open" size={14} aria-hidden="true"/><span className={styles.previewLabel}>Preview</span>
+            <div className={styles.options}>
+                <FdoIconButton className={styles.contextAction} label="Add context" title="Add skills, files or attachments (@)" icon="at"
+                    aria-expanded={context?.open} disabled={loading || context?.busy} onClick={context?.openPicker}/>
+                <FdoIconButton label="Add attachment" icon="paperclip" disabled={loading || context?.busy}
+                    onClick={context?.attachments}/>
+                {selection && <FdoIconButton label="Attach selection" title="Add the selected code to this message"
+                    icon="selection" iconSize={13} disabled={loading} onClick={attachSelection}/>}
+                <Picker id="action-select" icon="flash" label="Action" value={modes[action]} selected={action} onChange={changeAction} disabled={loading}>
+                    {Object.entries(modes).map(([key, name]) => <option value={key} key={key}>{name}</option>)}
+                </Picker>
+                <Picker id="assistant-select" label="AI Assistant"
+                    value={assistant?.taskFreeModel ? assistant.model.split('/').pop() : assistant?.name || 'Model'} selected={assistant?.id || ''}
+                    title={assistant ? assistant.name + ' · ' + assistant.provider + ' / ' + assistant.model : 'Choose a model'}
+                    onChange={e => choose(assistants.find(a => a.id === e.target.value))} disabled={loading}>
+                    {assistants.map(a => <option value={a.id} key={a.id}>{a.name} · {a.model}</option>)}
+                </Picker>
+                <Picker id="ai-change-mode" label="Changes" value={readOnly ? 'Read only' : applying ? 'Make changes' : 'Review first'}
+                    selected={readOnly ? 'read' : applying ? 'apply' : 'review'} icon={readOnly ? 'lock' : applying ? 'edit' : 'endorsed'}
+                    onChange={e => setAutoApply(e.target.value === 'apply')} disabled={loading || readOnly}>
+                    {readOnly ? <option value="read">Read only</option> : <>
+                        <option value="apply">Make changes</option>
+                        <option value="review">Review first</option>
+                    </>}
+                </Picker>
+                {!loading && <FdoButton variant="quiet" className={styles.preview} aria-label="Preview request"
+                    title="Preview request" disabled={context?.busy} aria-expanded={context?.preview} onClick={context?.inspect}>
+                    <Icon icon="eye-open" size={14} aria-hidden="true"/><span className={styles.previewLabel}>Preview</span>
+                </FdoButton>}
+            </div>
+            {loading ? <FdoButton className={styles.send} variant="danger" aria-label="Stop" title="Stop" onClick={onStop}>
+                <Icon icon="stop" size={14} aria-hidden="true"/><span className={styles.actionLabel}>Stop</span>
+            </FdoButton> : <FdoButton className={styles.send} primary aria-label={refine ? 'Continue Thread' : 'Submit'}
+                title={'Send · ' + shortcut} onClick={onSend} disabled={disabled}>
+                <Icon icon="arrow-up" size={17} aria-hidden="true"/>
+                <span className={styles.actionLabel}>{refine ? 'Continue thread' : 'Submit'}</span>
             </FdoButton>}
-            {loading ? <FdoIconButton className={styles.send} variant="danger" label="Stop" icon="stop" onClick={onStop}/> :
-                <FdoIconButton className={styles.send} variant="primary" label={refine ? 'Continue Thread' : 'Submit'}
-                    title={'Send · ' + shortcut} onClick={onSend} disabled={disabled} icon="arrow-up" iconSize={17}/>}
         </div>
     </footer>;
 }

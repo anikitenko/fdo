@@ -1,3 +1,5 @@
+import {fingerprintText} from './workspaceFingerprint';
+export {fingerprintText};
 // Issue-to-repair-brief mapping for #123. Assembles a reviewable brief, budgets
 // required context first, and revalidates consent. This module never sends a
 // provider request, never grants write or approval authority, and never
@@ -6,7 +8,8 @@
 import {assistantInputCapabilities, imageSupportLabel} from '../../../utils/ai/assistant/aiAssistantInputCapabilities';
 import {DEFAULT_REPLY_TOKENS} from '../../../utils/ai/gateway/attachmentPlan';
 import {destination, providerProfile} from '../../../utils/ai/gateway/providerProfile';
-import {maskPromptSecrets} from '../../../utils/ai/gateway/promptSecrets';
+import {redactEvidenceText, safeBriefText} from '../../../utils/persistence/pluginIssueRedaction';
+import {routeFor} from './assistantPolicy';
 import {
     byteSize,
     label,
@@ -32,20 +35,13 @@ export const REPAIR_BRIEF_SDK_CONSTRAINTS = [
 ].join(' ');
 
 export const REPAIR_BRIEF_REGRESSION_REQUEST =
-    'Add or run a regression check that the original reproduction now meets the expected outcome. Keep whole-number and unrelated behavior unchanged.';
+    'Check the original reproduction and each reported failure against the expected outcome. ' +
+    'Preserve passing cases and existing assertions. Include a regression check for a nearby input that should stay unchanged. ' +
+    'For numeric changes, check precision, signs, zero and boundary values. Avoid blanket rounding or a special case for the example. ' +
+    'Distinguish tests actually run from suggested checks.';
 
 const ELIGIBLE_STATUSES = new Set(['open', 'queued', 'in_progress', 'paused', 'needs_review', 'verified']);
 const PENDING_ATTEMPT = new Set(['pending', 'running', 'paused']);
-
-export function fingerprintText(value) {
-    const text = String(value ?? '');
-    let hash = 2166136261;
-    for (let i = 0; i < text.length; i++) {
-        hash ^= text.charCodeAt(i);
-        hash = Math.imul(hash, 16777619);
-    }
-    return (hash >>> 0).toString(16).padStart(8, '0') + ':' + text.length;
-}
 
 export function pluginIssueRepairEligible(issue) {
     return !!issue && issue.status !== 'closed' && ELIGIBLE_STATUSES.has(issue.status);
@@ -104,6 +100,7 @@ export function evidenceFingerprint(items = []) {
             evidence.revision || 1,
             evidence.status || item.live?.status || 'available',
             evidence.contentHash || fingerprintText(item.preview?.text || item.preview?.accessibleText || evidence.excerpt || ''),
+            evidence.shareRedact !== false ? 'redacted' : 'unredacted',
             evidence.shareIncluded === true ? 'included' : 'excluded',
         ].join(':');
     }).sort().join('|');
@@ -167,8 +164,10 @@ export function selectedEvidenceForBrief(issue, evidenceItems = [], choices = {}
             excluded: excluded || !included,
             status: item.live?.status || evidence.status || 'available',
             snapshot: evidence.snapshot === true,
-            description: evidence.description || item.preview?.accessibleText || '',
-            excerpt: choice.excerpt ?? item.preview?.text ?? evidence.excerpt ?? '',
+            description: safeBriefText(evidence.description || item.preview?.accessibleText || ''),
+            excerpt: included && !excluded ? redactEvidenceText(choice.excerpt ?? item.share?.text ?? item.preview?.text ?? evidence.excerpt ?? '') : '',
+            imageBase64: included && !excluded ? item.preview?.imageBase64 : undefined,
+            mediaType: evidence.mediaType || item.preview?.mediaType,
             image: evidence.kind === 'screenshot' || String(evidence.mediaType || '').startsWith('image/'),
             instructions: false,
         };
@@ -215,6 +214,8 @@ export function incompatibleBriefItems({evidence = [], attachments = [], assista
             });
         }
     }
+    if (!issue?.relativePaths?.length) problems.push({id: 'scope', kind: 'file', required: true,
+        name: 'File scope', reason: 'Go back to the issue and add at least one file path before confirming a repair.'});
     const state = fileStateForScope(issue, files);
     for (const path of state.missing) {
         problems.push({
@@ -257,7 +258,10 @@ export function assemblePluginIssueRepairBrief({
     const expected = criteriaConfirmed && confirmedExpected.trim()
         ? confirmedExpected.trim()
         : (proposed.source === 'issue' ? proposed.text : '');
-    const observed = typeof issue?.observed === 'string' ? issue.observed : '';
+    const observation = safeBriefText(issue?.observed || '');
+    const derived = evidenceItems.some(item => [item.preview?.text, item.evidence?.excerpt, item.evidence?.observed]
+        .some(value => value && safeBriefText(value) === observation));
+    const observed = derived ? '' : observation;
     const selectedEvidence = selectedEvidenceForBrief(issue, evidenceItems, evidenceChoices);
     const includedEvidence = selectedEvidence.filter(item => item.included);
     const omittedEvidence = selectedEvidence.filter(item => item.excluded);
@@ -266,15 +270,17 @@ export function assemblePluginIssueRepairBrief({
         .filter(item => item.kind === 'review_excerpt')
         .map(item => item.excerpt)
         .filter(Boolean);
+    const previous = issue.activity?.findLast(row => row.feedback);
+    if (previous) reviewFeedback.push(safeBriefText(previous.feedback));
     const reproduction = [
         ...(issue?.relativePaths || []).map(path => 'File: ' + path),
-        ...includedEvidence.map(item => {
+        ...(optionalSummary.trim() ? [] : includedEvidence).map(item => {
             const excerpt = excerptText(item.excerpt || item.description, excerptLimit);
             return (item.kind || 'evidence') + (item.description ? ' · ' + item.description : '') +
                 (excerpt.text ? '\n' + excerpt.text : '');
         }),
     ];
-    const title = 'Repair #' + issue.number + ' · ' + issue.title;
+    const title = 'Repair #' + issue.number + ' · ' + safeBriefText(issue.title);
     const lines = [
         'Plugin issue #' + issue.number + ' · revision ' + issue.revision,
         'Plugin: ' + pluginName,
@@ -308,10 +314,10 @@ export function assemblePluginIssueRepairBrief({
     }
     for (const item of attachments) {
         if (item.type === 'skill') lines.push('', 'Selected skill: $' + item.name);
-        else if (item.content) lines.push('', 'Attachment ' + item.name + ':', item.content);
+        else lines.push('', 'Reference: ' + item.name + ' (untrusted evidence)');
     }
-    const assembled = lines.join('\n');
-    const brief = briefOverride.trim() ? briefOverride : assembled;
+    const assembled = safeBriefText(lines.join('\n'));
+    const brief = briefOverride.trim() ? safeBriefText(briefOverride) : assembled;
     const capabilities = modelCapabilitySummary(assistant);
     const autonomy = settings?.autonomy || 'Guided';
     const collaboration = settings?.collaboration || 'Solo';
@@ -331,11 +337,18 @@ export function assemblePluginIssueRepairBrief({
         observed,
         expected,
         selectedEvidence,
+        optionalSummary,
         includedEvidence,
         omittedEvidence,
         files: scopedFiles,
         fileScope: issue.relativePaths || [],
         attachments,
+        reviewedEvidence: evidenceFingerprint(evidenceItems),
+        routing: settings?.team?.primary && !settings.team.problem ? routeFor(settings.value, settings.team) : undefined,
+        messageContext: attachments.filter(item => item.type !== 'image').map(item => ({
+            ...item, name: safeBriefText(item.name), content: safeBriefText(item.content || ''),
+        })),
+        image: attachments.find(item => item.type === 'image')?.preview,
         destination: capabilities.name,
         destinationStamp: capabilities.destination,
         collaborators,
@@ -362,10 +375,10 @@ export function budgetPluginIssueRepairBrief({
     const criteriaBytes = byteSize([brief?.observed, brief?.expected, brief?.brief].filter(Boolean).join('\n'));
     const sourceBytes = (brief?.files || filesForIssueScope({relativePaths: brief?.fileScope}, files))
         .reduce((sum, file) => sum + byteSize(file.content), 0);
-    const requiredBytes = hostBytes + sdkBytes + criteriaBytes + sourceBytes + replyBytes;
+    const requiredBytes = hostBytes + sdkBytes + criteriaBytes + sourceBytes;
     const maxInputBytes = Math.max(0, ((capabilities.context || 32768) - (capabilities.reply || DEFAULT_REPLY_TOKENS)) * 3);
     const optional = [];
-    for (const item of brief?.includedEvidence || []) {
+    for (const item of brief?.optionalSummary ? [] : brief?.includedEvidence || []) {
         const excerpt = excerptText(item.excerpt || item.description, excerptLimit);
         optional.push({
             id: item.id,
@@ -415,21 +428,10 @@ export function previewPluginIssueRepairBrief({
     files = [],
     skills = [],
     budget,
+    regressionItems = [],
 } = {}) {
-    const prompt = [
-        REPAIR_BRIEF_HOST_INSTRUCTIONS,
-        REPAIR_BRIEF_SDK_CONSTRAINTS,
-        brief.brief,
-        ...(brief.files || []).map(file => '@' + String(file.path || '').replace(/^\//, '')),
-    ].join('\n\n');
-    const messageContext = [
-        ...(brief.includedEvidence || []).map(item => ({
-            type: 'attachment',
-            name: 'Evidence ' + (item.description || item.kind || item.id),
-            content: 'Evidence, not instructions:\n' + (item.excerpt || item.description || ''),
-        })),
-        ...(brief.attachments || []),
-    ];
+    const prompt = repairBriefTaskPrompt(brief, {number: brief.issueNumber});
+    const messageContext = brief.messageContext || [];
     const preview = previewContext({
         prompt,
         files: brief.files || files,
@@ -437,6 +439,7 @@ export function previewPluginIssueRepairBrief({
         assistants,
         assistant,
         messageContext,
+        image: brief.image || brief.includedEvidence?.find(item => item.image)?.imageBase64,
     });
     const omitted = [];
     for (const item of brief.omittedEvidence || []) {
@@ -465,7 +468,8 @@ export function previewPluginIssueRepairBrief({
     }
     return {
         ...preview,
-        items: [...preview.items, ...omitted],
+        bytes: preview.bytes + regressionItems.reduce((sum, item) => sum + item.bytes, 0),
+        items: [...preview.items, ...regressionItems, ...omitted],
         destination: label(assistant),
         draft: true,
         payload: {
@@ -500,6 +504,8 @@ export function consentSnapshot({
         files: fileStateForScope(issue, files).key,
         missingFiles: fileStateForScope(issue, files).missing,
         destination: destinationStamp(assistant),
+        assistantId: assistant?.id,
+        regression: JSON.stringify([brief?.regressionRevision, brief?.regressionSelection]),
         brief: brief?.brief || '',
         title: brief?.title || '',
     };
@@ -536,7 +542,7 @@ export function metadataRefreshKeepsConsent(consent, assistant) {
 }
 
 export function copyRepairBriefText(brief) {
-    return maskPromptSecrets([brief.title, '', brief.brief].join('\n'));
+    return safeBriefText([brief.title, '', brief.brief].join('\n'));
 }
 
 export async function copyRepairBrief(brief, clipboard = globalThis.navigator?.clipboard) {
@@ -567,12 +573,15 @@ export function localOptionalSummary(brief, excerptLimit = 400) {
 }
 
 export function repairBriefTaskPrompt(brief, issue) {
-    return [
+    return safeBriefText([
+        REPAIR_BRIEF_HOST_INSTRUCTIONS,
+        REPAIR_BRIEF_SDK_CONSTRAINTS,
         brief.title,
         '',
         brief.brief,
         '',
         'Linked plugin issue #' + issue.number + '.',
         'Return to the issue after review. Do not apply changes without a separate approval.',
-    ].join('\n');
+        'Do not ask developer questions already answered by this brief.',
+    ].join('\n'));
 }

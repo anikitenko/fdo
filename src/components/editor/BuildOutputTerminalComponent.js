@@ -152,8 +152,8 @@ const ActivityStatus = ({activity, label, id, theme, openRequest = 0, onLayoutCh
     }, [openRequest]);
     useEffect(() => {
         // The completed activity log must not obscure the docked review toolbar.
-        if (activity.detached || (!activity.isLoading && (activity.hasValidationRecovery || activity.needsReview || activity.providerFailure))) setIsOpen(false);
-    }, [activity.isLoading, activity.detached, activity.hasValidationRecovery, activity.needsReview, activity.providerFailure]);
+        if (activity.detached || (!activity.isLoading && (activity.hasValidationRecovery || activity.hasReviewRecovery || activity.needsReview || activity.providerFailure))) setIsOpen(false);
+    }, [activity.isLoading, activity.detached, activity.hasValidationRecovery, activity.hasReviewRecovery, activity.needsReview, activity.providerFailure]);
     // AI elapsed time already belongs to a task and run. Build and Test
     // operations each have a single local timer that resets on completion.
     const operationClock = useRef(0);

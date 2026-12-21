@@ -9,6 +9,7 @@ import {
     pendingPluginIssueAttempt,
     pluginIssueNeedsClarification,
     pluginIssueRepairEligible,
+    repairBriefTaskPrompt,
     previewPluginIssueRepairBrief,
     revalidateRepairConsent,
     selectedEvidenceForBrief,
@@ -98,7 +99,11 @@ test('small context windows reserve required budget and omit unrelated history',
     const budget = budgetPluginIssueRepairBrief({brief, assistant: tiny, files, excerptLimit: 200});
     expect(budget.excludedHistory).toBe(true);
     expect(budget.excludedUnrelatedIssues).toBe(true);
-    expect(budget.requiredBytes).toBeGreaterThan(budget.replyBytes);
+    expect(budget.requiredBytes).toBe(budget.hostBytes + budget.sdkBytes + budget.criteriaBytes + budget.sourceBytes);
+    expect(budget.replyBytes).toBeGreaterThan(0);
+    expect(budget.requiredFits).toBe(false);
+    const standard = budgetPluginIssueRepairBrief({brief, assistant, files});
+    expect(standard.remaining).toBe(standard.maxInputBytes - standard.requiredBytes);
     const preview = previewPluginIssueRepairBrief({brief, assistant: tiny, files, budget});
     expect(preview.items.some(item => item.source === 'Chat history' && item.action === 'withheld')).toBe(true);
     expect(preview.items.some(item => item.source === 'Unrelated issues')).toBe(true);
@@ -133,6 +138,11 @@ test('consent revalidation catches revision, path and destination changes but no
         workspace: 'sandbox_rose', pluginName: 'Rose Calculator', issue: rose, evidenceItems, files,
         assistant: {...assistant, model: 'other'},
     }).code).toBe('destination');
+});
+
+test('confirmed repair prompt tells the assistant to implement without asking', () => {
+    const brief = assemblePluginIssueRepairBrief({issue: rose, pluginName: 'Rose Calculator', files, assistant});
+    expect(repairBriefTaskPrompt(brief, rose)).toMatch(/Do not ask developer questions/);
 });
 
 test('copy brief reports clipboard failure without sending a provider request', async () => {

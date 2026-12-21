@@ -253,20 +253,31 @@ export function createPluginIssueFixtureClient(seed = []) {
                     notify();
                     return {ok: true, issue: clone(current)};
                 }
-                if (payload.op === 'transition') {
+                    if (payload.op === 'transition') {
                     const allowed = {
                         open: ['queued', 'in_progress', 'closed'],
                         queued: ['open', 'in_progress', 'closed'],
                         in_progress: ['paused', 'needs_review', 'queued'],
                         paused: ['in_progress', 'queued', 'needs_review'],
-                        needs_review: ['in_progress', 'paused'],
+                        needs_review: ['in_progress', 'verified', 'closed', 'paused'],
+                        verified: ['closed', 'in_progress', 'needs_review'],
+                        closed: ['open'],
                     };
                     if (!allowed[current.status]?.includes(payload.to)) {
                         return {ok: false, code: PLUGIN_ISSUE_ERROR.ILLEGAL_TRANSITION, error: 'That status change is not available here.'};
                     }
+                    const approval = (current.status === 'needs_review' && (payload.to === 'verified' || payload.to === 'closed'))
+                        || (current.status === 'verified' && payload.to === 'closed');
+                    if (approval && payload.verifiedRevision !== current.revision) {
+                        return {ok: false, code: 'stale_approval', error: 'Verification must match the current issue revision.'};
+                    }
                     const from = current.status;
                     current.status = payload.to;
                     current.revision += 1;
+                    if (payload.to === 'verified' || (payload.to === 'closed' && from === 'needs_review')) {
+                        current.verifiedRevision = from === 'needs_review' ? current.revision - 1 : current.revision;
+                    }
+                    if (payload.to === 'open' && from === 'closed') delete current.verifiedRevision;
                     current.activity = [...current.activity, activity('transitioned', current.revision, {fromStatus: from, toStatus: payload.to})];
                     receipts.set(payload.commandId, clone(current));
                     notify();
@@ -557,4 +568,53 @@ export function createPluginIssueEvidenceFixtureClient(issueClient, seed = ROSE_
 export function createPluginIssueWorkspaceClients(issues = ROSE_CALCULATOR_ISSUES, evidence = ROSE_CALCULATOR_EVIDENCE) {
     const client = createPluginIssueFixtureClient(issues);
     return {client, evidenceClient: createPluginIssueEvidenceFixtureClient(client, evidence)};
+}
+
+export const DECIMAL_REVIEW_FILES = [
+    {path: '/src/calculator.js', content: 'export function add(a, b) { return a + b; }\nexport function show(value) { return String(value); }'},
+];
+
+export const DECIMAL_REVIEW_PROPOSAL = [
+    {path: '/src/calculator.js', content: 'export function add(a, b) { return Number((a + b).toFixed(12)); }\nexport function show(value) { return String(value); }'},
+];
+
+export const DECIMAL_AMENDED_PROPOSAL = [
+    {path: '/src/calculator.js', content: 'export function add(a, b) { return Number((a + b).toFixed(10)); }\nexport function show(value) { return Number.isInteger(a) && Number.isInteger(b) ? String(a + b) : String(Number((a + b).toFixed(10))); }'},
+];
+
+export const DECIMAL_REVIEW_CRITERIA = [
+    {id: 'display', text: 'The display shows 0.3', checkId: 'regression'},
+    {id: 'whole', text: 'Whole-number sums stay unchanged', checkId: 'required-test'},
+    {id: 'manual', text: 'Developer confirms the original reproduction now meets the expected outcome', manual: true},
+];
+
+export const DECIMAL_REVIEW_CHECKS = [
+    {id: 'build', label: 'Build', status: 'passed', required: true, detail: 'Plugin build passed.'},
+    {id: 'regression', label: 'Decimal regression', status: 'failed', required: true, criterionId: 'display', detail: '0.1 + 0.2 still shows 0.30000000000000004.'},
+    {id: 'required-test', label: 'Whole-number sums', status: 'never-run', required: true, criterionId: 'whole', detail: 'Required test never ran.'},
+    {id: 'skipped-lint', label: 'Optional lint', status: 'skipped', required: false, detail: 'Lint was skipped.'},
+    {id: 'unrelated-finops', label: 'AWS FinOps totals', status: 'passed', unrelated: true, issueId: '22222222-2222-4222-8222-000000000001'},
+];
+
+export function decimalReviewIssue(overrides = {}) {
+    return fixtureIssue({
+        ...ROSE_CALCULATOR_ISSUES[0],
+        status: 'needs_review',
+        revision: 3,
+        attempts: [{
+            id: 'aaaaaaaa-aaaa-4aaa-8aaa-aaaaaaaaaaa9',
+            taskId: 'bbbbbbbb-bbbb-4bbb-8bbb-bbbbbbbbbbb9',
+            taskLink: 'linked',
+            status: 'completed',
+            issueRevisionAtStart: 1,
+            createdAt: now,
+            updatedAt: now + 3,
+        }],
+        activity: [
+            activity('created', 1, {toStatus: 'open'}),
+            activity('transitioned', 2, {fromStatus: 'open', toStatus: 'in_progress'}),
+            activity('transitioned', 3, {fromStatus: 'in_progress', toStatus: 'needs_review'}),
+        ],
+        ...overrides,
+    });
 }

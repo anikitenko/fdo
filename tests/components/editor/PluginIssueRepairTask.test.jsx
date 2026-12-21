@@ -213,3 +213,26 @@ test('long progress labels wrap and Jump to latest stays available', async () =>
     expect(screen.getByRole('status')).toHaveTextContent('Waiting for your answer');
     expect(screen.getByRole('button', {name: /Back to issue #1/})).toBeVisible();
 });
+
+test('request changes offers a fresh brief instead of restoring the old proposal', async () => {
+    const setup = repairSetup();
+    await openIssue(setup);
+    fireEvent.click(screen.getByRole('button', {name: 'Ask AI to fix'}));
+    fireEvent.click(await screen.findByRole('button', {name: 'Review brief'}));
+    fireEvent.click(screen.getByRole('button', {name: 'Confirm linked task'}));
+    await waitFor(() => expect(screen.getAllByText('Proposal ready for review').length).toBeGreaterThan(0));
+    fireEvent.click(screen.getByRole('button', {name: /Back to issue #1/}));
+    fireEvent.click(await screen.findByRole('button', {name: 'Review proposal'}));
+    expect(await screen.findByRole('region', {name: 'Review issue 1'})).toBeVisible();
+    fireEvent.change(screen.getByLabelText('Request changes feedback'), {
+        target: {value: 'Keep 0.1 + 0.2 at 0.3 and leave whole-number sums unchanged.'},
+    });
+    fireEvent.click(screen.getByRole('button', {name: 'Request changes'}));
+    await waitFor(() => expect(setup.clients.client.snapshot().find(item => item.number === 1).status).toBe('in_progress'));
+    fireEvent.click(screen.getByRole('button', {name: 'Back to issue #1'}));
+    expect(await screen.findByRole('button', {name: 'Ask AI to fix'})).toBeVisible();
+    expect(screen.queryByRole('button', {name: 'Open linked repair'})).toBeNull();
+    fireEvent.click(screen.getByRole('button', {name: 'Ask AI to fix'}));
+    expect(await screen.findByRole('button', {name: 'Review brief'})).toBeVisible();
+    expect(setup.gateway.sends).toHaveLength(2);
+});

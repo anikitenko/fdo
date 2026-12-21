@@ -23,6 +23,12 @@ import {describeSdkComponent} from './sdkComponentEdits';
 import {isolationReason} from './styleIsolation';
 
 const forbidden = new Set(['__proto__', 'prototype', 'constructor']);
+const styleClassCall = node => {
+    while (node?.type === 'ParenthesizedExpression') node = node.expression;
+    if (node?.type === 'CallExpression') return node;
+    if (node?.type === 'BinaryExpression' && node.operator === '+') return styleClassCall(node.left) || styleClassCall(node.right);
+    return null;
+};
 const legacyMethods = {DOM: ['createElement', 'createClassFromStyle', 'renderHTML'], DOMText: ['createPText'], DOMNested: ['createBlockDiv']};
 const reviewedDomClasses = new Set(['DOM', 'DOMText', 'DOMNested', 'DOMInput', 'DOMSemantic']);
 
@@ -317,7 +323,7 @@ export async function createStaticUiPreview(files, sdk, componentContract, domCo
                             const styleOptions = styleOptionsCache.get(optionsKey);
                             const styleSheets = activeBindings.map(binding => ({file: path.posix.resolve(path.posix.dirname(currentFile), binding.source), binding: binding.local}));
                             const classProperty = node.arguments[1]?.properties?.find(property => property.type === 'ObjectProperty' && !property.computed && ['class', 'className'].includes(property.key.name ?? property.key.value));
-                            const classSource = classProperty && styleCalls.get(classProperty.value);
+                            const classSource = classProperty && styleCalls.get(styleClassCall(classProperty.value));
                             elementCalls.set(id, {node, file: currentFile, attributes: args[1] || {}, scope, scopeValues: new Map(scope), styleOptions, styleSheets, classSource, dom: object});
                             const literal = node.arguments[2];
                             const plainText = args.length === 3 && typeof args[2] === 'string' && !/[<>]/.test(args[2]) &&

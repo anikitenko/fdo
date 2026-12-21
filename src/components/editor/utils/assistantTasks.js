@@ -102,7 +102,11 @@ export function createWriteGate() {
             return;
         }
         owner = id;
+        const started = performance.now();
         try { return await run(); }
-        finally { owner = null; }
+        finally {
+            owner = null;
+            console.debug('Workspace writer released', {taskId: id, elapsedMs: Math.round(performance.now() - started)});
+        }
     };
 }

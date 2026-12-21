@@ -7,7 +7,7 @@ import {maskPromptSecrets} from '../ai/gateway/promptSecrets';
 import {createStorageWorker} from './storageWorkerClient';
 import {decryptDiagnostic, encryptDiagnostic} from './osProtection';
 import {personalPreference, reviewedDecision, shortcutSchema} from '../ai/gateway/decisionMemory';
-import {registryPolicyRevision, feedbackCommand, outcomeCommands, outcomeFiles, outcomeNote, outcomeSchema, transition} from './repairOutcomes';
+import {regressionHints, registryPolicyRevision, feedbackCommand, outcomeCommands, outcomeFiles, outcomeNote, outcomeSchema, transition} from './repairOutcomes';
 import {captureDependencies, dependencySchema, revisionLinks} from './memoryDependencies';
 import {strategySchema, strategyCommands, draftStrategy, changeStrategy, techniques} from './strategyReview';
 import {guideSchema, repairEvidence} from './evidenceLineage';
@@ -137,6 +137,7 @@ export function createCodingMemory(client, services) {
         if (!parsed.success) return {error: 'Invalid memory request. Check the entry and its length.'};
         const data = parsed.data;
         const {op, token, id} = data;
+        if (op === 'regressionHints') return {hints:regressionHints(await read(scope), data)};
         if (op === 'captureState') return client.request(op, {scope});
         if (data.capture) return record(scope, data, receipt?.trace);
         if (op === 'read') return read(scope);
@@ -274,7 +275,7 @@ export function createCodingMemory(client, services) {
         const isPersonal = ['personalRead', 'personalSave'].includes(input?.op);
         if (scope === personalScope) return {error: conflict};
         const key = isPersonal ? personalScope : scope;
-        const write = !['read', 'captureState', 'lessonPreview', 'cancelLesson', 'strategyCheck', 'personalRead'].includes(input?.op);
+        const write = !['read', 'regressionHints', 'captureState', 'lessonPreview', 'cancelLesson', 'strategyCheck', 'personalRead'].includes(input?.op);
         if (write) library.invalidate(key, 1);
         const request = (pending.get(key) || Promise.resolve()).then(() => isPersonal ? personal(input) : run(scope, input, receipt))
             .catch(() => ({error: unavailable}));

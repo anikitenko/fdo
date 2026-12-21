@@ -75,6 +75,7 @@ Use the shared [FDO styles](../src/components/common/FdoTokens.module.css) on to
 
 | Anti-pattern | FDO treatment |
 | --- | --- |
+| Pale warning text on a tinted background, including orange on cream when the editor and assistant use different themes | Use the local FDO ink for message text. Reserve semantic color for icons, borders and subtle backgrounds. Require at least 4.5∶1 text contrast and 3∶1 icon contrast against the actual surface in both themes. |
 | Left or right rails around a selected element, including a clipped Blueprint focus outline after a click | Use a tinted surface and stronger text for a selected row. Give the current section a single short underline. Expose selection with `aria-current`, `aria-selected` or `aria-pressed` as appropriate. |
 | Text touching a divider, underline or focus ring | Give each section label 12 px of padding on both sides, a 32 px minimum target height and 4 px between targets. Leave 8 px between the control and the baseline. |
 | A gear or other unexplained icon wrapping onto a line by itself | Keep one row of labeled sections. Reserve room for the active section and **More**. When the task rail is hidden, put **Memory & Knowledge** and **Agent settings** in the same disclosure with full names. |

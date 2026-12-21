@@ -11,9 +11,9 @@ import AiCodingAgentPanel from './AiCodingAgentPanel.jsx';
 import AssistantPlugin from './AssistantPlugin';
 import PluginIssuesWorkspace from './PluginIssuesWorkspace';
 import virtualFS from './utils/VirtualFS';
-import {defaultPluginIssuesClient, readPluginIssuesUi, writePluginIssuesUi} from './utils/pluginIssuesWorkspace';
+import {defaultPluginIssueEvidenceClient, defaultPluginIssuesClient, readPluginIssuesUi, writePluginIssuesUi} from './utils/pluginIssuesWorkspace';
 import {PLUGIN_ISSUE_OPEN_EVENT} from './utils/pluginIssueCapture';
-import {repairBriefTaskPrompt} from './utils/pluginIssueRepairBrief';
+import {evidenceFingerprint, repairBriefTaskPrompt} from './utils/pluginIssueRepairBrief';
 import {
     createLocalRepairStore,
     createPluginIssueRepairController,
@@ -123,16 +123,17 @@ export default function AiTaskWorkspace({workspace, eventDocument = document, vi
     const knowledgeOpen = current.section === utilities[0] && !issuesOpen;
     const pluginName = virtualFS.pluginName?.trim() || 'Untitled plugin';
     const repairBriefs = useRef(new Map());
-    const workspaceFiles = (() => {
+    const readRepairFiles = () => {
         try {
             const latest = virtualFS.getLatestContent?.() || {};
             return Object.entries(latest)
-                .filter(([path]) => typeof path === 'string' && path.startsWith('/'))
+                .filter(([path]) => typeof path === 'string' && path.startsWith('/') && !/^\/(node_modules|dist)\//.test(path))
                 .map(([path, content]) => ({path, content: typeof content === 'string' ? content : String(content ?? '')}));
         } catch {
             return [];
         }
-    })();
+    };
+    const workspaceFiles = readRepairFiles();
     const repairStore = useMemo(() => createLocalRepairStore(workspace), [workspace]);
     const repairController = useMemo(() => createPluginIssueRepairController({
         pluginKey: workspace,
@@ -142,9 +143,29 @@ export default function AiTaskWorkspace({workspace, eventDocument = document, vi
         store: repairStore,
         gateway: defaultPluginIssueRepairGateway(),
         files: workspaceFiles,
+        getFiles: readRepairFiles,
+        validateContext: async (run, issue) => {
+            if (!run.reviewedEvidence && !issue.evidenceRefs?.length) return;
+            const client = defaultPluginIssueEvidenceClient();
+            const items = await Promise.all((issue.evidenceRefs || []).map(ref => client.command({op: 'inspect', id: ref.id})));
+            if (items.some(item => !item?.ok) || evidenceFingerprint(items) !== run.reviewedEvidence)
+                throw new Error('Evidence changed. Reopen the issue to review the current evidence.');
+        },
         getSnapshot: () => String(virtualFS.fs?.version?.()?.version ?? ''),
     }), [pluginName, repairStore, workspace]);
     const [repairRun, setRepairRun] = useState(() => repairController.snapshot());
+    // Tick only the monitor. A timer tick must never save a checkpoint,
+    // refresh the verification session or reset the conversation scroll.
+    useEffect(() => {
+        if (repairRun?.status !== 'running' || !repairRun.dispatchStartedAt) return;
+        const {taskId, elapsedMs, dispatchStartedAt} = repairRun;
+        const timer = setInterval(() => {
+            const stageElapsedMs = Math.max(0, Date.now() - dispatchStartedAt);
+            setTasks(previous => previous.map(task => task.id !== taskId || !task.activity.isLoading ? task :
+                {...task, activity: {...task.activity, elapsedMs: elapsedMs + stageElapsedMs, stageElapsedMs}}));
+        }, 1000);
+        return () => clearInterval(timer);
+    }, [repairRun?.status, repairRun?.dispatchStartedAt, repairRun?.elapsedMs, repairRun?.taskId]);
     useEffect(() => {
         const sync = run => {
             setRepairRun(run);
@@ -159,9 +180,13 @@ export default function AiTaskWorkspace({workspace, eventDocument = document, vi
                     requestStopped: run.status === 'stopped',
                     error: run.error?.title || '',
                     elapsedMs: run.elapsedMs,
+                    stageElapsedMs: run.dispatchStartedAt ? Math.max(0, Date.now() - run.dispatchStartedAt) : run.elapsedMs,
                     stage: run.progress,
                     latestStatus: run.progress,
-                    hasDraft: true,
+                    hasDraft: false,
+                    hasHistory: true,
+                    hasResponse: run.status === 'needs_review',
+                    approvalPending: false,
                 },
             }));
         };
@@ -170,41 +195,55 @@ export default function AiTaskWorkspace({workspace, eventDocument = document, vi
     }, [repairController]);
     useEffect(() => {
         repairController.setFiles(workspaceFiles);
-        const interrupted = repairController.restoreInterrupted({boot: true});
-        if (!interrupted.length) return;
-        setTasks(previous => {
-            let next = previous;
-            for (const run of interrupted) {
-                const existing = next.find(task => task.id === run.taskId);
-                const activity = {
-                    unfinished: true,
-                    hasDraft: true,
-                    isLoading: false,
-                    needsReview: run.status === 'needs_review',
-                    requestStopped: run.status === 'stopped',
-                    error: run.error?.title || '',
-                    elapsedMs: run.elapsedMs,
-                    stage: run.progress,
-                    latestStatus: run.progress,
-                };
-                if (existing) {
-                    next = next.map(task => task.id === run.taskId ? {...task, mounted: true, activity: {...task.activity, ...activity},
-                        issueLink: {id: run.issueId, number: run.issueNumber}} : task);
-                } else {
-                    next = [...next, {id: run.taskId, mounted: true, section: 'Conversation', plugin: false,
-                        label: 'Repair #' + run.issueNumber, activity,
-                        requests: {repairBrief: {issueId: run.issueId, issueNumber: run.issueNumber, attemptId: run.attemptId, prompt: ''}},
-                        issueLink: {id: run.issueId, number: run.issueNumber}}];
+        if (!repairStore.list().length) return;
+        let cancelled = false;
+        void defaultPluginIssuesClient().command({op: 'list'}).then(result => {
+            if (cancelled || !result?.ok || !Array.isArray(result.issues)) return;
+            const interrupted = repairController.restoreInterrupted({boot: true, issues: result.issues});
+            if (!interrupted.length) return;
+            setTasks(previous => {
+                let next = previous;
+                for (const run of interrupted) {
+                    const existing = next.find(task => task.id === run.taskId);
+                    const activity = {
+                        unfinished: run.status !== 'needs_review', hasHistory: true,
+                        hasDraft: false,
+                        isLoading: false,
+                        needsReview: run.status === 'needs_review',
+                        requestStopped: run.status === 'stopped',
+                        error: run.error?.title || '',
+                        elapsedMs: run.elapsedMs,
+                        stage: run.progress,
+                        latestStatus: run.progress,
+                    };
+                    const requests = {repairBrief: {
+                        issueId: run.issueId, issueNumber: run.issueNumber, attemptId: run.attemptId, prompt: '',
+                        proposal: run.status === 'needs_review' ? run.proposal : null,
+                    }};
+                    if (existing) {
+                        next = next.map(task => task.id === run.taskId ? {...task, requests, mounted: true, activity: {...task.activity, ...activity},
+                            issueLink: {id: run.issueId, number: run.issueNumber}} : task);
+                    } else {
+                        next = [...next, {id: run.taskId, mounted: true, section: 'Conversation', plugin: false,
+                            label: 'Repair #' + run.issueNumber, activity,
+                            requests,
+                            issueLink: {id: run.issueId, number: run.issueNumber}}];
+                    }
                 }
-            }
-            return next;
+                return next;
+            });
+        }).catch(() => {
+            // An unavailable host cannot authorize restoring a local attempt.
+            // Opening Issues will retry the host read and show any failure.
         });
+        return () => { cancelled = true; };
     }, [repairController, workspace]);
     const openLinkedRepairTask = ({taskId, issue, brief, attemptId, proposal, review = false}) => {
         if (!taskId) return;
         const saved = brief?.brief ? brief : (repairBriefs.current.get(taskId) || brief || {title: 'Repair #' + issue.number, brief: ''});
         if (brief?.brief) repairBriefs.current.set(taskId, brief);
-        const savedRun = repairController.snapshot();
+        const savedRun = repairController.lookup(attemptId || issue.attempts?.at(-1)?.id);
+        attemptId ||= savedRun?.attemptId || issue.attempts?.at(-1)?.id;
         const staged = proposal || (savedRun?.taskId === taskId ? savedRun.proposal : null);
         closeIssues();
         focusDestination.current = true;
@@ -227,7 +266,9 @@ export default function AiTaskWorkspace({workspace, eventDocument = document, vi
                     requests: {...task.requests, repairBrief}, issueLink: {id: issue.id, number: issue.number}} : task);
             }
             return [...previous, {id: taskId, mounted: true, section, plugin: false,
-                label: saved.title, activity: {unusedDraft: !staged, hasDraft: true, needsReview: !!staged},
+                label: 'Repair #' + issue.number + ' · ' + String(issue.title || saved.title)
+                    .replace(/\d+\.\d{8,}/g, 'decimal precision').slice(0, 50),
+                activity: {unusedDraft: !staged, hasDraft: true, needsReview: !!staged},
                 requests: {repairBrief}, issueLink: {id: issue.id, number: issue.number}}];
         });
         setActiveId(taskId);
@@ -317,7 +358,7 @@ export default function AiTaskWorkspace({workspace, eventDocument = document, vi
     const report = useCallback((id, activity) => {
         setTasks(previous => {
             const target = previous.find(task => task.id === id);
-            if (!target) return previous;
+            if (!target || target.issueLink) return previous;
             // Completion events sometimes omit their final clock. Inherit only
             // from this exact task's run, never from the foreground window.
             const sameRun = activity.runId != null && activity.runId === target.activity.runId;
