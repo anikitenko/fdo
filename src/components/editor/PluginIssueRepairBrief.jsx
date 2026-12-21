@@ -47,6 +47,7 @@ export default function PluginIssueRepairBrief({
     providerProbe,
     onCancel,
     onConfirmed,
+    queueRevision,
 }) {
     const [assistants, setAssistants] = useState(assistantsProp || []);
     const [loadingAssistants, setLoadingAssistants] = useState(!assistantsProp);
@@ -127,6 +128,17 @@ export default function PluginIssueRepairBrief({
     const targets = useMemo(() => base.files.map(file => file.path), [revision, issue.id, issue.revision]);
     const [excluded, setExcluded] = useState([]);
     const [history, setHistory] = useState(null);
+    const [learningVersion, refreshLearning] = useState(0);
+    useEffect(() => {
+        const agent = globalThis.window?.electron?.aiCodingAgent;
+        const invalidate = () => {
+            setHistory(null);
+            refreshLearning(v => v + 1);
+        };
+        const handlers = [agent?.onMemoryChanged, agent?.onPluginIssuesChanged, agent?.onPluginIssueEvidenceChanged]
+            .map(subscribe => subscribe?.(invalidate));
+        return () => handlers.forEach(unsubscribe => { if (typeof unsubscribe === 'function') unsubscribe(); });
+    }, [workspace]);
     useEffect(() => {
         let active = true;
         const memory = globalThis.window?.electron?.aiCodingAgent?.memory;
@@ -134,15 +146,16 @@ export default function PluginIssueRepairBrief({
             void (async () => {
                 const state = await memory({op:'captureState'});
                 if (!active || !state?.capture) return;
-                const result = await memory({op:'regressionHints', targets, tests:graph.tests.map(({path,content}) => ({path,content}))});
-                if (active && result?.hints) setHistory({graph, targets, hints:result.hints});
+                const result = await memory({op:'regressionHints', targets, assistantId:assistant?.id,
+                    files:files.map(({path,content}) => ({path,content})), tests:graph.tests.map(({path,content}) => ({path,content}))});
+                if (active && result?.hints) setHistory({graph, targets, assistantId:assistant?.id, workspace, hints:result.hints});
             })().catch(() => {}); // Optional workspace learning never blocks review.
         }
         return () => {active = false;};
-    }, [graph, targets, workspace]);
+    }, [graph, targets, workspace, assistant?.id, learningVersion]);
     const tests = useMemo(() => {
         const rows = relatedTests({graph, targets, signals:recentTestSignals(workspace, revision),
-            history:history?.graph === graph && history.targets === targets ? history.hints : {}});
+            history:history?.workspace === workspace && history?.assistantId === assistant?.id && history?.graph === graph && history.targets === targets ? history.hints : {}});
         const available = Math.max(0, budget.remaining - budget.optionalBytes);
         // Leave space for SDK and dependency context assembled by the host.
         const plan = planRegressionTests({rows, budget:available / 3, excluded, references:base.messageContext});
@@ -178,7 +191,7 @@ export default function PluginIssueRepairBrief({
         const snapshot = consentSnapshot({
             workspace, pluginName, issue, evidenceItems, files, assistant, brief,
         });
-        setConsent(snapshot);
+        setConsent({...snapshot, queueRevision});
         setStale(null);
         setError('');
     };
@@ -223,7 +236,8 @@ export default function PluginIssueRepairBrief({
         const checked = revalidateRepairConsent(consent, {
             workspace, pluginName, issue: currentIssue, evidenceItems, files, assistant: currentAssistant,
         });
-        if (checked.ok && consent && (consent.brief !== brief.brief || consent.regression !== current.regression)) {
+        if (checked.ok && consent && (consent.queueRevision !== queueRevision ||
+            consent.brief !== brief.brief || consent.regression !== current.regression)) {
             setConsent(null);
             setError('The request changed. Review the brief again.');
             submitting.current = false;
@@ -263,6 +277,7 @@ export default function PluginIssueRepairBrief({
             const now = Date.now();
             const result = await client.command({
                 op: 'linkAttempt',
+                ...(queueRevision && {queueRevision}),
                 commandId: ids.current.attemptId,
                 id: issue.id,
                 expectedRevision: currentIssue.revision,
@@ -289,7 +304,7 @@ export default function PluginIssueRepairBrief({
             }
             if (!result || result.ok === false) {
                 if (result?.code === 'conflict') {
-                    setStale({ok: false, code: 'revision', next: 'The issue revision changed. Review the updated brief before confirming.'});
+                    setStale({ok: false, code: 'revision', next: queueRevision ? result.error : 'The issue revision changed. Review the updated brief before confirming.'});
                     setConsent(null);
                     return;
                 }

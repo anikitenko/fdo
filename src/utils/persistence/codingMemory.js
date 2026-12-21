@@ -1,3 +1,4 @@
+import {issueLearning} from './pluginIssueLearning';
 import {engineeringLibrary, libraryCommands, libraryView} from './engineeringLibrary';
 import {randomUUID} from 'node:crypto';
 import path from 'node:path';
@@ -107,10 +108,10 @@ export function createCodingMemory(client, services) {
         }
     }
 
-    async function record(scope, data, trace) {
+    async function record(scope, data, receipt) {
         const state = await read(scope);
         if (state.error || !state.enabled || state.capture !== data.capture) return {};
-        const result = transition(data, state.entries, services, trace);
+        const result = transition(data, state.entries, services, receipt?.trace, receipt);
         if (!result) return {};
         const {outcome} = result;
         const entry = result.entry || {schema: 1, scope, id: randomUUID(), created: Date.now(), history: []};
@@ -137,9 +138,16 @@ export function createCodingMemory(client, services) {
         if (!parsed.success) return {error: 'Invalid memory request. Check the entry and its length.'};
         const data = parsed.data;
         const {op, token, id} = data;
-        if (op === 'regressionHints') return {hints:regressionHints(await read(scope), data)};
+        if (op === 'issueLearning' || op === 'regressionHints') {
+            const state = await read(scope);
+            const projection = issueLearning(state, {services, receipt, policy:registryPolicyRevision,
+                files:data.files, assistantId:data.assistantId});
+            if (op === 'issueLearning') return projection;
+            const verified = new Set(projection.lessons?.filter(item => item.verified).map(item => item.entryId));
+            return {hints:regressionHints(state, data, verified)};
+        }
         if (op === 'captureState') return client.request(op, {scope});
-        if (data.capture) return record(scope, data, receipt?.trace);
+        if (data.capture) return record(scope, data, receipt);
         if (op === 'read') return read(scope);
         let result;
         if (['subscribe', 'lessonPreview', 'cancelLesson', 'publishLesson', 'withdrawLesson'].includes(op)) {
@@ -275,7 +283,7 @@ export function createCodingMemory(client, services) {
         const isPersonal = ['personalRead', 'personalSave'].includes(input?.op);
         if (scope === personalScope) return {error: conflict};
         const key = isPersonal ? personalScope : scope;
-        const write = !['read', 'regressionHints', 'captureState', 'lessonPreview', 'cancelLesson', 'strategyCheck', 'personalRead'].includes(input?.op);
+        const write = !['read', 'regressionHints', 'issueLearning', 'captureState', 'lessonPreview', 'cancelLesson', 'strategyCheck', 'personalRead'].includes(input?.op);
         if (write) library.invalidate(key, 1);
         const request = (pending.get(key) || Promise.resolve()).then(() => isPersonal ? personal(input) : run(scope, input, receipt))
             .catch(() => ({error: unavailable}));

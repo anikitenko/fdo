@@ -129,7 +129,7 @@ function Entry({entry, submit, edit, guidance, go, selected}) {
     </FdoDisclosure>;
 }
 
-export default function CodingMemory({draftStore, context, busy, choices, getFiles, onChanged, guidance, expanded = false, workspace, back, startPage, revision, attention}) {
+export default function CodingMemory({onOpenPluginIssue, draftStore, context, busy, choices, getFiles, onChanged, guidance, expanded = false, workspace, back, startPage, revision, attention}) {
     // The ref lives only for this editor workspace. No private text goes to storage.
     const localDraft = useRef(null);
     const store = draftStore || localDraft;
@@ -341,7 +341,7 @@ export default function CodingMemory({draftStore, context, busy, choices, getFil
     }
     const patterns = view?.entries?.filter(e => e.strategy) || [];
     const failures = view?.entries?.filter(e => e.failure || e.attribution) || [];
-    return <KnowledgeWorkspace {...{page, target, go, back, workspace, attention, view, context, guidance, invoke, submit, done, feedback, reload}}
+    return <KnowledgeWorkspace {...{onOpenPluginIssue, getFiles, page, target, go, back, workspace, attention, view, context, guidance, invoke, submit, done, feedback, reload}}
         busy={busy || loading}>
         <div className={styles.memory} ref={section}>
             {page === 'memory' ? controls : view?.enabled && !view.error && <fieldset disabled={busy || loading}>

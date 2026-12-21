@@ -25,11 +25,27 @@ const receipt = z.strictObject({
     issue: z.union([pluginIssueRecordSchema, pluginIssueReceiptIssueSchema]).optional(),
 });
 
+const queue = z.strictObject({
+    revision: z.int().positive(),
+    session: z.uuid(),
+    status: z.enum(['draft', 'running', 'paused', 'complete', 'stopped']),
+    reason: z.string(),
+    entries: z.array(z.strictObject({
+        id: z.uuid(),
+        number: z.int().positive(),
+        revision: z.int().positive(),
+        result: z.enum(['pending', 'verified', 'interrupted', 'skipped']),
+        attemptId: z.uuid().optional(),
+        reason: z.string().optional(),
+    })),
+}).refine(value => new Set(value.entries.map(entry => entry.id)).size === value.entries.length);
+
 export const pluginIssueEnvelopeSchema = z.strictObject({
     schema: z.literal(PLUGIN_ISSUE_SCHEMA_VERSION),
     storeKey: pluginIssueStoreKeySchema,
     nextNumber: z.int().positive(),
     issues: z.array(pluginIssueRecordSchema),
+    queue: queue.optional(),
     receipts: z.record(z.string().min(1).max(64), receipt),
 });
 

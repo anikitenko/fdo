@@ -87,6 +87,12 @@ function storeFor(owner) {
     return stores.get(key);
 }
 
+// Internal only. Resolve the same host-owned store as the calling editor.
+export function boundPluginIssues(win) {
+    const owner = owners.get(win);
+    if (owner && !win.isDestroyed() && win.webContents.getURL() === owner.url) return storeFor(owner).list();
+}
+
 function committedRevision(result) {
     if (Number.isInteger(result?.issue?.revision)) return result.issue.revision;
     if (Number.isInteger(result?.revision)) return result.revision;

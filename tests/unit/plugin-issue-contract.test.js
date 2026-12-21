@@ -53,7 +53,7 @@ test('schema version, defaults, store directory and IPC names stay stable', () =
     expect(PLUGIN_ISSUE_IPC).toEqual({COMMAND: 'plugin-issues', CHANGED: 'plugin-issues-changed'});
     expect(PLUGIN_ISSUE_OPS).toEqual([
         'list', 'get', 'create', 'edit', 'transition',
-        'linkEvidence', 'unlinkEvidence', 'linkAttempt', 'updateAttempt', 'clearTaskLink',
+        'linkEvidence', 'unlinkEvidence', 'linkAttempt', 'updateAttempt', 'clearTaskLink', 'queue',
     ]);
     expect(PLUGIN_ISSUE_ERROR).toMatchObject({
         DENIED: 'denied', INVALID: 'invalid', NOT_FOUND: 'not_found', CONFLICT: 'conflict',

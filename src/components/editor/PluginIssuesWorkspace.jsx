@@ -6,6 +6,8 @@ import {FdoNotification, FdoProgress} from '../common/FdoFeedback';
 import {FdoEvidenceViewer} from '../common/FdoEvidenceViewer';
 import PluginIssueCaptureForm from './PluginIssueCaptureForm';
 import {AssistantInput} from './AssistantInput';
+import PluginIssueQueue from './PluginIssueQueue';
+import {queueProgress} from './utils/pluginIssueQueue';
 import PluginIssueRepairBrief from './PluginIssueRepairBrief';
 import PluginIssueRepairTask from './PluginIssueRepairTask';
 import PluginIssueReview from './PluginIssueReview';
@@ -30,6 +32,7 @@ import {
     emptyPluginIssueDraft,
     emptyPluginIssuesUi,
     filterPluginIssues,
+    pluginIssueMatchesQuery,
     isPluginIssueRelativePath,
     newPluginIssueCommandId,
     pluginIssueActivityLabel,
@@ -93,7 +96,7 @@ export default function PluginIssuesWorkspace({
     workspace, pluginName = 'Untitled plugin', eventDocument = document, visible = true,
     client, evidenceClient, layout = 'auto', onBackToTasks, persist = true,
     files = [], assistants, skills, clipboard, providerProbe, onLinkedRepair, onOpenLinkedTask,
-    repairController, onRepairChange, verificationController, onApplyProposal,
+    repairController, onRepairChange, verificationController, onApplyProposal, queueRequest, onQueueRequestHandled,
 }) {
     const api = useMemo(() => client || defaultPluginIssuesClient(), [client]);
     const evidenceApi = useMemo(() => evidenceClient || defaultPluginIssueEvidenceClient(), [evidenceClient]);
@@ -104,6 +107,11 @@ export default function PluginIssuesWorkspace({
     const saving = useRef(false);
     const [ui, setUi] = useState(() => persist ? readPluginIssuesUi(workspace) : emptyPluginIssuesUi());
     const [issues, setIssues] = useState([]);
+    const [queue, setQueue] = useState(null);
+    const [queueView, setQueueView] = useState(null);
+    const [evidenceOwner, setEvidenceOwner] = useState(null);
+    const listRead = useRef(0);
+    const progress = queueProgress(queue, issues);
     const [status, setStatus] = useState('loading');
     const [error, setError] = useState('');
     const [conflict, setConflict] = useState(null);
@@ -156,7 +164,16 @@ export default function PluginIssuesWorkspace({
             setBusy(false);
         }
     };
-    const visibleIssues = useMemo(() => filterPluginIssues(issues, ui.filter, ui.query), [issues, ui.filter, ui.query]);
+    // Keep the filter count and list in the same order as the host snapshot,
+    // including the current item when it moves into Review.
+    const queueItems = useMemo(() => {
+        if (!queue || !['running', 'paused', 'draft'].includes(queue.status)) return null;
+        const byId = new Map(issues.map(issue => [issue.id, issue]));
+        return queue.entries.filter(row => row.result === 'pending').map(row => byId.get(row.id)).filter(Boolean);
+    }, [issues, queue]);
+    const visibleIssues = useMemo(() => ui.filter === 'Queue' && queueItems
+        ? queueItems.filter(issue => pluginIssueMatchesQuery(issue, ui.query))
+        : filterPluginIssues(issues, ui.filter, ui.query), [issues, ui.filter, ui.query, queueItems]);
     const counts = useMemo(() => pluginIssueFilterCounts(issues), [issues]);
     const createDraft = ui.createDraft || emptyPluginIssueDraft();
     const [createEvidence, setCreateEvidence] = useState([]);
@@ -173,10 +190,12 @@ export default function PluginIssuesWorkspace({
         });
     }, [persist, workspace]);
 
-    const load = useCallback(async ({quiet} = {}) => {
+    const readList = useCallback(async ({quiet} = {}) => {
+        const request = ++listRead.current;
         if (!quiet) setStatus(current => current === 'ready' ? current : 'loading');
         try {
             const result = await api.command({op: 'list'});
+            if (request !== listRead.current || workspaceRef.current !== workspace) return;
             if (!result || result.ok === false) {
                 setError(result?.error || 'Plugin issues could not be loaded.');
                 setStatus('error');
@@ -184,6 +203,7 @@ export default function PluginIssuesWorkspace({
             }
             const next = result.issues || [];
             setIssues(next);
+            setQueue(result.queue || null);
             setError('');
             setStatus('ready');
             setUi(previous => {
@@ -202,11 +222,32 @@ export default function PluginIssuesWorkspace({
                 if (persist) writePluginIssuesUi(workspace, updated);
                 return updated;
             });
+            return result;
         } catch (failure) {
+            if (request !== listRead.current || workspaceRef.current !== workspace) return;
             setError(failure.message || 'Plugin issues could not be loaded.');
             setStatus('error');
         }
     }, [api, persist, workspace]);
+
+    // IPC can broadcast the same save while its explicit refresh is in flight.
+    // A superseded read must follow the latest result so the queue can open
+    // the reviewed brief. The caller still checks the saved queue revision.
+    const latestList = useRef(null);
+    const load = useCallback(options => {
+        const pending = readList(options);
+        latestList.current = pending;
+        return pending;
+    }, [readList]);
+    const reloadQueue = async options => {
+        let pending = load(options);
+        while (workspaceRef.current === workspace) {
+            const result = await pending;
+            if (workspaceRef.current !== workspace || !root.current) return;
+            if (pending === latestList.current) return result;
+            pending = latestList.current;
+        }
+    };
 
     useEffect(() => {
         if (workspaceRef.current === workspace) return;
@@ -228,6 +269,8 @@ export default function PluginIssuesWorkspace({
         setRepairBlock(null);
         setUi(persist ? readPluginIssuesUi(workspace) : emptyPluginIssuesUi());
         setIssues([]);
+        setQueue(null);
+        setQueueView(null);
         setStatus('loading');
         setCreateEvidence([]);
         setScreenshotDraft(null);
@@ -236,6 +279,7 @@ export default function PluginIssuesWorkspace({
     }, [persist, workspace]);
     const loadEvidence = useCallback(async issue => {
         const token = ++evidenceLoad.current;
+        setEvidenceOwner(previous => previous === issue?.id && issue?.evidenceRefs?.length ? previous : null);
         if (!issue?.id || !issue.evidenceRefs?.length) {
             if (token !== evidenceLoad.current) return;
             setEvidenceItems([]);
@@ -272,6 +316,7 @@ export default function PluginIssuesWorkspace({
                 providerRequest: false,
             });
             setEvidenceError('');
+            setEvidenceOwner(issue.id);
             setEvidenceStatus('ready');
         } catch (failure) {
             if (token !== evidenceLoad.current) return;
@@ -300,6 +345,7 @@ export default function PluginIssuesWorkspace({
             const issueId = event.detail?.issueId;
             if (!issueId) return;
             setBriefing(false);
+            setQueueView(null);
             patch({selectedId: issueId, pane: 'detail', composing: false, editing: false});
             void load({quiet: true});
         };
@@ -354,6 +400,10 @@ export default function PluginIssuesWorkspace({
 
     const openIssue = (issue, {edit} = {}) => {
         rememberScroll();
+        setQueueView(null);
+        setBriefing(false);
+        setRepairOpen(false);
+        setReviewOpen(false);
         patch(previous => ({
             ...previous,
             selectedId: issue.id,
@@ -378,7 +428,33 @@ export default function PluginIssuesWorkspace({
         });
     };
 
+    const viewQueue = useCallback((request = {}) => {
+        setQueueView(request);
+        setBriefing(false);
+        setRepairOpen(false);
+        setReviewOpen(false);
+        patch({filter:'Queue', composing:false, editing:false, pane:'detail', focus:'detail'});
+        queueMicrotask(() => {
+            if (detailBox.current) detailBox.current.scrollTop = 0;
+            detailBox.current?.focus({preventScroll:true});
+        });
+    }, [patch]);
+    useEffect(() => {
+        if (!queueRequest || status !== 'ready') return;
+        viewQueue(queueRequest);
+        onQueueRequestHandled?.();
+    }, [queueRequest, status, onQueueRequestHandled, viewQueue]);
+
+    const proceed = issue => {
+        const ready = issue.status === 'queued' || issue.status === 'open';
+        const needsFiles = ready && !issue.relativePaths?.length;
+        openIssue(issue, {edit:needsFiles});
+        if (ready && !needsFiles) setBriefing(true);
+        if (detailBox.current) detailBox.current.scrollTop = 0;
+    };
+
     const startCreate = () => {
+        setQueueView(null);
         patch({composing: true, editing: false, pane: 'detail', focus: 'detail'});
         setFormErrors({});
         setCreateEvidence([]);
@@ -664,7 +740,7 @@ export default function PluginIssuesWorkspace({
 
     return <section ref={root} className={styles.workspace} aria-label="Issues"
         data-narrow={narrow} data-pane={ui.composing || ui.pane === 'detail' ? 'detail' : 'list'}>
-        {showList && <div className={styles.list}>
+        {showList && <div ref={listBox} className={styles.list} onScroll={rememberScroll}>
             <div className={styles.header}>
                 <div>
                     <h1>Issues</h1>
@@ -679,10 +755,15 @@ export default function PluginIssuesWorkspace({
             </FdoField>
             <div className={styles.filters} role="group" aria-label="Issue filters">
                 {PLUGIN_ISSUE_FILTERS.map(filter => <button key={filter} type="button"
-                    aria-pressed={ui.filter === filter} onClick={() => patch({filter, pane: 'list'})}>
-                    {filter}<b>{counts[filter]}</b>
+                    aria-pressed={ui.filter === filter} onClick={() => {
+                        if (filter === 'Queue') return viewQueue();
+                        setQueueView(null);
+                        patch({filter, pane:'list'});
+                    }}>
+                    {filter}<b>{filter === 'Queue' && queueItems ? queueItems.length : counts[filter]}</b>
                 </button>)}
             </div>
+            {progress?.active && !queueView && <FdoButton onClick={() => viewQueue()}>{progress.label}</FdoButton>}
             {status === 'loading' && <div role="status"><FdoProgress label="Loading issues"/>Loading issues</div>}
             {status === 'error' && <FdoNotification intent="danger">
                 {error} <FdoButton onClick={() => load()}>Retry</FdoButton>
@@ -692,8 +773,7 @@ export default function PluginIssuesWorkspace({
                 action={<FdoButton primary onClick={startCreate}>New issue</FdoButton>}/>}
             {noMatch && <FdoEmptyState icon="search" title="No matching issues"
                 description="No issue in this filter matches the current search."/>}
-            {status === 'ready' && !!visibleIssues.length && <div ref={listBox} className={styles.rows}
-                aria-label="Issue list" onScroll={rememberScroll}>
+            {status === 'ready' && !!visibleIssues.length && <div className={styles.rows} role="group" aria-label="Issue list">
                 {visibleIssues.map(issue => <button key={issue.id} type="button"
                     className={styles.row} data-issue-id={issue.id}
                     aria-current={issue.id === ui.selectedId ? 'true' : undefined}
@@ -711,9 +791,13 @@ export default function PluginIssuesWorkspace({
             </div>}
         </div>}
         {showDetail && <div ref={detailBox} className={styles.detail} tabIndex={-1} onScroll={rememberScroll}
-            aria-label={ui.composing ? 'New issue' : selected ? 'Issue ' + selected.number : 'Issue detail'}>
+            aria-label={queueView ? 'Queue details' : ui.composing ? 'New issue' : selected ? 'Issue ' + selected.number : 'Issue detail'}>
             <div className={styles.backRow}>
-                <button type="button" className={styles.back} onClick={backToIssues}>Back to issues</button>
+                <button type="button" className={styles.back} onClick={() => {
+                    setQueueView(null);
+                    backToIssues();
+                }}>Back to issues</button>
+                {queue && !queueView && <FdoButton variant="quiet" onClick={() => viewQueue()}>View queue</FdoButton>}
             </div>
             {conflict && <FdoNotification intent="warning">
                 This issue changed while you were editing. Your draft is still here.
@@ -733,7 +817,10 @@ export default function PluginIssuesWorkspace({
                 }}>Keep draft on latest revision</FdoButton>
             </FdoNotification>}
             {error && status === 'ready' && !conflict && <FdoNotification intent="warning">{error}</FdoNotification>}
-            {ui.composing ? <>
+            {queueView ? <PluginIssueQueue key={queueView.nonce || 'queue'} pluginName={pluginName} issues={issues}
+                queue={queue} priority={queueView.priority} command={payload => api.command(payload)}
+                reload={reloadQueue} open={openIssue} proceed={proceed}/> :
+            ui.composing ? <>
                 <p className={styles.plugin}>Saved locally for {pluginName}. A title is enough. Add a screenshot or a manual note.</p>
                 <PluginIssueCaptureForm pluginName={pluginName} sourceLabel={createDraft.source === 'screenshot' ? 'Screenshot' : 'Manual'}
                     draft={{...createDraft, source: createDraft.source || 'manual'}} errors={formErrors} disabled={busy}
@@ -817,9 +904,19 @@ export default function PluginIssuesWorkspace({
                     if (!written.files || !written.checks) return {ok: false, error: 'Verify the applied files in the linked task.'};
                     return written;
                 }}/> :
-            briefing && selected ? <PluginIssueRepairBrief
+            briefing && selected && progress?.active && (progress.current?.id !== selected.id || queue.status === 'paused') ?
+                <FdoNotification intent="warning">{progress.reason} Open the queue before starting this repair.
+                    <FdoButton onClick={() => viewQueue()}>Review queue</FdoButton>
+                </FdoNotification> :
+            briefing && selected?.evidenceRefs?.length && (evidenceOwner !== selected.id || evidenceStatus === 'error') ?
+                <FdoNotification intent="warning">{evidenceError || 'Loading the current issue evidence…'}
+                    {evidenceError && <FdoButton onClick={() => loadEvidence(selected)}>Retry</FdoButton>}
+                    <FdoButton onClick={() => setBriefing(false)}>Back to issue</FdoButton>
+                </FdoNotification> :
+            briefing && selected ? <PluginIssueRepairBrief key={selected.id}
+                queueRevision={progress?.active ? queue.revision : undefined}
                 issue={selected} pluginName={pluginName} workspace={workspace}
-                evidenceItems={evidenceItems} files={files} assistants={assistants} skills={skills}
+                evidenceItems={evidenceOwner === selected.id ? evidenceItems : []} files={files} assistants={assistants} skills={skills}
                 client={api} clipboard={clipboard} providerProbe={providerProbe}
                 onCancel={() => setBriefing(false)}
                 onConfirmed={async result => {

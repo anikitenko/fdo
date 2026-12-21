@@ -108,12 +108,12 @@ function References({icon, name, items, goal, setGoal, empty}) {
     </FdoDisclosure>;
 }
 
-export function NewTask({goal, setGoal, action, setAction, autoApply, setAutoApply, files, path, skills, model,
+export function NewTask({queuePreview, goal, setGoal, action, setAction, autoApply, setAutoApply, files, path, skills, model,
     start, inspect, busy, error, workspace, routing, autonomy, editPolicy, selection, attachSelection}) {
     const [starter, setStarter] = useState(null);
     const [example, setExample] = useState('');
     const readOnly = action === 'explain';
-    const mode = readOnly ? 'Start review' : action === 'plan' ? 'Generate plan' : 'Start task';
+    const mode = queuePreview ? 'Preview issue queue' : readOnly ? 'Start review' : action === 'plan' ? 'Generate plan' : 'Start task';
     const fileItems = getWorkspaceMentionItems(files, '', path, files.length + 2)
         .filter(item => item.type === 'file').map(item => ({...item, title: item.path}));
     return <section className={s.stage} aria-label="New task setup"><div className={s.flow}>
@@ -163,12 +163,13 @@ export function NewTask({goal, setGoal, action, setAction, autoApply, setAutoApp
             <References name="Context" icon="document-code" goal={goal} setGoal={setGoal} items={fileItems} empty="No workspace files available."/>
             {selection && <button className={s.row} onClick={attachSelection}><Icon icon="selection"/><strong>Attach selection</strong><span>{path} · {selection.length} characters</span></button>}
         </div>
-        <p className={s.hint}><Icon icon="lock" size={12}/> {routing} · {readOnly ? 'No workspace writes.' : autoApply ?
-            'Checked changes may be saved with a restore point.' : 'Review the proposal before files change.'} The gateway may include other project context.</p>
+        <p className={s.hint}><Icon icon="lock" size={12}/> {queuePreview ?
+            'Preview locally. Review the order before starting. Each issue has its own brief.' : <>{routing} · {readOnly ? 'No workspace writes.' : autoApply ?
+            'Checked changes may be saved with a restore point.' : 'Review the proposal before files change.'} The gateway may include other project context.</>}</p>
         {error && <FdoNotification intent="danger">{error}</FdoNotification>}
     </div>
         <FdoActionBar sticky label="New task actions" primary={
-            <FdoButton primary disabled={busy || !goal.trim() || !model.assistant} onClick={start}><Icon icon="play" size={12}/>{mode}</FdoButton>}>
+            <FdoButton primary disabled={busy || !goal.trim() || (!queuePreview && !model.assistant)} onClick={start}><Icon icon="play" size={12}/>{mode}</FdoButton>}>
             <FdoButton onClick={inspect}><Icon icon="eye-open" size={13}/>Inspect context</FdoButton>
         </FdoActionBar>
     </section>;

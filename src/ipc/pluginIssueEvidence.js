@@ -83,6 +83,16 @@ function storeFor(owner) {
     return stores.get(key);
 }
 
+// A memory lookup can see availability and revision only, never the blob.
+export function boundEvidenceRevision(win, id) {
+    const owner = owners.get(win);
+    if (!owner || win.isDestroyed() || win.webContents.getURL() !== owner.url) return;
+    const item = storeFor(owner).inspect(id);
+    if (item.ok && item.evidence.status === 'available' && item.preview) {
+        return [item.evidence.contentHash, item.evidence.revision];
+    }
+}
+
 function notifyWindow(win, payload, seen) {
     if (!win || win.isDestroyed() || seen.has(win)) return;
     seen.add(win);

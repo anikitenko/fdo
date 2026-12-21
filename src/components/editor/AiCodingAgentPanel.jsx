@@ -17,6 +17,7 @@ import CodingMemory from './CodingMemory';
 import {DecisionCitations} from './DecisionMemory';
 import SavedRepair from './SavedRepair';
 import PluginIssueRepairTask from './PluginIssueRepairTask';
+import {parseIssueQueueRequest} from './utils/pluginIssueQueue';
 import PluginIssueReview from './PluginIssueReview';
 import {fingerprintWorkspaceFiles, formatRepairProposal} from './utils/pluginIssueRepairTask';
 import {defaultPluginIssuesClient} from './utils/pluginIssuesWorkspace';
@@ -753,7 +754,7 @@ const unfinishedSummary = {
 };
 
 export default function AiCodingAgentPanel({ taskId = initialTask, taskActive = true, taskVisible = true, taskSection = 'Conversation', knowledge, backToTask, knowledgeAttention, settingsTarget,
-    memoryDraft, writeGate, workspaceBusy = false, onNavigate, codeEditor, response, setResponse, onActivityChange, onShowTests, testRecoveryHost = null, eventDocument = document, selectionFocusRequest = 0, deploymentReviewRequest = null, gitDraft = null, repairBrief = null, onBackToIssue, repairRun = null, repairController = null, onReviewRepairProposal }) {
+    memoryDraft, writeGate, workspaceBusy = false, onNavigate, codeEditor, response, setResponse, onActivityChange, onShowTests, testRecoveryHost = null, eventDocument = document, selectionFocusRequest = 0, deploymentReviewRequest = null, gitDraft = null, repairBrief = null, onBackToIssue, onOpenPluginIssue, onQueuePreview, queueLabel, repairRun = null, repairController = null, onReviewRepairProposal }) {
     const threadMapId = React.useId();
     const conversationThreadId = React.useCallback(index => `${threadMapId}-thread-${index}`, [threadMapId]);
     const scheduleUiFrame = callback => (eventDocument.defaultView || window).requestAnimationFrame(callback);
@@ -2156,6 +2157,8 @@ export default function AiCodingAgentPanel({ taskId = initialTask, taskActive = 
         const content = formatRepairProposal(files);
         currentRequestRef.current = {
             requestId: repairBrief?.attemptId || repairRun?.attemptId,
+            issueId: repairBrief?.issueId || repairRun?.issueId,
+            assistantId: repairRun?.assistantId,
             action: 'plan',
             userPrompt: repairBrief?.prompt || '',
             prompt: repairBrief?.prompt || '',
@@ -4847,7 +4850,18 @@ ${problemsContext}`);
         }
     };
 
+    // Only a direct composer action can open a local queue. Never reinterpret
+    // a replay, model reply, captured evidence or internal recovery instruction.
+    const queueIntent = onQueuePreview && ['smart', 'plan', 'fix'].includes(action)
+        ? parseIssueQueueRequest(prompt) : null;
     const handleSubmit = options => {
+        if (queueIntent && !options?.prompt && !options?.action && !options?.retryTurn) {
+            if (isLoading || reading || localFiles || mentionState) return;
+            onQueuePreview(queueIntent.priority);
+            // Attached material remains on this task. Each issue gets its own brief.
+            if (!references.length && !uploadedImage) setPrompt('');
+            return;
+        }
         // An edited recovery replaces the unanswered prompt. Keeping both
         // would send the discarded instruction as history, even after a switch.
         if (providerError && unansweredDraft && !options?.prompt && !options?.action) {
@@ -6503,7 +6517,9 @@ ${problemsContext}`);
     const providerError = !!(error && interruption && !isLoading && !recoveryFailure &&
         !getAiCodingAgentErrorGuidance(error) && !isAiCodingOutputLimitError(error));
     const retryWait = useProviderRetryWait(providerError && retryCurrent ? interruption.until : undefined);
-    const canSend = !localFiles && !retryWait && !attachmentError && !reading && !referenceBlocker && !(writeGate && mentionState) && taskSection === 'Conversation' && !isLoading && canSubmitPrompt && !liveFileTarget.error && !!selectedAssistant;
+    const canSend = !localFiles && !reading && !(writeGate && mentionState) && taskSection === 'Conversation' &&
+        !isLoading && canSubmitPrompt && (!!queueIntent ||
+            (!retryWait && !attachmentError && !referenceBlocker && !liveFileTarget.error && !!selectedAssistant));
     const hotkeyConfigs = useMemo(() => ([
         {
             combo: shortcutCombos.submit,
@@ -6988,7 +7004,7 @@ ${problemsContext}`);
         },
     };
 
-    if (memoryView) return taskActive && <CodingMemory draftStore={memoryDraft} key={workspace + ':' + knowledge?.serial} expanded
+    if (memoryView) return taskActive && <CodingMemory onOpenPluginIssue={onOpenPluginIssue} draftStore={memoryDraft} key={workspace + ':' + knowledge?.serial} expanded
         workspace={virtualFS.pluginName || workspace} startPage={knowledge?.page} revision={knowledge?.revision} attention={knowledgeAttention}
         back={backToTask || (() => go('Conversation'))}
         context={contextReport} guidance={guidanceEditor} busy={!!(workspaceBusy || isLoading || skillReview || decision)}
@@ -7193,14 +7209,14 @@ ${problemsContext}`);
             {writeGate && taskSection === 'Agent settings' && <SettingsTabs policy={policy}/>}
             {writeGate && taskSection === 'Agent settings' && !settingsView && <AssistantSettings policy={policy}
                 workspace={virtualFS.pluginName || workspace} task={taskTitle} readOnly={action === 'explain'} busy={isLoading}/>}
-            {setupView && <NewTask goal={prompt} setGoal={setPrompt} action={action} setAction={setAction}
+            {setupView && <NewTask queuePreview={!!queueIntent} goal={prompt} setGoal={setPrompt} action={action} setAction={setAction}
                 autoApply={autoApply} setAutoApply={setAutoApply} files={getAllProjectFiles()} path={getCurrentFilePath()}
                 skills={mentionSkills} model={{assistant: selectedAssistant, assistants, choose: setSelectedAssistant}}
                 workspace={virtualFS.pluginName || workspace} selection={liveSelectedCode} attachSelection={attachSelection}
                 routing={modes[policy.value.mode]} autonomy={profileName(policy.value)} editPolicy={editPolicy}
-                error={liveFileTarget.error || error} busy={isLoading || !!liveFileTarget.error}
+                error={queueIntent ? null : liveFileTarget.error || error} busy={isLoading || (queueIntent ? reading || !!localFiles : !!liveFileTarget.error)}
                 inspect={() => go('Context')} start={() => {
-                    go('Agent execution');
+                    if (!queueIntent) go('Agent execution');
                     void handleSubmit();
                 }}/>}
             {taskSection === 'Checks' && <>
@@ -7231,11 +7247,13 @@ ${problemsContext}`);
                 {repairNotice && <p>{repairNotice.message}</p>}
             </Execution>}
             {reviewView && repairBrief?.issueNumber && issueReviewRecord && <PluginIssueReview
+                getFiles={getAllProjectFiles}
                 issue={issueReviewRecord}
                 session={issueReview}
                 controller={issueReviewController.current}
                 attempt={{id: repairBrief.attemptId, status: issueReviewRecord.attempts?.at(-1)?.status || 'completed'}}
                 onBackToIssue={onBackToIssue}
+                queueLabel={queueLabel} onViewQueue={onQueuePreview}
                 nextIssue={nextReviewIssue}
                 onReviewNext={next => {
                     const run = repairController?.restore?.(next.attempts.at(-1).id);
@@ -8062,7 +8080,7 @@ ${problemsContext}`);
                 close={() => {setReviewModels(false); dismissPicker();}} choose={chooseReference}/>}
         {writeGate && conversationView && <AssistantComposer
             loading={isLoading} onStop={handleStopRequest} onSend={handleSubmit} shortcut={shortcutCombos.submit}
-            disabled={!canSend} refine={composerMode === 'refine'}
+            disabled={!canSend} queuePreview={!!queueIntent} refine={composerMode === 'refine'}
             assistant={selectedAssistant} assistants={assistants} choose={setSelectedAssistant}
             context={{open: mentionMenuVisible, busy: reading || !!localFiles, preview: previewDraft,
                 openPicker: () => openPicker('All'), attachments: () => openPicker('Attachments'),

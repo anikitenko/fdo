@@ -138,7 +138,7 @@ function Picker({icon, label, value, selected, onChange, id, disabled, children,
     </label>;
 }
 
-export function AssistantComposer({children, context, loading, onStop, onSend, disabled, refine,
+export function AssistantComposer({children, queuePreview, context, loading, onStop, onSend, disabled, refine,
     assistant, assistants, choose, action, changeAction, autoApply, setAutoApply, onKeyDown, onKeyUp, shortcut,
     selection, attachSelection}) {
     const readOnly = action === 'explain';
@@ -177,10 +177,10 @@ export function AssistantComposer({children, context, loading, onStop, onSend, d
             </div>
             {loading ? <FdoButton className={styles.send} variant="danger" aria-label="Stop" title="Stop" onClick={onStop}>
                 <Icon icon="stop" size={14} aria-hidden="true"/><span className={styles.actionLabel}>Stop</span>
-            </FdoButton> : <FdoButton className={styles.send} primary aria-label={refine ? 'Continue Thread' : 'Submit'}
-                title={'Send · ' + shortcut} onClick={onSend} disabled={disabled}>
-                <Icon icon="arrow-up" size={17} aria-hidden="true"/>
-                <span className={styles.actionLabel}>{refine ? 'Continue thread' : 'Submit'}</span>
+            </FdoButton> : <FdoButton className={styles.send} primary aria-label={queuePreview ? 'Preview issue queue' : refine ? 'Continue Thread' : 'Submit'}
+                title={(queuePreview ? 'Preview issue queue locally · ' : 'Send · ') + shortcut} onClick={onSend} disabled={disabled}>
+                <Icon icon={queuePreview ? 'list' : 'arrow-up'} size={17} aria-hidden="true"/>
+                <span className={styles.actionLabel}>{queuePreview ? 'Preview queue' : refine ? 'Continue thread' : 'Submit'}</span>
             </FdoButton>}
         </div>
     </footer>;

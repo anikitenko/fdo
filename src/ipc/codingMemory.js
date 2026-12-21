@@ -1,3 +1,5 @@
+import {boundPluginIssues} from './pluginIssues';
+import {boundEvidenceRevision} from './pluginIssueEvidence';
 import {app, BrowserWindow, ipcMain} from 'electron';
 import {createHash} from 'node:crypto';
 import {AiCodingAgentChannels} from './channels';
@@ -123,6 +125,10 @@ export function registerCodingMemory(entry, directory) {
         const receipt = command?.op === 'accepted' ?
             {trace: owner.journal.read(command.attemptId, command.capture)} : {guide: owner.pendingGuide};
         if (command?.op === 'linkGuidance') owner.pendingGuide = undefined;
+        // Re-read on each operation, including after queued writes. Renderer
+        // snapshots cannot grant a verified repair or choose a plugin scope.
+        receipt.issues = () => allowed() ? boundPluginIssues(win)?.issues : undefined;
+        receipt.evidence = id => allowed() ? boundEvidenceRevision(win, id) : undefined;
         const result = await memory(scope, command, receipt);
         if (result.changed || (command?.op !== 'read' && result.token && result.token !== command?.token)) {
             // Invalidate other open views without broadcasting IDs, notes or evidence.

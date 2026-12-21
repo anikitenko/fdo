@@ -130,6 +130,7 @@
     text-wrap: pretty;
 }
 .itemTitle { line-height: 1.4; }
+.item .queueDecision { white-space: normal; line-height: 1.45; text-align: start; }
 .status { flex: none; }
 .top .dismiss { color: var(--coding-muted); }
 .top .next { margin-inline-start: auto; font-size: 12px; }

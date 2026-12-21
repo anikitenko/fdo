@@ -1,0 +1,18 @@
+.queue {
+    display: grid;
+    gap: var(--fdo-space-3);
+    font: var(--fdo-text);
+    overflow-wrap: anywhere;
+    min-width: 0;
+}
+.announcement { position: absolute; width: 1px; height: 1px; overflow: hidden; clip-path: inset(50%); }
+.queue p, .queue ol { margin: 0; padding: 0; }
+.queue small { display: block; color: var(--fdo-muted); font: var(--fdo-caption); }
+.line { display: flex; align-items: center; flex-wrap: wrap; gap: var(--fdo-space-2); }
+.queue li { border-top: 1px solid var(--fdo-line); padding-block: var(--fdo-space-2); }
+.title { min-width: 0; flex: 1 1 140px; text-align: left; font: inherit; color: inherit; }
+button.title { background: transparent; border: none; padding: var(--fdo-space-2); border-radius: var(--fdo-radius); cursor: pointer; }
+button.title:hover, .progress { background: var(--fdo-tint); color: var(--fdo-accent); }
+.progress { display: grid; gap: var(--fdo-space-2); padding: var(--fdo-space-3); border-radius: var(--fdo-radius-panel); }
+.index { font: var(--fdo-label); color: var(--fdo-violet); }
+.line[aria-current=step] .title { color: var(--fdo-accent); font-weight: 600; }
