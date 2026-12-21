@@ -8,7 +8,11 @@ test('Decimal addition 0.1 + 0.2', () => assert.equal(add(0.1, 0.2), 0.3));
 test('Negative decimals -0.1 + -0.2', () => assert.equal(add(-0.1, -0.2), -0.3));
 test('Preserve 1.00000000001 + 0', () => assert.equal(add(1.00000000001, 0), 1.00000000001));
 test('Preserve 0.123456789123 + 0.1', () => assert.equal(add(0.123456789123, 0.1), 0.223456789123));
-test('Add decimal tenths exactly for every signed pair from -1 to 1', () => {
+test('Add signed decimal tenths and preserve 0.01 + 0.07 at hundredth precision', () => {
+    // Repeated multiplication by ten can change a displayed decimal before addition.
+    assert.equal(add(0.01, 0.07), 0.08);
+    assert.equal(add(-1, -0.59), -1.59);
+    assert.equal(add(-1, 0.07), -0.93);
     for (let a = -10; a <= 10; a++) {
         for (let b = -10; b <= 10; b++) {
             assert.equal(add(a / 10, b / 10), (a + b) / 10);
