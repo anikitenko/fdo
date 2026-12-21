@@ -5,6 +5,7 @@
     overflow-wrap: anywhere;
     min-width: 0;
 }
+.announcement { position: absolute; width: 1px; height: 1px; overflow: hidden; clip-path: inset(50%); }
 .queue p, .queue ol { margin: 0; padding: 0; }
 .queue small { display: block; color: var(--fdo-muted); font: var(--fdo-caption); }
 .line { display: flex; align-items: center; flex-wrap: wrap; gap: var(--fdo-space-2); }

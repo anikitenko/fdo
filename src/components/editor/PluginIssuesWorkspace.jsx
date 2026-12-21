@@ -190,7 +190,7 @@ export default function PluginIssuesWorkspace({
         });
     }, [persist, workspace]);
 
-    const load = useCallback(async ({quiet} = {}) => {
+    const readList = useCallback(async ({quiet} = {}) => {
         const request = ++listRead.current;
         if (!quiet) setStatus(current => current === 'ready' ? current : 'loading');
         try {
@@ -229,6 +229,25 @@ export default function PluginIssuesWorkspace({
             setStatus('error');
         }
     }, [api, persist, workspace]);
+
+    // IPC can broadcast the same save while its explicit refresh is in flight.
+    // A superseded read must follow the latest result so the queue can open
+    // the reviewed brief. The caller still checks the saved queue revision.
+    const latestList = useRef(null);
+    const load = useCallback(options => {
+        const pending = readList(options);
+        latestList.current = pending;
+        return pending;
+    }, [readList]);
+    const reloadQueue = async options => {
+        let pending = load(options);
+        while (workspaceRef.current === workspace) {
+            const result = await pending;
+            if (workspaceRef.current !== workspace || !root.current) return;
+            if (pending === latestList.current) return result;
+            pending = latestList.current;
+        }
+    };
 
     useEffect(() => {
         if (workspaceRef.current === workspace) return;
@@ -721,7 +740,7 @@ export default function PluginIssuesWorkspace({
 
     return <section ref={root} className={styles.workspace} aria-label="Issues"
         data-narrow={narrow} data-pane={ui.composing || ui.pane === 'detail' ? 'detail' : 'list'}>
-        {showList && <div className={styles.list}>
+        {showList && <div ref={listBox} className={styles.list} onScroll={rememberScroll}>
             <div className={styles.header}>
                 <div>
                     <h1>Issues</h1>
@@ -754,8 +773,7 @@ export default function PluginIssuesWorkspace({
                 action={<FdoButton primary onClick={startCreate}>New issue</FdoButton>}/>}
             {noMatch && <FdoEmptyState icon="search" title="No matching issues"
                 description="No issue in this filter matches the current search."/>}
-            {status === 'ready' && !!visibleIssues.length && <div ref={listBox} className={styles.rows}
-                aria-label="Issue list" onScroll={rememberScroll}>
+            {status === 'ready' && !!visibleIssues.length && <div className={styles.rows} role="group" aria-label="Issue list">
                 {visibleIssues.map(issue => <button key={issue.id} type="button"
                     className={styles.row} data-issue-id={issue.id}
                     aria-current={issue.id === ui.selectedId ? 'true' : undefined}
@@ -801,7 +819,7 @@ export default function PluginIssuesWorkspace({
             {error && status === 'ready' && !conflict && <FdoNotification intent="warning">{error}</FdoNotification>}
             {queueView ? <PluginIssueQueue key={queueView.nonce || 'queue'} pluginName={pluginName} issues={issues}
                 queue={queue} priority={queueView.priority} command={payload => api.command(payload)}
-                reload={load} open={openIssue} proceed={proceed}/> :
+                reload={reloadQueue} open={openIssue} proceed={proceed}/> :
             ui.composing ? <>
                 <p className={styles.plugin}>Saved locally for {pluginName}. A title is enough. Add a screenshot or a manual note.</p>
                 <PluginIssueCaptureForm pluginName={pluginName} sourceLabel={createDraft.source === 'screenshot' ? 'Screenshot' : 'Manual'}

@@ -49,8 +49,10 @@ test('a conversational queue stays local, frozen and sequential across the monit
         await expect(rows.nth(2)).toContainText('Clarification required');
         await expect(queue).toContainText('rose-calculator');
         await page.screenshot({path:test.info().outputPath('queue-preview.png'),scale:'css'});
-        await button('Move #3 up').click();
+        await button('Move #3 up').press('Enter');
         await expect(rows.nth(1)).toContainText('Clarify rounding');
+        await expect(rows.nth(1).getByRole('button',{name:/Clarify rounding/})).toBeFocused();
+        await expect(queue.getByRole('status')).toHaveText('Issue #3 moved to position 2 of 3.');
         expect(await plans()).toEqual([]);
         await button('Start queue').click();
         await expect(button('Review brief')).toBeVisible();
@@ -80,6 +82,7 @@ test('a conversational queue stays local, frozen and sequential across the monit
         if (await decision.isVisible()) {
             expect(await decision.locator('small').evaluate(node => node.scrollWidth <= node.clientWidth)).toBe(true);
         }
+        await monitor.screenshot({path:test.info().outputPath('monitor.png'),scale:'css'});
         await button('View queue · 2 of 3').click();
         await expect(queue).toContainText('1 verified');
         await expect(rows.nth(1)).toContainText('Clarification required');
@@ -89,7 +92,18 @@ test('a conversational queue stays local, frozen and sequential across the monit
         await monitor.getByRole('button',{name:/Queue · 2 of 3/}).click();
         await button('Pause queue').click();
         await expect(button('Resume queue')).toBeVisible();
-        await button('Remove #2').click();
+        const win = await app.browserWindow(page);
+        await win.evaluate(window => {
+            window.setContentSize(720, 860);
+            window.webContents.setZoomFactor(2);
+        });
+        await expect.poll(() => page.evaluate(() => window.innerWidth)).toBe(360);
+        await button('Resume queue').focus();
+        await expect(button('Resume queue')).toBeInViewport({ratio:1});
+        expect(await queue.evaluate(node => node.scrollWidth <= node.clientWidth + 1)).toBe(true);
+        const paused = await win.evaluate(async window => (await window.capturePage()).toPNG().toString('base64'));
+        require('node:fs').writeFileSync(test.info().outputPath('paused-360.png'), Buffer.from(paused,'base64'));
+        await button('Remove #2').press('Enter');
         await expect(rows.last()).toContainText('skipped');
         await button('Stop queue').click();
         await expect(queue.getByText('Queue summary')).toBeVisible();

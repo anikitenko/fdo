@@ -1,4 +1,4 @@
-import React, {useRef, useState} from 'react';
+import React, {useLayoutEffect, useRef, useState} from 'react';
 import {FdoActionBar} from '../common/FdoActionBar';
 import {FdoButton, FdoStatusBadge} from '../common/FdoControls';
 import {FdoIconButton} from '../common/FdoIconButton';
@@ -16,6 +16,21 @@ export default function PluginIssueQueue({issues, queue, priority, pluginName, c
     const [error,setError] = useState('');
     const [busy,setBusy] = useState(false);
     const submitting = useRef(false);
+    const panel = useRef(null);
+    const heading = useRef(null);
+    const [restore, setRestore] = useState(null);
+    const [announcement, announce] = useState('');
+    // Busy controls lose focus when disabled. Return to the affected title,
+    // unless the developer deliberately moved to another control meanwhile.
+    useLayoutEffect(() => {
+        if (busy || !restore || !panel.current) return;
+        setRestore(null);
+        const doc = panel.current.ownerDocument;
+        if (doc.activeElement !== doc.body && doc.activeElement !== restore.origin) return;
+        const target = restore.id && Array.from(panel.current.querySelectorAll('[data-queue-issue]'))
+            .find(node => node.dataset.queueIssue === restore.id && !node.disabled);
+        (target || heading.current)?.focus();
+    }, [busy, restore]);
     const [draft,setDraft] = useState(() => priority && !queueProgress(queue,issues)?.active ?
         priorityPreview(issues,priority).selected.map(ref) : null);
     const [newRun,setNewRun] = useState(false);
@@ -32,9 +47,12 @@ export default function PluginIssueQueue({issues, queue, priority, pluginName, c
         const issue = byId.get(row.id);
         return queueEligibility(issue) || issue.revision !== row.revision;
     });
-    const update = async (action, fields, advance = false) => {
+    const update = async (action, fields, advance = false, focusId) => {
         if (submitting.current) return;
+        const origin = panel.current?.ownerDocument.activeElement;
+        const focused = panel.current?.contains(origin);
         submitting.current = true;
+        announce('');
         setBusy(true);
         setError('');
         try {
@@ -43,6 +61,12 @@ export default function PluginIssueQueue({issues, queue, priority, pluginName, c
             if (!result?.ok) return setError(result?.error || 'Could not save queue. Review the latest order.');
             setDraft(null);
             setNewRun(false);
+            if (focusId && action === 'save' && fields.selection.length === rows.length &&
+                latest?.queue && latest.queue.revision === result.queue?.revision) {
+                const index = latest.queue.entries.findIndex(row => row.id === focusId);
+                if (index >= 0) announce('Issue #' + byId.get(focusId)?.number + ' moved to position ' +
+                    (index + 1) + ' of ' + latest.queue.entries.length + '.');
+            }
             if (advance && result.queue?.status === 'running' && latest?.queue?.revision === result.queue.revision) {
                 const current = queueProgress(latest.queue,latest.issues)?.current;
                 if (current) proceed(current);
@@ -50,6 +74,7 @@ export default function PluginIssueQueue({issues, queue, priority, pluginName, c
         } catch (failure) {
             setError(failure.message || 'Could not refresh queue. Reopen Issues to retry.');
         } finally {
+            if (focused && !advance) setRestore({origin, id:focusId});
             submitting.current = false;
             setBusy(false);
         }
@@ -58,7 +83,7 @@ export default function PluginIssueQueue({issues, queue, priority, pluginName, c
     const move = (index, offset) => {
         const reordered = rows.slice();
         reordered.splice(index + offset, 0, ...reordered.splice(index, 1));
-        return save(reordered);
+        return update('save',{selection:reordered.map(ref)}, false, rows[index].id);
     };
     const add = priority => save([...rows,...priorityPreview(others,priority).selected]);
     const refresh = () => save(rows.map(item => byId.get(item.id)).filter(issue => !queueEligibility(issue)));
@@ -69,11 +94,12 @@ export default function PluginIssueQueue({issues, queue, priority, pluginName, c
     const remove = row => planning ? update('save',{
         selection:rows.filter(item => item.id !== row.id).map(ref),
         ...(byId.get(row.id)?.status === 'queued' && {id:row.id, issueRevision:row.revision}),
-    }) :
-        update('remove',{id:row.id,issueRevision:byId.get(row.id)?.revision});
-    return <section className={styles.queue} aria-label="Repair queue">
+    }, false, (rows[rows.indexOf(row) + 1] || rows[rows.indexOf(row) - 1])?.id) :
+        update('remove',{id:row.id,issueRevision:byId.get(row.id)?.revision},false,row.id);
+    return <section ref={panel} className={styles.queue} aria-label="Repair queue">
+        <span className={styles.announcement} role="status" aria-atomic="true">{announcement}</span>
         <div className={styles.line}>
-            <h2>{planning ? 'Review queue' : summary ? 'Queue summary' : progress.label}</h2>
+            <h2 ref={heading} tabIndex={-1}>{planning ? 'Review queue' : summary ? 'Queue summary' : progress.label}</h2>
             <FdoStatusBadge tone="review" icon="list">
                 {planning ? rows.length + ' selected' : progress.verified + ' verified · ' + progress.remaining + ' pending'}
             </FdoStatusBadge>
@@ -108,7 +134,7 @@ export default function PluginIssueQueue({issues, queue, priority, pluginName, c
                 const label = '#' + (issue?.number || row.number);
                 return <li key={row.id} className={styles.line} aria-current={isCurrent ? 'step' : undefined}>
                     <span className={styles.index}>{index + 1}</span>
-                    <button className={styles.title} type="button" disabled={!issue || busy} onClick={() => open(issue)}>
+                    <button data-queue-issue={row.id} className={styles.title} type="button" disabled={!issue || busy} onClick={() => open(issue)}>
                         {label} {issue?.title || 'Unavailable issue'}
                         <small>{issue && pluginIssuePriorityLabel(issue.priority)}
                             {!planning && ' · ' + (isCurrent ? 'Current' : historical ? 'Historical verification' : labels[row.result])}

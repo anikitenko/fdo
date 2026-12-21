@@ -17,6 +17,7 @@
     flex-direction: column;
 }
 .list {
+    overflow-y: auto;
     background: var(--coding-rail, var(--fdo-rail));
     border-right: 1px solid var(--coding-line, var(--fdo-line));
     padding: 12px 10px 9px;
@@ -68,10 +69,10 @@
     font: 500 11px var(--fdo-mono);
     color: var(--coding-violet, var(--fdo-violet));
 }
+/* Use one scroll owner even when the editor pane is shorter than its
+   filters. Flex shrinking otherwise lets metadata overlap the next title. */
+.list > *, .row { flex-shrink: 0; }
 .rows {
-    flex: 1;
-    min-height: 42px;
-    overflow: auto;
     display: flex;
     flex-direction: column;
     gap: 4px;

@@ -80,3 +80,30 @@ test('conversational preview shows skips, keeps pending work during pause and le
     expect(store.list().issues).toHaveLength(4);
     expect(onLinkedRepair).not.toHaveBeenCalled();
 });
+
+test('a store notification racing the start refresh opens the current brief exactly once', async () => {
+    let broadcast;
+    let started = false;
+    let superseded = false;
+    client.subscribe = listener => { broadcast = listener; return () => {}; };
+    client.command.mockImplementation(async data => {
+        const result = store.apply(data);
+        if (data.op === 'queue' && data.action === 'start') started = true;
+        if (data.op === 'list' && started && !superseded) {
+            superseded = true;
+            // The notification's list read overtakes the original refresh.
+            await Promise.resolve();
+            broadcast();
+        }
+        return result;
+    });
+    const onLinkedRepair = jest.fn();
+    setup({queueRequest:{priority:'high',nonce:1}, onQueueRequestHandled:jest.fn(), onLinkedRepair});
+    await screen.findByRole('button',{name:'Start queue'});
+    click('Start queue');
+    const brief = await screen.findByRole('textbox',{name:'Repair brief'});
+    expect(superseded).toBe(true);
+    expect(brief.value).toContain('Keep integer sums');
+    expect(client.command.mock.calls.filter(([data]) => data.action === 'start')).toHaveLength(1);
+    expect(onLinkedRepair).not.toHaveBeenCalled();
+});
