@@ -7,7 +7,7 @@ import {sections as knowledge} from './utils/assistantKnowledge';
 import {initialTask, taskStatus} from './utils/assistantTasks';
 import * as s from './AssistantCommands.module.css';
 
-export function assistantCommands({tasks, current, create, select, attention, next, shellCommands, openIssues}) {
+export function assistantCommands({tasks, current, create, select, attention, needsCount = attention.length, next, shellCommands, openIssues}) {
     const open = (section, page) => () => select(current.id, section, page);
     const settings = page => open('Agent settings', page);
     const commands = [
@@ -19,7 +19,7 @@ export function assistantCommands({tasks, current, create, select, attention, ne
         ['Open conversation', open('Conversation'), 'Current task', 'chat messages', 'chat'],
         ...shellCommands.filter(command => command[2] === 'View'),
     ];
-    if (attention.length) commands.push(['Next task needing you', next, 'Tasks', 'review approval attention alt j retry', 'notifications']);
+    if (needsCount) commands.push(['Next task needing you', next, 'Tasks', 'review approval attention alt j retry', 'notifications']);
     commands.push(
         ['Context inspector', open('Context'), 'Current task', 'privacy request inputs', 'document-code'],
         ['Agent execution', open('Agent execution'), 'Current task', 'progress plan run retry', 'play'],

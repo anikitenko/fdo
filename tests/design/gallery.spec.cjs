@@ -85,6 +85,14 @@ for (const [width, scheme] of [[1120,'dark'], [1120,'light'], [360,'light']]) {
             await issues.getByRole('button', {name:'Back to issues'}).click();
             await expect(issues.getByLabel('Search issues')).toBeVisible();
         }
+        await issues.getByRole('button', {name:/^Queue/}).press('Enter');
+        const queue = issues.getByRole('region', {name:'Repair queue'});
+        await expect(queue.getByRole('heading', {name:'Review queue'})).toBeVisible();
+        await expect(queue.getByRole('button', {name:'Start queue'})).toBeEnabled();
+        await expect(queue.getByRole('button', {name:'Remove #2'})).toBeEnabled();
+        await expect(queue.getByText('Clarification required', {exact:false})).toBeVisible();
+        expect(await queue.evaluate(node => node.scrollWidth <= node.clientWidth)).toBe(true);
+        await queue.screenshot({path:info.outputPath('queue.png')});
         const review = page.getByRole('region', {name:'Review issue 1'});
         await expect(review.getByRole('heading', {name:'Original reproduction'})).toBeVisible();
         await expect(review.getByRole('heading', {name:'Expected outcome'})).toBeVisible();

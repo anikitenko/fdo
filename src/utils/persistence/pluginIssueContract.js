@@ -68,7 +68,7 @@ export const PLUGIN_ISSUE_IPC = Object.freeze({
 
 export const PLUGIN_ISSUE_OPS = Object.freeze([
     'list', 'get', 'create', 'edit', 'transition',
-    'linkEvidence', 'unlinkEvidence', 'linkAttempt', 'updateAttempt', 'clearTaskLink',
+    'linkEvidence', 'unlinkEvidence', 'linkAttempt', 'updateAttempt', 'clearTaskLink', 'queue',
 ]);
 
 // Allowed next statuses. Pause and resume stay recoverable. Requesting changes
@@ -156,6 +156,13 @@ const expectedRevision = {expectedRevision: revision};
 
 export const pluginIssueCommandSchema = z.discriminatedUnion('op', [
     z.strictObject({op: z.literal('list')}),
+    z.strictObject({
+        op: z.literal('queue'), expectedRevision: z.int().nonnegative(),
+        action: z.enum(['save', 'start', 'pause', 'resume', 'stop', 'remove']),
+        selection: z.array(z.strictObject({id: uuid, revision})).optional(),
+        id: uuid.optional(),
+        issueRevision: revision.optional(),
+    }),
     z.strictObject({op: z.literal('get'), id: uuid.optional(), number: z.int().positive().optional()}),
     z.strictObject({
         op: z.literal('create'), commandId, title,
@@ -190,7 +197,7 @@ export const pluginIssueCommandSchema = z.discriminatedUnion('op', [
     }),
     z.strictObject({
         op: z.literal('linkAttempt'), commandId, id: uuid, ...expectedRevision,
-        attempt: pluginIssueAttemptRefSchema,
+        attempt: pluginIssueAttemptRefSchema, queueRevision: revision.optional(),
     }),
     z.strictObject({
         op: z.literal('updateAttempt'), commandId, id: uuid, ...expectedRevision,

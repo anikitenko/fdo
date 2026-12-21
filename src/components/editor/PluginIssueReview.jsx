@@ -1,4 +1,5 @@
 import React, {useEffect, useMemo, useRef, useState} from 'react';
+import {IssueLearningStatus} from './PluginIssueLearning';
 import {FdoApprovalPanel} from '../common/FdoApprovalPanel';
 import {FdoButton} from '../common/FdoControls';
 import {FdoDisclosure} from '../common/FdoDisclosure';
@@ -31,6 +32,9 @@ export default function PluginIssueReview({
     nextIssue,
     onBackToIssue,
     onReviewNext,
+    queueLabel,
+    onViewQueue,
+    getFiles,
     onChanged,
     onApply,
     onUndo,
@@ -134,7 +138,8 @@ export default function PluginIssueReview({
     return <section className={styles.review} aria-label={'Review issue ' + issue.number}>
         <div className={styles.nav}>
             {onBackToIssue && <FdoButton onClick={onBackToIssue}>Back to issue #{issue.number}</FdoButton>}
-            {nextIssue && onReviewNext &&
+            {queueLabel && onViewQueue && <FdoButton onClick={() => onViewQueue()}>{queueLabel}</FdoButton>}
+            {!queueLabel && nextIssue && onReviewNext &&
                 <FdoButton onClick={() => onReviewNext(nextIssue)}>Review next · #{nextIssue.number}</FdoButton>}
         </div>
         <FdoSectionHeader title={'Review issue #' + issue.number} meta={proposalStateLabel(current?.proposalState)}/>
@@ -144,6 +149,7 @@ export default function PluginIssueReview({
             {issue.status ? ' · ' + issue.status.replaceAll('_', ' ') : ''}
             {current?.verificationHistorical ? ' · Previous verification is historical' : ''}
         </p>
+        {closed && <IssueLearningStatus issue={issue} getFiles={getFiles}/>}
         <div className={styles.together}>
             <section className={styles.section}>
                 <h3>Original reproduction</h3>

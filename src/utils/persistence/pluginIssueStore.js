@@ -2,6 +2,7 @@
 // never enter plugin source, Git, or published artifacts. Restore never starts
 // a provider request and never grants write or approval authority.
 
+import {queueCommand, queueConflict, recordQueueChange, restoreQueue} from './pluginIssueQueueStore.js';
 import fs from 'node:fs';
 import path from 'node:path';
 import {randomUUID} from 'node:crypto';
@@ -167,7 +168,8 @@ export function openPluginIssueStore(storeKey, options = {}) {
         if (!loaded.ok) return fail(PLUGIN_ISSUE_ERROR.IO_FAILED, loaded.error);
         const envelope = loaded.envelope;
         const compacted = compactReceipts(envelope);
-        if (loaded.migrated || compacted) {
+        const restored = restoreQueue(envelope.queue, options.session);
+        if (loaded.migrated || compacted || restored) {
             const saved = persist(envelope);
             if (!saved.ok) return saved;
         }
@@ -180,10 +182,15 @@ export function openPluginIssueStore(storeKey, options = {}) {
         return null;
     }
 
+    function listing(envelope) {
+        return {ok:true, issues:clone(envelope.issues).sort((a,b) => a.number - b.number),
+            ...(envelope.queue && {queue:clone(envelope.queue)})};
+    }
+
     function list() {
         const loaded = load();
         if (!loaded.ok) return loaded;
-        return {ok: true, issues: clone(loaded.envelope.issues).sort((a, b) => a.number - b.number)};
+        return listing(loaded.envelope);
     }
 
     function get(target) {
@@ -421,7 +428,7 @@ export function openPluginIssueStore(storeKey, options = {}) {
         }
         const loaded = load();
         if (!loaded.ok) return loaded;
-        if (data.op === 'list') return {ok: true, issues: clone(loaded.envelope.issues).sort((a, b) => a.number - b.number)};
+        if (data.op === 'list') return listing(loaded.envelope);
         if (data.op === 'get') {
             const issue = findIssue(loaded.envelope, data);
             return issue ? {ok: true, issue: clone(issue)} : fail(PLUGIN_ISSUE_ERROR.NOT_FOUND, 'That plugin issue was not found.');
@@ -433,8 +440,13 @@ export function openPluginIssueStore(storeKey, options = {}) {
         const actor = applyOptions.actor === 'host' ? 'host' : 'developer';
         const at = now();
         const envelope = clone(loaded.envelope);
+        const blocked = queueConflict(envelope.queue, data);
+        if (blocked) return blocked;
         let result;
-        if (data.op === 'create') result = applyCreate(envelope, data, actor, at);
+        if (data.op === 'queue') result = queueCommand(envelope, data, (issue, to) =>
+            applyTransition(envelope, {op:'transition', commandId:randomUUID(), id:issue.id, expectedRevision:issue.revision, to},
+                actor, at), options.session);
+        else if (data.op === 'create') result = applyCreate(envelope, data, actor, at);
         else if (data.op === 'edit') result = applyEdit(envelope, data, actor, at);
         else if (data.op === 'transition') result = applyTransition(envelope, data, actor, at);
         else if (data.op === 'linkEvidence') result = applyEvidence(envelope, data, actor, at);
@@ -445,6 +457,7 @@ export function openPluginIssueStore(storeKey, options = {}) {
         else result = fail(PLUGIN_ISSUE_ERROR.INVALID, 'The plugin issue command is invalid.');
         if (!result.ok) return result;
 
+        if (result.issue) recordQueueChange(envelope.queue, result.issue, data);
         const saved = persist(envelope);
         if (!saved.ok) return saved;
         return result;

@@ -9,6 +9,7 @@ import {createPortal} from 'react-dom';
 import {Icon} from '@blueprintjs/core';
 import AiCodingAgentPanel from './AiCodingAgentPanel.jsx';
 import AssistantPlugin from './AssistantPlugin';
+import {useIssueQueue} from './useIssueQueue';
 import PluginIssuesWorkspace from './PluginIssuesWorkspace';
 import virtualFS from './utils/VirtualFS';
 import {defaultPluginIssueEvidenceClient, defaultPluginIssuesClient, readPluginIssuesUi, writePluginIssuesUi} from './utils/pluginIssuesWorkspace';
@@ -62,18 +63,28 @@ function TaskSession({task, active, visible, frame, report, navigate, testRecove
         onReviewRepairProposal={onReviewRepairProposal}/>, host);
 }
 
-function TaskMonitor({grouped, current, openTask, newTask}) {
+function TaskMonitor({grouped, current, openTask, newTask, queue, openQueue, needsCount}) {
     const [attention, running, , finished] = grouped;
     const quiet = !attention.length && !running.length;
     const last = finished.reduce((result, task) =>
         !result || (task.finishedAt || 0) >= (result.finishedAt || 0) ? task : result, null);
     const resumable = current.activity.hasDraft && !isUnusedDraft(current);
-    const rows = quiet ? [resumable ? current : last || current] : [...attention, ...running];
+    const rows = quiet ? (queue ? [] : [resumable ? current : last || current]) :
+        [...attention, ...running].filter(task => !queue?.current || task.issueLink?.id !== queue.current.id);
     return <section className={styles.monitor} aria-label="Task monitor">
         <header>
-            <span aria-live="polite"><b>Needs you {attention.length}</b>In progress {running.length}</span>
+            <span aria-live="polite"><b>Needs you {needsCount}</b>In progress {running.length}</span>
             <button type="button" onClick={newTask}><Icon icon="plus" size={13}/>New task</button>
         </header>
+        {queue && <button type="button" data-group={queue.needsAttention ? 0 : 1}
+            title={[queue.label, queue.current?.title, queue.reason].filter(Boolean).join(' · ')}
+            onClick={openQueue}>
+            <Icon icon="list" size={14}/>
+            <strong>{queue.label}</strong>
+            <span>{queue.reason}</span>
+            <small>View queue</small>
+            <Icon icon="arrow-top-right" size={12}/>
+        </button>}
         {rows.map(task => {
             const [group, label, icon] = taskStatus(task.activity);
             const detail = group === 1 ? task.activity.stage || label : group === 3 ? task.activity.latestStatus || label : label;
@@ -102,6 +113,7 @@ export default function AiTaskWorkspace({workspace, eventDocument = document, vi
     const [collapsed, setCollapsed] = useState(false);
     const [folded, setFolded] = useState({});
     const [palette, setPalette] = useState(false);
+    const {progress:queue, reviewLabel, request:queueRequest, open:requestQueue, handled:queueHandled} = useIssueQueue(workspace);
     const [issuesOpen, setIssuesOpen] = useState(() => readPluginIssuesUi(workspace).surface === 'issues');
     useLayoutEffect(() => {setPalette(false);}, [eventDocument, visible]);
     useLayoutEffect(() => {
@@ -289,7 +301,22 @@ export default function AiTaskWorkspace({workspace, eventDocument = document, vi
         writePluginIssuesUi(workspace, {...readPluginIssuesUi(workspace), surface: 'issues'});
         void showAssistant?.();
     };
+    const openQueue = priority => {
+        focusDestination.current = true;
+        requestQueue(priority);
+        openIssues();
+    };
+    const openPluginIssue = (id, closed) => {
+        if (!id) return;
+        const ui = readPluginIssuesUi(workspace);
+        writePluginIssuesUi(workspace, {...ui, surface:'issues', pane:'detail', selectedId:id,
+            composing:false, editing:false, focus:'detail', detailScroll:0,
+            filter:closed === true ? 'Closed' : closed === false || ui.filter === 'Queue' ? 'Active' : ui.filter});
+        setIssuesOpen(true);
+        void showAssistant?.();
+    };
     const closeIssues = () => {
+        queueHandled();
         setIssuesOpen(false);
         writePluginIssuesUi(workspace, {...readPluginIssuesUi(workspace), surface: 'tasks'});
         focusDestination.current = true;
@@ -350,6 +377,10 @@ export default function AiTaskWorkspace({workspace, eventDocument = document, vi
     }, []);
     const grouped = groups.map((_, i) => tasks.filter(task => taskStatus(task.activity)[0] === i));
     const attention = grouped[0];
+    // A queue awaiting an existing task's review is one decision, not two.
+    const queueAttention = queue?.needsAttention &&
+        !attention.some(task => queue.current && task.issueLink?.id === queue.current.id);
+    const needsCount = attention.length + (queueAttention ? 1 : 0);
     // Prefer a live run over a paused approval. Only the count spans tasks.
     const running = current.activity.isLoading && !current.activity.guideReviewPending ? current :
         grouped[1][0] || (current.activity.isLoading ? current : attention.find(task => task.activity.isLoading));
@@ -376,8 +407,8 @@ export default function AiTaskWorkspace({workspace, eventDocument = document, vi
     }, []);
     useEffect(() => {
         const owner = running || current;
-        onActivityChange?.({...owner.activity, taskTitle: owner.label, taskId: owner.id, needsCount: attention.length});
-    }, [current, running, attention.length, onActivityChange]);
+        onActivityChange?.({...owner.activity, taskTitle: owner.label, taskId: owner.id, needsCount});
+    }, [current, running, needsCount, onActivityChange]);
     useEffect(() => {
         virtualFS.aiCodingBusy = busy;
         window.electron?.aiCodingAgent?.setActivity?.(busy, busy ? {
@@ -433,8 +464,12 @@ export default function AiTaskWorkspace({workspace, eventDocument = document, vi
         select(task.id, taskDestination(task));
     };
     const next = () => {
-        if (!attention.length) return;
+        if (!needsCount) return;
         const index = attention.indexOf(current);
+        if (queueAttention && (!attention.length || (!issuesOpen && index === attention.length - 1))) {
+            openQueue();
+            return;
+        }
         const target = attention[(index + 1) % attention.length];
         openTask(target);
     };
@@ -452,7 +487,9 @@ export default function AiTaskWorkspace({workspace, eventDocument = document, vi
         setTasks(list => list.map(task => task.id === recipient ? {...task, requests, section: 'Conversation'} : task));
     }, [selectionFocusRequest]);
     useEffect(() => {
-        if (activityOpenRequest) openTask(running || attention[0] || current);
+        if (!activityOpenRequest) return;
+        if (!running && !attention.length && queueAttention) openQueue();
+        else openTask(running || attention[0] || current);
     }, [activityOpenRequest]);
     useEffect(() => {
         if (!visible || palette) return;
@@ -468,7 +505,7 @@ export default function AiTaskWorkspace({workspace, eventDocument = document, vi
                 e.preventDefault();
                 focusWindow();
                 setPalette(true);
-            } else if (e.altKey && !e.ctrlKey && !e.metaKey && attention.length &&
+            } else if (e.altKey && !e.ctrlKey && !e.metaKey && needsCount &&
                 (e.key.toLowerCase() === 'j' || (e.code === 'KeyJ' && !e.target.closest?.('input, textarea, [contenteditable]')))) {
                 e.preventDefault();
                 focusWindow();
@@ -491,7 +528,8 @@ export default function AiTaskWorkspace({workspace, eventDocument = document, vi
         select(target?.id || activeId, target?.section || 'Conversation');
     };
     return <div ref={root} className={styles.workspace} data-collapsed={collapsed} data-knowledge={knowledgeOpen} data-issues={issuesOpen}>
-        {monitor && createPortal(<TaskMonitor grouped={grouped} current={current}
+        {monitor && createPortal(<TaskMonitor grouped={grouped} current={current} needsCount={needsCount}
+            queue={queue} openQueue={() => openQueue()}
             openTask={task => {
                 closeIssues();
                 openTask(task);
@@ -505,10 +543,14 @@ export default function AiTaskWorkspace({workspace, eventDocument = document, vi
             </div>
             <button type="button" onClick={() => create(true)}><Icon icon="cube"/>Create plugin</button>
             <div className={styles.list}>
-                {groups.map((name, i) => grouped[i].length > 0 && <FdoDisclosure key={name} data-group={i}
+                {groups.map((name, i) => (i === 0 ? needsCount : grouped[i].length) > 0 && <FdoDisclosure key={name} data-group={i}
                     variant="compact" triggerClassName={styles.group} expanded={!folded[i]}
                     onExpandedChange={expanded => setFolded(previous => ({...previous, [i]: !expanded}))}
-                    summary={<>{name}<b>{grouped[i].length}</b></>}>
+                    summary={<>{name}<b>{i === 0 ? needsCount : grouped[i].length}</b></>}>
+                    {i === 0 && queueAttention && <button type="button" className={styles.item} onClick={() => openQueue()}>
+                        <span><span className={styles.itemTitle}>{queue.label}</span>
+                            <small><Icon icon="list" size={12}/>{queue.reason}</small></span>
+                    </button>}
                     {grouped[i].map(task => {
                         const [, status, icon] = taskStatus(task.activity);
                         return <button key={task.id} type="button" className={styles.item} title={task.label}
@@ -550,8 +592,8 @@ export default function AiTaskWorkspace({workspace, eventDocument = document, vi
                 {!utility && isUnusedDraft(current) && <button type="button" className={styles.dismiss}
                     aria-label="Dismiss empty draft" title="Dismiss empty draft" onClick={dismissDraft}><Icon icon="cross" size={15}/></button>}
                 <button type="button" className={styles.next} title="Next task needing attention (Alt+J)"
-                    aria-label={'Needs you (' + attention.length + ') · Next task'} onClick={next} disabled={!attention.length}>
-                    <Icon icon="notifications" size={14}/><span>Needs you</span>{attention.length}
+                    aria-label={'Needs you (' + needsCount + ') · Next task'} onClick={next} disabled={!needsCount}>
+                    <Icon icon="notifications" size={14}/><span>Needs you</span>{needsCount}
                 </button>
                 {!commandRef && <button type="button" title="Assistant commands (⌘/Ctrl+K)" aria-label="Assistant commands" onClick={() => setPalette(true)}><Icon icon="search" size={15}/></button>}
             </div>
@@ -562,6 +604,7 @@ export default function AiTaskWorkspace({workspace, eventDocument = document, vi
             {issuesOpen ? <div ref={frame} className={styles.frame} role="group" tabIndex={-1} aria-label={pluginName + ' · Issues'}>
                 <PluginIssuesWorkspace key={workspace} workspace={workspace} pluginName={pluginName} eventDocument={eventDocument}
                     visible={visible} onBackToTasks={closeIssues} files={workspaceFiles}
+                    queueRequest={queueRequest} onQueueRequestHandled={queueHandled}
                     repairController={repairController}
                     onLinkedRepair={result => openLinkedRepairTask({
                         taskId: result.taskId,
@@ -589,17 +632,15 @@ export default function AiTaskWorkspace({workspace, eventDocument = document, vi
                 aria-label={current.label + ' · ' + current.section}/>}
             {tasks.filter(task => task.mounted).map(task => <TaskSession key={task.id} {...props} task={task} active={task === current && !issuesOpen} visible={visible && !issuesOpen}
                 memoryDraft={memoryDraft} frame={frame} report={report} navigate={navigate} backToTask={backToTask} eventDocument={eventDocument}
-                knowledgeAttention={knowledgeOpen ? {count: attention.length, next} : undefined}
+                knowledgeAttention={knowledgeOpen ? {count: needsCount, next} : undefined}
+                onQueuePreview={openQueue} onOpenPluginIssue={openPluginIssue}
+                queueLabel={reviewLabel(task.requests?.repairBrief?.attemptId)}
                 writeGate={writeGate} workspaceBusy={busy}
                 repairRun={repairRun} repairController={repairController} onReviewRepairProposal={reviewRepairProposal}
-                onBackToIssue={task.issueLink ? () => {
-                    setIssuesOpen(true);
-                    writePluginIssuesUi(workspace, {...readPluginIssuesUi(workspace), surface: 'issues',
-                        selectedId: task.issueLink.id, pane: 'detail'});
-                } : undefined}/>)}
+                onBackToIssue={task.issueLink ? () => openPluginIssue(task.issueLink.id) : undefined}/>)}
         </div>
         {palette && <AssistantCommands close={() => setPalette(false)}
             onExecute={() => { focusDestination.current = true; }}
-            commands={assistantCommands({tasks, current, create, select, attention, next, shellCommands, openIssues})}/>}
+            commands={assistantCommands({tasks, current, create, select, attention, needsCount, next, shellCommands, openIssues})}/>}
     </div>;
 }

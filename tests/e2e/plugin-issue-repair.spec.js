@@ -3,7 +3,7 @@ const {launchElectronApp, closeElectronApp} = require('./helpers/electronApp');
 
 const decimalTests = require('../fixtures/plugin-issues/decimal-regression.cjs');
 
-async function repair({compilerError = false, regression = false, invalid = false, detached = false, attach = false, revise = false, next = false}, check) {
+async function repair({learning = false, compilerError = false, regression = false, invalid = false, detached = false, attach = false, revise = false, next = false}, check) {
     const app = await launchElectronApp(electron, {isolatedUserDataDir: true, env: {FDO_E2E_LIVE_AI: '0'}});
     let page;
     try {
@@ -47,6 +47,16 @@ async function repair({compilerError = false, regression = false, invalid = fals
         );
         const editor = await opening;
         await editor.waitForFunction(() => window.__editorTestApi?.getState().workspaceTreeIds.includes('/render.tsx'));
+        if (learning) {
+            const enabled = await editor.evaluate(async () => {
+                const memory = window.electron.aiCodingAgent.memory;
+                const state = await memory({op:'read'});
+                const next = await memory({op:'configure', enabled:true, token:state.token});
+                await memory({op:'learning', enabled:true, token:next.token});
+                return !!(await memory({op:'captureState'})).capture;
+            });
+            expect(enabled).toBe(true);
+        }
         const content = () => editor.evaluate(() => window.__editorTestApi.getFileContent('/logic.ts'));
         if (regression) await editor.evaluate(tests => {
             const api = window.__editorTestApi;
@@ -280,3 +290,61 @@ for (const detached of [false, true]) {
         });
     });
 }
+
+test('Review at 200% keeps one primary decision, an explained gate and a return path', async () => {
+    await repair({next: true, detached: true}, async ({button, page, app, before, content}) => {
+        const win = await app.browserWindow(page);
+        await win.evaluate(window => window.webContents.setZoomFactor(2));
+        await expect.poll(() => page.evaluate(() => window.innerWidth)).toBeLessThan(500);
+        const region = page.getByRole('region', {name: 'Review issue 1'});
+        const apply = button('Apply proposed changes');
+        await apply.scrollIntoViewIfNeeded();
+        await expect(apply).toBeInViewport();
+        await expect(region.locator('button[data-variant="primary"]:visible')).toHaveCount(1);
+        await expect(button('Verify and close')).toBeDisabled();
+        await expect(button('Verify and close')).toHaveAccessibleDescription(/.+/);
+        expect(await region.evaluate(el => el.scrollWidth <= el.clientWidth + 1)).toBe(true);
+        await button('Back to issue #1').click();
+        await expect(button('Review proposal')).toBeVisible();
+        expect(await content()).toBe(before);
+    });
+});
+
+test('a verified lesson follows its source issue and loses eligibility on reopen', async () => {
+    test.setTimeout(60000);
+    await repair({learning:true}, async ({button, page, editor, issue}) => {
+        await expect(button('Record manual check')).toBeVisible({timeout:22000});
+        const inspect = () => editor.evaluate(async () => {
+            const files = window.__editorTestApi.getState().filesKeys
+                .filter(path => path.startsWith('/') && !/^\/(node_modules|dist)\//.test(path))
+                .map(path => ({path,content:window.__editorTestApi.getFileContent(path)}))
+                .filter(file => typeof file.content === 'string');
+            const report = await window.electron.aiCodingAgent.memory({op:'issueLearning',files});
+            return report.lessons?.map(row => row.reason || 'verified') || report.error;
+        });
+        await expect.poll(inspect).toEqual(['Awaiting developer verification']);
+        await page.getByLabel(/Manual check for/).first().fill('Checked the displayed sum.');
+        await button('Record manual check').click();
+        await button('Confirm expected behavior').click();
+        await button('Verify and close').click();
+        await expect(button('Reopen issue')).toBeVisible();
+        await expect(page.getByText(/Verified repair · Local test guidance/)).toBeVisible();
+        await expect.poll(inspect).toEqual(['verified']);
+        await button('Reopen issue').click();
+        await expect.poll(inspect).toEqual(['Reopened · previous evidence is historical']);
+        expect((await issue()).status).toBe('open');
+        await button('Memory & Knowledge').click();
+        const section = page.getByLabel('Knowledge section', {exact:true});
+        if (await section.isVisible()) await section.selectOption('analytics');
+        else await button('Learning analytics').click();
+        const evidence = page.getByRole('region',{name:'Plugin repair evidence'});
+        await expect(evidence).toContainText('Issues with current verified lessons · 0 of 1');
+        await button('Inspect repair evidence').click();
+        await evidence.getByRole('button',{name:/Issue #1 · Reopened/}).click();
+        await expect(evidence).toContainText('1 related test file passed');
+        await evidence.getByRole('button',{name:/Issue #1 · Reopened/}).evaluate(node => node.scrollIntoView({block:'start'}));
+        await page.screenshot({path:test.info().outputPath('historical-evidence.png'),scale:'css'});
+        await button('Open issue #1').click();
+        await expect(page.getByRole('heading',{name:'Decimal addition',exact:true})).toBeVisible();
+    });
+});

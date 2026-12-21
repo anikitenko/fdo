@@ -8,6 +8,17 @@ Choose **Ask AI to fix**. Check the destination, collaborators, skills, files an
 
 Choose **Review brief**, then **Confirm linked task**. Changes to the issue, workspace, evidence or routing can require a fresh review. The host permits one active linked repair per plugin.
 
+## Work through a queue
+
+In **Issues → Queue**, choose a priority or add individual issues from their detail view. You can also type “Address all high-priority issues one by one, save progress and stop when you need me” and select **Preview issue queue**. The preview is local. Attachments on the original task stay there.
+
+1. Check the plugin, selected issues and **Skipped** reasons. Use the up and down buttons to order the issues. **Start queue** freezes the order. New issues stay outside this run.
+2. Review and confirm a separate brief for the current issue. Supply missing files or clarify the expected result first. The queue shares the plugin's single repair slot with manually started repairs.
+3. Return from **Review** with **View queue**, or select the queue in the editor task monitor. Resolve outstanding decisions in **Needs you**. After **Verify and close**, choose **Resume queue** to review the next issue. Prior approval never authorizes another dispatch.
+4. **Pause queue** preserves the current checkpoint. To stop the actual provider request, use the linked repair's stop control. **Stop queue** ends the sequence and leaves the issues available individually. Removing a waiting item only skips it in this run.
+
+After a restart, review the restored queue and any changed issues before resuming. The summary links to verified, pending, skipped and interrupted work. Reopening a verified issue makes its earlier result historical. It does not put it back in the run.
+
 ## Recover an interrupted repair
 
 Open **Issues** and select the linked repair. Check the saved files and pending question before choosing **Resume**. Restarting FDO does not authorize another provider call. After an SDK change, review the guide update before resuming. A preflight block may mean no request reached the provider.
@@ -43,6 +54,14 @@ When tests block Apply, choose **Add failed checks to feedback**. Review the tes
 - Check every criterion against the applied files. Record manual observations for criteria without an automated check. Confirm the expected behavior, then choose **Verify and close**.
 - A later workspace edit invalidates verification. Undo requires the applied workspace to remain unchanged and waits for the snapshot restore. Reopening retains the earlier decision as history.
 
+## Inspect a verified repair
+
+Open **Memory & Knowledge → Learning analytics → Inspect repair evidence**. The review inbox links the issue, attempt, acceptance criteria, file scope, versions and check results. Use **Open issue** for the source or **Inspect memory** for the retained record. The counts separate unique issues from attempts. Recurrence counts issues with multiple failed attempts, including retained rejected proposals.
+
+A verified lesson can help rank regression tests within this plugin. It requires current developer verification, passing checks, matching workspace and dependencies, and available evidence. A reopening, rollback, changed dependency or withdrawn evidence removes support. A later verified repair can restore it. Independent repairs are assessed separately. No lesson authorizes Apply or closes an issue.
+
+**Disable lesson** withdraws a suggestion. Memory retention and deletion leave the issue intact. If learning is off or storage is full, the review still works and reports why learning was skipped. Issue details and local evidence are never promoted automatically.
+
 ## Regression coverage
 
 | Epic issue | Checks |
@@ -53,6 +72,8 @@ When tests block Apply, choose **Add failed checks to feedback**. Review the tes
 | #123 | Empty scope, device chooser, cancellation, chip removal, redaction and outbound request contents |
 | #124 | Multi-file responses, partial progress, interruption, host refusal, stale context, storage failure and SDK preflight |
 | #125 | Invalid TypeScript, precision regressions, failed-check feedback in both windows, Apply, Request changes, manual verification, edits before closure, Undo and reopen |
+| #126 | Priority preview, keyboard ordering, simultaneous starts, restart, isolated evidence, clarification, verification, pause, stop and plugin isolation |
+| #127 | Duplicate results, revalidation, changed workspace, skills, SDK and evidence, independent proof, memory limits, recurrence and navigation back to the issue |
 
 Run the production build before Electron tests. The linked repair tests use isolated profiles and deterministic proposals. The guide test uses the real Gateway with an offline transport and checks both request count and payload markers. These tests require no live provider credentials.
 
