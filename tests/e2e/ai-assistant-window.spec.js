@@ -362,7 +362,10 @@ test('floating assistant preserves its draft, shares the IDE session, and redock
             await expect(working.getByRole('button', {name: 'Stop', exact: true})).toBeInViewport();
         };
         await checkMonitor();
+        const dots = working.getByRole('status',{name:'Agent working'});
+        await expect(dots).toBeInViewport();
         await monitor.evaluate(element => { element.previousElementSibling.scrollTop = 120; });
+        await expect(dots).toHaveCount(0);
         await monitor.getByRole('button', {name: 'View execution details'}).click();
         await expect(execution).toBeVisible();
         await working.getByRole('button', {name: 'Back to conversation', exact: true}).click();
@@ -371,6 +374,7 @@ test('floating assistant preserves its draft, shares the IDE session, and redock
         await working.getByRole('button', {name: 'Jump to latest', exact: true}).click();
         await expect.poll(bottomGap).toBeLessThanOrEqual(1);
         await expect(working.getByRole('button', {name: 'Jump to latest', exact: true})).toHaveCount(0);
+        await expect(dots).toBeInViewport();
         await app.evaluate(({BrowserWindow}) => {
             BrowserWindow.getAllWindows().find(window => window.webContents.getURL() === 'about:blank').setContentSize(360, 500);
         });
@@ -420,9 +424,12 @@ test('floating assistant preserves its draft, shares the IDE session, and redock
         await expect(editor.getByRole('button', {name: 'Stop', exact: true})).toHaveCount(0);
         await switchTask(editor, 'workspace');
         await expect(editor.getByRole('button', {name: 'Stop', exact: true})).toBeVisible();
+        await expect(editor.getByRole('status',{name:'Agent working'})).toBeInViewport();
         await transcript.evaluate(panel => { panel.scrollTop = 100; });
         const jump = editor.getByRole('button', {name: 'Jump to latest', exact: true});
         await expect(jump).toBeInViewport();
+        await expect(editor.getByRole('status',{name:'Agent working'})).toHaveCount(0);
+        await editor.screenshot({path:testInfo.outputPath('jump-to-latest.png'),scale:'css'});
         await reply(1, longReply + 'The entry point is intact.');
         await expect(editor.getByTestId('ai-coding-response')).toContainText('The entry point is intact.');
         await expect.poll(() => transcript.evaluate(panel => panel.scrollTop)).toBe(100);

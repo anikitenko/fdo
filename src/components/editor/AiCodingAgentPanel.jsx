@@ -71,7 +71,7 @@ import {workspaceAuthoringContract} from '../../utils/sdk/pluginAuthoringContrac
 import {NewTask, Execution, Checks, ChangeReview, Handoff, SavedFileReply, VerificationAttempts} from './AssistantFlow';
 import {openPluginIssueCapture} from './utils/pluginIssueCapture';
 import {previewChanges} from './utils/assistantReview';
-import {RecoveryShortcut, AssistantComposer, AssistantMark, ConversationStart, ConversationThreadMarkers} from './AssistantConversation';
+import {RecoveryShortcut, AssistantComposer, AssistantMark, ConversationStart, ConversationTail, ConversationThreadMarkers} from './AssistantConversation';
 import {FdoOptionList, fdoOptionId} from '../common/FdoOptionList';
 import {FdoEmptyState} from '../common/FdoSections';
 import {FdoMessageBubble} from '../common/FdoMessageBubble';
@@ -7240,6 +7240,14 @@ ${problemsContext}`);
             </div>}
 
             <div className={classnames(styles["panel-content"], writeGate && emptyThread && conversationView && styles.newConversation)}>
+                {writeGate && conversationView && <ConversationThreadMarkers threads={conversationThreads} panelRef={panelContentRef}
+                    onSelect={id => {
+                        const panel = panelContentRef.current;
+                        const target = panel?.ownerDocument.getElementById(id);
+                        if (!target || !panel.contains(target)) return;
+                        if (panel.clientHeight) panel.scrollTop += target.getBoundingClientRect().top - panel.getBoundingClientRect().top - 16;
+                        else target.scrollIntoView?.({block: 'start'});
+                    }}/>}
             {repairBrief?.issueNumber && !reviewView && !repairRun && onBackToIssue && <div className={styles.returnBar}>
                 <FdoButton onClick={onBackToIssue}><Icon icon="arrow-left" size={13} aria-hidden="true"/>
                     Back to issue #{repairBrief.issueNumber}
@@ -7388,14 +7396,6 @@ ${problemsContext}`);
             <div className={styles.taskSection} hidden={!conversationView}>
             {(!writeGate || conversation.length > 0 || historyWarning) && <section aria-label="Conversation history" data-testid="ai-conversation-history" className={styles["conversation-history"]}>
 
-                {writeGate && <ConversationThreadMarkers threads={conversationThreads} panelRef={panelContentRef}
-                    onSelect={id => {
-                        const panel = panelContentRef.current;
-                        const target = panel?.ownerDocument.getElementById(id);
-                        if (!target || !panel.contains(target)) return;
-                        if (panel.clientHeight) panel.scrollTop += target.getBoundingClientRect().top - panel.getBoundingClientRect().top - 16;
-                        else target.scrollIntoView?.({block: 'start'});
-                    }}/>}
                 <FdoDisclosure className={styles['request-help']} defaultOpen={!!writeGate || eventDocument === document} hideTrigger={!!writeGate} summary={<>Conversation history{conversation.length ? ` (${conversation.length})` : ''}</>}>
                 <p hidden={!!writeGate} className={styles["conversation-note"]}>FDO keeps this plugin’s chat on this computer so you can return to it later. Recent messages are sent to your selected AI assistant with follow-up requests.</p>
                 {historyWarning && <Callout intent="warning">{historyWarning}</Callout>}
@@ -8023,11 +8023,9 @@ ${problemsContext}`);
                 )}
             </div>
             </div>
-            {writeGate && conversationView && showLatest && <div className={styles.jumpLatest}>
-                <FdoButton onClick={() => { jumpToLatest(); panelContentRef.current?.focus({preventScroll: true}); }}>
-                    <Icon icon="arrow-down" size={13} aria-hidden="true"/> Jump to latest
-                </FdoButton>
-            </div>}
+            {writeGate && conversationView && <ConversationTail away={showLatest}
+                working={isLoading && !decision && !skillReview && !manifestApproval && !policy.pending}
+                onJump={() => { jumpToLatest(); panelContentRef.current?.focus({preventScroll: true}); }}/>}
             <Alert
                 isOpen={dialogsVisible && isResetConversationOpen}
                 intent="warning"

@@ -59,11 +59,24 @@ export function RecoveryShortcut({panelRef, label, onReview}) {
     </div>;
 }
 
+// Use one location for progress and navigation. Only the arrow is interactive.
+export function ConversationTail({working, away, onJump}) {
+    if (!working && !away) return null;
+    return <div className={styles.tail} data-working={working || undefined}>
+        {away ? <FdoIconButton label="Jump to latest" icon="arrow-down" iconSize={17}
+            className={styles.tailButton} onClick={onJump}/> :
+            <span className={styles.working} role="status" aria-label="Agent working">
+                <span aria-hidden="true"/><span aria-hidden="true"/><span aria-hidden="true"/>
+            </span>}
+    </div>;
+}
+
 export function ConversationThreadMarkers({threads = [], panelRef, onSelect}) {
     const rail = React.useRef(null);
     const [active, setActive] = React.useState(0);
     const [hover, setHover] = React.useState(null);
     const [visible, setVisible] = React.useState(true);
+    const [limit, setLimit] = React.useState(null);
     React.useLayoutEffect(() => {
         const panel = panelRef?.current;
         if (!panel || threads.length < 2) return;
@@ -74,9 +87,9 @@ export function ConversationThreadMarkers({threads = [], panelRef, onSelect}) {
             frame = null;
             if (!panel.clientHeight) return;
             const top = panel.getBoundingClientRect().top + 36;
-            // Measure the messages, never the rail itself (it can be taller).
-            const body = targets[0]?.closest('[data-fdo-disclosure]');
-            if (body) setVisible(body.offsetHeight > panel.clientHeight);
+            // Include the latest response, which may follow the saved turns.
+            setVisible(panel.scrollHeight > panel.clientHeight + 24);
+            setLimit(Math.max(24, panel.clientHeight - 36));
             let index = 0;
             targets.forEach((target, i) => {
                 if (target && target.getBoundingClientRect().top <= top) index = i;
@@ -86,7 +99,7 @@ export function ConversationThreadMarkers({threads = [], panelRef, onSelect}) {
         const schedule = () => { if (frame == null) frame = view.requestAnimationFrame(measure); };
         const observer = view.ResizeObserver && new view.ResizeObserver(schedule);
         observer?.observe(panel);
-        if (targets[0]?.parentElement) observer?.observe(targets[0].parentElement);
+        if (panel.firstElementChild) observer?.observe(panel.firstElementChild);
         panel.addEventListener('scroll', schedule);
         measure();
         return () => {
@@ -101,7 +114,7 @@ export function ConversationThreadMarkers({threads = [], panelRef, onSelect}) {
         if (!list || list.contains(list.ownerDocument.activeElement)) return;
         const item = list.children[current];
         if (item) list.scrollTop = item.offsetTop - (list.clientHeight - item.offsetHeight) / 2;
-    }, [current, visible]);
+    }, [current, visible, limit]);
     if (threads.length < 2 || !visible) return null;
     const move = (event, index) => {
         const next = {ArrowDown: index + 1, ArrowUp: index - 1, Home: 0, End: threads.length - 1}[event.key];
@@ -110,7 +123,7 @@ export function ConversationThreadMarkers({threads = [], panelRef, onSelect}) {
         rail.current.children[Math.max(0, Math.min(next, threads.length - 1))].focus();
     };
     const preview = (button, index) => setHover({index, y: button.getBoundingClientRect().top - rail.current.getBoundingClientRect().top});
-    return <nav className={styles.threadMarkers} aria-label="Conversation threads">
+    return <nav className={styles.threadMarkers} aria-label="Conversation threads" style={limit ? {'--rail-limit':limit + 'px'} : undefined}>
         <div ref={rail} className={styles.threadList} onScroll={() => setHover(null)}>
             {threads.map((thread, index) => <button key={thread.id} type="button"
                 aria-label={'Jump to thread ' + (index + 1)} aria-controls={thread.id}
@@ -119,7 +132,7 @@ export function ConversationThreadMarkers({threads = [], panelRef, onSelect}) {
                 onMouseEnter={event => preview(event.currentTarget, index)} onMouseLeave={() => setHover(null)}
                 onFocus={event => preview(event.currentTarget, index)} onBlur={() => setHover(null)}
                 onClick={() => { setActive(index); setHover(null); onSelect(thread.id); }}>
-                <span aria-hidden="true"/>
+                <span aria-hidden="true" data-distance={Math.min(4, Math.abs(index - (hover?.index ?? current)))}/>
             </button>)}
         </div>
         {hover && threads[hover.index]?.title && <span aria-hidden="true" className={styles.threadPreview}

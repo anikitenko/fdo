@@ -15,36 +15,44 @@
 .threadMarkers {
     position: sticky;
     top: 16px;
-    grid-area: 1 / 1;
     align-self: start;
+    flex: none;
+    width: 28px;
+    height: 0;
+    margin-inline-start: -36px;
     z-index: 2;
 }
 .threadList {
     position: relative;
-    max-height: min(48vh, 320px);
+    max-height: min(var(--rail-limit, 48vh), 320px);
     overflow-y: auto;
     scrollbar-width: none;
 }
 .threadMarkers button {
     display: grid;
-    place-items: center;
-    width: 24px;
-    height: 26px;
-    padding: 0;
+    align-items: center;
+    justify-items: start;
+    width: 28px;
+    height: 24px;
+    padding: 0 3px;
     border: 0;
     border-radius: 6px;
     background: transparent;
     cursor: pointer;
 }
 .threadMarkers button span {
-    width: 2px;
-    height: 13px;
+    width: 6px;
+    height: 2px;
     border-radius: 2px;
     background: var(--coding-muted);
     opacity: .5;
-    transition: opacity 120ms ease;
+    transition: opacity 120ms ease, width 140ms ease;
 }
-.threadMarkers button[aria-current] span { width: 3px; height: 19px; background: var(--coding-accent); }
+.threadMarkers [data-distance="3"] { width: 9px; }
+.threadMarkers [data-distance="2"] { width: 12px; }
+.threadMarkers [data-distance="1"] { width: 16px; }
+.threadMarkers [data-distance="0"], .threadMarkers button[aria-current] span { width: 22px; }
+.threadMarkers button[aria-current] span { opacity: 1; background: var(--coding-accent); }
 .threadMarkers button:is(:hover, :focus-visible) { background: var(--coding-rail); }
 .threadMarkers button:is(:hover, :focus-visible) span { opacity: 1; }
 .threadMarkers button:focus-visible { outline: 2px solid var(--fdo-focus); outline-offset: -2px; }
@@ -174,4 +182,62 @@
     .tools { grid-template-columns: minmax(0, 1fr); }
     .tools button.send[data-variant] { min-height: 36px; }
     .actionLabel { display: inline; }
+}
+
+.tail {
+    position: sticky;
+    bottom: 8px;
+    margin-top: auto;
+    display: flex;
+    justify-content: center;
+    align-items: flex-end;
+    flex: none;
+    height: 0;
+    pointer-events: none;
+    z-index: 2;
+}
+.tail[data-working] { height: 44px; }
+.tail button.tailButton[data-variant], .working {
+    box-sizing: border-box;
+    width: 36px;
+    height: 36px;
+    color: var(--coding-ink);
+    background: var(--coding-entry);
+    border: 1px solid var(--coding-line);
+    border-radius: 50%;
+    box-shadow: 0 2px 8px #0002;
+}
+.tail button.tailButton[data-variant] { pointer-events: auto; }
+.tail button.tailButton[data-variant]:enabled:hover {
+    background: var(--coding-rail);
+    color: var(--coding-accent);
+    border-color: var(--coding-accent);
+}
+.tail button.tailButton:active { transform: translateY(1px); }
+.working {
+    display: inline-flex;
+    align-items: center;
+    justify-content: center;
+    gap: 4px;
+    width: 44px;
+    border-radius: 20px;
+}
+.working > span {
+    width: 4px;
+    height: 4px;
+    border-radius: 50%;
+    background: var(--coding-accent);
+}
+@media (prefers-reduced-motion: no-preference) {
+    .working > span { animation: assistantPulse 1.2s ease-in-out infinite; }
+    .working > span:nth-child(2) { animation-delay: .14s; }
+    .working > span:nth-child(3) { animation-delay: .28s; }
+}
+@keyframes assistantPulse {
+    0%, 60%, 100% { opacity: .5; }
+    30% { opacity: 1; transform: translateY(-2px); }
+}
+@media (forced-colors: active) {
+    .threadMarkers button span, .working > span { background: ButtonText; }
+    .threadMarkers button[aria-current] span { background: Highlight; }
 }

@@ -657,23 +657,6 @@
     font: inherit;
     line-height: 1.5;
 }
-.jumpLatest {
-    position: sticky;
-    bottom: 8px;
-    display: flex;
-    justify-content: center;
-    align-items: flex-end;
-    height: 0;
-    flex: none;
-    z-index: 2;
-    pointer-events: none;
-}
-.jumpLatest button[data-variant] {
-    pointer-events: auto;
-    border-radius: 18px;
-    background: var(--coding-entry);
-    box-shadow: 0 2px 10px #0002;
-}
 .returnBar {
     position: sticky;
     top: 0;
@@ -745,11 +728,8 @@
     max-height: none;
     overflow: visible;
 }
-.workbench .conversation-history:has(> nav[aria-label="Conversation threads"]) {
-    display: grid;
-    grid-template-columns: 24px minmax(0, 1fr);
-    column-gap: 8px;
-    align-items: start;
+.workbench .panel-content:has(> nav[aria-label="Conversation threads"]) {
+    padding-inline-start: 32px;
 }
 .workbench .conversation-history > [data-fdo-disclosure] { grid-column: 2; grid-row: 1; min-width: 0; margin: 0; padding: 0; border: none; }
 .workbench .conversation-message[data-role="user"] { scroll-margin-block-start: 16px; }

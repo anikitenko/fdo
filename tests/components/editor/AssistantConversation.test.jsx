@@ -1,7 +1,7 @@
 import {contextOptions, readAttachments} from '../../../src/components/editor/PromptContext';
 import React from 'react';
 import {fireEvent, render, screen, within} from '@testing-library/react';
-import {AssistantComposer, ConversationThreadMarkers} from '../../../src/components/editor/AssistantConversation';
+import {AssistantComposer, ConversationTail, ConversationThreadMarkers} from '../../../src/components/editor/AssistantConversation';
 
 const model = {id: 'a', name: 'Test', model: 'Example'};
 
@@ -59,6 +59,8 @@ test('markers have one tab stop and support keyboard previews without jumping un
     rerender(<ConversationThreadMarkers threads={[{id: 'first'}, {id: 'next', title: 'Fix rounding'}]} onSelect={onSelect}/>);
     const [first, next] = screen.getAllByRole('button');
     expect(first).toHaveAttribute('tabindex', '0');
+    expect(first.firstElementChild).toHaveAttribute('data-distance','0');
+    expect(next.firstElementChild).toHaveAttribute('data-distance','1');
     expect(next).toHaveAttribute('tabindex', '-1');
     fireEvent.keyDown(first, {key: 'End'});
     expect(next).toHaveFocus();
@@ -93,4 +95,20 @@ test('image limits and text-only capability checks run before decoding', async (
     await expect(readAttachments([picture], [], false, true)).rejects.toThrow('text only');
     await expect(readAttachments([picture], [], true, false)).rejects.toThrow('One image');
     await expect(readAttachments([{...picture, size: 6 * 1024 * 1024}], [], false, false)).rejects.toThrow('5 MB');
+});
+
+test('the conversation tail gives unread activity priority over progress and leaves no idle control', () => {
+    const onJump = jest.fn();
+    const tail = (working, away) => <ConversationTail working={working} away={away} onJump={onJump}/>;
+    const {rerender} = render(tail(true,false));
+    expect(screen.getByRole('status',{name:'Agent working'}).children).toHaveLength(3);
+    expect(screen.queryByRole('button')).toBeNull();
+    rerender(tail(true,true));
+    expect(screen.queryByRole('status')).toBeNull();
+    fireEvent.click(screen.getByRole('button',{name:'Jump to latest'}));
+    expect(onJump).toHaveBeenCalledTimes(1);
+    rerender(tail(false,true));
+    expect(screen.getByRole('button',{name:'Jump to latest'})).toBeVisible();
+    rerender(tail(false,false));
+    expect(screen.queryByRole('button')).toBeNull();
 });
