@@ -2,6 +2,8 @@
 
 FDO keeps one active task per editor workspace, Chat with AI session or installed plugin. A task belongs to its caller. Opening a task does not start a model request, authorize a file change or make another caller’s history available.
 
+See [Adaptive repair](AI_GATEWAY_ADAPTIVE_REPAIR.md) for the observation contract, dependency order and offline checks.
+
 ## How the desktop Gateway works
 
 [Explore the diagram on the FDO website](https://fdo.alexvwan.me/ai-coding.html#ai-gateway) · [Response formats and recovery limits](AI_CODING_AGENT.md#fdo-ai-gateway-response-protocol) · [Implementation epic #66](https://github.com/anikitenko/fdo/issues/66)

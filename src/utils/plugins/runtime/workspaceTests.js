@@ -142,20 +142,33 @@ function formatSpawnError(error) {
     return error.message || String(error);
 }
 
-async function executeNodeTestFiles(compiledDir, compiledTestFiles, nodeModulesPath, timeoutMs, host) {
+async function executeNodeTestFiles(compiledDir, compiledTestFiles, nodeModulesPath, timeoutMs, host, publicStrings) {
     const reporter = path.join(path.dirname(compiledDir), 'fdo-results.cjs');
     const resultsPath = path.join(path.dirname(compiledDir), 'fdo-results.jsonl');
-    await fs.writeFile(reporter, `module.exports = async function* (events) {
+    // Host-supplied public labels only. Never persist arbitrary string operands.
+    const labels = Array.isArray(publicStrings) ? publicStrings.filter(value =>
+        typeof value === 'string' && /^[a-zA-Z]{0,16}$/.test(value) &&
+        !/secret|token|passw|credential|bearer|auth|apikey/i.test(value)).slice(0, 64) : [];
+    await fs.writeFile(reporter, `const labels = new Set(${JSON.stringify(labels)});
+    module.exports = async function* (events) {
         for await (const event of events) if (event.type === 'test:pass' || event.type === 'test:fail') {
             const {name, file, skip, todo} = event.data;
             const cause = event.data.details?.error?.cause;
-            // Keep the two numbers for review without forwarding arbitrary
-            // assertion payloads, source, or stacks. JSON loses -0 and NaN.
+            // JSON loses -0 and NaN. Keep the legacy numeric pair for Review.
+            // Only small scalar assertion values may enter the typed channel.
             const numberText = value => Object.is(value, -0) ? '-0' : String(value);
             const comparison = cause?.code === 'ERR_ASSERTION' && cause.operator === 'strictEqual'
                 && typeof cause.actual === 'number' && typeof cause.expected === 'number'
                 ? {actual: numberText(cause.actual), expected: numberText(cause.expected)} : null;
-            const record = JSON.stringify({name, file, ...(comparison ? {comparison} : {}), ...(event.data.details?.error ? {message: event.data.details.error.message} : {}), passed: event.type === 'test:pass', skipped: !!skip, todo: !!todo}) + "\\n";
+            const scalar = value => typeof value === 'number' ? {type:'number', value:numberText(value)}
+                : labels.has(value) ? {type:'string', value} : null;
+            const assertion = cause?.code === 'ERR_ASSERTION';
+            const pair = assertion && cause.operator === 'strictEqual' && !comparison &&
+                scalar(cause.actual) && scalar(cause.expected)
+                ? {actual:scalar(cause.actual), expected:scalar(cause.expected)} : comparison;
+            const kind = event.type !== 'test:fail' || skip || todo ? null : assertion ? 'assertion'
+                : event.data.details?.error?.failureType === 'testCodeFailure' ? 'runtime' : null;
+            const record = JSON.stringify({name, file, ...(pair ? {comparison:pair} : {}), ...(kind ? {failureKind:kind} : {}), ...(event.data.details?.error ? {message: event.data.details.error.message} : {}), passed: event.type === 'test:pass', skipped: !!skip, todo: !!todo}) + "\\n";
             ${host.restricted ? 'require("node:fs").appendFileSync(' + JSON.stringify(resultsPath) + ', record);' : ''}
             yield record;
         }
@@ -239,7 +252,7 @@ async function executeNodeTestFiles(compiledDir, compiledTestFiles, nodeModulesP
     });
 }
 
-export async function runWorkspaceTests(latestContent, {timeoutMs} = {}, host) {
+export async function runWorkspaceTests(latestContent, {timeoutMs, publicStrings} = {}, host) {
     const files = collectPluginWorkspaceFiles(latestContent);
     const testFiles = files.map((file) => file.path).filter(isPluginTestFile);
 
@@ -267,7 +280,7 @@ export async function runWorkspaceTests(latestContent, {timeoutMs} = {}, host) {
         await fs.mkdir(sdkScope, {recursive: true});
         await fs.symlink(path.resolve(nodeModulesPath, '@anikitenko', 'fdo-sdk'),
             path.join(sdkScope, 'fdo-sdk'), process.platform === 'win32' ? 'junction' : 'dir');
-        const result = await executeNodeTestFiles(compiledDir, compiledTestFiles, nodeModulesPath, timeoutMs, host);
+        const result = await executeNodeTestFiles(compiledDir, compiledTestFiles, nodeModulesPath, timeoutMs, host, publicStrings);
         // esbuild reports canonical paths even when Electron supplied a Windows
         // short temp path. macOS source maps may also repeat the /private alias.
         const normalize = value => process.platform === 'darwin'

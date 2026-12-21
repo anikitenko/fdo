@@ -178,3 +178,10 @@ test('separate files can be combined, but the developer can decline every candid
     expect(options.ask.mock.calls[0][0].options[0]).toBe('Use Combined changes');
     expect(options.validate.mock.calls[2][0]).toEqual([file(first), file('new', '/notes.md')]);
 });
+test('candidate observations stay outside peer prompts and published review events', async () => {
+    const options = fixture({validate:async()=>({...ok, observations:[{local:'private measurement'}]})});
+    await evaluateCandidates(options);
+    expect(options.publish).toHaveBeenCalledTimes(1);
+    expect(options.publish.mock.calls[0][0].final).toEqual(ok);
+    expect(JSON.stringify([options.request.mock.calls, options.publish.mock.calls])).not.toContain('private measurement');
+});

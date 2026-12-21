@@ -81,7 +81,15 @@ export function typecheckPluginWorkspace(latestContent, nodeModules = getHostPlu
     const unusedCodes = new Set([6133, 6192, 6196]);
     const warnings = findings.filter(item => unusedCodes.has(item.code));
     const diagnostics = findings.filter(item => !unusedCodes.has(item.code));
-    return {success: diagnostics.length === 0, diagnostics, warnings, compilerVersion: requireRuntime('typescript').version};
+    // The installed SDK can differ from the requested manifest range.
+    // Missing package metadata must never change a typecheck result.
+    let sdkVersion;
+    try {
+        const manifest = path.join(nodeModules, '@anikitenko/fdo-sdk/package.json');
+        sdkVersion = JSON.parse(fs.readFileSync(manifest, 'utf8')).version;
+    } catch { /* Unknown SDK. */ }
+    return {success: diagnostics.length === 0, diagnostics, warnings, compilerVersion: requireRuntime('typescript').version,
+        ...(typeof sdkVersion === 'string' && {sdkVersion})};
 }
 
 // A scoped repair sees the entire latest candidate, but owns only its file's

@@ -1,3 +1,4 @@
+import {collectRepairObservations} from '../../../utils/ai/gateway/repairObservations';
 import {validatePublishingChange} from './publishingValidation';
 import {validateAiDeploymentChanges,workspaceDeployment} from '../../../utils/plugins/deployment/workspaceDeployment';
 import {validatePluginAcceptanceCriteria, readPluginAcceptanceCriteria} from '../../../utils/plugins/authoring/pluginAcceptanceCriteria';
@@ -13,7 +14,7 @@ const fingerprint = files => JSON.stringify(files.map(({path, content}) => [path
 
 // Compile a detached candidate, including retained dependencies. Never mutate
 // editor models while awaiting a build, and never apply over concurrent edits.
-export async function validateAiWorkspaceCandidate({files, workspaceFiles, readWorkspace, checkPublishing, publishingReport, newPlugin, build, typecheck, runTests, staticOnly = false, requireTestEvidence = false, requiredInteractionPaths = [], requiredTestRuns = [], onTypeFailure, onTestResults, onTestStart, onTestFailure, assertActive, checkpoint, onUnavailable, onVerification = () => {}}) {
+export async function validateAiWorkspaceCandidate({files, workspaceFiles, readWorkspace, checkPublishing, publishingReport, newPlugin, build, typecheck, runTests, staticOnly = false, requireTestEvidence = false, requiredInteractionPaths = [], requiredTestRuns = [], onTypeFailure, onTestResults, onTestStart, onTestFailure, assertActive, checkpoint, onUnavailable, observation, onVerification = () => {}}) {
     const report = {
         changedPaths: files.map(file => file.path),
         checks: [
@@ -28,7 +29,8 @@ export async function validateAiWorkspaceCandidate({files, workspaceFiles, readW
         ],
     };
     const emit = () => { try { onVerification(JSON.parse(JSON.stringify(report))); } catch { /* Observation cannot authorize or block application. */ } };
-    let unavailable;
+    let unavailable, missingRunner, tests, compiler, sdk, interrupted;
+    const restoredChecks = [];
     const update = (id, status, detail = '') => {
         Object.assign(report.checks.find(check => check.id === id), {status, detail: String(detail).slice(0, 12000)});
         emit();
@@ -41,6 +43,7 @@ export async function validateAiWorkspaceCandidate({files, workspaceFiles, readW
         const assertCurrent = () => {
             assertActive();
             if (fingerprint(readWorkspace()) !== before) {
+                interrupted = {stage: report.checks.find(check => check.status === 'running')?.id, outcome:'stale'};
                 throw new Error('Workspace changed during AI validation. No generated files were applied; retry using the current workspace.');
             }
         };
@@ -88,7 +91,11 @@ export async function validateAiWorkspaceCandidate({files, workspaceFiles, readW
             await checkpoint.passed(step);
             assertCurrent();
         };
-        const restored = step => checkpoint?.completed.includes(step);
+        const restored = step => {
+            if (!checkpoint?.completed.includes(step)) return false;
+            restoredChecks.push(step);
+            return true;
+        };
         if (restored('types')) update('types', 'passed', 'Verified on this saved proposal.');
         else {
             update('types', 'running');
@@ -99,11 +106,14 @@ export async function validateAiWorkspaceCandidate({files, workspaceFiles, readW
             }
             const types = await typecheck({latestContent: Object.fromEntries(candidate.map(file => [file.path, file.content]))});
             assertCurrent();
+            sdk = types?.sdkFingerprint || types?.sdkVersion;
             if (types?.success !== true) {
+                compiler = types?.diagnostics;
+                if (!compiler?.length) missingRunner = 'types';
                 const diagnostics = types?.diagnostics?.length ? types.diagnostics.map(item =>
                     `${item.path || 'TypeScript environment'}:${item.line}:${item.column}: TS${item.code}: ${item.message}`)
                     : [`TypeScript check failed: ${types?.error || 'No successful result returned.'}`];
-                onTypeFailure?.(diagnostics);
+                onTypeFailure?.(diagnostics, compiler);
                 update('types', 'failed', diagnostics.join('\n'));
                 errors.push(...diagnostics);
             } else {
@@ -154,11 +164,16 @@ export async function validateAiWorkspaceCandidate({files, workspaceFiles, readW
             } catch (failure) {
                 assertCurrent();
                 const message = String(failure?.message || failure).slice(0, 6000);
+                if (failure?.name === 'AbortError' || failure?.cancelled) interrupted = {stage:'tests', outcome:'cancelled'};
+                missingRunner = 'tests';
                 onTestFailure?.([], {runnerUnavailable: true});
                 update('tests', 'failed', message);
                 return [message];
             }
             assertCurrent();
+            tests = testResult;
+            if (!testResult || testResult.runnerUnavailable === true ||
+                (!testResult.skipped && !testResult.results?.length)) missingRunner = 'tests';
             onTestResults?.(testResult);
             if (testResult?.success !== true || testResult?.skipped) {
                 onTestFailure?.(testResult?.results || [], {runnerUnavailable: isMissingTestSdk(testResult?.output || testResult?.error || '')});
@@ -172,11 +187,11 @@ export async function validateAiWorkspaceCandidate({files, workspaceFiles, readW
                 const results = Array.isArray(testResult.results) ? testResult.results : [];
                 const executed = new Set(results.filter(row => row?.passed === true && !row.skipped && !row.todo && row.name)
                     .map(row => row.file));
-                const missing = candidate.filter(file => isGeneratedTestFile(file.path) && !executed.has(file.path));
+                const withoutPass = candidate.filter(file => isGeneratedTestFile(file.path) && !executed.has(file.path));
                 const failed = results.some(row => row?.passed !== true && !row?.skipped && !row?.todo);
-                if (missing.length || failed) {
+                if (withoutPass.length || failed) {
                     const message = failed ? 'A candidate test failed despite a successful runner status.'
-                        : 'No passing execution evidence for ' + missing.map(file => file.path).join(', ') + '.';
+                        : 'No passing execution evidence for ' + withoutPass.map(file => file.path).join(', ') + '.';
                     onTestFailure?.(results);
                     update('tests', 'failed', message);
                     return [message];
@@ -213,12 +228,24 @@ export async function validateAiWorkspaceCandidate({files, workspaceFiles, readW
         return [];
     } catch (error) {
         const running = report.checks.find(check => check.status === 'running');
-        if (running) update(running.id, 'failed', error.message);
+        if (running) {
+            const cancelled = error?.name === 'AbortError' || error?.cancelled || error?.code === 'CANCELLED';
+            interrupted ??= {stage:running.id, outcome:cancelled ? 'cancelled' :
+                error?.code === 'STALE_WORKSPACE' ? 'stale' : 'unavailable'};
+            update(running.id, 'failed', error.message);
+        }
         throw error;
     } finally {
         report.checks.filter(check => check.status === 'pending').forEach(check => {
             check.status = 'blocked'; check.detail = 'An earlier verification step did not complete successfully.';
         });
+        if (observation) {
+            report.observations = collectRepairObservations({...observation, workspaceFiles, files,
+                sdk: observation.sdk || sdk}, {
+                checks: report.checks, tests, diagnostics:compiler, requireTestEvidence, requiredTestRuns,
+                unavailable: unavailable || missingRunner, restored:restoredChecks, interrupted,
+            });
+        }
         emit();
         if (unavailable) onUnavailable?.(unavailable);
     }

@@ -273,7 +273,10 @@ class AiCodingRequestCancelledError extends Error {
 const providerInterruptions = new WeakMap();
 function interruptionResult(error) {
     const interruption = providerInterruptions.get(error);
-    return interruption ? {interruption} : {};
+    // Only forward known failure classes, never arbitrary provider error fields.
+    const code = ['CONTEXT_LIMIT', 'CAPABILITY_DENIED', 'POLICY_DENIED', 'DESTINATION_CHANGED'].includes(error?.code)
+        ? error.code : undefined;
+    return {...(interruption && {interruption}), ...(code && {repairFailureCode:code})};
 }
 
 function sendBackendStatus(event, requestId, message, metadata = {}) {
@@ -1089,6 +1092,7 @@ async function executeCodingPrompt(metrics, event, requestId, assistantInfo, pro
                 evidence: [getEvidence({prompt: task, files: workspaceSnapshot}), ...(repairTask?.record.findings || [])],
                 assertActive: assertReviewActive,
                 validate: candidateValidator({workspace: workspaceSnapshot, task, newPlugin, assertActive: assertReviewActive,
+                    observation: {taskId: repairTask?.record.id || requestId, attemptId:requestId, scope:paths},
                     requiredInteractionPaths: repairTask?.record.repair.interactionPaths,
                     build: async files => (await import('./plugin')).buildUsingEsbuild(files)}),
                 publish: report => {

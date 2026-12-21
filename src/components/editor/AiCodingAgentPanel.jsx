@@ -101,6 +101,7 @@ import {typeScriptRecovery} from '../../utils/ai/generation/typeScriptRecovery';
 import {validateAiWorkspaceCandidate} from './utils/validateAiWorkspaceCandidate';
 import {readWorkspaceRepairScope} from '../../utils/plugins/validation/workspaceRepairScope';
 import {recordTestSignals} from './utils/regressionSignals';
+import {collectRepairObservations} from '../../utils/ai/gateway/repairObservations';
 import {observeRepair} from './utils/repairOutcome';
 import {applyAiWorkspaceFiles} from './utils/applyAiWorkspaceFiles';
 import {SDK_KNOWLEDGE_BASELINE_QUERY, formatSdkKnowledgeContext, shouldUseFdoSdkKnowledge} from "../../utils/sdk/fdoSdkKnowledge.js";
@@ -754,7 +755,7 @@ const unfinishedSummary = {
 };
 
 export default function AiCodingAgentPanel({ taskId = initialTask, taskActive = true, taskVisible = true, taskSection = 'Conversation', knowledge, backToTask, knowledgeAttention, settingsTarget,
-    memoryDraft, writeGate, workspaceBusy = false, onNavigate, codeEditor, response, setResponse, onActivityChange, onShowTests, testRecoveryHost = null, eventDocument = document, selectionFocusRequest = 0, deploymentReviewRequest = null, gitDraft = null, repairBrief = null, onBackToIssue, onOpenPluginIssue, onQueuePreview, queueLabel, repairRun = null, repairController = null, onReviewRepairProposal }) {
+    memoryDraft, writeGate, workspaceBusy = false, onNavigate, codeEditor, response, setResponse, onActivityChange, onRepairObservations, onShowTests, testRecoveryHost = null, eventDocument = document, selectionFocusRequest = 0, deploymentReviewRequest = null, gitDraft = null, repairBrief = null, onBackToIssue, onOpenPluginIssue, onQueuePreview, queueLabel, repairRun = null, repairController = null, onReviewRepairProposal }) {
     const threadMapId = React.useId();
     const conversationThreadId = React.useCallback(index => `${threadMapId}-thread-${index}`, [threadMapId]);
     const scheduleUiFrame = callback => (eventDocument.defaultView || window).requestAnimationFrame(callback);
@@ -771,10 +772,10 @@ export default function AiCodingAgentPanel({ taskId = initialTask, taskActive = 
     const [checkStatus, setCheckStatus] = useState('');
     const [checkingProposal, setCheckingProposal] = useState(false);
     const assertSnapshotUnchanged = () => {
-        if (!panelMountedRef.current) throw new Error("The AI panel was closed. No further AI edits were applied.");
+        if (!panelMountedRef.current) throw Object.assign(new Error("The AI panel was closed. No further AI edits were applied."), {cancelled:true});
         const started = requestSnapshotRef.current;
         if (started && (started.revision !== (virtualFS.fs.snapshotSwitchRevision || 0) || started.workspace !== virtualFS.sandboxName)) {
-            throw new Error("Snapshot changed during this request. No further AI edits were applied. Send a new request using the restored files.");
+            throw Object.assign(new Error("Snapshot changed during this request. No further AI edits were applied. Send a new request using the restored files."), {code:"STALE_WORKSPACE"});
         }
     };
     const [historyWarning, setHistoryWarning] = useState("");
@@ -924,6 +925,13 @@ export default function AiCodingAgentPanel({ taskId = initialTask, taskActive = 
     const [reading, setReading] = useState(false);
     const [attachmentError, setAttachmentError] = useState('');
     const sendingReferences = useRef(null);
+    const observationContext = (request, sequence = 0) => ({
+        taskId: request?.repairToken?.id || historyKey,
+        attemptId: request?.requestId,
+        scope: request?.repairPaths,
+        record: onRepairObservations,
+        sequence,
+    });
     const invokeCoding = (method, payload) => {
         // Only carry context for this submission and its own automatic steps.
         // The routing judge never receives attached files.
@@ -962,6 +970,15 @@ export default function AiCodingAgentPanel({ taskId = initialTask, taskActive = 
             }
             if (owner && currentRequestRef.current === owner && !data.investigation && method !== 'routeJudge') {
                 owner.gatewayTraceId = result?.gatewayTraceId;
+                if (result?.success === false && (owner.repairPaths || data.repairPaths)) {
+                    // Local to this dispatch. A provider failure is never a failed code check.
+                    const observations = collectRepairObservations({
+                        ...observationContext(owner), attemptId:data.requestId || owner.requestId,
+                        scope:data.repairPaths || owner.repairPaths, workspaceFiles:data.workspaceFiles,
+                    }, {dispatch:{cancelled:result.cancelled, interruption:result.interruption?.reason,
+                        code:result.repairFailureCode || result.failure?.code, limit:result.failure?.limit}});
+                    result = {...result, observations};
+                }
                 if (result?.interruption && !cancelledRequestIdsRef.current.has(data.requestId)) {
                     recordInterruption(result.interruption);
                 }
@@ -4201,7 +4218,9 @@ Rules:
             verification.observe(report);
             setVerificationReports(previous => [...previous.filter(item => item.attempt !== verificationAttempt),
                 {...report, attempt: verificationAttempt, run}].slice(-10));
-            recordCodingLifecycle('workspace-verification', {attempt: verificationAttempt, ...report});
+            // Keep structured assertion data in local Review, outside lifecycle telemetry.
+            recordCodingLifecycle('workspace-verification', {attempt: verificationAttempt,
+                changedPaths:report.changedPaths, checks:report.checks});
         };
         const parsedPlan = parseAiWorkspacePlanResponse(planResponse);
         const existingWorkspaceFiles = getAllProjectFiles();
@@ -4287,6 +4306,8 @@ Rules:
             pushRequestStatus('Compiling proposed workspace changes before applying them.', {phase: 'validation'});
             pluginValidation.errors.push(...await validateAiWorkspaceCandidate({
                 files, workspaceFiles: existingWorkspaceFiles, readWorkspace: getAllProjectFiles,
+                observation: {...observationContext(requestMeta, verificationAttempt),
+                    sourceChecks: [sourceCheck, ...(pluginValidation.sdkChecks || [])]},
                 publishingReport: prepared.report,
                 requiredInteractionPaths, requiredTestRuns,
                 checkpoint: validation && {completed: validation.passed,
@@ -4296,8 +4317,8 @@ Rules:
                 onTestResults: result => {
                     testRuns = recordTestSignals(virtualFS.sandboxName, existingWorkspaceFiles, result);
                 },
-                onTypeFailure: diagnostics => {
-                    if (reviewedIssue) compilerFailure = typeScriptRecovery(diagnostics, files.map(file => file.path));
+                onTypeFailure: (diagnostics, compiler) => {
+                    if (reviewedIssue) compilerFailure = typeScriptRecovery(compiler || diagnostics, files.map(file => file.path));
                 },
                 checkPublishing: window.electron.plugin?.checkPublishing,
                 newPlugin: isNewPluginCreationRequest(requestMeta.userPrompt || ''),
@@ -4320,7 +4341,7 @@ Rules:
                 assertActive: () => {
                     assertSnapshotUnchanged();
                     if (candidateRequestId && cancelledRequestIdsRef.current.has(candidateRequestId)) {
-                        throw new Error('AI request stopped during validation. No generated files were applied.');
+                        throw Object.assign(new Error('AI request stopped during validation. No generated files were applied.'), {cancelled:true});
                     }
                 },
             }));
@@ -6166,6 +6187,7 @@ ${problemsContext}`);
                     };
                     const errors = await validateAiWorkspaceCandidate({
                         files: prepared.files, workspaceFiles: before, readWorkspace: getAllProjectFiles,
+                        observation: observationContext(requestMeta),
                         publishingReport: prepared.report, checkPublishing: window.electron.plugin?.checkPublishing,
                         build: window.electron.plugin?.build, typecheck: window.electron.plugin?.typecheck,
                         runTests: window.electron.plugin?.runTests ? data => runCandidateTests(data, window.electron.plugin.runTests) : undefined,
@@ -6210,7 +6232,9 @@ ${problemsContext}`);
                 return refuseCandidate('Workspace changed during registry validation. Please retry.', 'stale-workspace');
             }
             const checks = [{id: 'publishing', status: result.status}];
-            verification.observe({checks});
+            const observations = collectRepairObservations({...observationContext(requestMeta),
+                workspaceFiles:before, files:changes}, {checks});
+            verification.observe({checks, observations});
             outcome?.checked(checks, result.errors.length > 0);
             if (result.errors.length) return refuseCandidate(result.detail, 'publishing');
             verification.finish(false);
@@ -6919,6 +6943,7 @@ ${problemsContext}`);
             const plugin = window.electron.plugin;
             const errors = await validateAiWorkspaceCandidate({
                 files: changes.map(({path, content}) => ({path, content})), workspaceFiles: snapshot,
+                observation: observationContext(currentRequestRef.current, attempt),
                 readWorkspace: getAllProjectFiles, assertActive: assertSnapshotUnchanged,
                 requiredInteractionPaths: currentRequestRef.current?.requiredInteractionPaths || [],
                 checkPublishing: plugin.checkPublishing, typecheck: plugin.typecheck, build: plugin.build,

@@ -91,3 +91,23 @@ test('nested compiled tests load the public SDK with static and dynamic imports'
     expect({success:result.success, ...(result.success ? {} : {output:result.output})}).toEqual({success:true});
     expect(result.results.filter(item => item.file === '/tests/render.test.ts' && item.passed)).toHaveLength(2);
 });
+
+test('structured assertion comparisons retain scalar types without trusting thrown messages', async () => {
+    const result = await runPluginWorkspaceTests({'/case.test.ts': `import {test} from 'node:test';
+        import {strictEqual} from 'node:assert';
+        test('zero', () => strictEqual(-0, 0));
+        test('nonfinite', () => strictEqual(NaN, Infinity));
+        test('precision', () => strictEqual(0.1 + 0.2, 0.3));
+        test('state', () => strictEqual('pending', 'ready'));
+        test('unsafe', () => strictEqual('token=private', 'ready'));
+        test('runtime', () => {throw Error('expected 0.3, actual 3');});`}, {publicStrings:['pending','ready']});
+    expect(result.success).toBe(false);
+    const rows = Object.fromEntries(result.results.map(row => [row.name, row]));
+    expect(rows.zero).toMatchObject({failureKind:'assertion',comparison:{actual:'-0',expected:'0'}});
+    expect(rows.nonfinite.comparison).toEqual({actual:'NaN', expected:'Infinity'});
+    expect(rows.precision.comparison).toEqual({actual:'0.30000000000000004', expected:'0.3'});
+    expect(rows.state.comparison).toEqual({actual:{type:'string', value:'pending'},expected:{type:'string',value:'ready'}});
+    expect(rows.unsafe.comparison).toBeUndefined();
+    expect(rows.runtime.failureKind).toBe('runtime');
+    expect(rows.runtime.comparison).toBeUndefined();
+});

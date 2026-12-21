@@ -6,20 +6,27 @@ import {getExplicitQuotedAssignmentViolations} from '../../../components/editor/
 import {checkPublishingWorkspace} from '../../plugins/publishing/publishingWorkspace';
 import {typecheckPluginWorkspace} from '../../sdk/pluginWorkspaceTypecheck';
 import {runPluginWorkspaceTests} from '../../plugins/runtime/pluginTestRunner';
+import {collectRepairObservations} from './repairObservations';
 import {maskPromptSecrets} from './promptSecrets';
 
-export function candidateValidator({workspace, task, newPlugin = isNewPluginCreationRequest(task), assertActive, build, requiredInteractionPaths = []}) {
+export function candidateValidator({workspace, task, newPlugin = isNewPluginCreationRequest(task), assertActive, build, observation, requiredInteractionPaths = []}) {
     const metadata = workspaceMetadataContract(workspace, task);
     return async files => {
         assertActive();
         const errors = [];
-        let checks = [];
+        let checks = [], observations = [];
         try {
-            errors.push(...(metadata?.validate(files) || []), ...validateGeneratedPluginFiles(files, {workspaceFiles: workspace, requiredInteractionPaths}).errors,
+            const generated = validateGeneratedPluginFiles(files, {workspaceFiles: workspace, requiredInteractionPaths});
+            errors.push(...(metadata?.validate(files) || []), ...generated.errors,
                 ...getExplicitQuotedAssignmentViolations(task, files, files.length === 1 ? files[0].path : ''));
             const source = {id: 'source', label: 'Source and task requirements', status: errors.length ? 'failed' : 'passed'};
             checks = [source];
+            const sourceChecks = [source, ...(generated.sdkChecks || [])];
+            if (errors.length && observation) {
+                observations = collectRepairObservations({...observation, workspaceFiles:workspace, files}, {checks:sourceChecks});
+            }
             if (!errors.length) errors.push(...await validateAiWorkspaceCandidate({
+                observation: observation && {...observation, sourceChecks},
                 files, workspaceFiles: workspace, readWorkspace: () => workspace, assertActive, requiredInteractionPaths,
                 checkPublishing: checkPublishingWorkspace, newPlugin,
                 typecheck: ({latestContent}) => typecheckPluginWorkspace(latestContent),
@@ -29,6 +36,7 @@ export function candidateValidator({workspace, task, newPlugin = isNewPluginCrea
                 },
                 runTests: ({latestContent}) => runPluginWorkspaceTests(latestContent),
                 onVerification: report => {
+                    if (report.observations) observations = report.observations;
                     checks = [source, ...report.checks.map(({id, label, status}) =>
                         ({id, label, status: ['pending', 'running'].includes(status) ? 'not-run' : status}))];
                 },
@@ -37,6 +45,6 @@ export function candidateValidator({workspace, task, newPlugin = isNewPluginCrea
             errors.push(error.message || 'Candidate validation failed.');
         }
         assertActive();
-        return {checks, errors: errors.slice(0, 8).map(error => maskPromptSecrets(String(error)).slice(0, 700))};
+        return {checks, ...(observation && {observations}), errors: errors.slice(0, 8).map(error => maskPromptSecrets(String(error)).slice(0, 700))};
     };
 }

@@ -80,3 +80,15 @@ test('guide review recovery metadata survives stream and invoke boundaries',asyn
     expect(messages.length).toBeGreaterThan(0);
     expect(messages.every(([,payload])=>payload.guideRecovery?.code === 'PLUGIN_GUIDE_SDK_REVIEW_REQUIRED')).toBe(true);
 });
+
+test.each(['CONTEXT_LIMIT', 'POLICY_DENIED', 'vendor-error-private'])(
+    'only recognized structured repair failure codes cross IPC (%s)', async code => {
+        generateStagedWorkspace.mockRejectedValueOnce(Object.assign(new Error('Request blocked'), {code}));
+        registerAiCodingAgentHandlers();
+        const handler = ipcMain.handle.mock.calls.find(([channel]) => channel === AiCodingAgentChannels.PLAN_CODE)[1];
+        const sender = Object.assign(new EventEmitter(), {isDestroyed: () => false});
+        const event = {sender, senderFrame: {isDestroyed: () => false, detached: false, send: jest.fn()}};
+        const result = await handler(event, {requestId:'repair-' + code, assistantId:'test', prompt:'Build plugin', workspaceFiles:[]});
+        expect(result.success).toBe(false);
+        expect(result.repairFailureCode).toBe(code === 'vendor-error-private' ? undefined : code);
+    });

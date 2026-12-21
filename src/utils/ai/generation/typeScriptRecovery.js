@@ -6,7 +6,15 @@ export function typeScriptRecovery(errors, paths) {
     const owners = new Set(paths);
     const findings = new Set();
     const advice = new Set();
-    for (const error of errors) {
+    for (const diagnostic of errors) {
+        // Prefer native compiler records. Keep the string adapter for saved
+        // pre-observation feedback and existing generation callers.
+        const error = typeof diagnostic === 'string' ? diagnostic :
+            diagnostic && owners.has(diagnostic.path) && Number.isSafeInteger(diagnostic.code) &&
+            Number.isSafeInteger(diagnostic.line) && Number.isSafeInteger(diagnostic.column) &&
+            typeof diagnostic.message === 'string'
+                ? diagnostic.path + ':' + diagnostic.line + ':' + diagnostic.column + ': TS' + diagnostic.code + ': ' + diagnostic.message
+                : '';
         const match = /^(\/[^:\r\n]+):(\d+):(\d+): TS(\d+): (.+)/.exec(error);
         if (!match || !owners.has(match[1])) continue;
         const [, path, line, column, code, message] = match;
