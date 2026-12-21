@@ -329,7 +329,7 @@ export function defaultPluginIssueRepairGateway() {
             const unsubscribe = agent.on?.streamDelta?.(onDelta);
             try {
                 const result = await guardedRepair(agent, {
-                    repairPolicy:request.repairPolicy,
+                    repairPolicy:request.repairPolicy, repairGoal:request.expected,
                     requestId: request.requestId,
                     prompt: request.prompt,
                     assistantId: request.assistantId,
@@ -704,7 +704,7 @@ export function createPluginIssueRepairController({
             regressionSelection: run.regressionSelection,
             refreshGuideFingerprint: run.refreshGuideFingerprint,
             files: currentFiles,
-            prompt: run.prompt,
+            prompt: run.prompt, expected:run.focusGoal,
             findings: run.findings || [],
             assistantId: run.assistantId,
             workspace,
@@ -984,6 +984,13 @@ export function createPluginIssueRepairController({
             run.prompt = prompt || repairBriefTaskPrompt(brief || {title: 'Repair #' + issue.number, brief: ''}, issue);
             run.criteriaRevision = fingerprintCriteria(issue);
             run.expected = brief?.expected || issue.expected;
+            // Never drop an edited brief, extra evidence, a prior decision or
+            // review feedback just to fit a narrower initial request.
+            if (brief?.expected && brief.assembled && brief.assembled === brief.brief &&
+                !brief.observed?.trim() && !brief.includedEvidence?.length && !brief.optionalSummary?.trim() &&
+                !issue.activity?.some(row=>row.feedback) && !brief.attachments?.length) {
+                run.focusGoal = [brief.title,brief.expected].filter(Boolean).join('\n');
+            }
             run.assistantId = assistantId;
             run.routing = brief?.routing;
             run.repairPolicy = brief?.repairPolicy;

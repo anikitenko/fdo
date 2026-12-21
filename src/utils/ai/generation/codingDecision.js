@@ -4,11 +4,13 @@ export const MAX_CHOICES = 8;
 
 // A decision suspends the current provider step before its output reaches any
 // file parser, repair loop, or automatic apply handler.
+const generalDecision = 'If you have a question, recommendation, uncertainty, missing requirement, or a choice the developer has not resolved, STOP. Never select an answer or proceed on an assumption.';
+const repairDecision = 'For this approved repair, choose implementation details within the confirmed behavior and scope. Use the tests to evaluate an algorithm. Do not ask the developer to select an internal algorithm. STOP and ask about missing or conflicting requirements, observable tradeoffs, dependencies, permissions, tests or scope changes. Never decide these for the developer.';
 export const DECISION_RULES = [
     'DEVELOPER DECISIONS — applies before any output format or file generation.',
     'Check supplied SDK declarations, completed source, tests and prior answers first. Facts established there are not developer choices. Use them directly. Never ask the developer to transcribe available APIs or generated code.',
     'When the host offers an approved repair order, coordinating those files is not a developer choice. Use the host revisit format if earlier approved code must change. Never infer permission for any other file.',
-    'If you have a question, recommendation, uncertainty, missing requirement, or a choice the developer has not resolved, STOP. Never select an answer or proceed on an assumption.',
+    generalDecision,
     'Group all currently known questions together. Return only {"developerDecisions":[{"question":"...","options":["first choice","alternative"]}]}. Include only meaningful distinct choices, up to eight. Use an empty array for a free-text question. Include the reason and tradeoff in the question or options. Do not request secrets.',
     'If constrained to a different JSON schema, place FDO_ASK: followed by the JSON decision object in a free text field, such as a contract or the first source line. The host discards the entire draft.',
     'Use the normal requested format only when no decisions remain. Follow every explicit developer answer throughout this task, including custom answers. The latest answer overrides conflicting earlier assumptions. Never ask an answered question again. If blocked, explain the specific remaining conflict without reissuing the same decision. Never silently substitute another choice.',
@@ -178,7 +180,7 @@ function unreadableQuestion() {
 
 const key = question => String(question || '').trim().replace(/\s+/g, ' ').replace(/[?.!]+$/, '').toLowerCase();
 
-export async function runWithDeveloperDecisions({prompt, answers, run, ask, repairOrder}) {
+export async function runWithDeveloperDecisions({prompt, answers, run, ask, repairOrder, approvedRecovery=false}) {
     let reminded = false;
     let retriedDecision = false;
     for (;;) {
@@ -187,7 +189,8 @@ export async function runWithDeveloperDecisions({prompt, answers, run, ask, repa
         const order = repairOrder ? '\nCurrent host repair paths: ' + JSON.stringify(repairOrder.paths) +
             '. Eligible additions requiring developer approval: ' + JSON.stringify(repairOrder.availablePaths) +
             '. If another eligible file is necessary, ask for approval before changing it. If a decision changes repair scope, supply repairPathsByOption as arrays of exact additional existing workspace paths, one array for each choice. Use [] for a choice that adds no files. Never request the same scope again after an answer.' : '';
-        const task = prompt + '\n\n' + DECISION_RULES + order + context + reminder;
+        const rules = approvedRecovery && repairOrder ? DECISION_RULES.replace(generalDecision,repairDecision) : DECISION_RULES;
+        const task = prompt + '\n\n' + rules + order + context + reminder;
         let result, questions;
         try {
             result = await run(task);

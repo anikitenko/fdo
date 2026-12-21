@@ -24,7 +24,11 @@ const flow = z.strictObject({
     phase: z.enum(['reproduce','propose','validate','recover','ready','blocked','paused','stopped','failed']),
     transition: id, dispatch: id.optional(), round: count, destination: id,
     baseline: z.enum(['pending','unavailable','passing','failing']),
-    reason: z.enum(['permission','unavailable','scope','budget','stale','question','checks','repeat','cancelled','interrupted']).optional(),
+    evidence: z.strictObject({
+        mode:z.enum(['replayed','unsupported','limit','mismatch','missing','uncertain','omitted']),
+        start:count.optional(), end:count.optional(), before:count.optional(), bytes:count.optional(), measured:z.boolean(),
+    }).optional(),
+    reason: z.enum(['context','permission','unavailable','scope','budget','stale','question','checks','repeat','cancelled','interrupted','rejected']).optional(),
     gates: z.array(z.tuple([id, z.enum(['passed','failed','not-run','blocked','stale','skipped'])])),
     suite: id.optional(), measured: z.boolean().optional(), rolledBack: z.boolean().optional(),
     retained: count, fixed: count, broken: count, remaining: count,

@@ -3,24 +3,30 @@ const {launchElectronApp, closeElectronApp} = require('./helpers/electronApp');
 
 // Stub the network boundary only. Exercise the real plan handler, workspace
 // owner, policy challenges, compiler, test runner, staging and issue controller.
-test('one linked repair corrects a failing test before the developer applies it', async () => {
+for (const rejectCorrection of [false,true]) test(rejectCorrection
+    ? 'a rejected correction returns to blocked Review without another request'
+    : 'one linked repair corrects a failing test before the developer applies it', async () => {
     test.setTimeout(100000);
     const app = await launchElectronApp(electron, {isolatedUserDataDir:true});
     try {
-        await app.evaluate(() => {
+        await app.evaluate((_, reject) => {
             globalThis.calls = [];
             globalThis.fetch = async (url,init) => {
                 if (String(url).endsWith('/api/show')) return Response.json({capabilities:['completion']});
                 if (String(url).endsWith('/api/tags')) return Response.json({models:[{name:'test-model'}]});
                 if (String(url) !== 'http://127.0.0.1:11434/api/chat') throw new Error('Unexpected network request');
-                globalThis.calls.push(init.body.includes('Local verification data for attempt'));
-                const content = JSON.stringify({path:'/logic.ts',content:globalThis.fixtureSource.replace('a - b',
-                    globalThis.calls.length === 1 ? 'a * b' : 'a + b')});
+                const focused = init.body.includes('Focused failure evidence');
+                globalThis.calls.push({focused,bytes:Buffer.byteLength(init.body),
+                    retry:init.body.includes('Local verification data for attempt'),
+                    input:init.body.includes('[2,3]')});
+                const content = JSON.stringify({path:'/logic.ts',content:(focused ? globalThis.fixtureSource.split('\n')[0] : globalThis.fixtureSource).replace('a - b',
+                    globalThis.calls.length === 1 ? 'a * b' : 'a + b') +
+                    (reject && globalThis.calls.length > 1 ? '\nexport const outOfScope = true;' : '')});
                 const result = {message:{role:'assistant',content},done:true,done_reason:'stop',prompt_eval_count:100,eval_count:40};
                 return JSON.parse(init.body).stream ? new Response(JSON.stringify(result)+'\n',
                     {headers:{'content-type':'application/x-ndjson'}}) : Response.json(result);
             };
-        });
+        },rejectCorrection);
         const home = await app.firstWindow();
         await home.evaluate(() => window.electron.settings.ai.addAssistant({name:'Scripted API', provider:'ollama',
             purpose:'coding', model:'test-model', defaultThinkingMode:'off', apiKey:'',
@@ -60,11 +66,22 @@ test('one linked repair corrects a failing test before the developer applies it'
         const issue = () => editor.evaluate(async () => (await window.electron.aiCodingAgent.pluginIssues({op:'list'})).issues[0]);
         await expect.poll(async () => (await issue()).status,{timeout:40000}).toBe('needs_review');
         if (!await button('Apply proposed changes').isVisible()) await button('Review changes').click();
+        if (rejectCorrection) {
+            await expect(editor.getByText(/The correction failed local validation/)).toBeVisible();
+            await expect(button('Apply proposed changes')).toBeDisabled();
+            expect(await read()).toBe(original);
+            expect((await issue()).attempts).toHaveLength(1);
+            expect(await app.evaluate(() => globalThis.calls)).toHaveLength(2);
+            return;
+        }
         const checks = editor.getByText('Validated proposal · ready for review');
         await expect(checks).toBeVisible();
         await checks.click();
         await expect(editor.getByText(/Baseline tests failing · Attempt 2/)).toBeVisible();
-        expect(await app.evaluate(() => globalThis.calls)).toEqual([false,true]);
+        const requests = await app.evaluate(() => globalThis.calls);
+        expect(requests).toMatchObject([{retry:false,focused:true,input:true},{retry:true,focused:true,input:true}]);
+        await editor.getByText('Failure evidence',{exact:true}).click();
+        await expect(editor.getByText(/original input reproduced/)).toBeVisible();
         expect(await read()).toBe(original);
         expect((await issue()).attempts).toHaveLength(1);
         await button('Apply proposed changes').click();

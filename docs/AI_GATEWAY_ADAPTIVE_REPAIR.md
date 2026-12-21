@@ -37,6 +37,16 @@ The [host repair loop](../src/utils/ai/gateway/repairFlow.js) handles scoped wor
 
 A stopped request cannot promote a late response. A saved answer, a successful test run or a completed repair never grants permission to write files or close an issue. The [offline linked scenario](../tests/e2e/ai-gateway-recovery.spec.js) substitutes an Ollama HTTP response in an isolated Electron profile. The [loop tests](../tests/unit/repair-flow.test.js) also use a scripted subprocess emitting Codex JSON events. Neither fixture requires provider credentials.
 
+## Phase 4 · Focused failure evidence
+
+[Failure selection](../src/utils/ai/gateway/repairExamples.js) reuses regression discovery, the reviewed test selection and matching manual references. It follows a direct named import into one exported function. A measured coverage signal strengthens the link. A call alone does not prove causation. Review shows the candidate lines, whether replay succeeded and, when smaller, the input byte counts.
+
+[Isolated replay](../src/utils/ai/gateway/assertionReplay.js) interprets a closed subset of numeric expressions, tables and array filters. It never loads workspace modules or executes their JavaScript. A strict assertion must reproduce the runner's actual and expected numbers, including the sign of zero. The reducer can drop other rows or remove collection elements only while the independently evaluated expectation and the actual result both stay identical. Checks, steps, time, input size and nesting are bounded. Unsupported code, effects, ambiguous bindings, missing data and inconsistent outcomes cannot justify a reduction. Approved, bounded observations remain available when replay fails. A small numerical loop can be shown without its comments or test title. Operations from failed drafts are observations, never proof of a root cause. Excluded tests stay excluded from the request.
+
+For a linked issue with retry permission and an unchanged, self-contained brief, a verified baseline can focus even the first proposal. Edited instructions, evidence and attachments keep the normal context path. The isolated candidate retains the original signature and neighboring code. A reply with extra declarations fails format validation. An authorized format retry can correct an invalid initial reply within the existing budget. If a correction itself would start a nested retry, FDO retains the last measured draft in blocked Review. Reopening it does not spend another request. Selected examples, original passing cases and prior outcomes are evidence only. The gateway accounts for encoded messages, references, schema and reply space. Context estimates depend on the provider. If the required request cannot fit, review references or narrow the task before resuming.
+
+The [replay fixtures](../tests/unit/repair-examples.test.js) reduce a signed table from 34 to 11 input bytes and an array transformation from 18 to 10. They replay the reduced input and compare the failure signature. These sizes measure compact numeric inputs, not provider payloads. The [Electron scenario](../tests/e2e/ai-gateway-recovery.spec.js) verifies that both the first request and a correction use measured inputs. Only the original complete protected suite can pass the verification gate. The developer still controls Apply and issue closure.
+
 ## Compiler snapshots
 
 FDO uses TypeScript 6.0.3 for the registry's JavaScript parser and 7.1.2 for native program and SDK analysis. The publishing scanner and the desktop app need the same parser behavior. The two packages have different APIs and are installed separately.
@@ -74,9 +84,11 @@ node scripts/run-jest.cjs --maxWorkers=2 --runTestsByPath \
   tests/unit/typescript-recovery.test.js tests/unit/plugin-test-runner-runtime.test.js \
   tests/unit/plugin-issue-verification.test.js tests/unit/validate-generated-plugin-files.test.js \
   tests/unit/ai-coding-failure-ipc.test.js tests/unit/coding-context.test.js \
+  tests/unit/repair-examples.test.js tests/unit/starter-guide-migration.test.js tests/unit/ai-coding-decision.test.js \
+  tests/unit/coding-workspace-generation.test.js tests/unit/regression-context.test.js tests/unit/message-context.test.js \
   tests/unit/repair-flow.test.js tests/unit/ai-gateway-tasks.test.js tests/unit/plugin-issue-queue.test.js \
   tests/unit/plugin-issue-repair-brief.test.js tests/unit/plugin-issue-repair-task.test.js \
-  tests/components/editor/PluginIssueReview.test.jsx tests/components/editor/AiCodingAgentPanel.test.jsx \
+  tests/components/editor/AiPendingFiles.test.jsx tests/components/editor/PluginIssueReview.test.jsx tests/components/editor/AiCodingAgentPanel.test.jsx \
   tests/components/editor/AiTaskWorkspace.test.jsx tests/components/editor/AssistantFlow.test.jsx \
   tests/components/editor/PluginIssueRepairBrief.test.jsx tests/components/editor/PluginIssueRepairTask.test.jsx
 ```
@@ -87,7 +99,7 @@ After a production build, run the offline Plugin Factory repair and acceptance s
 npm run build
 npm run test:e2e -- tests/e2e/ai-gateway-resume.spec.js tests/e2e/ai-gateway-recovery.spec.js \
   tests/e2e/plugin-issue-acceptance.spec.js tests/e2e/plugin-issue-queue.spec.js \
-  tests/e2e/plugin-issue-repair.spec.js --workers=1 --retries=0
+  tests/e2e/plugin-issue-repair.spec.js tests/e2e/workspace-preapply-validation.spec.js --workers=1 --retries=0
 ```
 
 Offline fixtures can verify classification, isolation and Review behavior. Successful live repair and learning require separate provider and longitudinal evidence.

@@ -80,6 +80,19 @@ test.each(['checks','budget'])('respects %s without resending a restored proposa
     expect(driver.propose).toHaveBeenCalledTimes(1);
 });
 
+test('a rejected correction restores the measured Review without a nested retry or duplicate send',async ()=>{
+    driver.propose.mockResolvedValueOnce(proposal(13))
+        .mockRejectedValueOnce(Object.assign(new Error('format'),{code:'REPAIR_RETRY_REJECTED'}));
+    const draft = await runRepairFlow(driver);
+    expect(draft.files).toEqual(proposal(13));
+    expect(draft.report).toMatchObject({phase:'blocked',reason:'rejected',round:1,remaining:3});
+    expect(inspect().history.total).toBe(1);
+    driver.task = openRepair(store(),ctx,{resume:job.token});
+    expect(await runRepairFlow(driver)).toEqual(draft);
+    expect(driver.propose).toHaveBeenCalledTimes(2);
+    expect(driver.validate).toHaveBeenCalledTimes(1);
+});
+
 test('resumes interrupted validation without re-sending or spending a retry',async ()=>{
     driver.validate.mockRejectedValueOnce(new Error('shutdown'));
     await expect(runRepairFlow(driver)).rejects.toThrow('shutdown');

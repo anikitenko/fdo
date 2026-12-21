@@ -458,3 +458,16 @@ test.each([0, 1])('a Smart timeout hands off masked context only within the rema
         }
     } finally { spy.mockRestore(); }
 });
+
+test('approved recovery delegates algorithms but still pauses for actual product decisions', async ()=>{
+    const ask = jest.fn(async () => ['Local']);
+    const run = jest.fn().mockResolvedValueOnce({success:true,content:JSON.stringify({developerDecisions:[decision]})})
+        .mockResolvedValue({success:true,content:'resolved'});
+    const repairOrder = {paths:['/logic.ts'],availablePaths:[]};
+    await runWithDeveloperDecisions({prompt:'Repair',approvedRecovery:true,repairOrder,answers:[],run,ask});
+    expect(run.mock.calls[0][0]).toContain('choose implementation details');
+    expect(run.mock.calls[0][0]).toContain('STOP and ask');
+    expect(ask).toHaveBeenCalledTimes(1);
+    await runWithDeveloperDecisions({prompt:'Repair',repairOrder,answers:[],run,ask});
+    expect(run.mock.calls.at(-1)[0]).not.toContain('choose implementation details');
+});

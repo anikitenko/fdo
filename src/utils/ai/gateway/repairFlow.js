@@ -1,3 +1,4 @@
+import {focusedFailure} from './repairExamples';
 import {testExecutionFingerprint} from '../../../components/editor/utils/aiTestRepairProgress';
 import {proposalRevision} from './coreTasks';
 import {appendRepairAttempt, approvedMigration, measuredTests, revisionOf} from './repairHistory';
@@ -10,6 +11,12 @@ const unavailable = observation => ['unavailable','cancelled','stale','skipped']
     || observation.reason === 'missing-evidence';
 const zero = {retained:0, fixed:0, broken:0, remaining:0};
 const summary = ({staged, destination, dispatch, ...publicState}) => publicState;
+
+function evidenceReport(focus) {
+    const example = focus.examples?.[0];
+    return {mode:focus.verified ? 'replayed' : focus.reason || 'uncertain',
+        before:focus.before, bytes:focus.bytes, start:example?.start, end:example?.end, measured:!!example?.measured};
+}
 
 function difference(baseline, current) {
     const before = new Map(baseline);
@@ -45,7 +52,7 @@ export function recoveryFacts(flow, observations) {
 }
 
 export async function runRepairFlow({task, workspace, destination, assertActive, authorize,
-    reproduce, propose, validate, canRecover, publish = () => {}, receipt = () => undefined}) {
+    selection, references, focusBaseline=false, reproduce, propose, validate, canRecover, publish = () => {}, receipt = () => undefined}) {
     const saved = task.record.repair;
     let flow = saved.flow || {round:0, destination, baseline:'pending', gates:[], ...zero};
     const transition = (phase, patch = {}, repair = {}) => {
@@ -70,6 +77,8 @@ export async function runRepairFlow({task, workspace, destination, assertActive,
         return finish();
     }
     try {
+        let feedback, focus;
+        const failedOperations = new Set();
         if (flow.baseline === 'pending') {
             transition('reproduce');
             await guard('read');
@@ -82,6 +91,13 @@ export async function runRepairFlow({task, workspace, destination, assertActive,
                 assertActive();
                 if (result?.results && !result.runnerUnavailable && !result.skipped) {
                     baselineChecks = measuredTests(workspace, result.results);
+                    if (focusBaseline && baselineChecks?.some(([,pass])=>!pass)) {
+                        const draft = workspace.filter(file=>saved.paths.includes(file.path));
+                        const measured = focusedFailure({workspace,files:draft,results:result.results,selection,
+                            references,coverageByTest:result.coverageByTest});
+                        flow = {...flow, evidence:evidenceReport(measured)};
+                        if (measured.verified) focus = measured;
+                    }
                 }
                 if (!baselineChecks) {
                     throw Object.assign(new Error('Baseline tests unavailable. Restore the test environment and resume.'), {unavailable:true});
@@ -91,11 +107,11 @@ export async function runRepairFlow({task, workspace, destination, assertActive,
             flow = {...flow, baseline};
             task.save({baselineChecks:baselineChecks || undefined, flow});
         }
-        let feedback;
         while (true) {
             let files = flow.staged;
             if (!files) {
                 await guard(feedback ? 'retry' : 'draftFiles');
+                const measuredFlow = flow;
                 const round = flow.round + 1;
                 const dispatch = revisionOf([task.record.id, round, task.record.sequence]);
                 if (feedback) {
@@ -104,7 +120,18 @@ export async function runRepairFlow({task, workspace, destination, assertActive,
                 } else transition('propose', {dispatch, round});
                 const base = new Map(workspace.map(file => [file.path, file]));
                 for (const file of task.record.repair.history?.best?.files || []) base.set(file.path, file);
-                files = cleanFiles(await propose({workspace:cleanFiles([...base.values()]), feedback, dispatch, guard}));
+                try {
+                    files = cleanFiles(await propose({workspace:cleanFiles([...base.values()]), feedback, focus, dispatch, guard,
+                        baselinePasses:task.record.repair.baselineChecks?.filter(([,pass])=>pass).length}));
+                } catch (error) {
+                    // An invalid correction has no measurable candidate. Keep the
+                    // last checked result available without starting a nested loop.
+                    if (!feedback || error.code!=='REPAIR_RETRY_REJECTED' || !task.record.repair.completed.length) throw error;
+                    await guard('read');
+                    flow = measuredFlow;
+                    transition('blocked', {reason:'rejected'});
+                    return finish();
+                }
                 assertActive();
                 await guard('read');
                 const scope = task.record.repair.paths;
@@ -150,6 +177,8 @@ export async function runRepairFlow({task, workspace, destination, assertActive,
                 transition('ready', {...measurements, staged:undefined}, repair);
                 return finish();
             }
+            focus = focusedFailure({workspace,files,results:result.results,selection,references,coverageByTest:result.coverageByTest});
+            measurements.evidence = evidenceReport(focus);
             const restricted = state.questions.length || changedTest || state.paths.some(path =>
                 isGeneratedTestFile(path) || path === '/package.json' || (path === '/SKILL.md' && !migrated));
             // A new failure after a compiler fix is useful evidence, even if
@@ -171,7 +200,26 @@ export async function runRepairFlow({task, workspace, destination, assertActive,
             // Save the measured result before asking for the next step. A
             // transport retry stays inside propose() and cannot count as progress.
             transition('recover', {...measurements, staged:undefined}, repair);
-            feedback = recoveryFacts(flow, result.observations);
+            // Never forward test output or operands from unrelated checks.
+            const facts = result.observations.filter(row=>row.origin!=='runner');
+            const rejected = history.attempts.filter(row=>row.verdict!=='improved')
+                .slice(-4).map(row => row.strategy + ' ' + row.verdict + ' (' + row.failures.length + ' failures)');
+            if (focus.operations?.length) failedOperations.add(focus.operations.join(' '));
+            feedback = [recoveryFacts(flow,facts),
+                failedOperations.size && 'Operations seen in failing implementations (cause uncertain): ' +
+                    [...failedOperations].slice(-3).join(' | ') + '. Check the counterexamples before reusing an approach.',
+                'Preserve all ' + (state.baselineChecks?.filter(([,ok])=>ok).length || 0) + ' original passing cases.',
+                rejected.length && 'Previous rejected approaches: ' + rejected.join(', '),
+                'Measurements describe the last attempt. The retained source may be an earlier draft.',
+                !focus.symbol && 'Failure attribution uncertain. Preserve the full approved test suite.',
+                // Standalone and edited briefs retain their full instructions.
+                // Carry measured facts there even when no compact brief is eligible.
+                ...(!focusBaseline ? focus.examples || [] : []).filter(item=>item.expected!==undefined).map(item=>
+                    'Expected ' + item.expected + ', observed ' + item.actual +
+                    (item.input ? ' for replayed input ' + item.input : ' (input unverified)')),
+                ...(!focus.symbol ? focus.comparisons || [] : []).map(pair=>
+                    'Unattributed check. Expected ' + pair.expected + ', observed ' + pair.actual),
+            ].filter(Boolean).join('\n');
         }
     } catch (error) {
         let stopped = false;
@@ -180,6 +228,7 @@ export async function runRepairFlow({task, workspace, destination, assertActive,
         else if (error.code === 'AI_RECOVERY_LIMIT') transition('paused', {reason:'budget'});
         else if (error.unavailable) transition('paused', {reason:'unavailable'});
         else if (task.record.repair.questions.length) transition('paused', {reason:'question'});
+        else if (error.code === 'CONTEXT_LIMIT') transition('paused', {reason:'context'});
         else if (error.pause) transition('paused', {reason:'stale'});
         else if (flow.phase !== 'blocked') transition('failed', {reason:'interrupted'});
         throw error;

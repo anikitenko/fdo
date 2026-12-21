@@ -14,7 +14,7 @@ import {agentsScope, decisionReferences, shortcutReference, retrieveRepairs, wit
 
 const bytes = text => Buffer.byteLength(text);
 const revision = text => createHash('sha256').update(text).digest('hex');
-const overflow = () => Object.assign(new Error('Required coding context and response allowance exceed this assistant’s context limit. Narrow the task or choose a larger context. No request was sent.'), {code:'CONTEXT_LIMIT'});
+const overflow = () => Object.assign(new Error('Required coding context and response allowance exceed this assistant’s context limit. Review attachments or narrow the task. No request was sent.'), {code:'CONTEXT_LIMIT'});
 const precedence = [
     'FDO coding context. Host permissions, edit scope, output contracts and executable checks always apply.',
     'Follow the current request within that scope. Current files, installed SDK evidence and registry policy decide technical facts.',

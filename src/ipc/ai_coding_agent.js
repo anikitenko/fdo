@@ -1412,7 +1412,7 @@ async function executeCodingPrompt(metrics, event, requestId, assistantInfo, pro
                 }
             }
             const addedRepairPaths = [...(repairTask?.record.repair.added || [])];
-            const generate = async ({workspace = workspaceFiles, feedback} = {}) => {
+            const generate = async ({workspace = workspaceFiles, feedback, focus, baselinePasses} = {}) => {
                 const logicalSteps = new Set();
                 // A correction may reuse the reviewed host migration, never
                 // regenerate it or change verification rules.
@@ -1428,6 +1428,9 @@ async function executeCodingPrompt(metrics, event, requestId, assistantInfo, pro
                     prompt: feedback ? [prompt, feedback].join('\n\n') : prompt,
                     workspaceFiles: workspace, repairPaths, repairRecoveryPath, startCompactRepairTrace, refreshGuideFingerprint, assertActive,
                     allowUnchangedRepairRetry: !repairGrant,
+                    correction: focus?.symbol && repairGrant.goal
+                        ? {focus, feedback:feedback || 'Baseline failure. Preserve ' + baselinePasses + ' passing checks.',
+                            goal:repairGrant.goal} : undefined,
                     regressionSelection, references: messageContext || [],
                     regressionBudget: Math.max(0, Math.floor(((providerProfile(assistantInfo).context -
                         Math.min(providerProfile(assistantInfo).output, DEFAULT_REPLY_TOKENS)) * 3 -
@@ -1485,7 +1488,8 @@ async function executeCodingPrompt(metrics, event, requestId, assistantInfo, pro
                         // recovery. A generic complete-answer retry can repeat an
                         // oversized plan or module and leak a premature UI error.
                         if (repairGrant && workspaceStep && logicalSteps.has(workspaceStep) && (feedback || !repairGrant.retry)) {
-                            throw Object.assign(new Error('This file needs a new repair decision. Review the saved task.'), {pause:true});
+                            throw Object.assign(new Error('This file needs a new repair decision. Review the saved task.'),
+                                {pause:true, code:'REPAIR_RETRY_REJECTED'});
                         }
                         logicalSteps.add(workspaceStep);
                         await cliSession?.isolation.assertAuthentication?.();
@@ -1498,7 +1502,7 @@ async function executeCodingPrompt(metrics, event, requestId, assistantInfo, pro
                             isCancelled: () => isActiveCodingRequestCancelled(requestId),
                             run: suppressTransientError => {
                                 assertLiveAiTestRequestsAvailable(minimumRequests);
-                                return runCodingPromptAttempt(event, requestId, assistantInfo, stagePrompt, {repairOrder,
+                                return runCodingPromptAttempt(event, requestId, assistantInfo, stagePrompt, {repairOrder, approvedRecovery:repairGrant?.retry,
                                     compactFixture: compactRepairContext && repairTask?.record.repair.added?.includes(workspaceStep)
                                         && isGeneratedTestFile(workspaceStep),
                                     cliSession, image: includeImage ? image : null, maxOutputTokens, maximumResponseCharacters, responseSchema, bufferedResponse, workspaceStep, planStage, deferCompletion: true, suppressOutputLimitError: true,
@@ -1546,7 +1550,8 @@ async function executeCodingPrompt(metrics, event, requestId, assistantInfo, pro
                 let usage = currentTurnUsage(), started = Date.now();
                 const flow = await runRepairFlow({
                     task:repairTask, workspace:workspaceFiles, destination:revisionOf([destination, assistantInfo.routing]),
-                    assertActive, authorize,
+                    focusBaseline:!!(repairGrant.retry && repairGrant.goal && !image && !messageContext?.length),
+                    assertActive, authorize, selection:regressionSelection, references:messageContext || [],
                     reproduce: files => runPluginWorkspaceTests(Object.fromEntries(files.map(file => [file.path, file.content]))),
                     propose: async options => {
                         const parsed = parseAiWorkspacePlanResponse(await generate(options));
@@ -1661,7 +1666,7 @@ async function runCodingPromptAttempt(event, requestId, assistantInfo, prompt, o
     const generateOnce = task => {
         const decisionFlow = {
         prompt: task,
-        answers: active.answers, repairOrder: options.repairOrder,
+        answers: active.answers, repairOrder: options.repairOrder, approvedRecovery:options.approvedRecovery,
         ask: questions => waitForLiveAiDeveloperInput(() => waitForDeveloperAnswer(event, requestId, questions)),
         run: async (nextPrompt, decisionSchema) => {
             if (isActiveCodingRequestCancelled(requestId)) throw new AiCodingRequestCancelledError();
@@ -2019,8 +2024,12 @@ async function runProviderAttempt(event, requestId, assistantInfo, prompt, {imag
                 .reduce((total, message) => total + String(message.content || '').length, 0) || 0,
             hasImage: !!image, structured: !!responseSchema,
             maxOutputTokens: Math.min(maxOutputTokens || CODING_MAX_OUTPUT_TOKENS, CODING_MAX_OUTPUT_TOKENS)});
-        const inputBytes = Buffer.byteLength(scopedPrompt) + Buffer.byteLength(JSON.stringify(llm.messages || []))
-            + Buffer.byteLength(JSON.stringify(responseSchema || {})) + (image?.length || 0);
+        // Charge the encoded message envelope, including escaped source,
+        // approved references, schema and model options before dispatch.
+        const inputBytes = Buffer.byteLength(JSON.stringify({
+            model:assistantInfo.model, messages:[...(llm.messages || []),{role:'user',content:scopedPrompt}],
+            response_format:responseSchema, stream:!bufferedResponse, max_tokens:maxOutputTokens || CODING_MAX_OUTPUT_TOKENS,
+        })) + (image?.length || 0);
         if (fallbackStep && !fitsStep(providerProfile(assistantInfo),
             {...fallbackStep, inputBytes: inputBytes - (image?.length || 0)})) {
             throw new Error('The fallback cannot accept this complete step. No workspace content was sent to it.');
@@ -2819,7 +2828,7 @@ async function handlePlanCode(event, data) {
             Array.isArray(data.developerAnswers) ? data.developerAnswers.slice() : [];
         const result = await runCodingPrompt(event, requestId, assistantInfo, fullPrompt, {editorContext: data.editorContext, image: data.image, messageContext: data.messageContext, developerAnswers, onDispatch: () => { requestSent = true; }, workspace: true, pluginId: data.pluginId, workspaceFiles, repairPaths, repairRecoveryPath, regressionSelection: data.regressionSelection, compactRepairContext: data.compactRepairContext === true, refreshGuideFingerprint: data.refreshGuideFingerprint === true,
             repairGrant: repairTask && data.guardedRepair === true && data.repairPolicy
-                ? {retry:data.repairPolicy[0]?.retry === true} : undefined,
+                ? {retry:data.repairPolicy[0]?.retry === true, goal:data.repairGoal} : undefined,
             repairTask, generationCheckpoint, newPlugin: data.newPlugin, userRequirements: typeof userRequirements === 'string' && userRequirements.trim() ? userRequirements : prompt });
         if (repairTask) Object.assign(result, {repairToken: repairTask.token, requestSent});
         // A checked proposal is immutable. Guide recovery must never silently

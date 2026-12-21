@@ -12,6 +12,7 @@ import {workspaceTestContracts, formatWorkspaceTestContracts} from '../../plugin
 import {normalizeSerializedActionMethods} from '../../plugins/validation/serializedActionMethods';
 import {workspaceMetadataContract} from './workspaceMetadata';
 import {PLUGIN_PACKAGE_INSTRUCTIONS} from '../../sdk/pluginPackageAuthoring';
+import {focusEdit, correctionPrompt} from '../gateway/repairExamples';
 import {readSkillFingerprint, stampSkillFingerprint} from '../../sdk/pluginGuideFingerprint';
 import {createPluginGuideRecoveryError} from '../assistant/pluginGuideRecovery';
 import {createCodingGenerationFailure, createScopedRepairFailure, SCOPED_REPAIR_INVALID_DECISION, SCOPED_REPAIR_INVALID_EDITS, SCOPED_REPAIR_SOURCE_MISSING, WORKSPACE_CAPABILITY_BLOCKED, WORKSPACE_FILE_RETRY_INCOMPLETE, WORKSPACE_SOURCE_MISSING} from '../assistant/aiCodingFailure';
@@ -549,7 +550,7 @@ function workspaceRuntimeContracts(target, completed, existing) {
     return contracts;
 }
 
-export async function generateStagedWorkspace({prompt, request, regressionSelection, regressionBudget = 32000, references = [], compactRepairContext = false, startCompactRepairTrace, workspaceFiles, repairPaths, onRepairPathsAdded = () => {}, repairRecoveryPath, refreshGuideFingerprint = false, repairCheckpoint = null, resumeCheckpoint = null, retrySourcePath, reuseCheckpoint = null, onCheckpoint = async () => {}, streamFiles = false, allowUnchangedRepairRetry = true, guideProposalOptions, planningEvidence = '', getEvidence = () => '', validateFile = () => [], validateRepairFile = () => [], validatePlan = () => [], sdkFingerprint = '', reviewSkill = async file => file.content, onStage = () => {}, onValidation = () => {}, onPlanValidation = () => {}, onFileValidated = () => {}, onFileCompleted = () => {}, assertActive = () => {}, assertBudget = () => {}}) {
+export async function generateStagedWorkspace({prompt, request, correction, regressionSelection, regressionBudget = 32000, references = [], compactRepairContext = false, startCompactRepairTrace, workspaceFiles, repairPaths, onRepairPathsAdded = () => {}, repairRecoveryPath, refreshGuideFingerprint = false, repairCheckpoint = null, resumeCheckpoint = null, retrySourcePath, reuseCheckpoint = null, onCheckpoint = async () => {}, streamFiles = false, allowUnchangedRepairRetry = true, guideProposalOptions, planningEvidence = '', getEvidence = () => '', validateFile = () => [], validateRepairFile = () => [], validatePlan = () => [], sdkFingerprint = '', reviewSkill = async file => file.content, onStage = () => {}, onValidation = () => {}, onPlanValidation = () => {}, onFileValidated = () => {}, onFileCompleted = () => {}, assertActive = () => {}, assertBudget = () => {}}) {
     const files = [];
     const completed = [];
     const completedSources = [];
@@ -1099,7 +1100,25 @@ RESPONSE SHAPE — this request accepts ONLY the compact JSON inventory {"files"
             // Only an explicit, validated delegation plan authorizes an imports-only
             // root. Legacy/residual plans still generate and validate local rules.
             const exactRepair = exactRepairPending.delete(file.path);
-            if (file.path === '/SKILL.md' && fingerprintRevision && !fileIssue) {
+            const focused = correction && focusEdit({path:file.path, content:originalRepairSource},correction.focus);
+            let scopedSource;
+            if (focused) {
+                const focusedRequest = correctionPrompt({...correction, source:focused.source, budget:regressionBudget});
+                if (focusedRequest.omitted) onStage({phase:'repair-evidence', path:file.path,
+                    message:focusedRequest.omitted + ' examples omitted to fit. The full suite will still run.'});
+                const answer = await requestWithSkill({minimumRequests:pending.length, maxOutputTokens,
+                    maximumResponseCharacters:MAX_FILE_CHARACTERS, workspaceStep:file.path,
+                    responseSchema:workspaceFileSchema(file.path), prompt:focusedRequest.text},
+                    (fileIssue ? 'The last reply failed local validation. Keep every helper inside the requested function. ' +
+                        'Check the syntax and types. Do not repeat the rejected format.\n' : '') +
+                    'Return one JSON object with path and lines. The first line must start with export function ' +
+                    correction.focus.symbol + ' (or export async function if originally async). Keep the same parameters. ' +
+                    'Return only that complete declaration, one line per string. The last line ends with its closing brace.');
+                const section = validateWorkspaceFile(answer, file.path, {allowSourceFence:true});
+                const fragment = section.match(/\n```\w*\n([\s\S]*)\n```$/)[1];
+                scopedSource = focused.merge(fragment);
+                responseText = JSON.stringify({path:file.path,content:scopedSource});
+            } else if (file.path === '/SKILL.md' && fingerprintRevision && !fileIssue) {
                 responseText = JSON.stringify({path: file.path, content: fingerprintRevision});
             } else if (exactRepair) {
                 repairTrace = startCompactRepairTrace?.();
@@ -1511,6 +1530,10 @@ Do not repeat other files or add prose. Preserve all requested functionality ass
                 validated = validateWorkspaceFile(JSON.stringify({path: file.path, content}), file.path);
                 onStage({label: `Removed unused import bindings in ${file.path}`,
                     index: completed.length + 1, total: completed.length + pending.length, content: files.join('\n\n')});
+            }
+            if (scopedSource != null && content.trim() !== scopedSource.trim()) {
+                throw createScopedRepairFailure('A source rewrite would change more than the approved function. Review the repair scope.',
+                    file.path, undefined, SCOPED_REPAIR_INVALID_EDITS);
             }
             const interactionBaseline = repairBaseline;
             const requiredInteractionPaths = interactionRepair ? [file.path] : [];
