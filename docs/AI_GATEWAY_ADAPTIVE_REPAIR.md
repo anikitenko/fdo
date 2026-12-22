@@ -236,6 +236,10 @@ In **Memory & Knowledge → Learning analytics**, the local recovery measure use
 
 See [Phase 10 verification and screenshots](ADAPTIVE_REPAIR_EXPERIENCE.md) for the offline procedure and separate accessibility results.
 
+## Phase 11 · Measuring verified outcomes
+
+See the [adaptive repair benchmark](ADAPTIVE_REPAIR_BENCHMARK.md) for the frozen protocol, offline comparisons, live route outcomes, incomplete trials and rollback instructions. The live and learning release criteria remain open.
+
 ## Compiler snapshots
 
 FDO uses TypeScript 6.0.3 for the registry's JavaScript parser and 7.1.2 for native program and SDK analysis. The publishing scanner and the desktop app need the same parser behavior. The two packages have different APIs and are installed separately.

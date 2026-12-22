@@ -46,7 +46,7 @@ jobs:
           cache: npm
       - run: npm ci
       - name: Check adaptive study restart and fingerprint protections offline
-        run: node --test tests/longitudinal/adaptive/check.cjs
+        run: node scripts/check-adaptive-benchmark.cjs ci
       - name: Check dependency security and deprecations
         run: npm run check:dependencies
       - name: Check host contract backward compatibility
