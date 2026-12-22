@@ -150,6 +150,7 @@ export function issueLearning(state, context) {
             decision:decision?.decision || 'pending',correction:decision?.correction,
             assisted:proof.assisted || !!outcome.lineage?.external ||
                 !!outcome.lineage?.edges.some(edge=>edge.stages.includes('included')),contract:proof.contract.slice(0,12),evidence:proof.evidence.slice(0,12),
+            lineage:proof.lineage.slice(0,12),measuredSteps:proof.ranking?.steps.length || 0,
             outgoing:state.library?.outgoing.find(row=>row.id===entry.id)?.audience,
         };
         lessons.push({

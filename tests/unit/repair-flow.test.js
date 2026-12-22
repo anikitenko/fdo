@@ -1,4 +1,5 @@
 /** @jest-environment node */
+import {training} from '../evaluation/repairRankingReplay';
 import {correctionPrompt} from '../../src/utils/ai/gateway/repairExamples';
 import fs from 'node:fs';
 import {createRecoveryBudget} from '../../src/utils/ai/gateway/recoveryBudget';
@@ -355,7 +356,8 @@ test.each(['misleading','cancelled'])('a %s diagnosis cannot bypass a failed pri
     expect(inspect().applying).toBe(false);
 });
 
-test('a cold route receives public controls after an independent failure without promoting the rejected draft',async()=>{
+test.each(['cold','ranked','limited','withdrawn','unavailable','denied'])(
+    '%s route receives only public controls after an independent failure',async mode=>{
     const code=body=>({path:'/logic.ts',content:'export function scale(x:number){return '+body+';}'});
     const workspace=[code('x+1'),{path:'/proof.test.ts',content:
         "import {test} from 'node:test'; import assert from 'node:assert/strict'; import {scale} from './logic';"+
@@ -395,7 +397,42 @@ test('a cold route receives public controls after an independent failure without
         expect(text).not.toMatch(/Hidden probe|Secret oracle|987654|observed":|"actual"/);
         return [code('x*2')];
     });
+    const generate=driver.propose;
+    driver.budget=createRecoveryBudget({provider:'ollama',model:'fixture',adaptive:true,
+        limits:mode==='limited' ? {maxTokens:1250} : {}});
+    driver.propose=jest.fn(args=>driver.budget.run('file',500,async admit=>{
+        admit(100);
+        return generate(args);
+    }));
+    let valid=true;
+    driver.rankingEvidence=jest.fn(async()=>{
+        if (mode==='unavailable') throw new Error('closed store');
+        return {rows:mode==='cold' ? [] : training('independent',Date.now()-1000),valid:()=>valid};
+    });
+    if (mode==='denied') {
+        driver.authorize=async action=>action!=='retry';
+        await expect(runRepairFlow(driver)).rejects.toThrow(/permissions/);
+        expect(driver.rankingEvidence).not.toHaveBeenCalled();
+        expect(driver.propose).toHaveBeenCalledTimes(1);
+        expect(inspect().history.total).toBe(1);
+        return;
+    }
+    if (mode==='withdrawn') driver.authorize=async action=>{
+        if (action==='retry' && driver.rankingEvidence.mock.calls.length) valid=false;
+        return true;
+    };
     const {report}=await runRepairFlow(driver);
+    const ranked=['ranked','withdrawn'].includes(mode);
+    expect(report.decisions[0].ranking).toMatchObject({reason:ranked ? 'verified' : mode,
+        selected:ranked ? 'change' : 'correct'});
+    if (mode==='withdrawn') {
+        expect(report).toMatchObject({phase:'paused',reason:'stale'});
+        expect(driver.propose).toHaveBeenCalledTimes(1);
+        return;
+    }
+    if (mode==='limited') expect(driver.rankingEvidence).not.toHaveBeenCalled();
+    expect(attempts[1].feedback.includes('materially different')).toBe(ranked);
+    expect(attempts[1].feedback).not.toContain('ranking');
     expect(report).toMatchObject({phase:'ready',round:2});
     const {history}=inspect();
     expect(history.attempts[0]).toMatchObject({verdict:'blocked',behavior:{independentOnly:true,replayed:false}});

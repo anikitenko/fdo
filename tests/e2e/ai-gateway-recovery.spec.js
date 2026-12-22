@@ -290,7 +290,14 @@ for (const [mode,title] of [
         } else expect(requests).toMatchObject([{retry:false,focused:true,input:true},{retry:true,focused:true,input:true}]);
         await button('Recovery decisions').click();
         await expect(editor.getByRole('list',{name:'Repair decisions'})).toContainText('Attempt 1 · Focused correction');
-        if (mode==='private') await expect(editor.getByRole('list',{name:'Repair decisions'})).toContainText('1 independent criterion failed');
+        if (mode==='private') {
+            const decisions=editor.getByRole('list',{name:'Repair decisions'});
+            await expect(decisions).toContainText('1 independent criterion failed');
+            await button('Default strategy').click();
+            await expect(decisions.getByText(/Ranking v1/)).toBeVisible();
+            await expect(decisions.getByText('No matching verified history yet.')).toBeVisible();
+            await expect(decisions.getByText('Alternative · Change approach')).toBeVisible();
+        }
         await button('Request estimates').click();
         await expect(editor.getByRole('list',{name:'Request estimates'})).toContainText('Request 2 · Correction');
         await button('Recovery decisions').click();

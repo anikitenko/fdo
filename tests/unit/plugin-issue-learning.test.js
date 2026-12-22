@@ -1,4 +1,6 @@
 /** @jest-environment node */
+import {rankStrategies} from '../../src/utils/ai/gateway/repairRanking';
+import {scenario} from '../evaluation/repairRankingReplay';
 import {verifiedRepair, targetEvidence} from '../../src/utils/ai/gateway/verifiedLessons';
 import {revisionOf,testIdentity} from '../../src/utils/ai/gateway/repairHistory';
 import {workspaceRevision} from '../../src/utils/ai/gateway/coreTasks';
@@ -192,6 +194,8 @@ function experiment(id=randomUUID()) {
 test('the host requires a current attributable improvement, even with green type and build checks',()=>{
     const e=experiment();
     expect(verifiedRepair(e)).toMatchObject({version:1,kind:'normalization',criteria:1,repaired:1});
+    e.repair.flow.decisions=[{ranking:{reason:'verified'}}];
+    expect(verifiedRepair(e).assisted).toBe(true);
     for (const mutate of [
         x=>x.repair.flow.phase='stopped',
         x=>x.repair.flow.independent.criteria[0].baseline='passed',
@@ -208,8 +212,25 @@ test('the host requires a current attributable improvement, even with green type
     }
 });
 
-async function verifiedCase(experimentId,assisted=false) {
-    receipt.proof=()=>verifiedRepair({...experiment(experimentId),assisted});
+async function verifiedCase(experimentId,assisted=false,family) {
+    receipt.proof=()=>{
+        const example=experiment(experimentId);
+        const {history,flow}=example.repair;
+        history.total=2;
+        history.attempts=[{family:revisionOf('category'),behavior:{technique:'unknown',repeated:false,probes:0,
+            lost:0,unresolved:1,gained:0,protected:1,independentOnly:false,replayed:true}},
+            {...history.best,method:'correct',cost:null}];
+        flow.decisions=[{action:'correct',round:1},{action:'review',round:2,delta:{requests:1,elapsed:300}}];
+        if (family) {
+            history.total=3;
+            history.attempts[0].family=revisionOf(family);
+            history.attempts.splice(1,0,{...history.attempts[0],method:'correct',executed:history.baselineChecks});
+            history.attempts[2].method='change';
+            flow.decisions[1].action='change';
+            flow.decisions.push({action:'review',round:3,delta:{requests:1,elapsed:400}});
+        }
+        return verifiedRepair({...example,assisted});
+    };
     receipt.independent=()=>true;
     receipt.watch=()=>()=>receipt.independent();
     const item=issue();
@@ -238,8 +259,8 @@ async function subscribe(scope='compatible') {
     };
 }
 
-async function share() {
-    const sourceCase=await verifiedCase();
+async function share(family) {
+    const sourceCase=await verifiedCase(undefined,false,family);
     const {fields,review}=sourceCase;
     expect((await update({op:'lessonPreview',...fields})).error).toBeTruthy();
     expect((await review('reviewed')).error).toBeUndefined();
@@ -254,6 +275,11 @@ test('subscription, source permission and exact current applicability are separa
     const lookup=await subscribe();
     const {item}=await share();
     const result=await lookup();
+    const ranked=await lookup({ranking:true});
+    expect(ranked.valid()).toBe(true);
+    expect(ranked.rows).toMatchObject([{record:{steps:[{action:'correct',result:'verified'}]}}]);
+    expect(JSON.stringify(ranked.rows)).not.toMatch(/PRIVATE|private-logic|SECRET|trim|\.ts/);
+    expect(JSON.stringify(ranked.rows)).not.toContain(item.id);
     expect(result?.text).toContain('String normalization');
     expect(JSON.stringify(result)).not.toMatch(/PRIVATE|private-logic|SECRET|\.ts|trim\(|\bHi\b/);
     expect(await lookup({skills:[{name:'extra',content:'changed'}]})).toBeUndefined();
@@ -270,6 +296,8 @@ test('subscription, source permission and exact current applicability are separa
     skills=[];
     reopen(item);
     expect(result.valid()).toBe(false);
+    expect(ranked.valid()).toBe(false);
+    expect((await lookup({ranking:true})).rows).toEqual([]);
     expect(await lookup()).toBeUndefined();
     expect((await view()).counts.verified).toBe(0);
     expect(issues).toHaveLength(1);
@@ -289,6 +317,9 @@ test.each(['rejected','restricted','withdrawLesson','status','forget','learning'
         const lookup=await subscribe();
         const {fields,review}=await share();
         const prior=await lookup();
+        const ranked=await lookup({ranking:true});
+        expect(ranked.valid()).toBe(true);
+        expect(ranked.rows).toHaveLength(1);
         expect(prior?.valid()).toBe(true);
         if (action==='independent') receipt.independent=()=>false;
         else if (action==='evidence') receipt.evidence=()=>null;
@@ -297,7 +328,9 @@ test.each(['rejected','restricted','withdrawLesson','status','forget','learning'
         else if (['restricted','rejected'].includes(action)) await review(action,'Private note');
         else await update({op:action,id:fields.id});
         expect(prior.valid()).toBe(false);
+        expect(ranked.valid()).toBe(false);
         await view();
+        expect((await lookup({ranking:true})).rows).toEqual([]);
         expect(await lookup()).toBeUndefined();
         if (['restricted','rejected','independent','evidence','forget','learning'].includes(action))
             expect(await hints()).toEqual({});
@@ -318,4 +351,20 @@ test('a failed storage write cannot grant permission or erase the local issue',a
     expect((await update({op:'lessonPreview',...fields})).error).toBeTruthy();
     expect(await lookup()).toBeUndefined();
     expect(issues[0].status).toBe('closed');
+});
+
+test('a single withdrawal reverses a borderline preference across reviewed SQLite grants',async()=>{
+    const lookup=await subscribe();
+    const decide=samples=>rankStrategies({...scenario(),now:Date.now(),sources:samples.rows});
+    for (const family of ['a','b','c']) await share(family);
+    expect(decide(await lookup({ranking:true}))).toMatchObject({selected:'correct',reason:'uncertain'});
+    const last=await share('d');
+    const samples=await lookup({ranking:true});
+    expect(decide(samples)).toMatchObject({selected:'change',reason:'verified'});
+    await last.review('rejected');
+    expect(samples.valid()).toBe(false);
+    // A write invalidates the whole source snapshot until the inbox refreshes.
+    expect(decide(await lookup({ranking:true}))).toMatchObject({selected:'correct',reason:'cold'});
+    await view();
+    expect(decide(await lookup({ranking:true}))).toMatchObject({selected:'correct',reason:'uncertain'});
 });

@@ -1,3 +1,4 @@
+import {strategyHistory,strategyRecord} from './repairRanking';
 import {parse} from '@babel/parser';
 import {traverseFast} from '@babel/types';
 import {z} from 'zod';
@@ -14,6 +15,7 @@ export const verifiedProof = z.strictObject({
     version:z.literal(1), kind:verifiedKind, contract:digest, policy:digest, scope:digest,
     before:digest, after:digest, tests:digest, lineage:digest, evidence:digest, wording:digest,
     criteria:z.int().positive(), repaired:z.int().positive(),
+    ranking:strategyRecord.optional(),
     failures:z.array(behaviorSchema).max(8), assisted:z.boolean(),
 });
 export const lessonDecision = z.enum(['reviewed','restricted','rejected']);
@@ -107,7 +109,9 @@ export function verifiedRepair({repair,before,proposal,config,assisted=false}) {
     const tests=workspaceRevision(before.filter(f=>isGeneratedTestFile(f.path)));
     const scope=workspaceRevision([original]);
     return verifiedProof.parse({version:1,kind,contract:revision,policy,scope,tests,evidence,
-        before:baseline,after,assisted,wording:revisionOf(lessonText(kind,true)),
+        ranking:strategyHistory(history,flow),
+        before:baseline,after,assisted:assisted || !!flow.decisions?.some(d=>d.ranking?.reason==='verified'),
+        wording:revisionOf(lessonText(kind,true)),
         lineage:revisionOf([best.id,scope,tests,revision]),
         criteria:report.criteria.length,repaired:report.criteria.filter(c=>c.baseline==='failed').length,
         failures:history.attempts.slice(0,-1).flatMap(row=>row.behavior ? [row.behavior] : []).slice(-8)});

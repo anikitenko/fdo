@@ -19,6 +19,7 @@ const checks = z.array(z.tuple([key, z.boolean()]));
 const strategy = z.enum(['single-file','multi-file','fixture','unchanged']);
 const verdict = z.enum(['reference','improved','regressed','unchanged','incomparable','blocked']);
 export const repairReceipt = z.strictObject({
+    respondent:key.nullable().optional(), unstable:z.boolean().optional(),
     route:key.nullable(), cost:z.number().nonnegative().nullable(), elapsed:count.nullable(), requests:count.nullable(),
 });
 const protectedChecks = {id:key, candidate:key, executed:checks, passedGates:z.array(RepairObservation.shape.stage)};

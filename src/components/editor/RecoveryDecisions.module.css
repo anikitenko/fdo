@@ -27,3 +27,21 @@
     padding-block: var(--fdo-space-2);
 }
 .content ol > li > span { color: var(--fdo-muted); }
+
+.comparison, .comparison ul, .comparison li {
+    display: grid;
+    grid-template-columns: minmax(0, 1fr);
+    gap: var(--fdo-space-2);
+    min-width: 0;
+}
+.comparison {
+    padding: var(--fdo-space-2);
+    color: var(--fdo-muted);
+}
+.comparison strong { color: var(--fdo-ink); }
+.comparison ul { margin: 0; padding: 0; list-style: none; }
+.comparison li {
+    padding-block: var(--fdo-space-2);
+    border-top: 1px solid var(--fdo-line);
+}
+.comparison li strong { color: var(--fdo-violet); }

@@ -70,6 +70,45 @@ export function RepairDiagnosis({report}) {
     </FdoDisclosure>;
 }
 
+const reasons = {
+    disabled:'Learning is off for this repair.',
+    unavailable:'Current verified history could not be confirmed.',
+    cold:'No matching verified history yet.',
+    sparse:'Too few independent failures for a reliable comparison.',
+    uncertain:'The evidence overlaps or the difference is too small.',
+    baseline:'Verified history supports the default strategy.',
+    verified:'Verified history favors a different strategy.',
+    limited:'The remaining allowance cannot cover the alternative.',
+    unstable:'A transport retry or model change makes this comparison unreliable.',
+    incompatible:'No comparable alternative fits these checks.',
+};
+
+function StrategyComparison({ranking}) {
+    const {baseline,selected,alternative,reason,attribution,estimate,comparisons}=ranking;
+    const learned=reason==='verified';
+    return <FdoDisclosure variant="compact" summary={learned ? 'Verified strategy' : 'Default strategy'}>
+        <div className={styles.comparison}>
+            <strong>{actions[selected]} · {estimate==null ? 'Price unknown' : 'Estimated '+usd(estimate)}</strong>
+            <span>{reasons[reason]}</span>
+            <span>{learned ? 'Default · '+actions[baseline] : alternative ? 'Alternative · '+actions[alternative] : 'No eligible alternative'}</span>
+            <span>Responding model · {attribution} · Ranking v{ranking.version}</span>
+            {comparisons.length>0 && <>
+                <ul aria-label="Verified history by strategy">
+                    {comparisons.map(row=><li key={row.action}>
+                        <strong>{actions[row.action]}</strong>
+                        <span>{row.successes} of {row.tasks} issues verified on this step · {row.regressions} regressions</span>
+                        <span>{row.families} failure patterns · {row.matched} model matches</span>
+                        <span>Completion range {Math.floor(row.lower*100)}–{Math.ceil(row.upper*100)}% · Score {row.score.toFixed(2)}</span>
+                        <span>Average · {Number(row.requests.toFixed(1))} {row.requests===1 ? 'request' : 'requests'} · {time(row.elapsed)} · {usd(row.cost)}</span>
+                        <span>Evidence · {row.refs.join(' · ')}</span>
+                    </li>)}
+                </ul>
+                <span>Each failure pattern counts equally. Ranges describe uncertainty in verified history.</span>
+            </>}
+        </div>
+    </FdoDisclosure>;
+}
+
 export default function RecoveryDecisions({report}) {
     const {decisions, balance, admissions} = report;
     if (!decisions?.length) return null;
@@ -85,10 +124,10 @@ export default function RecoveryDecisions({report}) {
                     detail={balance.remainingUsd==null ? 'No dollar cap' : usd(balance.remainingUsd)+' left'}/>
             </div>}
             <ol aria-label="Repair decisions">
-                {decisions.map(({round,action,cause,remaining,broken,independentFailures,behavior,delta,forecast},i)=>
+                {decisions.map(({round,action,cause,remaining,broken,independentFailures,behavior,delta,forecast,ranking},i)=>
                     <li key={i}>
                         <strong>{cause==='rejected' ? 'Correction rejected' : round ? 'Attempt '+round+' · '+actions[action] : actions[action]}</strong>
-                        <span>{causes[cause]} {forecast?.limit && 'Limit reached · '+forecast.limit}</span>
+                        <span>{ranking?.reason==='verified' ? reasons.verified : causes[cause]} {forecast?.limit && 'Limit reached · '+forecast.limit}</span>
                         {!!round && <span>{cause==='rejected' && 'Last checked draft · Attempt '+round+' · '}{remaining} failing · {broken} new</span>}
                         {!!independentFailures && <span>{independentFailures} independent {independentFailures===1 ? 'criterion' : 'criteria'} failed</span>}
                         {behavior && decisions[i-1]?.round!==round && <>
@@ -98,6 +137,7 @@ export default function RecoveryDecisions({report}) {
                                 : behavior.replayed ? <span>Public failure reproduced · {behavior.probes} additional diagnostic {behavior.probes===1 ? 'example' : 'examples'}</span>
                                     : <span>Safe replay unavailable. Only measured checks count.</span>}
                         </>}
+                        {ranking && <StrategyComparison ranking={ranking}/>}
                         {delta && <span>+{delta.requests} {delta.requests===1 ? 'request' : 'requests'} · +{count(delta.tokens)} tokens reserved · {time(delta.elapsed)} · {usd(delta.unpriced ? null : delta.cost)}</span>}
                     </li>)}
             </ol>

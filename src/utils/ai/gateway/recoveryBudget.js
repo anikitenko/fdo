@@ -234,5 +234,8 @@ export function createRecoveryBudget({provider, model, rate, limits = {}, saved,
             }
         }
     }
-    return {run, retryWindow, forecast, diagnosisPlan, balance, verify, audit, usage: () => ({requests, tokens, cost})};
+    // Check the additional instruction bytes against the same limits and
+    // destination as the replay forecast. Dispatch still checks actual bytes.
+    const forecastExtra=bytes=>previous ? forecast({...previous,input:previous.input+bytes}) : forecast();
+    return {run, retryWindow, forecast, forecastExtra, diagnosisPlan, balance, verify, audit, usage: () => ({requests, tokens, cost})};
 }

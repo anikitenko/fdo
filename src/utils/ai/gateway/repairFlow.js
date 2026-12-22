@@ -1,7 +1,8 @@
 import {diagnosisFeedback, diagnosisInput, shouldDiagnose} from './repairDiagnosis';
 import {collectRepairObservations} from './repairObservations';
 import {independentReady} from './independentVerification';
-import {budgetDelta, chooseRepairStep, strategyInstruction} from './adaptiveRepair';
+import {rankStrategies} from './repairRanking';
+import {budgetDelta, repairOptions, strategyInstruction} from './adaptiveRepair';
 import {behaviorFeedback} from './repairBehavior';
 import {focusedFailure, focusEdit, publicControls} from './repairExamples';
 import {testExecutionFingerprint} from '../../../components/editor/utils/aiTestRepairProgress';
@@ -57,7 +58,7 @@ export function recoveryFacts(flow, observations) {
 }
 
 export async function runRepairFlow({task, workspace, destination, assertActive, authorize,
-    selection, references, budget, independent, diagnose, review, focusBaseline=false, reproduce, propose, validate, canRecover, publish = () => {}, receipt = () => undefined}) {
+    selection, references, budget, rankingEvidence, independent, diagnose, review, focusBaseline=false, reproduce, propose, validate, canRecover, publish = () => {}, receipt = () => undefined}) {
     const saved = task.record.repair;
     let flow = saved.flow || {round:0, destination, baseline:'pending', gates:[], ...zero};
     const transition = (phase, patch = {}, repair = {}) => {
@@ -71,11 +72,11 @@ export async function runRepairFlow({task, workspace, destination, assertActive,
         publish(summary(flow));
     };
     const checked = run => budget ? budget.verify(run) : run();
-    const decision = ({action,cause}, measurements, history, forecast) => {
+    const decision = ({action,cause,ranking}, measurements, history, forecast) => {
         const balance = budget?.balance();
         const delta = budgetDelta(flow.balance,balance);
         const checkpoint = history?.best && [...history.retired,...history.attempts.map(row=>row.id)].indexOf(history.best.id);
-        const entry = {round:flow.round, action,cause,remaining:measurements.remaining,broken:measurements.broken,
+        const entry = {round:flow.round, action,cause,...(ranking && {ranking}),remaining:measurements.remaining,broken:measurements.broken,
             independentFailures:measurements.independent?.criteria.filter(row=>row.status==='failed').length,
             checkpoint:checkpoint>=0 && checkpoint!=null ? checkpoint+1 : undefined,
             behavior:history?.attempts.at(-1)?.behavior,delta,forecast};
@@ -97,7 +98,7 @@ export async function runRepairFlow({task, workspace, destination, assertActive,
         return finish();
     }
     try {
-        let feedback, focus, baselineFocus;
+        let feedback, focus, baselineFocus, rankingValid;
         const failedOperations = new Set();
         if (flow.baseline === 'pending') {
             transition('reproduce');
@@ -131,6 +132,10 @@ export async function runRepairFlow({task, workspace, destination, assertActive,
             let files = flow.staged;
             if (!files) {
                 await guard(feedback ? 'retry' : 'draftFiles');
+                if (rankingValid && !rankingValid()) {
+                    transition('paused',{reason:'stale'});
+                    return finish();
+                }
                 const measuredFlow = flow;
                 const round = flow.round + 1;
                 const dispatch = revisionOf([task.record.id, round, task.record.sequence]);
@@ -141,7 +146,7 @@ export async function runRepairFlow({task, workspace, destination, assertActive,
                 const base = new Map(workspace.map(file => [file.path, file]));
                 for (const file of task.record.repair.history?.best?.files || []) base.set(file.path, file);
                 try {
-                    files = cleanFiles(await propose({workspace:cleanFiles([...base.values()]), feedback, focus, dispatch, guard,
+                    files = cleanFiles(await propose({workspace:cleanFiles([...base.values()]), feedback, focus, dispatch, guard, rankingValid,
                         baselinePasses:task.record.repair.baselineChecks?.filter(([,pass])=>pass).length}));
                 } catch (error) {
                     // An invalid correction has no measurable candidate. Keep the
@@ -256,8 +261,44 @@ export async function runRepairFlow({task, workspace, destination, assertActive,
                 isGeneratedTestFile(path) || path === '/package.json' || (path === '/SKILL.md' && !migrated));
             const forecast = budget?.forecast();
             const unsupported = evidence && !independentReady(evidence) && !['suite','measured'].includes(evidence.reason);
-            const plan = chooseRepairStep({history,focus,missing,restricted,forecast,
+            const {baseline,alternatives}=repairOptions({history,focus,missing,restricted,forecast,
                 restored:!!saved.flow?.staged,denied:timedOut ? 'budget' : unsupported ? 'unavailable' : canRecover()});
+            const plan={...baseline};
+            rankingValid=undefined;
+            // Never add or skip a diagnostic, change the checkpoint, or use
+            // a historical success to override a permission or a stop.
+            const diagnostic=option=>!!(diagnose && !flow.diagnosis && shouldDiagnose(option,history,measurements,focus));
+            if (!plan.reason && plan.action!=='restore' && !diagnostic(plan)) {
+                const compatible=alternatives.filter(option=>!diagnostic(option));
+                const admitted=compatible.map(option=>({
+                    ...option,forecast:budget?.forecastExtra?.(Buffer.byteLength(strategyInstruction(option.action))),
+                })).filter(option=>option.forecast && !option.forecast.limit);
+                const input={baseline,alternatives:admitted,excluded:compatible[0]?.action,history,forecast,now:Date.now()};
+                let samples;
+                let reason=!compatible.length || !attempt.behavior ? 'incompatible' :
+                    !admitted.length ? 'limited' : !rankingEvidence ? 'disabled' : undefined;
+                if (!reason) {
+                    // Check the live grant before reading any strategy history.
+                    // Keep the candidate if permission changed during validation.
+                    try { await guard('retry'); }
+                    catch (error) {
+                        transition('recover',{...measurements,staged:undefined},repair);
+                        throw error;
+                    }
+                    try {
+                        samples=await rankingEvidence();
+                        reason=samples?.reason || (!samples?.valid?.() ? 'unavailable' : undefined);
+                    } catch { reason='unavailable'; }
+                    assertActive();
+                }
+                const ranking=rankStrategies({...input,reason,sources:samples?.rows});
+                if (ranking.selected!==baseline.action) {
+                    const selected=admitted.find(option=>option.action===ranking.selected);
+                    rankingValid=samples.valid;
+                    Object.assign(plan,{action:selected.action,cause:selected.cause});
+                }
+                plan.ranking=ranking;
+            }
             let advice;
             if (diagnose && !flow.diagnosis && shouldDiagnose(plan,history,measurements,focus)) {
                 // A private failure can contradict a clean visible run. Give

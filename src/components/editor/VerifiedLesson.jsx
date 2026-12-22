@@ -40,7 +40,8 @@ export function VerifiedLesson({row,submit,busy}) {
         <div className={s.lessonEvidence}>
             <strong>{e.assisted ? 'Assisted repair' : !e.support ? 'Excluded from reuse' : e.support>1 ? e.support+' independent repairs' : 'One local repair'}</strong>
             <span>{e.repaired} newly passing · {e.criteria} independent {e.criteria===1 ? 'criterion' : 'criteria'} passed</span>
-            <small>Contract {e.contract} · Public check {e.evidence}</small>
+            <small>Contract {e.contract} · Public check {e.evidence}{e.lineage && ' · Evidence '+e.lineage}</small>
+            {!e.assisted && e.measuredSteps>0 && <small>Approval allows {e.measuredSteps} checked {e.measuredSteps===1 ? 'step' : 'steps'} to inform local strategy comparisons.</small>}
             {!!e.failures.length && <FdoDisclosure variant="compact" summary={'Prior failed approaches · '+e.failures.length}>
                 <ul>{e.failures.map((f,i)=><li key={i}>{f.technique==='unknown' ? 'Unclassified' : f.technique}
                     {f.independentOnly ? ' · independent check failed' : ' · '+f.lost+' lost · '+f.unresolved+' unresolved'}
@@ -80,6 +81,7 @@ export function VerifiedLesson({row,submit,busy}) {
                     primary={<FdoButton primary disabled={busy} onClick={()=>submit({op:'publishLesson',...fields,approved:true,preview:preview.preview})}>Approve sharing</FdoButton>}
                     actions={<FdoButton disabled={busy} onClick={cancel}>Cancel preview</FdoButton>}>
                     <p>{preview.text}</p>
+                    {e.measuredSteps>0 && <p>Matching workspaces can also compare measured outcomes, time, requests and costs on this device. No source code or test inputs are shared.</p>}
                 </FdoApprovalPanel>}
             </FdoDisclosure>}
         {forget && <FdoConfirmation isOpen destructive title="Forget this lesson?" confirm="Forget lesson"

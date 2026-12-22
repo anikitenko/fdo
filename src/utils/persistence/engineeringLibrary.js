@@ -140,6 +140,7 @@ export function engineeringLibrary(client, services) {
             if (prior?.verification===e.verification && prior.revision===last(entry).revision &&
                 prior.valid() && valid()) group.set(entry.id,prior);
             else if (valid()) group.set(entry.id,{verification:e.verification,valid,proof:o.verifiedRepair,host:o.host,sdk:o.sdk,
+                task:hash(o.issue.id),at:o.appliedAt,
                 revision:last(entry).revision,stamp,skills:hash(o.dependencies.skills),
                 expires:state.capacity.records.find(r=>r.id===entry.id).expires});
         }
@@ -250,6 +251,10 @@ export function engineeringLibrary(client, services) {
         if (!state.capture || !sdk || !skills || !verifiedTarget) return;
         const before=new Map(epochs);
         const stamp=conditions(files,captureDependencies(files,targets,skills),host,sdk);
+        // Ranking consumes only anonymous measured steps. No excerpt, issue
+        // identifier or source scope leaves this host-side lookup.
+        const rows=[],checks=[],seen=new Set();
+        const samples=()=>query.ranking ? {rows,valid:()=>checks.every(check=>check())} : undefined;
         const candidate=(key,id,audience,record)=>{
             const source=sources.get(key)?.get(id);
             if (!source || source.sdk!==sdk || source.host!==host || source.skills!==hash(skillRevisions(skills)) ||
@@ -264,15 +269,24 @@ export function engineeringLibrary(client, services) {
                         source.proof.contract===verifiedTarget.contract && source.proof.policy===verifiedTarget.policy
                         : lessonMatches(source.proof,verifiedTarget));
             }
-            if (valid()) return {text:lessonText(source.proof.kind,true),scope:audience,valid};
+            if (!valid()) return;
+            if (query.ranking) {
+                if (source.proof.ranking?.steps.length && source.at && !seen.has(source.proof.lineage)) {
+                    seen.add(source.proof.lineage);
+                    rows.push({task:source.task,lineage:source.proof.lineage,at:source.at,record:source.proof.ranking});
+                    checks.push(valid);
+                }
+                return;
+            }
+            return {text:lessonText(source.proof.kind,true),scope:audience,valid};
         };
         for (const entry of state.entries) {
             const result=candidate(scope,entry.id,'Workspace');
             if (result) return result;
         }
-        if (!state.library?.audiences.length) return;
+        if (!state.library?.audiences.length) return samples();
         const catalog=await client.request('catalog',{scope,token});
-        if (!catalog?.grants) return;
+        if (!catalog?.grants) return samples();
         const allowed=subscriptions(scope,catalog.subscriptions);
         for (const row of catalog.grants) {
             try {
@@ -283,6 +297,7 @@ export function engineeringLibrary(client, services) {
                 if (result) return result;
             } catch { /* Unavailable evidence is never permission. */ }
         }
+        return samples();
     }
     return {change, lookup, invalidate, observe, drop};
 }

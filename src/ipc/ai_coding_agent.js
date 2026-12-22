@@ -1249,12 +1249,13 @@ async function executeCodingPrompt(metrics, event, requestId, assistantInfo, pro
             repairTask.record.repair.contract && repairTask.record.repair.policy;
         if (verifiedOnly) editorContext={files:workspaceFiles,intent:repairGrant.goal || userRequirements,
             attemptId:repairTask.record.repair.issueAttempt};
-        const access = editorContext && (await import('./codingMemory')).editorContextAccess(event);
-        let usedLesson=false,learningCapture;
+        const access = (editorContext || (repairGrant && repairTask?.record.repair.contract)) &&
+            (await import('./codingMemory')).editorContextAccess(event);
+        let usedLesson=false,learningCapture,declinedMemory=false;
         if (access && verifiedOnly) {
             try { learningCapture=(await access.read())?.capture; } catch { /* Optional memory. */ }
         }
-        if (access && Array.isArray(editorContext.files) && typeof editorContext.intent === 'string') {
+        if (access && Array.isArray(editorContext?.files) && typeof editorContext.intent === 'string') {
             const {files, intent} = editorContext;
             let validator;
             try { validator = createInstalledSdkValidator(files); } catch { /* No SDK-backed references. */ }
@@ -1286,7 +1287,9 @@ async function executeCodingPrompt(metrics, event, requestId, assistantInfo, pro
                         options: ['Continue without memory', 'Share this reference']};
                     const [answer] = await waitForLiveAiDeveloperInput(() =>
                         waitForDeveloperAnswer(event, requestId, [question], null, preview));
-                    return answer === question.options[preview.conflict ? 0 : 1];
+                    const granted=answer === question.options[preview.conflict ? 0 : 1];
+                    if (!granted && preview.library) declinedMemory=true;
+                    return granted;
                 },
                 inspect: report => sendCodingEvent(event, AiCodingAgentChannels.on_off.STREAM_DELTA,
                     {requestId, type: 'coding-context', report}),
@@ -1658,8 +1661,33 @@ async function executeCodingPrompt(metrics, event, requestId, assistantInfo, pro
                 const testOptions=repairTask.record.repair.contract ? {restricted:true,timeoutMs:10000} : undefined;
                 const verify=independentVerifier(app.getPath('userData'),repairTask.record.workspace,
                     repairTask.record.repair.paths,repairTask.record.repair.contract ?? null);
+                let transports=recovery.balance().transports;
                 const flow = await runRepairFlow({
                     task:repairTask, workspace:workspaceFiles, destination:revisionOf([destination, assistantInfo.routing]),
+                    rankingEvidence:async()=>{
+                        const {contract,policy:checkedPolicy,paths,migrateGuide}=repairTask.record.repair;
+                        if (!access || !contract || !checkedPolicy || policy || assistantInfo.routing?.enabled)
+                            return {reason:'incompatible'};
+                        if (declinedMemory) return {reason:'disabled'};
+                        const state=await access.read();
+                        if (!state || state.error) return {reason:'unavailable'};
+                        if (!state.enabled || !state.capture) return {reason:'disabled'};
+                        const getSkills=()=>assistantInfo.provider==='codex-cli' ?
+                            selectedCodexSkills(settings.get('ai.codexSkills',[]),assistantInfo.id) : [];
+                        const skills=getSkills();
+                        const fingerprint=()=>createInstalledSdkValidator(workspaceFiles).capabilities.fingerprint;
+                        const sdk=fingerprint();
+                        const samples=await access.library(state.token,{state,files:workspaceFiles,ranking:true,
+                            verifiedOnly:checkedPolicy,targets:migrateGuide ? paths.filter(path=>path!=='/SKILL.md') : paths,
+                            host:app.getVersion(),skills,sdk});
+                        if (!samples) return {reason:'unavailable'};
+                        return {rows:samples.rows,valid:()=>{
+                            try {
+                                return !declinedMemory && access.current() && samples.valid() && fingerprint()===sdk &&
+                                    revisionOf(getSkills())===revisionOf(skills);
+                            } catch { return false; }
+                        }};
+                    },
                     diagnose:repairGrant.retry && (!policy || guardedReviewer) ? diagnose : undefined,
                     review:guardedReviewer ? (files,result)=>releaseCandidate(formatPlanFiles(files),files.map(f=>f.path),result) : undefined,
                     independent:options=>{
@@ -1671,7 +1699,10 @@ async function executeCodingPrompt(metrics, event, requestId, assistantInfo, pro
                     assertActive, authorize, budget:recovery, selection:regressionSelection, references:messageContext || [],
                     reproduce: files => runPluginWorkspaceTests(Object.fromEntries(files.map(file => [file.path, file.content])),testOptions),
                     propose: async options => {
-                        const parsed = parseAiWorkspacePlanResponse(await generate(options));
+                        updateActiveCodingRequest(requestId,{rankingValid:options.rankingValid});
+                        let parsed;
+                        try { parsed=parseAiWorkspacePlanResponse(await generate(options)); }
+                        finally { updateActiveCodingRequest(requestId,{rankingValid:undefined}); }
                         if (parsed.invalidPaths?.length) throw new Error('The repair contains an unsupported path.');
                         return parsed.files;
                     },
@@ -1683,10 +1714,13 @@ async function executeCodingPrompt(metrics, event, requestId, assistantInfo, pro
                     })(files),
                     receipt: () => {
                         const next = currentTurnUsage();
-                        const record = {cost:next.totalCost == null ? null : Math.max(0,next.totalCost - (usage.totalCost || 0)),
+                        const currentTransports=recovery.balance().transports;
+                        const record = {respondent:routes.size===1 ? [...routes][0] : null,
+                            unstable:routes.size>1 || currentTransports>transports,
+                            cost:next.totalCost == null ? null : Math.max(0,next.totalCost - (usage.totalCost || 0)),
                             requests:next.usageRequests == null ? null : Math.max(0,next.usageRequests - (usage.usageRequests || 0)),
                             elapsed:Math.max(0, Date.now()-started), route:routes.size ? revisionOf([...routes]) : null};
-                        usage = next; started = Date.now(); routes.clear();
+                        transports=currentTransports; usage = next; started = Date.now(); routes.clear();
                         return record;
                     },
                     canRecover: () => !repairGrant.retry || (policy && !guardedReviewer) ? 'checks' : null,
@@ -1831,6 +1865,8 @@ async function runCodingPromptAttempt(event, requestId, assistantInfo, prompt, o
                                     handoff.verify();
                                     assertLocal(destination, settings.get('ai.localOnly', false) === true);
                                 }
+                                if (active.rankingValid && !active.rankingValid())
+                                    throw Object.assign(new Error('Repair evidence changed. Review the saved task before retrying.'),{pause:true});
                                 admit(bytes,retry || options.replay);
                                 active.onDispatch?.();
                                 active.metrics?.dispatch(step, planStage ? 'plan' : workspaceStep ? 'file' : active.mode, destination, handoff?.reason, retry);
@@ -1861,7 +1897,7 @@ async function runCodingPromptAttempt(event, requestId, assistantInfo, prompt, o
                     // failed attempts independently, including router switches.
                     const model = result.responseModel || (result.requestedModel && 'Requested · ' + result.requestedModel);
                     if (model && !active.holdCandidate) active.responseModels?.add(model);
-                    active.routes?.add(revisionOf([destination.provider, result.responseModel || null]));
+                    active.routes?.add(result.responseModel ? revisionOf([destination.provider, result.responseModel]) : null);
                     active.metrics?.normalized(normalized);
                     handoff?.report({...active.recovery.usage(), completed: true});
                     return {...result, ...normalized};

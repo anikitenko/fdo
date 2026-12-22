@@ -1,3 +1,4 @@
+import {rankDecision} from './repairRanking';
 import {behaviorSchema} from './repairBehavior';
 import {maskPromptSecrets, MASKED_SECRET} from './promptSecrets';
 import fs from 'node:fs';
@@ -44,6 +45,7 @@ const forecast = z.strictObject({
     limit:z.enum(['context','request','time','token','estimated cost','permission']).optional(),
 });
 const stepDecision = z.strictObject({
+    ranking:rankDecision.optional(),
     behavior:behaviorSchema.optional(),
     round:count, action:z.enum(['correct','restore','change','decompose','diagnose','pause','stop','review']),
     cause:z.union([recoveryReason,z.enum(['progress','new-stage','first','regression','patch','cycle','stalled','separable','uncertain','passed'])]),

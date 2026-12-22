@@ -153,7 +153,7 @@ The history is local to the guarded task and works with learning disabled. Revie
 
 **Review the evidence.** After Apply, check the actual behavior and verify the issue. In the review inbox, expand the issue to inspect its acceptance criteria, attempt, developer verification revision, public check and contract fingerprints, newly passing independent criteria and earlier unsuccessful techniques. Failed attempts stay scoped to the repair. A stopped task, a passing build or an assistant's assertion cannot establish a positive lesson.
 
-The gateway requires an attributable failing public assertion that now passes, all protected checks passing and at least one independently improved criterion with no remaining failures. Version 1 recognizes two narrow changes to a single exported function. Decimal guidance covers aligning decimal units before conversion. Text guidance covers trimming outer whitespace before changing case. Only a fixed description, limitations and suggested checks can reach another workspace. Unrecognized changes retain ordinary local issue evidence. A repeated observation of one dispatch counts once. Assisted repairs cannot add independent support or be contributed.
+The gateway requires an attributable failing public assertion that now passes, all protected checks passing and at least one independently improved criterion with no remaining failures. Version 1 recognizes two narrow changes to a single exported function. Decimal guidance covers aligning decimal units before conversion. Text guidance covers trimming outer whitespace before changing case. Guidance sent to an assistant contains only a fixed description, limitations and suggested checks. Phase 9 also allows approved measurements to inform local comparisons. Unrecognized changes retain ordinary local issue evidence. A repeated observation of one dispatch counts once. Assisted repairs cannot add independent support or be contributed.
 
 **Decide what to reuse.** Approve locally to make the reviewed text eligible. Correct saves a private note and pauses use. Reject removes influence. Disable preserves a case for inspection. Forget deletes the repair memory and its revisions while preserving issue history. The existing encrypted store, capacity limits and expiry controls apply.
 
@@ -178,6 +178,49 @@ In isolated profiles with automatic test selection, Codex CLI (`gpt-6.1-sol`) re
 In a separate trial a local replay of the saved Codex result went through the same independent and developer gates. A second matching workspace subscribed to the reviewed lesson. The harness approved the fixed text for each send without adding repair advice. Both live OpenRouter requests included the lesson. The first fixed two failures and the correction fixed the remaining two. Each successful repair passed 16 public checks, 407 independent cases and an additional 80,802 signed pairs after Apply. The assisted case contributed zero independent support. Reopening removed its test credit.
 
 These are individual trials with variable routing. They establish delivery and guarded recovery in the observed runs. Measuring the effect on success rates requires repeated controlled comparisons.
+
+## Phase 9 · Choosing a recovery strategy
+
+In **Review → Recovery decisions**, expand **Default strategy** or **Verified strategy** under an attempt. The comparison shows the choice, its alternative when available, the estimated next request cost, model attribution and the reason for keeping or changing the default. For each measured strategy, inspect the issue count, completion range, regressions, average resource use and up to three example evidence references. Match these short references to the corresponding lessons in the source workspace's review inbox. A saved decision describes what was known during that attempt. It cannot grant permission to reuse evidence.
+
+**Return to the baseline.** In Memory & Knowledge → Workspace memory, turn off recording checked repairs or disable workspace memory. New decisions follow Phase 5. Existing reports remain available for inspection. A new grant cannot authorize a request that was already paused.
+
+### Which choices are eligible
+
+Phase 5 still owns stopping, pausing, restoring a stronger draft, diagnosis and review. Version 1 compares focused correction, changing approach and separating failing cases only when permitted by the same checkpoint, evidence and scope. It checks required validations, retry permissions, context, remaining requests, verification time, tokens and cost before comparing. Alternatives reserve room for their instructions using the last admitted payload. The gateway checks actual bytes and the destination again before dispatch. A preference never adds a request, changes a provider, weakens an independent test, applies a proposal or changes the developer's workspace.
+
+Only the host compares measurements. A guarded scoped repair can consult reviewed history with a matching independent suite and policy, including outside Plugin Factory. Phase 8 still governs which linked issues can contribute. The same SDK, host, assigned skills and workspace or cross-workspace matching rules apply. Sharing requires the source approval and destination subscription described above. The approval preview explains which measurements may inform comparisons on this device. Consent to send guidance to a provider remains separate. The provider receives the chosen strategy instruction, with no ranking records, evidence references or private test inputs.
+
+The host reads eligible sources again at each choice. Changes to feedback, review status, skills, workspace, independent receipts, sharing, retention or erasure can remove eligibility. A source write invalidates the previous snapshot immediately. Refreshing the source inbox rebuilds the eligible set. If supporting evidence disappears between selection and dispatch, the gateway pauses with the checked draft preserved. A repair influenced by a learned override or shared guidance cannot reinforce itself.
+
+### How ranking v1 counts evidence
+
+- **Denominator.** Use only unassisted, reviewed repairs with current developer verification and independent evidence. Retain at most 32 adjacent measured steps per proof. Pair the decision after one candidate with the next evaluated candidate and its incremental spend. Deduplicate proof origins, use the newest eligible proof per issue and method with matching evidence, and take its first qualifying step. Count each distinct failure pattern equally within the same category of public failure, regression or independent-only failure.
+- **Outcomes.** Only the final verified best candidate earns a completion. A measured partial improvement earns 0.2 utility, an unresolved failure earns zero and a regression loses 0.6. All three remain in the denominator. Earlier checked drafts can contribute those outcomes even when replaced later. Cancelled, unavailable, superseded before measurement, incomparable or interrupted attempts earn no observation. Neither provider claims nor unverified repairs enter the sample. Completion rates are conditional on eventually verified repairs, so selection bias remains.
+- **Attribution.** Exclude transport-contaminated steps, known route switches, collaboration and diagnosis. Use an opaque digest of the provider and returned model when observed. Missing identity stays unknown. A new provider can use common observations. Exact model matches receive a small weight advantage without any provider-specific rule.
+- **Score.** Weight outcomes by replay quality, failure-pattern match, model match and recency with a 14-day half-life and seven-day eligibility cutoff. Penalize observed requests, active latency and cost with bounded deductions. If any sample lacks a price, omit the price deduction across the comparison. Unknown pricing still blocks dispatch when the budget requires a price. Shrink each mean toward zero by multiplying by n/(n+2), where n counts distinct patterns.
+- **Uncertainty.** Require at least three issues and three patterns per compared method. A change needs a score advantage of at least 0.1 and a lower completion bound above the upper bounds of the baseline and every other supported method. The displayed 95% Wilson ranges use the pattern-balanced completion fraction and pattern count. These are conservative decision heuristics. They cannot predict an individual repair. Sparse, conflicting or missing observations preserve the baseline.
+
+### Reproduce the paired offline comparison
+
+Run from the project root with the development Node runtime. The fixture fixes the clock, six synthetic training issues, the Phase 5 control, ranking v1 and five held-out pairs of implementations. It executes the held-out checks only after choosing a strategy. It has no provider, network or workspace side effects.
+
+```sh
+node tests/evaluation/repairRankingReplay.js
+node scripts/run-jest.cjs --runInBand --runTestsByPath tests/unit/repair-ranking.test.js tests/unit/repair-flow.test.js tests/unit/plugin-issue-learning.test.js tests/components/editor/RecoveryDecisions.test.jsx
+```
+
+| Held-out task | Phase 5 | Ranking v1 |
+| --- | --- | --- |
+| Trim and fold | Failed | Passed |
+| Unique labels | Failed | Passed |
+| Preserve zero | Passed | Failed |
+| Empty input | Passed | Failed |
+| Already changed approach | Passed | Passed, incompatible alternative excluded |
+
+Both policies passed **3 of 5**. The fixture demonstrates two wins, two losses and one protected fallback. It tests policy behavior with synthetic inputs. Measuring whether it improves real repairs requires the controlled provider trials in Phase 11.
+
+The ranking regression suite also enumerates all 64 binary outcome splits for six issues at each of six levels of failure-pattern diversity. In these 384 synthetic comparisons, 128 lacked support, 250 were uncertain, three favored the baseline and three changed the strategy. Reordering or tripling the same proofs left each decision unchanged. Marking the alternative as already used prevented every override.
 
 ## Compiler snapshots
 

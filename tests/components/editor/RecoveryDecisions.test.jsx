@@ -67,3 +67,20 @@ test('decision history distinguishes checkpoint losses from unconfirmed hypothes
     expect(screen.getAllByText(/2 additional diagnostic examples/)).toHaveLength(1);
     expect(list).toHaveTextContent('This draft cannot be applied.');
 });
+
+test('a learned correction shows the default, measured uncertainty, price and evidence inside Review',()=>{
+    const ranking={version:1,selected:'change',baseline:'correct',alternative:'correct',reason:'verified',
+        estimate:null,attribution:'unknown',comparisons:[{action:'change',successes:6,tasks:6,families:6,
+            regressions:0,score:0.67,matched:0,lower:0.609,upper:1,requests:1,elapsed:1200,cost:0.01,refs:['0123456789ab']}]};
+    render(<RepairChecks report={{phase:'ready',round:2,baseline:'failing',gates:[],decisions:[
+        {round:1,action:'change',cause:'stalled',remaining:1,broken:0,ranking}]}}/>);
+    fireEvent.click(screen.getByRole('button',{name:'Validated proposal · ready for review'}));
+    fireEvent.click(screen.getByRole('button',{name:'Recovery decisions'}));
+    fireEvent.click(screen.getByRole('button',{name:'Verified strategy'}));
+    expect(screen.getByText('Default · Focused correction')).toBeVisible();
+    expect(screen.getByText(/Responding model · unknown/)).toBeVisible();
+    expect(screen.getByText(/Change approach · Price unknown/)).toBeVisible();
+    expect(screen.getByText(/6 of 6 issues verified/)).toBeVisible();
+    expect(screen.getByText(/Completion range 60–100%/)).toBeVisible();
+    expect(screen.getByText(/Evidence · 0123456789ab/)).toBeVisible();
+});
