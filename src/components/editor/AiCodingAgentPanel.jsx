@@ -6,7 +6,7 @@ import {FdoIcon} from '../common/FdoIcon';
 import {FdoIconButton} from '../common/FdoIconButton';
 import {AssistantInput} from './AssistantInput';
 import {GuideReview} from './GuideReview';
-import {FdoDialog, FdoNotification, FdoProgress} from '../common/FdoFeedback';
+import {FdoDialog, FdoNotification, FdoProgress, FdoGuidance} from '../common/FdoFeedback';
 import {FdoButton} from '../common/FdoControls';
 import {FdoActionBar} from '../common/FdoActionBar';
 import {FdoDisclosure} from '../common/FdoDisclosure';
@@ -22,7 +22,7 @@ import {destination} from '../../utils/ai/gateway/providerProfile';
 import CodingMemory from './CodingMemory';
 import {DecisionCitations} from './DecisionMemory';
 import SavedRepair from './SavedRepair';
-import PluginIssueRepairTask from './PluginIssueRepairTask';
+import {RepairActivity, RepairExecution} from './RepairActivity';
 import {parseIssueQueueRequest} from './utils/pluginIssueQueue';
 import PluginIssueReview from './PluginIssueReview';
 import {fingerprintWorkspaceFiles, formatRepairProposal} from './utils/pluginIssueRepairTask';
@@ -1105,6 +1105,8 @@ export default function AiCodingAgentPanel({ taskId = initialTask, taskActive = 
     const [uploadedImage, setUploadedImage] = useState(null);
     const [memoryChoices, setMemoryChoices] = useState([]);
     const [contextReport, setContextReport] = useState(null);
+    const [liveRepair,setLiveRepair]=useState(null);
+    const repairReturn=useRef(false);
     const [contextRecovery, setContextRecovery] = useState(null);
     const [localContextOpen, setLocalContextOpen] = useState(false);
     const retryDraftRef = useRef(null);
@@ -1238,10 +1240,15 @@ export default function AiCodingAgentPanel({ taskId = initialTask, taskActive = 
         previousSection.current = taskSection;
         if (!panel || !writeGate || previous === taskSection) return;
         const details = name => name === 'Activity' || name === 'Agent execution';
-        if (details(taskSection)) panel.scrollTop = 0;
+        if (details(taskSection)) {
+            panel.scrollTop = 0;
+            if (repairReturn.current) panel.querySelector('[data-execution-back]')?.focus({preventScroll:true});
+        }
         if (taskSection === 'Conversation' && details(previous)) {
             panel.scrollTop = followTranscript.current ? panel.scrollHeight : transcriptPosition.current;
-            panel.focus({preventScroll: true});
+            const source=repairReturn.current && panel.querySelector('[data-repair-execution]');
+            (source || panel).focus({preventScroll:true});
+            repairReturn.current=false;
         }
     }, [taskSection, !!writeGate]);
     const cancelledRequestIdsRef = useRef(new Set());
@@ -1720,6 +1727,10 @@ export default function AiCodingAgentPanel({ taskId = initialTask, taskActive = 
                 return;
             }
 
+            if (data.type==='repair-progress') {
+                if (data.requestId!==repairActiveRequestIdRef.current) setLiveRepair({id:data.requestId,report:data.report});
+                return;
+            }
             if (data.type === 'generation-checkpoint') {
                 if (data.checkpoint.workspaceId !== virtualFS.sandboxName) return;
                 setSavedGenerationCheckpoint(data.checkpoint);
@@ -2133,7 +2144,9 @@ export default function AiCodingAgentPanel({ taskId = initialTask, taskActive = 
         const attemptKey = String(repairBrief.attemptId || repairBrief.issueId || '');
         if (!attemptKey || seenRepairAttempt.current === attemptKey) return;
         seenRepairAttempt.current = attemptKey;
-        setPrompt(repairBrief.prompt);
+        // The controller already submitted the host envelope. Keep follow-ups
+        // separate so sending a message cannot replay the entire repair brief.
+        if (!repairBrief.hostPrepared) setPrompt(repairBrief.prompt);
         setAutoApply(false);
         // Restoring a linked repair never resends the saved prompt.
     }, [repairBrief]);
@@ -2220,7 +2233,7 @@ export default function AiCodingAgentPanel({ taskId = initialTask, taskActive = 
             if (session.proposalState === 'applied') setResponseApplied(true);
         });
         return () => { cancelled = true; };
-    }, [repairBrief, repairRun]);
+    }, [repairBrief,repairRun?.attemptId,repairRun?.status]);
     const seenRepairProposal = useRef(null);
     useEffect(() => {
         const files = repairBrief?.proposal || (repairRun?.status === 'needs_review' ? repairRun.proposal : null);
@@ -7172,6 +7185,7 @@ ${problemsContext}`);
     }
 
     const guidanceEditor = {
+        recoveryReports:repairController?.recoveryReports,
         repairPolicy:[effectiveRepairSettings(workspace,[]).value],
         assistantId: selectedAssistant?.id,
         withWrite: writeGate && (write => writeGate(taskId, write, () => {
@@ -7299,9 +7313,28 @@ ${problemsContext}`);
                         </div>}
                     </div>
     );
-    const emptyThread = !repairRun && !conversation.length && !response && !isLoading && !error;
+    const linked=repairRun || (repairBrief?.attemptId && repairBrief.repairReport ? {
+        title:repairBrief.title,issueNumber:repairBrief.issueNumber,status:'needs_review',repairReport:repairBrief.repairReport,
+    } : null);
+    const activeReport=linked ? linked.repairReport || linked.liveReport :
+        (isLoading && liveRepair?.id===streamingRequestIdRef.current ? liveRepair?.report : currentRequestRef.current?.repairReport);
+    const showRepair=!!writeGate && !!(linked || activeReport);
+    const repairProps=showRepair && {
+        run:linked,report:activeReport,title:issueReviewRecord?.title || linked?.title || repairBrief?.title || taskTitle,
+        running:linked ? linked.status==='running' : isLoading,elapsed:linked ? linked.elapsedMs || activeReport?.balance?.elapsed : requestElapsedMs,
+        applied:linked ? ['applied','corrected'].includes(issueReview?.proposalState) : responseApplied,closed:linked?.closedIssue || issueReviewRecord?.status==='closed',
+        historical:!!issueReview?.verificationHistorical,stale:linked ? !!linked.stale : stale,
+        onPause:repairRun ? ()=>repairController?.pause?.() : undefined,
+        onStop:repairRun ? ()=>repairController?.stop?.() : handleStopRequest,
+        onReview:(linked ? linked.status==='needs_review' || linked.closedIssue || issueReviewRecord?.status==='closed' : reviewable) ?
+            ()=>{
+                if (repairRun?.status==='needs_review' && !repairBrief?.proposal) onReviewRepairProposal?.(repairRun);
+                go('Review');
+            } : undefined,
+    };
+    const emptyThread = !showRepair && !repairRun && !conversation.length && !response && !isLoading && !error;
     const dialogsVisible = taskActive && taskVisible;
-    const showFloatingProgress = taskActive && (conversationView || reviewView) && isLoading && eventDocument !== document;
+    const showFloatingProgress = !showRepair && taskActive && (conversationView || reviewView) && isLoading && eventDocument !== document;
     const activityTimeline = hasActivity && <>
         <AiCodingActivity entries={operations} running={isLoading}
             highlightActive={!decision && !skillReview && !error && !!activityEntries.at(-1)?.metadata.operation}
@@ -7390,30 +7423,14 @@ ${problemsContext}`);
                         if (panel.clientHeight) panel.scrollTop += target.getBoundingClientRect().top - panel.getBoundingClientRect().top - 16;
                         else target.scrollIntoView?.({block: 'start'});
                     }}/>}
-            {repairBrief?.issueNumber && !reviewView && !repairRun && onBackToIssue && <div className={styles.returnBar}>
-                <FdoButton onClick={onBackToIssue}><Icon icon="arrow-left" size={13} aria-hidden="true"/>
-                    Back to issue #{repairBrief.issueNumber}
-                </FdoButton>
-            </div>}
-            {repairRun && (!reviewView || !issueReviewRecord) && <PluginIssueRepairTask
-                run={repairRun}
-                issue={{id: repairRun.issueId, number: repairRun.issueNumber}}
-                onPause={() => repairController?.pause?.()}
-                onStop={() => repairController?.stop?.()}
-                onResume={options => repairController?.resume?.(options)}
-                onFreshBrief={onBackToIssue} applied={issueReview?.proposalState === 'applied'}
-                onReviewContext={() => repairController?.reviewContext?.()}
-                onAnswer={text => repairController?.answer?.(text)}
-                onDiscard={() => repairController?.discardProposal?.()}
-                onReviewProposal={run => {
-                    onReviewRepairProposal?.(run);
-                    go('Review');
-                }}
-                onBackToIssue={onBackToIssue}/>}
+            {repairBrief?.issueNumber && !reviewView && !executionView && !conversationView && onBackToIssue &&
+                <FdoButton onClick={onBackToIssue}>Back to issue #{repairBrief.issueNumber}</FdoButton>}
             {writeGate && (executionView || activityView) && <div className={styles.returnBar}>
-                <FdoButton onClick={() => go('Conversation')}><Icon icon="arrow-left" size={13} aria-hidden="true"/>
+                <FdoButton data-execution-back="" onClick={() => go('Conversation')}><Icon icon="arrow-left" size={13} aria-hidden="true"/>
                     Back to conversation
                 </FdoButton>
+                {executionView && repairBrief?.issueNumber && onBackToIssue &&
+                    <FdoButton onClick={onBackToIssue}>Back to issue #{repairBrief.issueNumber}</FdoButton>}
             </div>}
             {writeGate && taskSection === 'Agent settings' && <SettingsTabs policy={policy} contracts/>}
             {contracts}
@@ -7442,7 +7459,8 @@ ${problemsContext}`);
                         eventDocument,
                     })}>Save as issue</FdoButton>)}
             </>}
-            {executionView && <Execution entries={activityEntries} running={isLoading} approval={retryApproval}
+            {executionView && showRepair && <RepairExecution {...repairProps} onContext={()=>go('Context')}/>}
+            {executionView && !showRepair && <Execution entries={activityEntries} running={isLoading} approval={retryApproval}
                 stopped={operationSummary?.title === 'AI Request Stopped'} pending={!!(skillReview || decision || manifestApproval || policy.pending)}
                 stage={progressStage} status={streamStatus} elapsed={runProfile || isLoading ? requestElapsedMs : null} error={error}
                 summary={unfinished ? unfinishedSummary : restoredApplied ? {title: 'Changes applied', message: 'Saved in snapshot ' + conversation.at(-1).appliedSnapshot} : operationSummary}
@@ -7456,6 +7474,11 @@ ${problemsContext}`);
                 {candidateReport && <CandidateReport report={candidateReport}/>}
                 {repairNotice && <p>{repairNotice.message}</p>}
             </Execution>}
+            {reviewView && repairBrief?.issueNumber && !issueReviewRecord && <section aria-label="Staged proposal">
+                <p>Issue verification unavailable. Return to the issue to check the current attempt.</p>
+                {onBackToIssue && <FdoButton onClick={onBackToIssue}>Back to issue #{repairBrief.issueNumber}</FdoButton>}
+                {response && <SavedFileReply content={response}/>}
+            </section>}
             {reviewView && repairBrief?.issueNumber && issueReviewRecord && <PluginIssueReview repairPolicy={guidanceEditor.repairPolicy}
                 getFiles={getAllProjectFiles}
                 issue={issueReviewRecord}
@@ -7728,27 +7751,12 @@ ${problemsContext}`);
 
                 {smartModeGuidance && !mentionMenuVisible && (
                     <FdoDisclosure className={styles['request-help']} resetKey={smartModeGuidance.intent} defaultOpen={eventDocument === document || ['warning', 'danger'].includes(smartModeGuidance.intent)} summary={<>{writeGate ? 'Agent guidance' : 'Smart Mode guidance'}</>}>
-                    <Callout
-                        intent={smartModeGuidance.intent}
-                        icon={smartModeGuidance.icon}
-                        className={styles["smart-mode-guidance"]}
-                    >
-                        <strong>{smartModeGuidance.title}</strong>
-                        <div className={styles["smart-mode-guidance-grid"]}>
-                            <div className={styles["smart-mode-guidance-item"]}>
-                                <span className={styles["smart-mode-guidance-label"]}>Likely behavior</span>
-                                <span>{smartModeGuidance.predictedIntent}</span>
-                            </div>
-                            <div className={styles["smart-mode-guidance-item"]}>
-                                <span className={styles["smart-mode-guidance-label"]}>Selection</span>
-                                <span>{smartModeGuidance.selectionMode}</span>
-                            </div>
-                            <div className={styles["smart-mode-guidance-item"]}>
-                                <span className={styles["smart-mode-guidance-label"]}>Expected result</span>
-                                <span>{smartModeGuidance.expectedResult}</span>
-                            </div>
-                        </div>
-                    </Callout>
+                        <FdoGuidance title={smartModeGuidance.title} intent={smartModeGuidance.intent} icon={smartModeGuidance.icon}
+                            items={[
+                                ['Likely behavior',smartModeGuidance.predictedIntent],
+                                ['Selection',smartModeGuidance.selectionMode],
+                                ['Expected result',smartModeGuidance.expectedResult],
+                            ]}/>
                     </FdoDisclosure>
                 )}
 
@@ -7825,29 +7833,22 @@ ${problemsContext}`);
                 {writeGate && liveFileTarget.error && <Callout intent="warning">{liveFileTarget.error}</Callout>}
                 {selectionGuidance && (!writeGate || ['warning', 'danger'].includes(selectionGuidance.intent)) && !mentionMenuVisible && (
                     <FdoDisclosure className={styles['request-help']} resetKey={selectionGuidance.intent} defaultOpen={eventDocument === document || ['warning', 'danger'].includes(selectionGuidance.intent)} summary="Code selection guidance">
-                    <Callout
-                        intent={selectionGuidance.intent}
-                        icon={selectionGuidance.icon}
-                        className={styles["selection-guidance"]}
-                    >
-                        <strong>{selectionGuidance.title}</strong>
-                        <div className={styles["selection-guidance-text"]}>
+                        <FdoGuidance title={selectionGuidance.title} intent={selectionGuidance.intent} icon={selectionGuidance.icon}>
                             {selectionGuidance.message}
-                        </div>
-                    </Callout>
+                        </FdoGuidance>
                     </FdoDisclosure>
                 )}
 
                 {intentHint && !mentionMenuVisible && (
-                    <Callout intent={liveCreateProjectFiles ? "success" : "primary"} icon={liveCreateProjectFiles ? "document" : "predictive-analysis"} className={styles["intent-hint"]}>
+                    <FdoGuidance intent={liveCreateProjectFiles ? "success" : "primary"} icon={liveCreateProjectFiles ? "document" : "predictive-analysis"}>
                         {intentHint}
-                    </Callout>
+                    </FdoGuidance>
                 )}
 
                 {showLiveIssueDiagnosis && !mentionMenuVisible && (
-                    <Callout intent="warning" icon="diagnosis" className={styles["intent-hint"]}>
+                    <FdoGuidance intent="warning" icon="diagnosis">
                         {liveIssueScope.summary}
-                    </Callout>
+                    </FdoGuidance>
                 )}
 
             </div>
@@ -7891,7 +7892,7 @@ ${problemsContext}`);
 
                 <FdoDisclosure className={styles['request-help']} defaultOpen={eventDocument === document} summary="Keyboard shortcuts">
                 {!mentionMenuVisible && (
-                <Callout intent="primary" icon="key-command" className={styles["shortcut-hint"]}>
+                <FdoGuidance intent="primary" icon="key-command">
                     <div className={styles["shortcut-list"]}>
                         <span className={styles["shortcut-item"]}><KeyComboTag combo={shortcutCombos.submit} /> submit</span>
                         <span className={styles["shortcut-item"]}><KeyComboTag combo={shortcutCombos.stop} /> stop</span>
@@ -7901,7 +7902,7 @@ ${problemsContext}`);
                         <span className={styles["shortcut-item"]}><KeyComboTag combo={shortcutCombos.execute} /> {writeGate ? 'review plan' : 'execute plan'}</span>
                         <span className={styles["shortcut-item"]}><KeyComboTag combo={shortcutCombos.clear} /> clear</span>
                     </div>
-                </Callout>
+                </FdoGuidance>
                 )}
 
                 </FdoDisclosure>
@@ -7950,14 +7951,14 @@ ${problemsContext}`);
                         fill
                         title={shortcutCombos.submit}
                     />}
-                    {(repairRun?.status === 'running' || (isLoading && !checkingProposal && repairBrief)) && (
+                    {!showRepair && (repairRun?.status === 'running' || (isLoading && !checkingProposal && repairBrief)) && (
                         <Button
                             text="Pause"
                             icon="pause"
                             onClick={handlePauseRequest}
                         />
                     )}
-                    {(repairRun?.status === 'running' || (isLoading && !checkingProposal && (!writeGate || reviewView))) && (
+                    {!showRepair && (repairRun?.status === 'running' || (isLoading && !checkingProposal && (!writeGate || reviewView))) && (
                         <Button
                             intent="danger"
                             text="Stop"
@@ -8101,7 +8102,7 @@ ${problemsContext}`);
 
                 {writeGate && conversationView && operationSummary?.title === 'Explanation Ready' && !error ?
                     <div className={styles.readOnlyReply}><Icon icon="shield" size={13}/><span>Explanation Ready</span> · Read only</div> :
-                    operationSummary && !(providerError && operationSummary.message === error) && (!writeGate || error || operationSummary.intent === 'warning' ||
+                    !(showRepair && conversationView) && operationSummary && !(providerError && operationSummary.message === error) && (!writeGate || error || operationSummary.intent === 'warning' ||
                         operationSummary.intent === 'danger' || (!reviewable && operationSummary.title !== 'Answer Ready')) && (
                     <div className={styles["operation-summary"]}
                         data-testid={error && !recoveryFailure && operationSummary.message === error ? "ai-coding-error" : undefined}
@@ -8141,7 +8142,16 @@ ${problemsContext}`);
                     </Callout>
                 )}
 
-                {response && (!writeGate || conversationView) && (
+                {showRepair && <div hidden={!conversationView}>
+                    <RepairActivity key={linked?.attemptId || repairBrief?.attemptId || runId} {...repairProps}
+                        onExecution={()=>{repairReturn.current=true;go('Agent execution');}}
+                        onResume={options=>repairController?.resume?.(options)} onContext={()=>repairController?.reviewContext?.()}
+                        onBack={linked ? onBackToIssue : undefined} onFresh={onBackToIssue}
+                        onAnswer={!decision ? text=>repairController?.answer?.(text) : undefined}
+                        onDiscard={repairRun ? ()=>repairController?.discardProposal?.() : undefined}
+                        waiting={decision || skillReview ? 'Waiting for your review' : undefined}/>
+                </div>}
+                {!showRepair && response && (!writeGate || conversationView) && (
                     <div className={styles["response-container"]}>
                         {writeGate ? <div className={styles.agentLine}><AssistantMark size={19}/><strong>FDO</strong><small>Assistant</small></div> : <h4>Response:</h4>}
                         {!isLoading && <ReplyModels models={conversation.at(-1)?.role === 'assistant' &&
@@ -8161,17 +8171,17 @@ ${problemsContext}`);
                             </div>}
                     </div>
                 )}
-                {writeGate && conversationView && !showFloatingProgress && !contextLimited && !providerError && (isLoading || response || responseApplied || hasActivity) &&
+                {!showRepair && writeGate && conversationView && !showFloatingProgress && !contextLimited && !providerError && (isLoading || response || responseApplied || hasActivity) &&
                     <Handoff running={isLoading} stage={progressStage} changes={changes} ready={proposal} applied={responseApplied} stale={stale}
                         appliedLabel={operationSummary?.resumed ? operationSummary.title : undefined}
                         report={currentVerification} memory={contextReport?.items?.length || 0} go={go} hasActivity={hasActivity}/>}
-                {writeGate && conversationView && response && !isLoading && !proposal && !contextLimited &&
+                {!showRepair && writeGate && conversationView && response && !isLoading && !proposal && !contextLimited &&
                     <div className={styles.replyActions}>
                         {responseIsReviewReport && <FdoButton onClick={() => handleWorkspaceReview(false)}>Review again</FdoButton>}
                         <FdoButton title={shortcutCombos.refine} onClick={handleRefine}><Icon icon="chat" size={12}/>Refine Response</FdoButton>
                         <FdoButton title={shortcutCombos.clear} onClick={clearResponse}>Clear</FdoButton>
                     </div>}
-                {(!writeGate ? !response : reviewView && !reviewable) && !error && !isLoading && (
+                {(!writeGate ? !response : reviewView && !reviewable && !repairBrief?.issueNumber) && !error && !isLoading && (
                     <FdoEmptyState
                         icon="code"
                         title={reviewView ? 'Nothing to review yet' : 'AI Coding Assistant'}
@@ -8181,7 +8191,7 @@ ${problemsContext}`);
             </div>
             </div>
             {writeGate && conversationView && <ConversationTail away={showLatest}
-                working={isLoading && !decision && !skillReview && !manifestApproval && !policy.pending}
+                working={(isLoading || repairRun?.status==='running') && !decision && !skillReview && !manifestApproval && !policy.pending}
                 onJump={() => { jumpToLatest(); panelContentRef.current?.focus({preventScroll: true}); }}/>}
             <FdoConfirmation isOpen={dialogsVisible && isResetConversationOpen} destructive outsideCancel
                 icon="conversationReset" confirm="Reset conversation"

@@ -112,6 +112,29 @@
 .evidence [data-fdo-disclosure] { margin-top: var(--fdo-space-2); }
 .evidence [data-fdo-panel] { padding-block: var(--fdo-space-1); }
 .proposal .decision { margin-top: 0; }
+.outcomes { composes: tokens from "../common/FdoTokens.module.css"; }
+.outcomes, .recoveryRecord, .recoveryMetrics {
+    display: grid;
+    grid-template-columns: minmax(0, 1fr);
+    min-width: 0;
+    gap: var(--fdo-space-2);
+    scroll-margin-block-start: var(--fdo-space-3);
+}
+.outcomes {
+    padding-block: var(--fdo-space-3);
+    border-block: 1px solid var(--line);
+    margin-block: var(--fdo-space-3);
+}
+.outcomes > .row > strong { color: var(--iris); }
+.recoveryMetrics { grid-template-columns: repeat(auto-fit, minmax(min(100%, 126px), 1fr)); }
+.recoveryMetrics > *, .recoveryRecord {
+    background: var(--entry);
+    padding: var(--fdo-space-3);
+    border-radius: var(--fdo-radius);
+}
+.recoveryRecord + .recoveryRecord { margin-top: var(--fdo-space-2); }
+.recoveryRecord > button { justify-self: start; }
+.outcomes [data-fdo-disclosure] { padding-block: var(--fdo-space-1); }
 .fact { padding: 14px; border-radius: 10px; background: var(--rail); border: 1px solid var(--line); }
 .inspector strong { font-size: 15px; }
 .mint { --t: var(--coding-accent); }

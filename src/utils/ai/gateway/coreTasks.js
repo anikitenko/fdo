@@ -46,6 +46,11 @@ const forecast = z.strictObject({
 });
 const stepDecision = z.strictObject({
     ranking:rankDecision.optional(),
+    observation:z.strictObject({
+        passed:count.optional(),total:count.optional(),discarded:z.boolean(),
+        model:z.string().regex(/^[a-z0-9_@./:~+-]{1,160}$/i).optional(),
+        omitted:count.optional(),unstable:z.boolean(),
+    }).optional(),
     behavior:behaviorSchema.optional(),
     round:count, action:z.enum(['correct','restore','change','decompose','diagnose','pause','stop','review']),
     cause:z.union([recoveryReason,z.enum(['progress','new-stage','first','regression','patch','cycle','stalled','separable','uncertain','passed'])]),

@@ -191,6 +191,10 @@ export default function PluginIssueReview({
             <FdoSectionGroup title="Current attempt" icon="history" className={styles.section}>
                 <p>{attempt?.status ? 'Attempt ' + attempt.status : 'No linked attempt is active.'}</p>
                 <p className={styles.state} role="status">Proposal state: {proposalStateLabel(current?.proposalState)}</p>
+                {!staleProposal && !current?.verificationHistorical && <small>{closed ? 'Verified and closed' :
+                    applied ? 'Workspace updated · verification pending' :
+                    proposed ? repairReport?.phase==='ready' ? 'Validated draft · awaiting Apply' :
+                        'Saved draft · workspace unchanged' : null}</small>}
             </FdoSectionGroup>
         </div>
         {proposed && !staleProposal && repairReport && <FdoSectionGroup title="Repair validation" icon="diagnosis">
@@ -223,7 +227,8 @@ export default function PluginIssueReview({
             <FdoDisclosure variant="compact" summary={'Changed files · ' + (current?.diffs?.length || 0)} defaultOpen>
                 {(current?.diffs || []).map(file => <article key={file.path} className={styles.diff} aria-label={'Diff ' + file.path}>
                     <p className={styles.path}>{file.path}</p>
-                    <pre>{(file.lines || []).map(([, line]) => line).join('\n')}</pre>
+                    <pre>{(file.lines || []).map(([type,line],index)=>
+                        <span key={index} data-change={type}>{line}{'\n'}</span>)}</pre>
                 </article>)}
                 {!(current?.diffs || []).length && <p>No file changes are staged.</p>}
             </FdoDisclosure>

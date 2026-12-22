@@ -76,7 +76,17 @@ export async function runRepairFlow({task, workspace, destination, assertActive,
         const balance = budget?.balance();
         const delta = budgetDelta(flow.balance,balance);
         const checkpoint = history?.best && [...history.retired,...history.attempts.map(row=>row.id)].indexOf(history.best.id);
-        const entry = {round:flow.round, action,cause,...(ranking && {ranking}),remaining:measurements.remaining,broken:measurements.broken,
+        const latest=history?.attempts.at(-1);
+        const checks=latest?.executed;
+        const original=history?.baselineChecks;
+        const comparable=checks?.length && checks.length===original?.length &&
+            checks.every(([id],index)=>id===original[index][0]);
+        // Preserve an attempt's own measurements even after restoring an earlier draft.
+        const observation=latest && measurements.measured!==undefined && cause!=='rejected' ? {
+            ...(comparable && {passed:checks.filter(([,ok])=>ok).length,total:checks.length}),
+            discarded:!!measurements.rolledBack,model:latest.model,omitted:latest.omitted,unstable:!!latest.unstable,
+        } : undefined;
+        const entry = {round:flow.round, action,cause,observation,...(ranking && {ranking}),remaining:measurements.remaining,broken:measurements.broken,
             independentFailures:measurements.independent?.criteria.filter(row=>row.status==='failed').length,
             checkpoint:checkpoint>=0 && checkpoint!=null ? checkpoint+1 : undefined,
             behavior:history?.attempts.at(-1)?.behavior,delta,forecast};

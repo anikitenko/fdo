@@ -106,3 +106,6 @@
     .decision [data-primary=true] > button { flex: 1 0 auto; }
     .decision [data-primary=true] > button:last-child { flex-basis: 100%; }
 }
+
+.diff [data-change="add"] { color: var(--fdo-good); }
+.diff [data-change="remove"] { color: var(--fdo-danger); }

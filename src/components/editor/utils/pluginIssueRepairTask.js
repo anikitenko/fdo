@@ -326,6 +326,7 @@ export function defaultPluginIssueRepairGateway() {
                 // The consent dialog shows the exact destination and excerpt.
                 // A free-form repair answer cannot stand in for that decision.
                 if (data.type === 'developer-decision' && !data.memoryConsent) request.onDecision?.(data);
+                if (data.type === 'repair-progress') request.onProgress?.(data.report);
                 if (data.type === 'skill-review') request.onSkillReview?.(data);
             };
             const unsubscribe = agent.on?.streamDelta?.(onDelta);
@@ -506,7 +507,10 @@ export function createPluginIssueRepairController({
 
     const emit = () => listeners.forEach(callback => callback(snapshot()));
     const persist = run => {
-        if (run?.attemptId) store.save(run.attemptId, run);
+        if (run?.attemptId) {
+            const {liveReport, ...checkpoint}=run;
+            store.save(run.attemptId, checkpoint);
+        }
         active = run;
         emit();
         return snapshot();
@@ -675,6 +679,7 @@ export function createPluginIssueRepairController({
         run.requestSent = false;
         const requestId = uuid();
         run.activeRequestId = requestId;
+        delete run.liveReport;
         const started = now();
         run.dispatchStartedAt = started;
         persist(run);
@@ -714,6 +719,13 @@ export function createPluginIssueRepairController({
             checkpointToken: run.checkpointToken,
             pluginKey: run.pluginKey,
             snapshot: snapshotVersion,
+            onProgress: report => {
+                if (active!==run || run.activeRequestId!==requestId || run.cancelled || run.pluginSwitched ||
+                    run.pauseRequested || run.status!=='running' || !report?.transition) return;
+                // Progress is display only. Only a completed Gateway result may authorize Review.
+                run.liveReport=report;
+                emit();
+            },
             onDecision: data => {
                 if (!active || active.attemptId !== run.attemptId || active.activeRequestId !== requestId) return;
                 const question = data.questions?.[0];
@@ -790,6 +802,7 @@ export function createPluginIssueRepairController({
             return persist(run);
         }
         if (event.type === 'file' && event.path === run.pending[0]) {
+            delete run.liveReport;
             if (event.repairReport) run.repairReport = event.repairReport;
             const batch = event.batch || [event];
             for (const file of batch) {
@@ -857,6 +870,15 @@ export function createPluginIssueRepairController({
     const controller = {
         snapshot,
         lookup: id => store.load(id),
+        recoveryReports(attempts) {
+            const retained=new Map(attempts.map(a=>[a.id,a]));
+            return store.list().flatMap(run=>{
+                const ref=retained.get(run.attemptId);
+                if (!ref || ref.issueId!==run.issueId || run.workspace!==workspace ||
+                    run.pluginKey!==currentPluginKey || !run.repairReport) return [];
+                return [{...ref,startedAt:run.startedAt,report:run.repairReport}];
+            });
+        },
         watchPolicy(taskId, read) {
             policies.set(taskId, read);
             return () => { if (policies.get(taskId) === read) policies.delete(taskId); };
@@ -983,6 +1005,7 @@ export function createPluginIssueRepairController({
                 budget,
                 startedAt: now(),
             });
+            run.title = issue.title;
             run.prompt = prompt || repairBriefTaskPrompt(brief || {title: 'Repair #' + issue.number, brief: ''}, issue);
             run.criteriaRevision = fingerprintCriteria(issue);
             run.expected = brief?.expected || issue.expected;

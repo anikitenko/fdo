@@ -1,3 +1,4 @@
+import {repairAction,needsRepair} from './utils/repairPresentation';
 import {FdoSectionNav} from '../common/FdoSectionNav';
 import {displayableVerificationChecks, verificationSummary} from '../common/FdoVerificationSummary';
 import {withDistinctTitles} from './utils/assistantTaskTitle';
@@ -190,12 +191,13 @@ export default function AiTaskWorkspace({workspace, eventDocument = document, vi
                     guideReviewPending: run.status === 'running' && !!task.activity.guideReviewPending,
                     unfinished: !!run.interrupted || ['paused', 'failed', 'stopped', 'interrupted'].includes(run.status),
                     needsReview: run.status === 'needs_review',
+                    hasValidationRecovery: needsRepair(run),
                     requestStopped: run.status === 'stopped',
                     error: run.error?.title || '',
                     elapsedMs: run.elapsedMs,
                     stageElapsedMs: run.dispatchStartedAt ? Math.max(0, Date.now() - run.dispatchStartedAt) : run.elapsedMs,
-                    stage: run.progress,
-                    latestStatus: run.progress,
+                    stage: repairAction(run.repairReport || run.liveReport,run) || run.progress,
+                    latestStatus: repairAction(run.repairReport || run.liveReport,run) || run.progress,
                     hasDraft: false,
                     hasHistory: true,
                     hasResponse: run.status === 'needs_review',
@@ -223,6 +225,7 @@ export default function AiTaskWorkspace({workspace, eventDocument = document, vi
                         hasDraft: false,
                         isLoading: false,
                         needsReview: run.status === 'needs_review',
+                        hasValidationRecovery: needsRepair(run),
                         requestStopped: run.status === 'stopped',
                         error: run.error?.title || '',
                         elapsedMs: run.elapsedMs,
@@ -230,7 +233,7 @@ export default function AiTaskWorkspace({workspace, eventDocument = document, vi
                         latestStatus: run.progress,
                     };
                     const requests = {repairBrief: {
-                        issueId: run.issueId, issueNumber: run.issueNumber, attemptId: run.attemptId, prompt: '',
+                        issueId: run.issueId, issueNumber: run.issueNumber, attemptId: run.attemptId, title:run.title, prompt: '',
                         proposal: run.status === 'needs_review' ? run.proposal : null,
                         repairReport: run.repairReport,
                     }};
@@ -268,7 +271,9 @@ export default function AiTaskWorkspace({workspace, eventDocument = document, vi
                 ...(prior?.attemptId && prior.attemptId === attemptId ? prior : {
                     issueId: issue.id,
                     issueNumber: issue.number,
+                    title: issue.title,
                     attemptId,
+                    hostPrepared: true,
                     prompt: repairBriefTaskPrompt(saved, issue),
                 }),
                 proposal: staged || (prior?.attemptId === attemptId ? prior.proposal : null),
@@ -283,7 +288,8 @@ export default function AiTaskWorkspace({workspace, eventDocument = document, vi
             return [...previous, {id: taskId, mounted: true, section, plugin: false,
                 label: 'Repair #' + issue.number + ' · ' + String(issue.title || saved.title)
                     .replace(/\d+\.\d{8,}/g, 'decimal precision').slice(0, 50),
-                activity: {unusedDraft: !staged, hasDraft: true, needsReview: !!staged},
+                activity: {unusedDraft: !staged, hasDraft: !staged, needsReview: !!staged,
+                    hasValidationRecovery: needsRepair(savedRun)},
                 requests: {repairBrief}, issueLink: {id: issue.id, number: issue.number}}];
         });
         setActiveId(taskId);

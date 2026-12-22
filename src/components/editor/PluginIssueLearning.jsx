@@ -1,3 +1,5 @@
+import {RecoveryAnalytics} from './RecoveryAnalytics';
+import {FdoEmptyState} from '../common/FdoSections';
 import {VerifiedLesson} from './VerifiedLesson';
 import React, {useEffect, useState} from 'react';
 import {FdoButton, FdoStatusBadge} from '../common/FdoControls';
@@ -58,10 +60,22 @@ export function IssueLearning({getFiles, token, repairPolicy, onOpenPluginIssue,
     return <IssueEvidence {...{view, token, analytics, go, busy, submit, onOpenPluginIssue}}/>;
 }
 
-export function IssueEvidence({view, token, analytics, go, busy, submit, onOpenPluginIssue}) {
-    const [expanded,setExpanded]=useState({});
+export function IssueEvidence({view, token, analytics, go, busy, submit, onOpenPluginIssue,target,read}) {
+    const [expanded,setExpanded]=useState(()=>target ? {[target]:true} : {});
+    const selected=React.useRef(null);
+    const focus=React.useRef(null);
+    useEffect(()=>{
+        if (!target) { focus.current=null; return; }
+        if (focus.current===target || !selected.current) return;
+        setExpanded(prev=>({...prev,[target]:true}));
+        selected.current.querySelector('[data-fdo-trigger]')?.focus();
+        focus.current=target;
+    },[target,view]);
     if (!view) return null;
     const {counts, lessons, reason} = view;
+    if (analytics && reason==='Repair learning is off') return <FdoEmptyState variant="block" icon="lock" title={reason}
+        description="Turn on recording in Workspace memory to inspect checked repairs. Automatic recovery still works without learning."
+        action={<FdoButton onClick={()=>go('memory')}>Open workspace memory</FdoButton>}/>;
     if (reason || !counts?.issues) return <small>{reason || 'No plugin repair attempts yet.'}</small>;
     const pending=lessons.filter(row=>row.engineering?.decision==='pending').length;
     return <section aria-label="Plugin repair evidence" className={s.fact}>
@@ -74,6 +88,7 @@ export function IssueEvidence({view, token, analytics, go, busy, submit, onOpenP
                 <FdoMetric label="Failed attempts" value={counts.failed}/>
                 <FdoMetric label="Stopped attempts" value={counts.stopped}/>
             </div>
+            <RecoveryAnalytics {...{view,read,go}}/>
             <p>Issues with current verified lessons · {counts.verified} of {counts.issues}</p>
             <small>Counts include linked attempts and retained rejections. Repeated failures do not establish success.</small>
             <FdoButton variant="quiet" onClick={() => go('inbox')}>Inspect repair evidence</FdoButton>
@@ -81,7 +96,8 @@ export function IssueEvidence({view, token, analytics, go, busy, submit, onOpenP
             <small>Verified repairs prioritize related tests in this plugin. Each repair still needs fresh checks.</small>
             {!lessons.length && <p>{view.skipped || 'No retained repair evidence.'}</p>}
             {!!pending && <p role="status">{pending} engineering {pending===1 ? 'lesson' : 'lessons'} awaiting review</p>}
-            {lessons.map(row => <FdoDisclosure variant="compact" key={row.entryId}
+            {lessons.map(row => <FdoDisclosure variant="compact" key={row.entryId} data-memory={row.entryId}
+                ref={target===row.entryId ? selected : undefined}
                 expanded={!!expanded[row.entryId]}
                 onExpandedChange={open=>setExpanded(prev=>({...prev,[row.entryId]:open}))}
                 summary={(row.number ? 'Issue #' + row.number : 'Unavailable issue') + ' · ' + (row.reason || 'Verified repair')}>

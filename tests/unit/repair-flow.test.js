@@ -65,6 +65,9 @@ test.each([false,true])('checks and corrects on isolated bytes before Review, li
     expect(JSON.stringify([reports,driver.propose.mock.calls[1][0].feedback])).not.toMatch(/private|export const/);
     expect(driver.authorize).toHaveBeenCalledWith('retry');
     expect(new Set(reports.map(r=>r.transition)).size).toBe(reports.length);
+    expect(result.report.decisions.map(row=>row.observation)).toMatchObject([
+        {passed:13,total:16,discarded:false},{passed:16,total:16,discarded:false},
+    ]);
     expect(inspect().history.total).toBe(2);
     expect(inspect().applying).toBe(false);
     expect(JSON.stringify(files)).toBe(original);

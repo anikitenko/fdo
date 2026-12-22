@@ -89,19 +89,23 @@ export function repairFeedback(report) {
         '. Preserve passing behavior and all existing test assertions.';
 }
 
-export function RepairChecks({report}) {
+export function RepairChecks({report,execution=false}) {
     if (!report) return null;
-    const checks = report.gates.map(([id, status]) => ({id, label: labels[id] || id, status}));
-    return <FdoDisclosure variant="compact" defaultOpen={report.phase !== 'ready'} resetKey={report.transition}
-        summary={report.phase === 'ready' ? 'Validated proposal · ready for review' : 'Repair needs attention'}>
+    const checks = (report.gates || []).map(([id, status]) => ({id, label: labels[id] || id, status}));
+    const content=<>
         <p>Baseline tests {report.baseline} · Attempt {report.round}</p>
-        {report.rolledBack && <p>An earlier draft is shown. These checks describe the discarded attempt.</p>}
-        {report.measured && <p>{report.retained} still passing · {report.fixed} fixed · {report.broken} newly failing · {report.remaining} failing in total</p>}
+        {!execution && report.rolledBack && <p>An earlier draft is shown. These checks describe the discarded attempt.</p>}
+        {!execution && report.measured && <p>{report.retained} still passing · {report.fixed} fixed · {report.broken} newly failing · {report.remaining} failing in total</p>}
+        {execution && reasons[report.reason] && <p>{reasons[report.reason]}</p>}
         <RepairEvidence evidence={report.evidence}/>
         <IndependentChecks evidence={report.independent}/>
         <RepairDiagnosis report={report}/>
-        <RecoveryDecisions report={report}/>
+        <RecoveryDecisions report={report} execution={execution}/>
         <FdoVerificationSummary report={{checks}} attemptLabel="Pre-apply checks" showUnverified/>
-        {reasons[report.reason] && <p>{reasons[report.reason]}</p>}
+        {!execution && reasons[report.reason] && <p>{reasons[report.reason]}</p>}
+    </>;
+    return execution ? content : <FdoDisclosure variant="compact" defaultOpen={report.phase !== 'ready'} resetKey={report.transition}
+        summary={report.phase === 'ready' ? 'Validated proposal · ready for review' : 'Repair needs attention'}>
+        {content}
     </FdoDisclosure>;
 }

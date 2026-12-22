@@ -2,6 +2,9 @@ import React, {useEffect, useId, useState} from 'react';
 import {createRoot} from 'react-dom/client';
 import {Callout, Popover} from '@blueprintjs/core';
 import '@blueprintjs/core/lib/css/blueprint.css';
+import {RepairActivity,RepairExecution} from '../../src/components/editor/RepairActivity';
+import {RecoveryPermissions} from '../../src/components/editor/AssistantSettings';
+import {IssueEvidence} from '../../src/components/editor/PluginIssueLearning';
 import {FdoContextMenu} from '../../src/components/common/FdoContextMenu';
 import {FdoConfirmation} from '../../src/components/common/FdoConfirmation';
 import {FileIconSource} from '../../src/components/editor/ProjectFileIcon';
@@ -22,7 +25,7 @@ import {FdoVerificationSummary} from '../../src/components/common/FdoVerificatio
 import {FdoMarkdown} from '../../src/components/common/FdoMarkdown';
 import {FdoCodeBlock} from '../../src/components/common/FdoCodeBlock';
 import {FdoQuestionAnswer} from '../../src/components/common/FdoMessageBubble';
-import {FdoProgress, FdoNotification} from '../../src/components/common/FdoFeedback';
+import {FdoProgress, FdoNotification, FdoGuidance} from '../../src/components/common/FdoFeedback';
 import {FdoSectionHeader, FdoEmptyState} from '../../src/components/common/FdoSections';
 import {FdoSectionNav} from '../../src/components/common/FdoSectionNav';
 import PluginIssuesWorkspace from '../../src/components/editor/PluginIssuesWorkspace';
@@ -133,6 +136,41 @@ function EmptySamples() {
             </div>
         </div>
     </section>;
+}
+
+function RepairExample() {
+    const [details,show]=useState(false);
+    const [running,run]=useState(false);
+    const [stopped,stop]=useState(false);
+    const report={phase:running?'recover':stopped?'stopped':'paused',round:2,baseline:'failing',gates:[['types','passed'],['tests','failed']],
+        rolledBack:true,reason:running?undefined:'budget',decisions:[
+            {round:1,action:'change',cause:'stalled',checkpoint:1,remaining:1,broken:0,
+                observation:{passed:8,total:9,model:'local-coder',omitted:1},
+                ranking:{version:1,baseline:'correct',selected:'change',alternative:'correct',reason:'verified',
+                    attribution:'observed',estimate:0.03,comparisons:[
+                        {action:'change',tasks:8,families:8,successes:8,regressions:0,lower:0.675,upper:1,
+                            matched:2,elapsed:5900,cost:0.02,requests:1,score:0.72,refs:['cb74539b8cac']},
+                        {action:'correct',tasks:8,families:8,successes:0,regressions:2,lower:0,upper:0.325,
+                            matched:3,elapsed:8200,cost:0.04,requests:2,score:-0.14,refs:['cb74539b8cac']},
+                    ]}},
+            {round:2,action:'restore',cause:'regression',checkpoint:1,remaining:2,broken:1,
+                observation:{passed:7,total:9,discarded:true,model:'local-coder',omitted:2}}],
+        balance:{requests:2,remainingRequests:1,tokens:4200,remainingTokens:800,elapsed:16000,remainingMs:45000,
+            cost:0.06,remainingUsd:0.04}};
+    const props={report,title:'Keep whole-number sums accurate',elapsed:16000,running,
+        run:{issueNumber:12,status:running?'running':stopped?'stopped':'paused',
+            progress:running?'Checking the saved proposal':stopped?'Repair stopped':'Retry paused · review the remaining allowance'},
+        onPause:()=>run(false),onStop:()=>{run(false);stop(true);}};
+    return details ? <><FdoButton onClick={()=>show(false)}>Back to conversation</FdoButton>
+        <RepairExecution {...props}/></> : <RepairActivity {...props} onExecution={()=>show(true)} onResume={()=>run(true)}/>;
+}
+
+function LearningExample() {
+    const [settings,show]=useState(false);
+    return settings ? <section aria-label="Workspace memory">
+        <p>Repair learning is disabled in this example. No repair evidence is collected.</p>
+        <FdoButton onClick={()=>show(false)}>Back to analytics</FdoButton>
+    </section> : <IssueEvidence view={{reason:'Repair learning is off'}} analytics go={()=>show(true)}/>;
 }
 
 function Gallery() {
@@ -255,6 +293,18 @@ function Gallery() {
                     </div>
                 </section>
                 <section className="sample wide">
+                    <FdoSectionHeader title="Request guidance" meta="FdoGuidance"/>
+                    <div data-testid="guidance-examples">
+                        {['primary','success'].map(intent=><FdoGuidance key={intent} intent={intent} icon="predictive-analysis"
+                            title={intent==='primary'?'Smart Mode preview':'Smart Mode follow-up'}
+                            items={[
+                                ['Likely behavior',intent==='primary'?'Diagnose and fix code':'Explain existing behavior'],
+                                ['Selection','No selection is required. Smart Mode starts from the plugin workspace.'],
+                                ['Expected result',intent==='primary'?'Review the proposed changes before applying them.':'A read-only answer with no file changes.'],
+                            ]}/>)}
+                    </div>
+                </section>
+                <section className="sample wide">
                     <FdoSectionHeader title="Issues workspace" meta="Plugin Factory"/>
                     <FdoSegmentedControl label="Issue examples" value={issueExample}
                         items={['Populated','Empty','Load error']} onChange={setIssueExample}/>
@@ -279,6 +329,12 @@ function Gallery() {
                         onSubmit={() => {}} onCancel={() => {}} onInspect={() => {}} onRedact={() => {}} onRemove={() => {}}/>
                 </section>
                 <MenuSample dark={dark}/>
+                <section className="sample wide" aria-label="Adaptive recovery">
+                    <FdoSectionHeader title="Adaptive recovery" meta="Conversation and execution"/>
+                    <RepairExample/>
+                    <RecoveryPermissions rows={[{retry:true},{mode:'reviewer'},{retry:false}]} scope={2}/>
+                    <LearningExample/>
+                </section>
                 <section className="sample"><FdoSectionHeader title="Knowledge and controls"/>
                     <div className="stack">
                         <FdoMetric label="Checked repairs" value={18} tone="knowledge" detail="Last four weeks"/>

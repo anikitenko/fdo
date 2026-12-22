@@ -70,6 +70,47 @@ test('classifies overflow, provider errors, truncation and rate limits', () => {
     expect(classifyRepairFailure({error: 'socket hang up'}).requestSent).toBe(true);
 });
 
+test('progress is transient and cannot authorize review or overwrite a different dispatch', async () => {
+    const {controller,gateway,store,issue,attempt}=setup();
+    const send=gateway.send.bind(gateway);
+    const updates=[];
+    gateway.send=async request=>{
+        updates.push(request.onProgress);
+        const report={transition:updates.length,phase:'ready'};
+        request.onProgress(report);
+        expect(controller.snapshot().liveReport).toEqual(report);
+        expect(controller.snapshot().repairReport).toBeUndefined();
+        expect(controller.snapshot().writeAuthority).toBe(false);
+        if (updates.length===1) {
+            request.onDecision({requestId:request.requestId,questions:[{question:'Confirm scope?'}]});
+            expect(store.load(attempt.id).liveReport).toBeUndefined();
+        } else {
+            updates[0]({transition:33,phase:'stopped'});
+            expect(controller.snapshot().liveReport).toEqual(report);
+        }
+        return send(request);
+    };
+    await controller.start({issue,attempt,files,brief:{title:'Repair #1',brief:'Fix decimals'}});
+    expect(updates).toHaveLength(2);
+    updates[1]({transition:34,phase:'blocked'});
+    expect(store.load(attempt.id).liveReport).toBeUndefined();
+    expect(controller.snapshot().liveReport).toBeUndefined();
+});
+
+test('analytics requires both a retained issue reference and its own workspace checkpoint',()=>{
+    const {controller,store,issue,attempt}=setup();
+    const ref={issueId:issue.id,id:attempt.id,number:1,status:'completed'};
+    const run={attemptId:attempt.id,issueId:issue.id,workspace:'sandbox_rose',pluginKey:'rose',
+        startedAt:100,repairReport:{phase:'ready'},prompt:'private',proposal:files};
+    for (const override of [{workspace:'other'},{pluginKey:'other'},{issueId:'other'},{attemptId:'other'}]) {
+        store.save(attempt.id,{...run,...override});
+        expect(controller.recoveryReports([ref])).toEqual([]);
+    }
+    store.save(attempt.id,run);
+    expect(controller.recoveryReports([])).toEqual([]);
+    expect(controller.recoveryReports([ref])).toEqual([{...ref,startedAt:100,report:{phase:'ready'}}]);
+});
+
 test('runs one linked multi-file repair, stages the proposal and routes to Needs review', async () => {
     const {controller, gateway, clients, issue, attempt} = setup();
     const started = await controller.start({issue, attempt, files, brief: {title: 'Repair #1', brief: 'Fix decimals'}});

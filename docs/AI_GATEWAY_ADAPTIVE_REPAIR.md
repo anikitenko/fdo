@@ -222,6 +222,20 @@ Both policies passed **3 of 5**. The fixture demonstrates two wins, two losses a
 
 The ranking regression suite also enumerates all 64 binary outcome splits for six issues at each of six levels of failure-pattern diversity. In these 384 synthetic comparisons, 128 lacked support, 250 were uncertain, three favored the baseline and three changed the strategy. Reordering or tripling the same proofs left each decision unchanged. Marking the alternative as already used prevented every override.
 
+## Phase 10 · Following a repair
+
+Start in **Conversation**. Its repair card shows the current action, elapsed time and whether an edit has reached the workspace. Passing counts require the same ordered baseline test identities. A discarded attempt keeps its own result and label. A live update can change the display, but only the final host result can stage files. The composer stays available for follow-ups without pre-filling the host envelope.
+
+**View execution** opens the decision timeline. Compare the best saved attempt with the discarded one, inspect the failure, and check the remaining allowance before deciding how to proceed. A returned model ID describes a response. A requested model alone cannot establish which router destination answered. Context omissions are shown only when the host inspected that request. **Back to conversation** restores the originating control. **Back to issue** returns to the issue detail.
+
+In **Agent settings → Autonomy**, check the effective sources for retry, validation, collaboration and sharing. Edit the owning level or remove a local override to inherit its parent. No strategy can grant itself a retry, an additional destination or an increase in spending.
+
+In **Review**, compare the exact staged edits and validation evidence. Request changes or Apply. After Apply, inspect the workspace, record the required checks and explicitly verify the issue. Reopening makes the earlier verification historical. Undo remains subject to the workspace revision check.
+
+In **Memory & Knowledge → Learning analytics**, the local recovery measure uses distinct retained, completed linked attempts with an observed correction and a comparable result on the next round. “Reached review” counts validation success before Apply. It cannot establish issue closure. Each strategy is evaluated on its next measured round. A regression is a lost baseline pass. The date range covers the start times of the included attempts. Requests include the initial request. Missing request counts stay unavailable, and no savings are estimated. The evidence link selects the matching retained lesson in the review inbox. Review, withdrawal and forgetting continue to use the host's existing controls.
+
+See [Phase 10 verification and screenshots](ADAPTIVE_REPAIR_EXPERIENCE.md) for the offline procedure and separate accessibility results.
+
 ## Compiler snapshots
 
 FDO uses TypeScript 6.0.3 for the registry's JavaScript parser and 7.1.2 for native program and SDK analysis. The publishing scanner and the desktop app need the same parser behavior. The two packages have different APIs and are installed separately.

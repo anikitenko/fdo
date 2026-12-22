@@ -111,7 +111,7 @@ function LearningHistory({view, go}) {
     </>;
 }
 
-function Analytics({view, go, evidence}) {
+function Analytics({view, go, evidence,read}) {
     const [mode, setMode] = useState('Workspace');
     const h = health(view);
     return <>
@@ -123,7 +123,7 @@ function Analytics({view, go, evidence}) {
             <div className={s.stats}>{[[h.tasks, 'Repair tasks'], [h.roots, 'Discoveries'], [h.stale, 'Stale'], [h.conflicts, 'Conflicts']]
                 .map(([value, label]) => <FdoMetric key={label} label={label} value={value}
                     tone={label === 'Conflicts' && value ? 'danger' : label === 'Stale' && value ? 'warning' : 'knowledge'}/>)}</div>
-            <IssueEvidence view={evidence} analytics token={view.token} go={go}/>
+            <IssueEvidence view={evidence} read={read} analytics token={view.token} go={go}/>
             <WeeklyChart view={view} go={go}/>
             <small>Discoveries count independent publishing origins in retained workspace history. Provider and retry policy are available only in reports that measure them.</small>
         </>}
@@ -149,7 +149,7 @@ function ReviewInbox({view, evidence, onOpenPluginIssue, queue, target, go, guid
             {pending ? pending + ' awaiting review' : 'Queue clear'}</strong>
             <FdoButton variant="quiet" onClick={() => go('history')}><Icon icon="history" size={13}/>Decision history</FdoButton>
         </div>
-        <IssueEvidence view={evidence} token={view.token} {...{go, submit, busy, onOpenPluginIssue}}/>
+        <IssueEvidence view={evidence} target={target} token={view.token} {...{go, submit, busy, onOpenPluginIssue}}/>
         {!pending && !queue.length && !files.length && <FdoEmptyState icon="inbox" title="No pending guidance proposals"
             description="Applied publishing repairs and reviewed shortcut decisions can suggest guidance. Each change needs separate approval."/>}
         {!!queue.length && <div className={s.queue} role="group" aria-label="Knowledge proposals">{queue.map(p =>
@@ -234,7 +234,7 @@ export default function KnowledgeWorkspace({page, target, go, back, workspace, a
                     </div>
                     {feedback}
                     <React.Fragment key={page}>
-                        {view && (page === 'memory' ? children : page === 'analytics' ? <Analytics {...{view, go, evidence}}/> :
+                        {view && (page === 'memory' ? children : page === 'analytics' ? <Analytics read={props.guidance?.recoveryReports} {...{view, go, evidence}}/> :
                             !enabled ? <FdoEmptyState icon="lock" title={view.error ? 'Protected history unavailable' : 'Workspace memory is off'}
                                 description="Manage private notes and opt in to recording checked repairs for this workspace."
                                 action={<FdoButton primary onClick={() => go('memory')}>Open workspace memory</FdoButton>}/> :

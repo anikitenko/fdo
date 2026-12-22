@@ -10,7 +10,7 @@ import {actions, approvals, collaboration, defaults, explanations, label, levels
 import * as s from './AssistantSettings.module.css';
 
 const hints = {read: 'Current files and SDK evidence', draftFiles: 'Propose isolated changes', checks: 'Build, types and candidate tests',
-    retry: 'One scoped validation repair', mode: 'How assistants work together', primary: 'Receives the original request',
+    retry: 'Allow corrections within the approved scope and budget', mode: 'How assistants work together', primary: 'Receives the original request',
     secondary: 'Only eligible API models', localOnly: 'Restrict to loopback Ollama'};
 const roles = {reviewer: 'reviewed by', consensus: 'compared with', fallback: 'backed up by'};
 const switches = {true: 'Automatic', false: 'Ask me'};
@@ -63,6 +63,31 @@ export function SettingsTabs({policy, contracts = false}) {
 function Route({value, team}) {
     return <div className={s.route}><span><Icon icon="code" size={13}/>{label(team.primary)}</span>
         {value.mode !== 'solo' && <><small>{roles[value.mode]}</small><span><Icon icon="people" size={13}/>{label(team.secondary)}</span></>}</div>;
+}
+
+export function RecoveryPermissions({rows,scope,openCollaboration,openContracts,blocked}) {
+    const effective=resolveSettings(rows);
+    const source=key=>levels[effective.origin[key]]+(effective.origin[key] ? ' override' : ' default');
+    const shared=effective.mode!=='solo';
+    const rules=[
+        ['Retry failed checks','retry',effective.retry ? 'Automatic within budget' : 'Ask before retrying'],
+        ['Independent checks','checks',effective.checks ? 'Run the configured suite' : 'Approval required before checks'],
+        ['Collaboration','mode',modes[effective.mode]],
+        ['Sharing','localOnly',effective.localOnly ? 'Local models only' : shared ? 'Approve each shared run' : 'Solo · no collaborator'],
+    ];
+    return <section className={s.effect} aria-label="Repair & recovery">
+        <header><strong>Repair &amp; recovery</strong><small>Effective for this task</small></header>
+        {rules.map(([name,key,description])=><div key={key} className={s.rule} data-override={effective.origin[key]>0}>
+            <span>{name}<small>{description}</small></span>
+            <small>{source(key)}{effective.origin[key]>scope && ' · overrides this level'}</small>
+        </div>)}
+        <p className={s.hint}>Required checks cannot be skipped. Without a configured contract, independent verification is unavailable.
+            A new destination, broader scope or more spending needs a new approval. Sharing a lesson always requires separate consent.</p>
+        <div className={s.controls}>
+            {openCollaboration && <FdoButton disabled={blocked} onClick={openCollaboration}>Review collaboration</FdoButton>}
+            {openContracts && <FdoButton disabled={blocked} onClick={openContracts}>Review contracts</FdoButton>}
+        </div>
+    </section>;
 }
 
 export function AssistantSettings({policy, workspace, task, plugin, readOnly, busy}) {
@@ -126,9 +151,12 @@ export function AssistantSettings({policy, workspace, task, plugin, readOnly, bu
                 </div>;
             })}
         </fieldset>
+        {auto && !plugin && !readOnly && <RecoveryPermissions {...{rows,scope}} blocked={policy.locked || busy}
+            openCollaboration={()=>policy.setPage('Collaboration')} openContracts={()=>policy.setPage('Contracts')}/>}
         {policy.problem && <FdoNotification intent="danger">{policy.problem}</FdoNotification>}
         {auto ? <p className={s.hint}><Icon icon="lock" size={12}/> Permissions are checked at launch. {plugin && value.mode !== 'solo' ?
-            'A failed shared plugin draft needs a new review.' : 'Automatic repair is limited to one scoped attempt.'} Host limits, guide review and write permissions still apply.</p> :
+            'A failed shared plugin draft needs a new review.' : plugin ? 'Automatic repair is limited to one scoped attempt.' :
+                'A repair stops when evidence or budget no longer supports another attempt.'} Host limits, guide review and write permissions still apply.</p> :
             current.problem && <FdoNotification intent="danger">{current.problem}</FdoNotification>}
         <div className={s.effect}>
             <header><strong>{names[2]} · {auto ? profileName(value) : modes[value.mode]}</strong><small>{auto ? 'Approval stops' : 'Active route'}</small></header>

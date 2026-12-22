@@ -8,6 +8,8 @@ for (const [mode,title] of [
     ['peer-diagnosis','independent diagnosis agrees and reviews the checked repair'],
     ['disagree-diagnosis','conflicting diagnosis pauses without editing the workspace'],
     ['lesson','verified normalization requires review, subscription and permission before transfer'],
+    ['denied','a denied retry preserves the original and explains the required permission'],
+    ['restore','a regressing retry restores a stronger candidate before review'],
     ['private','a weak visible pass still needs independent verification before Apply'],
     ['correct','one linked repair corrects a failing test before the developer applies it'],
     ['reject','a rejected correction returns to blocked Review without another request'],
@@ -44,11 +46,12 @@ for (const [mode,title] of [
                     alternative:scenario==='disagree-diagnosis' && model==='local-peer' ? 'preserve inputs' : 'correct branch',
                     verify:{observation:'E1',expect:'pass',preserve:'all'},
                 }) : review ? '{"findings":[]}' : JSON.stringify({path:'/logic.ts',content:(focused ? globalThis.fixtureSource.split('\n')[0] : globalThis.fixtureSource).replace('a - b',
+                    scenario==='restore' ? ['b === 3 ? a + b : a - b','a * b','a + b'][globalThis.calls.length-1] :
                     scenario==='private' && globalThis.calls.length===1 ? 'a === 2 && b === 3 ? 5 : 0' :
                     scenario==='cycle' || (scenario.endsWith('diagnosis') && !advice) ? 'a * b + '+globalThis.calls.length : globalThis.calls.length === 1 ? 'a * b' : 'a + b') +
                     (scenario==='reject' && globalThis.calls.length > 1 ? '\nexport const outOfScope = true;' : '')});
                 const reply=diagnostic && scenario==='solo-diagnosis' ? '\x60\x60\x60json\n'+content+'\n\x60\x60\x60' : content;
-                const result = {message:{role:'assistant',content:reply},done:true,done_reason:'stop',prompt_eval_count:100,eval_count:40};
+                const result = {model:'observed-local',message:{role:'assistant',content:reply},done:true,done_reason:'stop',prompt_eval_count:100,eval_count:40};
                 return JSON.parse(init.body).stream ? new Response(JSON.stringify(result)+'\n',
                     {headers:{'content-type':'application/x-ndjson'}}) : Response.json(result);
             };
@@ -73,7 +76,8 @@ for (const [mode,title] of [
         await editor.waitForFunction(() => window.__editorTestApi?.getState().workspaceTreeIds.includes('/logic.ts')
             && window.__editorTestApi.getState().nodeModulesLoading === false);
         const lesson=mode==='lesson';
-        const original = await editor.evaluate(({policy,diagnosis,lesson}) => {
+        if (mode==='denied') policy.retry=false;
+        const original = await editor.evaluate(({policy,diagnosis,lesson,restore}) => {
             localStorage.setItem('fdo:assistant-policy:v1',JSON.stringify({retry:true,...policy}));
             const api = window.__editorTestApi;
             api.deleteFile('/SKILL.md');
@@ -89,10 +93,11 @@ for (const [mode,title] of [
             api.createFile('/logic.ts',source);
             api.createFile('/addition.test.ts',"import {test} from 'node:test';\nimport assert from 'node:assert/strict';\n" +
                 "import {add} from './logic';\ntest('addition', () => assert.equal(add(2, 3), 5));" +
-                (diagnosis ? "\ntest('control', () => assert.equal(add(7, 0), 7));" : ''));
+                (restore ? "\ntest('other',()=>assert.equal(add(3, 2), 5));" : '') +
+                (diagnosis || restore ? "\ntest('control', () => assert.equal(add(7, 0), 7));" : ''));
             api.createSnapshot();
             return source;
-        },{policy,diagnosis,lesson});
+        },{policy,diagnosis,lesson,restore:mode==='restore'});
         let contractPath;
         if (mode==='private' || lesson) {
             await editor.evaluate(async()=>{
@@ -113,6 +118,9 @@ for (const [mode,title] of [
         const read = () => editor.evaluate(() => window.__editorTestApi.getFileContent('/logic.ts'));
         const button = name => editor.getByRole('button',{name,exact:true}).first();
         await editor.getByRole('tab',{name:/^AI Coding Assistant/}).click({modifiers:['Shift']});
+        if (mode==='cycle' || mode==='restore') {
+            await editor.getByLabel('AI Coding Assistant appearance').selectOption(mode==='cycle'?'dark':'light');
+        }
         await button('Issues').click();
         await button('New issue').click();
         await editor.getByLabel('Title',{exact:true}).fill(lesson ? 'Normalize labels' : 'Addition incorrectly subtracts');
@@ -128,6 +136,67 @@ for (const [mode,title] of [
         const issue = () => editor.evaluate(async () => (await window.electron.aiCodingAgent.pluginIssues({op:'list'})).issues[0]);
         await expect.poll(async () => (await issue()).status,{timeout:40000}).toBe('needs_review');
         if (!await button('Apply proposed changes').isVisible()) await button('Review changes').click();
+        const capture=async (element,name)=>{
+            const surface=editor.locator('[data-assistant-layout]').first();
+            const expand=surface.getByRole('button',{name:'Expand',exact:true});
+            if (await expand.isVisible()) await expand.click();
+            await expect(element).toBeVisible();
+            await expect(surface).toHaveAttribute('data-assistant-layout','expanded');
+            const attempt=name==='changed-strategy' ? 'Attempt 2 · Change approach' :
+                name==='restored-candidate' ? 'Return to saved draft' : null;
+            if (attempt) {
+                const step=element.getByText(attempt).locator('..');
+                await step.evaluate(el=>el.scrollIntoView({block:'center',behavior:'instant'}));
+                await expect(step).toBeInViewport({ratio:0.9});
+            } else await element.evaluate(el=>el.scrollIntoView({block:'start',behavior:'instant'}));
+            const workspace=surface.locator('..');
+            await expect.poll(async()=> (await workspace.boundingBox()).height).toBeGreaterThan(300);
+            await workspace.screenshot({path:test.info().outputPath(name+'.png'),scale:'css',animations:'disabled'});
+        };
+        const execution=async()=>{
+            await button('Conversation').click();
+            const card=editor.getByRole('region',{name:'Linked repair'});
+            await expect(card).toHaveCount(1);
+            const open=card.getByRole('button',{name:'View execution'});
+            await open.focus();
+            await open.press('Enter');
+            await expect(button('Back to conversation')).toBeFocused();
+            const timeline=editor.getByRole('region',{name:'Agent execution'});
+            await expect(timeline.getByRole('list',{name:'Repair decisions'})).toBeVisible();
+            await expect(timeline).toContainText('Responding model · observed-local');
+            return timeline;
+        };
+        if (mode==='denied' || mode==='restore') {
+            const denied=mode==='denied';
+            if (denied) await expect(button('Apply proposed changes')).toBeDisabled();
+            else await expect(button('Apply proposed changes')).toBeEnabled();
+            const timeline=await execution();
+            await expect(timeline).toContainText(denied ? 'Automatic recovery is unavailable' : 'Discarded draft');
+            if (!denied) await expect(timeline).toContainText('Return to saved draft');
+            await capture(timeline,denied ? 'denied-permission' : 'restored-candidate');
+            await button('Back to conversation').press('Enter');
+            await expect(button('View execution')).toBeFocused();
+            expect(await read()).toBe(original);
+            if (denied) {
+                await editor.evaluate(async()=>{
+                    const memory=window.electron.aiCodingAgent.memory;
+                    const state=await memory({op:'read'});
+                    const result=await memory({op:'configure',enabled:true,token:state.token});
+                    await memory({op:'learning',enabled:false,token:result.token});
+                });
+                await button('Memory & Knowledge').click();
+                const section=editor.getByLabel('Knowledge section',{exact:true});
+                if (await section.isVisible()) await section.selectOption('analytics');
+                else await button('Learning analytics').click();
+                await capture(editor.getByText('Repair learning is off',{exact:true}),'disabled-learning');
+            } else {
+                await button('View execution').press('Enter');
+                await button('Back to issue #1').press('Enter');
+                await expect(editor.locator('[aria-label="Issue 1"][tabindex="-1"]')).toBeFocused();
+            }
+            expect(await app.evaluate(()=>globalThis.calls.length)).toBe(denied ? 1 : 3);
+            return;
+        }
         if (lesson) {
             await expect(button('Apply proposed changes')).toBeEnabled();
             await button('Apply proposed changes').click();
@@ -242,6 +311,7 @@ for (const [mode,title] of [
             if (blocked) {
                 await expect(editor.getByText(/assistants disagreed/)).toBeVisible();
                 await expect(button('Apply proposed changes')).toBeDisabled();
+                await capture(await execution(),'paused-retry');
             } else {
                 expect(requests.find(r=>!r.review && r.advice)?.model).toBe('test-model');
                 if (peer) expect(requests.at(-1)).toMatchObject({review:true,model:'local-peer'});
@@ -256,6 +326,39 @@ for (const [mode,title] of [
             await expect(history).toContainText('Attempt 2 · Change approach');
             await expect(history).toContainText('Attempt 3 · Stop recovery');
             await expect(history).toContainText('The same checks still fail');
+            await capture(await execution(),'changed-strategy');
+            const popout=app.waitForEvent('window');
+            await button('Open assistant window').click();
+            const companion=await popout;
+            const monitor=editor.getByRole('region',{name:'Task monitor'});
+            await expect(monitor).toBeVisible();
+            await monitor.screenshot({path:test.info().outputPath('repair-monitor.png'),scale:'css'});
+            await expect(companion.getByRole('list',{name:'Repair decisions'})).toContainText('Change approach');
+            await companion.getByRole('button',{name:'Back to conversation'}).click();
+            const card=companion.getByRole('region',{name:'Linked repair'});
+            await expect(card).toHaveCount(1);
+            await expect(card.getByRole('button',{name:'View execution'})).toBeFocused();
+            await expect(companion.locator('#prompt-input')).toHaveValue('');
+            await expect(companion.getByText('Ready for review',{exact:true})).toHaveCount(0);
+            await expect(companion.getByText('Repair needed',{exact:true}).first()).toBeVisible();
+            await companion.screenshot({path:test.info().outputPath('conversation-window.png'),scale:'css'});
+            const popup=await app.browserWindow(companion);
+            await popup.evaluate(win=>win.webContents.setZoomFactor(2));
+            try {
+                const open=card.getByRole('button',{name:'View execution'});
+                await open.scrollIntoViewIfNeeded();
+                await expect(open).toBeInViewport();
+                await expect.poll(()=>card.evaluate(el=>el.scrollWidth<=el.clientWidth+1)).toBe(true);
+                await open.press('Enter');
+                await expect(companion.getByRole('button',{name:'Back to conversation'})).toBeFocused();
+                await companion.getByRole('button',{name:'Back to conversation'}).press('Enter');
+                await expect(open).toBeFocused();
+            } finally {
+                await popup.evaluate(win=>win.webContents.setZoomFactor(1));
+            }
+            await companion.getByRole('button',{name:'Return to editor'}).click();
+            await expect(editor.getByRole('region',{name:'Linked repair'})).toHaveCount(1);
+            await expect(button('View execution')).toBeFocused();
             expect(await app.evaluate(() => globalThis.calls.map(row=>row.alternate))).toEqual([false,false,true]);
             expect(await read()).toBe(original);
             return;
@@ -307,6 +410,7 @@ for (const [mode,title] of [
         }
         expect(await read()).toBe(original);
         expect((await issue()).attempts).toHaveLength(1);
+        if (mode==='private') await capture(editor.getByRole('region',{name:'Repair validation'}),'validated-proposal');
         await button('Apply proposed changes').click();
         await expect.poll(read,{timeout:20000}).toBe(original.replace('a - b','a + b'));
         expect((await issue()).status).not.toBe('closed');
@@ -330,6 +434,23 @@ for (const [mode,title] of [
                 return window.electron.aiCodingAgent.memory({op:'issueLearning',files});
             });
             expect(learning.lessons).toHaveLength(1);
+            await button('Memory & Knowledge').click();
+            const section=editor.getByLabel('Knowledge section',{exact:true});
+            if (await section.isVisible()) await section.selectOption('analytics');
+            else await button('Learning analytics').click();
+            const outcomes=editor.getByRole('region',{name:'Recovery outcomes'});
+            await expect(outcomes).toContainText('1 of 1 repair');
+            await outcomes.getByRole('button',{name:'Recovery evidence · 1'}).click();
+            await expect(outcomes).toContainText('2 requests');
+            const requestCount=outcomes.getByText('2 requests',{exact:true});
+            await expect(requestCount).toBeVisible();
+            expect(await requestCount.evaluate(el=>el.getBoundingClientRect().top >
+                el.previousElementSibling.getBoundingClientRect().bottom)).toBe(true);
+            await capture(outcomes,'recovery-analytics');
+            await outcomes.getByRole('button',{name:/Inspect this repair|Inspect or withdraw lesson/}).click();
+            const target=editor.getByRole('region',{name:'Plugin repair evidence'}).getByRole('button',{name:/Issue #1/}).first();
+            await expect(target).toHaveAttribute('aria-expanded','true');
+            await expect(target).toBeFocused();
             expect(JSON.stringify(learning)).not.toMatch(/398273|398274|Hidden matrix|Reference controls/);
         }
         expect(await app.evaluate(() => globalThis.calls)).toHaveLength(2);

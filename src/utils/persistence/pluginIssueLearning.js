@@ -189,6 +189,10 @@ export function issueLearning(state, context) {
     const rolledBack = observed.filter(i => i.activity.some(event => event.fromStatus === 'closed' && event.toStatus === 'open'));
     return {
         lessons,
+        // Allow the workspace to join only its own surviving linked attempts.
+        // Renderer checkpoints are for display and never enter verified ranking.
+        attempts:observed.flatMap(issue=>issue.attempts.filter(a=>a.taskLink==='linked')
+            .map(a=>({id:a.id,issueId:issue.id,number:issue.number,status:a.status}))),
         skipped: state.capacity?.skipped,
         counts: {
             issues: observed.length, attempts: attempts.length, verified: used.size,

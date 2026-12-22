@@ -1251,7 +1251,9 @@ async function executeCodingPrompt(metrics, event, requestId, assistantInfo, pro
             attemptId:repairTask.record.repair.issueAttempt};
         const access = (editorContext || (repairGrant && repairTask?.record.repair.contract)) &&
             (await import('./codingMemory')).editorContextAccess(event);
-        let usedLesson=false,learningCapture,declinedMemory=false;
+        let usedLesson=false,learningCapture,declinedMemory=false,omitted;
+        const repairModels=new Set();
+        if (repairGrant) updateActiveCodingRequest(requestId,{repairModels});
         if (access && verifiedOnly) {
             try { learningCapture=(await access.read())?.capture; } catch { /* Optional memory. */ }
         }
@@ -1291,8 +1293,11 @@ async function executeCodingPrompt(metrics, event, requestId, assistantInfo, pro
                     if (!granted && preview.library) declinedMemory=true;
                     return granted;
                 },
-                inspect: report => sendCodingEvent(event, AiCodingAgentChannels.on_off.STREAM_DELTA,
-                    {requestId, type: 'coding-context', report}),
+                inspect: report => {
+                    omitted=report.items?.filter(item=>!['included','pending'].includes(item.action)).length;
+                    sendCodingEvent(event, AiCodingAgentChannels.on_off.STREAM_DELTA,
+                        {requestId, type: 'coding-context', report});
+                },
             });
             updateActiveCodingRequest(requestId, {assemble, explicitIntent: intent});
         }
@@ -1715,16 +1720,22 @@ async function executeCodingPrompt(metrics, event, requestId, assistantInfo, pro
                     receipt: () => {
                         const next = currentTurnUsage();
                         const currentTransports=recovery.balance().transports;
-                        const record = {respondent:routes.size===1 ? [...routes][0] : null,
+                        const record = {model:repairModels.size===1 && routes.size===1 ? [...repairModels][0] : undefined,
+                            omitted,respondent:routes.size===1 ? [...routes][0] : null,
                             unstable:routes.size>1 || currentTransports>transports,
                             cost:next.totalCost == null ? null : Math.max(0,next.totalCost - (usage.totalCost || 0)),
                             requests:next.usageRequests == null ? null : Math.max(0,next.usageRequests - (usage.usageRequests || 0)),
                             elapsed:Math.max(0, Date.now()-started), route:routes.size ? revisionOf([...routes]) : null};
-                        transports=currentTransports; usage = next; started = Date.now(); routes.clear();
+                        repairModels.clear(); omitted=undefined; transports=currentTransports; usage = next; started = Date.now(); routes.clear();
                         return record;
                     },
                     canRecover: () => !repairGrant.retry || (policy && !guardedReviewer) ? 'checks' : null,
-                    publish: report => sendBackendStatus(event, requestId, labels[report.phase], {phase:'repair-' + report.phase}),
+                    publish: report => {
+                        // Keep the changing report out of the append-only activity log.
+                        sendCodingEvent(event, AiCodingAgentChannels.on_off.STREAM_DELTA,
+                            {requestId,type:'repair-progress',report});
+                        sendBackendStatus(event, requestId, labels[report.phase], {phase:'repair-' + report.phase});
+                    },
                 });
                 if (flow.report.phase==='ready') {
                     const {workspace,repair}=repairTask.record;
@@ -1897,6 +1908,7 @@ async function runCodingPromptAttempt(event, requestId, assistantInfo, prompt, o
                     // failed attempts independently, including router switches.
                     const model = result.responseModel || (result.requestedModel && 'Requested · ' + result.requestedModel);
                     if (model && !active.holdCandidate) active.responseModels?.add(model);
+                    if (result.responseModel) active.repairModels?.add(result.responseModel);
                     active.routes?.add(result.responseModel ? revisionOf([destination.provider, result.responseModel]) : null);
                     active.metrics?.normalized(normalized);
                     handoff?.report({...active.recovery.usage(), completed: true});

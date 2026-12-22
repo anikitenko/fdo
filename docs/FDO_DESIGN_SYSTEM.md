@@ -69,6 +69,12 @@ Use `FdoContextMenu` at the pointer and `FdoMenuSurface` inside an anchored popo
 
 Verify long filenames, protected files, narrow windows, dense menus near a viewport edge, keyboard-only invocation, cancellation and focus handoff. Keep the menu in the scheme of its owning surface.
 
+## Contextual guidance
+
+Use `FdoGuidance` for Smart Mode previews, selection guidance and shortcut hints. Keep the title and values in the local foreground color. Use the body token for labels and express intent with the icon, subtle tint and border. Separate three or more facts into named rows. At narrow widths stack each label above its value. The note can update while the developer types without announcing every keystroke.
+
+Hard-coded dark fills, lowered opacity on small text and inherited Blueprint intent colors on tinted backgrounds are anti-patterns. Test both themes inside a dark editor. Require at least 4.5∶1 for the title, labels and values and 3∶1 for the meaningful icon. See the [light](assets/adaptive-repair/smart-mode-light.png) and [dark](assets/adaptive-repair/smart-mode-dark.png) samples.
+
 ## Confirmations
 
 Use `FdoConfirmation` for a consequential choice. It uses BlueprintJS v6 through `FdoDialog` for the portal and keyboard behavior. Give the heading, explanation and footer distinct spacing. Explain which workspace or file will change, what will be lost and what remains. Give the confirmation button a precise verb. Reserve the danger treatment for destructive actions.
@@ -84,6 +90,14 @@ Use one floating button just above the composer or execution monitor. While the 
 Keep thread markers in a left gutter beside long conversations. Use horizontal strokes of increasing length near the current request. Use teal for the current turn. Start with 24 px between marker centers, then gradually tighten the spacing after six turns or when the transcript is short. Stop at 12 px on a mouse or trackpad, leaving 10 px between strokes. Allow the rail to scroll at that minimum. Keep 24 px targets on touch devices. Never shrink the preview controls. Hover or keyboard focus opens a compact preview beside the marker. Show the request on one line, up to three lines from its own reply, and the turn position. Keep code payloads and intermediate questions out of the excerpt. An unanswered turn must never borrow the next reply.
 
 Keep the gap to the preview traversable. Click the request or press Enter on the marker to jump. Arrow keys, Home and End explore turns without moving the conversation. Tab reaches **Bookmark thread**. Space toggles it and Escape dismisses the preview and returns focus. A violet dot marks a bookmarked turn, independent of the teal current turn. Bookmarks stay with local task history and expire when the turn is removed or the conversation resets. Keep the card inside the visible transcript at 200% zoom in both windows.
+
+### Adaptive recovery
+
+Keep one evolving [repair card](../src/components/editor/RepairActivity.jsx) in Conversation. Give the action, measured checks and workspace state their own lines in a single polite status region. Place the passive timer and buttons outside it. Reserve teal for the primary action and violet for knowledge. Use words for failure, denied permission, discarded drafts and historical evidence. Never substitute a guessed percentage for measured work.
+
+Keep evidence in the existing destinations. Agent execution owns the timeline, settings explain authority, Review owns file changes, and Learning analytics links measurements to the review inbox. Group status, evidence and controls with breathing room. Give long paths and translated controls space to wrap. Preserve one reading pane and return keyboard focus to the point of entry. Avoid a second progress banner, repeated host prompts, controls that imply approval and inline evidence strings that run together.
+
+The [reference examples and test procedure](ADAPTIVE_REPAIR_EXPERIENCE.md) cover the editor, monitor and separate window.
 
 ### Suggested next message
 
@@ -200,6 +214,7 @@ Import named components from [src/components/common](../src/components/common). 
 | `FdoApprovalPanel` | Keep evidence and scope next to the action bar. The caller revalidates the permission and destination. |
 | `FdoTaskStatus` | Render a text label and semantic tone. Pass the status of the owning task. |
 | `FdoMetric` | Name the measurement, period and denominator. Preserve zero and identify unavailable data. |
+| `FdoElapsedTime` | Show elapsed time without a click target or a live announcement on each tick. |
 | `FdoActivityTimer` | Supply elapsed milliseconds and a stable action label. The host owns timekeeping and the Blueprint popover. Describe the duration without announcing each tick. |
 
 Use `FdoMessageBubble` and `FdoQuestionAnswer` for full and compact turns. Use the shared section, empty state, dialog, notification and progress components for feedback. Avoid native details/summary elements and nested actions inside disclosure triggers. Keep the panel mounted to preserve edits. An uncontrolled row reads `defaultOpen` at mount and when its `resetKey` changes. A controlled row delegates state to its parent.

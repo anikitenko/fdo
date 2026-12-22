@@ -109,11 +109,11 @@ function StrategyComparison({ranking}) {
     </FdoDisclosure>;
 }
 
-export default function RecoveryDecisions({report}) {
+export default function RecoveryDecisions({report,execution}) {
     const {decisions, balance, admissions} = report;
     if (!decisions?.length) return null;
     const last = decisions.at(-1);
-    return <FdoDisclosure variant="compact" summary="Recovery decisions" resetKey={report.transition}>
+    return <FdoDisclosure variant="compact" summary="Recovery decisions" defaultOpen={execution} resetKey={execution ? undefined : report.transition}>
         <div className={styles.content}>
             <strong>{last.checkpoint ? 'Best saved draft · Attempt '+last.checkpoint : 'Original workspace preserved'}</strong>
             {balance && <div className={styles.metrics}>
@@ -124,10 +124,16 @@ export default function RecoveryDecisions({report}) {
                     detail={balance.remainingUsd==null ? 'No dollar cap' : usd(balance.remainingUsd)+' left'}/>
             </div>}
             <ol aria-label="Repair decisions">
-                {decisions.map(({round,action,cause,remaining,broken,independentFailures,behavior,delta,forecast,ranking},i)=>
+                {decisions.map(({round,action,cause,remaining,broken,independentFailures,behavior,delta,forecast,ranking,observation},i)=>
                     <li key={i}>
                         <strong>{cause==='rejected' ? 'Correction rejected' : round ? 'Attempt '+round+' · '+actions[action] : actions[action]}</strong>
                         <span>{ranking?.reason==='verified' ? reasons.verified : causes[cause]} {forecast?.limit && 'Limit reached · '+forecast.limit}</span>
+                        {observation && <>
+                            <span>{observation.total ? observation.passed+' of '+observation.total+' tests passing' : 'Comparable tests unavailable'}
+                                {observation.discarded && ' · Discarded draft'}</span>
+                            <span>Responding model · {observation.model || 'Unknown'}{observation.unstable && ' · Route interrupted or changed'}</span>
+                            <span>{observation.omitted==null ? 'Context omissions unavailable' : 'Context items kept out · '+observation.omitted}</span>
+                        </>}
                         {!!round && <span>{cause==='rejected' && 'Last checked draft · Attempt '+round+' · '}{remaining} failing · {broken} new</span>}
                         {!!independentFailures && <span>{independentFailures} independent {independentFailures===1 ? 'criterion' : 'criteria'} failed</span>}
                         {behavior && decisions[i-1]?.round!==round && <>
