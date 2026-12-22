@@ -187,3 +187,43 @@ test('paired metrics reject missing, duplicated, mismatched or over-budget obser
     assert.throws(() => summary([{ ...rows[0], digest: 'different' }, ...rows.slice(1)]));
     assert.throws(() => summary([{ ...rows[0], calls: 3 }, ...rows.slice(1)]));
 });
+
+test('declaration choices include all public alternatives without leaking a target or rejected identifier', async () => {
+    const api = await loadHost();
+    const task = tasks[0][0];
+    const input = baseline(task);
+    assert.deepEqual(input.allowed, {
+        operation: task.ports.map((p) => p.name).sort(),
+        field: task.slots.map((f) => f.name).sort(),
+    });
+    const answer = offline({ ...input, attempts: [], advice: [] });
+    const replies = [null, { field: 'bad' }, { ...answer, operation: 'untrusted_guess' }, answer];
+    const calls = [];
+    const r = await trial(
+        api,
+        task,
+        (request) => {
+            calls.push(request);
+            return replies.shift();
+        },
+        4,
+    );
+    assert.deepEqual(r.failures, ['format', 'shape', 'identifier']);
+    assert.equal(r.calls, 4);
+    assert.ok(r.success && !r.first);
+    assert.match(calls[3].feedback, /Undeclared identifier for operation/);
+    assert.doesNotMatch(JSON.stringify(calls), /untrusted_guess/);
+    for (const call of calls) assert.deepEqual(call.allowed, input.allowed);
+    const repeat = await trial(api, task, () => ({ ...answer, field: 'unknown' }), 'unlimited');
+    assert.equal(repeat.status, 'stalled');
+    assert.equal(repeat.calls, 2);
+});
+
+test('a declared but incorrect binding still needs independent behavioral verification', async () => {
+    const api = await loadHost();
+    const task = tasks[0][0];
+    const wrong = { operation: 'Importer_robot', field: 'base_actor' };
+    const r = await trial(api, task, () => wrong, 1);
+    assert.equal(r.status, 'output contract');
+    assert.equal(r.success, false);
+});

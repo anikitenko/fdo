@@ -59,16 +59,94 @@ async function openrouter() {
         if (typeof data.model === 'string' && /^[\w./:-]{1,120}$/.test(data.model)) record.model = data.model;
         record.outcome = choice?.finish_reason === 'length' ? 'length' : 'invalid';
         if (choice?.finish_reason !== 'stop' || typeof choice.message?.content !== 'string') return null;
+        return decode(choice.message.content, record);
+    };
+    return Object.assign(solve, { route: model, dispatches });
+}
+
+function decode(text, record) {
+    try {
+        const { structuredText } = require('../../src/utils/ai/gateway/structuredRepair.cjs');
+        const parsed = JSON.parse(structuredText(text));
+        record.outcome = 'parsed';
+        return parsed;
+    } catch {
+        record.outcome = 'invalid';
+        return null;
+    }
+}
+
+async function codex() {
+    if (process.env.CI || process.env.DEBUG || process.env.PWDEBUG || process.env.FDO_E2E_KEEP_USER_DATA)
+        throw Error('Live dispatch disabled');
+    const { execFile } = require('node:child_process');
+    const fs = require('node:fs/promises');
+    const model = require('../../tests/longitudinal/adaptive/protocol.json').live.routes['codex-cli'];
+    // Use FDO's native CLI validation and OS-isolated temporary profile. No
+    // tools, inherited project configuration or prior turn reaches the solver.
+    const bundle = await require('esbuild').build({
+        stdin: {
+            resolveDir: process.cwd(),
+            contents:
+                "export {resolveCodexCliInvocation} from './src/utils/ai/codex/codexCli';" +
+                "export {createPluginAssistantIsolation,CODEX_PROPOSAL_FEATURES} from './src/utils/plugins/security/pluginAssistantIsolation';",
+        },
+        platform: 'node',
+        packages: 'external',
+        format: 'cjs',
+        write: false,
+        bundle: true,
+    });
+    const runtime = { exports: {} };
+    new Function('require', 'module', 'exports', bundle.outputFiles[0].text)(require, runtime, runtime.exports);
+    const { resolveCodexCliInvocation, createPluginAssistantIsolation, CODEX_PROPOSAL_FEATURES } = runtime.exports;
+    const invocation = await resolveCodexCliInvocation();
+    const dispatches = [];
+    const solve = async (input) => {
+        const record = { model, outcome: 'transport' };
+        dispatches.push(record);
+        const session = await createPluginAssistantIsolation(invocation, 'codex-cli', [process.cwd()]);
         try {
-            const parsed = JSON.parse(
-                choice.message.content.trim().replace(/^\x60{3}(?:json)?\s*|\s*\x60{3}$/g, ''),
-            );
-            record.outcome = 'parsed';
-            return parsed;
-        } catch {
-            return null;
+            if (!session.osSandbox) throw Error('Host isolation required');
+            const file = require('node:path').join(session.options.cwd, 'answer.txt');
+            const args = [
+                ...session.args,
+                'exec',
+                '--ephemeral',
+                '--ignore-user-config',
+                '--ignore-rules',
+                '--sandbox',
+                'read-only',
+                '--skip-git-repo-check',
+                '--model',
+                model,
+                '--output-last-message',
+                file,
+            ];
+            for (const name of [
+                ...CODEX_PROPOSAL_FEATURES,
+                'hooks',
+                'daemon_auto_start',
+                'unbounded_connection_retries',
+            ])
+                args.push('-c', 'features.' + name + '=false');
+            args.push('-c', 'features.skip_host_skill_discovery=true', '-c', 'web_search="disabled"', '-');
+            await session.assertAuthentication();
+            await new Promise((resolve, reject) => {
+                const child = execFile(session.command, args, { ...session.options, timeout: 90000 }, (error) =>
+                    error ? reject(error) : resolve(),
+                );
+                child.stdin.on('error', (error) => {
+                    if (error.code !== 'EPIPE') reject(error);
+                });
+                child.stdin.end(JSON.stringify(input));
+            });
+            await session.assertAuthentication();
+            return decode(await fs.readFile(file, 'utf8'), record);
+        } finally {
+            await session.cleanup();
         }
     };
     return Object.assign(solve, { route: model, dispatches });
 }
-module.exports = { offline, openrouter };
+module.exports = { offline, openrouter, codex };

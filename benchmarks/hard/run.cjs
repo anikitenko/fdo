@@ -5,7 +5,8 @@ const { withMemory } = require('./memory.cjs');
 const { tasks, noise } = require('./fixtures.cjs');
 const { grade, patch } = require('./grade.cjs');
 const { arms, summary, cap } = require('./metrics.cjs');
-const { offline, openrouter } = require('./solvers.cjs');
+const { bindingChoices, validateBindings } = require('../../src/utils/ai/gateway/structuredRepair.cjs');
+const { offline, openrouter, codex } = require('./solvers.cjs');
 
 function fingerprint(api) {
     const files = [
@@ -16,6 +17,9 @@ function fingerprint(api) {
         './grade.cjs',
         './private/cases.cjs',
         './solvers.cjs',
+        '../../src/utils/ai/gateway/structuredRepair.cjs',
+        '../../src/utils/plugins/security/pluginAssistantIsolation.js',
+        '../../src/utils/ai/codex/codexCli.js',
         '../../tests/longitudinal/host.cjs',
         '../../tests/longitudinal/adaptive/protocol.json',
         '../../tests/evaluation/openRouter.js',
@@ -27,9 +31,10 @@ function fingerprint(api) {
 }
 
 const contract =
-    'Repair dispatch by binding read(event) to one model field and replacing the deprecated call with a client operation on that value and log. The metadata encoder serializes the returned Meta object. Use strict TypeScript with exactOptionalPropertyTypes and noUncheckedIndexedAccess. Respond only with {"operation":"exportedFunctionName","field":"eventPropertyName"}.';
+    'Repair dispatch by binding read(event) to one model field and replacing the deprecated call with a client operation on that value and log. The metadata encoder serializes the returned Meta object. Use strict TypeScript with exactOptionalPropertyTypes and noUncheckedIndexedAccess. Return one JSON object with exactly two string keys, operation and field. Choose one exact value per key from allowed, preserving case. Do not return arrays, source, or explanations.';
 function baseline(task) {
-    return { issue: task.issue, files: { ...task.files }, contract };
+    const allowed = bindingChoices(task.files['client.ts'], task.files['model.ts'], 'Event');
+    return { issue: task.issue, files: { ...task.files }, contract, allowed };
 }
 
 async function trial(api, task, solver, maxRequestsPerTask, { arm = 'recovery', advice = [] } = {}) {
@@ -46,8 +51,10 @@ async function trial(api, task, solver, maxRequestsPerTask, { arm = 'recovery', 
         status,
         calls,
         edit,
+        failures: attempts.map((a) => a.failure),
         digest: digest(JSON.stringify(base)),
     });
+    const rejections = new Set();
     const available = task.ports.length * task.slots.length;
     while (calls < limit && seen.size < available) {
         calls++;
@@ -59,16 +66,23 @@ async function trial(api, task, solver, maxRequestsPerTask, { arm = 'recovery', 
             if (solver === offline) throw error;
             return result('transport');
         }
-        if (!patch(task, edit)) {
-            if (arm === 'context' || calls === limit) return result('invalid');
-            attempts.push({ failure: 'invalid binding' });
-            outcomes.push('format');
-            if (!api.repairRetry({ outcomes, maxAttempts: limit, remainingCalls: limit - calls }))
-                return result('stalled');
+        const issue = edit == null ? { kind: 'format', keys: [] } : validateBindings(edit, base.allowed);
+        if (issue) {
+            const failure = issue.kind;
+            attempts.push({ failure, keys: issue.keys });
+            if (arm === 'context' || calls === limit) return result(failure);
+            const key = [failure, ...issue.keys].join('/');
+            if (rejections.has(key)) return result('stalled');
+            rejections.add(key);
             feedback =
-                'Return a JSON object with only operation and field, using the exact exported function and event property names.';
+                failure === 'identifier'
+                    ? 'Undeclared identifier for ' +
+                      issue.keys.join(' and ') +
+                      '. Use the exact case-sensitive names from allowed.'
+                    : 'Return only one JSON object with operation and field as strings from allowed. No other keys.';
             continue;
         }
+        assert.ok(patch(task, edit), 'Declared binding does not match the editable workspace');
         const key = edit.operation + '/' + edit.field;
         if (seen.has(key)) return result('repeated');
         seen.add(key);
@@ -150,7 +164,7 @@ async function run({
             }
     const totalRequests = setup.requests + rows.reduce((total, r) => total + r.calls, 0);
     return {
-        version: 2,
+        version: 3,
         fingerprint: fingerprint(api),
         config: { budgets, gaps, pairs },
         route: solver === offline ? 'offline' : solver.route || 'custom',
@@ -176,14 +190,14 @@ function parse(args) {
     return opts;
 }
 async function main(args) {
-    const live = args[0] === '--openrouter';
+    const live = ['--openrouter', '--codex'].includes(args[0]) && args[0];
     if (live) args.shift();
     const options = parse(args);
     if (live) {
         // Live use is deliberately explicit. No accidental full factorial run.
         if (!options.budgets || !options.gaps || !options.pairs)
             throw Error('Provide explicit caps, gaps and pairs');
-        options.solver = await openrouter();
+        options.solver = live === '--codex' ? await codex() : await openrouter();
     }
     const report = await run(options);
     console.log(JSON.stringify(report, null, 2));
@@ -198,7 +212,7 @@ module.exports = { trial, run, parse, baseline };
 if (require.main === module)
     main(process.argv.slice(2)).catch((error) => {
         console.error(
-            process.argv.includes('--openrouter')
+            process.argv.some((arg) => ['--openrouter', '--codex'].includes(arg))
                 ? 'Live setup failed. Check explicit options and benchmark access.'
                 : error,
         );
