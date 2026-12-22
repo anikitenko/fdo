@@ -17,10 +17,36 @@ const text = z.string().max(64000);
 const answer = z.strictObject({question: text, answer: text});
 const question = z.strictObject({question: text, options: z.array(text).max(8),
     availablePaths: z.array(id).optional(), repairPathsByOption: z.array(z.array(id)).optional()});
+const admissions = z.array(z.strictObject({
+    kind:z.enum(['transport','diagnosis','collaborator','correction','initial','continuation']), number:count, input:count,
+    output:count, cost:z.number().nonnegative().nullable(), verifyMs:count, ms:count, needed:count,
+})).max(64).optional();
 const usage = z.strictObject({started: z.array(id), requests: count, tokens: count, elapsed: count,
+    admissions, answerCount:count.optional(), maxRequests:count.optional(), maxTokens:count.optional(), maxDurationMs:count.optional(), requirePrice:z.boolean().optional(),
+    unpriced:count.optional(), verificationMs:count.optional(), dispatchMs:count.optional(), transports:count.optional(),
+    collaborators:count.optional(), diagnostics:count.optional(),
     cost: z.number().nonnegative(), ceiling: z.number().nonnegative().optional(), inFlight: count.optional()});
 const proposal = z.strictObject({path: id, content: z.string().max(120000)});
+const spend = {
+    requests:count, tokens:count, elapsed:count, cost:z.number().nonnegative(), unpriced:count,
+    transports:count, collaborators:count, diagnostics:count,
+};
+const allowance = z.strictObject({...spend, verificationMs:count, remainingRequests:count, remainingTokens:count,
+    remainingMs:count, remainingUsd:z.number().nonnegative().nullable()});
+const recoveryReason = z.enum(['context','permission','unavailable','scope','budget','stale','question','checks',
+    'repeat','cancelled','interrupted','rejected','diagnosis']);
+const forecast = z.strictObject({
+    input:count.optional(),output:count.optional(),requests:count.optional(),tokens:count.optional(),
+    ms:count.optional(),verifyMs:count.optional(),cost:z.number().nonnegative().nullable().optional(),
+    limit:z.enum(['context','request','time','token','estimated cost','permission']).optional(),
+});
+const stepDecision = z.strictObject({
+    round:count, action:z.enum(['correct','restore','change','decompose','diagnose','pause','stop','review']),
+    cause:z.union([recoveryReason,z.enum(['progress','new-stage','first','regression','patch','cycle','stalled','separable','uncertain','passed'])]),
+    remaining:count, broken:count, checkpoint:count.optional(), delta:z.strictObject(spend).optional(), forecast:forecast.optional(),
+});
 const flow = z.strictObject({
+    admissions, decisions:z.array(stepDecision).max(64).optional(), balance:allowance.optional(),
     phase: z.enum(['reproduce','propose','validate','recover','ready','blocked','paused','stopped','failed']),
     transition: id, dispatch: id.optional(), round: count, destination: id,
     baseline: z.enum(['pending','unavailable','passing','failing']),
@@ -28,7 +54,7 @@ const flow = z.strictObject({
         mode:z.enum(['replayed','unsupported','limit','mismatch','missing','uncertain','omitted']),
         start:count.optional(), end:count.optional(), before:count.optional(), bytes:count.optional(), measured:z.boolean(),
     }).optional(),
-    reason: z.enum(['context','permission','unavailable','scope','budget','stale','question','checks','repeat','cancelled','interrupted','rejected']).optional(),
+    reason: recoveryReason.optional(),
     gates: z.array(z.tuple([id, z.enum(['passed','failed','not-run','blocked','stale','skipped'])])),
     suite: id.optional(), measured: z.boolean().optional(), rolledBack: z.boolean().optional(),
     retained: count, fixed: count, broken: count, remaining: count,

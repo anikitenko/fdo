@@ -73,6 +73,7 @@ const rawSettings = new Store({
                         maxTokens: {type:'integer', minimum:0, maximum:Number.MAX_SAFE_INTEGER},
                         maxDurationMs: {type:'integer', minimum:0, maximum:Number.MAX_SAFE_INTEGER},
                         maxCostUsd: {type:'number', minimum:0},
+                        requirePrice: {type:'boolean'},
                     },
                 },
                 codingTimeoutDefaultsVersion: {type:'integer',minimum:0,default:0},

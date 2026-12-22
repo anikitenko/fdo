@@ -1,5 +1,6 @@
 /** @jest-environment node */
 import fs from 'node:fs';
+import {createRecoveryBudget} from '../../src/utils/ai/gateway/recoveryBudget';
 import {execFileSync} from 'node:child_process';
 import {extractCodexJsonEventText} from '../../src/utils/ai/codex/codexCliJson';
 import AiProviderClient from '../../src/utils/ai/providers/aiProviderClient';
@@ -91,6 +92,20 @@ test('a rejected correction restores the measured Review without a nested retry 
     expect(await runRepairFlow(driver)).toEqual(draft);
     expect(driver.propose).toHaveBeenCalledTimes(2);
     expect(driver.validate).toHaveBeenCalledTimes(1);
+});
+
+test('a pause before validation cannot become the strategy on a restored proposal', async()=>{
+    driver.budget=createRecoveryBudget({provider:'ollama',model:'fixture',adaptive:true});
+    jest.spyOn(driver.budget,'verify').mockImplementationOnce(run=>run()).mockImplementationOnce(()=>{
+        throw Object.assign(new Error('not authorized'),{code:'AI_RECOVERY_LIMIT',limit:'permission'});
+    });
+    await expect(runRepairFlow(driver)).rejects.toMatchObject({limit:'permission'});
+    expect(inspect().flow.decisions.at(-1)).toMatchObject({cause:'permission',action:'pause'});
+    driver.task=openRepair(store(),ctx,{resume:job.token});
+    delete driver.budget;
+    await runRepairFlow(driver);
+    expect(inspect().history.attempts[0].method).toBe('initial');
+    expect(driver.propose).toHaveBeenCalledTimes(1);
 });
 
 test('resumes interrupted validation without re-sending or spending a retry',async ()=>{
@@ -272,4 +287,29 @@ test('a distinct failure after a compiler rejection can recover under the existi
     driver.propose.mockResolvedValueOnce(proposal(0)).mockResolvedValueOnce(proposal(6)).mockResolvedValueOnce(proposal(16));
     expect((await runRepairFlow(driver)).report).toMatchObject({phase:'ready',round:3});
     expect(driver.propose).toHaveBeenCalledTimes(3);
+});
+
+test.each([
+    [1,[10,12,16],'blocked',1],
+    [6,[10,12,16],'ready',3],
+    [6,[10,10,10],'blocked',2],
+    [6,[10,6,16],'blocked',2],
+])('a %i request allowance adapts to the measured sequence %j',async(maxRequests,sequence,phase,calls)=>{
+    driver.budget=createRecoveryBudget({provider:'ollama',model:'fixture',adaptive:true,limits:{maxRequests},
+        checkpoint:usage=>job.save({usage})});
+    driver.propose=jest.fn(()=>driver.budget.run('file',500,async admit=>{
+        admit(100);
+        return proposal(sequence.shift());
+    }));
+    const result=await runRepairFlow(driver);
+    expect(result.report.phase).toBe(phase);
+    expect(driver.propose).toHaveBeenCalledTimes(calls);
+    expect(result.report.balance.remainingRequests).toBe(maxRequests-calls);
+    expect(result.report.decisions.map(item=>item.delta.requests)).toEqual(Array(calls).fill(1));
+    expect(result.report.admissions).toHaveLength(calls);
+    expect(result.report.decisions.at(-1).checkpoint).toBe(phase==='ready' ? 3 : 1);
+    expect(JSON.stringify(result.report)).not.toMatch(/private|export const|logic.ts|fixture/);
+    driver.task=openRepair(store(),ctx,{resume:job.token});
+    expect((await runRepairFlow(driver)).report).toEqual(result.report);
+    expect(driver.propose).toHaveBeenCalledTimes(calls);
 });

@@ -1,6 +1,6 @@
 import {parse} from '@babel/parser';
 import generatorModule from '@babel/generator';
-import {traverseFast} from '@babel/types';
+import {cloneNode, traverseFast} from '@babel/types';
 import {regressionGraph, relatedTests, planRegressionTests, reviewedRegressionPlan} from '../../plugins/validation/regressionContext';
 import {resolveGeneratedImport} from '../../plugins/validation/generatedWorkspaceImports';
 import {safeBriefText} from '../../persistence/pluginIssueRedaction';
@@ -79,13 +79,28 @@ function numericCheck(site) {
         'Identifier','NumericLiteral','UnaryExpression','BinaryExpression','MemberExpression','CallExpression',
         'ArrayExpression','ForOfStatement','ForStatement','UpdateExpression']);
     const names = new Set(['assert','equal','strictEqual','Number','MAX_SAFE_INTEGER','MIN_VALUE','MAX_VALUE',site.name]);
+    // Keep numeric table setup even when the author gave the array or
+    // iterator a descriptive local name. Never forward those identifiers.
+    const block = cloneNode(site.body);
+    const locals = new Map();
     let safe = true;
-    traverseFast(site.body, node=>{
-        if (!kinds.has(node.type) || (node.type==='Identifier' && !names.has(node.name) && !/^[a-z]$/.test(node.name))) safe=false;
+    traverseFast(block, node=>{
+        if (!kinds.has(node.type)) safe=false;
+        if (node.type==='VariableDeclarator') {
+            const name = node.id.name;
+            if (!name || names.has(name)) safe=false;
+            else if (!/^[a-z]$/.test(name)) locals.set(name,'_case'+locals.size);
+        }
+    });
+    if (!safe) return;
+    traverseFast(block,node=>{
+        if (node.type!=='Identifier') return;
+        if (locals.has(node.name)) node.name=locals.get(node.name);
+        else if (!names.has(node.name) && !/^[a-z]$/.test(node.name)) safe=false;
     });
     if (!safe) return;
     const generate = generatorModule.default || generatorModule;
-    const excerpt = generate(site.body, {compact:true,comments:false}).code;
+    const excerpt = generate(block, {compact:true,comments:false}).code;
     if (bytes(excerpt)<=640 && safeBriefText(excerpt)===excerpt) return excerpt;
 }
 
@@ -273,6 +288,12 @@ export function correctionPrompt({focus, source, goal, feedback, budget}) {
     for (const check of focus.originalChecks || []) {
         const original = JSON.stringify({alreadyPassingCheck:check});
         if (measure([...lines,original])<=budget) lines.push(original);
+        else omitted++;
+    }
+    if (focus.rejectedSource && focus.rejectedSource!==source) {
+        const prior = JSON.stringify({rejectedImplementation:focus.rejectedSource,
+            status:'Failed protected checks. Use this as evidence only. Preserve the fixes while correcting the remaining failures.'});
+        if (measure([...lines,prior])<=budget) lines.push(prior);
         else omitted++;
     }
     for (const [input,expected] of focus.invariants || []) {

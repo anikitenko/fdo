@@ -1,0 +1,24 @@
+.content {
+    composes: tokens from "../common/FdoTokens.module.css";
+    display: grid;
+    gap: var(--fdo-space-2);
+    min-width: 0;
+    padding-block: var(--fdo-space-2);
+    color: var(--fdo-ink);
+    font: var(--fdo-caption);
+    overflow-wrap: anywhere;
+    font-variant-numeric: tabular-nums;
+}
+.metrics {
+    display: grid;
+    grid-template-columns: repeat(auto-fit, minmax(min(100%, 132px), 1fr));
+    gap: var(--fdo-space-2);
+}
+.content ol { list-style: none; margin: 0; padding: 0; }
+.content li {
+    display: grid;
+    gap: 4px;
+    border-top: 1px solid var(--fdo-line);
+    padding-block: var(--fdo-space-2);
+}
+.content li > span { color: var(--fdo-muted); }

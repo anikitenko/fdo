@@ -1,6 +1,8 @@
 import {stampSkillFingerprint} from '../../sdk/pluginGuideFingerprint';
 import {starterGuideWithCriteria} from '../../plugins/authoring/starterGuideMigration';
 import {readPluginAcceptanceCriteria} from '../../plugins/authoring/pluginAcceptanceCriteria';
+import {parse} from '@babel/parser';
+import generatorModule from '@babel/generator';
 import {createHash} from 'node:crypto';
 import {z} from 'zod';
 import {compareTestExecutions, indexTestExecutions} from '../../../components/editor/utils/aiTestRepairProgress';
@@ -18,8 +20,11 @@ export const repairReceipt = z.strictObject({
     route:key.nullable(), cost:z.number().nonnegative().nullable(), elapsed:count.nullable(), requests:count.nullable(),
 });
 const protectedChecks = {id:key, candidate:key, executed:checks, passedGates:z.array(RepairObservation.shape.stage)};
+const repairMethod = z.enum(['initial','correct','change','restore','decompose']);
 const attempt = z.strictObject({
     id:key, parent:key.nullable(), candidate:key, tests:key, strategy, verdict,
+    shape:key.optional(), family:key.optional(),
+    method:repairMethod.optional(),
     executed:checks.nullable(), gates:z.array(z.tuple([RepairObservation.shape.stage, RepairObservation.shape.outcome])),
     failures:z.array(key), recurrence:count, ...repairReceipt.shape,
 });
@@ -31,6 +36,10 @@ export const repairHistorySchema = proposal => z.strictObject({
     baselineChecks:checks.nullable(), reference:z.strictObject(protectedChecks).nullable(),
     best:z.strictObject({...protectedChecks, files:z.array(proposal)}).nullable(),
     attempts:z.array(attempt), retired:z.array(key), total:count,
+    // Keep only the current checkpoint's cycle evidence after large test
+    // matrices have been evicted. Never retain the implementation here.
+    compacted:z.array(z.strictObject({parent:key.nullable(),candidate:key,shape:key.optional(),
+        method:repairMethod.optional(), family:key.optional(), executed:z.boolean()})).optional(),
 });
 
 const testRevision = files => revisionOf(files.filter(file => isGeneratedTestFile(file.path))
@@ -106,6 +115,21 @@ function passesRequiredGates(gates, executed, measured, results, files, merged, 
         expected.length === rows.size && expected.every(item=>rows.get(item.check)===item.outcome);
 }
 
+// Only canonicalize syntax we can parse. Preserve literals and execution
+// order. A parse failure falls back to exact identity, never a guessed match.
+export function repairShape(files) {
+    const generate = generatorModule.default || generatorModule;
+    return revisionOf(files.map(({path,content})=>{
+        if (/\.[cm]?[jt]sx?$/i.test(path)) {
+            try {
+                const tree = parse(content,{sourceType:'module',plugins:['typescript','jsx']});
+                content = generate(tree,{minified:true,comments:false}).code;
+            } catch { /* An invalid draft can still match exactly. */ }
+        }
+        return [path,content];
+    }).sort(([a],[b])=>a.localeCompare(b)));
+}
+
 export function appendRepairAttempt(task, files, command, candidate, baselineChecks) {
     const {proposal, requirements, dispatchId, observations, results, receipt} = command;
     if (typeof dispatchId !== 'string' || !dispatchId) throw new Error('A repair dispatch identifier is required.');
@@ -140,6 +164,9 @@ export function appendRepairAttempt(task, files, command, candidate, baselineChe
     const dispatch = receipt || (!history.total && state.receipt);
     const item = {
         id, parent:history.best?.id ?? history.reference?.id ?? null, candidate, tests, strategy:feature,
+        shape:repairShape(proposal), method:command.method || 'initial',
+        family:revisionOf(measured.filter(row=>row.outcome==='failed').map(row=>
+            revisionOf([row.stage,row.category,row.origin==='runner' ? row.check : row.diagnostic?.code])).sort()),
         executed, gates, failures, verdict:decision, recurrence:repeated ? repeated.recurrence+1 : 1,
         ...(dispatch ? repairReceipt.parse(dispatch) : {route:null,cost:null,elapsed:null,requests:null}),
     };
@@ -150,11 +177,16 @@ export function appendRepairAttempt(task, files, command, candidate, baselineChe
     // Bound rejection data by serialized size independently of the retry budget.
     let bytes = Buffer.byteLength(JSON.stringify(attempts));
     const retired = [...history.retired];
+    const compacted = (history.compacted || []).filter(row=>row.parent===item.parent);
     while (bytes > 512 * 1024 && attempts.length > 1) {
         const oldest = attempts.shift();
+        if (oldest.parent===item.parent) {
+            const {parent,candidate,shape,method,family,executed} = oldest;
+            compacted.push({parent,candidate,shape,method,family,executed:!!executed});
+        }
         bytes -= Buffer.byteLength(JSON.stringify(oldest)) + 1;
         retired.push(oldest.id); // Keep replay protection within the existing task size limit.
     }
-    return {...history, total:history.total+1, best, attempts, retired,
+    return {...history, total:history.total+1, best, attempts, retired, compacted,
         reference:decision==='reference' ? checkpoint : history.reference};
 }

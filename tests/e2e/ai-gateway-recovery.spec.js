@@ -3,13 +3,15 @@ const {launchElectronApp, closeElectronApp} = require('./helpers/electronApp');
 
 // Stub the network boundary only. Exercise the real plan handler, workspace
 // owner, policy challenges, compiler, test runner, staging and issue controller.
-for (const rejectCorrection of [false,true]) test(rejectCorrection
-    ? 'a rejected correction returns to blocked Review without another request'
-    : 'one linked repair corrects a failing test before the developer applies it', async () => {
+for (const [mode,title] of [
+    ['correct','one linked repair corrects a failing test before the developer applies it'],
+    ['reject','a rejected correction returns to blocked Review without another request'],
+    ['cycle','changing wrong answers earn one distinct approach, then stop without writes'],
+]) test(title, async () => {
     test.setTimeout(100000);
     const app = await launchElectronApp(electron, {isolatedUserDataDir:true});
     try {
-        await app.evaluate((_, reject) => {
+        await app.evaluate((_, scenario) => {
             globalThis.calls = [];
             globalThis.fetch = async (url,init) => {
                 if (String(url).endsWith('/api/show')) return Response.json({capabilities:['completion']});
@@ -18,15 +20,16 @@ for (const rejectCorrection of [false,true]) test(rejectCorrection
                 const focused = init.body.includes('Focused failure evidence');
                 globalThis.calls.push({focused,bytes:Buffer.byteLength(init.body),
                     retry:init.body.includes('Local verification data for attempt'),
+                    alternate:init.body.includes('materially different algorithm'),
                     input:init.body.includes('[2,3]')});
                 const content = JSON.stringify({path:'/logic.ts',content:(focused ? globalThis.fixtureSource.split('\n')[0] : globalThis.fixtureSource).replace('a - b',
-                    globalThis.calls.length === 1 ? 'a * b' : 'a + b') +
-                    (reject && globalThis.calls.length > 1 ? '\nexport const outOfScope = true;' : '')});
+                    scenario==='cycle' ? 'a * b + '+globalThis.calls.length : globalThis.calls.length === 1 ? 'a * b' : 'a + b') +
+                    (scenario==='reject' && globalThis.calls.length > 1 ? '\nexport const outOfScope = true;' : '')});
                 const result = {message:{role:'assistant',content},done:true,done_reason:'stop',prompt_eval_count:100,eval_count:40};
                 return JSON.parse(init.body).stream ? new Response(JSON.stringify(result)+'\n',
                     {headers:{'content-type':'application/x-ndjson'}}) : Response.json(result);
             };
-        },rejectCorrection);
+        },mode);
         const home = await app.firstWindow();
         await home.evaluate(() => window.electron.settings.ai.addAssistant({name:'Scripted API', provider:'ollama',
             purpose:'coding', model:'test-model', defaultThinkingMode:'off', apiKey:'',
@@ -66,8 +69,23 @@ for (const rejectCorrection of [false,true]) test(rejectCorrection
         const issue = () => editor.evaluate(async () => (await window.electron.aiCodingAgent.pluginIssues({op:'list'})).issues[0]);
         await expect.poll(async () => (await issue()).status,{timeout:40000}).toBe('needs_review');
         if (!await button('Apply proposed changes').isVisible()) await button('Review changes').click();
-        if (rejectCorrection) {
+        if (mode==='cycle') {
+            await expect(button('Apply proposed changes')).toBeDisabled();
+            await button('Recovery decisions').click();
+            const history = editor.getByRole('list',{name:'Repair decisions'});
+            await expect(history).toContainText('Attempt 2 · Change approach');
+            await expect(history).toContainText('Attempt 3 · Stop recovery');
+            await expect(history).toContainText('The same checks still fail');
+            expect(await app.evaluate(() => globalThis.calls.map(row=>row.alternate))).toEqual([false,false,true]);
+            expect(await read()).toBe(original);
+            return;
+        }
+        if (mode==='reject') {
             await expect(editor.getByText(/The correction failed local validation/)).toBeVisible();
+            await button('Recovery decisions').click();
+            const history = editor.getByRole('list',{name:'Repair decisions'});
+            await expect(history).toContainText('Correction rejected');
+            await expect(history).toContainText('Last checked draft · Attempt 1');
             await expect(button('Apply proposed changes')).toBeDisabled();
             expect(await read()).toBe(original);
             expect((await issue()).attempts).toHaveLength(1);
@@ -80,6 +98,11 @@ for (const rejectCorrection of [false,true]) test(rejectCorrection
         await expect(editor.getByText(/Baseline tests failing · Attempt 2/)).toBeVisible();
         const requests = await app.evaluate(() => globalThis.calls);
         expect(requests).toMatchObject([{retry:false,focused:true,input:true},{retry:true,focused:true,input:true}]);
+        await button('Recovery decisions').click();
+        await expect(editor.getByRole('list',{name:'Repair decisions'})).toContainText('Attempt 1 · Focused correction');
+        await button('Request estimates').click();
+        await expect(editor.getByRole('list',{name:'Request estimates'})).toContainText('Request 2 · Correction');
+        await button('Recovery decisions').click();
         await editor.getByText('Failure evidence',{exact:true}).click();
         await expect(editor.getByText(/original input reproduced/)).toBeVisible();
         expect(await read()).toBe(original);

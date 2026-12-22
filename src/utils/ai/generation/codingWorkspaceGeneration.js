@@ -1644,6 +1644,8 @@ Do not repeat other files or add prose. Preserve all requested functionality ass
                 }, error);
                 const stopped = createScopedRepairFailure(error.message, file.path, error);
                 stopped.failure.limit = error.limit;
+                stopped.code = error.code;
+                stopped.limit = error.limit;
                 throw stopped;
             }
             if (targetedRepair && error instanceof CodingDecisionError) {

@@ -141,3 +141,17 @@ test('later boundary constants survive earlier literal cases without claiming a 
     expect(prompt).not.toContain('tiny');
     expect(focus.examples).toHaveLength(1);
 });
+
+test('numerical setup remains usable without copying descriptive local names or comments',()=>{
+    const f=fixture({implementation:'export function add(a,b){const v=a+b; return v;}',
+        body:'const privateList=[1,2,3]; for(const entry of privateList)assert.equal(subject(entry,1),entry+1);'});
+    f.workspace[1].content=f.workspace[1].content.replace('add as subject','add').replace('subject(','add(');
+    const focus=focusedFailure(f);
+    expect(focus.examples[0].original).toContain('const _case0=[1,2,3]');
+    expect(focus.examples[0].original).not.toMatch(/entry|privateList/);
+    focus.rejectedSource='export function add(a,b){return a-b;}';
+    const {text}=correctionPrompt({focus,source:decimal,goal:'Fix addition',budget:2500});
+    expect(text).toContain('rejectedImplementation');
+    expect(text).not.toContain('unrelated');
+    expect(focusEdit(f.files[0],focus).source).toContain('const v=a+b');
+});

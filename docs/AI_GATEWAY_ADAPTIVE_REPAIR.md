@@ -47,6 +47,27 @@ For a linked issue with retry permission and an unchanged, self-contained brief,
 
 The [replay fixtures](../tests/unit/repair-examples.test.js) reduce a signed table from 34 to 11 input bytes and an array transformation from 18 to 10. They replay the reduced input and compare the failure signature. These sizes measure compact numeric inputs, not provider payloads. The [Electron scenario](../tests/e2e/ai-gateway-recovery.spec.js) verifies that both the first request and a correction use measured inputs. Only the original complete protected suite can pass the verification gate. The developer still controls Apply and issue closure.
 
+## Phase 5 · Adaptive recovery and shared limits
+
+[The decision policy](../src/utils/ai/gateway/adaptiveRepair.js) compares the protected passes and required gates with the strongest comparable draft. The host records a digest of the parsed implementation and a separate identity for the failed checks. Changing prose, a provider label or just the wrong result cannot turn the same failure into progress. Equivalent formatting is recognized for parseable JavaScript and TypeScript. This is a syntactic check, not a proof of program equivalence.
+
+| Evidence | Next action |
+| --- | --- |
+| Initial failure, progress, or a new executable check after a compiler fix | Correct the measured failure in scope. |
+| A stronger comparable draft exists and the new draft broke a check | Restore the stronger draft. Attempt a targeted correction only when the evidence supports one. |
+| The same checks keep failing | Try a different approach if there is attributable evidence and this alternative has not already been tried against that checkpoint. |
+| Several independent examples remain | Work through the cases separately within the same scope and return one draft. The full suite remains mandatory. |
+| Insufficient evidence for another edit | Ask for diagnosis in Review. This does not contact a second model. |
+| Temporary transport failure | Honor the provider delay and retry only within permission and the shared budget. No new semantic result is recorded. |
+| Scope, permission, destination or evidence changed | Pause. Review the task again. |
+| No useful alternative or insufficient resources | Stop with the measured checks and saved draft available. |
+
+In Review, open **Recovery decisions** for the saved attempt, decisions and spending changes. **Request estimates** separates transport, repair and review requests. It contains no prompts, raw failures or provider reasoning. The most recent 64 entries of each list travel with the local task. Cumulative counters persist independently of display history. When detailed test matrices are evicted, the policy retains the current checkpoint’s attempt fingerprints and methods so compaction cannot reopen a rejected approach. Existing task files may lack this information until their next measured attempt.
+
+[The ledger](../src/utils/ai/gateway/recoveryBudget.js) now counts the initial call of a guarded repair as well as corrections, handoffs, transport retries and approved review calls. It reserves one input token per encoded byte conservatively for spending and the full reply allowance. Window fit uses the separate gateway context estimate. Forecasts use measured dispatch and check times and leave room for pending files and authorized peers. Every actual payload is checked again. The cost is an estimate. Missing provider usage is never refunded. Waiting for developer decisions is outside active dispatch time.
+
+The existing local setting `ai.codingRecoveryLimits` controls `maxRequests`, `maxTokens`, `maxDurationMs` and `maxCostUsd`. The defaults are 12 requests, 1,000,000 reserved tokens and 600,000 ms. Priced providers default to a $5 estimate ceiling. These are ceilings, not retry targets. Set `requirePrice` to true to reject unpriced requests. An explicit dollar cap also requires known prices. Otherwise unpriced routes show **Price unknown** and still consume the other limits. A resumed repair keeps the stricter limits. A free model never authorizes a new destination. Disable retry to require developer review after validation. A new developer answer allows one continuation of the interrupted step. It uses the same budget and cannot authorize automatic retries or a destination change. A change of scope or permission requires a fresh approval.
+
 ## Compiler snapshots
 
 FDO uses TypeScript 6.0.3 for the registry's JavaScript parser and 7.1.2 for native program and SDK analysis. The publishing scanner and the desktop app need the same parser behavior. The two packages have different APIs and are installed separately.
@@ -79,6 +100,8 @@ Run the focused offline checks from the repository root with installed developme
 
 ```sh
 node scripts/run-jest.cjs --maxWorkers=2 --runTestsByPath \
+  tests/unit/adaptive-repair.test.js tests/unit/ai-recovery-budget.test.js tests/unit/ai-provider-route.test.js \
+  tests/unit/ai-coding-transient-recovery.test.js tests/components/editor/RecoveryDecisions.test.jsx \
   tests/unit/repair-observations.test.js tests/unit/repair-history.test.js tests/unit/ai-candidate-validation.test.js \
   tests/unit/ai-workspace-candidate.test.js tests/unit/ai-candidate-review.test.js \
   tests/unit/typescript-recovery.test.js tests/unit/plugin-test-runner-runtime.test.js \

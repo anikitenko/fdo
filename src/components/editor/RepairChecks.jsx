@@ -1,4 +1,5 @@
 import React from 'react';
+import RecoveryDecisions from './RecoveryDecisions';
 import {FdoDisclosure} from '../common/FdoDisclosure';
 import {FdoVerificationSummary} from '../common/FdoVerificationSummary';
 
@@ -10,9 +11,10 @@ const labels = {
 const reasons = {
     context: 'Review the attachments or narrow the task to fit the available context.',
     checks: 'Review the check results and request changes to try another repair.',
-    budget: 'The recovery budget is exhausted.',
+    budget: 'The remaining budget cannot cover another repair. Review the saved checks or narrow the task.',
+    diagnosis: 'Review the failing checks and request a diagnosis before changing the implementation.',
     unavailable: 'Some checks could not run. Restore the test environment and try again.',
-    repeat: 'Further attempts stopped because the repair stopped improving.',
+    repeat: 'The repair stopped improving. Inspect the saved checks and request changes.',
     scope: 'Review the repair scope and protected tests before continuing.',
     stale: 'Review the workspace, assistant and permissions again.',
     question: 'Answer the pending question to continue.',
@@ -58,6 +60,7 @@ export function RepairChecks({report}) {
         {report.rolledBack && <p>An earlier draft is shown. These checks describe the discarded attempt.</p>}
         {report.measured && <p>{report.retained} still passing · {report.fixed} fixed · {report.broken} newly failing · {report.remaining} failing in total</p>}
         <RepairEvidence evidence={report.evidence}/>
+        <RecoveryDecisions report={report}/>
         <FdoVerificationSummary report={{checks}} attemptLabel="Pre-apply checks" showUnverified/>
         {reasons[report.reason] && <p>{reasons[report.reason]}</p>}
     </FdoDisclosure>;

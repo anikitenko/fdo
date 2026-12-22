@@ -1,0 +1,58 @@
+// A method is a change in how we approach the same approved work. A change
+// of provider, phrasing or actual value alone never earns another attempt.
+export function chooseRepairStep({history, focus, missing, restricted, restored, denied, forecast}) {
+    const attempts = [...(history.compacted || []), ...history.attempts];
+    const current = attempts.at(-1);
+    const previous = attempts.slice(0,-1);
+    const stop = (action, cause, reason) => ({action,cause,reason});
+    if (missing) return stop('pause','unavailable','unavailable');
+    if (restricted) return stop('pause','scope','scope');
+    if (restored || denied) return stop('pause',denied || 'checks',denied || 'checks');
+    if (forecast?.limit) return stop('stop','budget',forecast.limit==='context' ? 'context' : 'budget');
+
+    const improved = current.verdict==='improved';
+    const samePatch = previous.some(row=>row.candidate===current.candidate ||
+        (current.shape && row.shape===current.shape));
+    const sameFailure = current.recurrence>1 || previous.some(row=>row.family && row.family===current.family);
+    const epoch = attempts.filter(row=>row.parent===current.parent);
+    const tried = method=>epoch.some(row=>row.method===method);
+    const testEvidence = current.executed && focus?.symbol && focus.examples?.some(item=>
+        item.input || item.literal || item.original || item.expected!==undefined);
+    const reachedTests = current.executed && previous.length && previous.every(row=>!row.executed);
+    const multiple = testEvidence && focus.examples.length>1 && current.executed.filter(([,ok])=>!ok).length>1;
+    if (improved) return {action:'correct',cause:'progress'};
+    if (!previous.length || reachedTests) return {action:'correct',cause:reachedTests ? 'new-stage' : 'first'};
+    if (testEvidence && !samePatch && history.best && current.verdict==='regressed' && !tried('restore')) {
+        return {action:'restore',cause:'regression'};
+    }
+    // Consume each independent alternative once per best checkpoint, even
+    // when a router returns different failing answers or rotates models.
+    if (testEvidence && !tried('change')) {
+        return {action:'change',cause:samePatch ? 'patch' : sameFailure ? 'cycle' : 'stalled'};
+    }
+    if (multiple && !samePatch && !tried('decompose')) return {action:'decompose',cause:'separable'};
+    if (!testEvidence && !samePatch && !sameFailure && !current.executed && !tried('correct') &&
+        current.failures.some(key=>!previous.some(row=>row.failures?.includes(key)))) {
+        return {action:'correct',cause:'new-stage'};
+    }
+    if (samePatch || sameFailure || history.best || tried('decompose')) {
+        return stop('stop',samePatch ? 'patch' : sameFailure ? 'cycle' : 'stalled','repeat');
+    }
+    // A diagnosis is a developer handoff, never an implicit peer grant.
+    return stop('diagnose','uncertain','diagnosis');
+}
+
+export function strategyInstruction(action) {
+    switch (action) {
+        case 'restore': return 'Start from the stronger saved implementation. Keep its working behavior. Isolate the regression before editing.';
+        case 'change': return 'The prior implementation strategy stalled. Use a materially different algorithm or representation. Check intermediate values against the independent expectations and preserve boundary behavior. Do not repeat the failed approach with cosmetic changes.';
+        case 'decompose': return 'Separate the checks internally. Solve the first failing example in isolation, then reconcile the other cases and preserve every passing invariant in the same permitted function. Return one complete repair.';
+        default: return 'Focus on the failing checks and preserve every previously passing case. Use the supplied expectations as constraints, never as a lookup table.';
+    }
+}
+
+export function budgetDelta(previous, current) {
+    if (!current) return;
+    return Object.fromEntries(['requests','tokens','elapsed','cost','unpriced','transports','collaborators','diagnostics']
+        .map(key=>[key,Math.max(0,current[key]-(previous?.[key] || 0))]));
+}

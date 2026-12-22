@@ -229,10 +229,12 @@ test('compacting rejection summaries keeps the best draft and rejects a replay o
     const history=task.repair.history;
     // Model a long series of large reports without spending provider requests.
     const large={...history.attempts[0],executed:Array.from({length:1000},(_,i)=>[revisionOf(i),true])};
-    history.attempts=Array.from({length:9},(_,i)=>({...large,id:revisionOf([task.id,'earlier-'+i])}));
+    history.attempts=Array.from({length:9},(_,i)=>({...large,parent:history.best.id,method:'change',id:revisionOf([task.id,'earlier-'+i])}));
     task.repair.history=appendRepairAttempt(task,files,record,revisionOf(6));
     expect(Buffer.byteLength(JSON.stringify(task.repair.history.attempts))).toBeLessThanOrEqual(512*1024);
     expect(task.repair.history.best).toEqual(history.best);
+    expect(task.repair.history.compacted[0]).toMatchObject({parent:history.best.id,method:'change',executed:true});
+    expect(task.repair.history.compacted[0]).not.toHaveProperty('files');
     expect(()=>appendRepairAttempt(task,files,{...record,dispatchId:'earlier-0'},revisionOf(6))).toThrow(/already been processed/);
 });
 

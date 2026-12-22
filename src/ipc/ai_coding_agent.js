@@ -9,7 +9,7 @@ import {formatPlanFiles} from '../components/editor/utils/aiCodingAgentPlanRepai
 import {candidateValidator} from '../utils/ai/gateway/candidateValidation';
 import {assertLocal, createProviderRoute} from '../utils/ai/gateway/providerRoute';
 import {taskDestination, DEFAULT_REPLY_TOKENS} from '../utils/ai/gateway/attachmentPlan';
-import {destination as providerDestination, fitsStep, providerProfile} from '../utils/ai/gateway/providerProfile';
+import {destination as providerDestination, fitsStep, providerProfile, IMAGE_ALLOWANCE} from '../utils/ai/gateway/providerProfile';
 import {maskPromptSecrets} from '../utils/ai/gateway/promptSecrets';
 import {buildConversationCompressionPrompt, CONTEXT_COMPRESSION_MAX_RESPONSE_CHARS,
     CONTEXT_COMPRESSION_OUTPUT_TOKENS} from '../utils/ai/gateway/contextCompression';
@@ -1041,6 +1041,13 @@ function runCodingPrompt(event, requestId, assistantInfo, prompt, options) {
     });
 }
 
+// Spending reserves the encoded attachment. Window fit uses the same
+// separate image allowance as context assembly and route selection.
+function recoveryProfile(assistant, image) {
+    const {context, output} = providerProfile(assistant);
+    return {context, maxOutput:output, imageBytes:image?.length || 0, imageTokens:image ? IMAGE_ALLOWANCE : 0};
+}
+
 async function executeCodingPrompt(metrics, event, requestId, assistantInfo, prompt, { image = null, messageContext, workspace = false, workspaceFiles, repairPaths, repairRecoveryPath, regressionSelection, refreshGuideFingerprint, userRequirements, generationCheckpoint, repairTask, repairGrant, routes, investigationStep = false, maxOutputTokens, developerAnswers, smartRequest, pluginId, responseMode, target, source, reviewWorkspace, originalTask, newPlugin, editorContext, contextTarget, compactRepairContext = false, contextCompression = false, onDispatch } = {}) {
     registerActiveCodingRequest(requestId, {answers: developerAnswers});
     const validatedPaths = new Set();
@@ -1069,7 +1076,8 @@ async function executeCodingPrompt(metrics, event, requestId, assistantInfo, pro
         const contextFingerprint = generationImageFingerprint(references);
         const windowTokens = provider === 'codex-cli' ? await codexWindow(model) : undefined;
         assistantInfo = withCodexWindow(assistantInfo, windowTokens);
-        const recovery = createRecoveryBudget({provider, model, chargeInitial: !!policy, rate: usageLedger.rates?.[rateKey(provider, model)],
+        const recovery = createRecoveryBudget({provider, model, chargeInitial: !!(policy || repairGrant),
+            adaptive:!!repairGrant, retryAllowed:!repairGrant || repairGrant.retry, rate: usageLedger.rates?.[rateKey(provider, model)],
             saved: repairTask?.record.repair.usage,
             checkpoint: repairTask ? usage => repairTask.save({usage}) : undefined,
             limits: settings.get('ai.codingRecoveryLimits', {})});
@@ -1103,6 +1111,12 @@ async function executeCodingPrompt(metrics, event, requestId, assistantInfo, pro
             configured: () => assistantRecords(settings, 'coding'), restricted: hasAssignedExtensions,
             localOnly: () => settings.get('ai.localOnly', false) === true,
             resolve: record => assistantCredentials(settings, 'coding', record)});
+        const peerForecast = (after, input) => !peers ? [] : peers.slice(after).map(peer=>{
+            const record = peer.verify();
+            return {provider:record.provider,model:record.model,...recoveryProfile(record,image),
+                input:input+(image?.length || 0),output:Math.min(CODING_MAX_OUTPUT_TOKENS,policy.mode==='reviewer' ? 2048 : 8192),
+                rate:usageLedger.rates?.[rateKey(record.provider, record.model)]};
+        });
         const releaseCandidate = async (content, paths) => {
             if (!policy) return content;
             assertReviewActive();
@@ -1135,17 +1149,21 @@ async function executeCodingPrompt(metrics, event, requestId, assistantInfo, pro
                     const assistant = peer.resolve(requirements);
                     sendBackendStatus(event, requestId, peer.name + ' is evaluating the task.', {phase: 'candidate-review'});
                     const attempt = createCodingGateway({taskId: requestId}).begin();
+                    if (active.authorizeRepair && !await active.authorizeRepair('send'))
+                        throw Object.assign(new Error('Review permission changed. No request was sent.'),{pause:true});
                     const result = await recovery.run(peer.name, outputTokens, admit =>
                         runProviderAttempt(event, requestId, assistant, text, {image, attempt, deferCompletion: true,
                             maxOutputTokens: outputTokens, maximumResponseCharacters: 96000, fallbackStep: requirements,
                             onProviderDispatch: (bytes, retry) => {
                                 peer.verify(requirements);
-                                admit(bytes);
+                                admit(bytes,retry);
                                 onDispatch?.();
                                 metrics?.dispatch(peer.name, policy.mode, assistant, null, retry);
                             }}),
                     () => getActiveCodingRequestState(requestId)?.cancel?.(), {
                         provider: assistant.provider, model: assistant.model, handoff: true, minimumBytes: requirements.inputBytes,
+                        collaborator:true, diagnostic:policy.mode==='reviewer', ...recoveryProfile(assistant,image),
+                        peers:repairGrant ? peerForecast(peers.indexOf(peer)+1, requirements.inputBytes) : [],
                         rate: usageLedger.rates?.[rateKey(assistant.provider, assistant.model)],
                     });
                     metrics?.received(result);
@@ -1493,8 +1511,10 @@ async function executeCodingPrompt(metrics, event, requestId, assistantInfo, pro
                         }
                         logicalSteps.add(workspaceStep);
                         await cliSession?.isolation.assertAuthentication?.();
+                        let replay = false;
                         const result = await withCodingTransientRecovery({
                             budget: recovery.retryWindow(minimumRequests),
+                            onRetryStarted: () => { replay = true; },
                             // A file-stage 408 goes directly to the orchestrator's
                             // buffered-to-streaming recovery. Replaying the same
                             // buffered request first can waste another full timeout.
@@ -1503,6 +1523,7 @@ async function executeCodingPrompt(metrics, event, requestId, assistantInfo, pro
                             run: suppressTransientError => {
                                 assertLiveAiTestRequestsAvailable(minimumRequests);
                                 return runCodingPromptAttempt(event, requestId, assistantInfo, stagePrompt, {repairOrder, approvedRecovery:repairGrant?.retry,
+                                    replay, pending:minimumRequests, peerForecast:repairGrant && peers ? peerForecast : undefined,
                                     compactFixture: compactRepairContext && repairTask?.record.repair.added?.includes(workspaceStep)
                                         && isGeneratedTestFile(workspaceStep),
                                     cliSession, image: includeImage ? image : null, maxOutputTokens, maximumResponseCharacters, responseSchema, bufferedResponse, workspaceStep, planStage, deferCompletion: true, suppressOutputLimitError: true,
@@ -1551,7 +1572,7 @@ async function executeCodingPrompt(metrics, event, requestId, assistantInfo, pro
                 const flow = await runRepairFlow({
                     task:repairTask, workspace:workspaceFiles, destination:revisionOf([destination, assistantInfo.routing]),
                     focusBaseline:!!(repairGrant.retry && repairGrant.goal && !image && !messageContext?.length),
-                    assertActive, authorize, selection:regressionSelection, references:messageContext || [],
+                    assertActive, authorize, budget:recovery, selection:regressionSelection, references:messageContext || [],
                     reproduce: files => runPluginWorkspaceTests(Object.fromEntries(files.map(file => [file.path, file.content]))),
                     propose: async options => {
                         const parsed = parseAiWorkspacePlanResponse(await generate(options));
@@ -1572,8 +1593,7 @@ async function executeCodingPrompt(metrics, event, requestId, assistantInfo, pro
                         usage = next; started = Date.now(); routes.clear();
                         return record;
                     },
-                    canRecover: () => !repairGrant.retry || policy ? 'checks' :
-                        recovery.retryWindow(repairPaths.length).canWait(0) ? null : 'budget',
+                    canRecover: () => !repairGrant.retry || policy ? 'checks' : null,
                     publish: report => sendBackendStatus(event, requestId, labels[report.phase], {phase:'repair-' + report.phase}),
                 });
                 content = formatPlanFiles(flow.files);
@@ -1704,7 +1724,7 @@ async function runCodingPromptAttempt(event, requestId, assistantInfo, prompt, o
                                     handoff.verify();
                                     assertLocal(destination, settings.get('ai.localOnly', false) === true);
                                 }
-                                admit(bytes);
+                                admit(bytes,retry || options.replay);
                                 active.onDispatch?.();
                                 active.metrics?.dispatch(step, planStage ? 'plan' : workspaceStep ? 'file' : active.mode, destination, handoff?.reason, retry);
                                 options.onProviderDispatch?.();
@@ -1717,6 +1737,9 @@ async function runCodingPromptAttempt(event, requestId, assistantInfo, prompt, o
                                 maximumResponseCharacters: Math.min(options.maximumResponseCharacters ?? 48000, 48000)} : {})}),
                     () => getActiveCodingRequestState(requestId)?.cancel?.(), {
                         provider: destination.provider, model: destination.model, handoff: !!handoff, minimumBytes: requirements.inputBytes,
+                        ...recoveryProfile(destination,options.image), pending:options.pending,
+                        answerCount:active.repairTask?.record.answers.length,
+                        peers:options.peerForecast?.(0, requirements.inputBytes),
                         rate: usageLedger.rates?.[rateKey(destination.provider, destination.model)],
                     });
                     active.metrics?.received(result);
