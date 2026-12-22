@@ -1,0 +1,206 @@
+'use strict';
+const assert = require('node:assert/strict');
+const { loadHost, digest } = require('../../tests/longitudinal/host.cjs');
+const { withMemory } = require('./memory.cjs');
+const { tasks, noise } = require('./fixtures.cjs');
+const { grade, patch } = require('./grade.cjs');
+const { arms, summary, cap } = require('./metrics.cjs');
+const { offline, openrouter } = require('./solvers.cjs');
+
+function fingerprint(api) {
+    const files = [
+        './run.cjs',
+        './memory.cjs',
+        './metrics.cjs',
+        './fixtures.cjs',
+        './grade.cjs',
+        './private/cases.cjs',
+        './solvers.cjs',
+        '../../tests/longitudinal/host.cjs',
+        '../../tests/longitudinal/adaptive/protocol.json',
+        '../../tests/evaluation/openRouter.js',
+        '../../src/utils/ai/providers/openRouterProvider.cjs',
+        '../../src/utils/persistence/codingMemoryDatabase.cjs',
+    ];
+    const hashes = files.map((file) => digest(require('node:fs').readFileSync(require.resolve(file))));
+    return digest(JSON.stringify([api.fingerprint, require('registry-typescript').version, ...hashes]));
+}
+
+const contract =
+    'Repair dispatch by binding read(event) to one model field and replacing the deprecated call with a client operation on that value and log. The metadata encoder serializes the returned Meta object. Use strict TypeScript with exactOptionalPropertyTypes and noUncheckedIndexedAccess. Respond only with {"operation":"exportedFunctionName","field":"eventPropertyName"}.';
+function baseline(task) {
+    return { issue: task.issue, files: { ...task.files }, contract };
+}
+
+async function trial(api, task, solver, maxRequestsPerTask, { arm = 'recovery', advice = [] } = {}) {
+    const limit = cap(maxRequestsPerTask);
+    const base = baseline(task),
+        attempts = [],
+        seen = new Set(),
+        outcomes = [];
+    let calls = 0,
+        feedback = '';
+    const result = (status, edit) => ({
+        first: status === 'pass' && calls === 1,
+        success: status === 'pass',
+        status,
+        calls,
+        edit,
+        digest: digest(JSON.stringify(base)),
+    });
+    const available = task.ports.length * task.slots.length;
+    while (calls < limit && seen.size < available) {
+        calls++;
+        let edit;
+        const input = structuredClone({ ...base, advice, attempts, feedback });
+        try {
+            edit = await solver(input);
+        } catch (error) {
+            if (solver === offline) throw error;
+            return result('transport');
+        }
+        if (!patch(task, edit)) {
+            if (arm === 'context' || calls === limit) return result('invalid');
+            attempts.push({ failure: 'invalid binding' });
+            outcomes.push('format');
+            if (!api.repairRetry({ outcomes, maxAttempts: limit, remainingCalls: limit - calls }))
+                return result('stalled');
+            feedback =
+                'Return a JSON object with only operation and field, using the exact exported function and event property names.';
+            continue;
+        }
+        const key = edit.operation + '/' + edit.field;
+        if (seen.has(key)) return result('repeated');
+        seen.add(key);
+        const failure = grade(task, edit);
+        if (failure === 'pass') return result('pass', edit);
+        if (arm === 'context' || calls === limit) return result(failure);
+        // Reduced evidence only. Hidden values, names and assertions stay local.
+        attempts.push({ ...edit, failure });
+        outcomes.push(failure.startsWith('TS') ? 'types-' + failure.slice(2) : 'behavior');
+        feedback = api.repairRetry({ outcomes, maxAttempts: limit, remainingCalls: limit - calls });
+        if (!feedback) return result('stalled');
+    }
+    return result('exhausted');
+}
+
+async function run({
+    budgets = [1, 2, 3, 'unlimited'],
+    gaps = [0, 3, 10],
+    pairs = tasks.map((_, i) => i),
+    solver = offline,
+    observe = () => {},
+} = {}) {
+    for (const list of [budgets, gaps, pairs])
+        assert.ok(list.length && new Set(list).size === list.length, 'Empty or duplicate configuration');
+    budgets.forEach(cap);
+    assert.ok(
+        gaps.every((x) => Number.isInteger(x) && x >= 0 && x <= noise.length),
+        'Invalid gap',
+    );
+    assert.ok(
+        pairs.every((i) => Number.isInteger(i) && tasks[i]),
+        'Invalid pair',
+    );
+    const api = await loadHost(),
+        rows = [],
+        setup = { tasks: 0, requests: 0, verified: 0 },
+        stops = {};
+    let order = 0;
+    for (const budget of budgets)
+        for (const gap of gaps)
+            for (const i of pairs) {
+                const [train, probe] = tasks[i];
+                const group = [budget, gap, i].join('/');
+                const schedule = [train, ...Array.from({ length: gap }, (_, j) => noise[(i + j) % noise.length])];
+                // Shared setup, once per group. A failed A remains in the denominator.
+                // No B response enters the store. Clear it before any B is dispatched.
+                const advice = await withMemory(api, async (memory) => {
+                    assert.deepEqual(await memory.recall(probe), []);
+                    for (const task of schedule) {
+                        const r = await trial(api, task, solver, budget);
+                        setup.tasks++;
+                        setup.requests += r.calls;
+                        setup.verified += Number(r.success);
+                        if (!r.success) stops[r.status] = (stops[r.status] || 0) + 1;
+                        await memory.learn(task, r);
+                    }
+                    const learning = await memory.recall(probe);
+                    await memory.clear();
+                    const forgotten = await memory.recall(probe);
+                    assert.deepEqual(forgotten, []);
+                    return { learning, forgotten };
+                });
+                const rotation = order++ % arms.length;
+                for (const arm of [...arms.slice(rotation), ...arms.slice(0, rotation)]) {
+                    const notes = advice[arm] || [];
+                    const { edit, ...r } = await trial(api, probe, solver, budget, { arm, advice: notes });
+                    const row = {
+                        ...r,
+                        arm,
+                        group,
+                        gap,
+                        budget,
+                        category: probe.category,
+                        advised: notes.length > 0,
+                    };
+                    observe(row);
+                    rows.push(row);
+                }
+            }
+    const totalRequests = setup.requests + rows.reduce((total, r) => total + r.calls, 0);
+    return {
+        version: 2,
+        fingerprint: fingerprint(api),
+        config: { budgets, gaps, pairs },
+        route: solver === offline ? 'offline' : solver.route || 'custom',
+        dispatches: solver.dispatches,
+        setup,
+        setupStops: stops,
+        totalRequests,
+        metrics: summary(rows),
+        rows,
+    };
+}
+
+function parse(args) {
+    const opts = {};
+    for (const arg of args) {
+        const [key, list, ...rest] = arg.split('=');
+        if (rest.length || !list || !['--gaps', '--pairs', '--maxRequestsPerTask'].includes(key))
+            throw Error('Unexpected option');
+        opts[key === '--maxRequestsPerTask' ? 'budgets' : key.slice(2)] = list
+            .split(',')
+            .map((s) => (s === 'unlimited' ? s : /^\d+$/.test(s) ? Number(s) : NaN));
+    }
+    return opts;
+}
+async function main(args) {
+    const live = args[0] === '--openrouter';
+    if (live) args.shift();
+    const options = parse(args);
+    if (live) {
+        // Live use is deliberately explicit. No accidental full factorial run.
+        if (!options.budgets || !options.gaps || !options.pairs)
+            throw Error('Provide explicit caps, gaps and pairs');
+        options.solver = await openrouter();
+    }
+    const report = await run(options);
+    console.log(JSON.stringify(report, null, 2));
+    if (
+        report.route !== 'offline' &&
+        (report.setup.verified !== report.setup.tasks ||
+            !report.rows.some((r) => r.arm === 'learning' && r.success && r.advised))
+    )
+        process.exitCode = 1;
+}
+module.exports = { trial, run, parse, baseline };
+if (require.main === module)
+    main(process.argv.slice(2)).catch((error) => {
+        console.error(
+            process.argv.includes('--openrouter')
+                ? 'Live setup failed. Check explicit options and benchmark access.'
+                : error,
+        );
+        process.exitCode = 1;
+    });

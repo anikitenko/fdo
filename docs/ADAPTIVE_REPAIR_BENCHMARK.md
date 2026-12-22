@@ -2,6 +2,8 @@
 
 [Phase 11](https://github.com/anikitenko/fdo/issues/147) remains open. The later synthetic probes show fewer requests with learning. They do not establish the required improvement in final verified success over recovery alone. Keep the existing review and learning defaults.
 
+See the separate [cross-file benchmark and follow-up Rose results](ADAPTIVE_REPAIR_HARD_BENCHMARK.md) for capped requests, distractor gaps and post-fix validation. Its measurements stay separate from this registered study.
+
 ## What changed on later tasks
 
 The comparison uses the same 160 held-out groups at training checkpoints 25 and 50. Each group pairs a task, training history, solver and repetition across four conditions. The [registered protocol](../tests/longitudinal/adaptive/protocol.json) sets a common two-call ceiling. The context-only condition stops after the first response.
