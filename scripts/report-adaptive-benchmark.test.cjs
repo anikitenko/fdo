@@ -21,6 +21,15 @@ test('compact evidence counts, while interruptions, unrelated context and missin
         contexts: [{ hits: [false, true, false, true, ...Array(7).fill(false)] }],
         review: { ready: true, independent: true, tokens: 15000, elapsed: 1000 },
         privateText: 'unpublished',
+        attribution: {
+            phase: 'ready',
+            gate: 'unpublished',
+            validation: ['format', 'unpublished'],
+            rejections: [
+                { round: 1, kind: 'shape', action: 'retry', raw: 'unpublished' },
+                { round: 2, kind: 'unpublished', action: 'unpublished' },
+            ],
+        },
         help: 0,
         rendererErrors: 0,
         restored: true,
@@ -46,6 +55,10 @@ test('compact evidence counts, while interruptions, unrelated context and missin
     assert.equal(report().outcomes.openrouter.registered, 1);
     assert.equal(report().bothVerifiedInLatestPair, false);
     assert.ok(!JSON.stringify(report()).includes('unpublished'));
+    const { attribution } = report().rows.find((row) => row.provider === 'codex-cli');
+    assert.deepEqual(attribution.validation, ['format']);
+    assert.deepEqual(attribution.rejections[0], { round: 1, kind: 'shape', action: 'retry' });
+    assert.equal(attribution.rejections[1].kind, 'unknown');
     assert.throws(() => summarize(['a', 'b'], () => root), /Repeated/);
     for (const patch of [
         { grid: false },

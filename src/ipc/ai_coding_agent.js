@@ -1465,7 +1465,7 @@ async function executeCodingPrompt(metrics, event, requestId, assistantInfo, pro
                 }
             }
             const addedRepairPaths = [...(repairTask?.record.repair.added || [])];
-            const generate = async ({workspace = workspaceFiles, feedback, focus, baselinePasses} = {}) => {
+            const generate = async ({workspace = workspaceFiles, feedback, focus, baselinePasses, initialRetry} = {}) => {
                 const logicalSteps = new Set();
                 const rejectedCorrections = new Map();
                 // A correction may reuse the reviewed host migration, never
@@ -1473,7 +1473,7 @@ async function executeCodingPrompt(metrics, event, requestId, assistantInfo, pro
                 const savedRepair = repairTask?.record.repair;
                 const migration = feedback && savedRepair?.migrateGuide &&
                     savedRepair.completed.find(file => file.path === '/SKILL.md');
-                const repairCheckpoint = !feedback ? savedRepair : migration ? {
+                const repairCheckpoint = !feedback || initialRetry ? savedRepair : migration ? {
                     completed:[migration], pending:repairPaths.filter(path => path !== migration.path),
                     added:savedRepair.added,
                 } : null;
@@ -1484,7 +1484,7 @@ async function executeCodingPrompt(metrics, event, requestId, assistantInfo, pro
                     workspaceFiles: workspace, repairPaths, repairRecoveryPath, startCompactRepairTrace, refreshGuideFingerprint, assertActive,
                     allowUnchangedRepairRetry: !repairGrant,
                     correction: focus?.symbol && repairGrant.goal
-                        ? {focus, feedback:feedback || 'Baseline failure. Preserve ' + baselinePasses + ' passing checks.',
+                        ? {focus, managed:true, feedback:feedback || 'Baseline failure. Preserve ' + baselinePasses + ' passing checks.',
                             goal:repairGrant.goal} : undefined,
                     regressionSelection, references: messageContext || [],
                     regressionBudget: Math.max(0, Math.floor(((providerProfile(assistantInfo).context -
@@ -1497,7 +1497,7 @@ async function executeCodingPrompt(metrics, event, requestId, assistantInfo, pro
                     onCheckpoint: async progress => {
                         // The final result still has to pass batch and guide checks.
                         if (repairTask) {
-                            if (!feedback && progress.pending.length) repairTask.checkpoint(progress);
+                            if ((!feedback || initialRetry) && progress.pending.length) repairTask.checkpoint(progress);
                             return;
                         }
                         if (!generationCheckpoint) return;
@@ -1735,6 +1735,8 @@ async function executeCodingPrompt(metrics, event, requestId, assistantInfo, pro
                     },
                     canRecover: () => !repairGrant.retry || (policy && !guardedReviewer) ? 'checks' : null,
                     publish: report => {
+                        recordE2ECodingLifecycle('repair-phase', requestId, {phase:report.phase, reason:report.reason,
+                            round:report.round, rejections:report.rejections, gate:report.gates?.find(([,status])=>status==='failed')?.[0]});
                         // Keep the changing report out of the append-only activity log.
                         sendCodingEvent(event, AiCodingAgentChannels.on_off.STREAM_DELTA,
                             {requestId,type:'repair-progress',report});

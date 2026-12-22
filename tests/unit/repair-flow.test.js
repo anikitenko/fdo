@@ -487,3 +487,56 @@ test('reconciles a single lost control after a strategy change while retaining t
     expect(files).toEqual(source('x*2'));
     expect(inspect().history.best.files).toEqual(files);
 });
+
+test.each([
+    [['shape'], 2, 'ready', 'retry'],
+    [['format','identifier'], 3, 'ready', 'retry'],
+    [['format','shape','format'], 6, 'paused', 'repeat'],
+    [['scope'], 4, 'paused', 'unsupported'],
+    [['private-input'], 4, 'paused', 'unsupported'],
+    [['syntax'], 1, 'paused', 'budget'],
+])('accounts for initial proposal rejection %j without scoring rejected bytes', async (kinds, maxRequests, phase, action) => {
+    driver.budget=createRecoveryBudget({provider:'test',adaptive:true,limits:{maxRequests}});
+    let i=0;
+    driver.propose.mockImplementation(({workspace,feedback,initialRetry})=>driver.budget.run('file',100,async admit=>{
+        admit(100);
+        expect(workspace).toEqual(files);
+        expect(initialRetry).toBe(i>0);
+        if(i) expect(feedback).toContain('Preserve 9 passing checks');
+        const kind=kinds[i++];
+        if(kind) throw Object.assign(Error('private-input'),{code:'REPAIR_RETRY_REJECTED',
+            correctionIssue:{kind,guidance:'private-input'}});
+        return proposal(16);
+    }));
+    if(phase==='ready') {
+        const result=await runRepairFlow(driver);
+        expect(result.files).toEqual(proposal(16));
+        expect(result.report.round).toBe(1);
+        expect(inspect().history.total).toBe(1);
+        expect(driver.validate).toHaveBeenCalledTimes(1);
+        expect(driver.authorize).toHaveBeenCalledWith('retry');
+    } else {
+        await expect(runRepairFlow(driver)).rejects.toMatchObject({code:'REPAIR_RETRY_REJECTED'});
+        expect(driver.validate).not.toHaveBeenCalled();
+        expect(inspect().completed).toEqual([]);
+        expect(inspect().flow.staged).toBeUndefined();
+    }
+    expect(inspect().flow.phase).toBe(phase);
+    expect(inspect().flow.rejections.at(-1)).toMatchObject({round:1,action});
+    expect(i).toBe(kinds.length+Number(phase==='ready'));
+    expect(driver.budget.usage().requests).toBe(i);
+    expect(JSON.stringify([reports,driver.propose.mock.calls])).not.toContain('private-input');
+});
+
+test('revoking retry after an initial rejection prevents another send',async()=>{
+    driver.budget=createRecoveryBudget({provider:'test',adaptive:true});
+    driver.authorize.mockImplementation(async action=>action!=='retry');
+    driver.propose.mockImplementation(()=>driver.budget.run('file',100,async admit=>{
+        admit(100);
+        throw Object.assign(Error('rejected'),{code:'REPAIR_RETRY_REJECTED',correctionIssue:{kind:'syntax'}});
+    }));
+    await expect(runRepairFlow(driver)).rejects.toMatchObject({pause:true});
+    expect(driver.propose).toHaveBeenCalledTimes(1);
+    expect(driver.validate).not.toHaveBeenCalled();
+    expect(inspect().flow.reason).toBe('stale');
+});

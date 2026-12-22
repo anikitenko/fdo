@@ -12,6 +12,7 @@ for (const [mode,title] of [
     ['restore','a regressing retry restores a stronger candidate before review'],
     ['private','a weak visible pass still needs independent verification before Apply'],
     ['correct','one linked repair corrects a failing test before the developer applies it'],
+    ['first-shape','a rejected first proposal earns one focused correction before review'],
     ['reject','a rejected correction returns to blocked Review without another request'],
     ['cycle','changing wrong answers earn one distinct approach, then stop without writes'],
 ]) test(title, async () => {
@@ -37,6 +38,8 @@ for (const [mode,title] of [
                     publicControl:init.body.includes('publicBaselineCheck'),
                     discarded:init.body.includes('discarded implementation'),
                     independent:init.body.includes('independent differential checks failed'),
+                    shapeHint:init.body.includes('Return exactly two keys, path and lines'),
+                    leaked:init.body.includes('never-replay-this-rejected-value'),
                     retry:init.body.includes('Local verification data for attempt'),
                     alternate:init.body.includes('materially different algorithm'),
                     input:init.body.includes('[2,3]')});
@@ -53,7 +56,9 @@ for (const [mode,title] of [
                     scenario==='private' && globalThis.calls.length===1 ? 'a === 2 && b === 3 ? 5 : 0' :
                     scenario==='cycle' || (scenario.endsWith('diagnosis') && !advice) ? 'a * b + '+globalThis.calls.length : globalThis.calls.length === 1 ? 'a * b' : 'a + b') +
                     (scenario==='reject' && globalThis.calls.length > 1 ? '\nexport const outOfScope = true;' : '')});
-                const reply=diagnostic && scenario==='solo-diagnosis' ? '\x60\x60\x60json\n'+content+'\n\x60\x60\x60' : content;
+                const reply=scenario==='first-shape' && globalThis.calls.length===1
+                    ? JSON.stringify({path:'/logic.ts',unexpected:'never-replay-this-rejected-value'})
+                    : diagnostic && scenario==='solo-diagnosis' ? '\x60\x60\x60json\n'+content+'\n\x60\x60\x60' : content;
                 const result = {model:'observed-local',message:{role:'assistant',content:reply},done:true,done_reason:'stop',prompt_eval_count:100,eval_count:40};
                 return JSON.parse(init.body).stream ? new Response(JSON.stringify(result)+'\n',
                     {headers:{'content-type':'application/x-ndjson'}}) : Response.json(result);
@@ -387,6 +392,19 @@ for (const [mode,title] of [
             await expect(button('View execution')).toBeFocused();
             expect(await app.evaluate(() => globalThis.calls.map(row=>row.alternate))).toEqual([false,false,true]);
             expect(await read()).toBe(original);
+            return;
+        }
+        if (mode==='first-shape') {
+            await button('Validated proposal · ready for review').click();
+            await button('Rejected proposals · 1').click();
+            await expect(editor.getByRole('list',{name:'Rejected proposals'})).toContainText('Invalid response fields');
+            await expect(editor.getByText(/Baseline tests failing · Attempt 1/)).toBeVisible();
+            expect(await app.evaluate(()=>globalThis.calls)).toMatchObject([
+                {focused:true,shapeHint:false,leaked:false},{focused:true,shapeHint:true,leaked:false},
+            ]);
+            await expect(button('Apply proposed changes')).toBeEnabled();
+            expect(await read()).toBe(original);
+            expect((await issue()).attempts).toHaveLength(1);
             return;
         }
         if (mode==='reject') {

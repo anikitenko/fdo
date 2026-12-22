@@ -11,6 +11,27 @@ function wilson(wins, n) {
     return [-1, 1].map((sign) => Number(((p + z ** 2 / (2 * n) + sign * radius) / (1 + z ** 2 / n)).toFixed(4)));
 }
 
+// Read only closed host categories from artifacts. Never publish diagnostic
+// text, source paths, rejected identifiers or arbitrary event payloads.
+function publicAttribution({ phase, reason, gate, validation = [], rejections = [] }) {
+    const { kinds } = require('../src/utils/ai/gateway/proposalFailure.cjs');
+    const known = (value, choices) => (choices.split(' ').includes(value) ? value : undefined);
+    return {
+        phase: known(phase, 'reproduce propose validate recover ready blocked paused stopped failed'),
+        reason: known(
+            reason,
+            'context permission unavailable scope budget stale question checks repeat cancelled interrupted rejected diagnosis',
+        ),
+        gate: known(gate, 'source contracts types build publishing acceptance deployment tests security'),
+        validation: validation.map((kind) => known(kind, 'format source exact-edit')).filter(Boolean),
+        rejections: rejections.map(({ round, kind, action }) => ({
+            round: Number.isSafeInteger(round) && round > 0 ? round : undefined,
+            kind: kinds.includes(kind) ? kind : 'unknown',
+            action: known(action, 'retry repeat unsupported permission budget'),
+        })),
+    };
+}
+
 function summarize(names, locate = folder) {
     const identities = new Set();
     const rows = [];
@@ -114,6 +135,7 @@ function summarize(names, locate = folder) {
                 initialFailures: r.initial?.failed ?? null,
                 selectedEvidenceConfirmed: !!selected,
                 exclusionMarkersAbsent: scope === true,
+                ...(r.attribution && { attribution: publicAttribution(r.attribution) }),
                 ...(review?.search && { search: review.search }),
                 publicPasses: measured.map((o) => o.passed),
                 regressions: measured.map((o) => o.broken ?? null),

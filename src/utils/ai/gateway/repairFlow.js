@@ -1,3 +1,4 @@
+import {classifyProposal} from './proposalFailure.cjs';
 import {diagnosisFeedback, diagnosisInput, shouldDiagnose} from './repairDiagnosis';
 import {collectRepairObservations} from './repairObservations';
 import {independentReady} from './independentVerification';
@@ -58,17 +59,6 @@ export function recoveryFacts(flow, observations) {
         flow.fixed + ' fixed, ' + flow.broken + ' newly failing, ' + flow.remaining + ' still failing.',
         ...new Set(failure),
     ].join('\n').slice(0, 2048);
-}
-
-function correctionHint(issue) {
-    switch (issue?.kind) {
-        case 'format': return 'The reply failed JSON validation. Return only the requested path and an array of individual source lines. Escape JSON strings.';
-        case 'shape': return 'Return exactly two keys, path and lines. Use the approved path and a nonempty array of source lines. Omit all other fields.';
-        case 'syntax': return 'The declaration could not be parsed. Check closing delimiters and return a complete function with its original signature.';
-        case 'identifier':
-        case 'types': return issue.guidance;
-        default: return undefined;
-    }
 }
 
 export async function runRepairFlow({task, workspace, destination, assertActive, authorize,
@@ -181,6 +171,7 @@ export async function runRepairFlow({task, workspace, destination, assertActive,
                 for (const file of task.record.repair.history?.best?.files || []) base.set(file.path, file);
                 try {
                     files = cleanFiles(await propose({workspace:cleanFiles([...base.values()]), feedback, focus, dispatch, guard, rankingValid,
+                        initialRetry:!!feedback && !measuredFlow.round,
                         baselinePasses:task.record.repair.baselineChecks?.filter(([,pass])=>pass).length}));
                 } catch (error) {
                     // An invalid correction has no measurable candidate. Keep the
@@ -189,20 +180,35 @@ export async function runRepairFlow({task, workspace, destination, assertActive,
                         : error.code==='CONTEXT_LIMIT' || error.limit==='context' ? 'context'
                         : error.limit==='permission' ? 'permission'
                         : error.code==='AI_RECOVERY_LIMIT' ? 'budget' : undefined;
-                    if (!feedback || !reason || !task.record.repair.completed.length) throw error;
+                    const measured = !!measuredFlow.round && !!task.record.repair.history?.attempts.length;
+                    if (!reason || (reason !== 'rejected' && (!feedback || !measured))) throw error;
                     await guard('read');
                     flow = measuredFlow;
-                    // A malformed response never became a candidate. Re-enter the
-                    // normal authorization and dispatch path on the same checked
-                    // base only for new, locally classified evidence.
-                    const issue = error.correctionIssue;
-                    const hint = correctionHint(issue);
-                    if (reason === 'rejected' && hint && !rejectedKinds.has(issue.kind) && !canRecover()) {
-                        const forecast = budget?.forecastExtra?.(Buffer.byteLength(hint) + 1);
-                        if (forecast && !forecast.limit) {
-                            rejectedKinds.add(issue.kind);
-                            feedback += '\n' + hint;
+                    if (reason === 'rejected') {
+                        // No attempt, learned evidence or staged files for rejected
+                        // bytes. Only a fresh failure class can earn an admission.
+                        const issue = classifyProposal(error.correctionIssue,rejectedKinds);
+                        const compilerHint = ['types','identifier'].includes(issue.kind) ? error.compilerAdvice : undefined;
+                        const hint = [issue.hint, compilerHint].filter(Boolean).join('\n');
+                        const forecast = issue.hint && budget?.forecastExtra?.(Buffer.byteLength(hint) + 1);
+                        const action = issue.stop || (canRecover() ? 'permission'
+                            : !forecast || forecast.limit ? 'budget' : 'retry');
+                        const rejection = {round,kind:issue.kind,action};
+                        flow = {...flow, rejections:[...(flow.rejections || []),rejection].slice(-64),
+                            balance:budget?.balance(), admissions:budget?.audit()};
+                        if (action === 'retry') {
+                            rejectedKinds.add(issue.key);
+                            const passes = task.record.repair.baselineChecks?.filter(([,pass])=>pass).length || 0;
+                            feedback = (feedback || 'Baseline failure. Preserve ' + passes + ' passing checks.') + '\n' + hint;
+                            transition('recover');
                             continue;
+                        }
+                        if (!measured) {
+                            // A partial checkpoint (e.g. a reviewed guide) cannot
+                            // become a reviewable proposal on its own.
+                            transition('paused',{reason:issue.kind==='scope' ? 'scope' :
+                                action==='budget' || action==='permission' ? action : 'rejected'});
+                            throw error;
                         }
                     }
                     transition('blocked', {reason,...decision({action:'stop',cause:reason},flow,
@@ -484,6 +490,7 @@ export async function runRepairFlow({task, workspace, destination, assertActive,
         else if (error.unavailable) transition('paused', {reason:'unavailable'});
         else if (task.record.repair.questions.length) transition('paused', {reason:'question'});
         else if (error.code === 'CONTEXT_LIMIT') transition('paused', {reason:'context'});
+        else if (error.code==='REPAIR_RETRY_REJECTED' && flow.phase==='paused') throw error;
         else if (error.pause) transition('paused', {reason:'stale'});
         else if (flow.phase !== 'blocked') transition('failed', {reason:'interrupted'});
         throw error;

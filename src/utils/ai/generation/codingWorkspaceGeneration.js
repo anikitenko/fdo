@@ -346,6 +346,16 @@ const linesIssue = lines => {
     return `Each of the 1–${MAX_FILE_LINES} source lines must be a string without embedded line breaks, but ${bad.length} item${bad.length === 1 ? ' violates' : 's violate'} that: ${shown.join(', ')}${bad.length > shown.length ? ` (+${bad.length - shown.length} more)` : ''}. Each array item is exactly one physical line: split multi-line code across items and use an empty string for a blank line.`;
 };
 
+function focusedRejectionKind(error, compiler) {
+    if (error.invalidSyntax) return 'syntax';
+    if (error.rejectionKind) return error.rejectionKind;
+    if (error.invalidEnvelope) return error.recoverableShape ? 'shape' : 'scope';
+    if (error.invalidJson || error.linesShape) return 'format';
+    if (error.correctionIssue) return error.correctionIssue.kind;
+    if (compiler) return compiler.kind;
+    return error.rejectedSource || error.code === WORKSPACE_SOURCE_MISSING ? 'source' : 'unknown';
+}
+
 export function validateWorkspaceFile(text, path, {allowSourceFence = false} = {}) {
     const invalid = reason => Object.assign(new Error(`The assistant did not return one complete ${path} file. ${reason} No changes were applied.`),
         {code: 'INVALID_WORKSPACE_FILE', reason});
@@ -475,7 +485,7 @@ export function validateWorkspaceFile(text, path, {allowSourceFence = false} = {
             throw Object.assign(invalid(`Expected exactly path and lines (or legacy path and content) in the file response. Received fields: ${fields || '(none)'}${keys.length > 6 ? `, +${keys.length - 6} more` : ''}.`),
                 {invalidEnvelope: true, recoverableShape: !Object.hasOwn(value,'path') || value.path === path});
         }
-        if (value.path !== path) throw invalid('The file path does not match the requested path.');
+        if (value.path !== path) throw Object.assign(invalid('The file path does not match the requested path.'), {rejectionKind:'scope'});
         if (usesLines && (!value.lines.length || value.lines.length > (path === "/SKILL.md" ? 16001 : MAX_FILE_LINES)
             || value.lines.some(line => typeof line !== 'string' || /[\r\n]/.test(line)))) {
             // The lines envelope itself rejected this source: asking the same
@@ -1032,6 +1042,7 @@ RESPONSE SHAPE — this request accepts ONLY the compact JSON inventory {"files"
         let validated;
         let responseText;
         let repairTrace, attemptDiagnostic, compilerRejection;
+        let focusedReply = false;
         // Validation failures intentionally share this boundary with operation failures.
         try {
             const interactionRepair = fileIssue.includes('SDK_ACTION_BINDING_REQUIRED') || prompt.split('\n')
@@ -1109,6 +1120,9 @@ RESPONSE SHAPE — this request accepts ONLY the compact JSON inventory {"files"
                     message:focusedRequest.omitted + ' examples omitted to fit. The full suite will still run.'});
                 const answer = await requestWithSkill({minimumRequests:pending.length, maxOutputTokens,
                     maximumResponseCharacters:MAX_FILE_CHARACTERS, workspaceStep:file.path,
+                    // The gateway can reject a complete reply before request()
+                    // resolves. Record only arrival, never the returned bytes.
+                    onFileReply: () => { focusedReply = true; },
                     responseSchema:workspaceFileSchema(file.path), prompt:'Repair the selected declaration within the approved scope below.'},
                     // Keep the measured handover adjacent to the response contract,
                     // after the shared workspace guide even on a fresh model route.
@@ -1117,6 +1131,7 @@ RESPONSE SHAPE — this request accepts ONLY the compact JSON inventory {"files"
                     'Return one JSON object with path and lines. The first line must start with export function ' +
                     correction.focus.symbol + ' (or export async function if originally async). Keep the same parameters. ' +
                     'Return only that complete declaration, one line per string. The last line ends with its closing brace.');
+                focusedReply = true;
                 const section = validateWorkspaceFile(structuredText(answer), file.path, {allowSourceFence:true});
                 const fragment = section.match(/\n```\w*\n([\s\S]*)\n```$/)[1];
                 scopedSource = focused.merge(fragment);
@@ -1676,6 +1691,19 @@ Do not repeat other files or add prose. Preserve all requested functionality ass
                 onRepairPathsAdded(paths);
                 outputRetryLabel = 'Updated repair order. Added ' + paths.join(', ');
                 continue;
+            }
+            // An approved focused proposal has its own recovery controller.
+            // Stop here before a file retry can replay raw rejected source,
+            // lose a compiler finding, or consume a second untracked dispatch.
+            if (focusedReply && correction?.managed &&
+                (error.code === 'INVALID_WORKSPACE_FILE' || error.code === WORKSPACE_SOURCE_MISSING)) {
+                const kind = focusedRejectionKind(error, compilerRejection);
+                onValidation({path:file.path, kind:['format','shape'].includes(kind) ? 'format' : 'source',
+                    repairAvailable:false, correctionIssue:{kind}});
+                throw Object.assign(new Error('The focused proposal failed local validation. No changes were applied.'), {
+                    code:'REPAIR_RETRY_REJECTED', correctionIssue:{kind},
+                    compilerAdvice:compilerRejection?.guidance,
+                });
             }
             if (recoveringFile && (error.code === WORKSPACE_SOURCE_MISSING || (error.code === 'INVALID_WORKSPACE_FILE' && !error.rejectedSource && !validated))) {
                 throw createCodingGenerationFailure(`The file retry did not return usable source for ${file.path}.`,

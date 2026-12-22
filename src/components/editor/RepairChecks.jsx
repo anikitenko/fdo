@@ -26,6 +26,31 @@ const reasons = {
     rejected: 'The correction failed local validation. Review the previous checks and request changes to try again.',
 };
 
+const rejectionLabels = {
+    format:'Unreadable JSON or source lines', shape:'Invalid response fields', identifier:'Undeclared or renamed identifier',
+    syntax:'Invalid function syntax', declaration:'Missing function export', types:'TypeScript mismatch',
+    scope:'Changed file or declaration scope', source:'Invalid source file', unknown:'Unclassified validation failure',
+};
+const recoveryActions = {
+    retry:'Requested a correction using the retained source.', repeat:'Stopped because the same problem returned.',
+    unsupported:'Stopped for review.', permission:'Retry permission required.', budget:'Insufficient recovery capacity.',
+};
+function ProposalRejections({report}) {
+    if (!report.rejections?.length) return null;
+    return <FdoDisclosure variant="compact" summary={'Rejected proposals · ' + report.rejections.length}
+        defaultOpen={report.phase !== 'ready'}>
+        <div className={styles.content}>
+            <span>Rejected replies never enter the test results or replace a checked draft.</span>
+            <ol aria-label="Rejected proposals">
+                {report.rejections.map(({round,kind,action},index)=><li key={index}>
+                    <strong>Attempt {round} · {rejectionLabels[kind]}</strong>
+                    <span>{recoveryActions[action]}</span>
+                </li>)}
+            </ol>
+        </div>
+    </FdoDisclosure>;
+}
+
 const explanations = {
     replayed: 'The smaller example reproduced the same measured failure.',
     mismatch: 'The replay differed from the test result. The original evidence was retained.',
@@ -104,6 +129,7 @@ export function RepairChecks({report,execution=false}) {
         {!execution && report.rolledBack && <p>An earlier draft is shown. These checks describe the discarded attempt.</p>}
         {!execution && report.measured && <p>{report.retained} still passing · {report.fixed} fixed · {report.broken} newly failing · {report.remaining} failing in total</p>}
         {execution && reasons[report.reason] && <p>{reasons[report.reason]}</p>}
+        <ProposalRejections report={report}/>
         <RepairEvidence evidence={report.evidence}/>
         <IndependentChecks evidence={report.independent}/>
         <RepairDiagnosis report={report}/>

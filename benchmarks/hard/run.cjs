@@ -12,6 +12,7 @@ const {
     uncertaintyInstruction,
 } = require('../../src/utils/ai/gateway/bindingEvidence.cjs');
 const { searchCandidates } = require('../../src/utils/ai/gateway/candidateSearch.cjs');
+const { classifyProposal } = require('../../src/utils/ai/gateway/proposalFailure.cjs');
 const { offline, openrouter, codex } = require('./solvers.cjs');
 
 function fingerprint(api) {
@@ -23,6 +24,7 @@ function fingerprint(api) {
         './grade.cjs',
         './private/cases.cjs',
         './solvers.cjs',
+        '../../src/utils/ai/gateway/proposalFailure.cjs',
         '../../src/utils/ai/gateway/transportDeadline.cjs',
         '../../src/utils/ai/gateway/structuredRepair.cjs',
         '../../src/utils/ai/gateway/bindingEvidence.cjs',
@@ -99,7 +101,8 @@ async function trial(api, task, solver, maxRequestsPerTask, { arm = 'recovery', 
         attempts = [],
         seen = new Set(),
         outcomes = [],
-        submissions = [];
+        submissions = [],
+        attribution = [];
     let localEvaluations = 0,
         synthesized = 0,
         contrast,
@@ -118,6 +121,7 @@ async function trial(api, task, solver, maxRequestsPerTask, { arm = 'recovery', 
         synthesized,
         failures: attempts.map((a) => a.failure),
         submissions,
+        attribution,
         incomplete,
         linked: base.links.length,
         uncertainAxes: Object.keys(base.hypotheses || {}),
@@ -137,6 +141,11 @@ async function trial(api, task, solver, maxRequestsPerTask, { arm = 'recovery', 
             if (solver === offline) throw error;
             // A missing completion carries no behavioral evidence. Preserve the
             // exact pending turn. Charge the retry and stop on recurrence.
+            attribution.push({
+                call: calls,
+                stage: 'transport',
+                kind: error?.code === 'INCOMPLETE_COMPLETION' ? 'incomplete' : 'unavailable',
+            });
             if (error?.code === 'INCOMPLETE_COMPLETION') {
                 incomplete++;
                 if (incomplete === 1 && arm !== 'context' && calls < limit) continue;
@@ -145,23 +154,20 @@ async function trial(api, task, solver, maxRequestsPerTask, { arm = 'recovery', 
         }
         const issue = edit == null ? { kind: 'format', keys: [] } : validateBindings(edit, base.allowed);
         if (issue) {
-            const failure = issue.kind;
+            const { kind: failure, key, hint, stop } = classifyProposal(issue, rejections, 'bindings');
+            attribution.push({ call: calls, stage: 'proposal', kind: failure, keys: issue.keys });
             attempts.push({ failure, keys: issue.keys });
             if (arm === 'context' || calls === limit) return result(failure);
-            const key = [failure, ...issue.keys].join('/');
-            if (rejections.has(key)) return result('stalled');
+            if (stop) return result('stalled');
             rejections.add(key);
-            feedback =
-                failure === 'identifier'
-                    ? 'Undeclared identifier for ' +
-                      issue.keys.join(' and ') +
-                      '. Use the exact case-sensitive names from allowed.'
-                    : 'Return only one JSON object with operation and field as strings from allowed. No other keys.';
+            // Preserve earlier behavioral evidence when the next reply cannot be graded.
+            feedback = [feedback, hint].filter(Boolean).join('\n');
             continue;
         }
         assert.ok(patch(task, edit), 'Declared binding does not match the editable workspace');
         const key = edit.operation + '/' + edit.field;
         if (seen.has(key)) {
+            attribution.push({ call: calls, stage: 'proposal', kind: 'repeated' });
             submissions.push({ call: calls, ...edit, status: 'repeated' });
             return result('repeated');
         }
@@ -171,6 +177,11 @@ async function trial(api, task, solver, maxRequestsPerTask, { arm = 'recovery', 
         // terminal failure. Never feed this record back to the solver.
         submissions.push({ call: calls, ...edit, status: failure });
         if (failure === 'pass') return result('pass', edit);
+        attribution.push({
+            call: calls,
+            stage: failure.startsWith('TS') ? 'compiler' : 'verification',
+            kind: failure,
+        });
         if (arm === 'context' || calls === limit) return result(failure);
         // Reduced evidence only. Hidden values, names and assertions stay local.
         attempts.push({ ...edit, failure });
@@ -256,7 +267,8 @@ async function run({
     const api = await loadHost(),
         rows = [],
         setup = { tasks: 0, requests: 0, verified: 0 },
-        stops = {};
+        stops = {},
+        setupAttribution = [];
     let order = 0,
         setupEvaluations = 0,
         setupSynthesized = 0;
@@ -273,6 +285,8 @@ async function run({
                     for (const task of schedule) {
                         const r = await trial(api, task, solver, budget);
                         setup.tasks++;
+                        if (r.attribution.length)
+                            setupAttribution.push({ group, index: setup.tasks, events: r.attribution });
                         setupEvaluations += r.localEvaluations;
                         setupSynthesized += r.synthesized;
                         setup.requests += r.calls;
@@ -305,7 +319,7 @@ async function run({
             }
     const totalRequests = setup.requests + rows.reduce((total, r) => total + r.calls, 0);
     return {
-        version: 9,
+        version: 10,
         setupSynthesized,
         synthesized: setupSynthesized + rows.reduce((n, r) => n + r.synthesized, 0),
         setupEvaluations,
@@ -316,6 +330,7 @@ async function run({
         dispatches: solver.dispatches,
         setup,
         setupStops: stops,
+        setupAttribution,
         totalRequests,
         metrics: summary(rows),
         rows,

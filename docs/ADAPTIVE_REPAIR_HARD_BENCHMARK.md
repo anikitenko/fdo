@@ -89,6 +89,16 @@ The CLI and HTTP adapters now share a task-local time pool from the live protoco
 
 A missing completion still costs one request. No timing data reaches the solver or survives into another task. The report distinguishes elapsed time, HTTP headers and successful body reads. Timeouts during body delivery remain failures. Compare these runs under equal request caps, allowing for different wall-clock limits.
 
+### Version 10 · Rejected proposals
+
+The hard runner records one attribution per unsuccessful call. A missing response belongs to transport. Invalid JSON, response shape, undeclared identifiers and repeated selections belong to proposal validation. A TypeScript failure belongs to compilation. A runnable selection can still violate the output contract, throw or break a state invariant. These labels identify the failed check. They do not prove which implementation choice caused it.
+
+The hard runner and the AI Coding Assistant share a [rejection classifier](../src/utils/ai/gateway/proposalFailure.cjs). The runner preserves earlier behavioral observations when a later response cannot be graded. Feedback uses only the public key names and closed categories. Rejected identifiers never enter the history. A context-only trial still gets one request.
+
+For a focused declaration, the gateway signals reply arrival before it validates the envelope. The recovery controller handles both that early rejection and failures found later during declaration and compiler checks. A new correctable failure can earn a retry against the retained source, subject to fresh authority, the existing task budget and dispatch checks. Repeated failures on the same proposal, unsupported replies and attempts to expand scope stop automatic correction. A rejected reply never counts as a tested candidate. With an earlier measured draft, Review keeps its checks. Without one, the task pauses and a partial checkpoint cannot reach Apply.
+
+In Repair checks, expand **Rejected proposals** for the failure category and recovery decision. The Rose report captures the last recorded repair phase, stop reason, failed check and bounded rejection history even when a run ends before Review. Only recognized categories are published. Responses and raw diagnostic messages stay out of the report.
+
 ## Evidence and release decision
 
 The [offline report](assets/adaptive-repair/hard.json) records 144 matched groups, 576 probes and 768 setup calls, for 1,560 solver calls. Each cap has 36 matched groups. First-pass success was 30/36 with learning and 6/36 for each control. The table gives final successes and calls on B. After forgetting exactly matched adaptive recovery. Context only stayed at 6/36 with 36 calls.
@@ -229,6 +239,28 @@ OpenRouter had three HTTP 200 body timeouts in 29 calls, down from seven in 30. 
 The offline control retained identical metrics with 264/576 successful probes and 1,560 requests including 768 setup tasks. The heuristic flagged at least one uncertain axis in 528/576 probes. That high rate warrants checking specificity on new families. The registered offline study reported 1,600 observations, 400 matched groups, zero unsafe outcomes and a failed release gate.
 
 Both providers passed [nine structured domains](ADAPTIVE_REPAIR_DOMAINS.md). In the [paired Rose Calculator run](assets/adaptive-repair/rose-uncertainty.json), Codex verified in one call through Apply, fresh checks, close, reopen and restoration. OpenRouter stopped before review after two completed HTTP 200 responses. The host reported a failed attempt without an actionable rejection reason in the saved telemetry. It made no unapproved write and restored the workspace. This remains an incomplete run. Keep #147 and #136 open.
+
+### Version 10 results · 22 December 2026
+
+The [unassisted hard repeat](assets/adaptive-repair/hard-rejections.json) retained the version 9 pairs, request caps, gap and grading. Both routes verified five setup tasks. Each arm below had five B trials across four distinct scenarios.
+
+| Route | Original | Extension | First attempt | Within cap | Calls including setup |
+| --- | --- | --- | --- | --- | --- |
+| Codex gpt-6.1-sol | 5/8 | 12/12 | 16/20 | 17/20 | 26 |
+| openrouter/free | 8/8 | 10/12 | 18/20 | 18/20 | 27 |
+
+| Strategy | Codex first / final / calls | OpenRouter first / final / calls |
+| --- | --- | --- |
+| Context only | 3 / 3 / 5 | 5 / 5 / 5 |
+| Adaptive recovery | 4 / 4 / 5 | 4 / 4 / 6 |
+| Recovery with learning | 5 / 5 / 5 | 4 / 4 / 6 |
+| After forgetting | 4 / 5 / 6 | 5 / 5 / 5 |
+
+Final totals were unchanged. Codex made four behavioral errors on delegated identity. One recovered on retry. Its three misses selected the billing owner and forwarded identity without credentials. Both OpenRouter misses were invoice dates. Adaptive recovery changed the field while retaining the operation that returns the whole timestamp. Learning used one call on a body timeout after HTTP 200, then selected the original field but also kept the whole timestamp. This sample does not demonstrate a reliable learning benefit.
+
+The [paired Rose Calculator run](assets/adaptive-repair/rose-rejections.json) verified both providers in one request each without coding assistance. The OpenRouter candidate needed local decimal coefficient synthesis, gaining ten public checks. Both passed all 17 public tests, independent verification and both signed grids, followed the approved Apply and issue workflow, reopened with historical evidence and restored the workspace. Neither provider produced a malformed proposal in these live runs. They cannot establish that the prior incomplete Rose run had the same cause or that rejection recovery improved live success.
+
+In controlled Electron runs, a wrong response shape triggered one authorized correction against the retained declaration, reached Review as a single measured attempt and left the workspace untouched. A correction adding a second declaration stopped without a third send and kept the earlier draft blocked. The offline hard control retained 264/576 successes in 1,560 requests including 768 verified setup tasks. The registered 400-group replay had zero unsafe outcomes and missed the release threshold. Keep #147 and #136 open.
 
 ## Closure criteria
 

@@ -534,3 +534,20 @@ test('live deadlines are isolated by task and incomplete sends keep one accounte
     assert.deepEqual(requests[0], requests[1]);
     assert.doesNotMatch(JSON.stringify(requests), /deadlineMs|observedMs|elapsedMs/);
 });
+
+test('rejected envelopes preserve behavioral evidence and never enter the graded history', async () => {
+    const api = await loadHost(), task = tasks[0][0];
+    const good = offline({...baseline(task), attempts:[], advice:[]});
+    const calls = [];
+    const result = await trial(api,task,input=>{
+        calls.push(input);
+        return [{...good,field:'base_job'},{...good,operation:'private_input'},good][calls.length-1];
+    },3);
+    assert.equal(result.success,true);
+    assert.deepEqual(result.submissions.map(s=>s.call),[1,3]);
+    assert.deepEqual(result.attribution.map(x=>x.stage),['verification','proposal']);
+    assert.equal(result.attribution[1].kind,'identifier');
+    assert.ok(calls[2].feedback.includes(calls[1].feedback));
+    assert.deepEqual(calls[2].contrast,calls[1].contrast);
+    assert.doesNotMatch(JSON.stringify({calls,result}),/private_input/);
+});

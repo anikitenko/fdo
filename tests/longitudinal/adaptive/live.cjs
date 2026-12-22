@@ -38,7 +38,13 @@ async function record(stage) {
         const events = globalThis.__FDO_E2E_CODING_LIFECYCLE__ || [],
             by = (name) => events.filter((e) => e.event === name);
         const id = (value) => (typeof value === 'string' && /^[\w./:+-]{1,120}$/.test(value) ? value : null);
+        const phase = by('repair-phase').at(-1);
         return {
+            ...(phase && {attribution:{
+                phase:phase.phase,reason:phase.reason,gate:phase.gate,
+                rejections:phase.rejections || [],
+                validation:by('workspace-file-validation').map(row=>row.kind).slice(-64),
+            }}),
             calls: globalThis.__FDO_E2E_LIVE_AI_BUDGET__?.used || 0,
             resolved: [
                 ...new Set(

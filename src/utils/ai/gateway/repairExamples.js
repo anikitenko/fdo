@@ -252,9 +252,9 @@ export function focusEdit(file, focus) {
     if (!node || node.declaration.params.some(param=>param.type!=='Identifier')) return null;
     const original = node.declaration;
     const header = file.content.slice(node.start,original.body.start);
-    const reject = (invalidSyntax = false) => {
+    const reject = (invalidSyntax = false, rejectionKind = 'scope') => {
         const reason = 'Only the selected function can change. Keep its signature and nest any helpers inside its body.';
-        throw Object.assign(new Error(reason),{code:'INVALID_WORKSPACE_FILE',reason,invalidSyntax});
+        throw Object.assign(new Error(reason),{code:'INVALID_WORKSPACE_FILE',reason,invalidSyntax,rejectionKind});
     };
     const source = file.content.slice(node.start,node.end);
     if (safeBriefText(source)!==source) return null;
@@ -272,6 +272,8 @@ export function focusEdit(file, focus) {
             try { ast = program(text.trim()); }
             catch { reject(true); }
             const [only] = ast.body;
+            if (!ast.directives.length && ast.body.length === 1 && only.type === 'FunctionDeclaration'
+                && only.id?.name === original.id.name) reject(false,'declaration');
             if (ast.directives.length || ast.body.length!==1 || !direct(only) ||
                 only.declaration.async!==node.declaration.async ||
                 only.declaration.generator!==node.declaration.generator ||

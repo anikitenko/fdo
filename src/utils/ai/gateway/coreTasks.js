@@ -1,3 +1,4 @@
+import {kinds as rejectionKinds} from './proposalFailure.cjs';
 import {rankDecision} from './repairRanking';
 import {behaviorSchema} from './repairBehavior';
 import {maskPromptSecrets, MASKED_SECRET} from './promptSecrets';
@@ -57,6 +58,10 @@ const stepDecision = z.strictObject({
     remaining:count, broken:count, independentFailures:count.optional(), checkpoint:count.optional(), delta:z.strictObject(spend).optional(), forecast:forecast.optional(),
 });
 const flow = z.strictObject({
+    rejections:z.array(z.strictObject({
+        round:count, kind:z.enum(rejectionKinds),
+        action:z.enum(['retry','repeat','unsupported','permission','budget']),
+    })).max(64).optional(),
     diagnosis:diagnosisSchema.optional(), independent:independentSchema.optional(), admissions, decisions:z.array(stepDecision).max(64).optional(), balance:allowance.optional(),
     phase: z.enum(['reproduce','propose','validate','recover','ready','blocked','paused','stopped','failed']),
     transition: id, dispatch: id.optional(), round: count, destination: id,
