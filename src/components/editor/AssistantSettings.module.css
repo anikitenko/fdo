@@ -27,6 +27,8 @@
 .controls select { width: clamp(132px, 33cqw, 242px); text-overflow: ellipsis; }
 .controls button { width: 67px; flex: none; justify-content: center; }
 .effect { padding: 13px 15px; background: var(--coding-rail); border-radius: 10px; margin-top: 14px; border: 1px solid var(--coding-line); }
+.effect header { display: flex; flex-wrap: wrap; gap: 8px; justify-content: space-between; padding-bottom: 8px; }
+.effect small { display: block; color: var(--coding-muted); font-size: 12px; }
 .effect header strong { color: var(--coding-violet); }
 .effect [data-fdo-disclosure] { margin-top: 12px; border-top: 1px solid var(--coding-line); padding-top: 10px; font-size: 12px; }
 .settings [data-fdo-trigger] { cursor: pointer; color: var(--coding-muted); }

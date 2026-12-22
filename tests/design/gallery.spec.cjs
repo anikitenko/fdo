@@ -296,9 +296,12 @@ for (const [width,scheme] of [[1080,'light'],[360,'dark']]) {
         const card=sample.getByRole('region',{name:'Linked repair'});
         await expect(card.getByRole('status')).toContainText('7 of 9 tests passing');
         await card.screenshot({path:info.outputPath('paused.png')});
-        await button('Resume').click();
+        await button('Resume').press('Enter');
+        await expect(card.getByRole('status')).toBeFocused();
+        await expect(card.getByRole('status')).toHaveAccessibleName(/Restoring the strongest draft.*7 of 9 tests passing/);
         await expect(button('Pause')).toBeVisible();
-        await button('Pause').click();
+        await button('Pause').press('Enter');
+        await expect(card.getByRole('status')).toBeFocused();
         await button('View execution').focus();
         await page.keyboard.press('Enter');
         await button('Verified strategy').click();

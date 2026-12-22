@@ -25,6 +25,18 @@ function Clock({elapsed,started}) {
 export function RepairActivity({run,report,title,running,elapsed,applied,closed,historical,stale,
     onExecution,onReview,onPause,onStop,onResume,onBack,onContext,onAnswer,onDiscard,onFresh,waiting}) {
     const [answer,setAnswer]=useState('');
+    const lastFocus=React.useRef(null);
+    const status=React.useRef(null);
+    // Resume and Pause can disappear while focused. Announce the new state
+    // only when focus would fall back to the document, never across tasks.
+    React.useLayoutEffect(()=>{
+        const previous=lastFocus.current;
+        if (!previous || (previous.isConnected && !previous.disabled)) return;
+        lastFocus.current=null;
+        const node=status.current;
+        if (node?.isConnected && !node.closest('[hidden],[inert]') &&
+            node.ownerDocument.activeElement===node.ownerDocument.body) node.focus();
+    });
     const step=lastMeasurement(report);
     const checks=step?.observation;
     const question=run?.pendingQuestion;
@@ -39,16 +51,19 @@ export function RepairActivity({run,report,title,running,elapsed,applied,closed,
         resume && onResume ? <FdoButton primary onClick={()=>onResume({reviewGuide:run.error?.kind==='guide'})}>
             {run.error?.kind==='guide' ? 'Review SKILL.md and resume' : 'Resume'}</FdoButton> :
         inspect ? <FdoButton primary onClick={onReview}>{applied || closed ? 'Open review' : 'Review changes'}</FdoButton> : null;
-    return <section className={s.card} aria-label={issue ? 'Linked repair' : 'Repair activity'}>
+    const count=checks && ('Attempt '+step.round+' · '+checks.passed+' of '+checks.total+' tests passing'+
+        (checks.discarded ? ' · discarded draft' : ''));
+    return <section className={s.card} onFocusCapture={event=>{lastFocus.current=event.target;}} aria-label={issue ? 'Linked repair' : 'Repair activity'}>
         <header className={s.header}>
             <span className={s.label}><Icon icon="wrench" size={14} aria-hidden="true"/>
                 {issue ? 'Repair #'+issue : 'Workspace repair'}</span>
             <Clock elapsed={elapsed} started={running ? run?.dispatchStartedAt : undefined}/>
         </header>
         <strong className={s.title}>{title || 'Repair the reported behavior'}</strong>
-        <div role="status" aria-atomic="true" className={s.status}>
+        <div ref={status} tabIndex={-1} role="status" aria-atomic="true" className={s.status}
+            aria-label={[action,count,state].filter(Boolean).join('. ')}>
             <span>{action}</span>
-            {checks && <span>Attempt {step.round} · {checks.passed} of {checks.total} tests passing{checks.discarded ? ' · discarded draft' : ''}</span>}
+            {count && <span>{count}</span>}
             <span>{state}</span>
         </div>
         {run?.stale ? <FdoNotification intent="warning">{run.stale}</FdoNotification> :

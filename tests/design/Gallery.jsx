@@ -142,6 +142,7 @@ function RepairExample() {
     const [details,show]=useState(false);
     const [running,run]=useState(false);
     const [stopped,stop]=useState(false);
+    const [start,begin]=useState(null);
     const report={phase:running?'recover':stopped?'stopped':'paused',round:2,baseline:'failing',gates:[['types','passed'],['tests','failed']],
         rolledBack:true,reason:running?undefined:'budget',decisions:[
             {round:1,action:'change',cause:'stalled',checkpoint:1,remaining:1,broken:0,
@@ -158,11 +159,11 @@ function RepairExample() {
         balance:{requests:2,remainingRequests:1,tokens:4200,remainingTokens:800,elapsed:16000,remainingMs:45000,
             cost:0.06,remainingUsd:0.04}};
     const props={report,title:'Keep whole-number sums accurate',elapsed:16000,running,
-        run:{issueNumber:12,status:running?'running':stopped?'stopped':'paused',
+        run:{issueNumber:12,dispatchStartedAt:start,status:running?'running':stopped?'stopped':'paused',
             progress:running?'Checking the saved proposal':stopped?'Repair stopped':'Retry paused · review the remaining allowance'},
         onPause:()=>run(false),onStop:()=>{run(false);stop(true);}};
     return details ? <><FdoButton onClick={()=>show(false)}>Back to conversation</FdoButton>
-        <RepairExecution {...props}/></> : <RepairActivity {...props} onExecution={()=>show(true)} onResume={()=>run(true)}/>;
+        <RepairExecution {...props}/></> : <RepairActivity {...props} onExecution={()=>show(true)} onResume={()=>{begin(Date.now());run(true);}}/>;
 }
 
 function LearningExample() {
