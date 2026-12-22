@@ -22,7 +22,7 @@ function locate(file, name) {
 
 // Follow imported bindings rather than matching an identifier or diagnostic
 // string. Anonymous, indirect and shadowed calls remain unattributed.
-function assertionSite(test, row, files, target) {
+export function assertionSite(test, row, files, target) {
     const {body} = program(test.content);
     const imports = body.filter(node=>node.type==='ImportDeclaration' && node.importKind!=='type');
     const bindings = path => imports.filter(node=>node.source.value===path).flatMap(node=>node.specifiers);

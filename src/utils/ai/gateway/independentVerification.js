@@ -138,8 +138,13 @@ export function assertIndependentCurrent(root,context,report,proposal) {
 const receiptName = (root,workspace,attempt)=>path.join(root,'verification-receipts',digest([workspace,attempt])+'.json');
 const lifetime=7*86400000;
 export function saveIndependentReceipt(root,workspace,attempt,report) {
-    if (!attempt || !report || !independentReady(report) || report.reason==='absent') return;
+    if (!attempt) return;
     const target=receiptName(root,workspace,attempt);
+    // A stopped or failed recheck must never expose a previous pass.
+    if (!report || !independentReady(report) || report.reason==='absent') {
+        fs.rmSync(target,{force:true});
+        return;
+    }
     const directory=path.dirname(target);
     fs.mkdirSync(directory,{recursive:true,mode:0o700});
     for (const name of fs.readdirSync(directory)) {
@@ -148,6 +153,21 @@ export function saveIndependentReceipt(root,workspace,attempt,report) {
         if (Date.now()-fs.statSync(file).mtimeMs>=lifetime) fs.unlinkSync(file);
     }
     fs.writeFileSync(target,JSON.stringify(independentSchema.parse(report)),{mode:0o600});
+}
+
+// Recheck the same short-lived host receipt for each lesson lookup. No
+// retention of workspace bytes, private inputs or named checks is needed.
+export function currentLessonReceipt(root,workspace,outcome,policy) {
+    const proof=outcome.verifiedRepair;
+    if (!proof || policy!==proof.policy || readContract(root,workspace).revision!==proof.contract) return false;
+    const file=receiptName(root,workspace,outcome.issue.attempt);
+    if (!fs.existsSync(file) || Date.now()-fs.statSync(file).mtimeMs>=lifetime) return false;
+    const report=independentSchema.parse(JSON.parse(fs.readFileSync(file,'utf8')));
+    return report.status==='passed' && report.reason==='measured' && report.revision===proof.contract &&
+        report.baseline===proof.before && report.staged===outcome.candidate && report.staged===proof.after &&
+        report.environment===environment(workspace,outcome.host+'/'+outcome.sdk,policy) &&
+        report.criteria.length===proof.criteria && report.criteria.every(row=>row.status==='passed') &&
+        report.criteria.filter(r=>r.baseline==='failed').length===proof.repaired;
 }
 
 export function checkIssueReceipt(root,context,attempt,proposal,expectedRevision) {

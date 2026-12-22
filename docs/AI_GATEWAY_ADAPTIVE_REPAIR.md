@@ -147,6 +147,38 @@ The same grant and cumulative budget cover every correction and diagnosis, inclu
 
 The history is local to the guarded task and works with learning disabled. Review, Apply, verification and issue closure retain their existing approval requirements.
 
+## Phase 8 · Verified learning
+
+**Start in Memory & Knowledge → Workspace memory.** Enable workspace memory and opt into recording checked repairs. Recovery still works with recording off. Only a linked Plugin Factory repair with an active independent suite can produce an engineering lesson. Guidance cannot grant permission to edit, run checks, apply a proposal or close an issue.
+
+**Review the evidence.** After Apply, check the actual behavior and verify the issue. In the review inbox, expand the issue to inspect its acceptance criteria, attempt, developer verification revision, public check and contract fingerprints, newly passing independent criteria and earlier unsuccessful techniques. Failed attempts stay scoped to the repair. A stopped task, a passing build or an assistant's assertion cannot establish a positive lesson.
+
+The gateway requires an attributable failing public assertion that now passes, all protected checks passing and at least one independently improved criterion with no remaining failures. Version 1 recognizes two narrow changes to a single exported function. Decimal guidance covers aligning decimal units before conversion. Text guidance covers trimming outer whitespace before changing case. Only a fixed description, limitations and suggested checks can reach another workspace. Unrecognized changes retain ordinary local issue evidence. A repeated observation of one dispatch counts once. Assisted repairs cannot add independent support or be contributed.
+
+**Decide what to reuse.** Approve locally to make the reviewed text eligible. Correct saves a private note and pauses use. Reject removes influence. Disable preserves a case for inspection. Forget deletes the repair memory and its revisions while preserving issue history. The existing encrypted store, capacity limits and expiry controls apply.
+
+**Share deliberately.** Choose an audience, preview the exact fixed text and approve sharing on this device. A receiving workspace must also opt into learning and subscribe in Engineering library. Keep the source editor open. After restarting, open Memory & Knowledge in the source workspace to refresh eligibility. The receiving repair must match the original source scope, public tests, suite revision, SDK, FDO version, policy, environment, scoped guidance and entire set of assigned skill revisions. A local repair can also use the exact verified workspace. Only a direct, single-assistant request can ask to include the text. Declining continues without it. Each send needs permission, and the next candidate still needs full verification.
+
+Reopening, undo, failed rechecks, changed evidence and invalid dependencies stop use. Independent receipts expire after seven days even when memory retention is longer. Withdraw sharing in the inbox or Engineering library to end cross-workspace access. Prior sends cannot be recalled. Issue text, private corrections, file paths, source, credentials, diagnostic logs and test payloads are excluded from the transferable text.
+
+### Reproduce the checks
+
+Run these commands from the repository root. The Electron scenario uses isolated editors and stubs the provider transport. It verifies a normalization repair and exercises the permission boundary between two workspaces. The unit suites also cover decimal precision, incompatible AWS FinOps code, invalidation, storage failure and duplicate observations.
+
+```sh
+node scripts/run-jest.cjs --runInBand --runTestsByPath tests/unit/plugin-issue-learning.test.js tests/unit/independent-verification.test.js tests/unit/coding-context.test.js tests/components/editor/PluginIssueLearning.test.jsx
+npm run build
+npm run test:e2e -- tests/e2e/ai-gateway-recovery.spec.js --workers=1 --retries=0
+```
+
+### Rose Calculator validation
+
+In isolated profiles with automatic test selection, Codex CLI (`gpt-6.1-sol`) repaired four failing checks in one request. A cold `openrouter/free` run left eight failures after two edits and a diagnosis. Apply stayed blocked and no positive lesson was recorded.
+
+In a separate trial a local replay of the saved Codex result went through the same independent and developer gates. A second matching workspace subscribed to the reviewed lesson. The harness approved the fixed text for each send without adding repair advice. Both live OpenRouter requests included the lesson. The first fixed two failures and the correction fixed the remaining two. Each successful repair passed 16 public checks, 407 independent cases and an additional 80,802 signed pairs after Apply. The assisted case contributed zero independent support. Reopening removed its test credit.
+
+These are individual trials with variable routing. They establish delivery and guarded recovery in the observed runs. Measuring the effect on success rates requires repeated controlled comparisons.
+
 ## Compiler snapshots
 
 FDO uses TypeScript 6.0.3 for the registry's JavaScript parser and 7.1.2 for native program and SDK analysis. The publishing scanner and the desktop app need the same parser behavior. The two packages have different APIs and are installed separately.

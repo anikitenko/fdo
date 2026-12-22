@@ -1,3 +1,8 @@
+import {currentLessonReceipt,readContract} from '../utils/ai/gateway/independentVerification';
+import {verifiedRepair,targetEvidence} from '../utils/ai/gateway/verifiedLessons';
+import {revisionOf} from '../utils/ai/gateway/repairHistory';
+import {workspaceRevision} from '../utils/ai/gateway/coreTasks';
+import {skillRevisions} from '../utils/persistence/memoryDependencies';
 import {boundPluginIssues} from './pluginIssues';
 import {boundEvidenceRevision} from './pluginIssueEvidence';
 import {app, BrowserWindow, ipcMain} from 'electron';
@@ -21,14 +26,33 @@ export function editorContextAccess(event) {
     const win = BrowserWindow.fromWebContents(event.sender);
     const owner = owners.get(win);
     const version = owner?.version;
+    const sourceVersion=owner?.sourceVersion;
     const current = () => !!owner && !win.isDestroyed() && owner.version === version
         && editorSender(event, win, editorEntry) && event.senderFrame.url === owner.url;
     if (!current()) return;
-    return {owner, current, dispatch(key, capture, trace) {
+    const workspace='sandbox_'+owner?.id;
+    return {owner, current, async remember(task,before,proposal,assistantId,assisted,capture) {
+        if (!capture || !current() || task.workspace!==workspace || !assistantId) return;
+        const {repair}=task;
+        const scope=await owner.scope;
+        if (!scope || (await memory(scope,{op:'captureState'}))?.capture!==capture || !current()) return;
+        const proof=verifiedRepair({repair,before,proposal,assisted,config:readContract(app.getPath('userData'),workspace)});
+        const skills=assigned(assistantId);
+        if (!proof || !skills) return;
+        owner.proofs.set(repair.issueAttempt,{assistantId,capture,proof,skills:revisionOf(skillRevisions(skills))});
+        if (owner.proofs.size>64) owner.proofs.delete(owner.proofs.keys().next().value);
+    }, dispatch(key, capture, trace) {
         if (current()) owner.journal.dispatch(key, capture, trace);
     }, async library(token, lookup) {
         const scope = await owner.scope;
         if (!scope || !current()) return;
+        if (lookup.verifiedOnly) {
+            const config=()=>readContract(app.getPath('userData'),workspace);
+            const target=targetEvidence(lookup.files,lookup.targets,config(),lookup.verifiedOnly);
+            if (!target) return;
+            lookup={...lookup,verifiedTarget:{...target,current:workspaceRevision(lookup.files)},
+                currentTarget:()=>current() && owner.sourceVersion===sourceVersion && config().revision===target.contract};
+        }
         const result = await memory.library(scope, token, lookup);
         if (current()) return result;
     }, async read() {
@@ -49,7 +73,8 @@ export function bindCodingMemory(win, url, plugin, fresh = false) {
         ? plugin.editorWorkspaceId || hash(['installed', id, plugin.home])
         : draftMemoryScope(hash(['sandbox', id]), fresh);
     const scope = Promise.resolve(generation).then(key => key && hash(['editor', id, key]));
-    owners.set(win, {id, generation, scope, journal: evidenceJournal(), version: 0, url: new URL(url).href});
+    win.once?.('closed',()=>scope.then(key=>{ if (key) memory?.invalidate?.(key); }).catch(()=>{}));
+    owners.set(win, {id, generation, scope, proofs:new Map(),sourceVersion:0,journal: evidenceJournal(), version: 0, url: new URL(url).href});
 }
 
 // Only a bound editor can carry its opaque workspace ID into a host registration.
@@ -63,18 +88,20 @@ export async function editorWorkspaceId(event, name) {
     }
 }
 
+function assigned(assistantId) {
+    try {
+        const {settings} = require('../utils/persistence/store');
+        return selectedCodexSkills(settings.get('ai.codexSkills', []), assistantId);
+    } catch { return null; }
+}
+
 export function registerCodingMemory(entry, directory) {
     editorEntry = entry;
     const services = {
         validator: createInstalledSdkValidator,
         publish: checkPublishingWorkspace,
         host: () => app.getVersion(),
-        skills: assistantId => {
-            try {
-                const {settings} = require('../utils/persistence/store');
-                return selectedCodexSkills(settings.get('ai.codexSkills', []), assistantId);
-            } catch { return null; }
-        },
+        skills: assigned,
         sdk: files => {
             try { return createInstalledSdkValidator(files).capabilities.fingerprint; }
             catch { return null; }
@@ -91,7 +118,10 @@ export function registerCodingMemory(entry, directory) {
         const scope = await owner.scope;
         if (!scope) return {error: 'Local memory is unavailable. Reopen the editor to retry.'};
         if (!allowed()) return denied;
-        if (command?.op === 'sourceChanged') {
+        if (command?.op === 'sourceChanged' || command?.op==='lessonSourceChanged') {
+            owner.sourceVersion++;
+            memory.invalidate?.(scope);
+            if (command.op==='lessonSourceChanged') return {};
             owner.version++;
             return {};
         }
@@ -129,6 +159,18 @@ export function registerCodingMemory(entry, directory) {
         // snapshots cannot grant a verified repair or choose a plugin scope.
         receipt.issues = () => allowed() ? boundPluginIssues(win)?.issues : undefined;
         receipt.evidence = id => allowed() ? boundEvidenceRevision(win, id) : undefined;
+        const workspace='sandbox_'+owner.id;
+        const generation=owner.sourceVersion;
+        const policy=Array.isArray(command?.repairPolicy) ? revisionOf(command.repairPolicy) : undefined;
+        receipt.proof=data=>{
+            const record=owner.proofs.get(data.attemptId);
+            if (!record || record.capture!==data.capture || record.assistantId!==data.assistantId) return;
+            const skills=assigned(data.assistantId);
+            if (skills && record.skills===revisionOf(skillRevisions(skills))) return record.proof;
+        };
+        receipt.independent=outcome=>allowed() && generation===owner.sourceVersion &&
+            currentLessonReceipt(app.getPath('userData'),workspace,outcome,policy);
+        receipt.watch=outcome=>()=>receipt.independent(outcome);
         const result = await memory(scope, command, receipt);
         if (result.changed || (command?.op !== 'read' && result.token && result.token !== command?.token)) {
             // Invalidate other open views without broadcasting IDs, notes or evidence.
@@ -137,6 +179,7 @@ export function registerCodingMemory(entry, directory) {
                 if (!peer || await peer.scope !== scope || other.isDestroyed()) continue;
                 peer.version++;
                 if (['forget', 'clear', 'configure', 'learning', 'cleanup', 'retention'].includes(command.op)) {
+                    peer.proofs.clear();
                     peer.journal.clear();
                     peer.pendingGuide = undefined;
                 }

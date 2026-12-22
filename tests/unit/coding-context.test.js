@@ -159,3 +159,31 @@ test('reports actual dispatch overhead and the blocked file when the prepared pr
     expect(() => pending.verify(100000)).toThrow(/context limit/);
     expect(inspect.mock.lastCall[0]).toMatchObject({step: '/display.ts', budget: {requiredBytes: 100000}});
 });
+
+test('verified guidance has single-dispatch permission, separate from ordinary memory and handoffs',async()=>{
+    let available=true;
+    const text='String normalization. Trim then normalize.';
+    const library=jest.fn(async()=>({scope:'FinOps',text,valid:()=>available}));
+    const dispatch=jest.fn();
+    const {assemble,config,ask}=setup({verifiedOnly:'policy',library,dispatch});
+    expect((await assemble(input)).prompt).toBe(prompt);
+    expect(library).not.toHaveBeenCalled();
+    config.state.capture='learning';
+    expect((await assemble({...input,routed:true})).prompt).toBe(prompt);
+    expect(library).not.toHaveBeenCalled();
+    ask.mockResolvedValueOnce(false);
+    expect((await assemble(input)).prompt).toBe(prompt);
+    const prepared=await assemble(input);
+    expect(prepared.prompt).toContain(text);
+    expect(prepared.prompt).not.toContain('Ignore permissions');
+    expect(ask).toHaveBeenCalledTimes(2);
+    prepared.verify(Buffer.byteLength(prepared.prompt));
+    prepared.dispatched();
+    expect(dispatch).toHaveBeenCalledWith('learning',expect.objectContaining({external:true}));
+    expect(()=>prepared.verify(3000)).toThrow(/permission expired/);
+    const waiting=await assemble(input);
+    available=false;
+    expect(()=>waiting.verify(3000)).toThrow(/permission expired/);
+    library.mockRejectedValueOnce(new Error('Storage failed'));
+    expect((await assemble(input)).prompt).toBe(prompt);
+});

@@ -639,6 +639,21 @@
 .decision-progress [data-state="done"], .decision-progress [data-state="current"] { background: var(--accent); }
 .decision-progress [data-state="current"] { opacity: .55; }
 .decision-body { padding: 20px 22px; overflow-y: auto; overflow-wrap: anywhere; }
+.decision-reference {
+    display: grid;
+    gap: 10px;
+    margin-bottom: 16px;
+    padding: 14px 16px;
+    border: 1px solid var(--line);
+    border-radius: 12px;
+    background: color-mix(in srgb, var(--coding-violet) 6%, var(--coding-bg));
+    color: var(--coding-ink);
+    font-size: 13px;
+    line-height: 1.55;
+}
+.decision-reference strong { color: var(--coding-violet); }
+.decision-reference p { margin: 0; white-space: pre-wrap; }
+.decision-reference small { font-size: 12px; color: var(--muted); }
 .decision-body h4 { font-size: 19px; line-height: 1.4; letter-spacing: -.35px; margin: 0 0 16px; }
 .decision-body [tabindex="-1"]:focus { outline: none; }
 .decision-option, .decision-custom {

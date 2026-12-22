@@ -464,6 +464,10 @@ test('a Gateway developer question during planCode stays visible until it is ans
     });
     const started = live.start({issue, attempt: issue.attempts[0], files, brief: {title: 'Repair #1', brief: 'Fix decimals'}});
     await waitForQuestion(live);
+    listeners.forEach(listener=>listener({requestId:planCode.mock.calls[0][0].requestId,
+        type:'developer-decision',decisionId:'private',memoryConsent:{library:true,excerpt:'Private preview'},
+        questions:[{question:'Share a lesson?',options:['Share this reference']}]}));
+    expect(live.snapshot().waitingDecision.decisionId).toBe('q1');
     expect(live.snapshot().pendingQuestion.question).toMatch(/whole-number/);
     expect(live.snapshot().progress).toBe('Waiting for your answer');
     const answered = await live.answer('Yes');

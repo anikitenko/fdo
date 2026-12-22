@@ -1245,14 +1245,25 @@ async function executeCodingPrompt(metrics, event, requestId, assistantInfo, pro
         if (investigationStep) {
             return await runCodingPromptAttempt(event, requestId, assistantInfo, prompt, {image, maxOutputTokens, maximumResponseCharacters: 24000});
         }
+        const verifiedOnly=repairGrant && repairTask?.record.repair.issueAttempt &&
+            repairTask.record.repair.contract && repairTask.record.repair.policy;
+        if (verifiedOnly) editorContext={files:workspaceFiles,intent:repairGrant.goal || userRequirements,
+            attemptId:repairTask.record.repair.issueAttempt};
         const access = editorContext && (await import('./codingMemory')).editorContextAccess(event);
+        let usedLesson=false,learningCapture;
+        if (access && verifiedOnly) {
+            try { learningCapture=(await access.read())?.capture; } catch { /* Optional memory. */ }
+        }
         if (access && Array.isArray(editorContext.files) && typeof editorContext.intent === 'string') {
             const {files, intent} = editorContext;
             let validator;
             try { validator = createInstalledSdkValidator(files); } catch { /* No SDK-backed references. */ }
             const assemble = createCodingContext({
-                files, intent, sdkEvidence, primary: assistantInfo, resumed: editorContext.resumed,
-                dispatch: (capture, trace) => access.dispatch(editorContext.attemptId || requestId, capture, trace),
+                files, intent, verifiedOnly, sdkEvidence, primary: assistantInfo, resumed: editorContext.resumed,
+                dispatch: (capture, trace) => {
+                    if (trace?.external) usedLesson=true;
+                    access.dispatch(editorContext.attemptId || requestId, capture, trace);
+                },
                 targets: repairPaths || (target ? [target] : files.some(file => file.path === contextTarget) ? [contextTarget] : []),
                 semantic: settings.get('ai.memorySemantic', true) !== false,
                 currentSkills: assistant => assistant.provider === 'codex-cli'
@@ -1269,7 +1280,9 @@ async function executeCodingPrompt(metrics, event, requestId, assistantInfo, pro
                     const question = preview.conflict ? {
                         question: 'Requirements may have changed. Continue without the saved choice or cancel to revise it.',
                         options: ['Use current requirements'],
-                    } : {question: 'Include this local reference in the provider request?',
+                    } : {question: verifiedOnly && preview.library ?
+                            'Include this reviewed repair lesson in the next request?' :
+                            'Include this local reference in the provider request?',
                         options: ['Continue without memory', 'Share this reference']};
                     const [answer] = await waitForLiveAiDeveloperInput(() =>
                         waitForDeveloperAnswer(event, requestId, [question], null, preview));
@@ -1643,11 +1656,17 @@ async function executeCodingPrompt(metrics, event, requestId, assistantInfo, pro
                     },
                 });
                 const testOptions=repairTask.record.repair.contract ? {restricted:true,timeoutMs:10000} : undefined;
+                const verify=independentVerifier(app.getPath('userData'),repairTask.record.workspace,
+                    repairTask.record.repair.paths,repairTask.record.repair.contract ?? null);
                 const flow = await runRepairFlow({
                     task:repairTask, workspace:workspaceFiles, destination:revisionOf([destination, assistantInfo.routing]),
                     diagnose:repairGrant.retry && (!policy || guardedReviewer) ? diagnose : undefined,
                     review:guardedReviewer ? (files,result)=>releaseCandidate(formatPlanFiles(files),files.map(f=>f.path),result) : undefined,
-                    independent:independentVerifier(app.getPath('userData'),repairTask.record.workspace,repairTask.record.repair.paths,repairTask.record.repair.contract ?? null),
+                    independent:options=>{
+                        const {workspace,repair}=repairTask.record;
+                        saveIndependentReceipt(app.getPath('userData'),workspace,repair.issueAttempt,undefined);
+                        return verify(options);
+                    },
                     focusBaseline:!!(repairGrant.retry && repairGrant.goal && !image && !messageContext?.length),
                     assertActive, authorize, budget:recovery, selection:regressionSelection, references:messageContext || [],
                     reproduce: files => runPluginWorkspaceTests(Object.fromEntries(files.map(file => [file.path, file.content])),testOptions),
@@ -1679,6 +1698,10 @@ async function executeCodingPrompt(metrics, event, requestId, assistantInfo, pro
                     assertIndependentCurrent(root,{workspace,files:workspaceFiles,sdk:repair.sdk,policy:repair.policy},
                         flow.report.independent,flow.files);
                     saveIndependentReceipt(root,workspace,repair.issueAttempt,flow.report.independent);
+                    if (learningCapture && flow.report.independent?.status==='passed') {
+                        try { await access.remember(repairTask.record,workspaceFiles,flow.files,assistantInfo.id,usedLesson,learningCapture); }
+                        catch { /* A lesson cannot block a verified proposal. */ }
+                    }
                 }
                 content = formatPlanFiles(flow.files);
                 repairReport = flow.report;

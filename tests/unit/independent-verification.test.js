@@ -2,7 +2,9 @@
 import os from 'node:os';
 import path from 'node:path';
 import fs from 'node:fs';
-import {assertIndependentCurrent,checkIssueReceipt,independentVerifier,independentSchema,saveIndependentReceipt} from '../../src/utils/ai/gateway/independentVerification';
+import {verifiedRepair} from '../../src/utils/ai/gateway/verifiedLessons';
+import {revisionOf,testIdentity} from '../../src/utils/ai/gateway/repairHistory';
+import {readContract,currentLessonReceipt,assertIndependentCurrent,checkIssueReceipt,independentVerifier,independentSchema,saveIndependentReceipt} from '../../src/utils/ai/gateway/independentVerification';
 import {install,roseContract,textContract,decimalSum} from '../fixtures/plugin-issues/private-contracts.cjs';
 
 const workspace='isolated', sdk='v1',policy='read-check';
@@ -81,4 +83,31 @@ test('a timeout, unavailable dependency or attempted host mutation cannot earn a
     expect(fs.existsSync(marker)).toBe(false);
     expect(globalThis.polluted).toBeUndefined();
     expect(JSON.stringify(files)).toBe(before);
+});
+
+test('a decimal lesson requires the current host receipt for the exact attempt, policy and suite',async()=>{
+    const before=[src('export function add(a,b) {return a+b;}'),{path:'/arithmetic.test.ts',content:
+        "import test from 'node:test';import assert from 'node:assert/strict';import {add} from './logic';"+
+        "test('public',()=>assert.equal(add(0.01,0.07),0.08));"}];
+    const key=testIdentity({file:before[1].path,name:'public'});
+    const policy=revisionOf('checks');
+    const independent=await check(good,{files:before,sdk:'host/sdk',policy});
+    const negative={technique:'rounding',repeated:true,probes:1,lost:1,unresolved:0,gained:1,protected:1,
+        independentOnly:false,replayed:true};
+    const repair={policy,history:{baselineChecks:[[key,false]],best:{id:'b',files:[good],executed:[[key,true]]},
+        attempts:[{id:'a',behavior:negative},{id:'b'}]},flow:{phase:'ready',independent}};
+    const proof=verifiedRepair({repair,before,proposal:[good],config:readContract(root,workspace)});
+    expect(proof).toMatchObject({kind:'decimal',failures:[negative]});
+    expect(JSON.stringify(proof)).not.toMatch(/public|logic|decimalSum|\/|\.ts|Signed decimal/);
+    const outcome={host:'host',sdk:'sdk',candidate:proof.after,issue:{attempt:'one'},verifiedRepair:proof};
+    const current=()=>currentLessonReceipt(root,workspace,outcome,policy);
+    expect(current()).toBe(false);
+    saveIndependentReceipt(root,workspace,'one',independent);
+    expect(current()).toBe(true);
+    expect(currentLessonReceipt(root,workspace,outcome,revisionOf('changed'))).toBe(false);
+    saveIndependentReceipt(root,workspace,'one',await check(native,{files:before,sdk:'host/sdk',policy}));
+    expect(current()).toBe(false);
+    saveIndependentReceipt(root,workspace,'one',independent);
+    install(root,workspace,roseContract(27));
+    expect(current()).toBe(false);
 });

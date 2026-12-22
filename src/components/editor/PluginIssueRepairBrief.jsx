@@ -146,13 +146,13 @@ export default function PluginIssueRepairBrief({
             void (async () => {
                 const state = await memory({op:'captureState'});
                 if (!active || !state?.capture) return;
-                const result = await memory({op:'regressionHints', targets, assistantId:assistant?.id,
+                const result = await memory({op:'regressionHints', targets, repairPolicy:base.repairPolicy, assistantId:assistant?.id,
                     files:files.map(({path,content}) => ({path,content})), tests:graph.tests.map(({path,content}) => ({path,content}))});
                 if (active && result?.hints) setHistory({graph, targets, assistantId:assistant?.id, workspace, hints:result.hints});
             })().catch(() => {}); // Optional workspace learning never blocks review.
         }
         return () => {active = false;};
-    }, [graph, targets, workspace, assistant?.id, learningVersion]);
+    }, [graph, targets, workspace, assistant?.id, learningVersion, JSON.stringify(base.repairPolicy)]);
     const tests = useMemo(() => {
         const rows = relatedTests({graph, targets, signals:recentTestSignals(workspace, revision),
             history:history?.workspace === workspace && history?.assistantId === assistant?.id && history?.graph === graph && history.targets === targets ? history.hints : {}});

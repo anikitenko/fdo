@@ -323,7 +323,9 @@ export function defaultPluginIssueRepairGateway() {
             const resume = !!(request.resume && request.checkpointToken);
             const onDelta = data => {
                 if (!data || data.requestId !== request.requestId) return;
-                if (data.type === 'developer-decision') request.onDecision?.(data);
+                // The consent dialog shows the exact destination and excerpt.
+                // A free-form repair answer cannot stand in for that decision.
+                if (data.type === 'developer-decision' && !data.memoryConsent) request.onDecision?.(data);
                 if (data.type === 'skill-review') request.onSkillReview?.(data);
             };
             const unsubscribe = agent.on?.streamDelta?.(onDelta);

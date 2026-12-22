@@ -59,3 +59,51 @@ test('disabled learning sends no file content to memory', async () => {
     expect(await screen.findByText(/Learning skipped · Repair learning is off/)).toBeVisible();
     expect(window.electron.aiCodingAgent.memory.mock.calls).toEqual([[{op:'captureState'}]]);
 });
+
+const engineering={decision:'pending',support:1,version:1,kind:'decimal',text:'Align decimal units.',
+    repaired:1,criteria:2,contract:'ab45',evidence:'cb63',verification:'verified',
+    failures:[{technique:'rounding',independentOnly:true,repeated:true}]};
+
+test('the inbox separates evidence from approval and keeps corrections private',async()=>{
+    response.lessons=[{...lesson,engineering}];
+    const submit=jest.fn();
+    render(<IssueLearning token="token" {...{getFiles,submit}}/>);
+    expect(await screen.findByText('1 engineering lesson awaiting review')).toBeVisible();
+    fireEvent.click(screen.getByRole('button',{name:/Issue #1 · Verified repair/}));
+    expect(screen.getByText('One local repair')).toBeVisible();
+    expect(screen.queryByRole('button',{name:'Review broader reuse'})).toBeNull();
+    fireEvent.click(screen.getByRole('button',{name:/Prior failed approaches/}));
+    expect(screen.getByText(/rounding · independent check failed/)).toBeVisible();
+    fireEvent.click(screen.getByRole('button',{name:'Correct'}));
+    fireEvent.change(screen.getByRole('textbox',{name:/What needs correcting/}),{target:{value:'Limit to this contract'}});
+    fireEvent.click(screen.getByRole('button',{name:'Save correction'}));
+    expect(submit).toHaveBeenCalledWith({op:'reviewRepairLesson',id:'entry',verification:'verified',
+        decision:'restricted',correction:'Limit to this contract'});
+});
+
+test('approval alone never selects a broader audience or publishes a lesson',async()=>{
+    response.lessons=[{...lesson,engineering:{...engineering,decision:'reviewed'}}];
+    const submit=jest.fn(async()=>({preview:'nonce',audience:'FinOps',expires:Date.now()+10000,text:'Exact text'}));
+    render(<IssueLearning token="token" {...{getFiles,submit}}/>);
+    fireEvent.click(await screen.findByRole('button',{name:/Issue #1 · Verified repair/}));
+    fireEvent.click(screen.getByRole('button',{name:/Review broader reuse/}));
+    expect(screen.getByRole('combobox',{name:'Audience'})).toHaveValue('Private');
+    expect(submit).not.toHaveBeenCalled();
+    fireEvent.change(screen.getByRole('combobox'),{target:{value:'FinOps'}});
+    fireEvent.click(screen.getByRole('button',{name:'Preview exact guidance'}));
+    expect(await screen.findByText('Exact text')).toBeVisible();
+    expect(submit).toHaveBeenCalledTimes(1);
+    fireEvent.click(screen.getByRole('button',{name:'Approve sharing'}));
+    expect(submit).toHaveBeenLastCalledWith({op:'publishLesson',id:'entry',detailed:true,approved:true,audience:'FinOps',preview:'nonce'});
+});
+
+test('keeps the current issue expanded while refreshing its review decision',async()=>{
+    response.lessons=[{...lesson,engineering:{...engineering,kind:'normalization',criteria:1}}];
+    const {rerender}=render(<IssueLearning token="before" getFiles={getFiles}/>);
+    fireEvent.click(await screen.findByRole('button',{name:/Issue #1 · Verified repair/}));
+    expect(screen.getByText('Trim outer whitespace before case normalization.',{exact:false})).toBeVisible();
+    expect(screen.getByText(/1 newly passing · 1 independent criterion passed/)).toBeVisible();
+    response.lessons=[{...lesson,engineering:{...engineering,kind:'normalization',criteria:1,decision:'reviewed'}}];
+    rerender(<IssueLearning token="after" getFiles={getFiles}/>);
+    expect(await screen.findByRole('button',{name:'Review broader reuse'})).toBeVisible();
+});

@@ -1,3 +1,4 @@
+import {effectiveRepairSettings} from './utils/pluginIssueRepairBrief';
 import {guardedRepair} from './utils/repairGuard';
 import {RepairChecks, repairFeedback} from './RepairChecks';
 import {FdoConfirmation} from '../common/FdoConfirmation';
@@ -14,7 +15,7 @@ import useAssistantPolicy from './useAssistantPolicy';
 import {AssistantSettings, RunApproval, SettingsTabs} from './AssistantSettings';
 import {ReviewedRegressionTests} from './RegressionTests';
 import ContextInspector from './ContextInspector';
-import {modes, previewContext, profileName} from './utils/assistantPolicy';
+import {modes, policyKeys, previewContext, profileName} from './utils/assistantPolicy';
 import CandidateReport from './CandidateReport';
 import FallbackRouting from './FallbackRouting';
 import {destination} from '../../utils/ai/gateway/providerProfile';
@@ -171,6 +172,10 @@ import {AppToaster} from "../AppToaster.jsx";
 import {isAiCodingOutputLimitError} from "../../utils/ai/assistant/aiCodingOutputRecovery";
 import {isNearConversationEnd} from "./utils/assistantScroll";
 import {getAiCodingAgentErrorGuidance, summarySource} from "./utils/aiCodingAgentErrorGuidance";
+
+function invalidateLessonSource() {
+    void window.electron?.aiCodingAgent?.memory?.({op:'lessonSourceChanged'})?.catch?.(()=>{});
+}
 
 function authoringContractForEditor() {
     const entry = virtualFS.files?.['/package.json'];
@@ -816,6 +821,7 @@ export default function AiCodingAgentPanel({ taskId = initialTask, taskActive = 
         setResponse(latest);
     }, [historyKey]);
     useEffect(() => virtualFS.notifications?.subscribe?.("snapshotSwitched", ({from, to}) => {
+        invalidateLessonSource();
         restorePointRef.current = null;
         appliedWorkspace.current = null;
         setResponseApplied(false);
@@ -924,6 +930,24 @@ export default function AiCodingAgentPanel({ taskId = initialTask, taskActive = 
     const failedDraft = useRef(null);
     const [handoff, setHandoff] = useState('');
     const workspace = virtualFS.sandboxName;
+    // An outgoing lesson needs a live, unchanged source. Invalidate even
+    // while the developer is outside Memory & Knowledge.
+    useEffect(()=>{
+        const keys=policyKeys(workspace);
+        const changed=event=>{
+            if (event?.type==='storage' && event.key && !keys.includes(event.key)) return;
+            invalidateLessonSource();
+        };
+        const stops=['fileContentChanged','fileCreated','fileRemoved','workspacePathsChanged']
+            .map(event=>virtualFS.notifications?.subscribe?.(event,changed));
+        window.addEventListener('fdo:assistant-policy-changed',changed);
+        window.addEventListener('storage',changed);
+        return ()=>{
+            stops.forEach(stop=>{if(typeof stop==='function') stop();});
+            window.removeEventListener('fdo:assistant-policy-changed',changed);
+            window.removeEventListener('storage',changed);
+        };
+    },[workspace]);
     const primary = selectedAssistant && destination(selectedAssistant);
     const currentRouting = routing?.primary === primary && routing?.workspace === workspace &&
         routing?.chain.every(id => assistants.some(item => destination(item) === id)) ? routing : null;
@@ -7148,6 +7172,7 @@ ${problemsContext}`);
     }
 
     const guidanceEditor = {
+        repairPolicy:[effectiveRepairSettings(workspace,[]).value],
         assistantId: selectedAssistant?.id,
         withWrite: writeGate && (write => writeGate(taskId, write, () => {
             throw new Error('Another task is changing this workspace. Review guidance again when it finishes.');
@@ -7431,7 +7456,7 @@ ${problemsContext}`);
                 {candidateReport && <CandidateReport report={candidateReport}/>}
                 {repairNotice && <p>{repairNotice.message}</p>}
             </Execution>}
-            {reviewView && repairBrief?.issueNumber && issueReviewRecord && <PluginIssueReview
+            {reviewView && repairBrief?.issueNumber && issueReviewRecord && <PluginIssueReview repairPolicy={guidanceEditor.repairPolicy}
                 getFiles={getAllProjectFiles}
                 issue={issueReviewRecord}
                 session={issueReview}

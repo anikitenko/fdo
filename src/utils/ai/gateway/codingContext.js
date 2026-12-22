@@ -67,7 +67,7 @@ function label(assistant) {
 
 // One session per editor invocation, never cached by model, chat or workspace.
 // The original prompt remains an indivisible required item throughout recovery.
-export function createCodingContext({files, intent, targets, primary, read, library, current, configured, localOnly,
+export function createCodingContext({files, intent, targets, primary, read, library, verifiedOnly, current, configured, localOnly,
     validator, host, publish, ask, inspect, dispatch, resumed, currentSkills, currentSdk, sdkEvidence = new Set(), semantic = true}) {
     const permissions = new Map();
     let reviewedConflict;
@@ -107,7 +107,7 @@ export function createCodingContext({files, intent, targets, primary, read, libr
         const scope = step?.startsWith('/') ? [step] : targets;
         const scopeKey = JSON.stringify(scope);
         if (!project.has(scopeKey)) project.set(scopeKey, guidance(files, scope, validator));
-        const items = [...project.get(scopeKey)];
+        const items = verifiedOnly ? [] : [...project.get(scopeKey)];
         if (assistant.provider === 'codex-cli' && skills.length) {
             record(item('Codex skills', 'assistant', 'assigned catalog', 50, JSON.stringify(skills.map(s => s.name))),
                 'on demand', 'only assigned skills can be loaded');
@@ -120,7 +120,21 @@ export function createCodingContext({files, intent, targets, primary, read, libr
         let withheld = 'editor context changed';
         if (items.some(item => item.reason === 'requires SDK guide review')) {
             withheld = 'requires SDK guide review';
-        } else if (current() && intent) {
+        } else if (verifiedOnly && isolated && current() && intent) {
+            // Linked repairs already carry their approved brief and guides.
+            // Only a matching reviewed lesson may enter this separate path.
+            try {
+                state=await read();
+                if (state?.enabled && state.capture && !state.error && library) {
+                    lesson=await library(state.token,{state,files,intent,targets:scope,host,skills,verifiedOnly,
+                        sdk:validator?.capabilities.fingerprint});
+                    if (lesson && current() && lesson.valid()) {
+                        items.push({...item('library',lesson.scope,'historical evidence',9,lesson.text),
+                            sharing:'ask',relevance:'Reviewed repair · matching tests, contract, SDK, policy and skills'});
+                    }
+                }
+            } catch { withheld='verified repair unavailable'; }
+        } else if (!verifiedOnly && current() && intent) {
             try {
                 state = await read();
                 if (current()) citations = decisionReferences({state, intent, host, files, targets: scope, skills, sdk: validator?.capabilities.fingerprint});

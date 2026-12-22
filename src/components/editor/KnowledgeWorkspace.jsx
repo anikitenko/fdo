@@ -1,4 +1,4 @@
-import {IssueLearning} from './PluginIssueLearning';
+import {IssueEvidence, useIssueLearning} from './PluginIssueLearning';
 import {FdoMetric} from '../common/FdoMetric';
 import {FdoDisclosure} from '../common/FdoDisclosure';
 import {FdoEmptyState, FdoSectionHeader} from '../common/FdoSections';
@@ -111,7 +111,7 @@ function LearningHistory({view, go}) {
     </>;
 }
 
-function Analytics({view, go, getFiles}) {
+function Analytics({view, go, evidence}) {
     const [mode, setMode] = useState('Workspace');
     const h = health(view);
     return <>
@@ -123,18 +123,20 @@ function Analytics({view, go, getFiles}) {
             <div className={s.stats}>{[[h.tasks, 'Repair tasks'], [h.roots, 'Discoveries'], [h.stale, 'Stale'], [h.conflicts, 'Conflicts']]
                 .map(([value, label]) => <FdoMetric key={label} label={label} value={value}
                     tone={label === 'Conflicts' && value ? 'danger' : label === 'Stale' && value ? 'warning' : 'knowledge'}/>)}</div>
-            <IssueLearning analytics token={view.token} getFiles={getFiles} go={go}/>
+            <IssueEvidence view={evidence} analytics token={view.token} go={go}/>
             <WeeklyChart view={view} go={go}/>
             <small>Discoveries count independent publishing origins in retained workspace history. Provider and retry policy are available only in reports that measure them.</small>
         </>}
     </>;
 }
 
-function ReviewInbox({view, onOpenPluginIssue, getFiles, queue, target, go, guidance, invoke, submit, busy, done}) {
+function ReviewInbox({view, evidence, onOpenPluginIssue, queue, target, go, guidance, invoke, submit, busy, done}) {
     const [selected, choose] = useState(target || queue[0]?.id);
     const [reverse, setReverse] = useState(null);
     const item = selected ? queue.find(p => p.id === selected) : queue[0];
-    const pending = queue.filter(p => p.state === 'Pending');
+    const proposals = queue.filter(p => p.state === 'Pending');
+    const pending = proposals.length +
+        (evidence?.lessons?.filter(row=>row.engineering?.decision==='pending').length || 0);
     const files = guidance.getFiles().filter(f => ['/SKILL.md', '/AGENTS.md'].includes(f.path) &&
         f.content.includes('<!-- fdo-guidance-v1 '));
     const choice = action => submit({op: 'guidanceChoice', id: item.id, revision: item.revision, choice: action});
@@ -143,12 +145,12 @@ function ReviewInbox({view, onOpenPluginIssue, getFiles, queue, target, go, guid
         <FdoButton variant="quiet" onClick={() => go('map', item.id)}><Icon icon="diagram-tree" size={14}/>View on map</FdoButton>
     </div>;
     return <>
-        <div className={s.row}><strong className={pending.length ? s.awaiting : undefined}>
-            {pending.length ? pending.length + ' awaiting review' : 'Queue clear'}</strong>
+        <div className={s.row}><strong className={pending ? s.awaiting : undefined}>
+            {pending ? pending + ' awaiting review' : 'Queue clear'}</strong>
             <FdoButton variant="quiet" onClick={() => go('history')}><Icon icon="history" size={13}/>Decision history</FdoButton>
         </div>
-        <IssueLearning token={view.token} {...{getFiles, go, submit, busy, onOpenPluginIssue}}/>
-        {!queue.length && !files.length && <FdoEmptyState icon="inbox" title="No pending guidance proposals"
+        <IssueEvidence view={evidence} token={view.token} {...{go, submit, busy, onOpenPluginIssue}}/>
+        {!pending && !queue.length && !files.length && <FdoEmptyState icon="inbox" title="No pending guidance proposals"
             description="Applied publishing repairs and reviewed shortcut decisions can suggest guidance. Each change needs separate approval."/>}
         {!!queue.length && <div className={s.queue} role="group" aria-label="Knowledge proposals">{queue.map(p =>
             <FdoButton key={p.id} aria-pressed={!reverse && item === p} onClick={() => {setReverse(null); choose(p.id);}}>
@@ -173,7 +175,7 @@ function ReviewInbox({view, onOpenPluginIssue, getFiles, queue, target, go, guid
                 'Previously applied. Review the current file before removing guidance.'}</p>
             <div className={s.row}>
                 <FdoButton disabled={busy} onClick={() => choice('reopened')}>Reopen proposal</FdoButton>
-                {!!pending.length && <FdoButton onClick={() => choose(pending[0].id)}>Next pending</FdoButton>}
+                {!!proposals.length && <FdoButton onClick={() => choose(proposals[0].id)}>Next pending</FdoButton>}
             </div>
         </div>}
         {!reverse && !!files.length && <div className={s.row}>{files.map(({path}) =>
@@ -193,7 +195,9 @@ export default function KnowledgeWorkspace({page, target, go, back, workspace, a
     }, [page]);
     const enabled = view?.enabled && !view.error;
     const queue = enabled ? proposals(view.entries) : [];
-    const count = queue.filter(p => p.state === 'Pending').length;
+    const evidence=useIssueLearning(enabled ? props.getFiles : undefined,view?.token,props.guidance?.repairPolicy);
+    const count = queue.filter(p => p.state === 'Pending').length +
+        (evidence?.lessons?.filter(row=>row.engineering?.decision==='pending').length || 0);
     const title = page === 'inbox' ? 'Knowledge review inbox' : sections[page][0];
     return <section className={s.workspace} aria-label="Memory & Knowledge" onKeyDown={e => {
         if (e.key === 'Escape' && !e.nativeEvent.isComposing && !e.defaultPrevented && !e.target.matches('input,textarea,select')) back();
@@ -230,13 +234,13 @@ export default function KnowledgeWorkspace({page, target, go, back, workspace, a
                     </div>
                     {feedback}
                     <React.Fragment key={page}>
-                        {view && (page === 'memory' ? children : page === 'analytics' ? <Analytics view={view} go={go} getFiles={props.getFiles}/> :
+                        {view && (page === 'memory' ? children : page === 'analytics' ? <Analytics {...{view, go, evidence}}/> :
                             !enabled ? <FdoEmptyState icon="lock" title={view.error ? 'Protected history unavailable' : 'Workspace memory is off'}
                                 description="Manage private notes and opt in to recording checked repairs for this workspace."
                                 action={<FdoButton primary onClick={() => go('memory')}>Open workspace memory</FdoButton>}/> :
                                 page === 'map' ? <KnowledgeMap key={view.token} {...{view, queue, go, target, context}}/> :
                                 page === 'history' ? <LearningHistory view={view} go={go}/> :
-                                page === 'inbox' ? <ReviewInbox {...{view, queue, go, target}} {...props}/> : children)}
+                                page === 'inbox' ? <ReviewInbox {...{view, queue, go, target, evidence}} {...props}/> : children)}
                     </React.Fragment>
                 </div>
             </main>

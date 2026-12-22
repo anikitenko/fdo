@@ -1,3 +1,4 @@
+import {verifiedProof} from '../ai/gateway/verifiedLessons';
 import {issueSource, issueSourceSchema} from './pluginIssueLearning';
 import {regressionGraph, relatedTests} from '../plugins/validation/regressionContext';
 import {readRepair, readRepairSchema} from './readContracts';
@@ -25,8 +26,8 @@ const capture = z.uuid();
 export const outcomeCommands = [
     z.strictObject({op: z.literal('captureState')}),
     z.strictObject({op: z.literal('regressionHints'), targets: z.array(z.string()).max(4096), tests: outcomeFiles,
-        files: outcomeFiles.optional(), assistantId: z.string().max(256).optional()}),
-    z.strictObject({op: z.literal('issueLearning'), files: outcomeFiles}),
+        repairPolicy:z.array(z.unknown()).max(3).optional(), files: outcomeFiles.optional(), assistantId: z.string().max(256).optional()}),
+    z.strictObject({op: z.literal('issueLearning'), repairPolicy:z.array(z.unknown()).max(3).optional(), files: outcomeFiles}),
     z.strictObject({op: z.literal('accepted'), capture, issueId: z.uuid().optional(), attemptId: z.string().max(256).optional(), task: z.string().min(1).max(256), step,
         assistantId: z.string().max(256).optional(), before: outcomeFiles, changes: outcomeFiles, scoped: z.boolean(), protectedTests: z.boolean()}),
     z.strictObject({op: z.literal('checked'), capture, id: z.uuid(), revision: count,
@@ -41,7 +42,7 @@ export const feedbackCommand = {feedback, correction: z.string().trim().max(500)
 // Keep the durable allowlist separate from the transient editor payload.
 // Neither paths nor diagnostic strings (which can contain source) go to SQLite.
 export const outcomeSchema = z.strictObject({
-    issue: issueSourceSchema.optional(),
+    issue: issueSourceSchema.optional(), verifiedRepair:verifiedProof.optional(),
     regression: z.strictObject({owners:z.array(digest), tests:z.array(z.strictObject({
         file:digest, version:digest, passed:z.boolean().optional(),
     }))}).optional(),
@@ -125,7 +126,9 @@ function accepted(data, entries, services, trace, receipt) {
     const proof = !issue && readRepair(before, changes, sdk);
     const testFiles = data.protectedTests ? relatedTests({graph:regressionGraph(before),
         targets:changes.map(file => file.path)}).map(row => row.file) : [];
+    const lesson=issue && data.protectedTests && data.scoped && receipt?.proof?.(data);
     const outcome = {
+        ...(lesson && lesson.before===baseline && lesson.after===candidate && {verifiedRepair:lesson}),
         ...(issue && {issue}),
         ...(testFiles.length && {regression: {owners:changes.map(file => hash(file.path)),
             tests:testFiles.map(file => ({file:hash(file.path), version:testKey(file)}))}}),

@@ -1,3 +1,4 @@
+import {VerifiedLesson} from './VerifiedLesson';
 import React, {useEffect, useState} from 'react';
 import {FdoButton, FdoStatusBadge} from '../common/FdoControls';
 import {FdoDisclosure} from '../common/FdoDisclosure';
@@ -9,7 +10,7 @@ const missing = {reason:'Learning evidence unavailable'};
 
 // A live view of retained outcomes. Checks and evidence remain revocable
 // in the host, even if this screen is never visited again.
-function useIssueLearning(getFiles, version) {
+export function useIssueLearning(getFiles, version, repairPolicy) {
     const agent = window.electron?.aiCodingAgent;
     const [view, setView] = useState();
     const [refresh, reload] = useState(0);
@@ -27,7 +28,7 @@ function useIssueLearning(getFiles, version) {
         void (async () => {
             const state = await agent.memory({op:'captureState'});
             if (!active) return;
-            const report = state?.capture ? await agent.memory({op:'issueLearning', files:
+            const report = state?.capture ? await agent.memory({op:'issueLearning', repairPolicy, files:
                 getFiles().map(({path, content}) => ({path,content}))}) :
                 state?.error ? missing : {reason:'Repair learning is off'};
             if (active) setView({version, revision, result:report?.error ? missing : report});
@@ -36,27 +37,35 @@ function useIssueLearning(getFiles, version) {
             active = false;
             subscriptions.forEach(unsubscribe => {if (typeof unsubscribe === 'function') unsubscribe();});
         };
-    }, [version, revision, refresh, agent]);
+    }, [version, revision, refresh, agent, JSON.stringify(repairPolicy)]);
     return view?.version === version && view?.revision === revision ? view?.result : null;
 }
 
-export function IssueLearningStatus({issue, getFiles}) {
-    const view = useIssueLearning(getFiles, issue.id + '/' + issue.revision);
+export function IssueLearningStatus({issue, getFiles,repairPolicy}) {
+    const view = useIssueLearning(getFiles, issue.id + '/' + issue.revision,repairPolicy);
     if (!view) return null;
     const evidence = view.lessons?.filter(row => row.issueId === issue.id && row.attempt === issue.attempts.at(-1)?.id);
     const note = evidence?.find(row => row.verified) || evidence?.at(-1);
+    if (['restricted','rejected'].includes(note?.engineering?.decision))
+        return <small role="status">Verified repair · Lesson reuse paused in Memory & Knowledge.</small>;
     return <small role="status">{note?.verified
         ? 'Verified repair · Local test guidance available in Memory & Knowledge.'
         : 'Learning skipped · ' + (view.reason || note?.reason || view.skipped || 'No retained repair evidence for this attempt.')}</small>;
 }
 
-export function IssueLearning({getFiles, token, onOpenPluginIssue, go, analytics = false, busy, submit}) {
-    const view = useIssueLearning(getFiles, token);
+export function IssueLearning({getFiles, token, repairPolicy, onOpenPluginIssue, go, analytics = false, busy, submit}) {
+    const view = useIssueLearning(getFiles, token,repairPolicy);
+    return <IssueEvidence {...{view, token, analytics, go, busy, submit, onOpenPluginIssue}}/>;
+}
+
+export function IssueEvidence({view, token, analytics, go, busy, submit, onOpenPluginIssue}) {
+    const [expanded,setExpanded]=useState({});
     if (!view) return null;
     const {counts, lessons, reason} = view;
     if (reason || !counts?.issues) return <small>{reason || 'No plugin repair attempts yet.'}</small>;
+    const pending=lessons.filter(row=>row.engineering?.decision==='pending').length;
     return <section aria-label="Plugin repair evidence" className={s.fact}>
-        <div className={s.row}><strong>Plugin repairs</strong><FdoStatusBadge tone="knowledge">Local</FdoStatusBadge></div>
+        <div className={s.row}><strong>Plugin repairs</strong><FdoStatusBadge tone="review">Local</FdoStatusBadge></div>
         <p>Repeated failures · {counts.recurring} of {counts.issues} {counts.issues === 1 ? 'issue' : 'issues'} · {counts.reopened} reopened</p>
         {analytics ? <>
             <div className={s.stats}>
@@ -71,8 +80,12 @@ export function IssueLearning({getFiles, token, onOpenPluginIssue, go, analytics
         </> : <>
             <small>Verified repairs prioritize related tests in this plugin. Each repair still needs fresh checks.</small>
             {!lessons.length && <p>{view.skipped || 'No retained repair evidence.'}</p>}
+            {!!pending && <p role="status">{pending} engineering {pending===1 ? 'lesson' : 'lessons'} awaiting review</p>}
             {lessons.map(row => <FdoDisclosure variant="compact" key={row.entryId}
+                expanded={!!expanded[row.entryId]}
+                onExpandedChange={open=>setExpanded(prev=>({...prev,[row.entryId]:open}))}
                 summary={(row.number ? 'Issue #' + row.number : 'Unavailable issue') + ' · ' + (row.reason || 'Verified repair')}>
+                {row.engineering && <VerifiedLesson key={token} {...{row,submit,busy}}/>}
                 <p>{row.criteria || 'Original criteria unavailable.'}</p>
                 <small>Attempt {row.attempt.slice(0,8)} · {row.verified ? 'Verified revision ' + row.verifiedRevision : 'Historical evidence'}</small>
                 {!!row.paths?.length && <p>{row.paths.join(' · ')}</p>}

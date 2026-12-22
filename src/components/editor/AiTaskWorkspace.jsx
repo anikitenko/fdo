@@ -187,6 +187,7 @@ export default function AiTaskWorkspace({workspace, eventDocument = document, vi
                 activity: {
                     ...task.activity,
                     isLoading: run.status === 'running',
+                    guideReviewPending: run.status === 'running' && !!task.activity.guideReviewPending,
                     unfinished: !!run.interrupted || ['paused', 'failed', 'stopped', 'interrupted'].includes(run.status),
                     needsReview: run.status === 'needs_review',
                     requestStopped: run.status === 'stopped',
@@ -391,7 +392,16 @@ export default function AiTaskWorkspace({workspace, eventDocument = document, vi
     const report = useCallback((id, activity) => {
         setTasks(previous => {
             const target = previous.find(task => task.id === id);
-            if (!target || target.issueLink) return previous;
+            if (!target) return previous;
+            if (target.issueLink) {
+                // Plugin Factory owns the run. The panel owns its approval
+                // dialogs, which must take precedence over Live activity.
+                const pending=!!activity.guideReviewPending;
+                if (pending===!!target.activity.guideReviewPending) return previous;
+                return previous.map(task=>task===target ? {...task,activity:{
+                    ...task.activity,guideReviewPending:pending,
+                }} : task);
+            }
             // Completion events sometimes omit their final clock. Inherit only
             // from this exact task's run, never from the foreground window.
             const sameRun = activity.runId != null && activity.runId === target.activity.runId;

@@ -26,6 +26,7 @@ function proposalStateLabel(state) {
 }
 
 export default function PluginIssueReview({
+    repairPolicy,
     issue,
     session,
     controller,
@@ -178,7 +179,7 @@ export default function PluginIssueReview({
             {issue.status ? ' · ' + issue.status.replaceAll('_', ' ') : ''}
             {current?.verificationHistorical ? ' · Previous verification is historical' : ''}
         </p>
-        {closed && <IssueLearningStatus issue={issue} getFiles={getFiles}/>}
+        {closed && <IssueLearningStatus repairPolicy={repairPolicy} issue={issue} getFiles={getFiles}/>}
         <div className={styles.together}>
             <FdoSectionGroup title="Original reproduction" icon="bug" className={styles.section}>
                 <p>{issue.observed || 'No reproduction text was saved.'}</p>

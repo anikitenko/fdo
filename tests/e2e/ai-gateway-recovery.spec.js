@@ -7,6 +7,7 @@ for (const [mode,title] of [
     ['solo-diagnosis','solo diagnosis uses measured evidence and still requires Apply'],
     ['peer-diagnosis','independent diagnosis agrees and reviews the checked repair'],
     ['disagree-diagnosis','conflicting diagnosis pauses without editing the workspace'],
+    ['lesson','verified normalization requires review, subscription and permission before transfer'],
     ['private','a weak visible pass still needs independent verification before Apply'],
     ['correct','one linked repair corrects a failing test before the developer applies it'],
     ['reject','a rejected correction returns to blocked Review without another request'],
@@ -30,13 +31,15 @@ for (const [mode,title] of [
                 if (diagnostic && /logic\.ts|export function|SKILL\.md|Addition incorrectly subtracts/.test(init.body))
                     throw Error('Extra workspace context reached diagnosis');
                 globalThis.calls.push({focused,diagnostic,review,advice,model,bytes:Buffer.byteLength(init.body),
+                    lesson:init.body.includes('String normalization. Trim outer whitespace'),
                     publicControl:init.body.includes('publicBaselineCheck'),
                     discarded:init.body.includes('discarded implementation'),
                     independent:init.body.includes('independent differential checks failed'),
                     retry:init.body.includes('Local verification data for attempt'),
                     alternate:init.body.includes('materially different algorithm'),
                     input:init.body.includes('[2,3]')});
-                const content = diagnostic ? JSON.stringify({
+                const content = scenario==='lesson' ? JSON.stringify({path:'/logic.ts',
+                    content:(focused ? globalThis.fixtureSource.split('\n')[0] : globalThis.fixtureSource).replace('return value;', 'return value.trim().toLowerCase();')}) : diagnostic ? JSON.stringify({
                     causes:[{cause:'wrong operation',supports:['E1'],contradicts:[]}],uncertainty:'medium',
                     alternative:scenario==='disagree-diagnosis' && model==='local-peer' ? 'preserve inputs' : 'correct branch',
                     verify:{observation:'E1',expect:'pass',preserve:'all'},
@@ -69,10 +72,19 @@ for (const [mode,title] of [
         const editor = await opening;
         await editor.waitForFunction(() => window.__editorTestApi?.getState().workspaceTreeIds.includes('/logic.ts')
             && window.__editorTestApi.getState().nodeModulesLoading === false);
-        const original = await editor.evaluate(({policy,diagnosis}) => {
+        const lesson=mode==='lesson';
+        const original = await editor.evaluate(({policy,diagnosis,lesson}) => {
             localStorage.setItem('fdo:assistant-policy:v1',JSON.stringify({retry:true,...policy}));
             const api = window.__editorTestApi;
             api.deleteFile('/SKILL.md');
+            if (lesson) {
+                const source='export function normalize(value: string) { return value; }\n'+api.getFileContent('/logic.ts');
+                api.createFile('/logic.ts',source);
+                api.createFile('/normalize.test.ts',"import test from 'node:test';\nimport assert from 'node:assert/strict';\n" +
+                    "import {normalize} from './logic';\ntest('labels', () => assert.equal(normalize(' Hi '), 'hi'));");
+                api.createSnapshot();
+                return source;
+            }
             const source = 'export function add(a: number, b: number) { return a - b; }\n' + api.getFileContent('/logic.ts');
             api.createFile('/logic.ts',source);
             api.createFile('/addition.test.ts',"import {test} from 'node:test';\nimport assert from 'node:assert/strict';\n" +
@@ -80,9 +92,9 @@ for (const [mode,title] of [
                 (diagnosis ? "\ntest('control', () => assert.equal(add(7, 0), 7));" : ''));
             api.createSnapshot();
             return source;
-        },{policy,diagnosis});
+        },{policy,diagnosis,lesson});
         let contractPath;
-        if (mode==='private') {
+        if (mode==='private' || lesson) {
             await editor.evaluate(async()=>{
                 const memory=window.electron.aiCodingAgent.memory;
                 const state=await memory({op:'read'});
@@ -92,7 +104,9 @@ for (const [mode,title] of [
             const {install}=require('../fixtures/plugin-issues/private-contracts.cjs');
             const root=await app.evaluate(({app})=>app.getPath('userData'));
             const workspace=await editor.evaluate(()=>window.__editorTestApi.getState().sandboxName);
-            contractPath=install(root,workspace,{version:1,source:'Hidden matrix',symbol:'add',path:'/logic.ts',seed:17,
+            contractPath=install(root,workspace,lesson ? {version:1,source:'Hidden matrix',symbol:'normalize',path:'/logic.ts',seed:17,
+                criteria:[{name:'Reference controls',kind:'differential',cases:[[["    TeST   ABC "],"test   abc"],[["   "],""]]}]} :
+                {version:1,source:'Hidden matrix',symbol:'add',path:'/logic.ts',seed:17,
                 criteria:[{name:'Reference controls',kind:'differential',cases:[[[398273,1],398274]]}]});
         }
         await app.evaluate((_, source) => { globalThis.fixtureSource = source; }, original);
@@ -101,8 +115,8 @@ for (const [mode,title] of [
         await editor.getByRole('tab',{name:/^AI Coding Assistant/}).click({modifiers:['Shift']});
         await button('Issues').click();
         await button('New issue').click();
-        await editor.getByLabel('Title',{exact:true}).fill('Addition incorrectly subtracts');
-        await editor.getByLabel('Acceptance criteria',{exact:true}).fill('Add two numbers correctly.');
+        await editor.getByLabel('Title',{exact:true}).fill(lesson ? 'Normalize labels' : 'Addition incorrectly subtracts');
+        await editor.getByLabel('Acceptance criteria',{exact:true}).fill(lesson ? 'Trim outer spaces and lowercase labels.' : 'Add two numbers correctly.');
         const paths = editor.getByLabel('File paths',{exact:true});
         await paths.fill('logi');
         await editor.getByRole('option',{name:'logic.ts',exact:true}).click();
@@ -114,6 +128,104 @@ for (const [mode,title] of [
         const issue = () => editor.evaluate(async () => (await window.electron.aiCodingAgent.pluginIssues({op:'list'})).issues[0]);
         await expect.poll(async () => (await issue()).status,{timeout:40000}).toBe('needs_review');
         if (!await button('Apply proposed changes').isVisible()) await button('Review changes').click();
+        if (lesson) {
+            await expect(button('Apply proposed changes')).toBeEnabled();
+            await button('Apply proposed changes').click();
+            await expect.poll(read,{timeout:20000}).toBe(original.replace('return value;', 'return value.trim().toLowerCase();'));
+            const checks=editor.getByLabel(/Manual check for/);
+            await expect(checks.first()).toBeEnabled();
+            for (let i=0;i<await checks.count();i++) {
+                await checks.nth(i).fill('Confirmed normalized labels.');
+                await editor.getByRole('button',{name:'Record manual check',exact:true}).nth(i).click();
+            }
+            await button('Confirm expected behavior').click();
+            await expect(button('Verify and close')).toBeEnabled();
+            await button('Verify and close').click();
+            await expect(button('Reopen issue')).toBeVisible();
+            await button('Memory & Knowledge').click();
+            const section=editor.getByLabel('Knowledge section',{exact:true});
+            if (await section.isVisible()) await section.selectOption('inbox');
+            else await editor.getByRole('button',{name:/^Review inbox/}).click();
+            const evidence=editor.getByRole('region',{name:'Plugin repair evidence'});
+            await expect(evidence).toContainText('1 engineering lesson awaiting review');
+            await evidence.getByRole('button',{name:/Issue #1 · Verified repair/}).click();
+            const panel=editor.getByRole('region',{name:'Verified engineering lesson'});
+            await expect(panel).toContainText('String normalization');
+            await expect(panel).not.toContainText('Hidden matrix');
+            await panel.evaluate(node=>node.scrollIntoView({block:'start'}));
+            await editor.screenshot({path:test.info().outputPath('verified-lesson.png'),scale:'css'});
+            await button('Approve locally').click();
+            await expect(button('Review broader reuse')).toBeVisible();
+            await button('Review broader reuse').click();
+            const audience=panel.getByRole('combobox',{name:'Audience'});
+            await expect(audience).toHaveValue('Private');
+            await audience.selectOption('FinOps');
+            await button('Preview exact guidance').click();
+            await button('Approve sharing').click();
+            const shared=editor.getByRole('button',{name:/Shared on this device/});
+            await expect(shared).toBeVisible();
+            await shared.click();
+            await expect(button('Withdraw sharing')).toBeVisible();
+            // A different workspace subscribes to this domain. Match the exact
+            // public source, tests and independent suite, then ask before send.
+            const second=app.waitForEvent('window');
+            await home.evaluate(()=>window.electron.system.openEditorWindow({name:'Label formatting',template:'utility'}));
+            const target=await second;
+            await target.waitForFunction(()=>window.__editorTestApi?.getState().workspaceTreeIds.includes('/logic.ts') &&
+                window.__editorTestApi.getState().nodeModulesLoading===false);
+            const testSource=await editor.evaluate(()=>window.__editorTestApi.getFileContent('/normalize.test.ts'));
+            const guide=await editor.evaluate(()=>window.__editorTestApi.getFileContent('/AGENTS.md'));
+            const targetName=await target.evaluate(async({original,testSource,guide})=>{
+                const api=window.__editorTestApi;
+                api.deleteFile('/SKILL.md');
+                api.createFile('/AGENTS.md',guide);
+                api.createFile('/logic.ts',original);
+                api.createFile('/normalize.test.ts',testSource);
+                api.createSnapshot();
+                const memory=window.electron.aiCodingAgent.memory;
+                for (const command of [{op:'configure',enabled:true},{op:'learning',enabled:true},{op:'subscribe',audiences:['FinOps']}]) {
+                    const result=await memory({...command,token:(await memory({op:'read'})).token});
+                    if (result.error) throw Error(result.error);
+                }
+                return api.getState().sandboxName;
+            },{original,testSource,guide});
+            const {install}=require('../fixtures/plugin-issues/private-contracts.cjs');
+            install(await app.evaluate(({app})=>app.getPath('userData')),targetName,
+                JSON.parse(require('node:fs').readFileSync(contractPath,'utf8')));
+            const choose=name=>target.getByRole('button',{name,exact:true}).first().click();
+            await target.getByRole('tab',{name:/^AI Coding Assistant/}).click({modifiers:['Shift']});
+            await choose('Issues');
+            await choose('New issue');
+            await target.getByLabel('Title',{exact:true}).fill('Normalize new labels');
+            await target.getByLabel('Acceptance criteria',{exact:true}).fill('Lowercase and trim labels.');
+            await target.getByLabel('File paths',{exact:true}).fill('logic.ts');
+            for (const name of ['Save issue','Open issue','Ask AI to fix','Review brief','Confirm linked task']) await choose(name);
+            const consent=target.getByRole('dialog',{name:'Share a library lesson?'});
+            const preview=consent.getByRole('region',{name:'Reference preview'});
+            await expect(preview).toContainText('String normalization',{timeout:10000});
+            await expect(preview).not.toContainText('Hidden matrix');
+            await expect(preview).not.toContainText('normalize.test.ts');
+            await expect.poll(()=>preview.evaluate(node=>node.nextElementSibling.getBoundingClientRect().top-
+                node.getBoundingClientRect().bottom)).toBeGreaterThanOrEqual(8);
+            await expect(target.getByTestId('ai-agent-status-popover')).toBeHidden();
+            await expect(target.getByTestId('ai-agent-status-trigger')).toBeDisabled();
+            await target.screenshot({path:test.info().outputPath('lesson-consent.png'),scale:'css'});
+            expect(await app.evaluate(()=>globalThis.calls.map(row=>row.lesson))).toEqual([false]);
+            await consent.getByRole('button',{name:/Share this reference/}).click();
+            await expect.poll(()=>app.evaluate(()=>globalThis.calls.map(row=>row.lesson))).toEqual([false,true]);
+            await expect.poll(async()=>target.evaluate(async()=>
+                (await window.electron.aiCodingAgent.pluginIssues({op:'list'})).issues[0].status),
+                {timeout:20000}).toBe('needs_review');
+            const apply=target.getByRole('button',{name:'Apply proposed changes',exact:true}).first();
+            if (!await apply.isVisible()) await choose('Review changes');
+            await expect(apply).toBeEnabled();
+            expect(await target.evaluate(()=>window.__editorTestApi.getFileContent('/logic.ts'))).toBe(original);
+            await editor.bringToFront();
+            await button('Withdraw sharing').click();
+            await expect(button('Review broader reuse')).toBeVisible();
+            expect(await app.evaluate(()=>globalThis.calls)).toHaveLength(2);
+            return;
+        }
         if (diagnosis) {
             const blocked=mode==='disagree-diagnosis';
             if (!blocked) await editor.getByText('Validated proposal · ready for review').click();
