@@ -109,14 +109,14 @@ function grade(task, edit, { fresh = false } = {}) {
 }
 // Counterfactual examples use only the trusted public client and fixed
 // synthetic inputs. Never sample the hidden oracle or grade another edit.
-function publicBehavior(task) {
+function publicBehavior(task, inspect) {
     const { load, failure } = compile({ 'client.ts': task.files['client.ts'] });
     if (failure) return;
     const client = load('client');
     const before = ['31', 'held'];
     const inputs = ['17', 'MiX ed/002'];
-    const sample = (name, key) => {
-        const log = [...before];
+    const sample = (name, key, initial = before) => {
+        const log = [...initial];
         try {
             const value = client[name](key, log);
             return { returned: value === undefined ? { missing: true } : value, after: log };
@@ -124,6 +124,7 @@ function publicBehavior(task) {
             return { threw: true, after: log };
         }
     };
+    inspect?.(sample);
     const operations = Object.keys(client)
         .sort()
         .map((name) => ({ name, samples: inputs.map((key) => sample(name, key)) }));

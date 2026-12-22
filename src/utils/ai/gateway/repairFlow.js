@@ -25,6 +25,8 @@ const summary = ({staged, destination, dispatch, ...publicState}) => publicState
 function evidenceReport(focus) {
     const example = focus.examples?.[0];
     return {mode:focus.verified ? 'replayed' : focus.reason || 'uncertain',
+        ...(focus.contract && {contract:{samples:focus.contract.samples, checked:focus.contract.checked,
+            conflict:!!focus.contract.contrast}}),
         before:focus.before, bytes:focus.bytes, start:example?.start, end:example?.end, measured:!!example?.measured};
 }
 

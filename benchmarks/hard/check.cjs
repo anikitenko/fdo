@@ -551,3 +551,40 @@ test('rejected envelopes preserve behavioral evidence and never enter the graded
     assert.deepEqual(calls[2].contrast,calls[1].contrast);
     assert.doesNotMatch(JSON.stringify({calls,result}),/private_input/);
 });
+
+test('semantic profiles depend on the public implementation, independent of private grades or task identity', () => {
+    const { files, issue } = tasks[6][1];
+    const view = baseline({files, issue}).counterfactual;
+    assert.deepEqual(view.observations.map(o=>o.representation), ['UTC day','civil day','full timestamp']);
+    const changed = {...files, 'client.ts':files['client.ts'].replace('return key.slice(0,10);','return key;')};
+    const after = baseline({files:changed, issue}).counterfactual;
+    assert.equal(after.observations[1].representation,'full timestamp');
+    assert.doesNotMatch(JSON.stringify(view), /blue|sentinel|expected|verified|reference|2032/);
+    assert.equal(baseline({files, issue:'Format a label'}).counterfactual, undefined);
+});
+
+test('state counterfactuals isolate repetition, distinct events, sign and preserved state on fresh logs', () => {
+    const evidence = index => baseline(tasks[index][1]).counterfactual.observations;
+    const replay = evidence(3);
+    assert.equal(replay.filter(o=>o.repeatStable && o.distinctAppends).length, 1);
+    const ledger = evidence(4);
+    assert.equal(ledger.filter(o=>o.oppositeAdjustments && o.preservedOtherState).length, 1);
+    assert.deepEqual(evidence(3),replay);
+    assert.deepEqual(evidence(4),ledger);
+});
+
+test('a measured rejection carries its public relation forward without extra calls or oracle comparisons', async () => {
+    const task = tasks[6][1];
+    const calls = [];
+    const result = await trial(await loadHost(), task, input => {
+        calls.push(input);
+        return {field:'statement_ref', operation:calls.length === 1 ? 'Statement_v2' : 'Statement_v1'};
+    }, 2);
+    assert.equal(result.calls,2);
+    assert.equal(result.contrasted,3);
+    assert.equal(result.success,true);
+    assert.deepEqual(calls[0].counterfactual, calls[1].counterfactual);
+    assert.equal(calls[0].contrast,undefined);
+    assert.deepEqual(calls[1].contrast.rejectedOperation,calls[0].counterfactual.observations[2]);
+    assert.doesNotMatch(JSON.stringify(calls[1].contrast),/blue|sentinel|expected|verified|reference/);
+});

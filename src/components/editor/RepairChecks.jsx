@@ -68,6 +68,10 @@ function RepairEvidence({evidence}) {
         <p>{mode === 'replayed' && before === bytes ? 'The original input reproduced the failure.' : explanations[mode]}</p>
         {start && <p>Candidate lines {start}–{end} · {measured ? 'Test coverage and direct call' : 'Direct call, cause uncertain'}</p>}
         {before > bytes && <p>Reproduction input · {before} → {bytes} bytes</p>}
+        {evidence.contract && <p>Inferred from {evidence.contract.samples} public examples · {evidence.contract.checked} additional
+            {evidence.contract.checked === 1 ? ' comparison' : ' comparisons'}.
+            {evidence.contract.conflict ? ' A prediction differed from the observed result.' : ' No disagreement observed.'}
+            {' '}These predictions are advisory.</p>}
         <p>The complete test suite is still required.</p>
     </FdoDisclosure>;
 }

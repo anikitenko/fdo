@@ -28,6 +28,7 @@ function fingerprint(api) {
         '../../src/utils/ai/gateway/transportDeadline.cjs',
         '../../src/utils/ai/gateway/structuredRepair.cjs',
         '../../src/utils/ai/gateway/bindingEvidence.cjs',
+        '../../src/utils/ai/gateway/contractInference.cjs',
         '../../src/utils/ai/gateway/semanticRepair.cjs',
         '../../src/utils/ai/gateway/candidateSearch.cjs',
         '../../src/utils/plugins/security/pluginAssistantIsolation.js',
@@ -80,10 +81,21 @@ function separatingExamples(examples, names) {
 }
 function baseline(task) {
     const allowed = bindingChoices(task.files['client.ts'], task.files['model.ts'], 'Event');
-    const evidence = analyzeBindings([task.files['model.ts'], task.files['client.ts']], task.issue, allowed);
+    // Only the fixed public synthetic client can be executed here. The editor
+    // models a closed set of projections without loading workspace code.
+    let observe;
+    const examples = publicBehavior(task, (sample) => {
+        observe = sample;
+    });
+    const evidence = analyzeBindings(
+        [task.files['model.ts'], task.files['client.ts']],
+        task.issue,
+        allowed,
+        observe,
+    );
     const guidance = evidence.hypotheses ? ' ' + uncertaintyInstruction : '';
     if (evidence.hypotheses?.operation) {
-        evidence.observations = separatingExamples(publicBehavior(task), evidence.hypotheses.operation.choices);
+        evidence.observations = separatingExamples(examples, evidence.hypotheses.operation.choices);
     }
     return {
         issue: task.issue,
@@ -125,6 +137,7 @@ async function trial(api, task, solver, maxRequestsPerTask, { arm = 'recovery', 
         incomplete,
         linked: base.links.length,
         uncertainAxes: Object.keys(base.hypotheses || {}),
+        contrasted: base.counterfactual?.observations.length ?? 0,
         targeted: (base.observations?.length ?? 0) + (contrast?.targets.length ?? 0),
         digest: digest(JSON.stringify(base)),
     });
@@ -228,6 +241,14 @@ async function trial(api, task, solver, maxRequestsPerTask, { arm = 'recovery', 
                 examples: publicBehavior(task),
                 dispatch: { event, before, alternatives: neighbors, pipelines },
             };
+            if (base.counterfactual) {
+                const observed = base.counterfactual.observations.find((row) => row.operation === edit.operation);
+                if (observed) {
+                    contrast.rejectedOperation = observed;
+                    feedback +=
+                        ' Reconsider the measured operation against the inferred relation. A field change cannot fix an incompatible output representation. Inference is tentative and must yield to explicit requirements.';
+                }
+            }
             const examples = contrast.examples;
             contrast.targets = separatingExamples(
                 examples,
@@ -319,7 +340,7 @@ async function run({
             }
     const totalRequests = setup.requests + rows.reduce((total, r) => total + r.calls, 0);
     return {
-        version: 10,
+        version: 11,
         setupSynthesized,
         synthesized: setupSynthesized + rows.reduce((n, r) => n + r.synthesized, 0),
         setupEvaluations,

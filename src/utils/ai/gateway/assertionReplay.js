@@ -63,6 +63,12 @@ function value(node, env, step, depth=0) {
     }
 }
 
+export function evaluateReturn(fn,args,step) {
+    if (fn.async || fn.generator || fn.params.length !== args.length || fn.body?.body.length !== 1 ||
+        fn.body.body[0].type !== 'ReturnStatement' || fn.params.some(p=>p.type!=='Identifier')) unsafe();
+    return scalar(value(fn.body.body[0].argument, new Map(fn.params.map((p,i)=>[p.name,args[i]])), step));
+}
+
 const statements = node => node.type === 'BlockStatement' ? node.body : [node];
 const measure = values => Buffer.byteLength(showInput(values));
 
@@ -77,10 +83,7 @@ export function replayAssertion({body, implementation, calls, pair, maxSteps=120
     const compute = args => {
         step();
         if (--maxChecks < 0) refuse('limit');
-        const fn = implementation;
-        if (fn.async || fn.generator || fn.params.length !== args.length || fn.body?.body.length !== 1 ||
-            fn.body.body[0].type !== 'ReturnStatement' || fn.params.some(p=>p.type!=='Identifier')) unsafe();
-        return scalar(value(fn.body.body[0].argument, new Map(fn.params.map((p,i)=>[p.name,args[i]])), step));
+        return evaluateReturn(implementation,args,step);
     };
     let found, tableBytes=0;
     // Perturb only the binding consumed directly by both operands of the

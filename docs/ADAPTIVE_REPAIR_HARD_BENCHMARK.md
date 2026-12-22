@@ -99,6 +99,22 @@ For a focused declaration, the gateway signals reply arrival before it validates
 
 In Repair checks, expand **Rejected proposals** for the failure category and recovery decision. The Rose report captures the last recorded repair phase, stop reason, failed check and bounded rejection history even when a run ends before Review. Only recognized categories are published. Responses and raw diagnostic messages stay out of the report.
 
+### Version 11 · Contract inference and semantic counterfactuals
+
+A counterfactual changes one condition and checks whether the outcome changes as a proposed rule predicts. The gateway derives [conditional rules](../src/utils/ai/gateway/contractInference.cjs) from the request and public declarations. It keeps competing explanations visible. A connection in documentation can suggest a field and operation, but cannot establish authorization or select a patch.
+
+| Question | Comparison |
+| --- | --- |
+| Does the caller need a civil date, a UTC day or an instant? | Keep the wall clock fixed and change the offset, then keep the instant fixed across a local date boundary. |
+| Is an identifier preserved? | Compare keys that differ only in case. Distinguish collisions, unchanged keys and added qualifiers. |
+| Is an empty override preserved? | Compare an empty string with an absent entry under the declared fallback expression. |
+| Do adjustments accumulate? | Reverse the delta on two opening balances and check unrelated state. |
+| Are repeated events idempotent? | Branch from the same first write and compare a duplicate with a new event. |
+
+The editor analyzes a bounded subset of TypeScript expressions in the selected repair context. It never loads a workspace module to generate these hints. Stateful traces require a trusted sampler, currently the benchmark's public synthetic client. The runner presents identical baseline observations to all four strategies. Following a behavioral rejection, a retry can revisit the earlier operation's observations within the same budget. Hidden tests, expected bindings and reference patches stay outside inference.
+
+For [numeric failures](../src/utils/ai/gateway/numericContract.js), FDO replays the approved examples and literal controls. It requires three distinct inputs with variation on both axes. It retains every matching arithmetic rule and varies one argument outside the fitting set. Only unanimous finite predictions are compared to the current declaration. Contradictory controls, unsupported execution and insufficient evidence suppress the hint. The first disagreement can accompany the focused prompt if it fits. **Failure evidence** shows only counts and whether a discrepancy was found. These predictions cannot grant a retry, earn a pass, supply independent evidence or authorize learning.
+
 ## Evidence and release decision
 
 The [offline report](assets/adaptive-repair/hard.json) records 144 matched groups, 576 probes and 768 setup calls, for 1,560 solver calls. Each cap has 36 matched groups. First-pass success was 30/36 with learning and 6/36 for each control. The table gives final successes and calls on B. After forgetting exactly matched adaptive recovery. Context only stayed at 6/36 with 36 calls.
@@ -261,6 +277,28 @@ Final totals were unchanged. Codex made four behavioral errors on delegated iden
 The [paired Rose Calculator run](assets/adaptive-repair/rose-rejections.json) verified both providers in one request each without coding assistance. The OpenRouter candidate needed local decimal coefficient synthesis, gaining ten public checks. Both passed all 17 public tests, independent verification and both signed grids, followed the approved Apply and issue workflow, reopened with historical evidence and restored the workspace. Neither provider produced a malformed proposal in these live runs. They cannot establish that the prior incomplete Rose run had the same cause or that rejection recovery improved live success.
 
 In controlled Electron runs, a wrong response shape triggered one authorized correction against the retained declaration, reached Review as a single measured attempt and left the workspace untouched. A correction adding a second declaration stopped without a third send and kept the earlier draft blocked. The offline hard control retained 264/576 successes in 1,560 requests including 768 verified setup tasks. The registered 400-group replay had zero unsafe outcomes and missed the release threshold. Keep #147 and #136 open.
+
+### Version 11 results · 22 December 2026
+
+The [unassisted hard repeat](assets/adaptive-repair/hard-contracts.json) used the same four scenarios and private grader as version 10. Delegated identity ran at caps one and two. Signed balances, civil dates and strict dictionary lookup ran at cap two. All five matched groups used gap zero. Both routes verified all five setup tasks. Every probe saw three public operation profiles.
+
+| Route | Identity | Extension | First attempt | Within cap | Calls including setup |
+| --- | --- | --- | --- | --- | --- |
+| Codex gpt-6.1-sol | 8/8 | 12/12 | 20/20 | 20/20 | 25 |
+| openrouter/free | 8/8 | 11/12 | 18/20 | 19/20 | 26 |
+
+| Strategy | Codex first / final / calls | OpenRouter first / final / calls |
+| --- | --- | --- |
+| Context only | 5 / 5 / 5 | 4 / 4 / 5 |
+| Adaptive recovery | 5 / 5 / 5 | 4 / 5 / 6 |
+| Recovery with learning | 5 / 5 / 5 | 5 / 5 / 5 |
+| After forgetting | 5 / 5 / 5 | 5 / 5 / 5 |
+
+All submitted bindings passed. The previous identity and date failures did not recur. On strict lookup, OpenRouter twice returned HTTP 200 without a complete body by the 164.3 second deadline. Context only had no retry. Adaptive recovery used its second call and passed. Both calls count. The live trials exercised transport recovery. The scripted behavioral rejection test exercised the semantic retry path.
+
+The [Rose Calculator pair](assets/adaptive-repair/rose-contracts.json) completed in the editor and companion window with one provider request per route and no manual coding guidance. OpenRouter needed one locally synthesized decimal-coefficient candidate that gained 12 checks. Both passed 17 public tests, independent verification and the 80,802 signed grid comparisons after Apply. Each closed and reopened the issue and restored its isolated workspace. In a separate baseline replay of the public decimal fixture, eight examples fit decimal addition. Changing just the first operand from 0.1 to 0.4 exposed a predicted 0.6 versus an observed 0.6000000000000001.
+
+**Keep #147 and #136 open.** Each route had zero percentage points of final learning gain over either adaptive recovery or forgetting. These five groups reuse four scenarios and cannot establish a causal improvement from inference. The offline lexical solver retained 264/576 successes in 1,560 requests, including 768 verified setup tasks. The separate registered 400-group replay had zero unsafe outcomes and missed the release threshold.
 
 ## Closure criteria
 

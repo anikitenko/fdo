@@ -67,6 +67,7 @@ const flow = z.strictObject({
     transition: id, dispatch: id.optional(), round: count, destination: id,
     baseline: z.enum(['pending','unavailable','passing','failing']),
     evidence: z.strictObject({
+        contract:z.strictObject({samples:count, checked:count, conflict:z.boolean()}).optional(),
         mode:z.enum(['replayed','unsupported','limit','mismatch','missing','uncertain','omitted']),
         start:count.optional(), end:count.optional(), before:count.optional(), bytes:count.optional(), measured:z.boolean(),
     }).optional(),

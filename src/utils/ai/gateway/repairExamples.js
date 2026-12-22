@@ -1,3 +1,4 @@
+import {numericContract} from './numericContract';
 import {numericGuidance} from './repairBehavior';
 import {validateBindings} from './structuredRepair.cjs';
 import {parse} from '@babel/parser';
@@ -220,10 +221,14 @@ export function focusedFailure({workspace, files, results, selection, references
     }
     const unresolved = comparisons.filter(pair=>!examples.some(example=>example.test===pair.test &&
         example.expected===pair.expected && example.actual===pair.actual));
-    let operations;
-    try { operations = observedOperations(locate(draft,first.symbol).declaration.body); }
+    let operations, contract;
+    try {
+        const declaration=locate(draft,first.symbol).declaration;
+        operations=observedOperations(declaration.body);
+        if (performance.now()<deadline && !unresolved.length) contract=numericContract(declaration,examples,invariants);
+    }
     catch { /* Strategy hints are optional. */ }
-    return {path:draft.path, symbol:first.symbol, examples, invariants, originalChecks:[...originalChecks], operations, comparisons:unresolved, reason:first.reason,
+    return {path:draft.path, symbol:first.symbol, examples, invariants, ...(contract && {contract}), originalChecks:[...originalChecks], operations, comparisons:unresolved, reason:first.reason,
         verified:first.verified, before:first.before, bytes:first.bytes, measured:first.measured};
 }
 
@@ -377,6 +382,13 @@ export function correctionPrompt({focus, source, identity, goal, feedback, budge
     if (focus.verified && focus.discarded===undefined) {
         const guidance = numericGuidance(focus);
         if (guidance && measure([...lines,guidance])<=budget) lines.push(guidance);
+    }
+    if (focus.contract && focus.verified && !focus.controlsOnly) {
+        const relation = JSON.stringify({inferredContract:focus.contract,
+            measuredOn:focus.discarded?'discarded implementation':'current implementation',
+            diagnosticOnly:'Compare the changed argument. Predictions are hypotheses. Follow the approved behavior and original tests.'});
+        if (measure([...lines,relation])<=budget) lines.push(relation);
+        else omitted++;
     }
     if (!included || measure(lines)>budget) {
         throw Object.assign(new Error('The required function, failure evidence and reply do not fit. ' +

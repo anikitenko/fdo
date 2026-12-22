@@ -1,4 +1,5 @@
 'use strict';
+const { inferContract } = require('./contractInference.cjs');
 const { parse } = require('@babel/parser');
 
 // Public declarations may connect an input to a transformation even when
@@ -15,7 +16,8 @@ function documented(node) {
     if (comment?.type !== 'CommentBlock' || !comment.value.startsWith('*')) return new Set();
     return words(comment.value.split('@')[0]);
 }
-function analyzeBindings(sources, issue = '', allowed) {
+function analyzeBindings(sources, issue = '', allowed, observe) {
+    const bodies = new Map();
     const empty = { links: [] };
     const fields = new Map(),
         operations = new Map();
@@ -26,11 +28,21 @@ function analyzeBindings(sources, issue = '', allowed) {
     try {
         for (const source of sources) {
             const ast = parse(source, { sourceType: 'module', plugins: ['typescript', 'jsx'] });
+            // Enable Date projections only in modules with no possible
+            // top-level value binding other than named exported functions.
+            const allowDate = ast.program.body.every(
+                (n) =>
+                    n.type === 'ExportNamedDeclaration' &&
+                    (['TSTypeAliasDeclaration', 'TSInterfaceDeclaration'].includes(n.declaration?.type) ||
+                        (n.declaration?.type === 'FunctionDeclaration' && n.declaration.id?.name !== 'Date')),
+            );
             for (const node of ast.program.body) {
                 if (node.type !== 'ExportNamedDeclaration') continue;
                 const d = node.declaration;
-                if (d?.type === 'FunctionDeclaration' && d.body && d.params.length)
+                if (d?.type === 'FunctionDeclaration' && d.body && d.params.length) {
                     add(operations, d.id.name, node);
+                    bodies.set(d.id.name, { fn: d, allowDate });
+                }
                 const members =
                     d?.type === 'TSInterfaceDeclaration'
                         ? d.body.body
@@ -108,7 +120,12 @@ function analyzeBindings(sources, issue = '', allowed) {
         const names = [...map.keys()].filter((name) => hits(map.get(name)) === score).sort();
         if (names.length > 1) hypotheses[role] = { reason: score ? 'tied' : 'unspecified', choices: names };
     }
-    return { links: ranked, ...(Object.keys(hypotheses).length ? { hypotheses } : {}) };
+    const contract = inferContract({ request, fields, operations, links: ranked, bodies, observe });
+    return {
+        links: ranked,
+        ...(contract && { counterfactual: contract }),
+        ...(Object.keys(hypotheses).length ? { hypotheses } : {}),
+    };
 }
 
 function bindingEvidence(sources, issue) {

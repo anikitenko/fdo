@@ -93,12 +93,15 @@ export function workspaceRepairContext(targetPath, existingFiles, completedFiles
     // test descriptions to suggest a binding. Drop oversized optional hints.
     const declarations = goal && !compact && !isTest ? [target, ...related].filter(file =>
         /\.[cm]?tsx?$/.test(file.path) && !isGeneratedTestFile(file.path)) : [];
-    const {links, hypotheses} = declarations.length > 1 && declarations.reduce((n,file)=>n+file.content.length,0)<=64000
+    const {links, hypotheses, counterfactual} = declarations.length > 1 && declarations.reduce((n,file)=>n+file.content.length,0)<=64000
         ? analyzeBindings(declarations.map(file=>file.content), goal) : {links:[]};
     const linkHint = links.length ? instruction + '\nPossible declaration links: ' + JSON.stringify(links) : '';
     const alternatives = hypotheses ? uncertaintyInstruction + '\nCompeting choices: ' + JSON.stringify(hypotheses) : '';
-    const combined = [linkHint,alternatives].filter(Boolean).join('\n');
-    const hint = combined.length <= 1024 ? combined : linkHint;
+    const contrast = counterfactual ? 'Conditional contract checks (diagnostic only) ' + JSON.stringify({hypotheses:counterfactual.hypotheses, observations:counterfactual.observations}) : '';
+    const hint = [linkHint,contrast,alternatives].filter(Boolean).reduce((prior,item)=>{
+        const combined = prior ? prior + '\n' + item : item;
+        return combined.length <= 1024 ? combined : prior;
+    },'');
     return `DIRECT REPAIR CONTRACT EVIDENCE
 ${compact ? 'Dependency excerpts may omit implementation details. Never infer missing behavior from an omission.' : ''}
 ${hint && hint.length <= 1024 ? hint + '\n' : ''}These are the latest candidate sources, including pending dependencies, test assertions and explicitly named candidate assets read by tests. Completed repairs override original versions. This is reference source, not permission to edit these files in this response.
