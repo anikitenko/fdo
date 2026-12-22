@@ -14,7 +14,7 @@ export function candidateValidator({workspace, task, newPlugin = isNewPluginCrea
     return async files => {
         assertActive();
         const errors = [];
-        let checks = [], observations = [], results, coverageByTest;
+        let checks = [], observations = [], results, coverageByTest, testTimedOut;
         const checked = run => async (...args) => {
             if (beforeCheck) await beforeCheck('checks');
             assertActive();
@@ -40,7 +40,11 @@ export function candidateValidator({workspace, task, newPlugin = isNewPluginCrea
                     catch (error) { return {success: false, error: error.message}; }
                 }),
                 runTests: checked(({latestContent}) => runPluginWorkspaceTests(latestContent,testOptions)),
-                onTestResults: report => { results = report?.results; coverageByTest = report?.coverageByTest; },
+                onTestResults: report => {
+                    results = report?.results;
+                    coverageByTest = report?.coverageByTest;
+                    testTimedOut = report?.timedOut === true;
+                },
                 onVerification: report => {
                     if (report.observations) observations = report.observations;
                     checks = [source, ...report.checks.map(({id, label, status}) =>
@@ -52,6 +56,6 @@ export function candidateValidator({workspace, task, newPlugin = isNewPluginCrea
             errors.push(error.message || 'Candidate validation failed.');
         }
         assertActive();
-        return {checks, ...(beforeCheck && {results,coverageByTest}), ...(observation && {observations}), errors: errors.slice(0, 8).map(error => maskPromptSecrets(String(error)).slice(0, 700))};
+        return {checks, ...(beforeCheck && {results,coverageByTest,...(testTimedOut && {testTimedOut})}), ...(observation && {observations}), errors: errors.slice(0, 8).map(error => maskPromptSecrets(String(error)).slice(0, 700))};
     };
 }

@@ -70,7 +70,10 @@ const flow = z.strictObject({
     suite: id.optional(), measured: z.boolean().optional(), rolledBack: z.boolean().optional(),
     retained: count, fixed: count, broken: count, remaining: count,
     // Persist an unvalidated result separately from the strongest measured draft.
-    search: z.strictObject({evaluated:count, selected:count, gained:count}).optional(),
+    search: z.strictObject({evaluated:count, selected:count, gained:count,
+        synthesized:count.optional(), algorithmSelections:count.optional(), timedOutDrafts:count.optional(),
+        lastAlgorithm:z.enum(['decimal coefficients','compensated summation']).optional(),
+    }).optional(),
     staged: z.array(proposal).optional(),
 });
 const repair = z.strictObject({

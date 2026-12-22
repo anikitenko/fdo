@@ -222,13 +222,13 @@ export async function runRepairFlow({task, workspace, destination, assertActive,
             await guard('read');
             let search;
             if (!resumed && baselineFocus?.verified && !focus?.controlsOnly && budget && !canRecover() &&
-                !task.record.repair.questions.length && result.results?.some(row=>row.passed===false)) {
+                !task.record.repair.questions.length && (result.testTimedOut || result.results?.some(row=>row.passed===false))) {
                 const authorizeSearch = async () => {
                     await guard('retry');
                     await guard('checks');
                     if (rankingValid && !rankingValid()) throw Object.assign(new Error('Repair inputs changed.'),{pause:true});
                 };
-                const failure = focusedFailure({workspace,files,results:result.results,selection,references,
+                const failure = result.testTimedOut ? baselineFocus : focusedFailure({workspace,files,results:result.results,selection,references,
                     coverageByTest:result.coverageByTest});
                 if (failure.symbol===baselineFocus.symbol && failure.path===baselineFocus.path) {
                     search = await exploreRepair({workspace,files,result,budget,state:task.record.repair,
@@ -243,7 +243,11 @@ export async function runRepairFlow({task, workspace, destination, assertActive,
                 if (search?.evaluated) {
                     const counts = {evaluated:(flow.search?.evaluated || 0)+search.evaluated,
                         selected:(flow.search?.selected || 0)+Number(!!search.best),
-                        gained:(flow.search?.gained || 0)+search.gained};
+                        gained:(flow.search?.gained || 0)+search.gained,
+                        timedOutDrafts:(flow.search?.timedOutDrafts || 0)+Number(!!result.testTimedOut),
+                        synthesized:(flow.search?.synthesized || 0)+search.synthesized,
+                        algorithmSelections:(flow.search?.algorithmSelections || 0)+Number(!!search.best?.algorithm),
+                        lastAlgorithm:search.best?.algorithm ?? flow.search?.lastAlgorithm};
                     if (search.best) ({files,result}=search.best);
                     // A local transformation is not evidence for ranking a model's
                     // response. Persist the exact bytes before independent review.
@@ -427,8 +431,9 @@ export async function runRepairFlow({task, workspace, destination, assertActive,
             const runtimeFailure = attempt.behavior && !focus.controlsOnly && focus.examples?.some(example=>
                 result.observations.some(row=>row.origin==='runner' && row.category==='runtime' && row.check===example.check));
             feedback = [recoveryFacts(flow,facts), strategyInstruction(plan.action),
-                search?.evaluated && 'Locally checked ' + search.evaluated + ' single edits. ' +
-                    (search.best ? 'Selected a variant passing ' + search.gained + ' more public checks than the draft.' :
+                search?.fromCheckpoint && 'The submitted draft exceeded the test time limit. All local comparisons use the retained checkpoint.',
+                search?.evaluated && 'Locally checked ' + search.evaluated + ' alternatives including ' + search.synthesized + ' whole algorithms. ' +
+                    (search.best ? 'Selected a variant passing ' + search.gained + ' more public checks than the comparison base.' :
                         'None improved both the draft and checkpoint without a regression.'),
                 search?.contrast && !search.best && 'Best public comparison against the draft used ' +
                     search.contrast.kind + '. Checks gained ' + search.contrast.gained + ', lost ' + search.contrast.lost +

@@ -61,6 +61,12 @@ The initial prompt, advice rules, response format and provider budgets stay the 
 
 The [Rose study](ADAPTIVE_REPAIR_BENCHMARK.md) exercises the application's full public checks and independent verification. The dispatch benchmark has no public oracle for choosing a winner. Its measurements guide the next submission and cannot replace it.
 
+### Whole-pipeline synthesis
+
+Version 7 keeps the two-stage dispatch contract. After an eligible behavioral failure, FDO also combines a different field reader with a different client operation. Every unsubmitted pairing now has a public trace, including pairs that could never be reached by changing just one stage of the failed submission. Each pairing runs in isolation. The private grader still sees only actual submissions. The model must infer the required behavior from the issue, public declarations and any eligible recalled advice.
+
+For compatibility with version 6, \`localEvaluations\` counts single-stage variants. \`synthesized\` counts the additional two-stage pipelines. Add these disjoint counts for total local work. The top-level counts already include setup. As before, context only and one-call trials cannot receive retry traces.
+
 ## Evidence and release decision
 
 The [offline report](assets/adaptive-repair/hard.json) records 144 matched groups, 576 probes and 768 setup calls, for 1,560 solver calls. Each cap has 36 matched groups. First-pass success was 30/36 with learning and 6/36 for each control. The table gives final successes and calls on B. After forgetting exactly matched adaptive recovery. Context only stayed at 6/36 with 36 calls.
@@ -130,6 +136,21 @@ The [recorded trials](assets/adaptive-repair/hard-search.json) repeat pair 0, ga
 All three learning successes were first responses. None of the three retries guided by local execution fixed the output contract. The live sample provides no evidence of a gain from search. The issue on surface B omits the house rule. Additional traces of what each binding does cannot establish which account the product should charge.
 
 The full offline matrix verified 768 setup tasks and passed 264 of 576 probes. It used 1,560 solver calls and 666 local evaluations. The 171 behavioral retries include neighborhoods pruned by prior submissions. All metrics match the [previous offline report](assets/adaptive-repair/hard.json). Both live routes and the matching offline replay used the hard harness at \`5ac0f0b\`. Replaying the full matrix after gateway integration changed the host fingerprint. Every result row, measurement and request count remained identical.
+
+### Version 7 pipeline synthesis · 22 December 2026
+
+The [paired smoke results](assets/adaptive-repair/hard-synthesis.json) repeat the same delegated identity pair, gap zero, in cold profiles. All four training tasks passed. The solver call totals include training.
+
+| Route | Cap | Context | Adaptive | Learning | Forgotten | Calls | Single-stage | Two-stage |
+| --- | ---: | --- | --- | --- | --- | ---: | ---: | ---: |
+| Codex | 1 | Failed | Failed | Passed | Failed | 5 | 0 | 0 |
+| Codex | 2 | Failed | Failed twice | Passed on retry | Failed twice | 8 | 12 | 12 |
+| OpenRouter Free | 1 | Failed | Failed | Passed | Failed | 5 | 0 | 0 |
+| OpenRouter Free | 2 | Failed | Transport | Passed | Transport | 5 | 0 | 0 |
+
+One of three behavioral retries succeeded, on Codex with learning. The successful retry had access to both kinds of traces and a recalled rule. The run does not isolate which information helped. Both OpenRouter learning wins came before synthesis. The two transport failures returned HTTP 200 without usable completions and remain in the denominator.
+
+The full offline replay at \`c344d84\` verified all 768 setup tasks, passed 264/576 probes and consumed 1,560 solver calls. The 171 behavioral retries evaluated 666 single-stage alternatives and 684 recomposed pipelines. Replaying after desktop integration produced identical rows under the updated host fingerprint. The offline solver ignores both sets of traces. The release decision needs a larger, held-out comparison with and without synthesis under the same learning conditions.
 
 ## Closure criteria
 

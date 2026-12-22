@@ -193,6 +193,17 @@ async function executeNodeTestFiles(compiledDir, compiledTestFiles, nodeModulesP
             }
         );
 
+        // The in-process Node test timer cannot interrupt a synchronous
+        // loop. Restricted suites have one child and no worker processes.
+        // Enforce the host's limit from the parent and discard partial rows.
+        let timedOut = false;
+        const watchdog = host.restricted && Number.isSafeInteger(timeoutMs) && timeoutMs > 0
+            ? setTimeout(() => {
+                if (child.exitCode !== null || child.signalCode !== null || child.killed) return;
+                timedOut = true;
+                child.kill('SIGKILL');
+            }, timeoutMs)
+            : undefined;
         let stdout = "";
         let stderr = "";
 
@@ -214,6 +225,7 @@ async function executeNodeTestFiles(compiledDir, compiledTestFiles, nodeModulesP
         child.stderr.on("data", chunk => capture(chunk, 'stderr'));
 
         child.on("error", (error) => {
+            clearTimeout(watchdog);
             resolve({
                 success: false,
                 output: stderr || stdout,
@@ -222,6 +234,12 @@ async function executeNodeTestFiles(compiledDir, compiledTestFiles, nodeModulesP
         });
 
         child.on("close", async (code) => {
+            clearTimeout(watchdog);
+            if (timedOut) {
+                resolve({success:false, timedOut:true, results:[], output:'',
+                    error:'Workspace tests exceeded the execution limit of ' + timeoutMs + ' ms.'});
+                return;
+            }
             const output = [stdout.trim(), stderr.trim()].filter(Boolean).join("\n");
             let results = [];
             if (exceeded) {

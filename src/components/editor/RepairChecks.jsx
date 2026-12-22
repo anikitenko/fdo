@@ -96,6 +96,9 @@ export function RepairChecks({report,execution=false}) {
         <p>Baseline tests {report.baseline} · Attempt {report.round}</p>
         {report.search && <p>Local search across attempts · {report.search.evaluated} checked · {report.search.selected} selected
             {' · '}No extra model requests</p>}
+        {!!report.search?.timedOutDrafts && <p>Tests timed out on a draft. Local search restarted from the saved checkpoint.</p>}
+        {!!report.search?.synthesized && <p>Whole-function alternatives · {report.search.synthesized} checked · {report.search.algorithmSelections} selected
+            {report.search.lastAlgorithm && <> · Last selection used {report.search.lastAlgorithm}</>}</p>}
         {!execution && report.rolledBack && <p>An earlier draft is shown. These checks describe the discarded attempt.</p>}
         {!execution && report.measured && <p>{report.retained} still passing · {report.fixed} fixed · {report.broken} newly failing · {report.remaining} failing in total</p>}
         {execution && reasons[report.reason] && <p>{reasons[report.reason]}</p>}

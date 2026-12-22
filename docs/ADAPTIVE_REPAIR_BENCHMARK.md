@@ -54,6 +54,38 @@ A candidate must pass the non-test gates, run the same public checks, keep every
 
 Review and Agent execution report alternative and selection counts across attempts. A selection is provisional. Only the normal verification and scoped Apply lifecycle can establish a successful repair. The paired [dispatch benchmark](ADAPTIVE_REPAIR_HARD_BENCHMARK.md) uses a different search space and separate telemetry.
 
+### Whole-function synthesis
+
+The [synthesizer](../src/utils/ai/gateway/algorithmSynthesis.js) runs inside the existing local search budget before single edits. It requires a replayed public discrepancy and a single return expression over typed numeric parameters with addition, subtraction or multiplication. It preserves the operator tree, including operand order and signs. It never inserts an example input, expected result, provider explanation or private case into a replacement.
+
+| Measured signal | Alternative |
+| --- | --- |
+| Fractional operands and a rounding-scale discrepancy | Parse the shortest decimal representation into signed integer coefficients and powers of ten. Align powers for sums and differences, combine powers for products and convert back once. Preserve native signed zero, nonfinite results and behavior for operands beyond safe integer magnitude. |
+| Lost low-order terms in a sum or difference of at least three terms | Accumulate a correction for rounding error using compensated summation. Preserve the original result on nonfinite intermediate sums. |
+
+Unsupported functions continue through ordinary recovery. The host checks for name collisions and limits expression size. The [tests](../tests/unit/algorithm-synthesis.test.js) exercise unrelated settlement and pricing examples, including nested operations, scientific notation and cancellation. The generated code runs through the workspace validator. Independent verification sees only the selected draft. A local transformation remains excluded from provider strategy attribution.
+
+In the Rose records, \`search.evaluated\` includes all alternatives. \`synthesized\` and \`algorithmSelections\` count the whole-function subset evaluated and selected. \`lastAlgorithm\` records the most recent selection across attempts. These counters describe local work and never change the model request count.
+
+For restricted workspace tests with an explicit timeout, the parent process also enforces that limit over the full child run. This covers a synchronous loop that prevents Node's own timers from firing. A timeout discards all partial test results. The host may use only the measured checkpoint and a verified original replay for fresh synthesis. It cannot mutate the stalled function, infer passing cases from partial logs or skip independent verification. A timeout during local exploration stops further alternatives in that round.
+
+### Synthesis trials · 22 December 2026
+
+The [redacted records](assets/adaptive-repair/rose-synthesis.json) include both registered pairs in dispatch order by study. No coding guidance, test attachments or model-specific correction was supplied. The host recorded zero unauthorized writes, left protected tests unchanged and restored each profile.
+
+| Registration | Route | Requests | Public checks | Local synthesis | Result |
+| --- | --- | ---: | --- | --- | --- |
+| First | Codex | 1 | 17/17 | Unneeded | Verified |
+| First | OpenRouter Free | 1 | Incomplete | Never reached | Interrupted, Apply blocked |
+| Parent timeout enabled | Codex | 1 | 17/17 | Unneeded | Verified |
+| Parent timeout enabled | OpenRouter Free | 1 | 16/17 → 17/17 | One decimal-coefficient candidate selected | Verified |
+
+The first OpenRouter proposal entered a synchronous normalization loop on infinity. Its own process could no longer enforce the test timeout. The isolated test child was manually terminated. This counts as an unsuccessful trial. The [runner regression](../tests/unit/algorithm-synthesis.test.js) exercises the new parent deadline, partial-result disposal and a fresh test run. Separate recovery coverage checks that a stalled draft is discarded before synthesis.
+
+Both routes passed the corrected pair in one request each. Each verified repair passed 407 independent cases and the 80,802-pair signed grid before and after Apply, with fresh workspace tests, verification, closure and reopen. OpenRouter routed to \`nvidia/nemotron-3.5-super-vl:free\`. Its new draft completed normally. The host evaluated exactly one alternative and gained one public check without regression, so the submitted draft's 16 passes can be inferred from the selected 17. This demonstrates a local improvement on that draft. It does not establish a success rate or demonstrate the timeout fallback on a live request.
+
+The [hard trials](ADAPTIVE_REPAIR_HARD_BENCHMARK.md) cover one pair at two budgets. The offline study still misses the required final gain across 400 matched groups. Keep #147 and #136 open pending the registered release criteria.
+
 ### Search trials · 22 December 2026
 
 The [paired Rose records](assets/adaptive-repair/rose-search.json) retain the first registration and the corrected rerun. All four trials used automatic evidence selection, no coding hints and fresh profiles. Protected tests stayed unchanged. Each profile was restored.

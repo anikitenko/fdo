@@ -1,6 +1,7 @@
 import { parse } from '@babel/parser';
 import { isLoop, isFunction, traverseFast } from '@babel/types';
 import { searchCandidates } from './candidateSearch.cjs';
+import { synthesizeAlgorithms } from './algorithmSynthesis';
 import { focusEdit } from './repairExamples';
 import { approvedMigration, comparablePublicChecks, revisionOf } from './repairHistory';
 import { isGeneratedTestFile } from '../../plugins/validation/generatedWorkspaceTestDiagnostics';
@@ -108,41 +109,59 @@ export async function exploreRepair({ workspace, files, state, focus, result, bu
     // A single example provides no independent guard against fitting a constant.
     if (controls.size < 2) return;
     const prior = state.history?.best || state.history?.reference;
-    const draft = comparablePublicChecks(workspace, files, result, prior);
+    const retained = state.history?.best?.executed ?? state.baselineChecks;
+    // A timed-out draft has no comparable rows. Never use its source or
+    // partial output. Start a new implementation on the measured checkpoint.
+    const fromCheckpoint = result.testTimedOut === true;
+    const original = workspace.find((row) => row.path === file.path);
+    const base = fromCheckpoint ? (prior?.files?.find((row) => row.path === file.path) ?? original) : file;
+    if (!base) return;
+    const draft = fromCheckpoint ? retained : comparablePublicChecks(workspace, files, result, prior);
     const failures = draft?.filter(([, ok]) => !ok).length;
     if (!failures) return;
-    const retained = state.history?.best?.executed ?? state.baselineChecks;
     // Scale with public evidence, bounded by the width of the measured suite.
     const limit = Math.min(controls.size + failures, Math.ceil(Math.sqrt(draft.length * failures)));
     seen.add(revisionOf(file.content));
     function* untried() {
+        // Compete inside the existing per-attempt cap and time reservation.
+        for (const variant of synthesizeAlgorithms(original, base, focus))
+            if (!seen.has(variant.id)) yield variant;
+        if (fromCheckpoint) return;
         for (const variant of numericAlternatives(file, focus, limit)) if (!seen.has(variant.id)) yield variant;
     }
-    let contrast;
+    let timedOut = false,
+        contrast,
+        synthesized = 0;
     const search = await searchCandidates({
         draft,
         retained,
         limit,
         alternatives: untried(),
         admit: () => {
+            if (timedOut) return false;
             const { remainingMs, verificationMs } = budget.balance();
             // Reserve one verification window for independent checks and
             // preserve the next dispatch if it is still affordable.
             const next = budget.forecast();
             return remainingMs > 2 * Math.max(1, verificationMs) + (next.limit ? 0 : next.ms);
         },
-        evaluate: async ({ id, content, kind }) => {
+        evaluate: async ({ id, content, kind, synthesized: algorithm }) => {
+            if (algorithm) synthesized++;
             seen.add(id);
-            const proposal = files.map((row) => (row === file ? { ...row, content } : row));
+            const proposal = files.map((row) => (row === file ? { ...base, content } : row));
             const report = await validate(proposal);
+            if (report.testTimedOut) {
+                timedOut = true;
+                return;
+            }
             const checks = comparablePublicChecks(workspace, proposal, report, prior);
             if (checks?.every(([, ok]) => ok) && report.errors.length) return;
             if (checks?.length !== draft.length || checks.some(([key], i) => key !== draft[i][0])) return;
             const gained = checks.filter(([, ok], i) => ok && !draft[i][1]).length;
             const lost = checks.filter(([, ok], i) => !ok && draft[i][1]).length;
             if (!contrast || gained - lost > contrast.gained - contrast.lost) contrast = { kind, gained, lost };
-            return { checks, files: proposal, result: report };
+            return { checks, files: proposal, result: report, algorithm: algorithm ? kind : undefined };
         },
     });
-    return { ...search, contrast };
+    return { ...search, contrast, synthesized, fromCheckpoint };
 }
