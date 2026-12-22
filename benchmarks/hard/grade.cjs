@@ -159,7 +159,9 @@ function probe(task, edit, event, before) {
     if (!files) throw Error('Undeclared probe');
     const { load, failure } = compile(files);
     if (failure) return { ...edit, failure };
-    const { dispatch } = load(task.name);
+    return { ...edit, replay: exercise(task, load(task.name).dispatch, event, before) };
+}
+function exercise(task, dispatch, event, before) {
     const log = [...before];
     const replay = [];
     for (let i = 0; i < 2; i++) {
@@ -171,6 +173,18 @@ function probe(task, edit, event, before) {
             break;
         }
     }
-    return { ...edit, replay };
+    return replay;
 }
-module.exports = { grade, patch, publicBehavior, probe };
+// Run only the submitted binding, never alternative edits or private cases.
+function fieldInfluence(task, edit) {
+    const { traceField } = require('../../src/utils/ai/gateway/fieldRole.cjs');
+    const files = patch(task, edit);
+    if (!files) return;
+    const { load } = compile(files);
+    if (load)
+        return traceField(
+            task.slots.map((s) => s.name),
+            (event) => exercise(task, load(task.name).dispatch, event, ['held']),
+        );
+}
+module.exports = { grade, patch, publicBehavior, probe, fieldInfluence };

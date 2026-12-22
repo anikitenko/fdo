@@ -1,4 +1,5 @@
 import {analyzeBindings, instruction, uncertaintyInstruction} from '../../ai/gateway/bindingEvidence.cjs';
+import {workspaceFieldRoles} from './workspaceFieldRoles';
 import {parse} from '@babel/parser';
 import traverseModule from '@babel/traverse';
 const traverse = traverseModule.default || traverseModule;
@@ -93,12 +94,15 @@ export function workspaceRepairContext(targetPath, existingFiles, completedFiles
     // test descriptions to suggest a binding. Drop oversized optional hints.
     const declarations = goal && !compact && !isTest ? [target, ...related].filter(file =>
         /\.[cm]?tsx?$/.test(file.path) && !isGeneratedTestFile(file.path)) : [];
-    const {links, hypotheses, counterfactual} = declarations.length > 1 && declarations.reduce((n,file)=>n+file.content.length,0)<=64000
+    const eligible = declarations.length > 1 && declarations.reduce((n,file)=>n+file.content.length,0)<=64000;
+    const roles = eligible && workspaceFieldRoles(declarations,targetPath,goal);
+    const roleHint = roles ? 'Typed field flow (diagnostic only). Check the entity and qualifier against the requirement. Vary the proposed input alone, then each other input. Verify the result and state. Resolve conflicts before changing a binding. '+JSON.stringify(roles) : '';
+    const {links, hypotheses, counterfactual} = eligible
         ? analyzeBindings(declarations.map(file=>file.content), goal) : {links:[]};
     const linkHint = links.length ? instruction + '\nPossible declaration links: ' + JSON.stringify(links) : '';
     const alternatives = hypotheses ? uncertaintyInstruction + '\nCompeting choices: ' + JSON.stringify(hypotheses) : '';
     const contrast = counterfactual ? 'Conditional contract checks (diagnostic only) ' + JSON.stringify({hypotheses:counterfactual.hypotheses, observations:counterfactual.observations}) : '';
-    const hint = [linkHint,contrast,alternatives].filter(Boolean).reduce((prior,item)=>{
+    const hint = [roleHint,linkHint,contrast,alternatives].filter(Boolean).reduce((prior,item)=>{
         const combined = prior ? prior + '\n' + item : item;
         return combined.length <= 1024 ? combined : prior;
     },'');

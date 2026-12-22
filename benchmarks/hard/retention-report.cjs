@@ -6,7 +6,10 @@ const { readFileSync } = require('node:fs');
 const plan = require('./retention.json');
 const { pairs } = require('./conventions.cjs');
 const { score, identity } = require('./retention.cjs');
-const { loadHost } = require('../../tests/longitudinal/host.cjs');
+const { fieldInfluence, grade, publicBehavior } = require('./grade.cjs');
+const { inferFieldRole } = require('../../src/utils/ai/gateway/fieldRole.cjs');
+const { signature } = require('../../src/utils/ai/gateway/knowledgeApplication.cjs');
+const { digest, loadHost } = require('../../tests/longitudinal/host.cjs');
 const { routes } = require('../../tests/longitudinal/adaptive/protocol.json').live;
 
 // Dispatch order follows each training turn and its probes in actual run
@@ -40,6 +43,39 @@ function dispatchFailures({ training, rows, dispatches }) {
     return events;
 }
 
+// Reconstruct role evidence from the successful training submission and
+// replay ONLY the recorded proposal after the study. Never trust extra
+// application fields or pass regraded evidence to a provider.
+function auditRole(training, row) {
+    const [source, target] = pairs[training.family * 2 + training.variant];
+    const saved = training.submissions.at(-1);
+    const binding = ({ field, operation }) => ({ field, operation });
+    assert.equal(grade(source, binding(saved)), 'pass');
+    const label = source.slots.find((s) => s.name === saved.field).description;
+    const suggested = inferFieldRole(label, target.slots);
+    const last = row.submissions.at(-1);
+    if (last) assert.equal(grade(target, binding(last)), last.status);
+    const driven = last && fieldInfluence(target, binding(last));
+    let technique = 'unknown';
+    if (last) {
+        const stamp = (task, edit) => {
+            let hash;
+            publicBehavior(task, (sample) => {
+                hash = signature(sample, edit.operation, digest);
+            });
+            assert.ok(hash);
+            return hash;
+        };
+        technique = stamp(source, saved) === stamp(target, last) ? 'matched' : 'different';
+    }
+    assert.deepEqual(row.application, {
+        technique,
+        checks: last ? (row.success ? 'passed' : 'failed') : 'unverified',
+        role: suggested?.status ?? 'unknown',
+        flow: !driven ? 'unknown' : driven === last.field ? 'confirmed' : 'different',
+        alignment: !driven || !suggested?.field ? 'unknown' : driven === suggested.field ? 'matched' : 'different',
+    });
+}
 function aggregate(reports, route, fingerprint) {
     const live = route !== 'offline';
     const points = live ? plan.liveCheckpoints : plan.offlineCheckpoints;
@@ -86,7 +122,7 @@ function aggregate(reports, route, fingerprint) {
                         assert.equal(r.advised, r.arm === 'learning' && h.recalled);
                         if (r.application) {
                             assert.ok(r.advised && r.arm === 'learning');
-                            assert.equal(r.application.checks === 'passed', r.success);
+                            auditRole(a, r);
                         }
                         assert.equal(r.success, r.status === 'pass');
                         assert.equal(r.success, r.submissions.at(-1)?.status === 'pass');

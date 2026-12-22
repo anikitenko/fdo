@@ -96,3 +96,34 @@ Codex matched the technique and passed all eight learning probes. OpenRouter mat
 For OpenRouter, learning had three paired wins, one loss and four ties against adaptive recovery. It had three wins, zero losses and five ties against forgetting. Both checkpoints reuse the same four histories. The earlier protocol scored 7/8 for Codex and 3/8 for OpenRouter with learning, including interruptions. The repeats cannot isolate the causal effect of application hints. In particular, OpenRouter's overall learning score was unchanged.
 
 Offline, the lexical solver still passed 2/8 per arm at every checkpoint. All eight lessons survived day 30 and none survived day 91. The original hard suite retained 264/576 successes. The separate 400-group offline study recorded zero unsafe outcomes and missed its adoption threshold. Keep #147 and #136 open. Next, test field-role evidence from public callers on unseen policies, including stale and contradictory examples. Report uncertainty when the available declarations cannot resolve the choice.
+
+## Field-role inference and verification · protocol 3
+
+A field can be wired correctly in TypeScript and still represent the wrong entity. FDO treats these as separate questions.
+
+1. **What role is intended?** Compare the requirement or reviewed role with declaration terms, including identifier splitting and common abbreviations. Intersect distinguishing terms. Report conflicting evidence if the terms or peer callers disagree. Repeated names, uncertain wording and equally plausible candidates cannot establish a unique match.
+2. **What reaches the call?** In an eligible editor repair, trace a typed parameter through direct property reads, immutable local aliases and named imports to a function argument. Compare callers only for the same resolved type, operation and argument position. A changed declaration can invalidate the previous advice. Compact repair, tests, computed reads and unresolved flows get no such suggestion. A failed public run can trigger generic retry advice based on the staged files. No hidden case, comment or identifier is included in that retry advice.
+3. **What drives behavior?** In the trusted synthetic benchmark, replay the submitted two-file patch with one field changed at a time. Observe output and state across two fresh baselines and repeated calls. Unstable, insensitive and coupled results remain unknown. The editor does not execute arbitrary workspace code to perform this probe. Neither a matching static hint nor confirmed influence earns verification credit. The original independent behavior tests determine success.
+
+The [protocol 3 report](assets/adaptive-repair/hard-field-role.json) records the inference status (`role`), observed input influence (`flow`) and agreement with a unique suggestion (`alignment`). The reporter replays recorded submissions and checks these measurements. The solver never receives the audit results. An unknown alignment can coexist with a passing repair.
+
+The live comparison repeats the two prior families using the same blinded inputs and budgets. There are no typed peers in the synthetic transfer problem and the role descriptions use disjoint vocabulary. FDO abstains from picking a field locally. The learning arm receives the approved role and instructions for comparing each description with the role. No task-specific synonym list, private field mapping or extra provider request is available. This tests semantic selection under ambiguity. It cannot establish accuracy for editor tasks where peer callers resolve that ambiguity.
+
+The [Rose Calculator regression](assets/adaptive-repair/rose-field-role.json) passed on both routes in one request each with automatic guide preflight, independent checks, Apply, close, reopen and restoration. OpenRouter's draft used a host-synthesized decimal algorithm that gained eight checks. Neither route received manual repair feedback.
+
+### Live results · 22 December 2026
+
+All four training repairs succeeded on both routes. Each route retrieved all four reviewed decisions at both checkpoints. Codex used 36 requests. OpenRouter used 37 including one retry after a training timeout. The single-request cap for each follow-up includes incomplete responses.
+
+| Route | Checkpoint | Context only | Adaptive recovery | Recovery with learning | After forgetting | Families where learning passed both policies |
+| --- | --- | ---: | ---: | ---: | ---: | ---: |
+| Codex gpt-6.1-sol | Immediate | 0/4 | 0/4 | 4/4 | 0/4 | 2/2 |
+| Codex gpt-6.1-sol | 32 tasks and 30 simulated days | 0/4 | 0/4 | 4/4 | 0/4 | 2/2 |
+| openrouter/free | Immediate | 0/4 | 0/4 | 3/4 | 1/4 | 1/2 |
+| openrouter/free | 32 tasks and 30 simulated days | 0/4 | 0/4 | 2/4 | 0/4 | 0/2 |
+
+OpenRouter learning recorded five wins and three ties against adaptive recovery, and four wins and four ties against forgetting. All five submitted learning bindings passed. Two other requests timed out and one reached the output limit. Both journal repairs that previously used the shipment lot now used the crate identifier. Both form encoding repairs used the official name. FDO confirmed the selected field drove behavior in all 13 completed learning proposals across the two providers.
+
+Across all 32 OpenRouter follow-ups, seven responses timed out and twelve hit the output limit. These failures were uneven across strategies. The change from 3/8 to 5/8 for learning is descriptive. The same two published families and four histories recur, and routes can vary. There is no causal estimate of the change or evidence of retention decay from these counts.
+
+The offline lexical control remained at 2/8 per arm at each checkpoint. The 91-day expiry control recalled zero lessons. All 576 results from the original hard benchmark were reproduced exactly. The 400-group offline release study had zero unsafe outcomes and did not meet the gain threshold. Keep #147 and #136 open pending a qualifying result on fresh cases. See also the [SDK pilot](SDK_EXAMPLE_BENCHMARK_PROPOSAL.md#first-live-comparison--22-december-2026).

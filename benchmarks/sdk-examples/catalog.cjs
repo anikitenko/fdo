@@ -25,6 +25,7 @@ const sourcesOfStudy = [
     './catalog.cjs',
     './verify.cjs',
     './run.cjs',
+    './report.cjs',
     '../hard/solvers.cjs',
     '../../src/utils/ai/gateway/structuredRepair.cjs',
     '../../src/utils/ai/gateway/transportDeadline.cjs',
@@ -108,12 +109,74 @@ const seeds = [
         "name:'website-availability',version:0x1",
         "name:'website-availability',version:3",
     ],
+    // Each second mutation exercises a different statement or method.
+    [
+        '02b',
+        '02-interactive-plugin.ts',
+        'state',
+        'One decrement skips a counter value.',
+        'this.counter--;',
+        'this.counter -= 2;',
+        'this.counter -= 1;',
+        'this.counter -= 3;',
+    ],
+    [
+        '03b',
+        '03-persistence-plugin.ts',
+        'storage',
+        'Disabling notifications does not survive reopening.',
+        'if (data.notificationsEnabled !== undefined) {',
+        'if (data.notificationsEnabled) {',
+        'if (typeof data.notificationsEnabled === "boolean") {',
+        'if (data.notificationsEnabled === true) {',
+    ],
+    [
+        '11b',
+        '11-hosts-manager-plugin/HostsLogic.ts',
+        'selection',
+        'Disabling an active environment leaves it enabled.',
+        'env.active = !env.active;',
+        'env.active = true;',
+        'env.active = env.active === false;',
+        'env.active = false;',
+    ],
+    [
+        '13b',
+        '13-service-content-hub-plugin.ts',
+        'pagination',
+        'Nested page tokens disappear when reading a response.',
+        'return page.nextCursor.trim();',
+        'return String(page.nextCursor.length);',
+        'return String(page.nextCursor).trim();',
+        'return page.nextCursor.toLowerCase();',
+    ],
+    [
+        '19b',
+        '19-shared-logic-provider.ts',
+        'service',
+        'A failed HTTP response is reported as available.',
+        'available:response.ok',
+        'available:true',
+        'available:Boolean(response.ok)',
+        'available:!response.ok',
+    ],
+    [
+        '20b',
+        '20-shared-logic-consumer.ts',
+        'service',
+        'Caller loses the specific service error returned by the provider.',
+        "code:code || 'SERVICE_ERROR'",
+        "code:'SERVICE_ERROR'",
+        "code:code ? code : 'SERVICE_ERROR'",
+        "code:'UNAVAILABLE'",
+    ],
 ];
 const cases = seeds.map(([id, file, category, symptom, original, mutation, alternative, wrong]) => {
+    const example = id.slice(0, 2);
     const source = sources[file];
     assert.equal(source.split(original).length, 2);
-    const include = paths.filter((p) => p.startsWith(id + '-') && (!p.startsWith('13-') || p === file));
-    if (id === '20') include.push('19-shared-logic-provider.ts');
+    const include = paths.filter((p) => p.startsWith(example + '-') && (!p.startsWith('13-') || p === file));
+    if (example === '20') include.push('19-shared-logic-provider.ts');
     // Include imported local helpers for both review and repair. Keep the
     // file list identical across clean, defective and reference variants.
     for (const p of include) {
@@ -130,8 +193,10 @@ const cases = seeds.map(([id, file, category, symptom, original, mutation, alter
     function variant(value) {
         return { ...files, [file]: source.replace(original, () => value) };
     }
+    assert.equal(variant(mutation)[file].split(mutation).length, 2);
     return {
         id,
+        example,
         file,
         category,
         symptom,

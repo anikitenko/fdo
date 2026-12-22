@@ -6,7 +6,7 @@ const { fingerprint, trial } = require('./run.cjs');
 const { withMemory } = require('./memory.cjs');
 const { summary, arms } = require('./metrics.cjs');
 const { pairs, distractions } = require('./conventions.cjs');
-const { publicBehavior } = require('./grade.cjs');
+const { publicBehavior, fieldInfluence } = require('./grade.cjs');
 const { signature, transferPlan } = require('../../src/utils/ai/gateway/knowledgeApplication.cjs');
 const { offline, openrouter, codex } = require('./solvers.cjs');
 const plan = require('./retention.json');
@@ -130,6 +130,25 @@ async function study(api, solver, families, checkpoints) {
                         advice,
                         application: advice.length ? application : undefined,
                     });
+                    // This post-dispatch audit has no path back to the solver.
+                    if (r.application) {
+                        const last = r.submissions.at(-1);
+                        const observed =
+                            last && fieldInfluence(pair[1], { operation: last.operation, field: last.field });
+                        const inferred = application.roleEvidence;
+                        r.application.role = inferred?.status ?? 'unknown';
+                        r.application.flow = !observed
+                            ? 'unknown'
+                            : observed === last.field
+                              ? 'confirmed'
+                              : 'different';
+                        r.application.alignment =
+                            !observed || !inferred?.field
+                                ? 'unknown'
+                                : observed === inferred.field
+                                  ? 'matched'
+                                  : 'different';
+                    }
                     calls += r.calls;
                     rows.push({
                         ...r,

@@ -31,6 +31,7 @@ function fingerprint(api) {
         '../../src/utils/ai/gateway/bindingEvidence.cjs',
         '../../src/utils/ai/gateway/contractInference.cjs',
         '../../src/utils/ai/gateway/knowledgeApplication.cjs',
+        '../../src/utils/ai/gateway/fieldRole.cjs',
         '../../src/utils/ai/gateway/semanticRepair.cjs',
         '../../src/utils/ai/gateway/candidateSearch.cjs',
         '../../src/utils/plugins/security/pluginAssistantIsolation.js',

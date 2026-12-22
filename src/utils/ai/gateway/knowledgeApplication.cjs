@@ -1,4 +1,5 @@
 'use strict';
+const { inferFieldRole } = require('./fieldRole.cjs');
 
 // The host supplies the technique and measurements. Neither a solver's
 // explanation nor a match on its own is evidence of a correct repair.
@@ -73,10 +74,11 @@ function transferPlan({ expected, sample, digest, operations, fields, role }) {
     return {
         technique: matches[0],
         inputRole: role,
+        roleEvidence: inferFieldRole(role, fields),
         choices: fields.map(({ name, description }) => [name, description]).sort(([a], [b]) => a.localeCompare(b)),
         instruction:
             applicationInstruction() +
-            ' The operation matched public probes only. Choose the field by meaning, independently of the operation. Return only the required binding.',
+            ' Public probes matched the operation. For the field, identify the entity and qualifying property in inputRole. Compare it to each description in choices before reading its wire name. If two records share only that property, should they behave alike? Reject a choice that groups unrelated records or changes the requested representation. Field names and order are arbitrary. Return only the required binding.',
     };
 }
 module.exports = { assessApplication, applicationInstruction, signature, transferPlan };

@@ -3,6 +3,7 @@ import {createCodingContext} from '../utils/ai/gateway/codingContext';
 import {checkPublishingWorkspace} from '../utils/plugins/publishing/publishingWorkspace';
 import {reviewPolicy, authorizedPeers, reviewResponse} from '../utils/ai/gateway/reviewSession';
 import {createRepairGuard} from '../utils/ai/gateway/repairGuard';
+import {fieldRetryAdvice} from '../utils/plugins/validation/workspaceFieldRoles';
 import {checkApplication} from '../utils/ai/gateway/verifiedLessons';
 import {assertIndependentCurrent, checkIssueReceipt, independentVerifier, readContract, saveIndependentReceipt} from '../utils/ai/gateway/independentVerification';
 import {diagnoseRepair} from '../utils/ai/gateway/repairDiagnosis';
@@ -1677,6 +1678,8 @@ async function executeCodingPrompt(metrics, event, requestId, assistantInfo, pro
                 let transports=recovery.balance().transports;
                 const flow = await runRepairFlow({
                     task:repairTask, workspace:workspaceFiles, destination:revisionOf([destination, assistantInfo.routing]),
+                    fieldFeedback: !compactRepairContext && repairGrant.goal
+                        ? files=>fieldRetryAdvice(files,repairGrant.goal) : undefined,
                     checkKnowledge:options=>{
                         const lesson=dispatchedLesson;
                         previousLesson=undefined;

@@ -540,3 +540,12 @@ test('revoking retry after an initial rejection prevents another send',async()=>
     expect(driver.validate).not.toHaveBeenCalled();
     expect(inspect().flow.reason).toBe('stale');
 });
+
+test('field checks see the measured failed draft only and do not grant success',async()=>{
+    driver.fieldFeedback=jest.fn(()=> 'Check the input role independently.');
+    const outcome=await runRepairFlow(driver);
+    expect(driver.fieldFeedback).toHaveBeenCalledTimes(1);
+    expect(driver.fieldFeedback).toHaveBeenCalledWith(proposal(13));
+    expect(driver.propose.mock.calls[1][0].feedback).toContain('Check the input role independently.');
+    expect(outcome.files).toEqual(proposal(16));
+});

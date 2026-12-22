@@ -64,7 +64,7 @@ export function recoveryFacts(flow, observations) {
 }
 
 export async function runRepairFlow({task, workspace, destination, assertActive, authorize,
-    selection, references, budget, rankingEvidence, checkKnowledge, independent, diagnose, review, focusBaseline=false, probeDomain, reproduce, propose, validate, canRecover, publish = () => {}, receipt = () => undefined}) {
+    selection, references, budget, rankingEvidence, checkKnowledge, fieldFeedback, independent, diagnose, review, focusBaseline=false, probeDomain, reproduce, propose, validate, canRecover, publish = () => {}, receipt = () => undefined}) {
     const saved = task.record.repair;
     let flow = saved.flow || {round:0, destination, baseline:'pending', gates:[], ...zero};
     const transition = (phase, patch = {}, repair = {}) => {
@@ -465,6 +465,7 @@ export async function runRepairFlow({task, workspace, destination, assertActive,
                     search.contrast.kind + '. Checks gained ' + search.contrast.gained + ', lost ' + search.contrast.lost +
                     '. This is a discarded experiment, not a proposed fix.',
                 !focus.semantic && runtimeFailure && semanticAdvice('runtime exception'),
+                !restricted && !missing && visible?.some(([,ok])=>!ok) && fieldFeedback?.(files),
                 behaviorFeedback(attempt,history.best,focus), advice,
                 evidence?.status==='failed' && 'The visible tests passed but independent ' +
                     [...new Set(evidence.criteria.filter(row=>row.status==='failed').map(row=>row.kind))].join(' and ') +

@@ -4,16 +4,18 @@
 
 ## Implemented pilot
 
-The [offline record](assets/adaptive-repair/sdk-pilot.json) covers all 21 numbered entry points for compilation and six for behavioral checks. These are injected faults in memory. No installed plugin is modified. The [catalog](../benchmarks/sdk-examples/catalog.cjs) pins SDK 1.15.0 and its TypeScript and CSS examples. A separate dispatch fingerprint covers the catalog, grading and runner code, TypeScript version, provider adapters and live budget.
+The [two-seed offline record](assets/adaptive-repair/sdk-two-seeds.json) covers all 21 numbered entry points for compilation and six for behavioral checks. These are injected faults in memory. No installed plugin is modified. The [catalog](../benchmarks/sdk-examples/catalog.cjs) pins SDK 1.15.0 and its TypeScript and CSS examples. A separate dispatch fingerprint covers the catalog, grading and runner code, TypeScript version, provider adapters and live budget.
 
-| Case | What the pilot checks |
-| --- | --- |
-| 02 | Counter handlers change state in the right direction |
-| 03 | Preferences survive reopening with storage and use session fallback without it |
-| 11 | Toggling environments sends exactly the active records to a fake hosts writer |
-| 13 Service content hub | Mixed-case continuation tokens survive normalization |
-| 19 | The provider forwards caller cancellation, handles a cancelled request and falls back to its own signal |
-| 20 | The consumer reaches the expected version of the provider and rejects an invalid URL |
+| Example | Initial defect | Second defect (suffix `b`) |
+| --- | --- | --- |
+| 02 | Increment lowers counter | Decrement skips a value |
+| 03 | Theme stored in a temporary store | An explicit false notification preference is discarded |
+| 11 | Apply selects disabled records | Toggle can only enable an environment |
+| 13 Service content hub | Mixed-case cursor loses case | Nested response cursor replaced by its length |
+| 19 | Provider ignores caller cancellation | Provider treats a failed HTTP response as available |
+| 20 | Consumer requests incompatible version | Consumer discards specific service error |
+
+Each of the six [original cases](assets/adaptive-repair/sdk-pilot.json) now has a second, independently selectable mutation. The clean inputs and dependencies are identical within a pair. Each mutation leaves the other statement intact.
 
 Run from the repository root with the same setup as the [hard benchmark](ADAPTIVE_REPAIR_HARD_BENCHMARK.md#run-from-the-repository-root). Both commands are offline.
 
@@ -28,13 +30,31 @@ An optional live smoke test uses the printed fingerprint. Each command sends the
 
 ```sh
 ID=$(node -p "require('./sdk-pilot.json').fingerprint")
-node benchmarks/sdk-examples/run.cjs --codex 02 "$ID" > sdk-02-codex.json
-FDO_MEMORY_KEYCHAIN=1 node benchmarks/sdk-examples/run.cjs --openrouter 02 "$ID" > sdk-02-openrouter.json
+for seed in 02 03b; do
+  node benchmarks/sdk-examples/run.cjs --codex "$seed" "$ID" > "sdk-$seed-codex.json"
+  FDO_MEMORY_KEYCHAIN=1 node benchmarks/sdk-examples/run.cjs --openrouter "$seed" "$ID" > "sdk-$seed-openrouter.json"
+done
+node benchmarks/sdk-examples/report.cjs sdk-02-{codex,openrouter}.json sdk-03b-{codex,openrouter}.json > paired.json
 ```
+
+The paired command checks the two preselected cases and both routes. It rejects partial or duplicate batches, stale fingerprints and inconsistent request or outcome records. Use `report.cjs --all` with all 24 case reports for the full two-route study. Each case takes at most four requests per route.
 
 The runner asks for a clean review and a seeded review without the symptom. A localized finding needs the correct path, defect category and a unique excerpt covering the mutation. A flag on the pristine copy needs adjudication. Repair gets a fresh request with a standard symptom even when review misses. A separate linked repair gets only the model's own valid finding and the same defective files. End-to-end credit requires correct localization and a passing linked repair. Transport failures stay in the denominator. Inspect dispatch outcomes for length limits or invalid JSON.
 
 **Limits.** One seed per case reaches the solver. The second wrong version tests the grader. One unique replacement of up to 320 characters must produce a predeclared implementation before behavioral replay. Other edits are reported as `unsupported` and may be correct. This measures a bounded repair task. Full UI interaction, Apply and restoration, arbitrary patch evaluation, larger cohorts and the comparisons below are still planned. The offline record contains no provider accuracy results.
+
+## First live comparison · 22 December 2026
+
+The [paired report](assets/adaptive-repair/sdk-live-pilot.json) covers the counter increment (02) and the lost false preference (03b). Each provider received the same clean and mutated source snapshots and the same repair symptom in separate sessions. No manual feedback or retries were supplied.
+
+| Route | Calls | Clean flags | Invalid clean reviews | Localized defects | Standalone repair | Review through repair |
+| --- | ---: | ---: | ---: | ---: | ---: | ---: |
+| Codex gpt-6.1-sol | 8 | 2/2 | 0/2 | 2/2 | 2/2 | 2/2 |
+| openrouter/free | 7 | 1/2 | 1/2 | 1/2 | 1/2 | 1/2 |
+
+Codex localized both mutations and passed both repair paths. OpenRouter repaired the counter from its own finding. Its standalone counter response reached the output limit. It repaired the notification preference from the standard symptom. Both preference reviews reached the output limit, leaving no finding for a linked attempt. All denominators retain both tasks.
+
+Three clean reviews flagged an issue and one was invalid. The report excludes provider text. These flags cannot be adjudicated from the stored evidence, so the pilot cannot establish review precision or the absence of pre-existing defects. In a future cohort retain only a validated public path, line range and category for local adjudication. Keep these public examples separate from blind transfer claims.
 
 ## What should count as success?
 
@@ -79,4 +99,4 @@ Discover entries by relative path and exported shape. Treat supporting files as 
 
 ## Next pilot milestone
 
-Expand 02, 03, 11, 13 Service content hub and 19–20 as an interacting pair. Each adds a distinct failure mode. Use clean controls and at least two independent seeds per entry, swap the seed between repetitions, and isolate provider sessions. Freeze the SDK digest, mutation manifest, budgets and grading before dispatch. Report per-plugin results and a macro-average so one large example cannot dominate. Keep an unseen mutation family for final evaluation. Compare learning on related tasks with fresh, forgotten and stale-convention controls.
+Run both seeds for each of the six examples. Counterbalance clean and seeded review order between repetitions and keep provider sessions isolated. Freeze the SDK digest, mutation manifest, budgets and grading before dispatch. Report per-plugin results and a macro-average so one large example cannot dominate. Keep an unseen mutation family for final evaluation. Compare learning on related tasks with fresh, forgotten and stale-convention controls.

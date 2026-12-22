@@ -154,6 +154,10 @@ test('aggregate keeps failures, rejects changed implementations, reused batches 
     assert.throws(() => compile([{ ...result, fingerprint: 'changed' }]));
     assert.throws(() => compile([{ ...result, history: result.history.slice(1) }]));
     assert.throws(() => compile([{ ...result, rows: result.rows.slice(1) }]));
+    const tampered = structuredClone(result);
+    const audit = tampered.rows.find((r) => r.application).application;
+    audit.flow = 'fabricated';
+    assert.throws(() => compile([tampered]));
     const changed = structuredClone(result);
     changed.rows.filter((r) => r.days === 30).forEach((r) => (r.digest = 'different'));
     assert.throws(() => compile([changed]));
@@ -211,4 +215,51 @@ test('transfer must distinguish stable operation behavior and never infer field 
         checks: 'failed',
     });
     assert.deepEqual(assessApplication({ expected: 'newName' }), { technique: 'unknown', checks: 'unverified' });
+});
+
+test('field inference is independent of spelling order and abstains on competing roles', () => {
+    const { inferFieldRole } = require('../../src/utils/ai/gateway/fieldRole.cjs');
+    const fields = [
+        { name: 'right', description: 'owner identifier' },
+        { name: 'left', description: 'customer uuid' },
+    ];
+    assert.deepEqual(inferFieldRole('customerId', fields), {
+        status: 'suggested',
+        field: 'left',
+        basis: 'declaration',
+    });
+    assert.deepEqual(
+        inferFieldRole('customerId', fields.reverse()),
+        inferFieldRole('customerId', [...fields].reverse()),
+    );
+    assert.equal(inferFieldRole('identifier', fields).status, 'ambiguous');
+    assert.equal(inferFieldRole('customerId', fields, ['right']).status, 'conflict');
+    assert.equal(inferFieldRole('subject', fields, ['left', 'right']).status, 'conflict');
+    assert.equal(inferFieldRole('subject', fields, ['right']).field, 'right');
+    assert.equal(inferFieldRole('exclude customer id', fields).status, 'ambiguous');
+    assert.equal(inferFieldRole('subject', fields, ['missing']), undefined);
+    assert.equal(inferFieldRole('right', fields).status, 'ambiguous');
+});
+test('public influence probes detect the submitted field independently of correctness', () => {
+    const { fieldInfluence } = require('./grade.cjs');
+    const { traceField } = require('../../src/utils/ai/gateway/fieldRole.cjs');
+    const task = pairs[0][1];
+    for (const slot of task.slots) {
+        const edit = { ...reference(task), field: slot.name };
+        assert.equal(fieldInfluence(task, edit), slot.name);
+    }
+    const names = ['a', 'b'];
+    assert.equal(
+        traceField(names, ({ b }) => [{ returned: 1, after: [b] }]),
+        'b',
+    );
+    let tick = 0;
+    for (const fn of [
+        ({ a, b }) => [{ returned: a + b, after: [] }],
+        () => [{ returned: ++tick, after: [] }],
+        () => [],
+        () => [{ threw: true, after: [] }],
+        () => [{ returned: 1, after: [] }],
+    ])
+        assert.equal(traceField(names, fn), undefined);
 });

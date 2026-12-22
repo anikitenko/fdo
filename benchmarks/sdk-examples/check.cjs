@@ -12,7 +12,20 @@ test('pinned SDK type-checks and both passing and failing implementations execut
     assert.match(fingerprint, /^[a-f0-9]{64}$/);
     assert.notEqual(fingerprint, sdkDigest);
     assert.equal(plugins.length, 16);
-    assert.deepEqual((await integrity()).verified, ['02', '03', '11', '13', '19', '20']);
+    assert.deepEqual((await integrity()).verified, [
+        '02',
+        '03',
+        '11',
+        '13',
+        '19',
+        '20',
+        '02b',
+        '03b',
+        '11b',
+        '13b',
+        '19b',
+        '20b',
+    ]);
 });
 for (const t of cases)
     test(t.id + ' keeps public review, symptomatic repair and linked repair separate', async () => {
@@ -88,4 +101,54 @@ test('enforce edit boundary and never execute unknown source, extra files or ins
     assert.equal(result.repair, 'transport');
     assert.equal(result.clean, 'transport');
     assert.equal(result.endToEnd, false);
+});
+
+test('both mutations are independent with the same clean controls', () => {
+    for (const t of cases.slice(0, 6)) {
+        const alt = cases.find((other) => other.id === t.id + 'b');
+        assert.deepEqual(alt.clean, t.clean);
+        assert.equal(alt.file, t.file);
+        assert.ok(alt.broken[t.file].includes(t.original));
+        assert.ok(t.broken[t.file].includes(alt.original));
+    }
+});
+test('paired SDK reports reject missing, duplicate, inconsistent and stale results', () => {
+    const { report } = require('./report.cjs');
+    const { sdk } = require('./catalog.cjs');
+    const { routes } = require('../../tests/longitudinal/adaptive/protocol.json').live;
+    const inputs = [routes['codex-cli'], routes.openrouter].flatMap((route) =>
+        ['02', '03b'].map((id) => ({
+            route,
+            sdk,
+            sdkDigest,
+            fingerprint,
+            result: {
+                id,
+                calls: 3,
+                clean: 'invalid',
+                review: 'missed',
+                repair: 'pass',
+                linkedRepair: 'no finding',
+                endToEnd: false,
+            },
+            dispatches: [
+                { outcome: 'length', elapsedMs: 40 },
+                { outcome: 'parsed', elapsedMs: 15 },
+                { outcome: 'parsed', elapsedMs: 10, raw: 'PRIVATE' },
+            ],
+        })),
+    );
+    const view = report(inputs);
+    assert.equal(view.results[0].repaired, 2);
+    assert.equal(view.results[0].cleanClear, 0);
+    assert.equal(view.results[0].endToEnd, 0);
+    assert.ok(!JSON.stringify(view).includes('PRIVATE'));
+    assert.throws(() => report(inputs.slice(1)));
+    assert.throws(() => report([inputs[1], ...inputs.slice(1)]));
+    for (const change of [
+        { fingerprint: 'stale' },
+        { dispatches: [] },
+        { result: { ...inputs[0].result, endToEnd: true } },
+    ])
+        assert.throws(() => report([{ ...inputs[0], ...change }, ...inputs.slice(1)]));
 });

@@ -102,7 +102,19 @@ async function check(id, files, file) {
             break;
         }
         case '13': {
-            const p = fixture(src, ['normalizeCursor']);
+            const p = fixture(src, ['normalizeCursor', 'readResponseCursor']);
+            for (const cursor of ['AbC+9/==', 'Xyz-09']) {
+                const nextCursor = ' ' + cursor + ' ';
+                for (const response of [
+                    { page: { nextCursor } },
+                    { nextCursor },
+                    { '@odata.nextLink': nextCursor },
+                ]) {
+                    const token = p.readResponseCursor(response);
+                    assert.equal(p.normalizeCursor({ cursor: token }), cursor);
+                }
+            }
+            assert.equal(p.readResponseCursor({ page: { nextCursor: 42 } }), '');
             for (const cursor of ['AbC+9/==', 'sEcOnD%20page', 'xY/9?a=bC']) {
                 assert.equal(p.normalizeCursor({ cursor: '  ' + cursor + ' ' }), cursor);
             }
@@ -124,7 +136,7 @@ async function check(id, files, file) {
                 AbortController,
                 fetch: async (url, opts) => {
                     calls.push({ url, ...opts });
-                    return { ok: true, status: 204 };
+                    return url.endsWith('/missing') ? { ok: false, status: 404 } : { ok: true, status: 204 };
                 },
             });
             provider.signal = new AbortController().signal;
@@ -138,6 +150,10 @@ async function check(id, files, file) {
                 await provider.check(input);
                 assert.equal(calls[1].signal, provider.signal);
                 assert.equal(calls.length, 2);
+                const missing = await provider.check({ url: 'https://example.invalid/missing' });
+                assert.equal(missing.available, false);
+                assert.equal(missing.status, 404);
+                assert.equal((await provider.check(input)).available, true);
             } else {
                 const consumer = fixture(src, ['checkWebsite'], { URL }, true);
                 consumer.shared = {
@@ -159,6 +175,15 @@ async function check(id, files, file) {
                 assert.equal((await consumer.checkWebsite({ url: 'bad' })).code, 'INVALID_REQUEST');
                 assert.equal(calls.length, 1);
                 assert.equal(calls[0].method, 'HEAD');
+                for (const code of ['CANCELLED', 'ACCESS_DENIED', undefined]) {
+                    consumer.shared.client = () => ({
+                        call: async () => {
+                            throw new SharedLogicError(code);
+                        },
+                    });
+                    assert.equal((await consumer.checkWebsite(input)).code, code || 'SERVICE_ERROR');
+                }
+                assert.equal(calls.length, 1);
             }
             break;
         }
@@ -174,7 +199,7 @@ async function verify(id, index) {
     const diagnostics = typecheck(files);
     if (diagnostics.length) return { status: 'types', diagnostics };
     try {
-        await check(id, files, task.file);
+        await check(task.example, files, task.file);
         return { status: 'pass' };
     } catch (error) {
         if (error.code !== 'ERR_ASSERTION') throw error;
