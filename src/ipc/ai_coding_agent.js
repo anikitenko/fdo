@@ -1704,6 +1704,7 @@ async function executeCodingPrompt(metrics, event, requestId, assistantInfo, pro
                     },
                     focusBaseline:!!(repairGrant.retry && repairGrant.goal && !image && !messageContext?.length),
                     assertActive, authorize, budget:recovery, selection:regressionSelection, references:messageContext || [],
+                    probeDomain: files => runPluginWorkspaceTests(files,{restricted:true,timeoutMs:10000}),
                     reproduce: files => runPluginWorkspaceTests(Object.fromEntries(files.map(file => [file.path, file.content])),testOptions),
                     propose: async options => {
                         updateActiveCodingRequest(requestId,{rankingValid:options.rankingValid});

@@ -4,6 +4,7 @@ import {independentReady} from './independentVerification';
 import {rankStrategies} from './repairRanking';
 import {budgetDelta, repairOptions, strategyInstruction} from './adaptiveRepair';
 import {semanticTrace,semanticAdvice} from './semanticRepair.cjs';
+import {identifyDomain, exploreDomain} from './domainRepair';
 import {exploreRepair} from './repairCandidates';
 import {behaviorFeedback} from './repairBehavior';
 import {focusedFailure, focusEdit, publicControls} from './repairExamples';
@@ -71,7 +72,7 @@ function correctionHint(issue) {
 }
 
 export async function runRepairFlow({task, workspace, destination, assertActive, authorize,
-    selection, references, budget, rankingEvidence, independent, diagnose, review, focusBaseline=false, reproduce, propose, validate, canRecover, publish = () => {}, receipt = () => undefined}) {
+    selection, references, budget, rankingEvidence, independent, diagnose, review, focusBaseline=false, probeDomain, reproduce, propose, validate, canRecover, publish = () => {}, receipt = () => undefined}) {
     const saved = task.record.repair;
     let flow = saved.flow || {round:0, destination, baseline:'pending', gates:[], ...zero};
     const transition = (phase, patch = {}, repair = {}) => {
@@ -121,7 +122,7 @@ export async function runRepairFlow({task, workspace, destination, assertActive,
         return finish();
     }
     try {
-        let feedback, focus, baselineFocus, rankingValid;
+        let feedback, focus, baselineFocus, domain, rankingValid;
         const trace = semanticTrace();
         const explored = new Set();
         const failedOperations = new Set();
@@ -139,6 +140,9 @@ export async function runRepairFlow({task, workspace, destination, assertActive,
                 if (result?.results && !result.runnerUnavailable && !result.skipped) {
                     baselineChecks = measuredTests(workspace, result.results);
                     if (focusBaseline && baselineChecks?.some(([,pass])=>!pass)) {
+                        if (probeDomain && !result.timedOut && !references?.length) {
+                            domain = identifyDomain({workspace,paths:saved.paths,results:result.results,selection});
+                        }
                         const draft = workspace.filter(file=>saved.paths.includes(file.path));
                         const measured = focusedFailure({workspace,files:draft,results:result.results,selection,
                             references,coverageByTest:result.coverageByTest});
@@ -221,32 +225,42 @@ export async function runRepairFlow({task, workspace, destination, assertActive,
             let result = await checked(()=>validate(cleanFiles(files), guard, flow.dispatch));
             await guard('read');
             let search;
-            if (!resumed && baselineFocus?.verified && !focus?.controlsOnly && budget && !canRecover() &&
+            if (!resumed && (domain || baselineFocus?.verified) && !focus?.controlsOnly && budget && !canRecover() &&
                 !task.record.repair.questions.length && (result.testTimedOut || result.results?.some(row=>row.passed===false))) {
                 const authorizeSearch = async () => {
                     await guard('retry');
                     await guard('checks');
                     if (rankingValid && !rankingValid()) throw Object.assign(new Error('Repair inputs changed.'),{pause:true});
                 };
-                const failure = result.testTimedOut ? baselineFocus : focusedFailure({workspace,files,results:result.results,selection,references,
-                    coverageByTest:result.coverageByTest});
-                if (failure.symbol===baselineFocus.symbol && failure.path===baselineFocus.path) {
-                    search = await exploreRepair({workspace,files,result,budget,state:task.record.repair,
-                        focus:baselineFocus,seen:explored,validate:async proposal=>{
-                            await authorizeSearch();
-                            const report = await checked(()=>validate(cleanFiles(proposal), guard, flow.dispatch));
-                            await guard('read');
-                            await authorizeSearch();
-                            return report;
-                        }});
+                const runChecked = async run => {
+                    await authorizeSearch();
+                    const report = await checked(run);
+                    await guard('read');
+                    await authorizeSearch();
+                    return report;
+                };
+                const options = {workspace,files,result,budget,state:task.record.repair,seen:explored,
+                    validate:proposal=>runChecked(()=>validate(cleanFiles(proposal),guard,flow.dispatch))};
+                if (domain) {
+                    search = await exploreDomain({...options,domain,probe:contents=>runChecked(()=>probeDomain(contents))});
+                } else {
+                    const failure = result.testTimedOut ? baselineFocus : focusedFailure({workspace,files,results:result.results,selection,references,
+                        coverageByTest:result.coverageByTest});
+                    if (failure.symbol===baselineFocus.symbol && failure.path===baselineFocus.path) {
+                        search = await exploreRepair({...options,focus:baselineFocus});
+                    }
                 }
-                if (search?.evaluated) {
+                if (search?.evaluated || search?.probes) {
                     const counts = {evaluated:(flow.search?.evaluated || 0)+search.evaluated,
                         selected:(flow.search?.selected || 0)+Number(!!search.best),
                         gained:(flow.search?.gained || 0)+search.gained,
                         timedOutDrafts:(flow.search?.timedOutDrafts || 0)+Number(!!result.testTimedOut),
                         synthesized:(flow.search?.synthesized || 0)+search.synthesized,
                         algorithmSelections:(flow.search?.algorithmSelections || 0)+Number(!!search.best?.algorithm),
+                        ...(search.probes || flow.search?.probes ? {
+                            probes:(flow.search?.probes || 0)+(search.probes || 0),
+                            counterexamples:(flow.search?.counterexamples || 0)+(search.counterexamples || 0),
+                        } : {}),
                         lastAlgorithm:search.best?.algorithm ?? flow.search?.lastAlgorithm};
                     if (search.best) ({files,result}=search.best);
                     // A local transformation is not evidence for ranking a model's

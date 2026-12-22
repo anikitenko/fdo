@@ -93,6 +93,14 @@ export function* numericAlternatives(file, focus, limit) {
     }
 }
 
+export function canExplore(budget) {
+    const { remainingMs, verificationMs } = budget.balance();
+    // Reserve one verification window for independent checks and
+    // preserve the next dispatch if it is still affordable.
+    const next = budget.forecast();
+    return remainingMs > 2 * Math.max(1, verificationMs) + (next.limit ? 0 : next.ms);
+}
+
 export async function exploreRepair({ workspace, files, state, focus, result, budget, validate, seen }) {
     const file = files.find((row) => row.path === focus.path);
     if (
@@ -137,14 +145,7 @@ export async function exploreRepair({ workspace, files, state, focus, result, bu
         retained,
         limit,
         alternatives: untried(),
-        admit: () => {
-            if (timedOut) return false;
-            const { remainingMs, verificationMs } = budget.balance();
-            // Reserve one verification window for independent checks and
-            // preserve the next dispatch if it is still affordable.
-            const next = budget.forecast();
-            return remainingMs > 2 * Math.max(1, verificationMs) + (next.limit ? 0 : next.ms);
-        },
+        admit: () => !timedOut && canExplore(budget),
         evaluate: async ({ id, content, kind, synthesized: algorithm }) => {
             if (algorithm) synthesized++;
             seen.add(id);

@@ -72,7 +72,9 @@ const flow = z.strictObject({
     // Persist an unvalidated result separately from the strongest measured draft.
     search: z.strictObject({evaluated:count, selected:count, gained:count,
         synthesized:count.optional(), algorithmSelections:count.optional(), timedOutDrafts:count.optional(),
-        lastAlgorithm:z.enum(['decimal coefficients','compensated summation']).optional(),
+        probes:count.optional(), counterexamples:count.optional(),
+        lastAlgorithm:z.enum(['decimal coefficients','compensated summation',
+            'glob','history','cache','graph','intervals','scheduler','filter','wire','sdk']).optional(),
     }).optional(),
     staged: z.array(proposal).optional(),
 });
