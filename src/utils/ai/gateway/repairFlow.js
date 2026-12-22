@@ -3,6 +3,7 @@ import {collectRepairObservations} from './repairObservations';
 import {independentReady} from './independentVerification';
 import {rankStrategies} from './repairRanking';
 import {budgetDelta, repairOptions, strategyInstruction} from './adaptiveRepair';
+import {semanticTrace,semanticAdvice} from './semanticRepair.cjs';
 import {behaviorFeedback} from './repairBehavior';
 import {focusedFailure, focusEdit, publicControls} from './repairExamples';
 import {testExecutionFingerprint} from '../../../components/editor/utils/aiTestRepairProgress';
@@ -120,6 +121,7 @@ export async function runRepairFlow({task, workspace, destination, assertActive,
     }
     try {
         let feedback, focus, baselineFocus, rankingValid;
+        const trace = semanticTrace();
         const failedOperations = new Set();
         const rejectedKinds = new Set();
         if (flow.baseline === 'pending') {
@@ -139,7 +141,10 @@ export async function runRepairFlow({task, workspace, destination, assertActive,
                         const measured = focusedFailure({workspace,files:draft,results:result.results,selection,
                             references,coverageByTest:result.coverageByTest});
                         flow = {...flow, evidence:evidenceReport(measured)};
-                        if (measured.verified) baselineFocus = focus = measured;
+                        if (measured.verified) {
+                            baselineFocus = focus = measured;
+                            trace(measured,collectRepairObservations({}, {tests:{results:result.results}}));
+                        }
                     }
                 }
                 if (!baselineChecks) {
@@ -295,6 +300,11 @@ export async function runRepairFlow({task, workspace, destination, assertActive,
             measurements.evidence = evidenceReport(focus);
             const restricted = state.questions.length || changedTest || state.paths.some(path =>
                 isGeneratedTestFile(path) || path === '/package.json' || (path === '/SKILL.md' && !migrated));
+            // Only verified, comparable public executions can influence the
+            // next repair. Never promote a regression or regrade a private case.
+            if (!restricted && !missing && attempt.behavior && !attempt.behavior.independentOnly) {
+                focus.semantic = trace(focus,result.observations);
+            }
             const forecast = budget?.forecast();
             const unsupported = evidence && !independentReady(evidence) && !['suite','measured'].includes(evidence.reason);
             const {baseline,alternatives}=repairOptions({history,focus,missing,restricted,forecast,
@@ -379,7 +389,10 @@ export async function runRepairFlow({task, workspace, destination, assertActive,
                 const excerpt = rejectedFile && focusEdit(rejectedFile,focus)?.source;
                 if (excerpt && Buffer.byteLength(excerpt)<=4096) focus.rejectedSource=excerpt;
             }
+            const runtimeFailure = attempt.behavior && !focus.controlsOnly && focus.examples?.some(example=>
+                result.observations.some(row=>row.origin==='runner' && row.category==='runtime' && row.check===example.check));
             feedback = [recoveryFacts(flow,facts), strategyInstruction(plan.action),
+                !focus.semantic && runtimeFailure && semanticAdvice('runtime exception'),
                 behaviorFeedback(attempt,history.best,focus), advice,
                 evidence?.status==='failed' && 'The visible tests passed but independent ' +
                     [...new Set(evidence.criteria.filter(row=>row.status==='failed').map(row=>row.kind))].join(' and ') +

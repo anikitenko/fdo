@@ -304,7 +304,10 @@ export function correctionPrompt({focus, source, identity, goal, feedback, budge
     ];
     const measure = parts => bytes(JSON.stringify(parts.join('\n')));
     let omitted = 0, included = 0;
-    for (const item of focus.examples) {
+    const semantic = focus.semantic;
+    const examples = semantic ? [...focus.examples].sort((a,b)=>
+        Number((b.input||b.literal)===semantic.primary.input)-Number((a.input||a.literal)===semantic.primary.input)) : focus.examples;
+    for (const item of examples) {
         const evidence = JSON.stringify(focus.controlsOnly ? {
             publicBaselineCheck:safeBriefText(item.test), line:item.line, originalCheck:item.original,
             baselineInput:item.input || item.literal, expected:item.expected,
@@ -318,6 +321,19 @@ export function correctionPrompt({focus, source, identity, goal, feedback, budge
         });
         if (measure([...lines,evidence])<=budget) { lines.push(evidence); included++; }
         else omitted++;
+    }
+    if (semantic && !focus.controlsOnly) {
+        const {primary,preserved,advice}=semantic;
+        const comparison=JSON.stringify({semanticFailure:primary.kind, input:primary.input,
+            contrast:primary.contrast, previouslyFailedCheckNowPassing:preserved[0],
+            measuredOn:focus.discarded?'discarded draft':'retained draft', advice});
+        if (measure([...lines,comparison])<=budget) lines.push(comparison);
+        else omitted++;
+        for (const row of preserved.slice(1)) {
+            const constraint=JSON.stringify({previouslyFailedCheckNowPassing:row});
+            if (measure([...lines,constraint])<=budget) lines.push(constraint);
+            else omitted++;
+        }
     }
     for (const item of focus.baselineControls || []) {
         const constraint = JSON.stringify({originalConstraint:item.input || item.literal,

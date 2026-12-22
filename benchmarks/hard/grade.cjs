@@ -107,4 +107,28 @@ function grade(task, edit, { fresh = false } = {}) {
     cache.get(task).set(key, result);
     return result;
 }
-module.exports = { grade, patch };
+// Counterfactual examples use only the trusted public client and fixed
+// synthetic inputs. Never sample the hidden oracle or grade another edit.
+function publicBehavior(task) {
+    const { load, failure } = compile({ 'client.ts': task.files['client.ts'] });
+    if (failure) return;
+    const client = load('client');
+    const before = ['31', 'held'];
+    const inputs = ['17', 'MiX ed/002'];
+    const operations = Object.keys(client)
+        .sort()
+        .map((name) => {
+            const samples = inputs.map((key) => {
+                const log = [...before];
+                try {
+                    const value = client[name](key, log);
+                    return { returned: value === undefined ? { missing: true } : value, after: log };
+                } catch {
+                    return { threw: true, after: log };
+                }
+            });
+            return { name, samples };
+        });
+    return { inputs, before, operations };
+}
+module.exports = { grade, patch, publicBehavior };

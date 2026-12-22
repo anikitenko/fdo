@@ -227,3 +227,63 @@ test('a declared but incorrect binding still needs independent behavioral verifi
     assert.equal(r.status, 'output contract');
     assert.equal(r.success, false);
 });
+
+test('a semantic retry contrasts public operations without ranking or scoring hidden alternatives', async () => {
+    const api = await loadHost();
+    const task = tasks[0][0];
+    const calls = [];
+    const r = await trial(
+        api,
+        task,
+        (input) => {
+            calls.push(input);
+            return { operation: input.contrast ? 'Importer_delegate' : 'Importer_robot', field: 'base_actor' };
+        },
+        2,
+    );
+    assert.equal(r.success, true);
+    assert.equal(r.calls, 2);
+    assert.equal(r.semanticRetries, 1);
+    assert.ok(!calls[0].contrast);
+    const { feedback, contrast } = calls[1];
+    assert.match(feedback, /Trace the chosen input/);
+    assert.deepEqual(
+        contrast.examples.operations.map((x) => x.name),
+        calls[0].allowed.operation,
+    );
+    assert.deepEqual(contrast.examples.inputs, ['17', 'MiX ed/002']);
+    assert.equal(contrast.remaining.flatMap((x) => x.fields).length, 8);
+    assert.ok(!contrast.remaining.find((x) => x.operation === 'Importer_robot').fields.includes('base_actor'));
+    assert.doesNotMatch(JSON.stringify(contrast), /blue|sentinel|expected|verified|reference/);
+});
+
+test('synthetic probes are deterministic across surfaces and cannot mutate state or the grader', () => {
+    const { publicBehavior } = require('./grade.cjs');
+    for (const t of tasks.flat()) {
+        const before = JSON.stringify(t);
+        const evidence = publicBehavior(t);
+        assert.deepEqual(evidence, publicBehavior(t));
+        assert.deepEqual(
+            evidence.operations.map((row) => row.name),
+            baseline(t).allowed.operation,
+        );
+        assert.equal(JSON.stringify(t), before);
+    }
+});
+
+test('a state failure gets state-specific guidance and repeated outcomes stop even with budget', async () => {
+    const api = await loadHost();
+    const calls = [];
+    const result = await trial(
+        api,
+        tasks[3][0],
+        (input) => {
+            calls.push(input);
+            return { operation: 'Receiver_append', field: calls.length === 1 ? 'base_event' : 'base_request' };
+        },
+        'unlimited',
+    );
+    assert.equal(result.status, 'stalled');
+    assert.equal(result.calls, 2);
+    assert.match(calls[1].feedback, /state before and after/);
+});

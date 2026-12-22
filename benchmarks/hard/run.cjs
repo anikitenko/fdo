@@ -3,7 +3,7 @@ const assert = require('node:assert/strict');
 const { loadHost, digest } = require('../../tests/longitudinal/host.cjs');
 const { withMemory } = require('./memory.cjs');
 const { tasks, noise } = require('./fixtures.cjs');
-const { grade, patch } = require('./grade.cjs');
+const { grade, patch, publicBehavior } = require('./grade.cjs');
 const { arms, summary, cap } = require('./metrics.cjs');
 const { bindingChoices, validateBindings } = require('../../src/utils/ai/gateway/structuredRepair.cjs');
 const { offline, openrouter, codex } = require('./solvers.cjs');
@@ -18,6 +18,7 @@ function fingerprint(api) {
         './private/cases.cjs',
         './solvers.cjs',
         '../../src/utils/ai/gateway/structuredRepair.cjs',
+        '../../src/utils/ai/gateway/semanticRepair.cjs',
         '../../src/utils/plugins/security/pluginAssistantIsolation.js',
         '../../src/utils/ai/codex/codexCli.js',
         '../../tests/longitudinal/host.cjs',
@@ -43,6 +44,8 @@ async function trial(api, task, solver, maxRequestsPerTask, { arm = 'recovery', 
         attempts = [],
         seen = new Set(),
         outcomes = [];
+    let contrast,
+        semanticRetries = 0;
     let calls = 0,
         feedback = '';
     const result = (status, edit) => ({
@@ -51,6 +54,7 @@ async function trial(api, task, solver, maxRequestsPerTask, { arm = 'recovery', 
         status,
         calls,
         edit,
+        semanticRetries,
         failures: attempts.map((a) => a.failure),
         digest: digest(JSON.stringify(base)),
     });
@@ -59,7 +63,7 @@ async function trial(api, task, solver, maxRequestsPerTask, { arm = 'recovery', 
     while (calls < limit && seen.size < available) {
         calls++;
         let edit;
-        const input = structuredClone({ ...base, advice, attempts, feedback });
+        const input = structuredClone({ ...base, advice, attempts, feedback, ...(contrast && { contrast }) });
         try {
             edit = await solver(input);
         } catch (error) {
@@ -91,9 +95,24 @@ async function trial(api, task, solver, maxRequestsPerTask, { arm = 'recovery', 
         if (arm === 'context' || calls === limit) return result(failure);
         // Reduced evidence only. Hidden values, names and assertions stay local.
         attempts.push({ ...edit, failure });
-        outcomes.push(failure.startsWith('TS') ? 'types-' + failure.slice(2) : 'behavior');
+        const compiler = failure.startsWith('TS');
+        outcomes.push(compiler ? 'types-' + failure.slice(2) : failure);
         feedback = api.repairRetry({ outcomes, maxAttempts: limit, remainingCalls: limit - calls });
         if (!feedback) return result('stalled');
+        if (!compiler) {
+            // Project the remaining combinations from public declarations and
+            // previous attempts only. A failed pair excludes neither axis alone.
+            const remaining = base.allowed.operation
+                .map((operation) => ({
+                    operation,
+                    fields: base.allowed.field.filter((field) => !seen.has(operation + '/' + field)),
+                }))
+                .filter((row) => row.fields.length);
+            semanticRetries++;
+            contrast = { remaining, examples: publicBehavior(task) };
+            feedback +=
+                ' The examples show actual behavior on synthetic keys and fresh state, not expected answers. Compare the selected field and operation with the issue. Choose a different remaining pair.';
+        }
     }
     return result('exhausted');
 }
@@ -164,7 +183,7 @@ async function run({
             }
     const totalRequests = setup.requests + rows.reduce((total, r) => total + r.calls, 0);
     return {
-        version: 3,
+        version: 4,
         fingerprint: fingerprint(api),
         config: { budgets, gaps, pairs },
         route: solver === offline ? 'offline' : solver.route || 'custom',

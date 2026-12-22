@@ -48,6 +48,11 @@ function policy({history, focus, missing, restricted, restored, denied, forecast
             row.behavior.lost<=current.behavior.lost);
     if ((multiple || mixed) && !samePatch && !repeated && !tried('decompose'))
         alternatives.push({action:'decompose',cause:'separable'});
+    // Spend the first correction on reconciling both obligations when
+    // measured public checks traded places. The normal epoch and stop rules
+    // still apply, including restoration when a stronger draft exists.
+    if (mixed && !previous.length && focus.semantic?.primary.lost && focus.semantic.preserved.length &&
+        alternatives.some(option=>option.action==='decompose')) return {action:'decompose',cause:'separable'};
     if (improved) return {action:'correct',cause:'progress'};
     if (!previous.length || reachedTests) return {action:'correct',cause:reachedTests ? 'new-stage' : 'first'};
     if (testEvidence && !samePatch && !repeated && history.best && current.verdict==='regressed' && !tried('restore')) {
