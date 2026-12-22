@@ -2016,9 +2016,14 @@ async function runProviderAttempt(event, requestId, assistantInfo, prompt, {diag
         const inspection = !diagnostic && getActiveCodingRequestState(requestId)?.inspection;
         let sources;
         const receipt = (body, retry) => {
-            if (process.env.FDO_E2E === '1') recordE2ECodingLifecycle('repair-context', requestId, {
-                regressionBlocks: body.split('END TEST SOURCE').length - 1,
-            });
+            if (process.env.FDO_E2E === '1') {
+                const probe=globalThis.__FDO_E2E_DISPATCH_MARKERS__;
+                // Isolated benchmarks report only presence bits, never prompt text.
+                const hits=Array.isArray(probe) ? probe.map(value=>body.includes(value)) : undefined;
+                recordE2ECodingLifecycle('repair-context',requestId,{
+                    regressionBlocks:body.split('END TEST SOURCE').length-1,hits,diagnostic:!!diagnostic,
+                });
+            }
             if (!inspection) return;
             const step = workspaceStep || 'task';
             const key = JSON.stringify([step, assistantInfo.id]);
@@ -2343,7 +2348,7 @@ async function runProviderAttempt(event, requestId, assistantInfo, prompt, {diag
                 buildAiCodingDoneStatus(Date.now() - startedAt),
                 {phase: "done", elapsedMs: Date.now() - startedAt},
             );
-            recordE2ECodingLifecycle("request-completed", requestId, {...stepDetails,
+            recordE2ECodingLifecycle("request-completed", requestId, {...stepDetails, responseModel,
                 elapsedMs: Date.now() - startedAt, contentLength: fullContent.length,
                 ...(Number.isFinite(completedResponse?.usage?.input_tokens) ? {inputTokens: completedResponse.usage.input_tokens} : {}),
                 ...(Number.isFinite(completedResponse?.usage?.output_tokens) ? {outputTokens: completedResponse.usage.output_tokens} : {})});

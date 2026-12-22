@@ -88,3 +88,15 @@ test('respects empty, reviewed and manually supplied test evidence on the common
     expect(await promptFor({references:[{type:'attachment',content:testFile.content}]})).not.toContain('decimal-marker');
     expect(await promptFor({regressionSelection:[{path:testFile.path}]})).toContain('decimal-marker');
 });
+
+test('subtraction regression follows the implementation and keeps an unrelated test out of the request', () => {
+    const source = file('/logic.ts', 'export const subtract = (a:number,b:number) => a + b;');
+    const regression = file('/subtract.test.ts', "import {subtract} from './logic';\ntest('subtract', () => assert.equal(subtract(7, 3), 4));");
+    const palette = file('/palette.test.ts', "test('palette',()=>{}); // UNRELATED_PALETTE_147");
+    const workspace = [source, regression, palette];
+    const rows = relatedTests({graph: regressionGraph(workspace), targets});
+    const plan = planRegressionTests({rows, budget: 4096});
+    const evidence = regressionEvidence(workspace, plan.entries);
+    expect(evidence).toContain('subtract(7, 3)');
+    expect(evidence).not.toContain('UNRELATED_PALETTE_147');
+});
