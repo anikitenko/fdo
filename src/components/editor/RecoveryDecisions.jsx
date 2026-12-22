@@ -40,11 +40,12 @@ export default function RecoveryDecisions({report}) {
                     detail={balance.remainingUsd==null ? 'No dollar cap' : usd(balance.remainingUsd)+' left'}/>
             </div>}
             <ol aria-label="Repair decisions">
-                {decisions.map(({round,action,cause,remaining,broken,delta,forecast},i)=>
+                {decisions.map(({round,action,cause,remaining,broken,independentFailures,delta,forecast},i)=>
                     <li key={i}>
                         <strong>{cause==='rejected' ? 'Correction rejected' : round ? 'Attempt '+round+' · '+actions[action] : actions[action]}</strong>
                         <span>{causes[cause]} {forecast?.limit && 'Limit reached · '+forecast.limit}</span>
                         {!!round && <span>{cause==='rejected' && 'Last checked draft · Attempt '+round+' · '}{remaining} failing · {broken} new</span>}
+                        {!!independentFailures && <span>{independentFailures} independent {independentFailures===1 ? 'criterion' : 'criteria'} failed</span>}
                         {delta && <span>+{delta.requests} {delta.requests===1 ? 'request' : 'requests'} · +{count(delta.tokens)} tokens reserved · {time(delta.elapsed)} · {usd(delta.unpriced ? null : delta.cost)}</span>}
                     </li>)}
             </ol>

@@ -2363,7 +2363,8 @@ export function registerPluginHandlers() {
 
     ipcMain.handle(PluginChannels.RUN_TESTS, async (event, data) => {
         try {
-            return await runPluginWorkspaceTests(data?.latestContent || {});
+            return await runPluginWorkspaceTests(data?.latestContent || {},
+                data?.restricted === true ? {restricted:true,timeoutMs:10000} : {});
         } catch (error) {
             return {success: false, error: `Test error: ${error.toString()}`, output: ""};
         }

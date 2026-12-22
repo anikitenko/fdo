@@ -39,6 +39,7 @@ export default function PluginIssueReview({
     onChanged,
     onApply,
     repairReport,
+    verifyIndependent,
     onUndo,
     onDiscard,
 }) {
@@ -158,9 +159,10 @@ export default function PluginIssueReview({
                     return controller.applyProposal({issue});
                 })}>Apply proposed changes</FdoButton>
             : <FdoButton primary disabled={busy || !canClose} aria-describedby={closeReason ? id + '-close' : undefined}
-                onClick={() => run(() => controller.verifyAndClose({
-                    issue, confirmed: true, commandId: 'close-' + issue.id + '-' + issue.revision,
-                }))}>Verify and close</FdoButton>;
+                onClick={() => run(async () => {
+                    if (current?.proposalState==='applied') await verifyIndependent?.();
+                    return controller.verifyAndClose({issue,confirmed:true,commandId:'close-'+issue.id+'-'+issue.revision});
+                })}>Verify and close</FdoButton>;
 
     return <section className={styles.review} aria-label={'Review issue ' + issue.number}>
         <div className={styles.nav}>

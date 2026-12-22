@@ -9,7 +9,8 @@ const checks = ['types', 'build', 'tests'];
 const filesOnly = files => files.map(({path, content}) => ({path, content}));
 const token = ({id, sequence}) => ({id, sequence});
 
-function blocker(task, {workspace, files, snapshot, sdk, policy}) {
+function blocker(task, {workspace, files, snapshot, sdk, policy, contract}) {
+    if (task.repair.contract !== contract) return 'Independent checks changed. Review a fresh repair.';
     if (task.repair.applying) return 'Application already started. Inspect the workspace and recovery snapshot before starting another repair.';
     if (task.workspace !== workspace || task.revision !== workspaceRevision(files)) return 'Workspace source changed. Start a fresh repair with the current files.';
     if (task.repair.snapshot !== snapshot) return 'Snapshot switched. Restore the original snapshot or start a fresh repair.';
@@ -60,8 +61,8 @@ export function openRepair(store, context, options) {
         if (!paths.length || paths.length !== new Set(paths).size || paths.some(path =>
             sanitizeVirtualWorkspacePath(path) !== path || !files.some(file => file.path === path))) throw new Error('Invalid task scope.');
         task = store.save(key, {...newTask({workspace, revision: workspaceRevision(files), request, answers, findings, pending: paths}),
-            repair: {issueAttempt:options.issueAttempt, direct: options.direct === true, snapshot, sdk, policy:context.policy,
-                baselineChecks:context.baselineChecks || undefined, imageFingerprint: context.imageFingerprint || undefined,
+            repair: {issueAttempt:options.issueAttempt, direct: options.direct === true, snapshot, sdk, policy:context.policy, contract:context.contract,
+                baselineChecks:context.contract ? undefined : context.baselineChecks || undefined, imageFingerprint: context.imageFingerprint || undefined,
                 contextFingerprint: context.contextFingerprint || undefined, sources: sourceReferences(files), paths, added: [], interactionPaths,
                 recoveryPath, migrateGuide, completed: [], pending: paths, questions: [], checks: [], outstanding: checks, applying: false}}, task);
     }

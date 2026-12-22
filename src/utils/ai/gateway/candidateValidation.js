@@ -9,7 +9,7 @@ import {runPluginWorkspaceTests} from '../../plugins/runtime/pluginTestRunner';
 import {collectRepairObservations} from './repairObservations';
 import {maskPromptSecrets} from './promptSecrets';
 
-export function candidateValidator({workspace, task, newPlugin = isNewPluginCreationRequest(task), assertActive, build, observation, beforeCheck, requireTestEvidence = false, requiredInteractionPaths = []}) {
+export function candidateValidator({workspace, task, newPlugin = isNewPluginCreationRequest(task), assertActive, build, observation, beforeCheck, testOptions, requireTestEvidence = false, requiredInteractionPaths = []}) {
     const metadata = workspaceMetadataContract(workspace, task);
     return async files => {
         assertActive();
@@ -39,7 +39,7 @@ export function candidateValidator({workspace, task, newPlugin = isNewPluginCrea
                     try { await build(latestContent); return {success: true}; }
                     catch (error) { return {success: false, error: error.message}; }
                 }),
-                runTests: checked(({latestContent}) => runPluginWorkspaceTests(latestContent)),
+                runTests: checked(({latestContent}) => runPluginWorkspaceTests(latestContent,testOptions)),
                 onTestResults: report => { results = report?.results; coverageByTest = report?.coverageByTest; },
                 onVerification: report => {
                     if (report.observations) observations = report.observations;

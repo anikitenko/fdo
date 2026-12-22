@@ -27,7 +27,7 @@ export function chooseRepairStep({history, focus, missing, restricted, restored,
     }
     // Consume each independent alternative once per best checkpoint, even
     // when a router returns different failing answers or rotates models.
-    if (testEvidence && !tried('change')) {
+    if ((testEvidence || current.independent?.status==='failed') && !tried('change')) {
         return {action:'change',cause:samePatch ? 'patch' : sameFailure ? 'cycle' : 'stalled'};
     }
     if (multiple && !samePatch && !tried('decompose')) return {action:'decompose',cause:'separable'};

@@ -3,6 +3,7 @@ import {createCodingContext} from '../utils/ai/gateway/codingContext';
 import {checkPublishingWorkspace} from '../utils/plugins/publishing/publishingWorkspace';
 import {reviewPolicy, authorizedPeers, reviewResponse} from '../utils/ai/gateway/reviewSession';
 import {createRepairGuard} from '../utils/ai/gateway/repairGuard';
+import {assertIndependentCurrent, checkIssueReceipt, independentVerifier, readContract, saveIndependentReceipt} from '../utils/ai/gateway/independentVerification';
 import {runRepairFlow} from '../utils/ai/gateway/repairFlow';
 import {runPluginWorkspaceTests} from '../utils/plugins/runtime/pluginTestRunner';
 import {formatPlanFiles} from '../components/editor/utils/aiCodingAgentPlanRepair';
@@ -108,7 +109,12 @@ import {
 const activeCodingRequests = new Map();
 const generationWorkspaceLocks = new Map();
 const repairGuards = createRepairGuard();
+const contractRevision = workspace => {
+    const current=readContract(app.getPath('userData'),workspace);
+    return current.contract || current.invalid ? current.revision : undefined;
+};
 const repairContext = ({workspaceId, workspaceFiles, snapshot, messageContext, regressionSelection, image, repairPolicy, baselineTests}) => ({
+    contract: contractRevision(workspaceId),
     policy: repairPolicy ? revisionOf(repairPolicy) : undefined,
     baselineChecks: baselineTests ? measuredTests(workspaceFiles, baselineTests) : undefined,
     imageFingerprint: generationImageFingerprint(image),
@@ -1569,11 +1575,13 @@ async function executeCodingPrompt(metrics, event, requestId, assistantInfo, pro
                     ready:'Checks passed. Review the proposed changes', blocked:'Review the failed checks',
                     paused:'Repair paused', stopped:'Repair stopped', failed:'Repair interrupted'};
                 let usage = currentTurnUsage(), started = Date.now();
+                const testOptions=repairTask.record.repair.contract ? {restricted:true,timeoutMs:10000} : undefined;
                 const flow = await runRepairFlow({
                     task:repairTask, workspace:workspaceFiles, destination:revisionOf([destination, assistantInfo.routing]),
+                    independent:independentVerifier(app.getPath('userData'),repairTask.record.workspace,repairTask.record.repair.paths,repairTask.record.repair.contract ?? null),
                     focusBaseline:!!(repairGrant.retry && repairGrant.goal && !image && !messageContext?.length),
                     assertActive, authorize, budget:recovery, selection:regressionSelection, references:messageContext || [],
-                    reproduce: files => runPluginWorkspaceTests(Object.fromEntries(files.map(file => [file.path, file.content]))),
+                    reproduce: files => runPluginWorkspaceTests(Object.fromEntries(files.map(file => [file.path, file.content])),testOptions),
                     propose: async options => {
                         const parsed = parseAiWorkspacePlanResponse(await generate(options));
                         if (parsed.invalidPaths?.length) throw new Error('The repair contains an unsupported path.');
@@ -1581,7 +1589,7 @@ async function executeCodingPrompt(metrics, event, requestId, assistantInfo, pro
                     },
                     validate: (files, beforeCheck, dispatch) => candidateValidator({
                         workspace:workspaceFiles, task:repairTask.record.request, newPlugin, assertActive, beforeCheck,
-                        requireTestEvidence:true, requiredInteractionPaths:repairTask.record.repair.interactionPaths,
+                        testOptions, requireTestEvidence:true, requiredInteractionPaths:repairTask.record.repair.interactionPaths,
                         observation:{taskId:repairTask.record.id, attemptId:dispatch, scope:repairTask.record.repair.paths},
                         build: async latest => (await import('./plugin')).buildUsingEsbuild(latest),
                     })(files),
@@ -1596,6 +1604,13 @@ async function executeCodingPrompt(metrics, event, requestId, assistantInfo, pro
                     canRecover: () => !repairGrant.retry || policy ? 'checks' : null,
                     publish: report => sendBackendStatus(event, requestId, labels[report.phase], {phase:'repair-' + report.phase}),
                 });
+                if (flow.report.phase==='ready') {
+                    const {workspace,repair}=repairTask.record;
+                    const root=app.getPath('userData');
+                    assertIndependentCurrent(root,{workspace,files:workspaceFiles,sdk:repair.sdk,policy:repair.policy},
+                        flow.report.independent,flow.files);
+                    saveIndependentReceipt(root,workspace,repair.issueAttempt,flow.report.independent);
+                }
                 content = formatPlanFiles(flow.files);
                 repairReport = flow.report;
                 updateActiveCodingRequest(requestId, {holdCandidate:false});
@@ -2982,6 +2997,14 @@ export function registerAiCodingAgentHandlers() {
             const store = gatewayTasks();
             const context = data.op === 'discard' || (data.op === 'inspect' && !store.inspect(['editor', data.workspaceId]))
                 ? {workspace: data.workspaceId} : repairContext(data);
+            if (data.op==='checkIndependent') {
+                checkIssueReceipt(app.getPath('userData'),context,data.issueAttempt,data.proposal,data.expectedRevision);
+                return {success:true};
+            }
+            if (data.op==='validate' || data.op==='apply') {
+                const saved=store.inspect(['editor',data.workspaceId]);
+                if (saved?.repair?.flow) assertIndependentCurrent(app.getPath('userData'),context,saved.repair.flow.independent,data.proposal);
+            }
             return {success: true, value: repairCommand(store, context, data)};
         } catch (error) { return {success: false, error: error.message}; }
     });

@@ -4324,6 +4324,7 @@ Rules:
         }
         if (prepared.repair) stagePendingFiles(formatPlanFiles(files));
         const requiredInteractionPaths=currentRequestRef.current?.requiredInteractionPaths||[];
+        const checkedDraft = reviewedRun?.repairReport || savedRequest?.repairReport;
         const candidate = {proposal: files.map(({path, content}) => ({path, content})), requirements: {requiredInteractionPaths, requiredTestRuns}};
         const validation = savedRequest && await saveRepairStep(savedRequest, {op: 'validate', ...candidate});
         const pluginValidation = validateGeneratedPluginFiles(files, {workspaceFiles: existingWorkspaceFiles,requiredInteractionPaths});
@@ -4382,7 +4383,7 @@ Rules:
                 newPlugin: isNewPluginCreationRequest(requestMeta.userPrompt || ''),
                 build: window.electron.plugin?.build,
                 typecheck: window.electron.plugin?.typecheck,
-                runTests: window.electron.plugin?.runTests ? data => runCandidateTests(data, window.electron.plugin.runTests) : undefined,
+                runTests: window.electron.plugin?.runTests ? data => runCandidateTests(checkedDraft?.independent?.source ? {...data,restricted:true} : data, window.electron.plugin.runTests) : undefined,
                 onVerification: report => publishVerification({...report, checks: [sourceCheck, ...report.checks]}),
                 onUnavailable: check => outcome?.checked(outcomeChecks, true, check),
                 onTestFailure: (results, failure) => {
@@ -4404,7 +4405,6 @@ Rules:
                 },
             }));
         }
-        const checkedDraft = reviewedRun?.repairReport || savedRequest?.repairReport;
         if (checkedDraft?.suite && !pluginValidation.errors.length && checkedDraft.suite !== testExecutionFingerprint(results)) {
             pluginValidation.errors.push('The test cases changed since Review. Recheck the complete suite before applying.');
         }
@@ -4547,6 +4547,9 @@ Rules:
 
         if (reviewedIssue) {
             await repairController?.validateForReview?.(reviewedRun, false);
+            if (checkedDraft) await gatewayTask({op:'checkIndependent', issueAttempt:repairBrief.attemptId,
+                repairPolicy:reviewedRun.repairPolicy, proposal:candidate.proposal,
+                expectedRevision:checkedDraft.independent?.reason==='absent' ? undefined : checkedDraft.independent?.revision});
             const current = await defaultPluginIssuesClient().command({op: 'get', id: reviewedIssue.id});
             if (!current?.ok || current.issue.revision !== reviewedIssue.revision ||
                 validationWorkspaceKey(existingWorkspaceFiles) !== validationWorkspaceKey(getAllProjectFiles())) {
@@ -7414,6 +7417,16 @@ ${problemsContext}`);
                     ? repairRun?.repairReport : repairBrief.repairReport}
                 controller={issueReviewController.current}
                 attempt={{id: repairBrief.attemptId, status: issueReviewRecord.attempts?.at(-1)?.status || 'completed'}}
+                verifyIndependent={async () => {
+                    const run=repairController?.lookup?.(repairBrief.attemptId);
+                    const evidence=run?.repairReport?.independent;
+                    if (run?.repairReport) await repairController.validateForReview(run,false);
+                    if (run?.repairReport || repairBrief.repairReport) {
+                        const reference=evidence || repairBrief.repairReport?.independent;
+                        await gatewayTask({op:'checkIndependent', issueAttempt:repairBrief.attemptId,repairPolicy:run?.repairPolicy,
+                            expectedRevision:reference?.reason==='absent' ? undefined : reference?.revision});
+                    }
+                }}
                 onBackToIssue={onBackToIssue}
                 queueLabel={queueLabel} onViewQueue={onQueuePreview}
                 nextIssue={nextReviewIssue}

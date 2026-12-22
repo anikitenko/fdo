@@ -68,6 +68,45 @@ In Review, open **Recovery decisions** for the saved attempt, decisions and spen
 
 The existing local setting `ai.codingRecoveryLimits` controls `maxRequests`, `maxTokens`, `maxDurationMs` and `maxCostUsd`. The defaults are 12 requests, 1,000,000 reserved tokens and 600,000 ms. Priced providers default to a $5 estimate ceiling. These are ceilings, not retry targets. Set `requirePrice` to true to reject unpriced requests. An explicit dollar cap also requires known prices. Otherwise unpriced routes show **Price unknown** and still consume the other limits. A resumed repair keeps the stricter limits. A free model never authorizes a new destination. Disable retry to require developer review after validation. A new developer answer allows one continuation of the interrupted step. It uses the same budget and cannot authorize automatic retries or a destination change. A change of scope or permission requires a fresh approval.
 
+## Phase 6 · Independent verification
+
+A passing workspace suite can miss an overfit repair. Open **Review → Independent checks** on a guarded repair to compare the original and proposed implementation. The disclosure shows the source, revision, seed, case count, time limit and results for each criterion. The host always checks the protected suite first. An independent result never grants write access, records developer confirmation or closes an issue.
+
+### Trusted reference cases
+
+Provision one versioned JSON contract per workspace in the local Electron user data directory, under `verification/<key>.json`. The key is the lowercase SHA-256 digest of `JSON.stringify(workspaceId)` in UTF-8. Use the exact editor sandbox ID, including its prefix. Only install reference cases you trust, derived independently from a specification, verified reference implementation or other authoritative evidence. Keep this file out of plugin source, instructions, attachments and skill folders. FDO never accepts a provider response as a contract. There is no setup UI in this phase.
+
+```json
+{
+  "version": 1,
+  "source": "Unicode sequence reference v1",
+  "seed": 236,
+  "path": "/logic.ts",
+  "symbol": "reverse",
+  "criteria": [
+    {"name": "Keep spaces", "kind": "boundary", "cases": [[[" a "], " a "]]},
+    {"name": "Keep code points", "kind": "differential", "cases": [[["A🌿"], "🌿A"]]}
+  ]
+}
+```
+
+Each case contains an array of arguments and one expected result. Supply only strings, booleans, finite JSON numbers or null. Encode special numeric values with `{"number":"-0"}`, `{"number":"NaN"}`, `{"number":"Infinity"}` or `{"number":"-Infinity"}`. The host compares with `Object.is`. Source and criterion names are public local Review labels. Use short nonsensitive names. The seed is a positive unsigned 32-bit integer that determines the order of all cases. Boundary, property and differential cases are precomputed by the contract author. This version supports one named synchronous export in a self-contained JavaScript or TypeScript module. Imports, object arguments and asynchronous behavior need a different oracle.
+
+### Execution and recovery
+
+The [host](../src/utils/ai/gateway/independentVerification.js) selects the approved path and runs every matching criterion. With an installed contract, the baseline and proposal run the protected workspace tests under the restricted runner. A failing or incomplete suite blocks the independent challenge. The [private runner](../src/utils/ai/gateway/independentRunner.js) uses separate permission-restricted child processes for the original and staged files. Each receives only that module and primitive inputs. Expected outputs remain in the host. The host limits contracts to 512 KiB, 16 groups and 1,024 cases total. Each private run has a 64 MiB old-space setting and at most three seconds within the remaining recovery budget. No generated test file enters the workspace.
+
+| Result | Action |
+| --- | --- |
+| Passed | Review the diff. Apply still requires separate approval and current checks. |
+| Failed | The candidate cannot become the best draft. Recovery may receive the failing check categories. The host never releases a private case, so it never reuses a disclosed counterexample. |
+| Blocked | Fix the protected suite first or correct the invalid local configuration. |
+| Inconclusive | A timeout, unavailable dependency or missing export prevents automated verification. Inspect the module and request a fresh run. |
+| Skipped | No contract applies. Review the expected behavior manually. Ordinary review and issue confirmation remain required. |
+| Stale | Start a fresh repair after a change to the workspace, test set, contract, host, SDK or policy. |
+
+Removing the local JSON file disables the feature for future repairs. Existing evidence cannot authorize a changed contract. Local issue receipts expire after seven days and are pruned when another receipt is written. Receipts contain only the report and revision digests. No private operands, implementations or diagnostics enter learned examples. See [the two test oracles](../tests/fixtures/plugin-issues/private-contracts.cjs) and [negative controls](../tests/unit/independent-verification.test.js). The calculator reference lives exclusively in the test fixtures.
+
 ## Compiler snapshots
 
 FDO uses TypeScript 6.0.3 for the registry's JavaScript parser and 7.1.2 for native program and SDK analysis. The publishing scanner and the desktop app need the same parser behavior. The two packages have different APIs and are installed separately.
@@ -100,6 +139,7 @@ Run the focused offline checks from the repository root with installed developme
 
 ```sh
 node scripts/run-jest.cjs --maxWorkers=2 --runTestsByPath \
+  tests/unit/independent-verification.test.js tests/unit/plugin-issue-learning.test.js tests/unit/plugin-issue-privacy.test.js \
   tests/unit/adaptive-repair.test.js tests/unit/ai-recovery-budget.test.js tests/unit/ai-provider-route.test.js \
   tests/unit/ai-coding-transient-recovery.test.js tests/components/editor/RecoveryDecisions.test.jsx \
   tests/unit/repair-observations.test.js tests/unit/repair-history.test.js tests/unit/ai-candidate-validation.test.js \

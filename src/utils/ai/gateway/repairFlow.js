@@ -1,3 +1,4 @@
+import {independentReady} from './independentVerification';
 import {budgetDelta, chooseRepairStep, strategyInstruction} from './adaptiveRepair';
 import {focusedFailure, focusEdit} from './repairExamples';
 import {testExecutionFingerprint} from '../../../components/editor/utils/aiTestRepairProgress';
@@ -53,7 +54,7 @@ export function recoveryFacts(flow, observations) {
 }
 
 export async function runRepairFlow({task, workspace, destination, assertActive, authorize,
-    selection, references, budget, focusBaseline=false, reproduce, propose, validate, canRecover, publish = () => {}, receipt = () => undefined}) {
+    selection, references, budget, independent, focusBaseline=false, reproduce, propose, validate, canRecover, publish = () => {}, receipt = () => undefined}) {
     const saved = task.record.repair;
     let flow = saved.flow || {round:0, destination, baseline:'pending', gates:[], ...zero};
     const transition = (phase, patch = {}, repair = {}) => {
@@ -68,6 +69,7 @@ export async function runRepairFlow({task, workspace, destination, assertActive,
         const delta = budgetDelta(flow.balance,balance);
         const checkpoint = history?.best && [...history.retired,...history.attempts.map(row=>row.id)].indexOf(history.best.id);
         const entry = {round:flow.round, action,cause,remaining:measurements.remaining,broken:measurements.broken,
+            independentFailures:measurements.independent?.criteria.filter(row=>row.status==='failed').length,
             checkpoint:checkpoint>=0 && checkpoint!=null ? checkpoint+1 : undefined,
             delta,forecast};
         return {balance,admissions:budget?.audit(),decisions:[...(flow.decisions || []),entry].slice(-64)};
@@ -165,16 +167,30 @@ export async function runRepairFlow({task, workspace, destination, assertActive,
             const state = task.record.repair;
             const requirements = {requiredInteractionPaths:state.interactionPaths, requiredTestRuns:[]};
             const candidate = proposalRevision(files, requirements);
+            // The private challenge is never a substitute for a protected
+            // run. Validate identities as well as totals before executing it.
+            const gates = result.checks.map(({id,status})=>[id,status]);
+            const visible = measuredTests(workspace,result.results);
+            const suitePassed = !!state.baselineChecks?.length && visible?.length===state.baselineChecks.length &&
+                visible.every(([key,ok],i)=>ok && state.baselineChecks[i][0]===key) &&
+                !result.errors.length && !gates.some(([,status])=>status==='failed') && result.observations.length>0 && !result.observations.some(unavailable) &&
+                ['source','contracts','publishing','types','build','tests'].every(id=>gates.some(([name,status])=>name===id && status==='passed')) &&
+                !files.some(file=>isGeneratedTestFile(file.path) &&
+                    file.content!==workspace.find(before=>before.path===file.path)?.content);
+            const evidence = independent && await checked(()=>independent({
+                files:workspace,proposal:files,sdk:state.sdk,policy:state.policy,suitePassed,guard,
+                remainingMs:budget?.balance().remainingMs,
+            }));
+            await guard('read');
             const history = appendRepairAttempt(task.record, workspace, {
-                proposal:files, requirements, dispatchId:flow.dispatch, results:result.results,
+                proposal:files, requirements, dispatchId:flow.dispatch, results:result.results, independent:evidence,
                 // A pause while validating staged bytes is not a new method.
                 method:flow.decisions?.findLast(row=>['correct','change','restore','decompose'].includes(row.action))?.action,
                 observations:result.observations, receipt:state.receipt,
             }, candidate, state.baselineChecks);
             const attempt = history.attempts.at(-1);
-            const gates = result.checks.map(({id, status}) => [id, status]);
             const measurements = {
-                ...difference(state.baselineChecks, attempt.executed), gates, rolledBack:false,
+                ...difference(state.baselineChecks, attempt.executed), independent:evidence, gates, rolledBack:false,
                 measured:Boolean(attempt.executed), suite:testExecutionFingerprint(result.results) || undefined,
             };
             const missing = !result.observations.length || result.observations.some(unavailable) || (hasTests && !attempt.executed && !result.errors.length);
@@ -185,7 +201,7 @@ export async function runRepairFlow({task, workspace, destination, assertActive,
             const changedGuide = guide && !migrated && guide.content !== workspace.find(file => file.path === guide.path)?.content;
             const comparable = !hasTests || ['unchanged','improved'].includes(attempt.verdict);
             const timedOut = budget?.balance().remainingMs===0;
-            const ready = !timedOut && !missing && !changedGuide && !changedTest && !result.errors.length && comparable &&
+            const ready = independentReady(evidence) && !timedOut && !missing && !changedGuide && !changedTest && !result.errors.length && comparable &&
                 !gates.some(([,status]) => status === 'failed') &&
                 ['source','contracts','publishing','types','build', ...(hasTests ? ['tests'] : [])]
                     .every(id => gates.some(([name,status]) => name === id && status === 'passed'));
@@ -202,8 +218,9 @@ export async function runRepairFlow({task, workspace, destination, assertActive,
             const restricted = state.questions.length || changedTest || state.paths.some(path =>
                 isGeneratedTestFile(path) || path === '/package.json' || (path === '/SKILL.md' && !migrated));
             const forecast = budget?.forecast();
+            const unsupported = evidence && !independentReady(evidence) && !['suite','measured'].includes(evidence.reason);
             const plan = chooseRepairStep({history,focus,missing,restricted,forecast,
-                restored:!!saved.flow?.staged,denied:timedOut ? 'budget' : canRecover()});
+                restored:!!saved.flow?.staged,denied:timedOut ? 'budget' : unsupported ? 'unavailable' : canRecover()});
             Object.assign(measurements,decision(plan,measurements,history,forecast));
             if (plan.reason) {
                 transition(plan.action==='stop' || plan.reason==='checks' ? 'blocked' : 'paused',
@@ -226,6 +243,9 @@ export async function runRepairFlow({task, workspace, destination, assertActive,
                 if (excerpt && Buffer.byteLength(excerpt)<=4096) focus.rejectedSource=excerpt;
             }
             feedback = [recoveryFacts(flow,facts), strategyInstruction(plan.action),
+                evidence?.status==='failed' && 'The visible tests passed but independent ' +
+                    [...new Set(evidence.criteria.filter(row=>row.status==='failed').map(row=>row.kind))].join(' and ') +
+                    ' checks failed. Generalize the implementation against the approved behavior. Do not special-case the visible examples.',
                 failedOperations.size && 'Operations seen in failing implementations (cause uncertain): ' +
                     [...failedOperations].slice(-3).join(' | ') + '. Check the counterexamples before reusing an approach.',
                 'Preserve all ' + (state.baselineChecks?.filter(([,ok])=>ok).length || 0) + ' original passing cases.',

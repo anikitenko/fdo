@@ -3,6 +3,7 @@ import fs from 'node:fs';
 import path from 'node:path';
 import {createHash, randomUUID} from 'node:crypto';
 import {z} from 'zod';
+import {independentSchema} from './independentVerification';
 import {repairHistorySchema, repairReceipt} from './repairHistory';
 
 const day = 86400000;
@@ -43,10 +44,10 @@ const forecast = z.strictObject({
 const stepDecision = z.strictObject({
     round:count, action:z.enum(['correct','restore','change','decompose','diagnose','pause','stop','review']),
     cause:z.union([recoveryReason,z.enum(['progress','new-stage','first','regression','patch','cycle','stalled','separable','uncertain','passed'])]),
-    remaining:count, broken:count, checkpoint:count.optional(), delta:z.strictObject(spend).optional(), forecast:forecast.optional(),
+    remaining:count, broken:count, independentFailures:count.optional(), checkpoint:count.optional(), delta:z.strictObject(spend).optional(), forecast:forecast.optional(),
 });
 const flow = z.strictObject({
-    admissions, decisions:z.array(stepDecision).max(64).optional(), balance:allowance.optional(),
+    independent:independentSchema.optional(), admissions, decisions:z.array(stepDecision).max(64).optional(), balance:allowance.optional(),
     phase: z.enum(['reproduce','propose','validate','recover','ready','blocked','paused','stopped','failed']),
     transition: id, dispatch: id.optional(), round: count, destination: id,
     baseline: z.enum(['pending','unavailable','passing','failing']),
@@ -62,7 +63,7 @@ const flow = z.strictObject({
     staged: z.array(proposal).optional(),
 });
 const repair = z.strictObject({
-    flow: flow.optional(),
+    flow: flow.optional(), contract:id.optional(),
     imageFingerprint: z.string().regex(/^[a-f0-9]{64}$/).optional(),
     contextFingerprint: z.string().regex(/^[a-f0-9]{64}$/).optional(),
     direct: z.boolean(), snapshot: z.string(), sdk: z.string(), sources: z.array(z.strictObject({path: id, hash: id})),

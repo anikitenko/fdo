@@ -1,5 +1,7 @@
 import React from 'react';
 import RecoveryDecisions from './RecoveryDecisions';
+import * as styles from './RecoveryDecisions.module.css';
+import {FdoMetric} from '../common/FdoMetric';
 import {FdoDisclosure} from '../common/FdoDisclosure';
 import {FdoVerificationSummary} from '../common/FdoVerificationSummary';
 
@@ -45,7 +47,43 @@ function RepairEvidence({evidence}) {
     </FdoDisclosure>;
 }
 
+const explanationsByReason = {
+    absent:'No trusted reference cases are installed. Check the expected behavior manually before accepting this repair.',
+    outside:'The installed contract covers another file. Verify this change manually.',
+    suite:'The protected suite must pass unchanged before independent checks can run.',
+    invalid:'The local verification contract is invalid. Repair it and request a fresh check.',
+    runtime:'A run exceeded its limits or could not run in isolation. Review the contract and retry.',
+    changed:'The reference cases changed. Request fresh verification.',
+};
+
+function IndependentChecks({evidence}) {
+    if (!evidence) return null;
+    const checks=evidence.criteria.map(({name,kind,count,baseline,status})=>({
+        id:name,label:name,status,detail:kind+' · '+count+(count===1 ? ' case' : ' cases')+' · Original '+baseline,
+    }));
+    return <FdoDisclosure variant="compact" summary={'Independent checks · '+evidence.status}
+        defaultOpen={evidence.status!=='passed'} resetKey={evidence.staged}>
+        <div className={styles.content}>
+            {explanationsByReason[evidence.reason] && <span>{explanationsByReason[evidence.reason]}</span>}
+            {evidence.source && <>
+                <strong>{evidence.source}</strong>
+                {evidence.reason==='measured' && <div className={styles.metrics}>
+                    <FdoMetric label="Original passes"
+                        value={evidence.criteria.filter(row=>row.baseline==='passed').length+' / '+checks.length}/>
+                    <FdoMetric label="Proposal passes"
+                        value={checks.filter(row=>row.status==='passed').length+' / '+checks.length}/>
+                    <FdoMetric label="Cases per run" value={evidence.criteria.reduce((n,row)=>n+row.count,0)}/>
+                </div>}
+                <FdoVerificationSummary report={{checks}} attemptLabel="Independent results"/>
+                <span className={styles.reference}>Revision {evidence.revision.slice(0,8)} · Seed {evidence.seed}
+                    {' · '}{evidence.timeoutMs} ms per run</span>
+            </>}
+        </div>
+    </FdoDisclosure>;
+}
+
 export function repairFeedback(report) {
+    if (report.independent?.status==='failed') return 'The visible suite passed but independent checks failed. Preserve passing behavior and address the full acceptance criteria.';
     const failed = report.gates.filter(([, status]) => status === 'failed').map(([id]) => labels[id] || id);
     return 'Fix ' + (failed.length ? failed.join(', ') : 'the remaining verification failures') +
         '. Preserve passing behavior and all existing test assertions.';
@@ -60,6 +98,7 @@ export function RepairChecks({report}) {
         {report.rolledBack && <p>An earlier draft is shown. These checks describe the discarded attempt.</p>}
         {report.measured && <p>{report.retained} still passing · {report.fixed} fixed · {report.broken} newly failing · {report.remaining} failing in total</p>}
         <RepairEvidence evidence={report.evidence}/>
+        <IndependentChecks evidence={report.independent}/>
         <RecoveryDecisions report={report}/>
         <FdoVerificationSummary report={{checks}} attemptLabel="Pre-apply checks" showUnverified/>
         {reasons[report.reason] && <p>{reasons[report.reason]}</p>}

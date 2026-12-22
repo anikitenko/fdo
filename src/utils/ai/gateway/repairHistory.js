@@ -1,3 +1,4 @@
+import {independentSchema, independentReady} from './independentVerification';
 import {stampSkillFingerprint} from '../../sdk/pluginGuideFingerprint';
 import {starterGuideWithCriteria} from '../../plugins/authoring/starterGuideMigration';
 import {readPluginAcceptanceCriteria} from '../../plugins/authoring/pluginAcceptanceCriteria';
@@ -23,7 +24,7 @@ const protectedChecks = {id:key, candidate:key, executed:checks, passedGates:z.a
 const repairMethod = z.enum(['initial','correct','change','restore','decompose']);
 const attempt = z.strictObject({
     id:key, parent:key.nullable(), candidate:key, tests:key, strategy, verdict,
-    shape:key.optional(), family:key.optional(),
+    independent:independentSchema.optional(), shape:key.optional(), family:key.optional(),
     method:repairMethod.optional(),
     executed:checks.nullable(), gates:z.array(z.tuple([RepairObservation.shape.stage, RepairObservation.shape.outcome])),
     failures:z.array(key), recurrence:count, ...repairReceipt.shape,
@@ -158,14 +159,15 @@ export function appendRepairAttempt(task, files, command, candidate, baselineChe
     const feature = tests !== history.tests ? 'fixture' : changed.length > 1 ? 'multi-file' : changed.length ? 'single-file' : 'unchanged';
     const decision = tests !== history.tests || !executed || !changed.length ||
         (changed.some(file=>file.path==='/SKILL.md') && !approvedMigration(state,files,proposal)) ? 'incomparable' :
-        !passesRequiredGates(gates,executed,measured,results,files,merged,history.best || history.reference) ? 'blocked' : compare(history,executed);
+        (command.independent?.reason!=='suite' && !independentReady(command.independent)) || !passesRequiredGates(gates,executed,measured,results,files,merged,history.best || history.reference) ? 'blocked' : compare(history,executed);
     const repeated = failures.length > 0 && history.attempts.findLast(item=>item.strategy===feature &&
         item.failures.length===failures.length && item.failures.every((value,i)=>value===failures[i]));
     const dispatch = receipt || (!history.total && state.receipt);
     const item = {
         id, parent:history.best?.id ?? history.reference?.id ?? null, candidate, tests, strategy:feature,
-        shape:repairShape(proposal), method:command.method || 'initial',
-        family:revisionOf(measured.filter(row=>row.outcome==='failed').map(row=>
+        independent:command.independent, shape:repairShape(proposal), method:command.method || 'initial',
+        family:revisionOf(command.independent?.status==='failed'
+            ? command.independent.criteria.map(row=>row.status) : measured.filter(row=>row.outcome==='failed').map(row=>
             revisionOf([row.stage,row.category,row.origin==='runner' ? row.check : row.diagnostic?.code])).sort()),
         executed, gates, failures, verdict:decision, recurrence:repeated ? repeated.recurrence+1 : 1,
         ...(dispatch ? repairReceipt.parse(dispatch) : {route:null,cost:null,elapsed:null,requests:null}),

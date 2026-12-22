@@ -20,3 +20,16 @@ test('Review separates the saved draft, recovery choices and the unpriced reques
     expect(screen.getByText('Request 2 · Transport retry')).toBeVisible();
     expect(screen.getByText(/111 input bytes/)).toBeVisible();
 });
+
+test.each([
+    ['skipped','absent',/Check the expected behavior manually/],
+    ['inconclusive','runtime',/could not run in isolation/],
+    ['blocked','suite',/protected suite must pass/],
+    ['stale','changed',/reference cases changed/],
+])('independent evidence gives a specific next step for %s', (status,reason,copy)=>{
+    const report={phase:'blocked',round:1,baseline:'failing',gates:[],
+        independent:{status,reason,criteria:[]}};
+    render(<RepairChecks report={report}/>);
+    expect(screen.getByRole('button',{name:'Independent checks · '+status})).toHaveAttribute('aria-expanded','true');
+    expect(screen.getByText(copy)).toBeVisible();
+});
