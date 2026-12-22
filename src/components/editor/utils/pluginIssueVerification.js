@@ -280,6 +280,12 @@ function emptySession(issue, extras = {}) {
     };
 }
 
+// A session without a proposal also starts in 'corrected'. Only the
+// recorded workspace revision distinguishes a real correction from startup.
+export function hasRecordedChange(session) {
+    return !!session?.appliedFingerprint && ['applied', 'corrected'].includes(session.proposalState);
+}
+
 export function closureBlockers(session, {issue, workspaceFingerprint} = {}) {
     const missing = [];
     if (!session) return ['Open Review for this issue before verifying.'];

@@ -40,6 +40,9 @@ for (const [mode,title] of [
                     retry:init.body.includes('Local verification data for attempt'),
                     alternate:init.body.includes('materially different algorithm'),
                     input:init.body.includes('[2,3]')});
+                if (scenario==='correct' && globalThis.calls.length===1) {
+                    await new Promise(resolve=>{globalThis.releaseFirstDraft=resolve;});
+                }
                 const content = scenario==='lesson' ? JSON.stringify({path:'/logic.ts',
                     content:(focused ? globalThis.fixtureSource.split('\n')[0] : globalThis.fixtureSource).replace('return value;', 'return value.trim().toLowerCase();')}) : diagnostic ? JSON.stringify({
                     causes:[{cause:'wrong operation',supports:['E1'],contradicts:[]}],uncertainty:'medium',
@@ -133,6 +136,29 @@ for (const [mode,title] of [
         await button('Ask AI to fix').click();
         await button('Review brief').click();
         await button('Confirm linked task').click();
+        if (mode==='correct') {
+            // Hold the first response so the running repair cannot disappear
+            // between measuring its action row and testing pointer access.
+            await expect.poll(()=>app.evaluate(()=>typeof globalThis.releaseFirstDraft),{timeout:20000}).toBe('function');
+            try {
+                const card=editor.getByRole('region',{name:'Linked repair'});
+                await expect(card.getByRole('button',{name:'Pause'})).toBeVisible();
+                await expect(card).toContainText('Workspace unchanged');
+                await expect(card).not.toContainText('Applied · verification pending');
+                await expect(button('Jump to latest')).toHaveCount(0);
+                await expect(editor.getByRole('status',{name:'Agent working'})).toHaveCount(0);
+                for (const name of ['View execution','Pause','Stop','Back to issue #1']) {
+                    await card.getByRole('button',{name,exact:true}).click({trial:true});
+                }
+                const expand=editor.locator('[data-assistant-layout]').first().getByRole('button',{name:'Expand',exact:true});
+                if (await expand.isVisible()) await expand.click();
+                await expect(card).toBeInViewport({ratio:0.99});
+                await expect(button('Jump to latest')).toHaveCount(0);
+                await card.screenshot({path:test.info().outputPath('running-repair.png'),scale:'css',animations:'disabled'});
+            } finally {
+                await app.evaluate(()=>globalThis.releaseFirstDraft());
+            }
+        }
         const issue = () => editor.evaluate(async () => (await window.electron.aiCodingAgent.pluginIssues({op:'list'})).issues[0]);
         await expect.poll(async () => (await issue()).status,{timeout:40000}).toBe('needs_review');
         if (!await button('Apply proposed changes').isVisible()) await button('Review changes').click();

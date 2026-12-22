@@ -41,6 +41,22 @@ function reviewSetup(issue = decimalReviewIssue()) {
     return {clients, controller, issue, session};
 }
 
+test('a linked attempt without a draft does not claim a workspace write', () => {
+    const {controller, issue, session} = reviewSetup();
+    const empty = {...session, proposal: [], proposalState: 'corrected', appliedFingerprint: null};
+    const view = current => <PluginIssueReview issue={issue} session={current} controller={controller}/>;
+    const {rerender} = render(view(empty));
+    expect(screen.getByText('Proposal state: No change recorded')).toBeVisible();
+    expect(screen.queryByText('Workspace updated · verification pending')).toBeNull();
+    expect(screen.queryByRole('button', {name:'Confirm expected behavior'})).toBeNull();
+    rerender(view({...empty, attemptId:null}));
+    expect(screen.getByRole('button', {name:'Confirm expected behavior'})).toBeVisible();
+    expect(screen.queryByText('Workspace updated · verification pending')).toBeNull();
+    rerender(view({...empty, appliedFingerprint:'recorded'}));
+    expect(screen.getByText('Proposal state: Independently corrected')).toBeVisible();
+    expect(screen.getByText('Workspace updated · verification pending')).toBeVisible();
+});
+
 test('shows reproduction, expected outcome, attempt, mapped checks and inspectable diffs together', () => {
     const {controller, issue, session} = reviewSetup();
     render(<PluginIssueReview issue={issue} session={session} controller={controller} attempt={issue.attempts[0]}

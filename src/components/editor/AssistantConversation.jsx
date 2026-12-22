@@ -59,10 +59,10 @@ export function RecoveryShortcut({panelRef, label, onReview}) {
     </div>;
 }
 
-// Keep the jump target mounted as activity arrives. Hover changes only
-// the glyph. Reading older messages must not hide the working dots.
+// Only mount a shortcut when it can move the reader. While away, keep
+// one stable target as work finishes or hover changes the glyph.
 export function ConversationTail({working, away, onJump}) {
-    if (!working && !away) return null;
+    if (!away) return null;
     return <div className={styles.tail} data-working={working || undefined}>
         <FdoIconButton label="Jump to latest" icon="arrow-down" iconSize={17}
             className={styles.tailButton} onClick={onJump}/>

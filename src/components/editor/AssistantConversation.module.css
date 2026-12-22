@@ -257,7 +257,6 @@
     pointer-events: none;
     z-index: 2;
 }
-.tail[data-working] { height: 44px; }
 .tail button.tailButton[data-variant] {
     box-sizing: border-box;
     width: 36px;

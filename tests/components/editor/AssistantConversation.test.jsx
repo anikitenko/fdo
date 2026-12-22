@@ -97,10 +97,13 @@ test('image limits and text-only capability checks run before decoding', async (
     await expect(readAttachments([{...picture, size: 6 * 1024 * 1024}], [], false, false)).rejects.toThrow('5 MB');
 });
 
-test('the working dots persist when reading earlier turns and the same button jumps until caught up', () => {
+test('working dots appear only away from the latest turn and keep one jump target until caught up', () => {
     const onJump = jest.fn();
     const tail = (working, away) => <ConversationTail working={working} away={away} onJump={onJump}/>;
     const {rerender} = render(tail(true,false));
+    expect(screen.queryByRole('status')).toBeNull();
+    expect(screen.queryByRole('button')).toBeNull();
+    rerender(tail(true,true));
     expect(screen.getByRole('status',{name:'Agent working'}).children).toHaveLength(3);
     const control = screen.getByRole('button',{name:'Jump to latest'});
     fireEvent.click(control);
@@ -114,6 +117,7 @@ test('the working dots persist when reading earlier turns and the same button ju
     fireEvent.click(screen.getByRole('button',{name:'Jump to latest'}));
     expect(onJump).toHaveBeenCalledTimes(1);
     rerender(tail(false,true));
+    expect(screen.getByRole('button',{name:'Jump to latest'})).toBe(control);
     expect(screen.queryByRole('status')).toBeNull();
     expect(screen.getByRole('button',{name:'Jump to latest'})).toBeVisible();
     rerender(tail(false,false));

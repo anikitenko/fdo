@@ -29,6 +29,7 @@ import {fingerprintWorkspaceFiles, formatRepairProposal} from './utils/pluginIss
 import {defaultPluginIssuesClient} from './utils/pluginIssuesWorkspace';
 import {
     createLocalVerificationStore,
+    hasRecordedChange,
     failedTestFeedback,
     createPluginIssueVerificationController,
 } from './utils/pluginIssueVerification';
@@ -7322,7 +7323,8 @@ ${problemsContext}`);
     const repairProps=showRepair && {
         run:linked,report:activeReport,title:issueReviewRecord?.title || linked?.title || repairBrief?.title || taskTitle,
         running:linked ? linked.status==='running' : isLoading,elapsed:linked ? linked.elapsedMs || activeReport?.balance?.elapsed : requestElapsedMs,
-        applied:linked ? ['applied','corrected'].includes(issueReview?.proposalState) : responseApplied,closed:linked?.closedIssue || issueReviewRecord?.status==='closed',
+        applied:linked ? hasRecordedChange(issueReview) && (!linked.attemptId || linked.attemptId===issueReview.attemptId) : responseApplied,
+        closed:linked?.closedIssue || issueReviewRecord?.status==='closed',
         historical:!!issueReview?.verificationHistorical,stale:linked ? !!linked.stale : stale,
         onPause:repairRun ? ()=>repairController?.pause?.() : undefined,
         onStop:repairRun ? ()=>repairController?.stop?.() : handleStopRequest,
