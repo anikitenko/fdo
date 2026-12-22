@@ -36,6 +36,7 @@ export function strategyHistory(history,flow) {
     const decisions=flow.decisions || [];
     for (let i=1;i<rows.length;i++) {
         const prior=rows[i-1],row=rows[i];
+        if (row.localEdit || prior.localEdit) continue;
         if (!prior.behavior || !prior.family || !action.options.includes(row.method)) continue;
         const round=history.total-rows.length+i+1;
         const selected=decisions.find(d=>d.round===round-1 && d.action===row.method);
@@ -108,7 +109,7 @@ export function rankStrategies({baseline,alternatives,history,forecast,now,sourc
     }
     if (reason) return decide(reason);
     if (!forecast || forecast.limit) return decide('limited');
-    if (!alternatives.length || !current.behavior) return decide('incompatible');
+    if (!alternatives.length || !current.behavior || current.localEdit) return decide('incompatible');
     if (attribution==='unstable') return decide('unstable');
     const buckets=new Map(methods.map(m=>[m.action,new Map()]));
     const origins=new Set();

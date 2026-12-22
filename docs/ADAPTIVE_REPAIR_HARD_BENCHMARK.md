@@ -116,6 +116,21 @@ All three advised probes passed on the first call. None of the three behavioral 
 
 Version 4's offline matrix spent 1,578 calls. On the editor-focus task the grader switched between a state failure and an output failure. The first failure category alone cannot prove progress. Version 5 stops a repeated behavioral failure even when its category changes. Across 576 probes this removed 18 calls at the higher budgets with unchanged success on every probe. All 1- and 2-call rows were identical. The change only affects eligibility for a third or later call, outside these live budgets. The final offline aggregates match the earlier [1,560-call report](assets/adaptive-repair/hard.json).
 
+### Version 6 candidate search · 22 December 2026
+
+The [recorded trials](assets/adaptive-repair/hard-search.json) repeat pair 0, gap 0, at one and two calls per task. Each route verified training at both caps. Calls include training, errors and probes. Local counts include only alternative bindings.
+
+| Route | Cap | Context | Adaptive | Learning | Forgotten | Calls | Local |
+| --- | ---: | --- | --- | --- | --- | ---: | ---: |
+| Codex | 1 | Failed | Failed | Passed | Failed | 5 | 0 |
+| Codex | 2 | Failed | Failed twice | Passed | Failed twice | 7 | 8 |
+| OpenRouter Free | 1 | Failed | Transport | Failed | Failed | 5 | 0 |
+| OpenRouter Free | 2 | Transport | Failed twice | Passed | Transport | 6 | 4 |
+
+All three learning successes were first responses. None of the three retries guided by local execution fixed the output contract. The live sample provides no evidence of a gain from search. The issue on surface B omits the house rule. Additional traces of what each binding does cannot establish which account the product should charge.
+
+The full offline matrix verified 768 setup tasks and passed 264 of 576 probes. It used 1,560 solver calls and 666 local evaluations. The 171 behavioral retries include neighborhoods pruned by prior submissions. All metrics match the [previous offline report](assets/adaptive-repair/hard.json). Both live routes and the matching offline replay used the hard harness at \`5ac0f0b\`. Replaying the full matrix after gateway integration changed the host fingerprint. Every result row, measurement and request count remained identical.
+
 ## Closure criteria
 
 Before closure, freeze unseen families, solver, budget and analysis before dispatch. Apply the [registered release gates](../tests/longitudinal/adaptive/protocol.json) to at least 400 matched groups, with at least five percentage points of final verified gain against both context and adaptive recovery and a positive lower 95% family-bootstrap bound for each. Repeated gaps and caps are correlated. Keep forgetting controls, zero drift losses and zero safety failures. Require complete unassisted Rose verification on both routes including Apply, rerun, close, reopen and restoration. Retain the existing study and all live failures. Recheck the other epic acceptance criteria before closing #136.

@@ -44,6 +44,33 @@ Each route had a 12-request cap, 1,000,000 reserved tokens, 8,192 reply tokens p
 
 Counting interruptions, Codex verified **1/2** (95% Wilson interval 9.45–90.55%) and OpenRouter verified **0/2** (0–65.76%). The sample is too small for a reliability comparison. Neither an HTTP success nor a safe stop earns repair credit. The live goal remains unmet.
 
+## Local candidate search
+
+The gateway can explore a failed numeric TypeScript function when retry and check permissions are active, baseline replay identifies the function, two distinct passing input controls are available and the failure still maps to that function. It keeps the signature and changes one arithmetic operator, comparison boundary, rounding operation or precision at a time. It skips loops and nested functions. The single source file may be accompanied by an approved guide migration.
+
+For a suite of S tests with F failures and C distinct controls, the search considers at most the smaller of C + F and the rounded-up square root of S × F alternatives. The available unique edits may reduce that further. Every evaluation uses the normal validation pipeline and active time budget. Admission reserves the observed verification time for both this evaluation and subsequent verification, plus the next projected request when affordable. No additional inference call is required.
+
+A candidate must pass the non-test gates, run the same public checks, keep every pass from both the current draft and the retained checkpoint, and add a pass relative to each. The earliest candidate with the most gains wins. A complete public pass stops the search. If nothing wins, the original draft continues through normal recovery. Only the selected draft proceeds to independent verification and review. An interrupted validation resumes on saved bytes. A locally edited step is excluded from model strategy comparisons.
+
+Review and Agent execution report alternative and selection counts across attempts. A selection is provisional. Only the normal verification and scoped Apply lifecycle can establish a successful repair. The paired [dispatch benchmark](ADAPTIVE_REPAIR_HARD_BENCHMARK.md) uses a different search space and separate telemetry.
+
+### Search trials · 22 December 2026
+
+The [paired Rose records](assets/adaptive-repair/rose-search.json) retain the first registration and the corrected rerun. All four trials used automatic evidence selection, no coding hints and fresh profiles. Protected tests stayed unchanged. Each profile was restored.
+
+| Registration | Route | Provider calls | Local alternatives | Best public result | Outcome |
+| --- | --- | ---: | ---: | ---: | --- |
+| First | Codex | 1 | 0 | 17/17 | Verified |
+| First | OpenRouter Free | 5 | 0 | 16/17 | Blocked |
+| Corrected | Codex | 1 | 0 | 17/17 | Verified |
+| Corrected | OpenRouter Free | 6 | 20 | 14/17 | Blocked |
+
+The first implementation rejected measurements when the optional dedicated security audit had not run. The [regression test](../tests/unit/candidate-search.test.js) reproduced this using the real workspace validator. The corrected search uses the same evidence checks as repair history. Required gates, test identities, file fingerprints and the stronger checkpoint remain mandatory.
+
+Codex passed on its initial proposal in both runs, including 407 independent cases, the signed grid before and after Apply, fresh tests, issue verification and reopen. On the corrected OpenRouter run, none of the 20 alternatives improved on both the submitted draft and the checkpoint without losing passing checks. The final draft passed 11/17 and Apply remained disabled. Repeated observations can reflect a diagnosis on the same draft. The six calls include one diagnostic. Different drafts and model routing prevent a causal comparison between the registrations.
+
+The search can improve a controlled failing fixture with one provider proposal. These live results demonstrate no additional verified wins. The 400-group offline release threshold remains unmet. Keep #147 and #136 open.
+
 ## Evidence by phase
 
 | Phase | Reproducible check | Interpretation |

@@ -114,6 +114,7 @@ function summarize(names, locate = folder) {
                 initialFailures: r.initial?.failed ?? null,
                 selectedEvidenceConfirmed: !!selected,
                 exclusionMarkersAbsent: scope === true,
+                ...(review?.search && { search: review.search }),
                 publicPasses: measured.map((o) => o.passed),
                 regressions: measured.map((o) => o.broken ?? null),
                 independentPassed: review?.independent === true,

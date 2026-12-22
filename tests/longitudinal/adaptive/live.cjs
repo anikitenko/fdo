@@ -230,6 +230,7 @@ async function readReview() {
         report.review = {
             ready: r.phase === 'ready',
             round: r.round,
+            ...(r.search && { search: r.search }),
             independent: r.independent?.status === 'passed',
             requests,
             tokens,

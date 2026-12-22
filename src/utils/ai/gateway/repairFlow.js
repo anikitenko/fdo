@@ -4,6 +4,7 @@ import {independentReady} from './independentVerification';
 import {rankStrategies} from './repairRanking';
 import {budgetDelta, repairOptions, strategyInstruction} from './adaptiveRepair';
 import {semanticTrace,semanticAdvice} from './semanticRepair.cjs';
+import {exploreRepair} from './repairCandidates';
 import {behaviorFeedback} from './repairBehavior';
 import {focusedFailure, focusEdit, publicControls} from './repairExamples';
 import {testExecutionFingerprint} from '../../../components/editor/utils/aiTestRepairProgress';
@@ -122,6 +123,7 @@ export async function runRepairFlow({task, workspace, destination, assertActive,
     try {
         let feedback, focus, baselineFocus, rankingValid;
         const trace = semanticTrace();
+        const explored = new Set();
         const failedOperations = new Set();
         const rejectedKinds = new Set();
         if (flow.baseline === 'pending') {
@@ -156,6 +158,7 @@ export async function runRepairFlow({task, workspace, destination, assertActive,
             task.save({baselineChecks:baselineChecks || undefined, flow});
         }
         while (true) {
+            const resumed = !!flow.staged;
             let files = flow.staged;
             if (!files) {
                 await guard(feedback ? 'retry' : 'draftFiles');
@@ -215,8 +218,40 @@ export async function runRepairFlow({task, workspace, destination, assertActive,
                 transition('validate', {staged:files}, {pending:[], receipt:receipt()});
             } else transition('validate');
             await guard('checks');
-            const result = await checked(()=>validate(cleanFiles(files), guard, flow.dispatch));
+            let result = await checked(()=>validate(cleanFiles(files), guard, flow.dispatch));
             await guard('read');
+            let search;
+            if (!resumed && baselineFocus?.verified && !focus?.controlsOnly && budget && !canRecover() &&
+                !task.record.repair.questions.length && result.results?.some(row=>row.passed===false)) {
+                const authorizeSearch = async () => {
+                    await guard('retry');
+                    await guard('checks');
+                    if (rankingValid && !rankingValid()) throw Object.assign(new Error('Repair inputs changed.'),{pause:true});
+                };
+                const failure = focusedFailure({workspace,files,results:result.results,selection,references,
+                    coverageByTest:result.coverageByTest});
+                if (failure.symbol===baselineFocus.symbol && failure.path===baselineFocus.path) {
+                    search = await exploreRepair({workspace,files,result,budget,state:task.record.repair,
+                        focus:baselineFocus,seen:explored,validate:async proposal=>{
+                            await authorizeSearch();
+                            const report = await checked(()=>validate(cleanFiles(proposal), guard, flow.dispatch));
+                            await guard('read');
+                            await authorizeSearch();
+                            return report;
+                        }});
+                }
+                if (search?.evaluated) {
+                    const counts = {evaluated:(flow.search?.evaluated || 0)+search.evaluated,
+                        selected:(flow.search?.selected || 0)+Number(!!search.best),
+                        gained:(flow.search?.gained || 0)+search.gained};
+                    if (search.best) ({files,result}=search.best);
+                    // A local transformation is not evidence for ranking a model's
+                    // response. Persist the exact bytes before independent review.
+                    const receipt = task.record.repair.receipt;
+                    transition('validate',{staged:files,search:counts},
+                        search.best && receipt ? {receipt:{...receipt,localEdit:true}} : {});
+                }
+            }
             const state = task.record.repair;
             const requirements = {requiredInteractionPaths:state.interactionPaths, requiredTestRuns:[]};
             const candidate = proposalRevision(files, requirements);
@@ -392,6 +427,12 @@ export async function runRepairFlow({task, workspace, destination, assertActive,
             const runtimeFailure = attempt.behavior && !focus.controlsOnly && focus.examples?.some(example=>
                 result.observations.some(row=>row.origin==='runner' && row.category==='runtime' && row.check===example.check));
             feedback = [recoveryFacts(flow,facts), strategyInstruction(plan.action),
+                search?.evaluated && 'Locally checked ' + search.evaluated + ' single edits. ' +
+                    (search.best ? 'Selected a variant passing ' + search.gained + ' more public checks than the draft.' :
+                        'None improved both the draft and checkpoint without a regression.'),
+                search?.contrast && !search.best && 'Best public comparison against the draft used ' +
+                    search.contrast.kind + '. Checks gained ' + search.contrast.gained + ', lost ' + search.contrast.lost +
+                    '. This is a discarded experiment, not a proposed fix.',
                 !focus.semantic && runtimeFailure && semanticAdvice('runtime exception'),
                 behaviorFeedback(attempt,history.best,focus), advice,
                 evidence?.status==='failed' && 'The visible tests passed but independent ' +

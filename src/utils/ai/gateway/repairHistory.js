@@ -20,7 +20,7 @@ const strategy = z.enum(['single-file','multi-file','fixture','unchanged']);
 const verdict = z.enum(['reference','improved','regressed','unchanged','incomparable','blocked']);
 export const repairReceipt = z.strictObject({
     model:z.string().regex(/^[a-z0-9_@./:~+-]{1,160}$/i).optional(),omitted:count.optional(),
-    respondent:key.nullable().optional(), unstable:z.boolean().optional(),
+    respondent:key.nullable().optional(), unstable:z.boolean().optional(), localEdit:z.boolean().optional(),
     route:key.nullable(), cost:z.number().nonnegative().nullable(), elapsed:count.nullable(), requests:count.nullable(),
 });
 const protectedChecks = {id:key, candidate:key, executed:checks, passedGates:z.array(RepairObservation.shape.stage)};
@@ -101,6 +101,22 @@ function compare(history, executed) {
     return compareTestExecutions(new Map(reference), current);
 }
 
+function validationGates(measured) {
+    return measured.filter(item=>['validator','checkpoint'].includes(item.origin) && !item.reason)
+        .map(({stage,outcome})=>[stage,outcome]);
+}
+
+// Local search and stored attempts must accept exactly the same evidence.
+// A dedicated security audit may be absent. A required workspace check may not.
+export function comparablePublicChecks(files, proposal, {results,observations}, previous) {
+    if (!observations?.length) return;
+    const merged = [...new Map([...files,...proposal].map(file=>[file.path,file])).values()];
+    const executed = measuredTests(merged,results);
+    if (!executed || testRevision(files)!==testRevision(merged)) return;
+    const gates = validationGates(observations);
+    if (passesRequiredGates(gates,executed,observations,results,files,merged,previous)) return executed;
+}
+
 function passesRequiredGates(gates, executed, measured, results, files, merged, previous) {
     const status = new Map(gates);
     if (status.size !== gates.length || !['source','contracts','types','build','publishing'].every(id=>status.get(id)==='passed')) return false;
@@ -156,8 +172,7 @@ export function appendRepairAttempt(task, files, command, candidate, baselineChe
     const tests = testRevision(merged);
     const executed = measuredTests(merged,results);
     const measured = observations.map(item=>RepairObservation.parse(item));
-    const gates = measured.filter(item=>['validator','checkpoint'].includes(item.origin) && !item.reason)
-        .map(({stage,outcome})=>[stage,outcome]);
+    const gates = validationGates(measured);
     const failures = [...new Set(measured.filter(item=>item.signature).map(item=>revisionOf(item.signature)))].sort();
     const feature = tests !== history.tests ? 'fixture' : changed.length > 1 ? 'multi-file' : changed.length ? 'single-file' : 'unchanged';
     const comparable = tests===history.tests && !!executed && !!changed.length &&

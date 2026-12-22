@@ -94,6 +94,8 @@ export function RepairChecks({report,execution=false}) {
     const checks = (report.gates || []).map(([id, status]) => ({id, label: labels[id] || id, status}));
     const content=<>
         <p>Baseline tests {report.baseline} · Attempt {report.round}</p>
+        {report.search && <p>Local search across attempts · {report.search.evaluated} checked · {report.search.selected} selected
+            {' · '}No extra model requests</p>}
         {!execution && report.rolledBack && <p>An earlier draft is shown. These checks describe the discarded attempt.</p>}
         {!execution && report.measured && <p>{report.retained} still passing · {report.fixed} fixed · {report.broken} newly failing · {report.remaining} failing in total</p>}
         {execution && reasons[report.reason] && <p>{reasons[report.reason]}</p>}
