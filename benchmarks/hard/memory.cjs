@@ -8,20 +8,25 @@ async function withMemory(api, work) {
     const fs = require('node:fs'),
         path = require('node:path');
     const dir = fs.mkdtempSync(path.join(require('node:os').tmpdir(), 'fdo-transfer-'));
-    const db = openCodingMemoryDatabase(path.join(dir, 'memory.sqlite'));
+    const filename = path.join(dir, 'memory.sqlite');
+    let db = openCodingMemoryDatabase(filename);
     let clock = 1800000000000;
     const host = 'hard-dispatch',
         sdk = digest('dispatch-sdk-v1');
-    const memory = api.createCodingMemory(
-        { request: (op, data) => db.execute(op, data, clock) },
-        { host: () => host, sdk: () => sdk, publish: api.publish },
-    );
+    const connect = () =>
+        api.createCodingMemory(
+            { request: (op, data) => db.execute(op, data, clock) },
+            { host: () => host, sdk: () => sdk, publish: api.publish },
+        );
+    let memory = connect();
     const read = () => memory('isolated', { op: 'read' });
-    async function write(data) {
+    async function write(data, allowFull = false) {
         clock += 60000;
         const before = await read();
         const result = await memory('isolated', { ...data, token: before.token || null });
+        if (allowFull && result.error === 'Workspace memory is full. Forget an entry to make room.') return false;
         assert.ok(!result.error, 'Memory transition failed');
+        return true;
     }
     async function empty() {
         const state = await read();
@@ -35,26 +40,41 @@ async function withMemory(api, work) {
         await write({ op: 'learning', enabled: true });
         await empty();
         return await work({
-            async learn(task, result) {
+            async reopen(days = 0) {
+                assert.ok(Number.isSafeInteger(days) && days >= 0 && days <= 365);
+                clock += days * 86400000;
+                db.close();
+                db = openCodingMemoryDatabase(filename);
+                memory = connect();
+                const state = await read();
+                assert.ok(!state.error && state.enabled);
+                return state.count;
+            },
+            async learn(task, result, allowFull = false) {
                 if (!result.success) return;
                 const port = task.ports.find((x) => x.name === result.edit.operation);
                 const field = task.slots.find((x) => x.name === result.edit.field);
                 const text = port.description + ' using ' + field.description;
-                await write({
-                    op: 'review',
-                    reviewed: true,
-                    decision: {
-                        kind: 'decision',
-                        text,
-                        context: task.topic,
-                        applies: task.topic,
-                        evidence: 'Passed isolated checks',
-                        rationale: 'Preserve the integration contract',
-                        alternatives: 'Other local bindings',
-                        reconsider: 'Protocol migration',
+                const saved = await write(
+                    {
+                        op: 'review',
+                        reviewed: true,
+                        decision: {
+                            kind: 'decision',
+                            text,
+                            context: task.topic,
+                            applies: task.topic,
+                            evidence: 'Passed isolated checks',
+                            rationale: 'Preserve the integration contract',
+                            alternatives: 'Other local bindings',
+                            reconsider: 'Protocol migration',
+                        },
                     },
-                });
+                    allowFull,
+                );
+                if (!saved) return false;
                 assert.ok((await read()).entries.some((e) => e.history.at(-1).decision?.text === text));
+                return text;
             },
             async recall(task) {
                 const state = await read();

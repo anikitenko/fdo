@@ -2,6 +2,8 @@
 
 Keep [#147](https://github.com/anikitenko/fdo/issues/147) and [#136](https://github.com/anikitenko/fdo/issues/136) open. This is a separate transfer experiment alongside the [registered calculator study](ADAPTIVE_REPAIR_BENCHMARK.md). Its unit of comparison is a matched Task B. A gap counts intervening tasks, not elapsed days.
 
+For longer retention and two incompatible workspace policies behind the same follow-up prompt, see the [blinded convention study](ADAPTIVE_REPAIR_RETENTION.md). It has its own frozen checkpoints and uses the same solver and independent grader.
+
 ## Run from the repository root
 
 Use the repository Node version with built-in SQLite and install the locked dependencies with `npm ci`. The offline commands need no keys or network.

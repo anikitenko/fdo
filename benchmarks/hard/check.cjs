@@ -588,3 +588,6 @@ test('a measured rejection carries its public relation forward without extra cal
     assert.deepEqual(calls[1].contrast.rejectedOperation,calls[0].counterfactual.observations[2]);
     assert.doesNotMatch(JSON.stringify(calls[1].contrast),/blue|sentinel|expected|verified|reference/);
 });
+
+// Keep the blinded histories under the same local and CI integrity command.
+require('./retention-check.cjs');

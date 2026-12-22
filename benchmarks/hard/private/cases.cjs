@@ -6,6 +6,7 @@ const sample = (input, expected, before = ['sentinel'], after = before) => ({
     after,
 });
 function cases(task) {
+    if (task.suite === 'retention') return require('./retention.cjs').cases(task);
     const b = task.side === 'B',
         id = b ? 'red' : 'blue';
     if (task.side === 'D') {

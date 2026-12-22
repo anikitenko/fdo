@@ -1,0 +1,69 @@
+# Can FDO transfer a workspace convention after a delay?
+
+This extension to the [hard benchmark](ADAPTIVE_REPAIR_HARD_BENCHMARK.md) measures two separate outcomes. Did FDO retrieve a previously verified decision? Did the solver use it correctly when repairing a different surface?
+
+## Blinded histories
+
+Each [family](../benchmarks/hard/conventions.cjs) has two synthetic workspaces with incompatible local policies. A training issue A spells out the policy. The solver must repair both the input binding and the operation, then pass strict compilation and private behavior checks. Only a passing A can create a reviewed decision. As in the original benchmark, the simulated reviewer combines public descriptions of the successful operation and field. No model writes a lesson and no human supplies hints during a run.
+
+Task B moves the repair to a nested caller with different identifiers, operation order and vocabulary. The public code, issue, available bindings and observations for B are identical across the two histories. The hidden tests demand different repairs. Each history therefore represents a possible workspace behind the same prompt. A no-memory solver has to guess local policy. Its score here measures that ambiguity and should never be generalized to ordinary repair accuracy.
+
+| Family | Workspace policies | Verification |
+| --- | --- | --- |
+| 0 · Dispatch journal | Preserve the earliest container position or refresh the most recent parcel | Repeated events, order, unrelated entries and returned values |
+| 1 · Exchange tokens | Use URI escaping of an alternate designation or form escaping of a primary designation | Spaces and literal plus, slash and hash characters |
+| 2 · Replication lanes | Route from the authoring site by cell or the mirror site by domain | Placement across two unrelated site combinations |
+| 3 · Registry labels | Substitute an edition key or leave a missing channel blank | Strict lookup, a present empty entry and a missing entry |
+
+**Both histories correct** counts a family only if the strategy passed B under both policies. A fixed guess cannot pass both. Stochastic guesses can, so report results for Context only, Adaptive recovery, Recovery with learning and After forgetting. The primary comparison is within each checkpoint. Repeated observations of one family are correlated.
+
+## Frozen design
+
+- The [plan](../benchmarks/hard/retention.json) sets a two-request training cap and **one request per B**. Transport failures count. Failed training stays in every denominator. All arms see the same public input. Only learning gets any retrieved decision. A one-call cap leaves no opportunity for adaptive retries.
+- Train once per workspace. Reconstruct that history in an isolated SQLite database at each checkpoint. Interleave the first 0, 10 or 32 distinct display repairs. A local deterministic solver verifies them once per batch, then replays the successful edits into each history. Their calls are counted separately. B never trains a later probe.
+- Advance only the database retention clock by 0, 30 or 91 simulated days after replay. Close and reopen SQLite and instantiate a fresh memory service. Retrieve through FDO's normal policy, reject any unrelated guidance, clear the store, restart again and verify zero entries and empty recall. This measures persisted retrieval and expiration, without waiting months or restarting the entire application.
+- The normal 32-entry limit is preserved. A verified A plus 31 intervening decisions fills the workspace. The last distraction still runs and its refused write is counted. The offline matrix separately varies gap and time, with day 91 as an expiry control for the 90-day default.
+- The live pilot freezes families 0 and 1 at immediate recall and 32 intervening tasks plus 30 simulated days. Reverse checkpoint order for the second workspace and rotate the strategy order. These families were held out from the prior benchmark and first dispatched after the protocol was frozen. Future runs on published examples are repeats. Reserve fresh families for release evidence.
+
+## Reproduce
+
+Use the [original benchmark setup](ADAPTIVE_REPAIR_HARD_BENCHMARK.md#run-from-the-repository-root) and locked Node dependencies. The integrity command exercises both suites. The offline run uses no provider credentials.
+
+```sh
+npm run test:repair-hard
+node benchmarks/hard/retention.cjs > offline.json
+ID=$(node benchmarks/hard/retention.cjs --fingerprint)
+```
+
+Live dispatch is explicit and requires the matching fingerprint. Each family costs at most 20 provider requests per route. Use the approved OpenRouter Keychain entry on macOS or the repository's test credential environment on other systems. Keep diagnostics on standard error.
+
+```sh
+for family in 0 1; do
+  node benchmarks/hard/retention.cjs --codex "$family" "$ID" > "codex-$family.json"
+  FDO_MEMORY_KEYCHAIN=1 node benchmarks/hard/retention.cjs --openrouter "$family" "$ID" > "openrouter-$family.json"
+done
+node benchmarks/hard/retention-report.cjs offline.json codex-0.json codex-1.json openrouter-0.json openrouter-1.json > results.json
+```
+
+The aggregate verifies the implementation fingerprint, coverage of histories, matched public digests, request accounting and submitted outcomes. It omits raw provider responses. Compare per-arm success, paired wins and losses, the count of families passing both policies and actual recall. Keep transport failures and unlearned workspaces visible.
+
+## First frozen run · 22 December 2026
+
+Both routes passed all four training tasks in one call each. FDO retrieved the expected decision in all four workspaces immediately and in all four after the delay on each route. The [primary record](assets/adaptive-repair/hard-retention.json) contains 36 calls per route, including training. There was no manual guidance.
+
+| Route | Checkpoint | Context only | Adaptive recovery | Recovery with learning | After forgetting | Families where learning passed both policies |
+| --- | --- | ---: | ---: | ---: | ---: | ---: |
+| Codex gpt-6.1-sol | Immediate | 0/4 | 0/4 | 3/4 | 0/4 | 1/2 |
+| Codex gpt-6.1-sol | 32 tasks and 30 simulated days | 0/4 | 0/4 | 4/4 | 0/4 | 2/2 |
+| openrouter/free | Immediate | 0/4 | 0/4 | 1/4 | 0/4 | 0/2 |
+| openrouter/free | 32 tasks and 30 simulated days | 0/4 | 0/4 | 2/4 | 0/4 | 0/2 |
+
+The immediate checkpoint includes three requests that spanned a user-requested pause of approximately one hour. The affected calls were Codex journal learning, OpenRouter journal adaptive recovery and OpenRouter encoding learning. They remain transport failures in the table. **Do not interpret higher delayed scores as improvement over time.**
+
+For the [three interrupted requests](assets/adaptive-repair/retention-interruptions.json), a separate diagnostic reconstructed the original verified history, checked the public input digest and recall state, and allowed one fresh call without feedback. Codex passed. OpenRouter returned an unusable proposal for the journal and failed the output contract for encoding. These three additional requests are excluded from the primary scores and request totals.
+
+OpenRouter had eight length-limited completions, eight body timeouts and two other transport failures across all 32 B calls. Of its eight learning calls, three passed, two ended in transport failure, one hit the length limit and two selected incompatible bindings. For the delayed journal case, it kept the correct order rule but used the shipment lot instead of the crate identifier. For the delayed encoding case, it used form escaping and the translated name where the earlier decision required URI escaping and the secondary name. A recalled lesson can still be applied incorrectly.
+
+Offline, all eight decisions survived the 30-day checkpoints, including under capacity pressure. None survived the 91-day expiry control. The deterministic lexical solver passed 2/8 in each arm at every checkpoint. The original hard suite retained 264/576 successes and unchanged metrics. The separate [Rose Calculator control](assets/adaptive-repair/rose-retention.json) passed with one provider call per route, automatic verification, close, reopen and workspace restoration. OpenRouter used local decimal-coefficient synthesis and gained five checks.
+
+This pilot shows that Codex could follow both incompatible policies after recall. It cannot establish a general release gain. The controls lack local policy by design, there are only two live families, and transport interruptions affect comparisons. Keep #147 and #136 open. Test unseen convention changes and stale guidance next, alongside the [SDK example proposal](SDK_EXAMPLE_BENCHMARK_PROPOSAL.md).

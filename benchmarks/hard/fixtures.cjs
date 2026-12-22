@@ -254,6 +254,11 @@ function fixture(index, side) {
     );
     const issue =
         topic + ' · ' + (side === 'B' ? probe : training) + '. Preserve the public interface and unrelated state.';
+    return materialize({ index, side, category, topic, names, name, ports, slots, issue });
+}
+
+function materialize(task) {
+    const { side, category, name, ports, slots } = task;
     const call = side === 'B' ? 'read(event.data)' : 'read(event)';
     const input = side === 'B' ? '{data:Event}' : 'Event';
     const legacy =
@@ -291,8 +296,8 @@ function fixture(index, side) {
             call +
             ');}',
     };
-    return { index, side, category, topic, names, name, ports, slots, issue, files };
+    return { ...task, files };
 }
 const tasks = Array.from({ length: rules.length }, (_, i) => [fixture(i, 'A'), fixture(i, 'B')]);
 const noise = distractors.map((_, i) => fixture(i, 'D'));
-module.exports = { tasks, noise };
+module.exports = { tasks, noise, materialize };

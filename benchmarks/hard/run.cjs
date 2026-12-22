@@ -389,7 +389,7 @@ async function main(args) {
     )
         process.exitCode = 1;
 }
-module.exports = { separatingExamples, trial, run, parse, baseline };
+module.exports = { fingerprint, separatingExamples, trial, run, parse, baseline };
 if (require.main === module)
     main(process.argv.slice(2)).catch((error) => {
         console.error(
