@@ -6,7 +6,11 @@ const { tasks, noise } = require('./fixtures.cjs');
 const { grade, patch, publicBehavior, probe } = require('./grade.cjs');
 const { arms, summary, cap } = require('./metrics.cjs');
 const { bindingChoices, validateBindings } = require('../../src/utils/ai/gateway/structuredRepair.cjs');
-const { bindingEvidence, instruction } = require('../../src/utils/ai/gateway/bindingEvidence.cjs');
+const {
+    analyzeBindings,
+    instruction,
+    uncertaintyInstruction,
+} = require('../../src/utils/ai/gateway/bindingEvidence.cjs');
 const { searchCandidates } = require('../../src/utils/ai/gateway/candidateSearch.cjs');
 const { offline, openrouter, codex } = require('./solvers.cjs');
 
@@ -19,6 +23,7 @@ function fingerprint(api) {
         './grade.cjs',
         './private/cases.cjs',
         './solvers.cjs',
+        '../../src/utils/ai/gateway/transportDeadline.cjs',
         '../../src/utils/ai/gateway/structuredRepair.cjs',
         '../../src/utils/ai/gateway/bindingEvidence.cjs',
         '../../src/utils/ai/gateway/semanticRepair.cjs',
@@ -37,16 +42,59 @@ function fingerprint(api) {
 
 const contract =
     'Repair dispatch by binding read(event) to one model field and replacing the deprecated call with a client operation on that value and log. The metadata encoder serializes the returned Meta object. Use strict TypeScript with exactOptionalPropertyTypes and noUncheckedIndexedAccess. Return one JSON object with exactly two string keys, operation and field. Choose one exact value per key from allowed, preserving case. Do not return arrays, source, or explanations.';
+// Greedy separating set over public outputs and state only. Identical
+// behavior leaves a tie. Neither input order nor a probe can pick a winner.
+function separatingExamples(examples, names) {
+    if (!examples) return [];
+    const { inputs, operations, distinctions, before } = examples;
+    const indices = operations.flatMap(({ name }, i) => (names.includes(name) ? [i] : []));
+    let pairs = indices.flatMap((i, k) => indices.slice(k + 1).map((j) => [i, j]));
+    const probes = [
+        ...inputs.map((key, k) => ({ key, samples: operations.map((row) => row.samples[k]) })),
+        ...distinctions,
+    ];
+    const targets = [];
+    while (pairs.length) {
+        let best,
+            remaining = pairs;
+        for (const probe of probes) {
+            const ties = pairs.filter(
+                ([i, j]) => JSON.stringify(probe.samples[i]) === JSON.stringify(probe.samples[j]),
+            );
+            if (ties.length < remaining.length) {
+                best = probe;
+                remaining = ties;
+            }
+        }
+        if (!best) break;
+        targets.push({
+            key: best.key,
+            before,
+            observations: indices.map((i) => ({ operation: operations[i].name, ...best.samples[i] })),
+        });
+        pairs = remaining;
+    }
+    return targets;
+}
 function baseline(task) {
     const allowed = bindingChoices(task.files['client.ts'], task.files['model.ts'], 'Event');
-    const links = bindingEvidence([task.files['model.ts'], task.files['client.ts']], task.issue).filter(
-        (link) => allowed.field.includes(link.field) && allowed.operation.includes(link.operation),
-    );
-    return { issue: task.issue, files: { ...task.files }, contract: contract + ' ' + instruction, allowed, links };
+    const evidence = analyzeBindings([task.files['model.ts'], task.files['client.ts']], task.issue, allowed);
+    const guidance = evidence.hypotheses ? ' ' + uncertaintyInstruction : '';
+    if (evidence.hypotheses?.operation) {
+        evidence.observations = separatingExamples(publicBehavior(task), evidence.hypotheses.operation.choices);
+    }
+    return {
+        issue: task.issue,
+        files: { ...task.files },
+        contract: contract + ' ' + instruction + guidance,
+        allowed,
+        ...evidence,
+    };
 }
 
 async function trial(api, task, solver, maxRequestsPerTask, { arm = 'recovery', advice = [] } = {}) {
     const limit = cap(maxRequestsPerTask);
+    const solve = solver.forTask?.(limit) ?? solver;
     const base = baseline(task),
         attempts = [],
         seen = new Set(),
@@ -72,16 +120,19 @@ async function trial(api, task, solver, maxRequestsPerTask, { arm = 'recovery', 
         submissions,
         incomplete,
         linked: base.links.length,
+        uncertainAxes: Object.keys(base.hypotheses || {}),
+        targeted: (base.observations?.length ?? 0) + (contrast?.targets.length ?? 0),
         digest: digest(JSON.stringify(base)),
     });
     const rejections = new Set();
     const available = task.ports.length * task.slots.length;
     while (calls < limit && seen.size < available) {
+        if (solve.available?.() === false) return result('transport');
         calls++;
         let edit;
         const input = structuredClone({ ...base, advice, attempts, feedback, ...(contrast && { contrast }) });
         try {
-            edit = await solver(input);
+            edit = await solve(input);
         } catch (error) {
             if (solver === offline) throw error;
             // A missing completion carries no behavioral evidence. Preserve the
@@ -167,6 +218,13 @@ async function trial(api, task, solver, maxRequestsPerTask, { arm = 'recovery', 
                 dispatch: { event, before, alternatives: neighbors, pipelines },
             };
             const examples = contrast.examples;
+            contrast.targets = separatingExamples(
+                examples,
+                remaining.map((row) => row.operation),
+            );
+            if (contrast.targets.length)
+                feedback +=
+                    ' Compare the separating observations in targets first. Hold the operation fixed when comparing field choices.';
             if (examples?.distinctions.length)
                 feedback +=
                     ' Additional inputs separate previously indistinguishable operations. Read each sample in the same order as examples.operations.';
@@ -247,7 +305,7 @@ async function run({
             }
     const totalRequests = setup.requests + rows.reduce((total, r) => total + r.calls, 0);
     return {
-        version: 8,
+        version: 9,
         setupSynthesized,
         synthesized: setupSynthesized + rows.reduce((n, r) => n + r.synthesized, 0),
         setupEvaluations,
@@ -295,7 +353,7 @@ async function main(args) {
     )
         process.exitCode = 1;
 }
-module.exports = { trial, run, parse, baseline };
+module.exports = { separatingExamples, trial, run, parse, baseline };
 if (require.main === module)
     main(process.argv.slice(2)).catch((error) => {
         console.error(

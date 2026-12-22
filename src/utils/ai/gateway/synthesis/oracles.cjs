@@ -365,7 +365,6 @@ function checker(domain, names) {
 }
 
 function suite(domain, seed, exclude = []) {
-    const names = catalog[domain].build(0, 0).map((row) => row.name);
     const seen = new Set(exclude.map((row) => JSON.stringify(row.args)));
     const cases = examples(domain, seed).filter((row) => {
         const id = JSON.stringify(row.args);
@@ -373,6 +372,11 @@ function suite(domain, seed, exclude = []) {
         seen.add(id);
         return true;
     });
+    return corpusFor(domain, cases);
+}
+
+function corpusFor(domain, cases) {
+    const names = catalog[domain].build(0, 0).map((row) => row.name);
     const test = `import {test} from 'node:test';
 import assert from 'node:assert/strict';
 ${domain === 'sdk' ? "import {PluginRegistry} from '@anikitenko/fdo-sdk';" : ''}
@@ -386,4 +390,4 @@ rows.forEach(({args,expected,throws},i)=>test('probe-'+i,async()=>{
     return { cases, test };
 }
 
-module.exports = { suite };
+module.exports = { suite, corpusFor };

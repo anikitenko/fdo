@@ -37,6 +37,7 @@ async function trial(domain, host, solve) {
         evaluated: result.evaluated,
         examples: result.checks,
         witnesses: result.witnesses,
+        challenges: result.challenges,
     };
     if (!result.files) return { ...row, status: result.status };
     if (!host.check(result.files).success) return { ...row, status: 'types' };
@@ -53,6 +54,9 @@ function fingerprint(host) {
         __filename,
         require.resolve('./host.cjs'),
         require.resolve('../hard/solvers.cjs'),
+        require.resolve('../../src/utils/ai/gateway/transportDeadline.cjs'),
+        require.resolve('../../src/utils/ai/gateway/structuredRepair.cjs'),
+        require.resolve('../../tests/longitudinal/adaptive/protocol.json'),
         ...['programs', 'oracles', 'search'].map((name) =>
             require.resolve('../../src/utils/ai/gateway/synthesis/' + name + '.cjs'),
         ),
@@ -79,7 +83,7 @@ async function run(route) {
                     );
     }
     return {
-        version: 1,
+        version: 2,
         revision,
         route: solver?.route || 'offline',
         publicSeed,

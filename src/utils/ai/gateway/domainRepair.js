@@ -147,8 +147,14 @@ export async function exploreDomain({ domain, workspace, files, result, state, b
     seen.add(key);
     const admit = () => canExplore(budget);
     const start = initialPlan(domain, fromCheckpoint ? (prior?.files ?? workspace) : files);
-    const plan = await synthesize(domain.id, start, probe, admit);
-    const counts = { probes: plan.evaluated, counterexamples: plan.witnesses.length, fromCheckpoint };
+    const plan = await synthesize(domain.id, start, probe, admit, { failedDraft: true });
+    const counts = {
+        probes: plan.evaluated + plan.challenges.length,
+        counterexamples:
+            plan.witnesses.length + plan.challenges.filter((row) => row.refutedBy !== undefined).length,
+        ambiguous: plan.status === 'ambiguous',
+        fromCheckpoint,
+    };
     if (!plan.files) return { ...counts, evaluated: 0, synthesized: 0, gained: 0 };
     const proposal = files.map((file) => {
         if (file.path === '/SKILL.md') return file;

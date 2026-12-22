@@ -79,6 +79,16 @@ On a behavioral retry the hard runner also looks for public inputs that distingu
 
 Version 8 logs validated submitted choices with call numbers and coarse outcomes, including terminal failures. No raw provider text enters these records. An incomplete response body or empty CLI completion may consume one remaining request for the unchanged turn. It contributes no behavioral feedback. The context arm still stops after its first call. A second incomplete response or an ordinary transport failure ends that task. The offline lexical solver ignores the new evidence to keep the historical control comparable.
 
+### Version 9 · Uncertain contracts and transport time
+
+When the issue vocabulary ties several declarations or leaves one side unspecified, the gateway keeps the competing field or operation names. This is a heuristic over TypeScript documentation. A linked pair can coexist with uncertainty. In the editor the hint is bounded to the existing public source selection, omitted for compact requests and excluded from test repair. It never authorizes an edit.
+
+The hard runner can also execute its trusted synthetic client. For competing operations it repeatedly chooses the public input that separates the most remaining pairs by result and log state. It stops when no input separates another pair. B gets the same initial observations in every arm. Semantic retries repeat this comparison over remaining choices alongside the dispatch replays. A trace demonstrates a difference, without identifying which behavior the product requires. Hidden cases only grade submitted bindings. The report records uncertain axes and the number of selected examples, counting repeated presentations.
+
+The CLI and HTTP adapters now share a task-local time pool from the live protocol. Each call starts with an estimate equal to the larger of the cold allowance (90 seconds here) and the longest observed send in this task. The deadline interpolates geometrically toward the time available per pending request, weighted by reply tokens divided by reply tokens plus 8,192. A full reply reservation gets half the weight. The allowance cannot exceed three cold intervals or consume time reserved for pending work. Unlimited trials reserve no specific next request. Recovery in the app uses its configured first-response setting, protects measured verification time and retains stream watchdogs, cancellation and all dispatch limits.
+
+A missing completion still costs one request. No timing data reaches the solver or survives into another task. The report distinguishes elapsed time, HTTP headers and successful body reads. Timeouts during body delivery remain failures. Compare these runs under equal request caps, allowing for different wall-clock limits.
+
 ## Evidence and release decision
 
 The [offline report](assets/adaptive-repair/hard.json) records 144 matched groups, 576 probes and 768 setup calls, for 1,560 solver calls. Each cap has 36 matched groups. First-pass success was 30/36 with learning and 6/36 for each control. The table gives final successes and calls on B. After forgetting exactly matched adaptive recovery. Context only stayed at 6/36 with 36 calls.
@@ -195,6 +205,30 @@ Both routes passed all three setup tasks. Codex used 15 calls including training
 Across the two hard runs OpenRouter had seven body timeouts in 30 calls, including setup. Two trials recovered from a missing response and four ended in transport failure. One other trial failed its output contract. Do not discard any of those failures. The next measurement should separate time to headers, body download and completion parsing to inform timeout policy. The [nine-domain repeat](ADAPTIVE_REPAIR_DOMAINS.md) is a separate constrained task.
 
 The full offline matrix preserved the previous metrics with 768/768 verified setup tasks, 264/576 successful probes, 1,560 solver calls, 666 single-stage evaluations and 684 two-stage evaluations. The [Rose follow-up](assets/adaptive-repair/rose-bindings.json) verified both routes without manual coding help. Codex used one call. OpenRouter used two calls and a local arithmetic replacement gained ten public checks. Both passed independent verification, Apply, fresh verification, close, reopen and restoration.
+
+### Version 9 results · 22 December 2026
+
+The [unassisted repeat and extension](assets/adaptive-repair/hard-uncertainty.json) used the same four public scenarios, grading, caps and gap as version 8. Pair 0 appears at both caps, pairs 4, 6 and 9 at two requests. Five matched groups give 20 B trials per route. All five A tasks verified per route. Totals include setup, while the per-arm counts below cover only B.
+
+| Route | Original | Extension | First attempt | Within cap | Version 8 within cap | Calls including setup |
+| --- | --- | --- | --- | --- | --- | --- |
+| Codex gpt-6.1-sol | 5/8 | 12/12 | 16/20 | 17/20 | 19/20 | 26 |
+| openrouter/free | 8/8 | 10/12 | 15/20 | 18/20 | 15/20 | 29 |
+
+| Strategy | Codex first / final / calls | OpenRouter first / final / calls |
+| --- | --- | --- |
+| Context only | 4 / 4 / 5 | 3 / 3 / 5 |
+| Adaptive recovery | 3 / 4 / 6 | 4 / 5 / 6 |
+| Recovery with learning | 5 / 5 / 5 | 3 / 5 / 7 |
+| After forgetting | 4 / 4 / 5 | 5 / 5 / 5 |
+
+Codex chose the billing owner and forwarded an unauthenticated identity on all three terminal misses. One similar attempt recovered on retry. OpenRouter missed the context-only balance trial on transport and the context-only lookup trial by choosing the old alias. Its adaptive balance retry and learning date retry corrected the operation while preserving the field. Learning tied both adaptive recovery and forgetting on OpenRouter and spent more requests than either.
+
+OpenRouter had three HTTP 200 body timeouts in 29 calls, down from seven in 30. Five parsed responses took 92–247 seconds, beyond the previous 90-second cutoff. The additional waiting is material. Summed dispatch times across concurrent runs were 1,901 seconds for OpenRouter and 433 seconds for Codex. Model routing, timing and prompts varied, so these observations cannot isolate a causal effect.
+
+The offline control retained identical metrics with 264/576 successful probes and 1,560 requests including 768 setup tasks. The heuristic flagged at least one uncertain axis in 528/576 probes. That high rate warrants checking specificity on new families. The registered offline study reported 1,600 observations, 400 matched groups, zero unsafe outcomes and a failed release gate.
+
+Both providers passed [nine structured domains](ADAPTIVE_REPAIR_DOMAINS.md). In the [paired Rose Calculator run](assets/adaptive-repair/rose-uncertainty.json), Codex verified in one call through Apply, fresh checks, close, reopen and restoration. OpenRouter stopped before review after two completed HTTP 200 responses. The host reported a failed attempt without an actionable rejection reason in the saved telemetry. It made no unapproved write and restored the workspace. This remains an incomplete run. Keep #147 and #136 open.
 
 ## Closure criteria
 

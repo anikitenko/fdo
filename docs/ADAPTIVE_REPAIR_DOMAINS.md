@@ -8,8 +8,9 @@ The gateway looks for exact exported names, parameter names, types and return an
 
 1. Start with the plan whose tokens most closely match the draft, or use the checkpoint after a timeout. Only the host templates supply code.
 2. Run generated modules and public properties in a restricted test process. The first failing case identifies a decision to change. Replay the entire suite after changing that decision. Stop on repeated plans, incomplete evidence, revoked permission or insufficient recovery time.
-3. Splice the selected function bodies into the original files. For example, `encodeEntries` in `/store/save.ts` and `decodeEntries` in `/store/load.ts` form one proposal. Keep the original headers, unrelated declarations and tests. The existing approved guide migration is the only allowed extra file.
-4. Require a strict improvement over the draft and retained checks, all public tests passing and clean workspace validation. The usual independent verification and review gates still control Apply. The local work counts against verification time. Only counts and the selected algorithm appear in Repair checks.
+3. After a measured failure, challenge any remaining competing policies. Reuse rejected plans. For each untested rival, run the first public boundary case for each decision it changes. Stop if the rival also passes these checks, a report is incomplete or permission or time runs out. A tie means the targeted evidence was insufficient. The assistant can suggest adding a distinguishing test. Only a candidate that passed the full public suite can advance.
+4. Splice the selected function bodies into the original files. For example, `encodeEntries` in `/store/save.ts` and `decodeEntries` in `/store/load.ts` form one proposal. Keep the original headers, unrelated declarations and tests. The existing approved guide migration is the only allowed extra file.
+5. Require a strict improvement over the draft and retained checks, all public tests passing and clean workspace validation. The usual independent verification and review gates still control Apply. The local work counts against verification time. Repair checks reports the counts, any unresolved ambiguity and the selected algorithm.
 
 | Contract | Export | Verification |
 | --- | --- | --- |
@@ -57,3 +58,9 @@ On the [separate live repeat](assets/adaptive-repair/domains-bindings.json), bot
 Codex selected nine passing policies immediately. OpenRouter selected seven. On the filter task, a generated example disproved equal precedence for AND and OR. On the SDK task, invocation with a padded name missed the registered handler. Both recovered after one local change each and passed fresh grading without a second provider request. These are observed recoveries in the existing constrained generator. The hard runner's new declaration hints are absent from this separate suite.
 
 Keep #147 and #136 open. The registered 400-group comparison still misses its final-success gate. A single paired live example and a finite policy grid cannot establish the required advantage over adaptive recovery.
+
+### Public challenges and adaptive deadlines · 22 December 2026
+
+In the [version 2 domain run](assets/adaptive-repair/domains-uncertainty.json), all 36 offline starts verified, including 27 recoveries. The runner evaluated 72 full plans and 45 targeted rivals. The 36 failed full plans and 45 failed rivals account for three rejected alternatives per recovery. The nine initially correct plans proceeded directly to type checking and held-out grading. In the editor a measured failure already exists before synthesis, so even a successful first generated plan must face challengers.
+
+Codex and OpenRouter each verified **9/9** in nine requests. Codex chose nine correct starting policies. OpenRouter needed local recovery on the TTL cache and filter language, including four targeted challenges. Each route faced 325 public and 315 disjoint final examples across the nine domains. These are structured policy choices, so the results do not establish equivalent performance on unrestricted programming tasks.

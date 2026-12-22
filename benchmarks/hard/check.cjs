@@ -463,3 +463,74 @@ test('report keeps final submitted choices but never raw invalid identifiers or 
     assert.deepEqual(invalid.submissions, []);
     assert.doesNotMatch(JSON.stringify(invalid), /private_input/);
 });
+
+test('separating samples discriminate outputs and state, never choose between tied explanations', () => {
+    const { separatingExamples } = require('./run.cjs');
+    const sample = (after) => ({ returned: 'ok', after: [after] });
+    const examples = {
+        before: [],
+        inputs: ['shared', 'different'],
+        operations: ['a', 'b', 'c'].map((name) => ({
+            name,
+            samples: [sample(0), sample(name === 'a' ? 1 : 2)],
+        })),
+        distinctions: [{ key: 'extra', samples: [sample(0), sample(0), sample(0)] }],
+    };
+    assert.deepEqual(separatingExamples(examples, ['b', 'c']), []);
+    const targets = separatingExamples(examples, ['a', 'b', 'c']);
+    assert.deepEqual(
+        targets.map((x) => x.key),
+        ['different'],
+    );
+    assert.deepEqual(
+        targets[0].observations.map((x) => x.operation),
+        ['a', 'b', 'c'],
+    );
+    assert.deepEqual(
+        targets[0].observations.map((x) => x.after),
+        [[1], [2], [2]],
+    );
+});
+
+test('ambiguous public observations are identical across arms and independent of the private wiring', async () => {
+    const api = await loadHost();
+    const task = tasks[6][1];
+    const publicView = baseline({ files: task.files, issue: task.issue });
+    assert.deepEqual(publicView, baseline(task));
+    assert.ok(publicView.hypotheses.operation.choices.length > 1 && publicView.observations.length);
+    const inputs = [];
+    for (const arm of arms)
+        await trial(
+            api,
+            task,
+            (input) => {
+                inputs.push(input);
+                return null;
+            },
+            1,
+            { arm },
+        );
+    for (const input of inputs) assert.deepEqual(input, inputs[0]);
+    assert.doesNotMatch(JSON.stringify(publicView.observations), /expected|oracle|verified|reference/);
+});
+
+test('live deadlines are isolated by task and incomplete sends keep one accounted dispatch each', async () => {
+    const { liveSolver } = require('./solvers.cjs');
+    const api = await loadHost();
+    const requests = [];
+    const solver = liveSolver('fixture', (input, record, signal) => {
+        assert.equal(signal.aborted, false);
+        requests.push(input);
+        if (requests.length === 1) throw Object.assign(Error('lost'), { code: 'INCOMPLETE_COMPLETION' });
+        return offline(input);
+    });
+    const task = tasks[0][0];
+    assert.equal((await trial(api, task, solver, 2)).calls, 2);
+    assert.equal((await trial(api, task, solver, 2)).calls, 1);
+    assert.equal(solver.dispatches.length, 3);
+    const [a, b, c] = solver.dispatches;
+    assert.equal(a.deadlineMs, c.deadlineMs);
+    assert.ok(b.deadlineMs > a.deadlineMs);
+    assert.deepEqual(requests[0], requests[1]);
+    assert.doesNotMatch(JSON.stringify(requests), /deadlineMs|observedMs|elapsedMs/);
+});

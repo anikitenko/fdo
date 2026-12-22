@@ -259,6 +259,7 @@ export async function runRepairFlow({task, workspace, destination, assertActive,
                         algorithmSelections:(flow.search?.algorithmSelections || 0)+Number(!!search.best?.algorithm),
                         ...(search.probes || flow.search?.probes ? {
                             probes:(flow.search?.probes || 0)+(search.probes || 0),
+                            ambiguous:(flow.search?.ambiguous || 0)+Number(!!search.ambiguous),
                             counterexamples:(flow.search?.counterexamples || 0)+(search.counterexamples || 0),
                         } : {}),
                         lastAlgorithm:search.best?.algorithm ?? flow.search?.lastAlgorithm};

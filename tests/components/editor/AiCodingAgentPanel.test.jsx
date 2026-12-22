@@ -1330,7 +1330,7 @@ describe("AiCodingAgentPanel auto-apply patch flow", () => {
             expect(window.electron.settings.ai.getAssistants).toHaveBeenCalled();
         });
 
-        fireEvent.change(screen.getByLabelText("Changes"), {target: {value: "apply"}});
+        fireEvent.change(await screen.findByLabelText("Changes"), {target: {value: "apply"}});
         fireEvent.change(screen.getByLabelText(/Action/i), { target: { value: "smart" } });
         fireEvent.change(screen.getByLabelText(/Describe what you want to do/i), {
             target: { value: "I need you to run tests and fix them.. I also see blank screen when open plugin's page" },
@@ -1403,7 +1403,7 @@ describe("AiCodingAgentPanel auto-apply patch flow", () => {
             expect(window.electron.settings.ai.getAssistants).toHaveBeenCalled();
         });
 
-        fireEvent.change(screen.getByLabelText("Changes"), {target: {value: "apply"}});
+        fireEvent.change(await screen.findByLabelText("Changes"), {target: {value: "apply"}});
         fireEvent.change(screen.getByLabelText(/Action/i), { target: { value: "smart" } });
         fireEvent.change(screen.getByLabelText(/Describe what you want to do/i), {
             target: { value: "tests are still failing" },
@@ -1490,7 +1490,7 @@ describe("AiCodingAgentPanel auto-apply patch flow", () => {
             expect(window.electron.settings.ai.getAssistants).toHaveBeenCalled();
         });
 
-        fireEvent.change(screen.getByLabelText("Changes"), {target: {value: "apply"}});
+        fireEvent.change(await screen.findByLabelText("Changes"), {target: {value: "apply"}});
         fireEvent.change(screen.getByLabelText(/Action/i), { target: { value: "fix" } });
         fireEvent.change(screen.getByLabelText(/Describe the error/i), {
             target: { value: "please fix current problems in code" },
@@ -1570,7 +1570,7 @@ describe("AiCodingAgentPanel auto-apply patch flow", () => {
             expect(window.electron.settings.ai.getAssistants).toHaveBeenCalled();
         });
 
-        fireEvent.change(screen.getByLabelText("Changes"), {target: {value: "apply"}});
+        fireEvent.change(await screen.findByLabelText("Changes"), {target: {value: "apply"}});
         fireEvent.change(screen.getByLabelText(/Action/i), { target: { value: "generate" } });
         fireEvent.change(screen.getByRole("textbox"), {
             target: { value: "can you please make name of plugin from undefined to a better name?" },
@@ -1643,7 +1643,7 @@ describe("AiCodingAgentPanel auto-apply patch flow", () => {
             expect(window.electron.settings.ai.getAssistants).toHaveBeenCalled();
         });
 
-        fireEvent.change(screen.getByLabelText("Changes"), {target: {value: "apply"}});
+        fireEvent.change(await screen.findByLabelText("Changes"), {target: {value: "apply"}});
         fireEvent.change(screen.getByLabelText(/Describe what you want to do/i), {
             target: { value: "please change plugin's name in metadata from undefined to something more useful and meaningful" },
         });
@@ -1873,7 +1873,7 @@ describe("AiCodingAgentPanel auto-apply patch flow", () => {
             expect(window.electron.settings.ai.getAssistants).toHaveBeenCalled();
         });
 
-        fireEvent.change(screen.getByLabelText("Changes"), {target: {value: "apply"}});
+        fireEvent.change(await screen.findByLabelText("Changes"), {target: {value: "apply"}});
         fireEvent.change(screen.getByLabelText(/Describe what you want to do/i), {
             target: { value: "please change plugin's name to something more creative" },
         });
@@ -2008,7 +2008,7 @@ describe("AiCodingAgentPanel auto-apply patch flow", () => {
             expect(window.electron.settings.ai.getAssistants).toHaveBeenCalled();
         });
 
-        fireEvent.change(screen.getByLabelText("Changes"), {target: {value: "apply"}});
+        fireEvent.change(await screen.findByLabelText("Changes"), {target: {value: "apply"}});
         fireEvent.change(screen.getByLabelText(/Describe what you want to do/i), {
             target: { value: "can you please rename plugin's name in metadata from undefined to something more usefull or meaningful?" },
         });
@@ -2096,7 +2096,7 @@ describe("AiCodingAgentPanel auto-apply patch flow", () => {
             expect(window.electron.settings.ai.getAssistants).toHaveBeenCalled();
         });
 
-        fireEvent.change(screen.getByLabelText("Changes"), {target: {value: "apply"}});
+        fireEvent.change(await screen.findByLabelText("Changes"), {target: {value: "apply"}});
         fireEvent.change(screen.getByLabelText(/Action/i), { target: { value: "fix" } });
         fireEvent.change(screen.getByLabelText(/Describe the error/i), {
             target: { value: "please fix tests issue" },
@@ -2170,7 +2170,7 @@ describe("AiCodingAgentPanel auto-apply patch flow", () => {
             expect(window.electron.settings.ai.getAssistants).toHaveBeenCalled();
         });
 
-        fireEvent.change(screen.getByLabelText("Changes"), {target: {value: "apply"}});
+        fireEvent.change(await screen.findByLabelText("Changes"), {target: {value: "apply"}});
         fireEvent.change(screen.getByLabelText(/Action/i), { target: { value: "smart" } });
         fireEvent.change(screen.getByLabelText(/Describe what you want to do/i), {
             target: { value: "please fix tests issue" },
@@ -2270,7 +2270,7 @@ describe("AiCodingAgentPanel auto-apply patch flow", () => {
             expect(window.electron.settings.ai.getAssistants).toHaveBeenCalled();
         });
 
-        fireEvent.change(screen.getByLabelText("Changes"), {target: {value: "apply"}});
+        fireEvent.change(await screen.findByLabelText("Changes"), {target: {value: "apply"}});
         fireEvent.change(screen.getByLabelText(/Action/i), { target: { value: "smart" } });
         fireEvent.change(screen.getByLabelText(/Describe what you want to do/i), {
             target: { value: "please run tests and investigate errors" },
@@ -2399,7 +2399,7 @@ describe("AiCodingAgentPanel auto-apply patch flow", () => {
             expect(window.electron.settings.ai.getAssistants).toHaveBeenCalled();
         });
 
-        fireEvent.change(screen.getByLabelText("Changes"), {target: {value: "apply"}});
+        fireEvent.change(await screen.findByLabelText("Changes"), {target: {value: "apply"}});
         fireEvent.change(screen.getByLabelText(/Action/i), { target: { value: "smart" } });
         fireEvent.change(screen.getByLabelText(/Describe what you want to do/i), {
             target: { value: "please run tests and fix errors if any exists" },
@@ -2501,7 +2501,7 @@ describe("AiCodingAgentPanel auto-apply patch flow", () => {
             expect(window.electron.settings.ai.getAssistants).toHaveBeenCalled();
         });
 
-        fireEvent.change(screen.getByLabelText("Changes"), {target: {value: "apply"}});
+        fireEvent.change(await screen.findByLabelText("Changes"), {target: {value: "apply"}});
         fireEvent.change(screen.getByLabelText(/Action/i), { target: { value: "smart" } });
         fireEvent.change(screen.getByLabelText(/Describe what you want to do/i), {
             target: { value: "please run tests and fix errors if any exists" },
@@ -2575,7 +2575,7 @@ describe("AiCodingAgentPanel auto-apply patch flow", () => {
             expect(window.electron.settings.ai.getAssistants).toHaveBeenCalled();
         });
 
-        fireEvent.change(screen.getByLabelText("Changes"), {target: {value: "apply"}});
+        fireEvent.change(await screen.findByLabelText("Changes"), {target: {value: "apply"}});
         fireEvent.change(screen.getByLabelText(/Action/i), { target: { value: "smart" } });
         fireEvent.change(screen.getByLabelText(/Describe what you want to do/i), {
             target: { value: "please fix tests issue" },
@@ -3376,7 +3376,7 @@ describe("AiCodingAgentPanel auto-apply patch flow", () => {
             expect(window.electron.settings.ai.getAssistants).toHaveBeenCalled();
         });
 
-        fireEvent.change(screen.getByLabelText("Changes"), {target: {value: "apply"}});
+        fireEvent.change(await screen.findByLabelText("Changes"), {target: {value: "apply"}});
         fireEvent.change(screen.getByLabelText(/Action/i), { target: { value: "fix" } });
         fireEvent.change(screen.getByLabelText(/Describe the error/i), {
             target: { value: "please fix current problems in code" },
@@ -3509,7 +3509,7 @@ describe("AiCodingAgentPanel auto-apply patch flow", () => {
             expect(window.electron.settings.ai.getAssistants).toHaveBeenCalled();
         });
 
-        fireEvent.change(screen.getByLabelText("Changes"), {target: {value: "apply"}});
+        fireEvent.change(await screen.findByLabelText("Changes"), {target: {value: "apply"}});
         fireEvent.change(screen.getByLabelText(/Action/i), { target: { value: "smart" } });
         fireEvent.change(screen.getByLabelText(/Describe what you want to do/i), {
             target: { value: "I want a plugin like https://switchhosts.app with dry-run, tests, and clear error toasts." },
@@ -3566,7 +3566,7 @@ describe("AiCodingAgentPanel auto-apply patch flow", () => {
             expect(window.electron.settings.ai.getAssistants).toHaveBeenCalled();
         });
 
-        fireEvent.change(screen.getByLabelText("Changes"), {target: {value: "apply"}});
+        fireEvent.change(await screen.findByLabelText("Changes"), {target: {value: "apply"}});
         fireEvent.change(screen.getByLabelText(/Action/i), { target: { value: "smart" } });
         fireEvent.change(screen.getByLabelText(/Describe what you want to do/i), {
             target: { value: "What is the difference between system.hosts.write and system.fs.scope.<scope-id> capabilities in latest SDK?" },
@@ -3621,7 +3621,7 @@ describe("AiCodingAgentPanel auto-apply patch flow", () => {
             expect(window.electron.settings.ai.getAssistants).toHaveBeenCalled();
         });
 
-        fireEvent.change(screen.getByLabelText("Changes"), {target: {value: "apply"}});
+        fireEvent.change(await screen.findByLabelText("Changes"), {target: {value: "apply"}});
         fireEvent.change(screen.getByLabelText(/Action/i), { target: { value: "smart" } });
         fireEvent.change(screen.getByLabelText(/Describe the error|Describe what you want to do/i), {
             target: { value: "but can you please checkout plugin logs to confirm?" },

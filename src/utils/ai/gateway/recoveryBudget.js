@@ -1,3 +1,4 @@
+import {transportDeadline} from './transportDeadline.cjs';
 import {estimateCost} from '../billing/pricing';
 
 export class RecoveryLimitError extends Error {
@@ -157,8 +158,11 @@ export function createRecoveryBudget({provider, model, rate, limits = {}, saved,
         // Do not even probe a fallback endpoint when no retry is left.
         // Recheck and reserve the complete request at the transport boundary.
         if (destination.handoff) check(destination.minimumBytes ?? 0, outputTokens, destination);
-        let timer, since, last, expired;
+        let timer, since, last, expired, allowance;
         let timeout;
+        const deadlineError = () => adaptive && allowance < maxDurationMs-elapsed-1
+            ? Object.assign(new Error('The provider exceeded its transport deadline. No response was accepted.'), {code:'ETIMEDOUT'})
+            : new RecoveryLimitError('time');
         const deadline = new Promise((_, reject) => { timeout = reject; });
         const admit = (promptBytes, transport=false) => {
             if (expired) throw expired;
@@ -199,19 +203,24 @@ export function createRecoveryBudget({provider, model, rate, limits = {}, saved,
             if (destination.collaborator) collaborators++;
             if (destination.diagnostic) diagnostics++;
             if (since === undefined) {
+                allowance = adaptive ? transportDeadline({
+                    remainingMs:maxDurationMs-elapsed, verificationMs:projection.verifyMs,
+                    pending:projection.requests, observedMs:dispatchMs, outputTokens,
+                    baseMs:destination.firstResponseTimeoutMs,
+                }) : maxDurationMs-elapsed;
                 since = Date.now();
                 timer = setTimeout(() => {
-                    expired = new RecoveryLimitError('time');
+                    expired = deadlineError();
                     timeout(expired);
                     cancel?.();
-                }, Math.min(maxDurationMs - elapsed, 2147483647));
+                }, Math.min(allowance, 2147483647));
             }
             persist(since);
         };
         try {
             const result = await Promise.race([dispatch(admit), deadline]);
             if (!last) return result;
-            if (elapsed + Date.now() - since >= maxDurationMs) throw new RecoveryLimitError('time');
+            if (Date.now() - since >= allowance) throw deadlineError();
             const usage = result?.usage;
             const actual = (usage?.input_tokens ?? last.inputTokens) + (usage?.output_tokens ?? Buffer.byteLength(result?.content || ''))
                 + (destination.provider === 'gemini' ? usage?.reasoning_tokens || 0 : 0);

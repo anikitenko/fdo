@@ -131,3 +131,27 @@ test('a failed held-out check never steers a new plan or dispatch', async () => 
     assert.equal(runs, 2);
     assert.deepEqual(result.witnesses, []);
 });
+
+test('a public pass cannot break a tie or override a denied challenge after a measured failure', async () => {
+    for (const mode of ['tie', 'denied', 'missing']) {
+        let calls = 0;
+        const result = await synthesize(
+            'history',
+            [0, 0],
+            (files) => {
+                calls++;
+                if (calls === 1) return { success: true, results: results() };
+                const evidence = JSON.parse(
+                    JSON.parse(files['/properties.test.ts'].match(/const rows=JSON\.parse\((.+)\);/)[1]),
+                );
+                assert.deepEqual(evidence, [suite('history', publicSeed).cases[0]]);
+                return { success: true, results: mode === 'tie' ? results().slice(0, 1) : [] };
+            },
+            () => !calls || mode !== 'denied',
+            { failedDraft: true },
+        );
+        assert.equal(calls, mode === 'denied' ? 1 : 2);
+        assert.equal(result.status, { tie: 'ambiguous', denied: 'stopped', missing: 'inconclusive' }[mode]);
+        assert.equal(result.files, undefined);
+    }
+});

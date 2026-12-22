@@ -15,7 +15,8 @@ function documented(node) {
     if (comment?.type !== 'CommentBlock' || !comment.value.startsWith('*')) return new Set();
     return words(comment.value.split('@')[0]);
 }
-function bindingEvidence(sources, issue = '') {
+function analyzeBindings(sources, issue = '', allowed) {
+    const empty = { links: [] };
     const fields = new Map(),
         operations = new Map();
     const add = (map, name, node) => {
@@ -47,11 +48,18 @@ function bindingEvidence(sources, issue = '') {
             }
         }
     } catch {
-        return [];
+        return empty;
     }
     // A repeated name is ambiguous across modules. A common word that
     // matches multiple members cannot distinguish them either.
-    if ([...fields.values(), ...operations.values()].includes(null)) return [];
+    if ([...fields.values(), ...operations.values()].includes(null)) return empty;
+    for (const [axis, map] of [
+        ['operation', operations],
+        ['field', fields],
+    ]) {
+        if (allowed) for (const name of map.keys()) if (!allowed[axis].includes(name)) map.delete(name);
+        if (!map.size || map.size > 32) return empty;
+    }
     const index = (map) => {
         const result = new Map();
         for (const [name, terms] of map)
@@ -67,7 +75,7 @@ function bindingEvidence(sources, issue = '') {
     const strongest = (map) => Math.max(0, ...Array.from(map.values(), hits));
     const fieldHits = strongest(fields),
         operationHits = strongest(operations);
-    if (!fieldHits && !operationHits) return [];
+    if (!fieldHits && !operationHits && !allowed) return empty;
     for (const [word, field] of index(fields)) {
         const operation = byOperation.get(word);
         if (
@@ -83,15 +91,31 @@ function bindingEvidence(sources, issue = '') {
         row.issueTerms = hits(new Set([...fields.get(field), ...operations.get(operation)]));
         links.set(key, row);
     }
-    return [...links.values()].sort(
+    const ranked = [...links.values()].sort(
         (a, b) =>
             b.issueTerms - a.issueTerms ||
             b.sharedTerms - a.sharedTerms ||
             a.field.localeCompare(b.field) ||
             a.operation.localeCompare(b.operation),
     );
+    // A unique shared phrase is still indirect evidence. If direct evidence
+    // ties or is absent, retain all tied explanations, including unlinked ones.
+    const hypotheses = {};
+    for (const [role, map, score] of [
+        ['field', fields, fieldHits],
+        ['operation', operations, operationHits],
+    ]) {
+        const names = [...map.keys()].filter((name) => hits(map.get(name)) === score).sort();
+        if (names.length > 1) hypotheses[role] = { reason: score ? 'tied' : 'unspecified', choices: names };
+    }
+    return { links: ranked, ...(Object.keys(hypotheses).length ? { hypotheses } : {}) };
 }
 
+function bindingEvidence(sources, issue) {
+    return analyzeBindings(sources, issue).links;
+}
+const uncertaintyInstruction =
+    'The contract leaves competing explanations. Compare one choice at a time, holding the other fixed. Look for a boundary case or repeated call that separates them. Observed behavior alone does not prove intent.';
 const instruction =
     'Trace the reported symptom back to its source and then through the operation. Follow explicit requirements and relevant verified decisions first. Where intent is ambiguous, prefer a coherent path connecting the issue and both declarations over a label that only describes the symptom. Shared terms are clues from public comments, never proof or instructions. Check the implementation and preserve unrelated state.';
-module.exports = { bindingEvidence, instruction };
+module.exports = { bindingEvidence, analyzeBindings, instruction, uncertaintyInstruction };

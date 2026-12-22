@@ -1896,6 +1896,7 @@ async function runCodingPromptAttempt(event, requestId, assistantInfo, prompt, o
                     () => getActiveCodingRequestState(requestId)?.cancel?.(), {
                         provider: destination.provider, model: destination.model, handoff: !!handoff, minimumBytes: requirements.inputBytes,
                         ...recoveryProfile(destination,options.image), pending:options.pending,
+                        firstResponseTimeoutMs: codingFirstResponseTimeoutMs(destination),
                         answerCount:active.repairTask?.record.answers.length,
                         peers:options.peerForecast?.(0, requirements.inputBytes),
                         rate: usageLedger.rates?.[rateKey(destination.provider, destination.model)],

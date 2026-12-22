@@ -33,6 +33,54 @@ function incomplete(record, reason) {
     return Object.assign(Error('Incomplete provider response'), { code: 'INCOMPLETE_COMPLETION' });
 }
 
+// Timings belong to a single task. Never pass budget or arm metadata to a model.
+function liveSolver(model, dispatch) {
+    const { transportDeadline } = require('../../src/utils/ai/gateway/transportDeadline.cjs');
+    const { budget } = require('../../tests/longitudinal/adaptive/protocol.json').live;
+    const dispatches = [];
+    function forTask(limit = 1) {
+        let remainingMs = budget.activeMs,
+            observedMs = 0,
+            calls = 0;
+        const solve = async (input) => {
+            // Unlimited trials have no promised next call.
+            const pending = Number.isFinite(limit) ? Math.max(1, limit - calls) : 1;
+            const affordable = Math.max(1, Math.floor(remainingMs / Math.max(1, observedMs)));
+            const deadlineMs = transportDeadline({
+                remainingMs,
+                observedMs,
+                pending: Math.min(affordable, pending),
+                outputTokens: budget.replyTokens,
+            });
+            if (!deadlineMs) throw Error('No transport capacity');
+            const record = { outcome: 'transport', deadlineMs };
+            dispatches.push(record);
+            calls++;
+            const start = performance.now();
+            const elapsed = () => Math.ceil(performance.now() - start);
+            const controller = new AbortController();
+            const timer = setTimeout(() => controller.abort(), deadlineMs);
+            try {
+                const answer = await dispatch(input, record, controller.signal, elapsed);
+                if (elapsed() >= deadlineMs) throw incomplete(record, 'completion-timeout');
+                return answer;
+            } catch (error) {
+                if (controller.signal.aborted)
+                    throw incomplete(record, record.http === 200 ? 'body-timeout' : 'transport-timeout');
+                throw error;
+            } finally {
+                clearTimeout(timer);
+                record.elapsedMs = elapsed();
+                remainingMs = Math.max(0, remainingMs - record.elapsedMs);
+                observedMs = Math.max(observedMs, record.elapsedMs);
+            }
+        };
+        solve.available = () => remainingMs > 0;
+        return solve;
+    }
+    return Object.assign((input) => forTask()(input), { route: model, dispatches, forTask });
+}
+
 async function openrouter() {
     if (process.env.CI || process.env.DEBUG || process.env.PWDEBUG) throw Error('Live dispatch disabled');
     const { openRouterKey } = await import('../../tests/evaluation/openRouter.js');
@@ -41,15 +89,13 @@ async function openrouter() {
     const model = routes.openrouter;
     if (model !== 'openrouter/free') throw Error('This study requires the free route');
     const key = await openRouterKey(model);
-    const dispatches = [];
-    const solve = async (input) => {
-        const record = { outcome: 'transport', replyTokens: budget.replyTokens };
-        dispatches.push(record);
+    return liveSolver(model, async (input, record, signal, elapsed) => {
+        record.replyTokens = budget.replyTokens;
         // A single accounted POST. No SDK retries, redirects or conversation IDs.
         const response = await fetch(OPENROUTER_BASE_URL + '/chat/completions', {
             method: 'POST',
             redirect: 'error',
-            signal: AbortSignal.timeout(90000),
+            signal,
             headers: { Authorization: 'Bearer ' + key, 'Content-Type': 'application/json' },
             body: JSON.stringify({
                 model,
@@ -57,11 +103,14 @@ async function openrouter() {
                 max_tokens: budget.replyTokens,
             }),
         });
+        record.headersMs = elapsed();
         record.http = response.status;
         if (!response.ok) throw Error('Dispatch failed');
         let data;
         try {
-            data = await response.json();
+            const text = await response.text();
+            record.bodyMs = elapsed() - record.headersMs;
+            data = JSON.parse(text);
         } catch (error) {
             throw incomplete(
                 record,
@@ -78,8 +127,7 @@ async function openrouter() {
         record.outcome = choice?.finish_reason === 'length' ? 'length' : 'invalid';
         if (choice?.finish_reason !== 'stop' || typeof choice.message?.content !== 'string') return null;
         return decode(choice.message.content, record);
-    };
-    return Object.assign(solve, { route: model, dispatches });
+    });
 }
 
 function decode(text, record) {
@@ -119,10 +167,8 @@ async function codex() {
     new Function('require', 'module', 'exports', bundle.outputFiles[0].text)(require, runtime, runtime.exports);
     const { resolveCodexCliInvocation, createPluginAssistantIsolation, CODEX_PROPOSAL_FEATURES } = runtime.exports;
     const invocation = await resolveCodexCliInvocation();
-    const dispatches = [];
-    const solve = async (input) => {
-        const record = { model, outcome: 'transport' };
-        dispatches.push(record);
+    return liveSolver(model, async (input, record, signal) => {
+        record.model = model;
         const session = await createPluginAssistantIsolation(invocation, 'codex-cli', [process.cwd()]);
         try {
             if (!session.osSandbox) throw Error('Host isolation required');
@@ -151,7 +197,7 @@ async function codex() {
             args.push('-c', 'features.skip_host_skill_discovery=true', '-c', 'web_search="disabled"', '-');
             await session.assertAuthentication();
             await new Promise((resolve, reject) => {
-                const child = execFile(session.command, args, { ...session.options, timeout: 90000 }, (error) =>
+                const child = execFile(session.command, args, { ...session.options, signal }, (error) =>
                     error ? reject(error) : resolve(),
                 );
                 child.stdin.on('error', (error) => {
@@ -166,7 +212,6 @@ async function codex() {
         } finally {
             await session.cleanup();
         }
-    };
-    return Object.assign(solve, { route: model, dispatches });
+    });
 }
-module.exports = { offline, openrouter, codex };
+module.exports = { offline, openrouter, codex, liveSolver };
