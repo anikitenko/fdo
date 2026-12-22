@@ -28,19 +28,22 @@
     overflow-y: auto;
     scrollbar-width: none;
 }
-.threadMarkers button {
+.threadList button {
     display: grid;
     align-items: center;
     justify-items: start;
     width: 28px;
-    height: 24px;
-    padding: 0 3px;
+    height: var(--marker-spacing);
+    padding: 0 0 0 6px;
     border: 0;
     border-radius: 6px;
     background: transparent;
     cursor: pointer;
 }
-.threadMarkers button span {
+@media (any-pointer: coarse) {
+    .threadList button { min-height: 24px; }
+}
+.threadList button span {
     width: 6px;
     height: 2px;
     border-radius: 2px;
@@ -51,25 +54,83 @@
 .threadMarkers [data-distance="3"] { width: 9px; }
 .threadMarkers [data-distance="2"] { width: 12px; }
 .threadMarkers [data-distance="1"] { width: 16px; }
-.threadMarkers [data-distance="0"], .threadMarkers button[aria-current] span { width: 22px; }
-.threadMarkers button[aria-current] span { opacity: 1; background: var(--coding-accent); }
-.threadMarkers button:is(:hover, :focus-visible) { background: var(--coding-rail); }
-.threadMarkers button:is(:hover, :focus-visible) span { opacity: 1; }
-.threadMarkers button:focus-visible { outline: 2px solid var(--fdo-focus); outline-offset: -2px; }
+.threadMarkers [data-distance="0"] { width: 22px; opacity: 1; }
+.threadList button[aria-current] span { opacity: 1; background: var(--coding-accent); }
+.threadList button:is(:hover, :focus-visible) { background: var(--coding-rail); }
+.threadList button:is(:hover, :focus-visible) span { opacity: 1; }
+.threadList button:focus-visible { outline: 2px solid var(--fdo-focus); outline-offset: -2px; }
+.threadList button[data-bookmarked] { position: relative; }
+.threadList button[data-bookmarked]::after {
+    content: '';
+    position: absolute;
+    inset-inline-start: 0;
+    top: calc(50% - 2px);
+    width: 4px;
+    height: 4px;
+    border-radius: 50%;
+    background: var(--coding-violet);
+}
+.threadMarkers:has(.threadPreview) { z-index: 4; }
 .threadPreview {
     position: absolute;
-    left: calc(100% + 6px);
-    width: max-content;
-    max-width: min(260px, 65cqw);
-    pointer-events: none;
-    font: var(--fdo-label);
+    inset-inline-start: 100%;
+    /* Keep the gap inside the pointer target so the bookmark is reachable. */
+    padding-inline-start: 6px;
+    width: min(332px, calc(100cqw - 64px));
+    box-sizing: border-box;
     color: var(--coding-ink);
+}
+.threadCard {
+    position: relative;
     background: var(--coding-entry);
     border: 1px solid var(--coding-line);
-    border-radius: 7px;
-    padding: 6px 10px;
-    overflow-wrap: anywhere;
+    border-radius: var(--fdo-radius-panel);
+    box-shadow: 0 6px 20px #0002, 0 2px 4px #00000008;
+    overflow: hidden;
+    max-height: calc(var(--rail-limit, 48vh) + 28px);
 }
+.threadJump {
+    display: grid;
+    gap: 6px;
+    width: 100%;
+    background: transparent;
+    color: inherit;
+    font: var(--fdo-text);
+    text-align: start;
+    padding: 12px 14px 6px;
+    border: none;
+    cursor: pointer;
+    grid-template-columns: minmax(0, 1fr);
+}
+.threadJump strong {
+    font-weight: 600;
+    padding-inline-end: 28px;
+    overflow: hidden;
+    text-overflow: ellipsis;
+    white-space: nowrap;
+}
+.threadJump span {
+    color: var(--coding-body, var(--fdo-body));
+    overflow-wrap: anywhere;
+    display: -webkit-box;
+    -webkit-box-orient: vertical;
+    -webkit-line-clamp: 3;
+    overflow: hidden;
+}
+.threadCard small {
+    display: block;
+    padding: 0 14px 9px;
+    font: var(--fdo-caption);
+    font-variant-numeric: tabular-nums;
+    color: var(--coding-muted);
+}
+.threadCard button.bookmark[data-variant] {
+    position: absolute;
+    inset: 5px 5px auto auto;
+    color: var(--coding-muted);
+}
+.threadCard button.bookmark[aria-pressed="true"] { color: var(--coding-violet); }
+.threadJump:enabled:hover strong { color: var(--coding-accent); }
 .quick button, .picker {
     display: inline-flex;
     align-items: center;
@@ -170,7 +231,7 @@
 
 
 @media (prefers-reduced-motion: reduce) {
-    .threadMarkers button span { transition: none; }
+    .threadList button span { transition: none; }
 }
 
 .tools .contextAction[aria-expanded=true] { background: color-mix(in srgb, var(--coding-accent) 12%, var(--coding-entry)); color: var(--coding-accent); }
@@ -248,6 +309,6 @@
     30% { opacity: 1; transform: translateY(-2px); }
 }
 @media (forced-colors: active) {
-    .threadMarkers button span, .working > span { background: ButtonText; }
-    .threadMarkers button[aria-current] span { background: Highlight; }
+    .threadList button span, .working > span { background: ButtonText; }
+    .threadList button[aria-current] span { background: Highlight; }
 }

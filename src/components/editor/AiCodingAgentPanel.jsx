@@ -81,7 +81,7 @@ import {FdoOptionList, fdoOptionId} from '../common/FdoOptionList';
 import {FdoEmptyState} from '../common/FdoSections';
 import {FdoMessageBubble} from '../common/FdoMessageBubble';
 import {hasUnansweredRequest, initialTask, taskHistoryKey, rememberTask} from "./utils/assistantTasks";
-import {repairRequest, taskName, taskHintFromHistory, taskTitleFromHistory} from "./utils/assistantTaskTitle";
+import {repairRequest, conversationPreviews, taskHintFromHistory, taskTitleFromHistory} from "./utils/assistantTaskTitle";
 import {ProviderRecovery, InterruptedReply, ReplyModels, useProviderRetryWait} from './ProviderRecovery';
 import {replyModels, normalizeHistory, readHistory, writeHistory, buildHistoryContext} from "./utils/aiCodingAgentHistory";
 import {
@@ -4093,7 +4093,7 @@ Rules:
         title, readOnly, writes, start, onError: setError,
         describe: () => ({text: text ?? latestDraft.current.prompt, draft: text == null ? latestDraft.current : {
             response: latestDraft.current.response, skills: latestDraft.current.mentionSkills, references: latestDraft.current.references, reading: latestDraft.current.reading, image: latestDraft.current.uploadedImage},
-            files: validationWorkspaceKey(getAllProjectFiles()), messages: conversationRef.current, selection: getSelectedCode(), target: getCurrentFilePath(),
+            files: validationWorkspaceKey(getAllProjectFiles()), messages: conversationRef.current.map(({bookmarked, ...turn}) => turn), selection: getSelectedCode(), target: getCurrentFilePath(),
             revision: virtualFS.fs.snapshotSwitchRevision || 0}),
     });
     const applyCurrentProposal = run => authorize(() => withWriter(() => {
@@ -5093,6 +5093,7 @@ ${problemsContext}`);
         appliedWorkspace.current = null;
         setCheckStatus('');
         const userMessage = {role: "user", content: requestPrompt, snapshot: virtualFS.fs.version()?.version ?? ""};
+        if (retryTurn?.bookmarked && priorConversation !== conversationRef.current) userMessage.bookmarked = true;
         saveConversation([...priorConversation, userMessage]);
         setRequestStatusEntries([]);
         resetActivity();
@@ -7093,9 +7094,6 @@ ${problemsContext}`);
         if (selected) setPrompt(value => [value.trimEnd(), 'Selected code from ' + getCurrentFilePath() + ':\n' + selected].filter(Boolean).join('\n\n'));
     };
     const conversationView = taskSection === 'Conversation';
-    const conversationThreads = useMemo(() => conversation.flatMap((message, index) =>
-        message.role === 'user' && !message.taskOnly ? [{id: conversationThreadId(index), title: taskName(message.content)}] : []),
-    [conversation, conversationThreadId]);
     const reviewView = taskSection === 'Review';
     const reviewable = !!writeGate && (proposal || responseApplied);
     const showingDiff = reviewView && reviewable && changes.length > 0;
@@ -7105,6 +7103,25 @@ ${problemsContext}`);
     const savedFileReplies = useMemo(() => new Set(writeGate ? conversation.filter(message =>
         message.role === 'assistant' && !message.taskOnly && shouldApplyAiResponseToWorkspace(message.content)) : []),
     [conversation, writeGate]);
+    const conversationThreads = useMemo(() => conversationPreviews(conversation, conversationThreadId, savedFileReplies),
+        [conversation, conversationThreadId, savedFileReplies]);
+    const bookmarkThread = index => {
+        const message = conversation[index];
+        if (conversation !== conversationRef.current || message?.role !== 'user' || message.taskOnly) return;
+        const updated = {...message, bookmarked: !message.bookmarked};
+        const next = conversation.with(index, updated);
+        // Preserve retry identity and pending decisions. Saving a bookmark is
+        // not a conversation turn and must not restart a request or clear recovery.
+        if (failedDraft.current?.turn === message) failedDraft.current.turn = updated;
+        conversationRef.current = next;
+        setConversation(next);
+        try {
+            writeHistory(localStorage, historyKey, next);
+            setHistoryWarning('');
+        } catch {
+            setHistoryWarning('Bookmark changes are available only for this session.');
+        }
+    };
     // Keep the assistant's introduction. Structured file bodies belong in the diff.
     const payloadStart = reviewable && changes.length ?
         response?.search(/^[ \t]*(?:###\s+(?:File:\s+)?\/|\x60{3}|\/\/\s*(?:FILE:|SOLUTION\b)|<{7}\s*SEARCH)/im) : -1;
@@ -7340,6 +7357,7 @@ ${problemsContext}`);
 
             <div className={classnames(styles["panel-content"], writeGate && emptyThread && conversationView && styles.newConversation)}>
                 {writeGate && conversationView && <ConversationThreadMarkers threads={conversationThreads} panelRef={panelContentRef}
+                    onBookmark={bookmarkThread} working={isLoading}
                     onSelect={id => {
                         const panel = panelContentRef.current;
                         const target = panel?.ownerDocument.getElementById(id);

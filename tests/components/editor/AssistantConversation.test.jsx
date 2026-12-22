@@ -119,3 +119,16 @@ test('the working dots persist when reading earlier turns and the same button ju
     rerender(tail(false,false));
     expect(screen.queryByRole('button')).toBeNull();
 });
+
+test('only the left navigation marks tighten as history grows and stop at 12px', () => {
+    const rail = count => <ConversationThreadMarkers threads={Array.from({length: count}, (_, i) =>
+        ({id: String(i), title: 'Request ' + i}))} onSelect={jest.fn()}/>;
+    const {rerender} = render(rail(3));
+    const spacing = count => {
+        rerender(rail(count));
+        return screen.getByRole('navigation', {name: 'Conversation threads'}).style.getPropertyValue('--marker-spacing');
+    };
+    expect([3, 6, 8, 12, 18, 24, 30, 60].map(spacing)).toEqual(
+        ['24px', '24px', '20px', '16px', '13px', '12px', '12px', '12px']);
+    expect(spacing(3)).toBe('24px');
+});

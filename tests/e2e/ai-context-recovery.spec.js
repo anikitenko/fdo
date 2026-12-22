@@ -53,6 +53,35 @@ test('context recovery keeps a narrowed draft across docking and sends only on c
         await later.hover();
         await expect(rail).toContainText('2 / 3');
         await page.screenshot({scale: 'css', animations: 'disabled', path: info.outputPath('thread-navigation.png')});
+        const preview = rail.getByRole('group', {name: 'Thread preview'});
+        const bookmark = preview.getByRole('button', {name: 'Bookmark thread'});
+        await expect(preview).toContainText('Explain rendering');
+        await expect(preview).toContainText('Calculation stage 1');
+        const before = await page.locator('[data-assistant-thread]').evaluate(el => el.scrollTop);
+        // Cross the gap like a pointer user. Locator.click would first scroll
+        // this sticky control inside the transcript's scroll padding.
+        const box = await bookmark.boundingBox();
+        await page.mouse.move(box.x + box.width / 2, box.y + box.height / 2, {steps: 20});
+        await page.mouse.down();
+        await page.mouse.up();
+        await expect(bookmark).toHaveAttribute('aria-pressed', 'true');
+        await expect(later).toHaveAttribute('data-bookmarked', 'true');
+        await page.screenshot({scale:'css', path:info.outputPath('bookmarked.png')});
+        await bookmark.press('Escape');
+        await expect(later).toBeFocused();
+        await expect(preview).toBeHidden();
+        expect(await page.locator('[data-assistant-thread]').evaluate(el => el.scrollTop)).toBe(before);
+        const windowHandle = await app.browserWindow(page);
+        await windowHandle.evaluate(win => win.webContents.setZoomFactor(2));
+        await expect.poll(() => page.evaluate(() => window.innerWidth)).toBeLessThan(500);
+        await later.press('ArrowUp', {timeout: 4000});
+        await expect(preview).toBeVisible();
+        await expect(preview).toBeInViewport({ratio: .99});
+        await expect(bookmark).toBeInViewport({ratio: .99});
+        const compact = await windowHandle.evaluate(async win => (await win.capturePage()).toPNG().toString('base64'));
+        await require('node:fs/promises').writeFile(info.outputPath('preview-zoom.png'), Buffer.from(compact, 'base64'));
+        await page.keyboard.press('Escape');
+        await windowHandle.evaluate(win => win.webContents.setZoomFactor(1));
         await page.getByRole('button', {name: 'Review context', exact: true}).click();
         const review = page.getByRole('region', {name: 'Context recovery'});
         await expect(review).toContainText('11,848 bytes');
@@ -93,9 +122,66 @@ test('context recovery keeps a narrowed draft across docking and sends only on c
         expect(await count()).toBe(3);
         await editor.getByRole('button', {name: 'Review and send to Calculator engineer'}).click();
         await expect(editor.getByTestId('ai-coding-response')).toContainText('Focused answer.');
+        const activity = editor.getByRole('dialog', {name: 'AI Coding Assistant status'});
+        if (await activity.isVisible()) await activity.getByRole('button', {name: /Close .* status/}).click();
+        await editor.getByLabel('AI Coding Assistant appearance').selectOption('dark');
+        const docked = editor.getByRole('navigation', {name:'Conversation threads'});
+        const saved = docked.getByRole('button', {name:'Jump to thread 2'});
+        await expect(saved).toHaveAttribute('data-bookmarked','true');
+        await saved.focus();
+        await saved.press('Tab');
+        const remove = docked.getByRole('button', {name:'Bookmark thread'});
+        await expect(remove).toBeFocused();
+        await editor.screenshot({scale:'css', path:info.outputPath('docked-preview.png')});
+        await remove.press('Space');
+        await expect(remove).toHaveAttribute('aria-pressed','false');
+        await remove.press('Escape');
         expect(await count()).toBe(4);
         expect(await app.evaluate(() => globalThis.attempts.at(-1).context || '')).not.toContain('Explain input handling');
     } finally {
         await closeElectronApp(app);
     }
+});
+
+test('long conversations keep distinct left markers and keyboard access beyond the rail', async ({}, info) => {
+    const app = await launchElectronApp(electron, {isolatedUserDataDir: true});
+    try {
+        const home = await app.firstWindow();
+        await app.evaluate(({ipcMain}) => {
+            ipcMain.removeHandler('settings:ai_assistants:get');
+            ipcMain.handle('settings:ai_assistants:get', () => [{id: 'rose', name: 'Calculator engineer',
+                provider: 'ollama', model: 'fixture', purpose: 'coding', default: true}]);
+        });
+        const opening = app.waitForEvent('window');
+        await home.evaluate(() => window.electron.system.openEditorWindow({name:'Rose Calculator', template:'blank'}));
+        const editor = await opening;
+        const ready = () => editor.waitForFunction(() => window.__editorTestApi?.getState().sandboxName &&
+            !window.__editorTestApi.getState().nodeModulesLoading);
+        await ready();
+        await editor.evaluate(() => {
+            const rows = Array.from({length:30}, (_, i) => [
+                {role:'user', content:'Review calculation ' + (i + 1), bookmarked:i===14},
+                {role:'assistant', content:'Checked decimal addition and verified that whole numbers are unchanged.'},
+            ]).flat();
+            localStorage.setItem('fdo:plugin-ai-history:v1:' + window.__editorTestApi.getState().sandboxName, JSON.stringify(rows));
+        });
+        await editor.reload();
+        await ready();
+        const openingAssistant = app.waitForEvent('window');
+        await editor.getByRole('tab', {name:/^AI Coding Assistant/}).click();
+        const page = await openingAssistant;
+        const list = page.getByRole('navigation', {name:'Conversation threads'});
+        const turns = list.getByRole('button', {name:/^Jump to thread /});
+        await expect(turns).toHaveCount(30);
+        await expect(turns.first()).toHaveCSS('height', '12px');
+        const offsets = await turns.evaluateAll(items => items.map(item => item.firstElementChild.getBoundingClientRect().top));
+        expect(offsets.slice(1).every((y, i) => y - offsets[i] === 12)).toBe(true);
+        await turns.last().press('Home');
+        await expect(turns.first()).toBeInViewport();
+        await turns.first().press('End');
+        await expect(turns.last()).toBeInViewport();
+        await turns.nth(14).hover();
+        await expect(list.getByRole('group', {name:'Thread preview'})).toContainText('Review calculation 15');
+        await page.screenshot({scale:'css', animations:'disabled', path:info.outputPath('long-conversation.png')});
+    } finally { await closeElectronApp(app); }
 });
