@@ -1,3 +1,5 @@
+import {diagnosisFeedback, diagnosisInput, shouldDiagnose} from './repairDiagnosis';
+import {collectRepairObservations} from './repairObservations';
 import {independentReady} from './independentVerification';
 import {budgetDelta, chooseRepairStep, strategyInstruction} from './adaptiveRepair';
 import {focusedFailure, focusEdit} from './repairExamples';
@@ -54,12 +56,16 @@ export function recoveryFacts(flow, observations) {
 }
 
 export async function runRepairFlow({task, workspace, destination, assertActive, authorize,
-    selection, references, budget, independent, focusBaseline=false, reproduce, propose, validate, canRecover, publish = () => {}, receipt = () => undefined}) {
+    selection, references, budget, independent, diagnose, review, focusBaseline=false, reproduce, propose, validate, canRecover, publish = () => {}, receipt = () => undefined}) {
     const saved = task.record.repair;
     let flow = saved.flow || {round:0, destination, baseline:'pending', gates:[], ...zero};
     const transition = (phase, patch = {}, repair = {}) => {
         const transition = revisionOf([task.record.id, task.record.sequence + 1, phase]);
         flow = {...flow, phase, transition, reason:undefined, ...patch};
+        if (phase!=='recover' && flow.diagnosis?.status==='pending') {
+            Object.assign(flow,{diagnosis:{...flow.diagnosis,status:'interrupted'}},
+                decision({action:'pause',cause:'uncertain'},flow,task.record.repair.history));
+        }
         task.save({...repair, flow});
         publish(summary(flow));
     };
@@ -209,6 +215,22 @@ export async function runRepairFlow({task, workspace, destination, assertActive,
             measurements.rolledBack = !ready && proposalRevision(retained, requirements) !== candidate;
             const repair = {history, completed:ready ? files : retained, pending:[]};
             if (ready) {
+                if (review) {
+                    // A guarded reviewer sees an eligible draft only. Store
+                    // it first so an interruption cannot replay their call.
+                    transition('recover',{...measurements,staged:undefined},repair);
+                    try {
+                        await guard('send');
+                        await review(files,result);
+                        await guard('read');
+                    } catch (error) {
+                        assertActive();
+                        if (error.pause) throw error;
+                        const reason=error.code==='AI_RECOVERY_LIMIT' ? 'budget' : 'checks';
+                        transition('blocked',{reason,...decision({action:'stop',cause:reason},measurements,history)});
+                        return finish();
+                    }
+                }
                 transition('ready', {...measurements, staged:undefined,
                     ...decision({action:'review',cause:'passed'},measurements,history)}, repair);
                 return finish();
@@ -221,6 +243,29 @@ export async function runRepairFlow({task, workspace, destination, assertActive,
             const unsupported = evidence && !independentReady(evidence) && !['suite','measured'].includes(evidence.reason);
             const plan = chooseRepairStep({history,focus,missing,restricted,forecast,
                 restored:!!saved.flow?.staged,denied:timedOut ? 'budget' : unsupported ? 'unavailable' : canRecover()});
+            let advice;
+            if (diagnose && !flow.diagnosis && shouldDiagnose(plan,history,measurements,focus)) {
+                // A private failure can contradict a clean visible run. Give
+                // it one local ID without exporting cases, labels or seed.
+                const aggregate=suitePassed && evidence?.status==='failed'
+                    ? collectRepairObservations({taskId:task.record.id,attemptId:flow.dispatch,workspaceFiles:workspace,files},
+                        {checks:[{id:'acceptance',status:'failed'}]}) : [];
+                const input=diagnosisInput([...result.observations,...aggregate],focus,flow.round);
+                if (input) {
+                    transition('recover',{...measurements,staged:undefined,diagnosis:input.report,
+                        ...decision({action:'diagnose',cause:'uncertain'},measurements,history,forecast)},repair);
+                    const diagnosis=await diagnose({...input,guard,save:record=>transition('recover',{diagnosis:record})});
+                    assertActive();
+                    await guard('read');
+                    measurements.diagnosis=diagnosis;
+                    if (diagnosis.status==='proposed') {
+                        advice=diagnosisFeedback(diagnosis);
+                        if (plan.action==='diagnose') Object.assign(plan,{action:'change',cause:'stalled',reason:undefined});
+                    } else if (diagnosis.status!=='budget' || diagnosis.calls.length || plan.reason) {
+                        Object.assign(plan,{action:'pause',cause:'uncertain',reason:'diagnosis'});
+                    }
+                }
+            }
             Object.assign(measurements,decision(plan,measurements,history,forecast));
             if (plan.reason) {
                 transition(plan.action==='stop' || plan.reason==='checks' ? 'blocked' : 'paused',
@@ -242,7 +287,7 @@ export async function runRepairFlow({task, workspace, destination, assertActive,
                 const excerpt = rejectedFile && focusEdit(rejectedFile,focus)?.source;
                 if (excerpt && Buffer.byteLength(excerpt)<=4096) focus.rejectedSource=excerpt;
             }
-            feedback = [recoveryFacts(flow,facts), strategyInstruction(plan.action),
+            feedback = [recoveryFacts(flow,facts), strategyInstruction(plan.action), advice,
                 evidence?.status==='failed' && 'The visible tests passed but independent ' +
                     [...new Set(evidence.criteria.filter(row=>row.status==='failed').map(row=>row.kind))].join(' and ') +
                     ' checks failed. Generalize the implementation against the approved behavior. Do not special-case the visible examples.',

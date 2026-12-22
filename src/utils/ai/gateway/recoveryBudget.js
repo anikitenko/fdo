@@ -116,6 +116,16 @@ export function createRecoveryBudget({provider, model, rate, limits = {}, saved,
     // the headroom required to justify another attempt. Dispatch still checks
     // the actual bytes and destination, even if the forecast was optimistic.
     let previous;
+    // Leave room for the next complete repair and any mandatory review.
+    // Diagnostics must not displace the last repair as the cost baseline.
+    function diagnosisPlan(targets) {
+        if (!previous || !retryAllowed || previous.target.handoff || !targets.length) return;
+        const {target,input,output,pending=1,peers=[]}=previous;
+        const required=[...Array.from({length:Math.max(1,pending)},()=>({...target,input,output})),...peers];
+        const [first,...others]=targets;
+        return {...forecast({target:first,input:first.input,output:first.output,peers:[...others,...required]}),required};
+    }
+
     function retryWindow(pending = 1) {
         let failures = 0;
         return {
@@ -166,7 +176,7 @@ export function createRecoveryBudget({provider, model, rate, limits = {}, saved,
                 projection = forecast(proposed);
                 if (projection.limit) throw new RecoveryLimitError(projection.limit);
             }
-            previous = proposed;
+            if (!destination.diagnostic) previous = proposed;
             if (!adaptive && !chargeInitial && !started.has(step) && !destination.handoff) {
                 started.add(step);
                 persist();
@@ -224,5 +234,5 @@ export function createRecoveryBudget({provider, model, rate, limits = {}, saved,
             }
         }
     }
-    return {run, retryWindow, forecast, balance, verify, audit, usage: () => ({requests, tokens, cost})};
+    return {run, retryWindow, forecast, diagnosisPlan, balance, verify, audit, usage: () => ({requests, tokens, cost})};
 }

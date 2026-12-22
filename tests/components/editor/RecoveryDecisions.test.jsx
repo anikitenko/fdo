@@ -33,3 +33,20 @@ test.each([
     expect(screen.getByRole('button',{name:'Independent checks · '+status})).toHaveAttribute('aria-expanded','true');
     expect(screen.getByText(copy)).toBeVisible();
 });
+
+test('a disagreement expands the read-only receipt, with costs and a way to clarify',()=>{
+    const report={phase:'paused',round:2,baseline:'failing',gates:[],reason:'diagnosis',
+        diagnosis:{round:2,status:'disagreement',calls:[
+            {role:'Primary',provider:'openrouter',model:'openrouter/free',returned:'route-a',request:3,cost:null},
+            {role:'Reviewer',provider:'ollama',model:'local',request:4,cost:0}],
+        observations:[{key:'E1',id:'11223344:8',stage:'tests',outcome:'failed'}]}};
+    render(<RepairChecks report={report}/>);
+    expect(screen.getByRole('button',{name:'Targeted diagnosis'})).toHaveAttribute('aria-expanded','true');
+    expect(screen.getByText(/assistants disagreed.*Request changes/)).toBeVisible();
+    const receipt=screen.getByRole('list',{name:'Diagnostic requests'});
+    expect(receipt).toHaveTextContent('Responding model · route-a');
+    expect(receipt).toHaveTextContent('Request 3 · Price unknown');
+    expect(receipt).toHaveTextContent('Request 4 · $0.00');
+    fireEvent.click(screen.getByRole('button',{name:'Cited observations'}));
+    expect(screen.getByText(/E1 · tests · failed/)).toBeVisible();
+});

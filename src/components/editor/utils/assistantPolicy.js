@@ -8,7 +8,7 @@ export const profiles = {'Ask first': [false, false, false, false], Guided: [tru
 export const modes = {solo: 'Solo', reviewer: 'Reviewer', consensus: 'Consensus', fallback: 'Fallback'};
 export const explanations = {
     solo: 'Only the primary assistant receives the request.',
-    reviewer: 'The reviewer sees the task, proposed changes and supporting evidence after checks. It has no tools or write access.',
+    reviewer: 'The reviewer checks the proposed changes. With retries enabled it can also diagnose measured failures independently. It has no tools or write access.',
     consensus: 'Two assistants propose separate solutions within the same scope. Compare the checks and choose a candidate for validation.',
     fallback: 'After a temporary provider failure, only the interrupted step can move to the backup. A denial or cancellation stops the request.',
 };

@@ -57,7 +57,7 @@ The [replay fixtures](../tests/unit/repair-examples.test.js) reduce a signed tab
 | A stronger comparable draft exists and the new draft broke a check | Restore the stronger draft. Attempt a targeted correction only when the evidence supports one. |
 | The same checks keep failing | Try a different approach if there is attributable evidence and this alternative has not already been tried against that checkpoint. |
 | Several independent examples remain | Work through the cases separately within the same scope and return one draft. The full suite remains mandatory. |
-| Insufficient evidence for another edit | Ask for diagnosis in Review. This does not contact a second model. |
+| Insufficient evidence for another edit | Consider a read-only diagnosis under the current collaboration and retry permissions. Pause for clarification if the evidence remains insufficient. |
 | Temporary transport failure | Honor the provider delay and retry only within permission and the shared budget. No new semantic result is recorded. |
 | Scope, permission, destination or evidence changed | Pause. Review the task again. |
 | No useful alternative or insufficient resources | Stop with the measured checks and saved draft available. |
@@ -107,6 +107,28 @@ The [host](../src/utils/ai/gateway/independentVerification.js) selects the appro
 
 Removing the local JSON file disables the feature for future repairs. Existing evidence cannot authorize a changed contract. Local issue receipts expire after seven days and are pruned when another receipt is written. Receipts contain only the report and revision digests. No private operands, implementations or diagnostics enter learned examples. See [the two test oracles](../tests/fixtures/plugin-issues/private-contracts.cjs) and [negative controls](../tests/unit/independent-verification.test.js). The calculator reference lives exclusively in the test fixtures.
 
+## Phase 7 · Targeted diagnosis and optional review
+
+Open **Review → Targeted diagnosis** for the read-only assessment, then expand **Cited observations** to match local evidence IDs with the reported causes. **Recovery decisions → Request estimates** shows the request numbers, estimated cost or unknown price, and remaining allowance.
+
+### When diagnosis runs
+
+The first actionable failure gets a focused correction. After repeated failures, a regression, incompatible checks or uncertain attribution can justify diagnosis before changing approach. A direct correction, missing infrastructure, omitted evidence or a blocked strategy cannot trigger a diagnostic send. The host checkpoints the measured draft and decision first. There is one diagnostic round per guarded repair. An interruption returns to the saved checks without replaying the call.
+
+The budget must cover all diagnostic participants, another complete correction and any required final review. Each actual dispatch is checked again against the original limits and consent. An attempted diagnosis cannot replenish the budget or become the basis for estimating a full repair. A failed dispatch still consumes its reservation.
+
+### Who sees what
+
+Solo uses the approved assistant. Reviewer mode can request an independent assessment under the effective Global → Workspace → Task settings. The host checks both destinations before sending and after receiving, including local-only restrictions. Each participant receives the same redacted facts independently. Consensus and fallback do not authorize a diagnostic peer. The regular reviewer still examines the eligible proposal after local checks pass.
+
+[The gateway](../src/utils/ai/gateway/repairDiagnosis.js) selects up to eight observations, prioritizing attributable examples. It can include selected numeric counterexamples, passing controls, operation names and compiler codes. A private failure after visible success contributes an aggregate acceptance result. Private cases, seeds, labels, unrelated source, attachments and learning history stay out of the diagnostic request. Only validated classifications, references and dispatch metadata are retained in the diagnostic record.
+
+### How advice is checked
+
+A response must cite a failed observation, identify supporting and contradictory evidence, indicate uncertainty, select an alternative and specify a failed check to rerun while retaining every protected pass. Unknown IDs, duplicate fields, free-form instructions and permission claims are rejected. A valid hypothesis can guide a correction within the approved scope. All required checks still run. No hypothesis can advance a checkpoint, approve an edit, verify a lesson or close an issue on its own.
+
+Conflicting assessments, inconclusive evidence, changed destinations and invalid responses leave the checked draft available. Use **Request changes** to supply an example that distinguishes the alternatives, or review the assistant and start a fresh repair. Reopening Review does not dispatch a request.
+
 ## Compiler snapshots
 
 FDO uses TypeScript 6.0.3 for the registry's JavaScript parser and 7.1.2 for native program and SDK analysis. The publishing scanner and the desktop app need the same parser behavior. The two packages have different APIs and are installed separately.
@@ -149,7 +171,7 @@ node scripts/run-jest.cjs --maxWorkers=2 --runTestsByPath \
   tests/unit/ai-coding-failure-ipc.test.js tests/unit/coding-context.test.js \
   tests/unit/repair-examples.test.js tests/unit/starter-guide-migration.test.js tests/unit/ai-coding-decision.test.js \
   tests/unit/coding-workspace-generation.test.js tests/unit/regression-context.test.js tests/unit/message-context.test.js \
-  tests/unit/repair-flow.test.js tests/unit/ai-gateway-tasks.test.js tests/unit/plugin-issue-queue.test.js \
+  tests/unit/repair-diagnosis.test.js tests/unit/repair-flow.test.js tests/unit/ai-gateway-tasks.test.js tests/unit/plugin-issue-queue.test.js \
   tests/unit/plugin-issue-repair-brief.test.js tests/unit/plugin-issue-repair-task.test.js \
   tests/components/editor/AiPendingFiles.test.jsx tests/components/editor/PluginIssueReview.test.jsx tests/components/editor/AiCodingAgentPanel.test.jsx \
   tests/components/editor/AiTaskWorkspace.test.jsx tests/components/editor/AssistantFlow.test.jsx \

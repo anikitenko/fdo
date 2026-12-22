@@ -1,5 +1,5 @@
 import React from 'react';
-import RecoveryDecisions from './RecoveryDecisions';
+import RecoveryDecisions, {RepairDiagnosis} from './RecoveryDecisions';
 import * as styles from './RecoveryDecisions.module.css';
 import {FdoMetric} from '../common/FdoMetric';
 import {FdoDisclosure} from '../common/FdoDisclosure';
@@ -14,7 +14,7 @@ const reasons = {
     context: 'Review the attachments or narrow the task to fit the available context.',
     checks: 'Review the check results and request changes to try another repair.',
     budget: 'The remaining budget cannot cover another repair. Review the saved checks or narrow the task.',
-    diagnosis: 'Review the failing checks and request a diagnosis before changing the implementation.',
+    diagnosis: 'Review the diagnosis and clarify the expected behavior before another repair.',
     unavailable: 'Some checks could not run. Restore the test environment and try again.',
     repeat: 'The repair stopped improving. Inspect the saved checks and request changes.',
     scope: 'Review the repair scope and protected tests before continuing.',
@@ -99,6 +99,7 @@ export function RepairChecks({report}) {
         {report.measured && <p>{report.retained} still passing · {report.fixed} fixed · {report.broken} newly failing · {report.remaining} failing in total</p>}
         <RepairEvidence evidence={report.evidence}/>
         <IndependentChecks evidence={report.independent}/>
+        <RepairDiagnosis report={report}/>
         <RecoveryDecisions report={report}/>
         <FdoVerificationSummary report={{checks}} attemptLabel="Pre-apply checks" showUnverified/>
         {reasons[report.reason] && <p>{reasons[report.reason]}</p>}

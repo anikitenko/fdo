@@ -3,6 +3,7 @@ import fs from 'node:fs';
 import path from 'node:path';
 import {createHash, randomUUID} from 'node:crypto';
 import {z} from 'zod';
+import {diagnosisSchema} from './repairDiagnosis';
 import {independentSchema} from './independentVerification';
 import {repairHistorySchema, repairReceipt} from './repairHistory';
 
@@ -47,7 +48,7 @@ const stepDecision = z.strictObject({
     remaining:count, broken:count, independentFailures:count.optional(), checkpoint:count.optional(), delta:z.strictObject(spend).optional(), forecast:forecast.optional(),
 });
 const flow = z.strictObject({
-    independent:independentSchema.optional(), admissions, decisions:z.array(stepDecision).max(64).optional(), balance:allowance.optional(),
+    diagnosis:diagnosisSchema.optional(), independent:independentSchema.optional(), admissions, decisions:z.array(stepDecision).max(64).optional(), balance:allowance.optional(),
     phase: z.enum(['reproduce','propose','validate','recover','ready','blocked','paused','stopped','failed']),
     transition: id, dispatch: id.optional(), round: count, destination: id,
     baseline: z.enum(['pending','unavailable','passing','failing']),

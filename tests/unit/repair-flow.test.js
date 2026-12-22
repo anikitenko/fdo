@@ -313,3 +313,43 @@ test.each([
     expect((await runRepairFlow(driver)).report).toEqual(result.report);
     expect(driver.propose).toHaveBeenCalledTimes(calls);
 });
+
+test.each(['misleading','cancelled'])('a %s diagnosis cannot bypass a failed private check or replay on resume',async mode=>{
+    const hash='1'.repeat(64);
+    driver.independent=async()=>({revision:hash,baseline:hash,staged:hash,environment:hash,
+        status:'failed',reason:'measured',source:'Secret oracle',seed:987654,
+        criteria:[{name:'Hidden probe',kind:'boundary',count:1,baseline:'failed',status:'failed'}]});
+    driver.propose.mockResolvedValue(proposal(16));
+    driver.review=jest.fn();
+    driver.diagnose=jest.fn(async({report,prompt,save})=>{
+        expect(prompt).not.toMatch(/oracle|987654|Hidden probe|private control|private suite|logic\.ts/);
+        expect(report.observations[0]).toMatchObject({stage:'acceptance',outcome:'failed'});
+        const saved={...report,calls:[{role:'Primary',provider:'ollama',model:'fixture',request:3,cost:null}]};
+        save(saved);
+        if (mode==='cancelled') {
+            driver.assertActive.mockImplementation(()=>{throw Error('cancelled');});
+            throw Error('cancelled');
+        }
+        const result={causes:[{cause:'type mismatch',supports:['E1'],contradicts:[]}],
+            uncertainty:'low',alternative:'align types',verify:{observation:'E1',expect:'pass',preserve:'all'}};
+        return {...saved,status:'proposed',calls:[{...saved.calls[0],result}]};
+    });
+    if (mode==='cancelled') {
+        await expect(runRepairFlow(driver)).rejects.toThrow('cancelled');
+        driver.assertActive.mockReset();
+        expect(inspect().flow).toMatchObject({phase:'stopped',diagnosis:{status:'interrupted'}});
+    } else {
+        const {report}=await runRepairFlow(driver);
+        expect(report).toMatchObject({phase:'blocked',reason:'repeat',diagnosis:{status:'proposed'}});
+        expect(driver.propose.mock.calls[2][0].feedback).toMatch(/Unverified hypothesis: type mismatch/);
+    }
+    const before=inspect();
+    driver.task=openRepair(store(),ctx,{resume:job.token});
+    const restored=await runRepairFlow(driver);
+    expect(restored.files).toEqual(before.completed);
+    expect(restored.report.phase).toBe(before.flow.phase);
+    expect(driver.diagnose).toHaveBeenCalledTimes(1);
+    expect(driver.review).not.toHaveBeenCalled();
+    expect(driver.propose).toHaveBeenCalledTimes(mode==='cancelled' ? 2 : 3);
+    expect(inspect().applying).toBe(false);
+});

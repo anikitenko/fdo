@@ -181,7 +181,7 @@ export function focusedFailure({workspace, files, results, selection, references
             try { item = example(row,file,workspace,draft,limits); }
             catch { item = {reason:'unsupported'}; }
             if (!item.symbol) { reason=item.reason; continue; }
-            examples.push({...item,measured,manual});
+            examples.push({...item,check:observation?.check,measured,manual});
         }
     }
     if (!examples.length || !examples.every(e=>e.symbol===examples[0].symbol)) return {reason, comparisons};

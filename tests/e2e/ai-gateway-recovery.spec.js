@@ -4,6 +4,9 @@ const {launchElectronApp, closeElectronApp} = require('./helpers/electronApp');
 // Stub the network boundary only. Exercise the real plan handler, workspace
 // owner, policy challenges, compiler, test runner, staging and issue controller.
 for (const [mode,title] of [
+    ['solo-diagnosis','solo diagnosis uses measured evidence and still requires Apply'],
+    ['peer-diagnosis','independent diagnosis agrees and reviews the checked repair'],
+    ['disagree-diagnosis','conflicting diagnosis pauses without editing the workspace'],
     ['private','a weak visible pass still needs independent verification before Apply'],
     ['correct','one linked repair corrects a failing test before the developer applies it'],
     ['reject','a rejected correction returns to blocked Review without another request'],
@@ -16,18 +19,28 @@ for (const [mode,title] of [
             globalThis.calls = [];
             globalThis.fetch = async (url,init) => {
                 if (String(url).endsWith('/api/show')) return Response.json({capabilities:['completion']});
-                if (String(url).endsWith('/api/tags')) return Response.json({models:[{name:'test-model'}]});
+                if (String(url).endsWith('/api/tags')) return Response.json({models:[{name:'test-model'},{name:'local-peer'}]});
                 if (String(url) !== 'http://127.0.0.1:11434/api/chat') throw new Error('Unexpected network request');
                 if (/398273|Hidden matrix|Reference controls/.test(init.body)) throw Error('Private reference reached the provider');
                 const focused = init.body.includes('Focused failure evidence');
-                globalThis.calls.push({focused,bytes:Buffer.byteLength(init.body),
+                const diagnostic=init.body.includes('READ-ONLY REPAIR DIAGNOSIS');
+                const review=init.body.includes('READ-ONLY REVIEW.');
+                const advice=init.body.includes('Unverified hypothesis');
+                const model=JSON.parse(init.body).model;
+                if (diagnostic && /logic\.ts|export function|SKILL\.md|Addition incorrectly subtracts/.test(init.body))
+                    throw Error('Extra workspace context reached diagnosis');
+                globalThis.calls.push({focused,diagnostic,review,advice,model,bytes:Buffer.byteLength(init.body),
                     independent:init.body.includes('independent differential checks failed'),
                     retry:init.body.includes('Local verification data for attempt'),
                     alternate:init.body.includes('materially different algorithm'),
                     input:init.body.includes('[2,3]')});
-                const content = JSON.stringify({path:'/logic.ts',content:(focused ? globalThis.fixtureSource.split('\n')[0] : globalThis.fixtureSource).replace('a - b',
+                const content = diagnostic ? JSON.stringify({
+                    causes:[{cause:'wrong operation',supports:['E1'],contradicts:[]}],uncertainty:'medium',
+                    alternative:scenario==='disagree-diagnosis' && model==='local-peer' ? 'preserve inputs' : 'correct branch',
+                    verify:{observation:'E1',expect:'pass',preserve:'all'},
+                }) : review ? '{"findings":[]}' : JSON.stringify({path:'/logic.ts',content:(focused ? globalThis.fixtureSource.split('\n')[0] : globalThis.fixtureSource).replace('a - b',
                     scenario==='private' && globalThis.calls.length===1 ? 'a === 2 && b === 3 ? 5 : 0' :
-                    scenario==='cycle' ? 'a * b + '+globalThis.calls.length : globalThis.calls.length === 1 ? 'a * b' : 'a + b') +
+                    scenario==='cycle' || (scenario.endsWith('diagnosis') && !advice) ? 'a * b + '+globalThis.calls.length : globalThis.calls.length === 1 ? 'a * b' : 'a + b') +
                     (scenario==='reject' && globalThis.calls.length > 1 ? '\nexport const outOfScope = true;' : '')});
                 const result = {message:{role:'assistant',content},done:true,done_reason:'stop',prompt_eval_count:100,eval_count:40};
                 return JSON.parse(init.body).stream ? new Response(JSON.stringify(result)+'\n',
@@ -38,22 +51,33 @@ for (const [mode,title] of [
         await home.evaluate(() => window.electron.settings.ai.addAssistant({name:'Scripted API', provider:'ollama',
             purpose:'coding', model:'test-model', defaultThinkingMode:'off', apiKey:'',
             baseUrl:'http://127.0.0.1:11434', contextLength:65536}));
+        const diagnosis=mode.endsWith('diagnosis');
+        const peer=diagnosis && mode!=='solo-diagnosis';
+        const policy=peer ? await home.evaluate(async()=>{
+            const api=window.electron.settings.ai;
+            await api.addAssistant({name:'Independent reviewer',provider:'ollama',purpose:'coding',model:'local-peer',
+                defaultThinkingMode:'off',apiKey:'',baseUrl:'http://127.0.0.1:11434',contextLength:65536});
+            const profiles=await api.getAssistants();
+            return {mode:'reviewer',primary:profiles.find(a=>a.model==='test-model').id,
+                secondary:profiles.find(a=>a.model==='local-peer').id};
+        }) : {};
         const opening = app.waitForEvent('window');
         await home.evaluate(() => window.electron.system.openEditorWindow({name:'Checked addition',template:'utility'}));
         const editor = await opening;
         await editor.waitForFunction(() => window.__editorTestApi?.getState().workspaceTreeIds.includes('/logic.ts')
             && window.__editorTestApi.getState().nodeModulesLoading === false);
-        const original = await editor.evaluate(() => {
-            localStorage.setItem('fdo:assistant-policy:v1',JSON.stringify({retry:true}));
+        const original = await editor.evaluate(({policy,diagnosis}) => {
+            localStorage.setItem('fdo:assistant-policy:v1',JSON.stringify({retry:true,...policy}));
             const api = window.__editorTestApi;
             api.deleteFile('/SKILL.md');
             const source = 'export function add(a: number, b: number) { return a - b; }\n' + api.getFileContent('/logic.ts');
             api.createFile('/logic.ts',source);
             api.createFile('/addition.test.ts',"import {test} from 'node:test';\nimport assert from 'node:assert/strict';\n" +
-                "import {add} from './logic';\ntest('addition', () => assert.equal(add(2, 3), 5));");
+                "import {add} from './logic';\ntest('addition', () => assert.equal(add(2, 3), 5));" +
+                (diagnosis ? "\ntest('control', () => assert.equal(add(7, 0), 7));" : ''));
             api.createSnapshot();
             return source;
-        });
+        },{policy,diagnosis});
         let contractPath;
         if (mode==='private') {
             await editor.evaluate(async()=>{
@@ -87,6 +111,29 @@ for (const [mode,title] of [
         const issue = () => editor.evaluate(async () => (await window.electron.aiCodingAgent.pluginIssues({op:'list'})).issues[0]);
         await expect.poll(async () => (await issue()).status,{timeout:40000}).toBe('needs_review');
         if (!await button('Apply proposed changes').isVisible()) await button('Review changes').click();
+        if (diagnosis) {
+            const blocked=mode==='disagree-diagnosis';
+            if (!blocked) await editor.getByText('Validated proposal · ready for review').click();
+            const detail=button('Targeted diagnosis');
+            if (await detail.getAttribute('aria-expanded')!=='true') await detail.click();
+            const receipt=editor.getByRole('list',{name:'Diagnostic requests'});
+            await expect(receipt).toContainText('Primary · ollama · test-model');
+            await expect(receipt).toContainText('Request 3');
+            if (peer) await expect(receipt).toContainText('Reviewer · ollama · local-peer');
+            const requests=await app.evaluate(()=>globalThis.calls);
+            expect(requests.filter(r=>r.diagnostic).map(r=>r.model)).toEqual(peer ? ['test-model','local-peer'] : ['test-model']);
+            expect(requests).toHaveLength(blocked ? 4 : peer ? 6 : 4);
+            expect(await read()).toBe(original);
+            if (blocked) {
+                await expect(editor.getByText(/assistants disagreed/)).toBeVisible();
+                await expect(button('Apply proposed changes')).toBeDisabled();
+            } else {
+                expect(requests.find(r=>!r.review && r.advice)?.model).toBe('test-model');
+                if (peer) expect(requests.at(-1)).toMatchObject({review:true,model:'local-peer'});
+                await expect(button('Apply proposed changes')).toBeEnabled();
+            }
+            return;
+        }
         if (mode==='cycle') {
             await expect(button('Apply proposed changes')).toBeDisabled();
             await button('Recovery decisions').click();

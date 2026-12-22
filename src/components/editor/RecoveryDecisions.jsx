@@ -25,6 +25,51 @@ const time = ms=>Math.ceil(ms/1000).toLocaleString()+' s';
 const usd = cost=>cost==null ? 'Price unknown' : '$'+cost.toLocaleString('en-US',{minimumFractionDigits:2,maximumFractionDigits:6});
 const count = value=>value.toLocaleString();
 
+const outcomes = {
+    pending:'Waiting for a read-only assessment.',
+    interrupted:'Diagnosis was interrupted. Inspect the saved checks before retrying.',
+    proposed:'A hypothesis guided the next correction. Only local verification can establish success.',
+    disagreement:'The assistants disagreed. Clarify the expected behavior in Request changes before another attempt.',
+    uncertain:'Evidence was inconclusive. Provide a distinguishing example in Request changes.',
+    invalid:'The diagnosis did not match the evidence. Review the failing checks.',
+    unavailable:'Diagnosis was unavailable. Review the saved draft and assistant settings.',
+    changed:'The destination changed. Review the assistant before starting a fresh repair.',
+    budget:'The remaining allowance could not cover diagnosis and a complete correction.',
+};
+
+export function RepairDiagnosis({report}) {
+    const diagnosis=report.diagnosis;
+    if (!diagnosis) return null;
+    return <FdoDisclosure variant="compact" summary="Targeted diagnosis" resetKey={report.transition}
+        defaultOpen={report.reason==='diagnosis'}>
+        <div className={styles.content}>
+            <strong>Attempt {diagnosis.round} · Read-only</strong>
+            <span>{outcomes[diagnosis.status]}</span>
+            <ol aria-label="Diagnostic requests">
+                {diagnosis.calls.map(({role,provider,model,returned,request,cost,result})=><li key={role}>
+                    <strong>{role} · {provider} · {model}</strong>
+                    {returned && returned!==model && <span>Responding model · {returned}</span>}
+                    <span>{request ? 'Request '+request+' · '+usd(cost) : 'No recorded dispatch'}</span>
+                    {result && <>
+                        <span>Uncertainty · {result.uncertainty}</span>
+                        {result.causes.map(({cause,supports,contradicts},i)=><span key={i}>
+                            Possible cause · {cause} · Supported by {supports.join(', ')}
+                            {contradicts.length>0 && ' · Contradicted by '+contradicts.join(', ')}
+                        </span>)}
+                        <span>Alternative · {result.alternative}</span>
+                        <span>Recheck {result.verify.observation} and preserve every passing check.</span>
+                    </>}
+                </li>)}
+            </ol>
+            <FdoDisclosure variant="compact" summary="Cited observations">
+                <ol>{diagnosis.observations.map(row=><li key={row.key}>
+                    {row.key} · {row.stage} · {row.outcome} · {row.id}
+                </li>)}</ol>
+            </FdoDisclosure>
+        </div>
+    </FdoDisclosure>;
+}
+
 export default function RecoveryDecisions({report}) {
     const {decisions, balance, admissions} = report;
     if (!decisions?.length) return null;
