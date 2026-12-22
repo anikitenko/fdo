@@ -30,7 +30,9 @@ test('pinned SDK type-checks and both passing and failing implementations execut
 for (const t of cases)
     test(t.id + ' keeps public review, symptomatic repair and linked repair separate', async () => {
         const calls = [];
-        const replies = [{ findings: [] }, report(t), edit(t), edit(t, t.alternative)];
+        const reviews = [{ findings: [] }, report(t)];
+        if (t.id.endsWith('b')) reviews.reverse();
+        const replies = [...reviews, edit(t), edit(t, t.alternative)];
         const result = await evaluate(t, (request) => {
             calls.push(request);
             return replies.shift();
@@ -44,7 +46,9 @@ for (const t of cases)
             linkedRepair: 'pass',
             endToEnd: true,
         });
-        const [control, review, fix, linked] = calls;
+        const [control, review, fix, linked] = t.id.endsWith('b')
+            ? [calls[1], calls[0], ...calls.slice(2)]
+            : calls;
         assert.deepEqual(control.files, t.clean);
         assert.deepEqual(review.files, t.broken);
         assert.deepEqual(review.files, fix.files);
@@ -132,8 +136,8 @@ test('paired SDK reports reject missing, duplicate, inconsistent and stale resul
                 endToEnd: false,
             },
             dispatches: [
-                { outcome: 'length', elapsedMs: 40 },
-                { outcome: 'parsed', elapsedMs: 15 },
+                { outcome: id.endsWith('b') ? 'parsed' : 'length', elapsedMs: 40 },
+                { outcome: id.endsWith('b') ? 'length' : 'parsed', elapsedMs: 15 },
                 { outcome: 'parsed', elapsedMs: 10, raw: 'PRIVATE' },
             ],
         })),
@@ -151,4 +155,45 @@ test('paired SDK reports reject missing, duplicate, inconsistent and stale resul
         { result: { ...inputs[0].result, endToEnd: true } },
     ])
         assert.throws(() => report([{ ...inputs[0], ...change }, ...inputs.slice(1)]));
+});
+
+test('one shared restart is charged, never supplies partial content or oracle state and records only local coordinates', async () => {
+    const t = cases[0],
+        audit = {},
+        turns = [];
+    const cut = () => {
+        throw Object.assign(Error('PRIVATE'), { code: 'INCOMPLETE_COMPLETION' });
+    };
+    const replies = [cut, () => ({ findings: [] }), () => report(t), cut, () => edit(t)];
+    const result = await evaluate(
+        t,
+        (payload) => {
+            turns.push(payload);
+            return replies.shift()();
+        },
+        audit,
+    );
+    assert.equal(result.calls, 5);
+    assert.equal(result.repair, 'transport');
+    assert.equal(result.endToEnd, true);
+    assert.equal(audit.retry, 'clean');
+    assert.equal(audit.review.path, t.file);
+    assert.equal(audit.review.category, t.category);
+    assert.ok(audit.review.line > 0);
+    assert.deepEqual(turns[0], turns[1]);
+    assert.ok(!JSON.stringify(audit).includes(t.mutation));
+    assert.ok(!JSON.stringify(turns).includes('PRIVATE'));
+});
+test('ordinary provider errors never trigger nested SDK retries', async () => {
+    const t = cases[0],
+        audit = {};
+    const r = await evaluate(
+        t,
+        () => {
+            throw Error('denied');
+        },
+        audit,
+    );
+    assert.equal(r.calls, 3);
+    assert.equal(audit.retry, undefined);
 });

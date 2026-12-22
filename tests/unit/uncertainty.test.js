@@ -86,3 +86,38 @@ test('a slow send is charged, cancelled once and cannot accept a late answer or 
         jest.useRealTimers();
     }
 });
+
+test('answer text earns bounded time without allowing heartbeats or late chunks to revive a request',async()=>{
+    jest.useFakeTimers();
+    try{
+        const pool=createRecoveryBudget({provider:'test',adaptive:true});
+        let advance,finish;
+        const sent=pool.run('edit',8192,(admit,progress)=>{
+            admit(10);
+            advance=progress;
+            return new Promise(resolve=>{finish=resolve});
+        });
+        const deadline=transportDeadline({remainingMs:600000,verificationMs:1,outputTokens:8192});
+        jest.advanceTimersByTime(deadline-1);
+        advance('{"answer":');
+        jest.advanceTimersByTime(2);
+        finish({content:'{"answer":1}'});
+        await expect(sent).resolves.toMatchObject({content:'{"answer":1}'});
+        expect(pool.balance().remainingMs).toBe(600000-deadline-1);
+        expect(jest.getTimerCount()).toBe(0);
+    } finally {jest.useRealTimers();}
+});
+
+test('reasoning, blank progress and late activity cannot renew or spend verification time',()=>{
+    const {progressWindow}=require('../../src/utils/ai/gateway/completionPolicy.cjs');
+    const w=progressWindow({initialMs:100,remainingMs:180,verificationMs:35,pending:2,observedMs:20});
+    w.note(95,'  ');
+    expect(w.deadline).toBe(100);
+    w.note(98,'text');
+    expect(w.deadline).toBe(125);
+    w.note(124,'more');
+    expect(w.deadline).toBe(125);
+    const late=progressWindow({initialMs:100,remainingMs:500});
+    late.note(100,'late');
+    expect(late.deadline).toBe(100);
+});

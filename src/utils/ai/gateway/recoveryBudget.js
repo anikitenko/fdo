@@ -1,3 +1,4 @@
+import {progressWindow} from './completionPolicy.cjs';
 import {transportDeadline} from './transportDeadline.cjs';
 import {estimateCost} from '../billing/pricing';
 
@@ -158,7 +159,13 @@ export function createRecoveryBudget({provider, model, rate, limits = {}, saved,
         // Do not even probe a fallback endpoint when no retry is left.
         // Recheck and reserve the complete request at the transport boundary.
         if (destination.handoff) check(destination.minimumBytes ?? 0, outputTokens, destination);
-        let timer, since, last, expired, allowance;
+        let timer, since, last, expired, allowance, window;
+        const progress = delta => {
+            if (!expired && window) {
+                window.note(Date.now()-since,delta);
+                allowance=window.deadline;
+            }
+        };
         let timeout;
         const deadlineError = () => adaptive && allowance < maxDurationMs-elapsed-1
             ? Object.assign(new Error('The provider exceeded its transport deadline. No response was accepted.'), {code:'ETIMEDOUT'})
@@ -209,16 +216,24 @@ export function createRecoveryBudget({provider, model, rate, limits = {}, saved,
                     baseMs:destination.firstResponseTimeoutMs,
                 }) : maxDurationMs-elapsed;
                 since = Date.now();
-                timer = setTimeout(() => {
+                if (adaptive) window=progressWindow({initialMs:allowance,remainingMs:maxDurationMs-elapsed,
+                    verificationMs:projection.verifyMs,pending:projection.requests,observedMs:dispatchMs});
+                const check=()=>{
+                    const remaining = allowance-(Date.now()-since);
+                    if(remaining>0) {
+                        timer=setTimeout(check,Math.min(remaining,2147483647));
+                        return;
+                    }
                     expired = deadlineError();
                     timeout(expired);
                     cancel?.();
-                }, Math.min(allowance, 2147483647));
+                };
+                timer=setTimeout(check,Math.min(allowance,2147483647));
             }
             persist(since);
         };
         try {
-            const result = await Promise.race([dispatch(admit), deadline]);
+            const result = await Promise.race([dispatch(admit,progress), deadline]);
             if (!last) return result;
             if (Date.now() - since >= allowance) throw deadlineError();
             const usage = result?.usage;
@@ -234,6 +249,7 @@ export function createRecoveryBudget({provider, model, rate, limits = {}, saved,
             }
             return result;
         } finally {
+            window=undefined;
             clearTimeout(timer);
             if (since !== undefined) {
                 const duration = Math.max(0, Date.now() - since);

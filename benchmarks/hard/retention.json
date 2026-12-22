@@ -1,5 +1,5 @@
 {
-    "version": 3,
+    "version": 5,
     "trainingCap": 2,
     "probeCap": 1,
     "liveFamilies": [0, 1],

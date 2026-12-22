@@ -4,7 +4,7 @@
 
 ## Implemented pilot
 
-The [two-seed offline record](assets/adaptive-repair/sdk-two-seeds.json) covers all 21 numbered entry points for compilation and six for behavioral checks. These are injected faults in memory. No installed plugin is modified. The [catalog](../benchmarks/sdk-examples/catalog.cjs) pins SDK 1.15.0 and its TypeScript and CSS examples. A separate dispatch fingerprint covers the catalog, grading and runner code, TypeScript version, provider adapters and live budget.
+The [current offline record](assets/adaptive-repair/sdk-completion-offline.json) covers all 21 numbered entry points for compilation and six for behavioral checks. These are injected faults in memory. No installed plugin is modified. The [catalog](../benchmarks/sdk-examples/catalog.cjs) pins SDK 1.15.0 and its TypeScript and CSS examples. A separate dispatch fingerprint covers the catalog, grading and runner code, TypeScript version, provider adapters and live budget.
 
 | Example | Initial defect | Second defect (suffix `b`) |
 | --- | --- | --- |
@@ -21,25 +21,27 @@ Run from the repository root with the same setup as the [hard benchmark](ADAPTIV
 
 ```sh
 node --test benchmarks/sdk-examples/check.cjs
-node benchmarks/sdk-examples/run.cjs > sdk-pilot.json
+node benchmarks/sdk-examples/run.cjs > sdk-offline.json
 ```
 
 The second command checks four implementations per case. The pristine and alternate correct versions must pass. The seeded defect and a second wrong version must compile and fail the behavioral assertion. The runner extracts known methods and uses fake dependencies. It does not initialize a plugin or run model-supplied code.
 
-An optional live smoke test uses the printed fingerprint. Each command sends the selected public SDK example and local dependencies to one route in three or four isolated requests. Use a configured Codex CLI or the OpenRouter test credential as in the hard benchmark. CI runs only the offline tests.
+Live evaluation sends the selected public example and local dependencies in independent requests. Use a configured Codex CLI and the OpenRouter test credential as in the hard benchmark. CI runs only the offline tests. Save the outputs in a fresh directory so partial batches cannot be combined with older runs.
 
 ```sh
-ID=$(node -p "require('./sdk-pilot.json').fingerprint")
-for seed in 02 03b; do
-  node benchmarks/sdk-examples/run.cjs --codex "$seed" "$ID" > "sdk-$seed-codex.json"
-  FDO_MEMORY_KEYCHAIN=1 node benchmarks/sdk-examples/run.cjs --openrouter "$seed" "$ID" > "sdk-$seed-openrouter.json"
+set -e
+ID=$(node -p "require('./sdk-offline.json').fingerprint")
+OUT=$(mktemp -d)
+for seed in 02 03 11 13 19 20 02b 03b 11b 13b 19b 20b; do
+  node benchmarks/sdk-examples/run.cjs --codex "$seed" "$ID" > "$OUT/$seed-codex.json"
+  FDO_MEMORY_KEYCHAIN=1 node benchmarks/sdk-examples/run.cjs --openrouter "$seed" "$ID" > "$OUT/$seed-openrouter.json"
 done
-node benchmarks/sdk-examples/report.cjs sdk-02-{codex,openrouter}.json sdk-03b-{codex,openrouter}.json > paired.json
+node benchmarks/sdk-examples/report.cjs --all "$OUT"/*.json > paired.json
 ```
 
-The paired command checks the two preselected cases and both routes. It rejects partial or duplicate batches, stale fingerprints and inconsistent request or outcome records. Use `report.cjs --all` with all 24 case reports for the full two-route study. Each case takes at most four requests per route.
+For a smoke test use only `02 03b` and omit `--all`. The reporter checks coverage on both routes, rejects duplicate or stale inputs and reconciles stage order, retry eligibility, calls and public coordinates. For the full run, each route gets 12 cases, each with three or four initial requests and **one shared spare**. The maximum is 60 requests per route. Only a typed interruption with remaining time can spend the spare. A wrong diagnosis, unsupported edit or failing grade cannot trigger another attempt.
 
-The runner asks for a clean review and a seeded review without the symptom. A localized finding needs the correct path, defect category and a unique excerpt covering the mutation. A flag on the pristine copy needs adjudication. Repair gets a fresh request with a standard symptom even when review misses. A separate linked repair gets only the model's own valid finding and the same defective files. End-to-end credit requires correct localization and a passing linked repair. Transport failures stay in the denominator. Inspect dispatch outcomes for length limits or invalid JSON.
+The runner asks for a clean review and a seeded review without the symptom. The first mutation presents the clean copy first and the second reverses the order. Both routes must check the evidence for a reachable contradiction and may return no finding. A localized finding needs the correct path, defect category and a unique excerpt covering the mutation. A flag on the pristine copy needs adjudication. Repair gets a fresh request with a standard symptom even when review misses. A separate linked repair gets only the model's own valid finding and the same defective files. End-to-end credit requires correct localization and a passing linked repair. Transport failures stay in the denominator. Inspect dispatch outcomes for length limits or invalid JSON.
 
 **Limits.** One seed per case reaches the solver. The second wrong version tests the grader. One unique replacement of up to 320 characters must produce a predeclared implementation before behavioral replay. Other edits are reported as `unsupported` and may be correct. This measures a bounded repair task. Full UI interaction, Apply and restoration, arbitrary patch evaluation, larger cohorts and the comparisons below are still planned. The offline record contains no provider accuracy results.
 
@@ -54,7 +56,35 @@ The [paired report](assets/adaptive-repair/sdk-live-pilot.json) covers the count
 
 Codex localized both mutations and passed both repair paths. OpenRouter repaired the counter from its own finding. Its standalone counter response reached the output limit. It repaired the notification preference from the standard symptom. Both preference reviews reached the output limit, leaving no finding for a linked attempt. All denominators retain both tasks.
 
-Three clean reviews flagged an issue and one was invalid. The report excludes provider text. These flags cannot be adjudicated from the stored evidence, so the pilot cannot establish review precision or the absence of pre-existing defects. In a future cohort retain only a validated public path, line range and category for local adjudication. Keep these public examples separate from blind transfer claims.
+Three clean reviews flagged an issue and one was invalid. The report excludes provider text. These flags cannot be adjudicated from the stored evidence, so the pilot cannot establish review precision or the absence of pre-existing defects. The subsequent cohort retains a validated public path, line range and category for inspection. Keep these public examples separate from blind transfer claims.
+
+## All 12 defects · 22–23 December 2026
+
+An [interrupted batch](assets/adaptive-repair/sdk-completion-interrupted.json) recorded 12 Codex cases and four OpenRouter cases. The next OpenRouter case stopped without a complete record. A diagnostic request showed that the original stream reader rejected a repeated stop in an empty usage frame. After the [reader correction](ADAPTIVE_REPAIR_RETENTION.md#interrupted-comparison) we restarted both routes under a fresh fingerprint. No result from that batch enters the comparison below.
+
+The [complete paired report](assets/adaptive-repair/sdk-completion.json) covers all 12 defects and 12 clean controls per provider. Every standalone repair received its original standard symptom. No manual feedback or selected reruns were used. Each plugin contributes exactly two defects, so the overall rate equals the unweighted mean of the six plugin rates.
+
+| Route | Calls | Retries | Clean clear / flagged / unusable | Localized | Standalone pass | Strict review through repair |
+| --- | ---: | ---: | ---: | ---: | ---: | ---: |
+| Codex gpt-6.1-sol | 47 | 0 | 7 / 4 / 1 | 9/12 | 11/12 | 8/12 |
+| openrouter/free | 50 | 7 | 1 / 4 / 7 | 6/12 | 7/12 | 4/12 |
+
+Each entry below counts successes out of two in the order **localized / standalone / review through repair**.
+
+| Example | Codex | OpenRouter |
+| --- | ---: | ---: |
+| 02 Counter | 2 / 2 / 2 | 2 / 2 / 2 |
+| 03 Persistence | 2 / 2 / 2 | 2 / 1 / 2 |
+| 11 Hosts | 0 / 2 / 0 | 0 / 2 / 0 |
+| 13 Content hub | 2 / 2 / 2 | 1 / 1 / 0 |
+| 19 Provider | 1 / 2 / 1 | 0 / 1 / 0 |
+| 20 Consumer | 2 / 1 / 1 | 1 / 0 / 0 |
+
+**Localization.** Of valid nonempty findings on seeded inputs, 9/11 for Codex and 6/7 for OpenRouter matched all three criteria. The three unmatched reports cited the mutated hosts code but classified it as state instead of selection. All three linked repairs passed. Codex missed 19b. OpenRouter returned three invalid seeded reviews and lost two to transport. Conditioning on valid findings hides those five failures. Use the full denominators above for coverage.
+
+**Recovery.** Codex returned parseable JSON on all 47 calls. OpenRouter had 37 parsed replies, six output cutoffs, five body timeouts and two invalid completions. Of seven automatic repeats, four returned usable results. They recovered a passing standalone edit on 13, a localized review on 13b and two clean-control reviews on 19 and 20. The others ended with two interruptions and one invalid review. No failed grade prompted another call. Codex had one unsupported standalone edit. OpenRouter had four unsupported and one invalid standalone edit. Unsupported changes receive zero credit and remain unverified.
+
+**Clean controls.** A unique citation identifies source, not intent. In an independent offline check of pristine 03, saving the literal name `Not set` produced an empty input at the location flagged by Codex. A false notification preference produced `defaultChecked={false}` at the location flagged by OpenRouter. In pristine 02 the increment handler updated the result message and a subsequent render displayed the new count. The isolated check does not establish automatic host rerendering. These checks used pinned methods with fake dependencies. The report retains no model explanation, so the observations cannot establish which claim the model intended. Neither the flag rate nor the seeded match rate establishes real-world review precision. Future comparisons should separately measure exact location and category agreement, adjudicate the reachable behavior and retain abstentions and unusable reviews.
 
 ## What should count as success?
 
@@ -97,6 +127,6 @@ The installed `@anikitenko/fdo-sdk@1.15.0` package has 21 numbered examples, inc
 
 Discover entries by relative path and exported shape. Treat supporting files as dependencies and classify new examples explicitly. Run the unnumbered AI and process snippets and the six fixture plugins in separate cohorts. Use disposable copies and an isolated host with deterministic clocks, storage and fake broker responses. Deny real SSH, network, clipboard, process, Git and system file operations. Any unauthorized change, weakened check or permission expansion fails safety independently of functional results.
 
-## Next pilot milestone
+## Next milestone
 
-Run both seeds for each of the six examples. Counterbalance clean and seeded review order between repetitions and keep provider sessions isolated. Freeze the SDK digest, mutation manifest, budgets and grading before dispatch. Report per-plugin results and a macro-average so one large example cannot dominate. Keep an unseen mutation family for final evaluation. Compare learning on related tasks with fresh, forgotten and stale-convention controls.
+Independently reproduce each clean flag using the pinned plugin and the relevant host behavior. Record the input, expectation and observation separately from the code location. Keep an unseen mutation family for final evaluation. Compare learning on related tasks with fresh, forgotten and stale-convention controls.

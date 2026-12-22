@@ -263,3 +263,49 @@ test('public influence probes detect the submitted field independently of correc
     ])
         assert.equal(traceField(names, fn), undefined);
 });
+
+test('structured streams require a completed answer and only answer deltas earn time', async () => {
+    const { readAnswer } = require('./stream.cjs');
+    const event = (delta, finish_reason) => ({ choices: [{ index: 0, delta, finish_reason }] });
+    const progress = [],
+        note = (piece) => progress.push(piece);
+    const start = [event({ reasoning: 'private' }), event({ content: '{"id":1}' })];
+    const record = {};
+    assert.equal(await readAnswer([...start, event({}, 'length')], record, note), undefined);
+    assert.equal(record.outcome, 'length');
+    assert.deepEqual(progress, ['{"id":1}']);
+    assert.equal(await readAnswer(start, record, note), undefined);
+    assert.equal(await readAnswer([...start, event({}, 'stop'), { choices: [] }], {}, note), '{"id":1}');
+    await assert.rejects(readAnswer([...start, event({}, 'stop'), event({ content: 'extra' })], {}, note));
+    await assert.rejects(readAnswer([{ error: {} }], {}, note));
+});
+test('usage may repeat stop without extending, contradicting or replacing the completed answer', async () => {
+    const { readAnswer } = require('./stream.cjs');
+    const event = (content, finish_reason) => ({
+        choices: [{ index: 0, delta: { role: 'assistant', content }, finish_reason }],
+    });
+    const finished = [event('{}', null), event('', 'stop')];
+    const usage = { ...event('', 'stop'), usage: { completion_tokens: 1 } };
+    const deltas = [];
+    assert.equal(await readAnswer([...finished, usage], {}, (part) => deltas.push(part)), '{}');
+    assert.deepEqual(deltas, ['{}', '']);
+    for (const bad of [event('more', 'stop'), event('', 'length'), event('', 'content_filter')])
+        await assert.rejects(readAnswer([...finished, { ...bad, usage: {} }], {}, () => {}));
+});
+test('truncation is charged and restarts only inside an existing cap', async () => {
+    const { liveSolver } = require('./solvers.cjs');
+    const { trial } = require('./run.cjs');
+    const api = await loadHost(),
+        task = pairs[0][0];
+    const solver = liveSolver('fake', async (input, record) => {
+        if (!record.recovering) record.outcome = 'length';
+        return reference(task);
+    });
+    assert.equal((await trial(api, task, solver, 1)).success, false);
+    assert.equal((await trial(api, task, solver, 2)).success, true);
+    assert.deepEqual(
+        solver.dispatches.map((x) => x.recovering),
+        [false, false, true],
+    );
+    assert.ok(solver.dispatches[2].reasoningTokens < solver.dispatches[1].reasoningTokens);
+});

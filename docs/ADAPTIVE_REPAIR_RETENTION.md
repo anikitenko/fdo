@@ -127,3 +127,34 @@ OpenRouter learning recorded five wins and three ties against adaptive recovery,
 Across all 32 OpenRouter follow-ups, seven responses timed out and twelve hit the output limit. These failures were uneven across strategies. The change from 3/8 to 5/8 for learning is descriptive. The same two published families and four histories recur, and routes can vary. There is no causal estimate of the change or evidence of retention decay from these counts.
 
 The offline lexical control remained at 2/8 per arm at each checkpoint. The 91-day expiry control recalled zero lessons. All 576 results from the original hard benchmark were reproduced exactly. The 400-group offline release study had zero unsafe outcomes and did not meet the gain threshold. Keep #147 and #136 open pending a qualifying result on fresh cases. See also the [SDK pilot](SDK_EXAMPLE_BENCHMARK_PROPOSAL.md#first-live-comparison--22-december-2026).
+
+## Completion reliability · protocols 4 and 5
+
+The [shared completion policy](../src/utils/ai/gateway/completionPolicy.cjs) estimates how much output to leave for a usable answer. At most a quarter of the spare tokens are suggested for deliberation, falling to an eighth on recovery. The split is advisory. The provider limit and task budget stay fixed. For structured coding requests, an output limit or a reasoning-only empty response can trigger one fresh attempt from the original input when replay is allowed. FDO discards the fragment. Cancellation, a refusal or exhausted capacity stops recovery.
+
+The two benchmark adapters ask for low effort and compact JSON. OpenRouter streams a single answer and must explicitly finish it. A length cutoff invalidates even a parseable prefix. Only nonblank answer text received before expiry can extend a running deadline, subject to the time left after reserving pending work and verification. The isolated Codex benchmark receives its answer at process completion. An interruption consumes a request. Training has room for at most two requests and each follow-up still has only one. The [SDK comparison](SDK_EXAMPLE_BENCHMARK_PROPOSAL.md) measures retry behavior separately.
+
+Both routes passed the [Rose Calculator regression](assets/adaptive-repair/rose-completion.json) in one request with automatic SDK preflight and no manual coding guidance. FDO selected a local decimal-coefficient candidate for OpenRouter that gained one public check. Each passed all 17 public tests, independent verification and the signed grids, applied the change, closed and reopened the issue and restored the workspace. No protected file changed.
+
+The original hard suite reproduced all 576 outcomes, including 264 passes. The 400-group offline release study had zero unsafe outcomes and missed its gain threshold. The repeated live families cannot substitute for a fresh release cohort.
+
+### Interrupted comparison
+
+The [protocol 4 report](assets/adaptive-repair/hard-completion-interrupted.json) is retained separately. Codex passed 8/8 learning trials, 0/8 context, 0/8 adaptive and 1/8 forgotten. All 37 OpenRouter dispatches ended without an accepted answer, including training. No decision was available to learn from. The breakdown was 22 transport failures, 12 body timeouts and three length limits. These results cannot measure learning on that route.
+
+One separate diagnostic request with a fixed JSON response revealed a valid terminal event followed by an empty usage frame repeating the same stop. The original reader rejected this sequence. Protocol 5 accepts the empty usage frame with an identical finish reason. Extra text, errors, contradictory endings and truncated answers remain ineligible. This explains a failure mode, not every interruption. The new fingerprint requires fresh training and probes on both routes. No earlier row is pooled with the repeat.
+
+### Corrected live repeat · protocol 5
+
+Both routes solved four training tasks, retrieved four decisions at each checkpoint and used 36 calls each. The [matched report](assets/adaptive-repair/hard-completion.json) retains all interruptions. The one-request follow-ups have identical first and final scores.
+
+| Route | Checkpoint | Context only | Adaptive recovery | Recovery with learning | After forgetting | Families passing both policies with learning |
+| --- | --- | ---: | ---: | ---: | ---: | ---: |
+| Codex gpt-6.1-sol | Immediate | 1/4 | 0/4 | 4/4 | 0/4 | 2/2 |
+| Codex gpt-6.1-sol | 32 tasks and 30 simulated days | 0/4 | 0/4 | 4/4 | 0/4 | 2/2 |
+| openrouter/free | Immediate | 0/4 | 0/4 | 3/4 | 0/4 | 1/2 |
+| openrouter/free | 32 tasks and 30 simulated days | 0/4 | 0/4 | 3/4 | 0/4 | 1/2 |
+
+Against each of adaptive recovery and forgetting, learning won eight matched trials on Codex and six on OpenRouter, with zero losses. OpenRouter's immediate journal miss used the intended operation with the wrong field. Its delayed miss ended without a usable answer. Across all 32 OpenRouter follow-ups, eight hit output limits, three timed out during the body and one had a transport error. Five were context-only trials, two adaptive, one learning and four forgotten. Codex had no interruptions in the repeat.
+
+The earlier protocol 3 had 19 interrupted OpenRouter follow-ups and a learning score of 5/8. This repeat had 12 and 6/8. Router choices and timing can vary. The cohorts are small, repeated and deliberately ambiguous. These differences cannot establish how much the policy helped or predict general coding performance. The offline control stayed at 2/8 per arm at every checkpoint and recalled zero decisions at day 91. Keep #147 and #136 open.
