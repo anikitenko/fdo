@@ -131,4 +131,25 @@ function publicBehavior(task) {
         });
     return { inputs, before, operations };
 }
-module.exports = { grade, patch, publicBehavior };
+// Run both the adapter and caller, changing one binding at a time. Distinct
+// public keys expose field choice. A replay exposes state changes on retries.
+function probe(task, edit, event, before) {
+    const files = patch(task, edit);
+    if (!files) throw Error('Undeclared probe');
+    const { load, failure } = compile(files);
+    if (failure) return { ...edit, failure };
+    const { dispatch } = load(task.name);
+    const log = [...before];
+    const replay = [];
+    for (let i = 0; i < 2; i++) {
+        try {
+            const value = dispatch(task.side === 'B' ? { data: event } : event, log);
+            replay.push({ returned: value === undefined ? { missing: true } : value, after: [...log] });
+        } catch {
+            replay.push({ threw: true, after: [...log] });
+            break;
+        }
+    }
+    return { ...edit, replay };
+}
+module.exports = { grade, patch, publicBehavior, probe };

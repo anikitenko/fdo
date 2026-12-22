@@ -297,3 +297,28 @@ test('changing the first behavioral failure alone does not prove progress', asyn
     assert.deepEqual(initial.failures, ['output contract', 'state invariant']);
     assert.equal(initial.status, 'stalled');
 });
+
+test('public search varies one binding, resets each replay and never turns a probe into a submission', async () => {
+    const api = await loadHost();
+    const task = tasks[3][0];
+    const submitted = { operation: 'Receiver_append', field: 'base_event' };
+    const retry = [];
+    const solve = input => { retry.push(input); return submitted; };
+    const capped = await trial(api, task, solve, 1);
+    assert.equal(capped.localEvaluations, 0);
+    const result = await trial(api, task, solve, 2);
+    assert.equal(result.status, 'repeated');
+    assert.equal(result.localEvaluations, 4);
+    assert.equal(result.calls, 2);
+    const { event, before, alternatives } = retry[2].contrast.dispatch;
+    assert.deepEqual(before, ['31', 'held']);
+    assert.equal(alternatives.length, 4);
+    for (const row of alternatives) {
+        assert.notEqual(row.operation === submitted.operation, row.field === submitted.field);
+        assert.equal(row.replay.length, 2);
+        if (row.operation === submitted.operation) {
+            assert.deepEqual(row.replay[1].after, [...before, event[row.field], event[row.field]]);
+        }
+    }
+    assert.equal((await trial(api, task, solve, 2, {arm:'context'})).localEvaluations, 0);
+});

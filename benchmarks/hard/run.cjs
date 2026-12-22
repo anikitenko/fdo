@@ -3,9 +3,10 @@ const assert = require('node:assert/strict');
 const { loadHost, digest } = require('../../tests/longitudinal/host.cjs');
 const { withMemory } = require('./memory.cjs');
 const { tasks, noise } = require('./fixtures.cjs');
-const { grade, patch, publicBehavior } = require('./grade.cjs');
+const { grade, patch, publicBehavior, probe } = require('./grade.cjs');
 const { arms, summary, cap } = require('./metrics.cjs');
 const { bindingChoices, validateBindings } = require('../../src/utils/ai/gateway/structuredRepair.cjs');
+const { searchCandidates } = require('../../src/utils/ai/gateway/candidateSearch.cjs');
 const { offline, openrouter, codex } = require('./solvers.cjs');
 
 function fingerprint(api) {
@@ -19,6 +20,7 @@ function fingerprint(api) {
         './solvers.cjs',
         '../../src/utils/ai/gateway/structuredRepair.cjs',
         '../../src/utils/ai/gateway/semanticRepair.cjs',
+        '../../src/utils/ai/gateway/candidateSearch.cjs',
         '../../src/utils/plugins/security/pluginAssistantIsolation.js',
         '../../src/utils/ai/codex/codexCli.js',
         '../../tests/longitudinal/host.cjs',
@@ -44,7 +46,7 @@ async function trial(api, task, solver, maxRequestsPerTask, { arm = 'recovery', 
         attempts = [],
         seen = new Set(),
         outcomes = [];
-    let contrast,
+    let localEvaluations = 0, contrast,
         semanticRetries = 0;
     let calls = 0,
         feedback = '';
@@ -55,6 +57,7 @@ async function trial(api, task, solver, maxRequestsPerTask, { arm = 'recovery', 
         calls,
         edit,
         semanticRetries,
+        localEvaluations,
         failures: attempts.map((a) => a.failure),
         digest: digest(JSON.stringify(base)),
     });
@@ -113,9 +116,21 @@ async function trial(api, task, solver, maxRequestsPerTask, { arm = 'recovery', 
                 }))
                 .filter((row) => row.fields.length);
             semanticRetries++;
-            contrast = { remaining, examples: publicBehavior(task) };
+            const event = Object.fromEntries(base.allowed.field.map((key, i) => [key, ['17', '-9', '31'][i]]));
+            const before = ['31', 'held'];
+            const alternatives = remaining.flatMap(({ operation, fields }) =>
+                fields.filter(field => operation === edit.operation || field === edit.field)
+                    .map(field => ({ id: operation + '/' + field, operation, field })));
+            const search = await searchCandidates({
+                alternatives,
+                limit: base.allowed.operation.length + base.allowed.field.length - 2,
+                evaluate: ({ operation, field }) => probe(task, { operation, field }, event, before),
+            });
+            localEvaluations += search.evaluated;
+            contrast = { remaining, examples: publicBehavior(task),
+                dispatch: { event, before, alternatives: search.observations } };
             feedback +=
-                ' The examples show actual behavior on synthetic keys and fresh state, not expected answers. Compare the selected field and operation with the issue. Choose a different remaining pair.';
+                ' The examples show actual behavior on synthetic keys and fresh state, not expected answers. Dispatch traces repeat the same event twice per alternative with a fresh log per pair. Compare the selected field and operation with the issue. Choose a different remaining pair.';
         }
     }
     return result('exhausted');
@@ -143,7 +158,7 @@ async function run({
         rows = [],
         setup = { tasks: 0, requests: 0, verified: 0 },
         stops = {};
-    let order = 0;
+    let order = 0, setupEvaluations = 0;
     for (const budget of budgets)
         for (const gap of gaps)
             for (const i of pairs) {
@@ -157,6 +172,7 @@ async function run({
                     for (const task of schedule) {
                         const r = await trial(api, task, solver, budget);
                         setup.tasks++;
+                        setupEvaluations += r.localEvaluations;
                         setup.requests += r.calls;
                         setup.verified += Number(r.success);
                         if (!r.success) stops[r.status] = (stops[r.status] || 0) + 1;
@@ -187,7 +203,9 @@ async function run({
             }
     const totalRequests = setup.requests + rows.reduce((total, r) => total + r.calls, 0);
     return {
-        version: 5,
+        version: 6,
+        setupEvaluations,
+        localEvaluations: setupEvaluations + rows.reduce((n, r) => n + r.localEvaluations, 0),
         fingerprint: fingerprint(api),
         config: { budgets, gaps, pairs },
         route: solver === offline ? 'offline' : solver.route || 'custom',

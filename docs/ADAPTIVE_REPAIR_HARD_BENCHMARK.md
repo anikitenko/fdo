@@ -53,6 +53,14 @@ Each pair, gap and cap starts with empty temporary SQLite storage. A and distinc
 
 All arms get the same problem, complete public files and response contract. The runner rotates order and checks matching digests. **Context only** stops after one response. **Adaptive recovery** uses local feedback and the host retry policy. **Recovery with learning** adds only recalled advice. **After forgetting** retries with the post-clear result. Requests are stateless. No hidden assertion, reference edit or prior task transcript is attached.
 
+## Execution-guided search
+
+Version 6 measures alternative **bindings** before an eligible behavioral retry. The runner holds either the field or the operation fixed and changes the other. It excludes submitted pairs, compiles each remaining neighbor and executes the complete caller and adapter twice on the same synthetic event. Each pair starts with fresh state. These traces show which value crossed the boundary and what happened to state on replay. They contain no expected answers. Only the model's submitted binding goes to the private grader. A repeated submission still fails even if a local trace happened to include a correct repair.
+
+The initial prompt, advice rules, response format and provider budgets stay the same. A cap of one leaves no retry to inform. The report counts local alternatives separately in each row, in setup and overall. Each alternative counts once, including a failed compile. These counters exclude validation of submitted drafts and the existing public client examples. The offline lexical solver ignores traces, so unchanged offline scores check integrity. Only a solver that reads the traces can demonstrate a benefit.
+
+The [Rose study](ADAPTIVE_REPAIR_BENCHMARK.md) exercises the application's full public checks and independent verification. The dispatch benchmark has no public oracle for choosing a winner. Its measurements guide the next submission and cannot replace it.
+
 ## Evidence and release decision
 
 The [offline report](assets/adaptive-repair/hard.json) records 144 matched groups, 576 probes and 768 setup calls, for 1,560 solver calls. Each cap has 36 matched groups. First-pass success was 30/36 with learning and 6/36 for each control. The table gives final successes and calls on B. After forgetting exactly matched adaptive recovery. Context only stayed at 6/36 with 36 calls.
