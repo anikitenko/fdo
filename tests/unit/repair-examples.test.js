@@ -155,3 +155,63 @@ test('numerical setup remains usable without copying descriptive local names or 
     expect(text).not.toContain('unrelated');
     expect(focusEdit(f.files[0],focus).source).toContain('const v=a+b');
 });
+
+test('bounded counterexamples recompute both sides inside the approved loop domain',()=>{
+    const f=fixture({implementation:'export function add(x:number){return x*2;}',
+        body:'for(let i=1;i<=5;i++)assert.equal(subject(i),i+2);',
+        comparison:{expected:'3',actual:'2'}});
+    const original=JSON.stringify(f);
+    const focus=focusedFailure(f);
+    expect(focus.examples[0]).toMatchObject({verified:true,input:'[1]',
+        probes:[{input:'[5]',actual:'10',expected:'7'}]});
+    const prompt={focus,source:f.files[0].content,goal:'Transform',budget:4096};
+    const {text}=correctionPrompt(prompt);
+    expect(text).toContain('localCounterexample');
+    const tight=correctionPrompt({...prompt,budget:Buffer.byteLength(JSON.stringify(text))-1});
+    expect(tight.omitted).toBe(1);
+    expect(tight.text).not.toContain('localCounterexample');
+    expect(JSON.stringify(f)).toBe(original);
+    expect(focusedFailure({...f,limits:{maxSteps:2}}).examples[0].reason).toBe('limit');
+});
+
+test('collection probes isolate a lost item without generating protected tests',()=>{
+    const f=fixture({implementation:'export function count(xs:number[]){return xs.filter(x=>x>0).length;}',
+        symbol:'count',body:'const xs=[0,1,-2,3];assert.equal(subject(xs),xs.filter(x=>x!==0).length);',
+        comparison:{expected:'3',actual:'2'}});
+    const result=focusedFailure(f);
+    expect(result.examples[0].probes).toEqual([{input:'[[-2]]',expected:'1',actual:'0'}]);
+    expect(f.results).toHaveLength(1);
+});
+
+test.each(['for(let i=1;i<=5;i++)assert.equal(subject(i),3);',
+    'for(let i=1;i<=5;i+=external())assert.equal(subject(i),i+2);',
+    'for(let i=1;i<=5;i++)assert.equal(subject(i),external(i));'])('no extrapolation or side effects from %s',body=>{
+    const f=fixture({implementation:'export function add(x:number){return x*2;}',body,comparison:{expected:'3',actual:'2'}});
+    expect(focusedFailure(f).examples?.[0]?.probes).toBeUndefined();
+});
+
+test('public failures retain their relationship to the strongest saved checks in a cold correction',()=>{
+    const f=fixture();
+    for(const pass of [true,false]){
+        const focus=focusedFailure({...f,previousPass:()=>pass});
+        const {text}=correctionPrompt({focus:{...focus,discarded:true},source:decimal,budget:3000});
+        expect(text).toContain(pass ? '"change":"lost"' : '"change":"unresolved"');
+        expect(text).toContain('discarded attempt');
+        expect(text).not.toContain('private case');
+    }
+});
+
+test('the focused handover follows the workspace guide and preserves the response contract',async()=>{
+    const f=fixture();
+    const focus=focusedFailure(f);
+    const request=jest.fn(async ()=>JSON.stringify({path:'/logic.ts',lines:[decimal.replace('a+b','b+a')]}));
+    const workspaceFiles=[...f.workspace,{path:'/SKILL.md',content:'# Public workspace conventions'}];
+    await generateStagedWorkspace({prompt:'Fix addition',workspaceFiles,request,validateFile:async()=>[],
+        correction:{focus,feedback:'Preserve passing tests.',goal:'Fix addition'},repairPaths:['/logic.ts']});
+    const text=request.mock.calls[0][0].prompt;
+    expect(text.indexOf('Public workspace conventions')).toBeGreaterThan(-1);
+    expect(text.indexOf('Focused failure evidence')).toBeGreaterThan(text.indexOf('Public workspace conventions'));
+    expect(text.indexOf('Return one JSON object')).toBeGreaterThan(text.indexOf('Focused failure evidence'));
+    expect(text.match(/Focused failure evidence/g)).toHaveLength(1);
+    expect(text).toContain('Hypothesis: binary scaling');
+});

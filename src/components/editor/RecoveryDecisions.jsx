@@ -13,7 +13,7 @@ const causes = {
     progress:'The draft fixed checks without breaking a protected pass.',
     regression:'A passing check broke. The next correction starts from a stronger draft.',
     patch:'The same implementation has already failed.', cycle:'The same checks still fail.',
-    stalled:'The changes did not improve the saved result.', separable:'Several examples can be isolated.',
+    stalled:'The changes did not improve the saved result.', separable:'The failing behavior can be isolated from passing cases.',
     uncertain:'The evidence does not support another edit.', passed:'All required checks passed.',
     scope:'The proposed change needs a new approval.', budget:'The next step would exceed the available budget.',
     checks:'Automatic recovery is unavailable for this review.', unavailable:'Required checks are unavailable.',
@@ -85,12 +85,19 @@ export default function RecoveryDecisions({report}) {
                     detail={balance.remainingUsd==null ? 'No dollar cap' : usd(balance.remainingUsd)+' left'}/>
             </div>}
             <ol aria-label="Repair decisions">
-                {decisions.map(({round,action,cause,remaining,broken,independentFailures,delta,forecast},i)=>
+                {decisions.map(({round,action,cause,remaining,broken,independentFailures,behavior,delta,forecast},i)=>
                     <li key={i}>
                         <strong>{cause==='rejected' ? 'Correction rejected' : round ? 'Attempt '+round+' · '+actions[action] : actions[action]}</strong>
                         <span>{causes[cause]} {forecast?.limit && 'Limit reached · '+forecast.limit}</span>
                         {!!round && <span>{cause==='rejected' && 'Last checked draft · Attempt '+round+' · '}{remaining} failing · {broken} new</span>}
                         {!!independentFailures && <span>{independentFailures} independent {independentFailures===1 ? 'criterion' : 'criteria'} failed</span>}
+                        {behavior && decisions[i-1]?.round!==round && <>
+                            <span>Compared with the prior checkpoint · {behavior.lost} lost · {behavior.unresolved} unresolved · {behavior.gained} gained</span>
+                            {behavior.technique!=='unknown' && <span>Observed {behavior.technique}{behavior.repeated ? ' again with the same failures' : ''}. Cause unconfirmed.</span>}
+                            {behavior.independentOnly ? <span>Public checks passed. Independent evidence stays private. This draft cannot be applied.</span>
+                                : behavior.replayed ? <span>Public failure reproduced · {behavior.probes} additional diagnostic {behavior.probes===1 ? 'example' : 'examples'}</span>
+                                    : <span>Safe replay unavailable. Only measured checks count.</span>}
+                        </>}
                         {delta && <span>+{delta.requests} {delta.requests===1 ? 'request' : 'requests'} · +{count(delta.tokens)} tokens reserved · {time(delta.elapsed)} · {usd(delta.unpriced ? null : delta.cost)}</span>}
                     </li>)}
             </ol>

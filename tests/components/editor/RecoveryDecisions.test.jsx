@@ -50,3 +50,20 @@ test('a disagreement expands the read-only receipt, with costs and a way to clar
     fireEvent.click(screen.getByRole('button',{name:'Cited observations'}));
     expect(screen.getByText(/E1 · tests · failed/)).toBeVisible();
 });
+
+test('decision history distinguishes checkpoint losses from unconfirmed hypotheses and private gates',()=>{
+    const report={phase:'blocked',round:2,baseline:'failing',gates:[],decisions:[
+        {round:1,action:'change',cause:'cycle',remaining:3,broken:0,behavior:{technique:'filtering',repeated:true,
+            lost:1,unresolved:2,gained:0,probes:2,replayed:true}},
+        {round:1,action:'stop',cause:'rejected',remaining:3,broken:0,behavior:{technique:'filtering',repeated:true,
+            lost:1,unresolved:2,gained:0,probes:2,replayed:true}},
+        {round:2,action:'stop',cause:'stalled',remaining:0,broken:0,behavior:{technique:'unknown',
+            lost:0,unresolved:0,gained:3,independentOnly:true}}]};
+    render(<RepairChecks report={report}/>);
+    fireEvent.click(screen.getByRole('button',{name:'Recovery decisions'}));
+    const list=screen.getByRole('list',{name:'Repair decisions'});
+    expect(list).toHaveTextContent('1 lost · 2 unresolved');
+    expect(list).toHaveTextContent('Observed filtering again with the same failures. Cause unconfirmed.');
+    expect(screen.getAllByText(/2 additional diagnostic examples/)).toHaveLength(1);
+    expect(list).toHaveTextContent('This draft cannot be applied.');
+});

@@ -83,7 +83,49 @@ export function replayAssertion({body, implementation, calls, pair, maxSteps=120
         return scalar(value(fn.body.body[0].argument, new Map(fn.params.map((p,i)=>[p.name,args[i]])), step));
     };
     let found, tableBytes=0;
-    function visit(block, parent) {
+    // Perturb only the binding consumed directly by both operands of the
+    // approved assertion. Never infer an oracle from a constant or a sample.
+    function counterexamples({call,expected,env,args,domains}) {
+        const probes = [];
+        const seen = new Set([showInput(args)]);
+        const probe = local => {
+            step();
+            const values = call.arguments.map(n=>value(n,local,step));
+            const input = showInput(values);
+            if (seen.has(input) || Buffer.byteLength(input)>384) return;
+            seen.add(input);
+            const answer = scalar(value(expected,local,step));
+            const result = compute(values);
+            if (!Object.is(answer,result)) probes.push({input,expected:showNumber(answer),actual:showNumber(result)});
+        };
+        const depends = (n,key) => n.type==='Identifier' ? n.name===key :
+            n.type==='BinaryExpression' ? depends(n.left,key) || depends(n.right,key) :
+            n.type==='UnaryExpression' && depends(n.argument,key);
+        try {
+            const key = call.arguments[0]?.name;
+            const filter = expected.type==='MemberExpression' && expected.object?.callee;
+            if (key && args.length===1 && Array.isArray(args[0]) && args[0].every(n=>typeof n==='number') && filter?.object?.name===key &&
+                filter.property.name==='filter' && expected.object.arguments[0].body.type==='BinaryExpression') {
+                const predicate = expected.object.arguments[0];
+                // Only a scalar predicate against a literal, with no captures.
+                if (predicate.body.left.name===predicate.params[0].name && predicate.body.right.type==='NumericLiteral') {
+                    for (const item of new Set(args[0])) {
+                        if (probes.length>=3) break;
+                        probe(new Map(env).set(key,[item]));
+                    }
+                }
+            }
+            for (const [name,min,max] of domains) {
+                if (!depends(expected,name) || !call.arguments.some(n=>depends(n,name))) continue;
+                for (const n of [min,max,0,env.get(name)-1,env.get(name)+1]) {
+                    if (probes.length>=3) return probes;
+                    if (n>=min && n<=max) probe(new Map(env).set(name,n));
+                }
+            }
+        } catch { /* Optional probes share the replay limits. Keep the measured witness. */ }
+        return probes;
+    }
+    function visit(block, parent, domains=[]) {
         const env = new Map(parent);
         for (const stmt of statements(block)) {
             step();
@@ -91,6 +133,24 @@ export function replayAssertion({body, implementation, calls, pair, maxSteps=120
                 for (const d of stmt.declarations) {
                     if (d.id.type !== 'Identifier' || env.has(d.id.name)) unsafe();
                     env.set(d.id.name,value(d.init,env,step));
+                    // Derived locals would need recomputing for each probe.
+                    domains = [];
+                }
+            } else if (stmt.type==='ForStatement') {
+                const {init,test,update} = stmt;
+                const binding = init?.declarations?.[0];
+                const name = binding?.id?.name;
+                if (!name || env.has(name) || init.kind!=='let' || init.declarations.length!==1 ||
+                    test?.type!=='BinaryExpression' || test.left.name!==name || test.operator!=='<=' ||
+                    update?.type!=='UpdateExpression' || update.argument.name!==name || update.operator!=='++') unsafe();
+                const min = value(binding.init,env,step), max = value(test.right,env,step);
+                if (!Number.isSafeInteger(min) || !Number.isSafeInteger(max)) unsafe();
+                const literal = n=>n.type==='NumericLiteral' || (n.type==='UnaryExpression' && n.argument.type==='NumericLiteral');
+                const inner = [...(literal(binding.init) && literal(test.right) ? domains : []),[name,min,max]];
+                for (let i=min; i<=max; i++) {
+                    step();
+                    visit(stmt.body,new Map(env).set(name,i),inner);
+                    if (found) return;
                 }
             } else if (stmt.type === 'ForOfStatement' && !stmt.await && stmt.left.kind === 'const') {
                 const key = stmt.left.declarations[0].id;
@@ -111,7 +171,7 @@ export function replayAssertion({body, implementation, calls, pair, maxSteps=120
                 if (Object.is(actual,oracle)) continue;
                 if (showNumber(actual)!==pair.actual.value || showNumber(oracle)!==pair.expected.value ||
                     !Object.is(actual,compute(args))) refuse('mismatch');
-                found = {args,env,call,expected,actual,oracle};
+                found = {args,env,call,expected,actual,oracle,domains};
                 return;
             }
             if (found) return;
@@ -136,7 +196,9 @@ export function replayAssertion({body, implementation, calls, pair, maxSteps=120
         if (!Object.is(compute(args),actual)) refuse('mismatch');
         const bytes = measure(args);
         if (bytes>384) refuse('limit');
-        return {input:showInput(args), bytes, before, line:call.loc.start.line, verified:true};
+        const probes = counterexamples(found);
+        return {input:showInput(args), bytes, before, line:call.loc.start.line, verified:true,
+            ...(probes.length && {probes})};
     } catch (error) {
         return {reason:['limit','mismatch'].includes(error.message) ? error.message : 'unsupported'};
     }

@@ -1108,8 +1108,10 @@ RESPONSE SHAPE — this request accepts ONLY the compact JSON inventory {"files"
                     message:focusedRequest.omitted + ' examples omitted to fit. The full suite will still run.'});
                 const answer = await requestWithSkill({minimumRequests:pending.length, maxOutputTokens,
                     maximumResponseCharacters:MAX_FILE_CHARACTERS, workspaceStep:file.path,
-                    responseSchema:workspaceFileSchema(file.path), prompt:focusedRequest.text},
-                    (fileIssue ? 'The last reply failed local validation. Keep every helper inside the requested function. ' +
+                    responseSchema:workspaceFileSchema(file.path), prompt:'Repair the selected declaration within the approved scope below.'},
+                    // Keep the measured handover adjacent to the response contract,
+                    // after the shared workspace guide even on a fresh model route.
+                    focusedRequest.text + '\n\n' + (fileIssue ? 'The last reply failed local validation. Keep every helper inside the requested function. ' +
                         'Check the syntax and types. Do not repeat the rejected format.\n' : '') +
                     'Return one JSON object with path and lines. The first line must start with export function ' +
                     correction.focus.symbol + ' (or export async function if originally async). Keep the same parameters. ' +

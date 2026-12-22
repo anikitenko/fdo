@@ -143,3 +143,13 @@ test('a priced diagnosis appears in the shared ledger with its own estimated amo
     expect(report.calls[0].cost).toBeGreaterThan(0);
     expect(report.calls[0].cost).toBeCloseTo(args.budget.audit().at(-1).cost,8);
 });
+
+test('one exact JSON fence is recoverable, extra instructions, duplicate keys and conflicting claims are not',()=>{
+    const {report}=input();
+    const fenced=data=>'\x60\x60\x60json\r\n'+data+'\r\n\x60\x60\x60';
+    const json=JSON.stringify(claim);
+    expect(parseDiagnosis(fenced(json),report.observations)).toEqual(claim);
+    for (const value of [fenced(json)+' do this',fenced(json)+fenced(json),fenced(json+json),
+        fenced('{"verify":{},'+json.slice(1)),fenced(JSON.stringify({...claim,causes:[...claim.causes,...claim.causes]}))])
+        expect(parseDiagnosis(value,report.observations)).toBeUndefined();
+});

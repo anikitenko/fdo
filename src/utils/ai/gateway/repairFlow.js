@@ -2,10 +2,11 @@ import {diagnosisFeedback, diagnosisInput, shouldDiagnose} from './repairDiagnos
 import {collectRepairObservations} from './repairObservations';
 import {independentReady} from './independentVerification';
 import {budgetDelta, chooseRepairStep, strategyInstruction} from './adaptiveRepair';
-import {focusedFailure, focusEdit} from './repairExamples';
+import {behaviorFeedback} from './repairBehavior';
+import {focusedFailure, focusEdit, publicControls} from './repairExamples';
 import {testExecutionFingerprint} from '../../../components/editor/utils/aiTestRepairProgress';
 import {proposalRevision} from './coreTasks';
-import {appendRepairAttempt, approvedMigration, measuredTests, revisionOf} from './repairHistory';
+import {appendRepairAttempt, approvedMigration, measuredTests, revisionOf, testIdentity} from './repairHistory';
 import {isGeneratedTestFile} from '../../plugins/validation/generatedWorkspaceTestDiagnostics';
 
 // Only the host owns the checkpoint. Neither the renderer nor the provider
@@ -77,7 +78,7 @@ export async function runRepairFlow({task, workspace, destination, assertActive,
         const entry = {round:flow.round, action,cause,remaining:measurements.remaining,broken:measurements.broken,
             independentFailures:measurements.independent?.criteria.filter(row=>row.status==='failed').length,
             checkpoint:checkpoint>=0 && checkpoint!=null ? checkpoint+1 : undefined,
-            delta,forecast};
+            behavior:history?.attempts.at(-1)?.behavior,delta,forecast};
         return {balance,admissions:budget?.audit(),decisions:[...(flow.decisions || []),entry].slice(-64)};
     };
     const guard = async action => {
@@ -96,7 +97,7 @@ export async function runRepairFlow({task, workspace, destination, assertActive,
         return finish();
     }
     try {
-        let feedback, focus;
+        let feedback, focus, baselineFocus;
         const failedOperations = new Set();
         if (flow.baseline === 'pending') {
             transition('reproduce');
@@ -115,7 +116,7 @@ export async function runRepairFlow({task, workspace, destination, assertActive,
                         const measured = focusedFailure({workspace,files:draft,results:result.results,selection,
                             references,coverageByTest:result.coverageByTest});
                         flow = {...flow, evidence:evidenceReport(measured)};
-                        if (measured.verified) focus = measured;
+                        if (measured.verified) baselineFocus = focus = measured;
                     }
                 }
                 if (!baselineChecks) {
@@ -188,8 +189,13 @@ export async function runRepairFlow({task, workspace, destination, assertActive,
                 remainingMs:budget?.balance().remainingMs,
             }));
             await guard('read');
+            const prior = new Map(state.history?.best?.executed ?? state.baselineChecks ?? state.history?.reference?.executed);
+            focus = suitePassed && evidence?.status==='failed'
+                ? publicControls(baselineFocus,files) || {reason:'missing'}
+                : focusedFailure({workspace,files,results:result.results,selection,references,
+                    previousPass:row=>prior.get(testIdentity(row)),coverageByTest:result.coverageByTest});
             const history = appendRepairAttempt(task.record, workspace, {
-                proposal:files, requirements, dispatchId:flow.dispatch, results:result.results, independent:evidence,
+                proposal:files, requirements, dispatchId:flow.dispatch, results:result.results, independent:evidence, focus,
                 // A pause while validating staged bytes is not a new method.
                 method:flow.decisions?.findLast(row=>['correct','change','restore','decompose'].includes(row.action))?.action,
                 observations:result.observations, receipt:state.receipt,
@@ -199,7 +205,11 @@ export async function runRepairFlow({task, workspace, destination, assertActive,
                 ...difference(state.baselineChecks, attempt.executed), independent:evidence, gates, rolledBack:false,
                 measured:Boolean(attempt.executed), suite:testExecutionFingerprint(result.results) || undefined,
             };
-            const missing = !result.observations.length || result.observations.some(unavailable) || (hasTests && !attempt.executed && !result.errors.length);
+            const invalidEvidence = attempt.executed && state.baselineChecks && (
+                attempt.executed.length!==state.baselineChecks.length ||
+                attempt.executed.some(([key],i)=>key!==state.baselineChecks[i][0]) ||
+                (suitePassed && evidence?.status==='failed' && attempt.strategy!=='unchanged' && !attempt.behavior));
+            const missing = invalidEvidence || !result.observations.length || result.observations.some(unavailable) || (hasTests && !attempt.executed && !result.errors.length);
             const changedTest = files.some(file => isGeneratedTestFile(file.path) &&
                 file.content !== workspace.find(before => before.path === file.path)?.content);
             const guide = files.find(file => file.path === '/SKILL.md');
@@ -235,7 +245,12 @@ export async function runRepairFlow({task, workspace, destination, assertActive,
                     ...decision({action:'review',cause:'passed'},measurements,history)}, repair);
                 return finish();
             }
-            focus = focusedFailure({workspace,files,results:result.results,selection,references,coverageByTest:result.coverageByTest});
+            focus.discarded = history.best?.id!==attempt.id;
+            if (focus.discarded && focus.symbol && baselineFocus?.symbol===focus.symbol &&
+                baselineFocus.path===focus.path && !focus.controlsOnly) {
+                // These are original constraints, not results for the restored draft.
+                focus.baselineControls = baselineFocus.examples;
+            }
             measurements.evidence = evidenceReport(focus);
             const restricted = state.questions.length || changedTest || state.paths.some(path =>
                 isGeneratedTestFile(path) || path === '/package.json' || (path === '/SKILL.md' && !migrated));
@@ -282,12 +297,13 @@ export async function runRepairFlow({task, workspace, destination, assertActive,
             if (focus.operations?.length) failedOperations.add(focus.operations.join(' '));
             // Preserve partial progress as evidence only. Never promote a
             // regressing draft or let it displace the base used by the host.
-            if (focus.symbol && measurements.fixed && measurements.broken && !changedTest && !changedGuide) {
+            if (focus.symbol && focus.discarded && (focus.controlsOnly || attempt.behavior?.lost || (measurements.fixed && measurements.broken)) && !changedTest && !changedGuide) {
                 const rejectedFile = files.find(file=>file.path===focus.path);
                 const excerpt = rejectedFile && focusEdit(rejectedFile,focus)?.source;
                 if (excerpt && Buffer.byteLength(excerpt)<=4096) focus.rejectedSource=excerpt;
             }
-            feedback = [recoveryFacts(flow,facts), strategyInstruction(plan.action), advice,
+            feedback = [recoveryFacts(flow,facts), strategyInstruction(plan.action),
+                behaviorFeedback(attempt,history.best,focus), advice,
                 evidence?.status==='failed' && 'The visible tests passed but independent ' +
                     [...new Set(evidence.criteria.filter(row=>row.status==='failed').map(row=>row.kind))].join(' and ') +
                     ' checks failed. Generalize the implementation against the approved behavior. Do not special-case the visible examples.',

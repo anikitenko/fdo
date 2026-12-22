@@ -13,7 +13,8 @@ export function chooseRepairStep({history, focus, missing, restricted, restored,
     const improved = current.verdict==='improved';
     const samePatch = previous.some(row=>row.candidate===current.candidate ||
         (current.shape && row.shape===current.shape));
-    const sameFailure = current.recurrence>1 || previous.some(row=>row.family && row.family===current.family);
+    const repeated = current.behavior?.repeated;
+    const sameFailure = repeated || current.recurrence>1 || previous.some(row=>row.family && row.family===current.family);
     const epoch = attempts.filter(row=>row.parent===current.parent);
     const tried = method=>epoch.some(row=>row.method===method);
     const testEvidence = current.executed && focus?.symbol && focus.examples?.some(item=>
@@ -22,7 +23,7 @@ export function chooseRepairStep({history, focus, missing, restricted, restored,
     const multiple = testEvidence && focus.examples.length>1 && current.executed.filter(([,ok])=>!ok).length>1;
     if (improved) return {action:'correct',cause:'progress'};
     if (!previous.length || reachedTests) return {action:'correct',cause:reachedTests ? 'new-stage' : 'first'};
-    if (testEvidence && !samePatch && history.best && current.verdict==='regressed' && !tried('restore')) {
+    if (testEvidence && !samePatch && !repeated && history.best && current.verdict==='regressed' && !tried('restore')) {
         return {action:'restore',cause:'regression'};
     }
     // Consume each independent alternative once per best checkpoint, even
@@ -30,7 +31,14 @@ export function chooseRepairStep({history, focus, missing, restricted, restored,
     if ((testEvidence || current.independent?.status==='failed') && !tried('change')) {
         return {action:'change',cause:samePatch ? 'patch' : sameFailure ? 'cycle' : 'stalled'};
     }
-    if (multiple && !samePatch && !tried('decompose')) return {action:'decompose',cause:'separable'};
+    // A partial repair can solve every original failure while breaking a
+    // passing control. Separate these two obligations even if only one
+    // public assertion remains red. It never becomes the edit base.
+    const mixed = current.verdict==='regressed' && current.behavior?.gained>0 &&
+        current.behavior.lost>0 && testEvidence && focus.examples.some(e=>e.change==='lost') &&
+        !epoch.slice(0,-1).some(row=>row.behavior?.gained>=current.behavior.gained &&
+            row.behavior.lost<=current.behavior.lost);
+    if ((multiple || mixed) && !samePatch && !repeated && !tried('decompose')) return {action:'decompose',cause:'separable'};
     if (!testEvidence && !samePatch && !sameFailure && !current.executed && !tried('correct') &&
         current.failures.some(key=>!previous.some(row=>row.failures?.includes(key)))) {
         return {action:'correct',cause:'new-stage'};
@@ -38,6 +46,7 @@ export function chooseRepairStep({history, focus, missing, restricted, restored,
     if (samePatch || sameFailure || history.best || tried('decompose')) {
         return stop('stop',samePatch ? 'patch' : sameFailure ? 'cycle' : 'stalled','repeat');
     }
+    if (tried('change')) return stop('stop','stalled','repeat');
     // A diagnosis is a developer handoff, never an implicit peer grant.
     return stop('diagnose','uncertain','diagnosis');
 }

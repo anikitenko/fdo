@@ -144,3 +144,21 @@ test('a host answer grants one paid continuation, including after reload, withou
     await expect(run(resumed,{...answered,answerCount:2,handoff:true})).rejects.toMatchObject({limit:'permission'});
     expect(resumed.balance().requests).toBe(2);
 });
+
+test('a repeated technique with the same failures cannot earn another decomposition by renaming values',()=>{
+    const attempted=[sample('initial'),sample('correct'),sample('change',{behavior:{repeated:true}})];
+    expect(decide(attempted)).toMatchObject({action:'stop',cause:'cycle'});
+    expect(decide(attempted,{forecast:{limit:'token'}})).toMatchObject({action:'stop',cause:'budget'});
+});
+
+test('a newly isolated regression gets a distinct reconciliation step even with one remaining failure',()=>{
+    const approach=sample('change',{family:'lost-identity',verdict:'regressed',executed:[['a',true],['b',false]],
+        behavior:{gained:1,lost:1,repeated:false}});
+    const steps=[sample('initial'),sample('correct'),approach];
+    const context={focus:{symbol:'transform',examples:[{change:'lost',expected:'0'}]}};
+    expect(decide(steps,context)).toEqual({action:'decompose',cause:'separable'});
+    expect(decide(steps,{...context,denied:'permission'}).action).toBe('pause');
+    expect(decide(steps,{...context,forecast:{limit:'time'}}).action).toBe('stop');
+    expect(decide(steps,{focus:{}}).action).toBe('stop');
+    expect(decide([...steps,{...approach,method:'decompose'}],context).action).toBe('stop');
+});

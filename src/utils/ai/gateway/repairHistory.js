@@ -1,3 +1,4 @@
+import {behaviorSchema, describeFailure} from './repairBehavior';
 import {independentSchema, independentReady} from './independentVerification';
 import {stampSkillFingerprint} from '../../sdk/pluginGuideFingerprint';
 import {starterGuideWithCriteria} from '../../plugins/authoring/starterGuideMigration';
@@ -25,7 +26,7 @@ const repairMethod = z.enum(['initial','correct','change','restore','decompose']
 const attempt = z.strictObject({
     id:key, parent:key.nullable(), candidate:key, tests:key, strategy, verdict,
     independent:independentSchema.optional(), shape:key.optional(), family:key.optional(),
-    method:repairMethod.optional(),
+    method:repairMethod.optional(), behavior:behaviorSchema.optional(),
     executed:checks.nullable(), gates:z.array(z.tuple([RepairObservation.shape.stage, RepairObservation.shape.outcome])),
     failures:z.array(key), recurrence:count, ...repairReceipt.shape,
 });
@@ -40,7 +41,7 @@ export const repairHistorySchema = proposal => z.strictObject({
     // Keep only the current checkpoint's cycle evidence after large test
     // matrices have been evicted. Never retain the implementation here.
     compacted:z.array(z.strictObject({parent:key.nullable(),candidate:key,shape:key.optional(),
-        method:repairMethod.optional(), family:key.optional(), executed:z.boolean()})).optional(),
+        method:repairMethod.optional(), behavior:behaviorSchema.optional(), family:key.optional(), executed:z.boolean()})).optional(),
 });
 
 const testRevision = files => revisionOf(files.filter(file => isGeneratedTestFile(file.path))
@@ -61,7 +62,7 @@ export function approvedMigration(state, files, proposal) {
 }
 
 const scopeRevision = state => revisionOf([[...state.paths].sort(), [...state.interactionPaths].sort()]);
-const testIdentity = row => revisionOf([row.file,row.name]);
+export const testIdentity = row => revisionOf([row.file,row.name]);
 
 // Only the ordinary workspace test command can seed a baseline. Never infer
 // a pass from a process exit code, or substitute results from a staged edit.
@@ -157,9 +158,11 @@ export function appendRepairAttempt(task, files, command, candidate, baselineChe
         .map(({stage,outcome})=>[stage,outcome]);
     const failures = [...new Set(measured.filter(item=>item.signature).map(item=>revisionOf(item.signature)))].sort();
     const feature = tests !== history.tests ? 'fixture' : changed.length > 1 ? 'multi-file' : changed.length ? 'single-file' : 'unchanged';
-    const decision = tests !== history.tests || !executed || !changed.length ||
-        (changed.some(file=>file.path==='/SKILL.md') && !approvedMigration(state,files,proposal)) ? 'incomparable' :
-        (command.independent?.reason!=='suite' && !independentReady(command.independent)) || !passesRequiredGates(gates,executed,measured,results,files,merged,history.best || history.reference) ? 'blocked' : compare(history,executed);
+    const comparable = tests===history.tests && !!executed && !!changed.length &&
+        !(changed.some(file=>file.path==='/SKILL.md') && !approvedMigration(state,files,proposal));
+    const verified = comparable && passesRequiredGates(gates,executed,measured,results,files,merged,history.best || history.reference);
+    const decision = !comparable ? 'incomparable' :
+        (command.independent?.reason!=='suite' && !independentReady(command.independent)) || !verified ? 'blocked' : compare(history,executed);
     const repeated = failures.length > 0 && history.attempts.findLast(item=>item.strategy===feature &&
         item.failures.length===failures.length && item.failures.every((value,i)=>value===failures[i]));
     const dispatch = receipt || (!history.total && state.receipt);
@@ -172,6 +175,9 @@ export function appendRepairAttempt(task, files, command, candidate, baselineChe
         executed, gates, failures, verdict:decision, recurrence:repeated ? repeated.recurrence+1 : 1,
         ...(dispatch ? repairReceipt.parse(dispatch) : {route:null,cost:null,elapsed:null,requests:null}),
     };
+    if (verified && command.focus && (executed.some(([,ok])=>!ok) || command.independent?.status==='failed')) {
+        item.behavior = describeFailure(history,item,command.focus);
+    }
     const passedGates = gates.filter(([id,status])=>id!=='tests' && status==='passed').map(([id])=>id);
     const checkpoint = {id,candidate,executed,passedGates};
     const best = decision === 'improved' ? {...checkpoint,files:proposal.map(({path,content})=>({path,content}))} : history.best;
@@ -183,8 +189,8 @@ export function appendRepairAttempt(task, files, command, candidate, baselineChe
     while (bytes > 512 * 1024 && attempts.length > 1) {
         const oldest = attempts.shift();
         if (oldest.parent===item.parent) {
-            const {parent,candidate,shape,method,family,executed} = oldest;
-            compacted.push({parent,candidate,shape,method,family,executed:!!executed});
+            const {parent,candidate,shape,method,family,behavior,executed} = oldest;
+            compacted.push({parent,candidate,shape,method,family,behavior,executed:!!executed});
         }
         bytes -= Buffer.byteLength(JSON.stringify(oldest)) + 1;
         retired.push(oldest.id); // Keep replay protection within the existing task size limit.

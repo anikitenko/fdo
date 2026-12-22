@@ -30,6 +30,8 @@ for (const [mode,title] of [
                 if (diagnostic && /logic\.ts|export function|SKILL\.md|Addition incorrectly subtracts/.test(init.body))
                     throw Error('Extra workspace context reached diagnosis');
                 globalThis.calls.push({focused,diagnostic,review,advice,model,bytes:Buffer.byteLength(init.body),
+                    publicControl:init.body.includes('publicBaselineCheck'),
+                    discarded:init.body.includes('discarded implementation'),
                     independent:init.body.includes('independent differential checks failed'),
                     retry:init.body.includes('Local verification data for attempt'),
                     alternate:init.body.includes('materially different algorithm'),
@@ -42,7 +44,8 @@ for (const [mode,title] of [
                     scenario==='private' && globalThis.calls.length===1 ? 'a === 2 && b === 3 ? 5 : 0' :
                     scenario==='cycle' || (scenario.endsWith('diagnosis') && !advice) ? 'a * b + '+globalThis.calls.length : globalThis.calls.length === 1 ? 'a * b' : 'a + b') +
                     (scenario==='reject' && globalThis.calls.length > 1 ? '\nexport const outOfScope = true;' : '')});
-                const result = {message:{role:'assistant',content},done:true,done_reason:'stop',prompt_eval_count:100,eval_count:40};
+                const reply=diagnostic && scenario==='solo-diagnosis' ? '\x60\x60\x60json\n'+content+'\n\x60\x60\x60' : content;
+                const result = {message:{role:'assistant',content:reply},done:true,done_reason:'stop',prompt_eval_count:100,eval_count:40};
                 return JSON.parse(init.body).stream ? new Response(JSON.stringify(result)+'\n',
                     {headers:{'content-type':'application/x-ndjson'}}) : Response.json(result);
             };
@@ -163,7 +166,8 @@ for (const [mode,title] of [
         await expect(editor.getByText(/Baseline tests failing · Attempt 2/)).toBeVisible();
         const requests = await app.evaluate(() => globalThis.calls);
         if (mode==='private') {
-            expect(requests).toMatchObject([{independent:false},{independent:true}]);
+            expect(requests).toMatchObject([{independent:false,focused:true},
+                {independent:true,retry:true,focused:true,input:true,publicControl:true,discarded:true}]);
             await button('Independent checks · passed').click();
             await expect(editor.getByText(/Hidden matrix/)).toBeVisible();
             const label=editor.getByText('Reference controls:',{exact:true});

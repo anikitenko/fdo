@@ -131,6 +131,22 @@ A response must cite a failed observation, identify supporting and contradictory
 
 Conflicting assessments, inconclusive evidence, changed destinations and invalid responses leave the checked draft available. Use **Request changes** to supply an example that distinguishes the alternatives, or review the assistant and start a fresh repair. Reopening Review does not dispatch a request.
 
+## Phase 7A · Behavioral evidence
+
+In **Review → Recovery decisions**, compare the last candidate with the strongest preceding checkpoint. A lost check previously passed there. An unresolved check failed on both runs. The original workspace still defines the protected baseline. A draft can improve on that baseline while losing a fix from a later attempt.
+
+[Behavioral evidence](../src/utils/ai/gateway/repairBehavior.js) combines comparable check identities with a small vocabulary of observed operations. Repeated operations on the same failed checks at the same checkpoint suggest a strategy change. The observation cannot establish the root cause. Measured sign reversals and signed-zero mismatches have separate descriptions. A numerical hypothesis can suggest a different representation when the public evidence supports it. A missing or ambiguous match leaves the technique unknown.
+
+After reproducing a strict comparison, [local replay](../src/utils/ai/gateway/assertionReplay.js) can try neighboring values within approved integer loops or isolate individual elements of a filtered collection. It recomputes the expectation and the candidate result in a closed interpreter. At most three extra counterexamples per assertion share the step, check and time limits. They are disposable diagnostic examples. They never modify the suite or count as verification.
+
+## Phase 7B · Focused recovery across model changes
+
+A correction identifies its edit base and labels results from discarded attempts. If the public suite passes but independent verification fails, the gateway can reuse the function identified during baseline replay. The request contains the approved public constraints, a bounded rejected declaration when available, an aggregate failure and a new objective. Private examples and their expected results remain on the host. Ambiguous attribution falls back to the approved scope.
+
+The same grant and cumulative budget cover every correction and diagnosis, including a change of responding model on an approved route. Evidence that does not fit is counted. A required declaration or example that cannot fit pauses dispatch. When a proposal fixes earlier failures but breaks one previously passing public check, recovery can isolate that regression and ask for both behaviors in one function. It must have attributable evidence, a distinct improvement and room in the current grant. A repeated approach with the same failures cannot earn another decomposition. The diagnosis parser accepts a single JSON object with an optional Markdown fence and checks the same schema and evidence in either case.
+
+The history is local to the guarded task and works with learning disabled. Review, Apply, verification and issue closure retain their existing approval requirements.
+
 ## Compiler snapshots
 
 FDO uses TypeScript 6.0.3 for the registry's JavaScript parser and 7.1.2 for native program and SDK analysis. The publishing scanner and the desktop app need the same parser behavior. The two packages have different APIs and are installed separately.
@@ -150,7 +166,9 @@ This is an isolated view of the proposal for validation. It does not save a reco
 | [5 · Strategy and budget](https://github.com/anikitenko/fdo/issues/141) | #139, #140 | Weigh measured progress, repeats, time, spend and available context before another request. |
 | [6 · Independent verification](https://github.com/anikitenko/fdo/issues/142) | #139 | Check intended behavior independently of visible test success. |
 | [7 · Diagnosis](https://github.com/anikitenko/fdo/issues/143) | #141 | Support one assistant and optional approved independent review. |
-| [8 · Verified lessons](https://github.com/anikitenko/fdo/issues/144) | #142, #127 | Review generalizations in Memory & Knowledge and withdraw them with their evidence. |
+| [7A · Behavioral evidence](https://github.com/anikitenko/fdo/issues/150) | #142, #143 | Compare lost and unresolved checks and generate local diagnostic examples. |
+| [7B · Focused recovery](https://github.com/anikitenko/fdo/issues/151) | #150 | Rebuild correction context from public evidence within the original grant. |
+| [8 · Verified lessons](https://github.com/anikitenko/fdo/issues/144) | #142, #127, #151 | Review generalizations in Memory & Knowledge and withdraw them with their evidence. |
 | [9 · Ranking](https://github.com/anikitenko/fdo/issues/145) | #141, #144 | Compare verified ranking with the deterministic fallback. |
 | [10 · Experience](https://github.com/anikitenko/fdo/issues/146) | #143, #145 | Use existing surfaces and preserve an explicit path back to the task. |
 | [11 · Evaluation](https://github.com/anikitenko/fdo/issues/147) | #146 | Run controlled longitudinal comparisons and independent Codex and OpenRouter trials. |
@@ -173,7 +191,7 @@ node scripts/run-jest.cjs --maxWorkers=2 --runTestsByPath \
   tests/unit/ai-coding-failure-ipc.test.js tests/unit/coding-context.test.js \
   tests/unit/repair-examples.test.js tests/unit/starter-guide-migration.test.js tests/unit/ai-coding-decision.test.js \
   tests/unit/coding-workspace-generation.test.js tests/unit/regression-context.test.js tests/unit/message-context.test.js \
-  tests/unit/repair-diagnosis.test.js tests/unit/repair-flow.test.js tests/unit/ai-gateway-tasks.test.js tests/unit/plugin-issue-queue.test.js \
+  tests/unit/repair-behavior.test.js tests/unit/repair-diagnosis.test.js tests/unit/repair-flow.test.js tests/unit/ai-gateway-tasks.test.js tests/unit/plugin-issue-queue.test.js \
   tests/unit/plugin-issue-repair-brief.test.js tests/unit/plugin-issue-repair-task.test.js \
   tests/components/editor/AiPendingFiles.test.jsx tests/components/editor/PluginIssueReview.test.jsx tests/components/editor/AiCodingAgentPanel.test.jsx \
   tests/components/editor/AiTaskWorkspace.test.jsx tests/components/editor/AssistantFlow.test.jsx \

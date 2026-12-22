@@ -1,4 +1,5 @@
 /** @jest-environment node */
+import {correctionPrompt} from '../../src/utils/ai/gateway/repairExamples';
 import fs from 'node:fs';
 import {createRecoveryBudget} from '../../src/utils/ai/gateway/recoveryBudget';
 import {execFileSync} from 'node:child_process';
@@ -352,4 +353,97 @@ test.each(['misleading','cancelled'])('a %s diagnosis cannot bypass a failed pri
     expect(driver.review).not.toHaveBeenCalled();
     expect(driver.propose).toHaveBeenCalledTimes(mode==='cancelled' ? 2 : 3);
     expect(inspect().applying).toBe(false);
+});
+
+test('a cold route receives public controls after an independent failure without promoting the rejected draft',async()=>{
+    const code=body=>({path:'/logic.ts',content:'export function scale(x:number){return '+body+';}'});
+    const workspace=[code('x+1'),{path:'/proof.test.ts',content:
+        "import {test} from 'node:test'; import assert from 'node:assert/strict'; import {scale} from './logic';"+
+        "test('scaling',()=>assert.equal(scale(3),6));"}];
+    const current={...ctx,files:workspace};
+    driver.task=openRepair(store(),current,options);
+    driver.workspace=workspace;
+    driver.focusBaseline=true;
+    const row={file:'/proof.test.ts',name:'scaling'};
+    driver.reproduce=async()=>({results:[{...row,passed:false,failureKind:'assertion',comparison:{actual:'4',expected:'6'}}]});
+    const hash='1'.repeat(64);
+    const candidate=code('6');
+    driver.independent=async({proposal})=>{
+        const status=proposal[0].content===candidate.content ? 'failed' : 'passed';
+        return {revision:hash,baseline:hash,staged:hash,environment:hash,status,reason:'measured',
+            source:'Secret oracle',seed:987654,
+            criteria:[{name:'Hidden probe',kind:'boundary',count:1,baseline:'failed',status}]};
+    };
+    driver.validate=async(draft,guard,attemptId)=>{
+        const results=[{...row,passed:true}];
+        const checks=['source','publishing','types','contracts','build','tests'].map(id=>({id,status:'passed'}));
+        const observations=collectRepairObservations({workspaceFiles:workspace,files:draft,scope:options.paths,
+            taskId:driver.task.record.id,attemptId},{checks,tests:{results}});
+        return {checks,observations,results,errors:[]};
+    };
+    const attempts=[];
+    driver.receipt=()=>({route:String(attempts.length).repeat(64),requests:1,cost:null,elapsed:1});
+    driver.propose=jest.fn(async args=>{
+        attempts.push(args);
+        if (attempts.length===1) return [candidate];
+        expect(inspect().history.best).toBeNull();
+        expect(args.workspace).toEqual(workspace);
+        expect(args.focus).toMatchObject({symbol:'scale',controlsOnly:true,rejectedSource:candidate.content});
+        const {text}=correctionPrompt({...args,source:workspace[0].content,budget:4096,goal:'Double the input'});
+        expect(text).toMatch(/publicBaselineCheck/);
+        expect(text).toMatch(/discarded implementation/);
+        expect(text).not.toMatch(/Hidden probe|Secret oracle|987654|observed":|"actual"/);
+        return [code('x*2')];
+    });
+    const {report}=await runRepairFlow(driver);
+    expect(report).toMatchObject({phase:'ready',round:2});
+    const {history}=inspect();
+    expect(history.attempts[0]).toMatchObject({verdict:'blocked',behavior:{independentOnly:true,replayed:false}});
+    expect(history.attempts[1].route).not.toBe(history.attempts[0].route);
+    expect(history.best.files).toEqual([code('x*2')]);
+    driver.task=openRepair(store(),current,{resume:driver.task.token});
+    await runRepairFlow(driver);
+    expect(driver.propose).toHaveBeenCalledTimes(2);
+});
+
+test('reconciles a single lost control after a strategy change while retaining the original edit base',async()=>{
+    const source=body=>[{path:'/logic.ts',content:'export function scale(x:number){return '+body+';}'}];
+    const workspace=[...source('x'),{path:'/proof.test.ts',content:
+        "import {test} from 'node:test'; import assert from 'node:assert/strict'; import {scale} from './logic';"+
+        "test('first',()=>assert.equal(scale(1),2));test('control',()=>assert.equal(scale(0),0));"}];
+    const resultsFor=values=>values.map((value,i)=>{
+        const expected=i===0 ? 2 : 0;
+        return {file:'/proof.test.ts',name:i===0 ? 'first' : 'control',passed:value===expected,
+            ...(value!==expected && {failureKind:'assertion',comparison:{expected:String(expected),actual:String(value)}})};
+    });
+    driver.task=openRepair(store(),{...ctx,files:workspace},options);
+    driver.workspace=workspace;
+    driver.focusBaseline=true;
+    driver.reproduce=async()=>({results:resultsFor([1,0])});
+    const drafts=['x+3','x+4','x+1','x*2'];
+    const answers=[[4,3],[5,4],[2,1],[2,0]];
+    let n=0;
+    driver.propose=jest.fn(async({workspace:base,feedback,focus})=>{
+        expect(base).toEqual(workspace);
+        if (n===3) {
+            expect(inspect().history.best).toBeNull();
+            expect(focus.examples[0].change).toBe('lost');
+            expect(focus.rejectedSource).toBe(source('x+1')[0].content);
+            expect(feedback).toContain('Preserve both groups');
+        }
+        return source(drafts[n++]);
+    });
+    driver.validate=async(draft,guard,attemptId)=>{
+        const results=resultsFor(answers[n-1]);
+        const checks=['source','publishing','types','contracts','build','tests']
+            .map(id=>({id,status:id==='tests' && n<4 ? 'failed' : 'passed'}));
+        const observations=collectRepairObservations({workspaceFiles:workspace,files:draft,scope:options.paths,
+            taskId:driver.task.record.id,attemptId},{checks,tests:{results}});
+        return {checks,observations,results,errors:n<4 ? ['failed'] : []};
+    };
+    const {report,files}=await runRepairFlow(driver);
+    expect(report.decisions.map(row=>row.action)).toEqual(['correct','change','decompose','review']);
+    expect(report.decisions[2].behavior).toMatchObject({lost:1,gained:1,unresolved:0});
+    expect(files).toEqual(source('x*2'));
+    expect(inspect().history.best.files).toEqual(files);
 });

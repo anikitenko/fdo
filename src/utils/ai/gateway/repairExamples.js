@@ -1,3 +1,4 @@
+import {numericGuidance} from './repairBehavior';
 import {parse} from '@babel/parser';
 import generatorModule from '@babel/generator';
 import {cloneNode, traverseFast} from '@babel/types';
@@ -146,7 +147,7 @@ function example(row, file, files, draft, limits) {
 
 // Never widen an approved test excerpt to the entire test. A manually supplied
 // copy already occupies reference budget and is not serialized again.
-export function focusedFailure({workspace, files, results, selection, references=[], coverageByTest, limits}) {
+export function focusedFailure({workspace, files, results, selection, references=[], coverageByTest, limits, previousPass}) {
     const targets = files.filter(file=>file.path!=='/SKILL.md');
     const failed = results?.filter(row=>row.passed===false && !row.todo && !row.skipped) || [];
     if (targets.length!==1 || !failed.length) return {reason:'missing'};
@@ -181,7 +182,9 @@ export function focusedFailure({workspace, files, results, selection, references
             try { item = example(row,file,workspace,draft,limits); }
             catch { item = {reason:'unsupported'}; }
             if (!item.symbol) { reason=item.reason; continue; }
-            examples.push({...item,check:observation?.check,measured,manual});
+            const previous = previousPass?.(row);
+            examples.push({...item,check:observation?.check,measured,manual,
+                ...(previous!==undefined && {change:previous ? 'lost' : 'unresolved'})});
         }
     }
     if (!examples.length || !examples.every(e=>e.symbol===examples[0].symbol)) return {reason, comparisons};
@@ -221,6 +224,23 @@ export function focusedFailure({workspace, files, results, selection, references
     catch { /* Strategy hints are optional. */ }
     return {path:draft.path, symbol:first.symbol, examples, invariants, originalChecks:[...originalChecks], operations, comparisons:unresolved, reason:first.reason,
         verified:first.verified, before:first.before, bytes:first.bytes, measured:first.measured};
+}
+
+// A failed independent check has no public failing operands. Reuse only
+// the approved scope and public controls established at reproduction.
+export function publicControls(baseline, files) {
+    if (!baseline?.verified || !baseline.symbol) return;
+    const file = files.find(item=>item.path===baseline.path);
+    if (!file || bytes(file.content)>64000) return;
+    try {
+        const node = locate(file,baseline.symbol);
+        if (!node) return;
+        return {path:file.path,symbol:baseline.symbol,controlsOnly:true,reason:'missing',
+            operations:observedOperations(node.declaration.body),
+            examples:baseline.examples.map(({test,line,input,literal,expected,original})=>
+                ({test,line,input,literal,expected,original})),
+            invariants:baseline.invariants,originalChecks:baseline.originalChecks};
+    } catch { return; }
 }
 
 // Only this function can splice model output into the draft. Reject any
@@ -270,14 +290,33 @@ export function correctionPrompt({focus, source, goal, feedback, budget}) {
     const measure = parts => bytes(JSON.stringify(parts.join('\n')));
     let omitted = 0, included = 0;
     for (const item of focus.examples) {
-        const evidence = JSON.stringify({
+        const evidence = JSON.stringify(focus.controlsOnly ? {
+            publicBaselineCheck:safeBriefText(item.test), line:item.line, originalCheck:item.original,
+            baselineInput:item.input || item.literal, expected:item.expected,
+            status:'Public check passed on rejected attempt. Preserve this behavior.',
+        } : {
             check:safeBriefText(item.test), line:item.line, function:focus.symbol,
             attribution:item.measured ? 'coverage and direct call' : 'direct import and call, cause uncertain',
-            observed:item.actual, expected:item.expected, replayedInput:item.input, literalArguments:item.literal,
+            ...(focus.discarded && {source:'discarded attempt'}),
+            change:item.change, observed:item.actual, expected:item.expected, replayedInput:item.input, literalArguments:item.literal,
             reduction:item.reason || 'same assertion reproduced', originalCheck:item.original,
         });
         if (measure([...lines,evidence])<=budget) { lines.push(evidence); included++; }
         else omitted++;
+    }
+    for (const item of focus.baselineControls || []) {
+        const constraint = JSON.stringify({originalConstraint:item.input || item.literal,
+            expected:item.expected,originalCheck:item.original});
+        if (measure([...lines,constraint])<=budget) lines.push(constraint);
+        else omitted++;
+    }
+    for (const item of focus.examples) {
+        for (const probe of item.probes || []) {
+            const data = JSON.stringify({localCounterexample:probe,diagnosticOnly:true,
+                source:focus.discarded ? 'discarded attempt' : 'current draft'});
+            if (measure([...lines,data])<=budget) lines.push(data);
+            else omitted++;
+        }
     }
     for (const pair of focus.comparisons || []) {
         const original = JSON.stringify({check:safeBriefText(pair.test), observed:pair.actual,
@@ -286,20 +325,25 @@ export function correctionPrompt({focus, source, goal, feedback, budget}) {
         else omitted++;
     }
     for (const check of focus.originalChecks || []) {
-        const original = JSON.stringify({alreadyPassingCheck:check});
+        const original = JSON.stringify(focus.discarded ? {passedOnDiscardedAttempt:check} : {alreadyPassingCheck:check});
         if (measure([...lines,original])<=budget) lines.push(original);
         else omitted++;
     }
     if (focus.rejectedSource && focus.rejectedSource!==source) {
         const prior = JSON.stringify({rejectedImplementation:focus.rejectedSource,
-            status:'Failed protected checks. Use this as evidence only. Preserve the fixes while correcting the remaining failures.'});
+            status:focus.controlsOnly ? 'Public checks passed. Independent verification failed. Evidence only.' :
+                'Failed protected checks. Use this as evidence only. Preserve the fixes while correcting the remaining failures.'});
         if (measure([...lines,prior])<=budget) lines.push(prior);
         else omitted++;
     }
     for (const [input,expected] of focus.invariants || []) {
-        const invariant = JSON.stringify({alreadyPassing:input,expected});
+        const invariant = JSON.stringify(focus.discarded ? {passedOnDiscardedAttempt:input,expected} : {alreadyPassing:input,expected});
         if (measure([...lines,invariant])<=budget) lines.push(invariant);
         else omitted++;
+    }
+    if (focus.verified && focus.discarded===undefined) {
+        const guidance = numericGuidance(focus);
+        if (guidance && measure([...lines,guidance])<=budget) lines.push(guidance);
     }
     if (!included || measure(lines)>budget) {
         throw Object.assign(new Error('The required function, failure evidence and reply do not fit. ' +

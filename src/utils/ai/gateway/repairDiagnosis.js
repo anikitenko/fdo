@@ -72,6 +72,7 @@ export function diagnosisInput(rows,focus,round) {
         '{"causes":[{"cause":"<cause>","supports":["E1"],"contradicts":[]}],"uncertainty":"<level>","alternative":"<alternative>","verify":{"observation":"E1","expect":"pass","preserve":"all"}}',
         'Choose 1-3 causes from '+causes.join(', ')+'. Uncertainty: low, medium or high.',
         'Choose one alternative from '+Object.keys(alternatives).join(', ')+'. If unsupported choose clarify.',
+        'Use exact strings from those lists, with no extra fields. supports and contradicts are arrays of keys like ["E1"]. Use [] when there is no counterevidence.',
         'Each cause needs a failing observation as support. Cite any counterevidence. Verify one supported failure by rerunning it while preserving all protected checks.',
         'Compare failed inputs with passing controls [inputs, expected]. Choose a specific mechanism consistent with both. Operations show syntax only. An acceptance failure means private checks failed after visible tests passed.',
         JSON.stringify({facts,passingControls,operations:focus?.operations?.filter(op=>/^(?:[+*/%-]{1,2}|BigInt|Number|String|parseInt|parseFloat|\.(?:round|floor|ceil|trunc|pow|toFixed|toPrecision|filter|map|reduce|sort|slice))$/.test(op)).slice(0,16)}),
@@ -82,11 +83,16 @@ export function diagnosisInput(rows,focus,round) {
 export function parseDiagnosis(text,observations) {
     if (typeof text!=='string' || Buffer.byteLength(text)>4096) return;
     try {
+        // One Markdown envelope is unambiguous. Never search surrounding
+        // prose for JSON or silently discard a second response.
+        const fenced = /^\x60{3}(?:json)?[ \t]*\r?\n([\s\S]*?)\r?\n\x60{3}$/i.exec(text.trim());
+        if (fenced) text=fenced[1];
         rejectDuplicateKeys(text);
         const result=response.parse(JSON.parse(text));
         const known=new Map(observations.map(row=>[row.key,row.outcome]));
         if (known.get(result.verify.observation)!=='failed' ||
             !result.causes[0].supports.includes(result.verify.observation)) return;
+        if (new Set(result.causes.map(row=>row.cause)).size!==result.causes.length) return;
         for (const {supports,contradicts} of result.causes) {
             const ids=[...supports,...contradicts];
             if (new Set(ids).size!==ids.length || ids.some(id=>!known.has(id)) ||

@@ -1,3 +1,4 @@
+import {behaviorSchema} from './repairBehavior';
 import {maskPromptSecrets, MASKED_SECRET} from './promptSecrets';
 import fs from 'node:fs';
 import path from 'node:path';
@@ -43,6 +44,7 @@ const forecast = z.strictObject({
     limit:z.enum(['context','request','time','token','estimated cost','permission']).optional(),
 });
 const stepDecision = z.strictObject({
+    behavior:behaviorSchema.optional(),
     round:count, action:z.enum(['correct','restore','change','decompose','diagnose','pause','stop','review']),
     cause:z.union([recoveryReason,z.enum(['progress','new-stage','first','regression','patch','cycle','stalled','separable','uncertain','passed'])]),
     remaining:count, broken:count, independentFailures:count.optional(), checkpoint:count.optional(), delta:z.strictObject(spend).optional(), forecast:forecast.optional(),
