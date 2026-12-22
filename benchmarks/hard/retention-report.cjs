@@ -84,6 +84,10 @@ function aggregate(reports, route, fingerprint) {
                         assert.equal(r.group, [family, variant, gap, days].join('/'));
                         assert.equal(r.budget, plan.probeCap);
                         assert.equal(r.advised, r.arm === 'learning' && h.recalled);
+                        if (r.application) {
+                            assert.ok(r.advised && r.arm === 'learning');
+                            assert.equal(r.application.checks === 'passed', r.success);
+                        }
                         assert.equal(r.success, r.status === 'pass');
                         assert.equal(r.success, r.submissions.at(-1)?.status === 'pass');
                     }
@@ -110,6 +114,8 @@ function aggregate(reports, route, fingerprint) {
             recalled,
             full,
             count,
+            application: group.find((r) => r.family === family && r.variant === variant && r.arm === 'learning')
+                .application,
             outcomes: Object.fromEntries(
                 group.filter((r) => r.family === family && r.variant === variant).map((r) => [r.arm, r.status]),
             ),

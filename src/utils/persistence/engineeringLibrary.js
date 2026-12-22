@@ -278,7 +278,7 @@ export function engineeringLibrary(client, services) {
                 }
                 return;
             }
-            return {text:lessonText(source.proof.kind,true),scope:audience,valid};
+            return {text:lessonText(source.proof.kind,true),scope:audience,kind:source.proof.kind,valid};
         };
         for (const entry of state.entries) {
             const result=candidate(scope,entry.id,'Workspace');

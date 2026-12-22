@@ -1,3 +1,4 @@
+import {assessApplication} from './knowledgeApplication.cjs';
 import {strategyHistory,strategyRecord} from './repairRanking';
 import {parse} from '@babel/parser';
 import {traverseFast} from '@babel/types';
@@ -56,6 +57,26 @@ function classify(node) {
     });
     if (exponent && calls.has('Number') && (calls.has('toString') || calls.has('String')) &&
         ((scaled && (integer || calls.has('BigInt'))) || (calls.has('repeat') && calls.has('slice')))) return 'decimal';
+}
+
+// A permitted technique is a hypothesis. Report resemblance separately
+// from proof that this exact candidate satisfies the current contract.
+export function checkApplication({lesson,config,files,workspace,evidence,suitePassed,publicFailure}) {
+    try {
+        if (!lesson?.valid() || !verifiedKind.safeParse(lesson.kind).success || !config?.contract ||
+            !config.revision || config.revision!==evidence?.revision ||
+            evidence.baseline!==workspaceRevision(workspace) ||
+            evidence.staged!==workspaceRevision([...new Map([...workspace,...files].map(f=>[f.path,f])).values()])) return;
+        const {path,symbol}=config.contract;
+        const targets=files.filter(f=>f.path===path);
+        if (targets.length!==1) return;
+        const observed=classify(declaration(targets[0],symbol));
+        const measured=evidence.reason==='measured' && evidence.criteria?.length>0;
+        return assessApplication({expected:lesson.kind,observed,
+            passed:suitePassed && measured && evidence.status==='passed' &&
+                evidence.criteria.every(c=>c.status==='passed'),
+            failed:publicFailure || (measured && evidence.status==='failed')});
+    } catch { /* No attribution when a source, grant or check cannot be validated. */ }
 }
 
 function attribution(files,contract,history,kind) {

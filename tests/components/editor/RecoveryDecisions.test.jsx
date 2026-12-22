@@ -84,3 +84,19 @@ test('a learned correction shows the default, measured uncertainty, price and ev
     expect(screen.getByText(/Completion range 60–100%/)).toBeVisible();
     expect(screen.getByText(/Evidence · 0123456789ab/)).toBeVisible();
 });
+
+test.each([
+    ['matched','failed',/resembles the reviewed technique/,/Current checks found a failure/],
+    ['different','passed',/uses a different technique/,/passed the current tests/],
+    ['unknown','unverified',/could not recognize/,/Verification is incomplete/],
+])('Review keeps technique %s separate from checks %s',(technique,checks,description,outcome)=>{
+    const ready=checks==='passed';
+    render(<RepairChecks report={{phase:ready?'ready':'blocked',round:1,baseline:'failing',
+        gates:[],application:{technique,checks}}}/>);
+    if(ready)fireEvent.click(screen.getByRole('button',{name:'Validated proposal · ready for review'}));
+    const toggle=screen.getByRole('button',{name:'Reviewed knowledge'});
+    expect(toggle).toHaveAttribute('aria-expanded','false');
+    fireEvent.click(toggle);
+    expect(screen.getByText(description)).toBeVisible();
+    expect(screen.getByText(outcome)).toBeVisible();
+});

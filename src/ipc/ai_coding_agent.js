@@ -3,6 +3,7 @@ import {createCodingContext} from '../utils/ai/gateway/codingContext';
 import {checkPublishingWorkspace} from '../utils/plugins/publishing/publishingWorkspace';
 import {reviewPolicy, authorizedPeers, reviewResponse} from '../utils/ai/gateway/reviewSession';
 import {createRepairGuard} from '../utils/ai/gateway/repairGuard';
+import {checkApplication} from '../utils/ai/gateway/verifiedLessons';
 import {assertIndependentCurrent, checkIssueReceipt, independentVerifier, readContract, saveIndependentReceipt} from '../utils/ai/gateway/independentVerification';
 import {diagnoseRepair} from '../utils/ai/gateway/repairDiagnosis';
 import {runRepairFlow} from '../utils/ai/gateway/repairFlow';
@@ -1252,6 +1253,7 @@ async function executeCodingPrompt(metrics, event, requestId, assistantInfo, pro
         const access = (editorContext || (repairGrant && repairTask?.record.repair.contract)) &&
             (await import('./codingMemory')).editorContextAccess(event);
         let usedLesson=false,learningCapture,declinedMemory=false,omitted;
+        let dispatchedLesson, previousLesson;
         const repairModels=new Set();
         if (repairGrant) updateActiveCodingRequest(requestId,{repairModels});
         if (access && verifiedOnly) {
@@ -1262,6 +1264,9 @@ async function executeCodingPrompt(metrics, event, requestId, assistantInfo, pro
             let validator;
             try { validator = createInstalledSdkValidator(files); } catch { /* No SDK-backed references. */ }
             const assemble = createCodingContext({
+                onLessonDispatch:lesson=>{ dispatchedLesson=lesson; },
+                priorApplication:kind=>previousLesson?.lesson.kind===kind && previousLesson.lesson.valid() ?
+                    previousLesson.result : undefined,
                 files, intent, verifiedOnly, sdkEvidence, primary: assistantInfo, resumed: editorContext.resumed,
                 dispatch: (capture, trace) => {
                     if (trace?.external) usedLesson=true;
@@ -1672,6 +1677,16 @@ async function executeCodingPrompt(metrics, event, requestId, assistantInfo, pro
                 let transports=recovery.balance().transports;
                 const flow = await runRepairFlow({
                     task:repairTask, workspace:workspaceFiles, destination:revisionOf([destination, assistantInfo.routing]),
+                    checkKnowledge:options=>{
+                        const lesson=dispatchedLesson;
+                        previousLesson=undefined;
+                        if (!lesson || !verifiedOnly || declinedMemory || !access?.current()) return;
+                        const config=readContract(app.getPath('userData'),repairTask.record.workspace);
+                        if (config.revision!==repairTask.record.repair.contract) return;
+                        const result=checkApplication({...options,lesson,config,workspace:workspaceFiles});
+                        if (result) previousLesson={lesson,result};
+                        return result;
+                    },
                     rankingEvidence:async()=>{
                         const {contract,policy:checkedPolicy,paths,migrateGuide}=repairTask.record.repair;
                         if (!access || !contract || !checkedPolicy || policy || assistantInfo.routing?.enabled)
@@ -1708,6 +1723,7 @@ async function executeCodingPrompt(metrics, event, requestId, assistantInfo, pro
                     probeDomain: files => runPluginWorkspaceTests(files,{restricted:true,timeoutMs:10000}),
                     reproduce: files => runPluginWorkspaceTests(Object.fromEntries(files.map(file => [file.path, file.content])),testOptions),
                     propose: async options => {
+                        dispatchedLesson=undefined;
                         updateActiveCodingRequest(requestId,{rankingValid:options.rankingValid});
                         let parsed;
                         try { parsed=parseAiWorkspacePlanResponse(await generate(options)); }

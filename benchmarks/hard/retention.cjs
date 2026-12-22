@@ -6,6 +6,8 @@ const { fingerprint, trial } = require('./run.cjs');
 const { withMemory } = require('./memory.cjs');
 const { summary, arms } = require('./metrics.cjs');
 const { pairs, distractions } = require('./conventions.cjs');
+const { publicBehavior } = require('./grade.cjs');
+const { signature, transferPlan } = require('../../src/utils/ai/gateway/knowledgeApplication.cjs');
 const { offline, openrouter, codex } = require('./solvers.cjs');
 const plan = require('./retention.json');
 
@@ -38,20 +40,44 @@ async function snapshot(api, [train, probe], result, replay, [gap, days]) {
     assert.equal(replay.slice(0, gap).length, gap);
     return withMemory(api, async (memory) => {
         assert.deepEqual(await memory.recall(probe), []);
-        const text = await memory.learn(train, result);
+        // Persist only a digest of the public operation, alongside the approved
+        // decision. No reference patch, field position or private trace is used.
+        let stamp;
+        if (result.success)
+            publicBehavior(train, (sample) => {
+                stamp = signature(sample, result.edit.operation, digest);
+            });
+        const text = await memory.learn(train, result, false, stamp);
         let stored = 0;
         for (const entry of replay.slice(0, gap)) {
             if (await memory.learn(entry.task, entry.result, true)) stored++;
         }
         const count = await memory.reopen(days);
-        const learning = await memory.recall(probe);
+        const reviewed = await memory.recall(probe, true);
+        const learning = reviewed.map((d) => d.text);
         // Fail closed on unrelated recall. A missing lesson stays in the denominator.
         assert.ok(!learning.length || (text && learning.length === 1 && learning[0] === text));
+        let application;
+        if (reviewed.length === 1) {
+            const [technique, role, ...extra] = reviewed[0].text.split(' using ');
+            if (technique && role && !extra.length)
+                publicBehavior(probe, (sample) => {
+                    application = transferPlan({
+                        expected: reviewed[0].evidence,
+                        sample,
+                        digest,
+                        operations: probe.ports.map((p) => p.name),
+                        fields: probe.slots,
+                        role,
+                    });
+                });
+        }
         await memory.clear();
         assert.equal(await memory.reopen(), 0);
         assert.deepEqual(await memory.recall(probe), []);
         return {
             learning,
+            application,
             record: { gap, days, stored, full: gap - stored, count, recalled: learning.length === 1 },
         };
     });
@@ -93,7 +119,7 @@ async function study(api, solver, families, checkpoints) {
             // Reverse checkpoint order for the second history. Rotate arm order.
             const schedule = variant ? [...checkpoints].reverse() : checkpoints;
             for (const point of schedule) {
-                const { learning, record } = await snapshot(api, pair, result, replay, point);
+                const { learning, application, record } = await snapshot(api, pair, result, replay, point);
                 const { gap, days } = record;
                 history.push({ family, variant, ...record });
                 const start = (family + 2 * variant + checkpoints.indexOf(point)) % arms.length;
@@ -102,6 +128,7 @@ async function study(api, solver, families, checkpoints) {
                     const { edit: submitted, ...r } = await trial(api, pair[1], solver, plan.probeCap, {
                         arm,
                         advice,
+                        application: advice.length ? application : undefined,
                     });
                     calls += r.calls;
                     rows.push({

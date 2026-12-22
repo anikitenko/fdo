@@ -1,7 +1,7 @@
 /** @jest-environment node */
 import {rankStrategies} from '../../src/utils/ai/gateway/repairRanking';
 import {scenario} from '../evaluation/repairRankingReplay';
-import {verifiedRepair, targetEvidence} from '../../src/utils/ai/gateway/verifiedLessons';
+import {checkApplication, verifiedRepair, targetEvidence} from '../../src/utils/ai/gateway/verifiedLessons';
 import {revisionOf,testIdentity} from '../../src/utils/ai/gateway/repairHistory';
 import {workspaceRevision} from '../../src/utils/ai/gateway/coreTasks';
 import {randomUUID} from 'node:crypto';
@@ -367,4 +367,19 @@ test('a single withdrawal reverses a borderline preference across reviewed SQLit
     expect(decide(await lookup({ranking:true}))).toMatchObject({selected:'correct',reason:'cold'});
     await view();
     expect(decide(await lookup({ranking:true}))).toMatchObject({selected:'correct',reason:'uncertain'});
+});
+
+test('a reviewed technique is checked against exact current bytes, independently of the verdict',()=>{
+    const e=experiment();
+    const evidence=e.repair.flow.independent;
+    const input={lesson:{valid:()=>true,kind:'normalization'},config,files:e.proposal,workspace:e.before,evidence,suitePassed:true};
+    expect(checkApplication(input)).toEqual({technique:'matched',checks:'passed'});
+    expect(checkApplication({...input,evidence:{...evidence,status:'failed'}})).toEqual({technique:'matched',checks:'failed'});
+    expect(checkApplication({...input,suitePassed:false,publicFailure:true})).toEqual({technique:'matched',checks:'failed'});
+    expect(checkApplication({...input,evidence:{...evidence,status:'skipped'}}).checks).toBe('unverified');
+    expect(checkApplication({...input,lesson:{...input.lesson,kind:'decimal'}})).toEqual({technique:'different',checks:'passed'});
+    for(const stale of [{files:[source]},{workspace:files},{lesson:{...input.lesson,valid:()=>false}},
+        {lesson:{...input.lesson,kind:'untrusted'}},{config:{...config,revision:'other'}},{evidence:undefined}]){
+        expect(checkApplication({...input,...stale})).toBeUndefined();
+    }
 });

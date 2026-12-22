@@ -50,7 +50,7 @@ async function withMemory(api, work) {
                 assert.ok(!state.error && state.enabled);
                 return state.count;
             },
-            async learn(task, result, allowFull = false) {
+            async learn(task, result, allowFull = false, evidence = 'Passed isolated checks') {
                 if (!result.success) return;
                 const port = task.ports.find((x) => x.name === result.edit.operation);
                 const field = task.slots.find((x) => x.name === result.edit.field);
@@ -64,7 +64,7 @@ async function withMemory(api, work) {
                             text,
                             context: task.topic,
                             applies: task.topic,
-                            evidence: 'Passed isolated checks',
+                            evidence,
                             rationale: 'Preserve the integration contract',
                             alternatives: 'Other local bindings',
                             reconsider: 'Protocol migration',
@@ -76,13 +76,16 @@ async function withMemory(api, work) {
                 assert.ok((await read()).entries.some((e) => e.history.at(-1).decision?.text === text));
                 return text;
             },
-            async recall(task) {
+            async recall(task, includeEvidence = false) {
                 const state = await read();
                 assert.ok(!state.error && state.enabled);
                 const rows = api.decisionReferences({ state, intent: task.issue, host, sdk });
                 return rows
                     .filter((r) => !r.changes.length)
-                    .map((r) => state.entries.find((e) => e.id === r.id).history.at(-1).decision.text);
+                    .map((r) => {
+                        const decision = state.entries.find((e) => e.id === r.id).history.at(-1).decision;
+                        return includeEvidence ? decision : decision.text;
+                    });
             },
             async clear() {
                 await write({ op: 'clear' });

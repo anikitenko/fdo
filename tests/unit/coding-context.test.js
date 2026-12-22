@@ -187,3 +187,32 @@ test('verified guidance has single-dispatch permission, separate from ordinary m
     library.mockRejectedValueOnce(new Error('Storage failed'));
     expect((await assemble(input)).prompt).toBe(prompt);
 });
+
+test('only approved current dispatches can activate application checks and an authorized follow-up',async()=>{
+    const lesson={kind:'decimal',text:'Approved summary',scope:'Workspace',valid:jest.fn(()=>true)};
+    const onLessonDispatch=jest.fn();
+    const {assemble,config,ask}=setup({verifiedOnly:'policy',library:async()=>lesson,dispatch:jest.fn(),
+        onLessonDispatch,priorApplication:()=>({checks:'failed',technique:'matched'})});
+    config.state.capture='learning';
+    ask.mockResolvedValueOnce(false);
+    const denied=await assemble(input);
+    expect(denied.prompt).toBe(prompt);
+    denied.verify(3000);
+    denied.dispatched();
+    expect(onLessonDispatch).toHaveBeenCalledWith(undefined);
+    onLessonDispatch.mockClear();
+    const approved=await assemble(input);
+    expect(approved.prompt).toContain('The last draft used a similar technique');
+    expect(approved.prompt).toContain(lesson.text);
+    expect(onLessonDispatch).not.toHaveBeenCalled();
+    approved.verify(3000);
+    approved.dispatched();
+    approved.dispatched();
+    expect(onLessonDispatch).toHaveBeenCalledTimes(1);
+    expect(onLessonDispatch).toHaveBeenCalledWith(lesson);
+    const stale=await assemble(input);
+    lesson.valid.mockReturnValue(false);
+    expect(()=>stale.verify(3000)).toThrow(/expired/);
+    stale.dispatched();
+    expect(onLessonDispatch).toHaveBeenCalledTimes(1);
+});

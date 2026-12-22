@@ -11,6 +11,7 @@ const {
     instruction,
     uncertaintyInstruction,
 } = require('../../src/utils/ai/gateway/bindingEvidence.cjs');
+const { assessApplication } = require('../../src/utils/ai/gateway/knowledgeApplication.cjs');
 const { searchCandidates } = require('../../src/utils/ai/gateway/candidateSearch.cjs');
 const { classifyProposal } = require('../../src/utils/ai/gateway/proposalFailure.cjs');
 const { offline, openrouter, codex } = require('./solvers.cjs');
@@ -29,6 +30,7 @@ function fingerprint(api) {
         '../../src/utils/ai/gateway/structuredRepair.cjs',
         '../../src/utils/ai/gateway/bindingEvidence.cjs',
         '../../src/utils/ai/gateway/contractInference.cjs',
+        '../../src/utils/ai/gateway/knowledgeApplication.cjs',
         '../../src/utils/ai/gateway/semanticRepair.cjs',
         '../../src/utils/ai/gateway/candidateSearch.cjs',
         '../../src/utils/plugins/security/pluginAssistantIsolation.js',
@@ -106,8 +108,9 @@ function baseline(task) {
     };
 }
 
-async function trial(api, task, solver, maxRequestsPerTask, { arm = 'recovery', advice = [] } = {}) {
+async function trial(api, task, solver, maxRequestsPerTask, { arm = 'recovery', advice = [], application } = {}) {
     const limit = cap(maxRequestsPerTask);
+    if (arm !== 'learning' || advice.length !== 1) application = undefined;
     const solve = solver.forTask?.(limit) ?? solver;
     const base = baseline(task),
         attempts = [],
@@ -129,6 +132,14 @@ async function trial(api, task, solver, maxRequestsPerTask, { arm = 'recovery', 
         calls,
         edit,
         semanticRetries,
+        ...(application && {
+            application: assessApplication({
+                expected: application.technique,
+                observed: edit?.operation ?? submissions.at(-1)?.operation,
+                passed: status === 'pass',
+                failed: submissions.length > 0 && status !== 'pass',
+            }),
+        }),
         localEvaluations,
         synthesized,
         failures: attempts.map((a) => a.failure),
@@ -147,7 +158,14 @@ async function trial(api, task, solver, maxRequestsPerTask, { arm = 'recovery', 
         if (solve.available?.() === false) return result('transport');
         calls++;
         let edit;
-        const input = structuredClone({ ...base, advice, attempts, feedback, ...(contrast && { contrast }) });
+        const input = structuredClone({
+            ...base,
+            advice,
+            ...(application && { application }),
+            attempts,
+            feedback,
+            ...(contrast && { contrast }),
+        });
         try {
             edit = await solve(input);
         } catch (error) {

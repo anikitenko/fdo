@@ -64,7 +64,7 @@ export function recoveryFacts(flow, observations) {
 }
 
 export async function runRepairFlow({task, workspace, destination, assertActive, authorize,
-    selection, references, budget, rankingEvidence, independent, diagnose, review, focusBaseline=false, probeDomain, reproduce, propose, validate, canRecover, publish = () => {}, receipt = () => undefined}) {
+    selection, references, budget, rankingEvidence, checkKnowledge, independent, diagnose, review, focusBaseline=false, probeDomain, reproduce, propose, validate, canRecover, publish = () => {}, receipt = () => undefined}) {
     const saved = task.record.repair;
     let flow = saved.flow || {round:0, destination, baseline:'pending', gates:[], ...zero};
     const transition = (phase, patch = {}, repair = {}) => {
@@ -309,7 +309,10 @@ export async function runRepairFlow({task, workspace, destination, assertActive,
                 observations:result.observations, receipt:state.receipt,
             }, candidate, state.baselineChecks);
             const attempt = history.attempts.at(-1);
+            const application = !resumed && checkKnowledge ? checkKnowledge({files,evidence,suitePassed,
+                publicFailure:!!visible?.some(([,ok])=>!ok)}) : undefined;
             const measurements = {
+                application,
                 ...difference(state.baselineChecks, attempt.executed), independent:evidence, gates, rolledBack:false,
                 measured:Boolean(attempt.executed), suite:testExecutionFingerprint(result.results) || undefined,
             };

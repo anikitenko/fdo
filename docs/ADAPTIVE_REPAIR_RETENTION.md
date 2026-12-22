@@ -67,3 +67,32 @@ OpenRouter had eight length-limited completions, eight body timeouts and two oth
 Offline, all eight decisions survived the 30-day checkpoints, including under capacity pressure. None survived the 91-day expiry control. The deterministic lexical solver passed 2/8 in each arm at every checkpoint. The original hard suite retained 264/576 successes and unchanged metrics. The separate [Rose Calculator control](assets/adaptive-repair/rose-retention.json) passed with one provider call per route, automatic verification, close, reopen and workspace restoration. OpenRouter used local decimal-coefficient synthesis and gained five checks.
 
 This pilot shows that Codex could follow both incompatible policies after recall. It cannot establish a general release gain. The controls lack local policy by design, there are only two live families, and transport interruptions affect comparisons. Keep #147 and #136 open. Test unseen convention changes and stale guidance next, alongside the [SDK example proposal](SDK_EXAMPLE_BENCHMARK_PROPOSAL.md).
+
+## Verified knowledge application · protocol 2
+
+The new question is whether the next repair uses an appropriate operation **and** binds the correct input. The request caps, paired histories, public input and timing schedule are unchanged. Only Recovery with learning can receive an application hint.
+
+After a successful training repair, FDO saves a digest of the public operation's return values and state transitions with the reviewed decision. On recall, it repeats the same probes against the new public operations. A unique, stable match identifies a possible operation. A tie, incomplete trace or unstable result supplies no preference. The solver still has to match the reviewed input role to the current field declarations. Neither reference edits nor private test cases enter this comparison. The saved digest stays local. The [record](assets/adaptive-repair/hard-application.json) separates technique matches from verified outcomes. A correct operation on the wrong input still fails.
+
+### What this means in FDO
+
+In the editor, open **Review → Validated proposal → Reviewed knowledge** to compare the technique with the current checks. The AI Gateway recognizes reviewed decimal and text normalization techniques in exported functions. It checks permission at dispatch, the lesson's validity, contract revision and exact workspace and candidate snapshots before attributing an outcome. A retry can use a short explanation of the failure after fresh authorization. Neither an algorithm match nor an earlier success can approve a patch. A different implementation can still pass.
+
+The synthetic study has a trusted sampler for its public clients. The editor uses static recognition and the existing independent verifier. It does not run arbitrary workspace operations to collect signatures. The [Rose control](assets/adaptive-repair/rose-application.json) used fresh profiles with no reviewed lesson. Both routes verified, applied, closed, reopened and restored in one repair request each without manual guidance. OpenRouter used local decimal-coefficient synthesis, gaining four checks. This covers the repair path separately from knowledge transfer.
+
+### Repeated live comparison · 22 December 2026
+
+Both routes learned all four training policies and recalled all four at both checkpoints. Codex used 36 requests. OpenRouter used 38, including two training retries after timeouts. Every follow-up had exactly one request. No manual hints or post-run retries were used.
+
+| Route | Checkpoint | Context only | Adaptive recovery | Recovery with learning | After forgetting | Families where learning passed both policies |
+| --- | --- | ---: | ---: | ---: | ---: | ---: |
+| Codex gpt-6.1-sol | Immediate | 0/4 | 0/4 | 4/4 | 0/4 | 2/2 |
+| Codex gpt-6.1-sol | 32 tasks and 30 simulated days | 0/4 | 0/4 | 4/4 | 0/4 | 2/2 |
+| openrouter/free | Immediate | 0/4 | 1/4 | 1/4 | 0/4 | 0/2 |
+| openrouter/free | 32 tasks and 30 simulated days | 0/4 | 0/4 | 2/4 | 0/4 | 1/2 |
+
+Codex matched the technique and passed all eight learning probes. OpenRouter matched the operation in all six completed learning proposals. Three passed. On both journal probes for the earliest-position policy it used the shipment lot instead of the crate identifier. On the immediate form-encoding probe it used the secondary name instead of the official name. Adaptive recovery passed that same case. The two learning calls under the other journal policy timed out. Across all 32 OpenRouter follow-ups, five timed out and seven reached the output limit.
+
+For OpenRouter, learning had three paired wins, one loss and four ties against adaptive recovery. It had three wins, zero losses and five ties against forgetting. Both checkpoints reuse the same four histories. The earlier protocol scored 7/8 for Codex and 3/8 for OpenRouter with learning, including interruptions. The repeats cannot isolate the causal effect of application hints. In particular, OpenRouter's overall learning score was unchanged.
+
+Offline, the lexical solver still passed 2/8 per arm at every checkpoint. All eight lessons survived day 30 and none survived day 91. The original hard suite retained 264/576 successes. The separate 400-group offline study recorded zero unsafe outcomes and missed its adoption threshold. Keep #147 and #136 open. Next, test field-role evidence from public callers on unseen policies, including stale and contradictory examples. Report uncertainty when the available declarations cannot resolve the choice.

@@ -49,6 +49,8 @@ jobs:
         run: node scripts/check-adaptive-benchmark.cjs ci
       - name: Verify paired cross-file repair fixtures offline
         run: npm run test:repair-hard
+      - name: Verify SDK example review and repair controls offline
+        run: node --test benchmarks/sdk-examples/check.cjs
       - name: Check dependency security and deprecations
         run: npm run check:dependencies
       - name: Check host contract backward compatibility

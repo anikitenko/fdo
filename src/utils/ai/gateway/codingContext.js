@@ -1,3 +1,4 @@
+import {applicationInstruction} from './knowledgeApplication.cjs';
 import {dispatchEvidence, guideDigest} from '../../persistence/evidenceLineage';
 import {matchingFailures} from '../../persistence/failureGroups';
 import {registryPolicyRevision} from '../../persistence/repairOutcomes';
@@ -68,7 +69,7 @@ function label(assistant) {
 // One session per editor invocation, never cached by model, chat or workspace.
 // The original prompt remains an indivisible required item throughout recovery.
 export function createCodingContext({files, intent, targets, primary, read, library, verifiedOnly, current, configured, localOnly,
-    validator, host, publish, ask, inspect, dispatch, resumed, currentSkills, currentSdk, sdkEvidence = new Set(), semantic = true}) {
+    validator, host, publish, ask, inspect, dispatch, onLessonDispatch, priorApplication, resumed, currentSkills, currentSdk, sdkEvidence = new Set(), semantic = true}) {
     const permissions = new Map();
     let reviewedConflict;
     const pinned = destination(primary);
@@ -116,7 +117,7 @@ export function createCodingContext({files, intent, targets, primary, read, libr
         // Until every recipient has independent consent, keep the whole route clean.
         const isolated = !routed && !primary.routing?.enabled && destination(assistant) === pinned;
         let state, lesson;
-        let sent = false, includeLesson = false;
+        let sent = false, includeLesson = false, verifiedDispatch = false;
         let withheld = 'editor context changed';
         if (items.some(item => item.reason === 'requires SDK guide review')) {
             withheld = 'requires SDK guide review';
@@ -214,7 +215,13 @@ export function createCodingContext({files, intent, targets, primary, read, libr
                 continue;
             }
             const header = block ? '' : '\n\n' + precedence;
-            const part = header + '\n' + JSON.stringify({source: candidate.source, scope: candidate.scope, evidence: text});
+            let part = header + '\n' + JSON.stringify({source: candidate.source, scope: candidate.scope, evidence: text});
+            if (verifiedOnly && candidate.source==='library' && ['decimal','normalization'].includes(lesson?.kind)) {
+                // A fresh grant and a current matching source are still required
+                // below. No previous excerpt or private counterexample is reused.
+                const instruction='\n'+applicationInstruction(priorApplication?.(lesson.kind));
+                if (bytes(block+part+instruction)<=Math.min(12000,budget-required)) part+=instruction;
+            }
             if (bytes(part) + bytes(block) > Math.min(12000, budget - required) || bytes(text) > (memory ? 640 : 8000)) {
                 record(candidate, 'withheld', 'context limit');
                 continue;
@@ -262,6 +269,10 @@ export function createCodingContext({files, intent, targets, primary, read, libr
             dispatched() {
                 try {
                     if (!dispatch || !state?.enabled || !state.capture || !current()) return;
+                    if (verifiedOnly && verifiedDispatch) {
+                        verifiedDispatch=false;
+                        onLessonDispatch?.(includeLesson && lesson.valid() ? lesson : undefined);
+                    }
                     const guides = new Map();
                     for (const file of files) {
                         if (file.path !== '/SKILL.md' && !agentsScope(file.path, scope)) continue;
@@ -273,6 +284,7 @@ export function createCodingContext({files, intent, targets, primary, read, libr
                 } catch { /* Unknown ancestry cannot prevent coding. */ }
             },
             verify(actualBytes) {
+                verifiedDispatch=false;
                 assertLocal(assistant, localOnly() || primary.routing?.localOnly || assistant.localOnly);
                 if (actualBytes > budget) {
                     report(actualBytes);
@@ -301,6 +313,7 @@ export function createCodingContext({files, intent, targets, primary, read, libr
                         ...live, modelMetadata: assistant.modelMetadata || live.modelMetadata,
                     }).context) throw overflow();
                 }
+                verifiedDispatch=true;
             },
         };
     };

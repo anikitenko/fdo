@@ -133,6 +133,14 @@ export function RepairChecks({report,execution=false}) {
         {!execution && report.rolledBack && <p>An earlier draft is shown. These checks describe the discarded attempt.</p>}
         {!execution && report.measured && <p>{report.retained} still passing · {report.fixed} fixed · {report.broken} newly failing · {report.remaining} failing in total</p>}
         {execution && reasons[report.reason] && <p>{reasons[report.reason]}</p>}
+        {report.application && <FdoDisclosure variant="compact" summary="Reviewed knowledge">
+            <p>{{matched:'The checked draft resembles the reviewed technique.',
+                different:'The checked draft uses a different technique.',
+                unknown:'FDO could not recognize the technique in this draft.'}[report.application.technique]}</p>
+            <p>{{passed:'The draft passed the current tests and independent checks.',
+                failed:'Current checks found a failure. Review the evidence before retrying.',
+                unverified:'Verification is incomplete.'}[report.application.checks]}</p>
+        </FdoDisclosure>}
         <ProposalRejections report={report}/>
         <RepairEvidence evidence={report.evidence}/>
         <IndependentChecks evidence={report.independent}/>

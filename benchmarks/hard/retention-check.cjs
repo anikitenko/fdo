@@ -103,7 +103,18 @@ test('a single A per history supplies only the learning arm across real restarts
             ' using ' +
             a.slots.find((f) => f.name === edit.field).description;
         const advice = r.arm === 'learning' && r.days < 91 ? [note] : [];
-        assert.deepEqual(input, { ...publicInput, advice, attempts: [], feedback: '' });
+        const { application, ...ordinary } = input;
+        assert.deepEqual(ordinary, { ...publicInput, advice, attempts: [], feedback: '' });
+        if (advice.length) {
+            assert.equal(application.technique, reference(pairs[r.variant][1]).operation);
+            assert.equal(application.inputRole, a.slots.find((f) => f.name === edit.field).description);
+            assert.equal(application.choices.length, 3);
+            assert.doesNotMatch(JSON.stringify(application), /Ingest_|ingest_|[a-f0-9]{64}/);
+            assert.ok(r.application);
+        } else {
+            assert.equal(application, undefined);
+            assert.equal(r.application, undefined);
+        }
     }
 });
 test('unsolved history never supplies advice and all arms remain in the denominator', async () => {
@@ -168,4 +179,36 @@ test('timeouts map to the actual call across training retries, reversed checkpoi
             [1, 'forgotten', 1, 32],
         ],
     );
+});
+
+test('transfer must distinguish stable operation behavior and never infer field identity from slot order', () => {
+    const {
+        signature,
+        transferPlan,
+        assessApplication,
+    } = require('../../src/utils/ai/gateway/knowledgeApplication.cjs');
+    const { digest } = require('../../tests/longitudinal/host.cjs');
+    const sample = (name, key, after) => ({ returned: name === 'noop' ? key : 'prefix' + key, after });
+    const args = {
+        expected: signature(sample, 'original', digest),
+        sample,
+        digest,
+        operations: ['noop', 'newName'],
+        fields: [
+            { name: 'z', description: 'one' },
+            { name: 'a', description: 'two' },
+        ],
+        role: 'separate role',
+    };
+    assert.equal(transferPlan(args).technique, 'newName');
+    assert.deepEqual(transferPlan({ ...args, fields: [...args.fields].reverse() }), transferPlan(args));
+    assert.equal(transferPlan({ ...args, operations: ['one', 'two'] }), undefined);
+    assert.equal(transferPlan({ ...args, sample: () => ({ threw: true }) }), undefined);
+    let index = 0;
+    assert.equal(transferPlan({ ...args, sample: () => ({ after: [], returned: index++ }) }), undefined);
+    assert.deepEqual(assessApplication({ expected: 'newName', observed: 'newName', failed: true }), {
+        technique: 'matched',
+        checks: 'failed',
+    });
+    assert.deepEqual(assessApplication({ expected: 'newName' }), { technique: 'unknown', checks: 'unverified' });
 });
