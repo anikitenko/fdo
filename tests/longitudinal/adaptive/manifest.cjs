@@ -43,6 +43,7 @@ async function manifest(api) {
             'tests/unit',
             'tests/helpers',
             'tests/e2e/ai-gateway-recovery.spec.js',
+            'tests/e2e/plugin-issue-repair.spec.js',
         ),
         runtime: [process.version, process.arch, process.platform, require('electron/package.json').version],
     };

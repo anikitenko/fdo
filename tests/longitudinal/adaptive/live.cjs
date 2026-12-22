@@ -59,6 +59,7 @@ async function record(stage) {
             retry: by('provider-routing-retry').length,
             failures: by('request-failed').length,
             dispatches: by('provider-request-dispatched').length,
+            guideApprovals: by('skill-approved').map((e) => !!e.automatic),
             guideRetries: by('guide-proposal-auto-retry').length,
             responses: by('request-completed').map((e) => ({
                 ms: e.elapsedMs,
@@ -72,7 +73,7 @@ async function record(stage) {
     console.log(stage, report.calls, report.contexts.length);
     persist();
 }
-const b = (name) => page.getByRole('button', { name, exact: true }).first();
+const b = (name) => page.getByRole('button', { name, exact: true }).filter({ visible: true }).first();
 const click = async (name) => b(name).click({ timeout: 9000 });
 const issue = async () =>
     editor.evaluate(async () => (await window.electron.aiCodingAgent.pluginIssues({ op: 'list' })).issues[0]);
@@ -118,7 +119,10 @@ async function waitFor(check, label, ms = 20000) {
 }
 async function proposal(num, baseline) {
     const region = page.getByRole('region', { name: 'Regression tests' });
-    await region.getByText(/\d+ selected/).first().waitFor({ timeout: 8000 });
+    await region
+        .getByText(/\d+ selected/)
+        .first()
+        .waitFor({ timeout: 8000 });
     if (!(await region.getByText('decimal.test.ts', { exact: true }).isVisible()))
         await click('Manage test context');
     await region.getByText('decimal.test.ts', { exact: true }).waitFor({ timeout: 3000 });
@@ -191,12 +195,60 @@ async function proposal(num, baseline) {
         720000,
     );
     assert.deepEqual(await files(), baseline, 'Staged proposal changed the workspace');
-    if (!(await b('Apply proposed changes').isVisible())) await click('Review changes');
-    await b('Apply proposed changes').waitFor({ timeout: 10000 });
+    // Issue state can arrive one frame before the companion switches to Review.
+    await readReview();
+    await record('Proposal observed');
+    let navigating = false;
+    await waitFor(async () => {
+        if (await b('Apply proposed changes').isVisible()) return true;
+        if (navigating) return false;
+        for (const control of [
+            b('Review changes'),
+            b('Open review'),
+            page.getByRole('tab', { name: 'Review', exact: true }).first(),
+        ]) {
+            if ((await control.isVisible()) && (await control.isEnabled())) {
+                navigating = await control.click({ timeout: 1500 }).then(
+                    () => true,
+                    () => false,
+                );
+                break;
+            }
+        }
+        return false;
+    }, 'review');
 
     await record('Staged ' + num);
 }
 
+async function readReview() {
+    const run = await draft(),
+        r = run?.repairReport;
+
+    if (r) {
+        const { requests, tokens, transports, diagnostics, elapsed, unpriced, cost } = r.balance || {};
+        report.review = {
+            ready: r.phase === 'ready',
+            round: r.round,
+            independent: r.independent?.status === 'passed',
+            requests,
+            tokens,
+            elapsed,
+            unpriced,
+            reservedUsd: unpriced ? null : cost,
+            transports,
+            diagnostics,
+            observations: r.decisions?.map(({ observation: o, broken, independentFailures }) => ({
+                broken,
+                independentFailures,
+                passed: o?.passed,
+                total: o?.total,
+                discarded: !!o?.discarded,
+            })),
+        };
+    }
+    return run;
+}
 async function holdout(after) {
     const independent = await editor.evaluate(async (latestContent) => {
         latestContent['/independent.test.ts'] = `import {test} from 'node:test';
@@ -219,8 +271,15 @@ test('Independent signed hundredths',()=>{
 }
 function checkTransport() {
     assert.ok(report.calls > 0 && report.calls <= live.budget.requests);
-    assert.ok(report.contexts.some((c) => !c.diagnostic && c.hits?.[0] && c.regressionBlocks > 0));
-    assert.ok(report.contexts.every((c) => c.hits && !c.hits.slice(1).some(Boolean)));
+    assert.ok(
+        report.contexts.some(
+            (c) =>
+                !c.diagnostic &&
+                c.hits &&
+                ((c.hits[0] && c.regressionBlocks > 0) || (c.hits[3] && (c.hits[1] || c.hits[2]))),
+        ),
+    );
+    assert.ok(report.contexts.every((c) => c.hits && !c.hits.slice(4).some(Boolean)));
     if (provider === 'openrouter')
         assert.ok(report.posts.length > 0 && report.posts.length <= live.budget.requests);
 }
@@ -259,9 +318,14 @@ async function run() {
     await app.evaluate(() => {
         globalThis.__FDO_E2E_DISPATCH_MARKERS__ = [
             'Add signed decimal tenths',
+            '"check":"/decimal.test.ts","line":',
+            '"publicBaselineCheck":"/decimal.test.ts","line":',
+            'Focused failure evidence',
+            'File: /palette.test.ts',
+            '"/palette.test.ts","line":',
             'UNRELATED_PALETTE_147',
             'Displayed decimal reference',
-            '9.876543210123457',
+            '9.876543210123456',
             'Independent signed hundredths',
             '-8.101,0.2195',
         ];
@@ -276,7 +340,7 @@ async function run() {
             const text = init?.body ? String(init.body) : await url.clone().text();
             if (
                 JSON.parse(text).model !== 'openrouter/free' ||
-                globalThis.__FDO_E2E_DISPATCH_MARKERS__.slice(1).some((marker) => text.includes(marker))
+                globalThis.__FDO_E2E_DISPATCH_MARKERS__.slice(4).some((marker) => text.includes(marker))
             )
                 throw Error('Unexpected route or content');
             const meta = { status: null };
@@ -390,9 +454,7 @@ async function run() {
     await click('Activate suite');
     await page.getByRole('alertdialog').getByRole('button', { name: 'Activate suite' }).click({ timeout: 6000 });
     await page.getByText(/Suite activated/).waitFor({ timeout: 6000 });
-    const { active } = await editor.evaluate(() =>
-        window.electron.aiCodingAgent.evaluations({ op: 'read' }),
-    );
+    const { active } = await editor.evaluate(() => window.electron.aiCodingAgent.evaluations({ op: 'read' }));
     assert.equal(
         active.criteria.reduce((n, row) => n + row.count, 0),
         407,
@@ -416,26 +478,8 @@ async function run() {
     } finally {
         report.repairMs = Date.now() - sent;
     }
-    const run = await draft(),
-        r = run?.repairReport;
+    const run = await readReview();
     report.canApply = await b('Apply proposed changes').isEnabled();
-    if (r) {
-        const { requests, tokens, transports, diagnostics } = r.balance || {};
-        report.review = {
-            ready: r.phase === 'ready',
-            round: r.round,
-            independent: r.independent?.status === 'passed',
-            requests,
-            tokens,
-            transports,
-            diagnostics,
-            observations: r.decisions?.map(({ observation: o }) => ({
-                passed: o?.passed,
-                total: o?.total,
-                discarded: !!o?.discarded,
-            })),
-        };
-    }
     await record('Review');
     checkTransport();
     if (!report.canApply) {
@@ -445,7 +489,11 @@ async function run() {
     }
     assert.ok(report.review?.ready && report.review.independent);
     assert.ok(
-        !(report.review.requests > live.budget.requests || report.review.tokens > live.budget.reservedTokens),
+        !(
+            report.review.elapsed > live.budget.activeMs ||
+            report.review.requests > live.budget.requests ||
+            report.review.tokens > live.budget.reservedTokens
+        ),
     );
     const staged = { ...baseline };
     for (const f of run.proposal) {
@@ -457,6 +505,7 @@ async function run() {
     assert.ok(report.preflight);
     assert.equal((await issue()).attempts.length, 1);
     assert.deepEqual(await files(), baseline);
+    assert.equal(report.rendererErrors, 0);
     await record('Apply approved');
     await click('Apply proposed changes');
     await waitFor(
@@ -523,6 +572,7 @@ async function finish() {
     if (!registered) return;
     try {
         if (baseline) {
+            if (!report.review) await readReview().catch(() => {});
             const current = await files();
             report.protectedUnchanged = Object.keys(baseline)
                 .filter((k) => k.endsWith('.test.ts'))

@@ -1,5 +1,5 @@
 {
-  "version": "fdo-adaptive-1.0.0",
+  "version": "fdo-adaptive-1.0.1",
   "offline": {
     "parent": "fdo-learning-1.0.0",
     "seed": 21066,
@@ -67,6 +67,7 @@
       "openrouter": "openrouter/free"
     },
     "trialsPerRoute": 1,
+    "amendment": "One additional matched pair after v1 instrumentation failures. Count both registered pairs. Confirm compact failure checks or whole public test blocks, wait for the visible review control, and retain gate measurements even when navigation fails. No solver changes.",
     "arm": "cold full recovery, separate fresh profiles, no prior knowledge",
     "seed": 160721,
     "providerSeed": null,
