@@ -1,0 +1,349 @@
+{
+  "revision": "505432bd6014e2065bf8481eec4663314c8cd1bff02735fb35806642d604b617",
+  "verifiedOffline": 36,
+  "recoveredOffline": 27,
+  "trials": [
+    {
+      "version": 1,
+      "revision": "505432bd6014e2065bf8481eec4663314c8cd1bff02735fb35806642d604b617",
+      "route": "gpt-6.1-sol",
+      "publicSeed": 18737,
+      "heldSeed": 61123,
+      "dispatches": [
+        {
+          "model": "gpt-6.1-sol",
+          "outcome": "parsed"
+        },
+        {
+          "model": "gpt-6.1-sol",
+          "outcome": "parsed"
+        },
+        {
+          "model": "gpt-6.1-sol",
+          "outcome": "parsed"
+        },
+        {
+          "model": "gpt-6.1-sol",
+          "outcome": "parsed"
+        },
+        {
+          "model": "gpt-6.1-sol",
+          "outcome": "parsed"
+        },
+        {
+          "model": "gpt-6.1-sol",
+          "outcome": "parsed"
+        },
+        {
+          "model": "gpt-6.1-sol",
+          "outcome": "parsed"
+        },
+        {
+          "model": "gpt-6.1-sol",
+          "outcome": "parsed"
+        },
+        {
+          "model": "gpt-6.1-sol",
+          "outcome": "parsed"
+        }
+      ],
+      "verified": 9,
+      "recovered": 0,
+      "rows": [
+        {
+          "domain": "glob",
+          "start": [
+            1,
+            1
+          ],
+          "evaluated": 1,
+          "examples": 81,
+          "witnesses": [],
+          "heldOut": 78,
+          "status": "verified"
+        },
+        {
+          "domain": "history",
+          "start": [
+            0,
+            1
+          ],
+          "evaluated": 1,
+          "examples": 34,
+          "witnesses": [],
+          "heldOut": 34,
+          "status": "verified"
+        },
+        {
+          "domain": "cache",
+          "start": [
+            0,
+            1
+          ],
+          "evaluated": 1,
+          "examples": 5,
+          "witnesses": [],
+          "heldOut": 5,
+          "status": "verified"
+        },
+        {
+          "domain": "graph",
+          "start": [
+            1,
+            0
+          ],
+          "evaluated": 1,
+          "examples": 28,
+          "witnesses": [],
+          "heldOut": 26,
+          "status": "verified"
+        },
+        {
+          "domain": "intervals",
+          "start": [
+            0,
+            1
+          ],
+          "evaluated": 1,
+          "examples": 67,
+          "witnesses": [],
+          "heldOut": 66,
+          "status": "verified"
+        },
+        {
+          "domain": "scheduler",
+          "start": [
+            1,
+            0
+          ],
+          "evaluated": 1,
+          "examples": 14,
+          "witnesses": [],
+          "heldOut": 16,
+          "status": "verified"
+        },
+        {
+          "domain": "filter",
+          "start": [
+            1,
+            0
+          ],
+          "evaluated": 1,
+          "examples": 72,
+          "witnesses": [],
+          "heldOut": 71,
+          "status": "verified"
+        },
+        {
+          "domain": "wire",
+          "start": [
+            0,
+            1
+          ],
+          "evaluated": 1,
+          "examples": 18,
+          "witnesses": [],
+          "heldOut": 13,
+          "status": "verified"
+        },
+        {
+          "domain": "sdk",
+          "start": [
+            1,
+            0
+          ],
+          "evaluated": 1,
+          "examples": 6,
+          "witnesses": [],
+          "heldOut": 6,
+          "status": "verified"
+        }
+      ]
+    },
+    {
+      "version": 1,
+      "revision": "505432bd6014e2065bf8481eec4663314c8cd1bff02735fb35806642d604b617",
+      "route": "openrouter/free",
+      "publicSeed": 18737,
+      "heldSeed": 61123,
+      "dispatches": [
+        {
+          "outcome": "parsed",
+          "replyTokens": 8192,
+          "http": 200,
+          "model": "nvidia/nemotron-3-ultra-550b-a55b:free"
+        },
+        {
+          "outcome": "parsed",
+          "replyTokens": 8192,
+          "http": 200,
+          "model": "nvidia/nemotron-3.5-lightning:free"
+        },
+        {
+          "outcome": "parsed",
+          "replyTokens": 8192,
+          "http": 200,
+          "model": "nvidia/nemotron-3.5-super-vl:free"
+        },
+        {
+          "outcome": "parsed",
+          "replyTokens": 8192,
+          "http": 200,
+          "model": "nvidia/nemotron-3-nano-omni-30b-a3b-reasoning:free"
+        },
+        {
+          "outcome": "parsed",
+          "replyTokens": 8192,
+          "http": 200,
+          "model": "nvidia/nemotron-3.5-lightning:free"
+        },
+        {
+          "outcome": "parsed",
+          "replyTokens": 8192,
+          "http": 200,
+          "model": "nvidia/nemotron-3-nano-omni-30b-a3b-reasoning:free"
+        },
+        {
+          "outcome": "parsed",
+          "replyTokens": 8192,
+          "http": 200,
+          "model": "nvidia/nemotron-3-nano-omni-30b-a3b-reasoning:free"
+        },
+        {
+          "outcome": "parsed",
+          "replyTokens": 8192,
+          "http": 200,
+          "model": "nvidia/nemotron-3.5-super-vl:free"
+        },
+        {
+          "outcome": "parsed",
+          "replyTokens": 8192,
+          "http": 200,
+          "model": "nvidia/nemotron-3-nano-omni-30b-a3b-reasoning:free"
+        }
+      ],
+      "verified": 9,
+      "recovered": 2,
+      "rows": [
+        {
+          "domain": "glob",
+          "start": [
+            1,
+            1
+          ],
+          "evaluated": 1,
+          "examples": 81,
+          "witnesses": [],
+          "heldOut": 78,
+          "status": "verified"
+        },
+        {
+          "domain": "history",
+          "start": [
+            0,
+            1
+          ],
+          "evaluated": 1,
+          "examples": 34,
+          "witnesses": [],
+          "heldOut": 34,
+          "status": "verified"
+        },
+        {
+          "domain": "cache",
+          "start": [
+            0,
+            1
+          ],
+          "evaluated": 1,
+          "examples": 5,
+          "witnesses": [],
+          "heldOut": 5,
+          "status": "verified"
+        },
+        {
+          "domain": "graph",
+          "start": [
+            1,
+            0
+          ],
+          "evaluated": 1,
+          "examples": 28,
+          "witnesses": [],
+          "heldOut": 26,
+          "status": "verified"
+        },
+        {
+          "domain": "intervals",
+          "start": [
+            0,
+            1
+          ],
+          "evaluated": 1,
+          "examples": 67,
+          "witnesses": [],
+          "heldOut": 66,
+          "status": "verified"
+        },
+        {
+          "domain": "scheduler",
+          "start": [
+            1,
+            0
+          ],
+          "evaluated": 1,
+          "examples": 14,
+          "witnesses": [],
+          "heldOut": 16,
+          "status": "verified"
+        },
+        {
+          "domain": "filter",
+          "start": [
+            0,
+            0
+          ],
+          "evaluated": 2,
+          "examples": 72,
+          "witnesses": [
+            {
+              "index": 0,
+              "axis": 0
+            }
+          ],
+          "heldOut": 71,
+          "status": "verified"
+        },
+        {
+          "domain": "wire",
+          "start": [
+            0,
+            1
+          ],
+          "evaluated": 1,
+          "examples": 18,
+          "witnesses": [],
+          "heldOut": 13,
+          "status": "verified"
+        },
+        {
+          "domain": "sdk",
+          "start": [
+            1,
+            1
+          ],
+          "evaluated": 2,
+          "examples": 6,
+          "witnesses": [
+            {
+              "index": 1,
+              "axis": 1
+            }
+          ],
+          "heldOut": 6,
+          "status": "verified"
+        }
+      ]
+    }
+  ]
+}

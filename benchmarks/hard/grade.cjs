@@ -115,21 +115,41 @@ function publicBehavior(task) {
     const client = load('client');
     const before = ['31', 'held'];
     const inputs = ['17', 'MiX ed/002'];
+    const sample = (name, key) => {
+        const log = [...before];
+        try {
+            const value = client[name](key, log);
+            return { returned: value === undefined ? { missing: true } : value, after: log };
+        } catch {
+            return { threw: true, after: log };
+        }
+    };
     const operations = Object.keys(client)
         .sort()
-        .map((name) => {
-            const samples = inputs.map((key) => {
-                const log = [...before];
-                try {
-                    const value = client[name](key, log);
-                    return { returned: value === undefined ? { missing: true } : value, after: log };
-                } catch {
-                    return { threw: true, after: log };
-                }
-            });
-            return { name, samples };
-        });
-    return { inputs, before, operations };
+        .map((name) => ({ name, samples: inputs.map((key) => sample(name, key)) }));
+    // Fixed examples can alias distinct behaviors (e.g. a signed and an
+    // absolute adjustment on positive inputs). Probe boundary values and
+    // public dictionary keys. Retain only traces that split a tied pair.
+    const signatures = operations.map((row) => JSON.stringify(row.samples));
+    const keys = new Set(['', '-2', '0', '1', 'true', '2001-05-03T23:30:00-04:00']);
+    const ast = ts.createSourceFile('client.ts', task.files['client.ts'], options.target);
+    for (const statement of ast.statements) {
+        if (!ts.isVariableStatement(statement)) continue;
+        for (const { initializer } of statement.declarationList.declarations) {
+            if (!initializer || !ts.isObjectLiteralExpression(initializer)) continue;
+            for (const { name } of initializer.properties) if (name && ts.isIdentifier(name)) keys.add(name.text);
+        }
+    }
+    const distinctions = [];
+    for (const key of keys) {
+        if (new Set(signatures).size === operations.length) break;
+        const samples = operations.map((row) => sample(row.name, key));
+        const next = signatures.map((s, i) => s + '\n' + JSON.stringify(samples[i]));
+        if (new Set(next).size === new Set(signatures).size) continue;
+        distinctions.push({ key, samples });
+        signatures.splice(0, signatures.length, ...next);
+    }
+    return { inputs, before, operations, distinctions };
 }
 // Run both the adapter and caller, changing one binding at a time. Distinct
 // public keys expose field choice. A replay exposes state changes on retries.

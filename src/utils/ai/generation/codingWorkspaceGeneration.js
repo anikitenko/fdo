@@ -551,7 +551,7 @@ function workspaceRuntimeContracts(target, completed, existing) {
     return contracts;
 }
 
-export async function generateStagedWorkspace({prompt, request, correction, regressionSelection, regressionBudget = 32000, references = [], compactRepairContext = false, startCompactRepairTrace, workspaceFiles, repairPaths, onRepairPathsAdded = () => {}, repairRecoveryPath, refreshGuideFingerprint = false, repairCheckpoint = null, resumeCheckpoint = null, retrySourcePath, reuseCheckpoint = null, onCheckpoint = async () => {}, streamFiles = false, allowUnchangedRepairRetry = true, guideProposalOptions, planningEvidence = '', getEvidence = () => '', validateFile = () => [], validateRepairFile = () => [], validatePlan = () => [], sdkFingerprint = '', reviewSkill = async file => file.content, onStage = () => {}, onValidation = () => {}, onPlanValidation = () => {}, onFileValidated = () => {}, onFileCompleted = () => {}, assertActive = () => {}, assertBudget = () => {}}) {
+export async function generateStagedWorkspace({prompt, request, correction, repairGoal, regressionSelection, regressionBudget = 32000, references = [], compactRepairContext = false, startCompactRepairTrace, workspaceFiles, repairPaths, onRepairPathsAdded = () => {}, repairRecoveryPath, refreshGuideFingerprint = false, repairCheckpoint = null, resumeCheckpoint = null, retrySourcePath, reuseCheckpoint = null, onCheckpoint = async () => {}, streamFiles = false, allowUnchangedRepairRetry = true, guideProposalOptions, planningEvidence = '', getEvidence = () => '', validateFile = () => [], validateRepairFile = () => [], validatePlan = () => [], sdkFingerprint = '', reviewSkill = async file => file.content, onStage = () => {}, onValidation = () => {}, onPlanValidation = () => {}, onFileValidated = () => {}, onFileCompleted = () => {}, assertActive = () => {}, assertBudget = () => {}}) {
     const files = [];
     const completed = [];
     const completedSources = [];
@@ -1048,7 +1048,7 @@ RESPONSE SHAPE — this request accepts ONLY the compact JSON inventory {"files"
             const repairEvidence = () => {
                 const include = item => repairSet.has(item.path) || !isGeneratedTestFile(item.path);
                 const context = workspaceRepairContext(file.path, existingFiles.filter(include), completedSources.filter(include),
-                    {compact: compactRepairContext});
+                    {compact: compactRepairContext, goal:repairGoal});
                 const entries = regressionSelection ?? planRegressionTests({
                     rows: relatedTests({graph: discovery, targets: [file.path]}).filter(row => !repairSet.has(row.path)),
                     references, budget: regressionBudget,

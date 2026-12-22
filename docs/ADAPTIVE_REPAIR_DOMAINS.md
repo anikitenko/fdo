@@ -50,4 +50,10 @@ All 16 usable live domain responses selected passing policies immediately. OpenR
 
 The unchanged [hard study](ADAPTIVE_REPAIR_HARD_BENCHMARK.md) ran separately at `1528ddc` with pair 0, gap 0 and one- and two-call caps. Only learning succeeded, at both caps for Codex and at one call for OpenRouter. Two OpenRouter probes ended in transport failure. All four training tasks passed. The full offline matrix before and after integration had identical rows, 768/768 setup tasks and 264/576 successful probes. Its binding solver does not call the domain generator.
 
+### Follow-up with version 8 of the hard runner
+
+On the [separate live repeat](assets/adaptive-repair/domains-bindings.json), both providers verified all nine contracts using nine calls each. The solver adapters changed, so the domain runner recorded a new fingerprint. Its offline grid reproduced every row from the original run.
+
+Codex selected nine passing policies immediately. OpenRouter selected seven. On the filter task, a generated example disproved equal precedence for AND and OR. On the SDK task, invocation with a padded name missed the registered handler. Both recovered after one local change each and passed fresh grading without a second provider request. These are observed recoveries in the existing constrained generator. The hard runner's new declaration hints are absent from this separate suite.
+
 Keep #147 and #136 open. The registered 400-group comparison still misses its final-success gate. A single paired live example and a finite policy grid cannot establish the required advantage over adaptive recovery.

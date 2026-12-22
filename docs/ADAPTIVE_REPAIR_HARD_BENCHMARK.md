@@ -11,7 +11,7 @@ npm run test:repair-hard
 npm run --silent benchmark:repair-hard -- --maxRequestsPerTask=1,2,3,unlimited --gaps=0,3,10 > hard-results.json
 ```
 
-The [runner](../benchmarks/hard/run.cjs) defaults to this full matrix. Select zero-based pairs with `--pairs=0,4,9`. Gaps can be 0 through 10. Each A, distractor and B has its own cap. One solver invocation costs one request including errors and malformed output. Unlimited removes the numeric cap. Transport errors, repeated edits, exhausted choices and lack of new evidence still stop recovery.
+The [runner](../benchmarks/hard/run.cjs) defaults to this full matrix. Select zero-based pairs with `--pairs=0,4,9`. Gaps can be 0 through 10. Each A, distractor and B has its own cap. One solver invocation costs one request including errors and malformed output. Unlimited removes the numeric cap. A classified missing completion can use one remaining request in a recovery arm. Ordinary transport errors, repeated incomplete completions, repeated edits, exhausted choices and lack of new evidence stop recovery.
 
 For an authorized OpenRouter smoke test on macOS, use the existing benchmark Keychain entry. Elsewhere supply `FDO_TEST_AI_API_KEY` through a secret manager and omit the Keychain flag. Never put keys in command arguments. Live mode requires explicit pairs, gaps and caps, with `--openrouter` first.
 
@@ -66,6 +66,18 @@ The [Rose study](ADAPTIVE_REPAIR_BENCHMARK.md) exercises the application's full 
 Version 7 keeps the two-stage dispatch contract. After an eligible behavioral failure, FDO also combines a different field reader with a different client operation. Every unsubmitted pairing now has a public trace, including pairs that could never be reached by changing just one stage of the failed submission. Each pairing runs in isolation. The private grader still sees only actual submissions. The model must infer the required behavior from the issue, public declarations and any eligible recalled advice.
 
 For compatibility with version 6, \`localEvaluations\` counts single-stage variants. \`synthesized\` counts the additional two-stage pipelines. Add these disjoint counts for total local work. The top-level counts already include setup. As before, context only and one-call trials cannot receive retry traces.
+
+### Version 8 · Connecting declarations across files
+
+The previous [matched run](assets/adaptive-repair/hard-domains.json) tested one underlying question at two caps. The symptom was incorrect billing on replay. The public schema distinguishes the session initiator, billing owner and service principal. The client has three different authentication behaviors. All nine combinations compile. The symptom alone does not specify the house rule. A generic output failure rejects a combination without identifying which side failed. The earlier report omitted terminal choices, so it cannot establish the exact mistaken bindings. Two OpenRouter calls also had HTTP 200 without a usable completion.
+
+The [shared gateway helper](../src/utils/ai/gateway/bindingEvidence.cjs) looks for terms shared by exactly one documented field and one documented operation, anchored to the current goal. It suppresses links when a stronger direct match contradicts either side. The result contains declaration names and counts only. On the replay task, the word *session* connects two descriptions, and one of them also matches the issue. This is circumstantial evidence. A test deliberately swaps the documentation and shows that a misleading link still fails independent grading.
+
+In the desktop app, the hint uses the current target and already included direct TypeScript dependencies. Compact evidence, tests and unrelated modules stay out. The hard runner gives all four arms identical public evidence and the same instructions. Only learning can receive a verified prior decision. No reference patch, expected value or alternative grade influences the hint.
+
+On a behavioral retry the hard runner also looks for public inputs that distinguish operations tied on both original examples. It tries boundary strings, a signed value, a timestamp with an offset and keys from public object literals. It keeps a sample only if it separates an additional pair. The old two samples distinguished every operation on 5 of 12 probe surfaces. The expanded samples do so on 10 of 12. Repeated dispatch traces and compiler diagnostics remain useful for the ledger and optional metadata. Only the model's submitted edit earns credit.
+
+Version 8 logs validated submitted choices with call numbers and coarse outcomes, including terminal failures. No raw provider text enters these records. An incomplete response body or empty CLI completion may consume one remaining request for the unchanged turn. It contributes no behavioral feedback. The context arm still stops after its first call. A second incomplete response or an ordinary transport failure ends that task. The offline lexical solver ignores the new evidence to keep the historical control comparable.
 
 ## Evidence and release decision
 
@@ -151,6 +163,38 @@ The [paired smoke results](assets/adaptive-repair/hard-synthesis.json) repeat th
 One of three behavioral retries succeeded, on Codex with learning. The successful retry had access to both kinds of traces and a recalled rule. The run does not isolate which information helped. Both OpenRouter learning wins came before synthesis. The two transport failures returned HTTP 200 without usable completions and remain in the denominator.
 
 The full offline replay at \`c344d84\` verified all 768 setup tasks, passed 264/576 probes and consumed 1,560 solver calls. The 171 behavioral retries evaluated 666 single-stage alternatives and 684 recomposed pipelines. Replaying after desktop integration produced identical rows under the updated host fingerprint. The offline solver ignores both sets of traces. The release decision needs a larger, held-out comparison with and without synthesis under the same learning conditions.
+
+### Version 8 results · 22 December 2026
+
+The [repeat and extension](assets/adaptive-repair/hard-bindings.json) use the same version 8 runner and independent temporary memory per group. The original two-cap comparison below repeats pair 0 at gap 0. Totals include verified training on both caps. Results count each interrupted trial in its assigned arm.
+
+| Route | Previous | Repeat | Context | Adaptive | Learning | Forgotten | Calls including setup |
+| --- | ---: | ---: | ---: | ---: | ---: | ---: | ---: |
+| Codex gpt-6.1-sol | 2/8 | 7/8 | 2/2 | 1/2 | 2/2 | 2/2 | 10 |
+| OpenRouter Free | 1/8 | 6/8 | 2/2 | 1/2 | 1/2 | 2/2 | 11 |
+
+Both routes passed every two-call arm. Both one-call adaptive misses selected the billing owner. Codex also forwarded the identity without credentials. OpenRouter chose the delegated client but paired it with the wrong field. Two HTTP 200 responses on OpenRouter timed out while reading the body. One exhausted a one-call learning trial. The other recovered on the second adaptive dispatch without changing the prompt. All other successes were first submissions. No behavioral retry earned credit on this pair.
+
+These eight observations per route represent one distinct scenario. Context alone and forgetting each passed both attempts. Sampling and free-route model changes can affect the comparison. The result is consistent with improved public context, without isolating the effect of any one prompt change or establishing an advantage from learning.
+
+The extension used one additional task per remaining category at a cap of two and gap zero. It did not replace the original observations. Repeat it with the same live setup and these explicit options.
+
+```sh
+node benchmarks/hard/run.cjs --codex --pairs=4,6,9 --gaps=0 --maxRequestsPerTask=2
+FDO_MEMORY_KEYCHAIN=1 node benchmarks/hard/run.cjs --openrouter --pairs=4,6,9 --gaps=0 --maxRequestsPerTask=2
+```
+
+| Probe | Codex | OpenRouter Free | Public declaration link |
+| --- | ---: | ---: | --- |
+| Signed balance | 4/4 | 4/4 | Yes |
+| Civil day at a timezone boundary | 4/4 | 3/4 | No |
+| Strict dictionary lookup | 4/4 | 2/4 | No |
+
+Both routes passed all three setup tasks. Codex used 15 calls including training. OpenRouter used 19. Its adaptive date repair switched from UTC conversion to preserving the original calendar component on the second request. The second public example set contained an offset timestamp that separated those operations. This is one successful retry with the new evidence. A second date retry recovered after a missing completion in the forgotten arm. The learning date retry and the context and adaptive dictionary probes ended in response timeouts. The adaptive dictionary task used both calls without receiving a usable body.
+
+Across the two hard runs OpenRouter had seven body timeouts in 30 calls, including setup. Two trials recovered from a missing response and four ended in transport failure. One other trial failed its output contract. Do not discard any of those failures. The next measurement should separate time to headers, body download and completion parsing to inform timeout policy. The [nine-domain repeat](ADAPTIVE_REPAIR_DOMAINS.md) is a separate constrained task.
+
+The full offline matrix preserved the previous metrics with 768/768 verified setup tasks, 264/576 successful probes, 1,560 solver calls, 666 single-stage evaluations and 684 two-stage evaluations. The [Rose follow-up](assets/adaptive-repair/rose-bindings.json) verified both routes without manual coding help. Codex used one call. OpenRouter used two calls and a local arithmetic replacement gained ten public checks. Both passed independent verification, Apply, fresh verification, close, reopen and restoration.
 
 ## Closure criteria
 

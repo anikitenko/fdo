@@ -1478,6 +1478,7 @@ async function executeCodingPrompt(metrics, event, requestId, assistantInfo, pro
                     added:savedRepair.added,
                 } : null;
                 const content = await generateStagedWorkspace({
+                    repairGoal: repairGrant?.goal,
                     onRepairPathsAdded: paths => addedRepairPaths.push(...paths),
                     prompt: feedback ? [prompt, feedback].join('\n\n') : prompt,
                     workspaceFiles: workspace, repairPaths, repairRecoveryPath, startCompactRepairTrace, refreshGuideFingerprint, assertActive,

@@ -6,6 +6,7 @@ const { tasks, noise } = require('./fixtures.cjs');
 const { grade, patch, publicBehavior, probe } = require('./grade.cjs');
 const { arms, summary, cap } = require('./metrics.cjs');
 const { bindingChoices, validateBindings } = require('../../src/utils/ai/gateway/structuredRepair.cjs');
+const { bindingEvidence, instruction } = require('../../src/utils/ai/gateway/bindingEvidence.cjs');
 const { searchCandidates } = require('../../src/utils/ai/gateway/candidateSearch.cjs');
 const { offline, openrouter, codex } = require('./solvers.cjs');
 
@@ -19,6 +20,7 @@ function fingerprint(api) {
         './private/cases.cjs',
         './solvers.cjs',
         '../../src/utils/ai/gateway/structuredRepair.cjs',
+        '../../src/utils/ai/gateway/bindingEvidence.cjs',
         '../../src/utils/ai/gateway/semanticRepair.cjs',
         '../../src/utils/ai/gateway/candidateSearch.cjs',
         '../../src/utils/plugins/security/pluginAssistantIsolation.js',
@@ -37,7 +39,10 @@ const contract =
     'Repair dispatch by binding read(event) to one model field and replacing the deprecated call with a client operation on that value and log. The metadata encoder serializes the returned Meta object. Use strict TypeScript with exactOptionalPropertyTypes and noUncheckedIndexedAccess. Return one JSON object with exactly two string keys, operation and field. Choose one exact value per key from allowed, preserving case. Do not return arrays, source, or explanations.';
 function baseline(task) {
     const allowed = bindingChoices(task.files['client.ts'], task.files['model.ts'], 'Event');
-    return { issue: task.issue, files: { ...task.files }, contract, allowed };
+    const links = bindingEvidence([task.files['model.ts'], task.files['client.ts']], task.issue).filter(
+        (link) => allowed.field.includes(link.field) && allowed.operation.includes(link.operation),
+    );
+    return { issue: task.issue, files: { ...task.files }, contract: contract + ' ' + instruction, allowed, links };
 }
 
 async function trial(api, task, solver, maxRequestsPerTask, { arm = 'recovery', advice = [] } = {}) {
@@ -45,10 +50,14 @@ async function trial(api, task, solver, maxRequestsPerTask, { arm = 'recovery', 
     const base = baseline(task),
         attempts = [],
         seen = new Set(),
-        outcomes = [];
-    let localEvaluations = 0, synthesized = 0, contrast,
+        outcomes = [],
+        submissions = [];
+    let localEvaluations = 0,
+        synthesized = 0,
+        contrast,
         semanticRetries = 0;
-    let calls = 0,
+    let incomplete = 0,
+        calls = 0,
         feedback = '';
     const result = (status, edit) => ({
         first: status === 'pass' && calls === 1,
@@ -60,6 +69,9 @@ async function trial(api, task, solver, maxRequestsPerTask, { arm = 'recovery', 
         localEvaluations,
         synthesized,
         failures: attempts.map((a) => a.failure),
+        submissions,
+        incomplete,
+        linked: base.links.length,
         digest: digest(JSON.stringify(base)),
     });
     const rejections = new Set();
@@ -72,6 +84,12 @@ async function trial(api, task, solver, maxRequestsPerTask, { arm = 'recovery', 
             edit = await solver(input);
         } catch (error) {
             if (solver === offline) throw error;
+            // A missing completion carries no behavioral evidence. Preserve the
+            // exact pending turn. Charge the retry and stop on recurrence.
+            if (error?.code === 'INCOMPLETE_COMPLETION') {
+                incomplete++;
+                if (incomplete === 1 && arm !== 'context' && calls < limit) continue;
+            }
             return result('transport');
         }
         const issue = edit == null ? { kind: 'format', keys: [] } : validateBindings(edit, base.allowed);
@@ -92,9 +110,15 @@ async function trial(api, task, solver, maxRequestsPerTask, { arm = 'recovery', 
         }
         assert.ok(patch(task, edit), 'Declared binding does not match the editable workspace');
         const key = edit.operation + '/' + edit.field;
-        if (seen.has(key)) return result('repeated');
+        if (seen.has(key)) {
+            submissions.push({ call: calls, ...edit, status: 'repeated' });
+            return result('repeated');
+        }
         seen.add(key);
         const failure = grade(task, edit);
+        // Log validated public names and coarse outcomes, including the
+        // terminal failure. Never feed this record back to the solver.
+        submissions.push({ call: calls, ...edit, status: failure });
         if (failure === 'pass') return result('pass', edit);
         if (arm === 'context' || calls === limit) return result(failure);
         // Reduced evidence only. Hidden values, names and assertions stay local.
@@ -103,7 +127,7 @@ async function trial(api, task, solver, maxRequestsPerTask, { arm = 'recovery', 
         // Grading returns only the first failed behavioral check. Switching
         // from a state failure to an output failure (or vice versa) does not
         // establish that a previously failing requirement now passes.
-        if (!compiler && outcomes.some(outcome => !outcome.startsWith('types-'))) return result('stalled');
+        if (!compiler && outcomes.some((outcome) => !outcome.startsWith('types-'))) return result('stalled');
         outcomes.push(compiler ? 'types-' + failure.slice(2) : failure);
         feedback = api.repairRetry({ outcomes, maxAttempts: limit, remainingCalls: limit - calls });
         if (!feedback) return result('stalled');
@@ -122,21 +146,30 @@ async function trial(api, task, solver, maxRequestsPerTask, { arm = 'recovery', 
             // The public grammar has two stages. Recompose both stages as
             // well as varying each in isolation. No comparison to private cases.
             const alternatives = remaining.flatMap(({ operation, fields }) =>
-                fields.map(field => ({ id: operation + '/' + field, operation, field })));
+                fields.map((field) => ({ id: operation + '/' + field, operation, field })),
+            );
             const search = await searchCandidates({
                 alternatives,
                 limit: available - seen.size,
                 evaluate: ({ operation, field }) => probe(task, { operation, field }, event, before),
             });
-            const neighbors = [], pipelines = [];
+            const neighbors = [],
+                pipelines = [];
             for (const row of search.observations) {
                 const single = row.operation === edit.operation || row.field === edit.field;
                 (single ? neighbors : pipelines).push(row);
             }
             localEvaluations += neighbors.length;
             synthesized += pipelines.length;
-            contrast = { remaining, examples: publicBehavior(task),
-                dispatch: { event, before, alternatives: neighbors, pipelines } };
+            contrast = {
+                remaining,
+                examples: publicBehavior(task),
+                dispatch: { event, before, alternatives: neighbors, pipelines },
+            };
+            const examples = contrast.examples;
+            if (examples?.distinctions.length)
+                feedback +=
+                    ' Additional inputs separate previously indistinguishable operations. Read each sample in the same order as examples.operations.';
             feedback +=
                 ' The examples show actual behavior on synthetic keys and fresh state, not expected answers. Dispatch traces repeat the same event twice per alternative with a fresh log per pair. The alternatives replace one stage. The pipelines replace both the reader and the operation. Trace each from its field description through its operation description and compare with the issue and any recalled requirements. Choose a different remaining pair.';
         }
@@ -166,7 +199,9 @@ async function run({
         rows = [],
         setup = { tasks: 0, requests: 0, verified: 0 },
         stops = {};
-    let order = 0, setupEvaluations = 0, setupSynthesized = 0;
+    let order = 0,
+        setupEvaluations = 0,
+        setupSynthesized = 0;
     for (const budget of budgets)
         for (const gap of gaps)
             for (const i of pairs) {
@@ -212,7 +247,7 @@ async function run({
             }
     const totalRequests = setup.requests + rows.reduce((total, r) => total + r.calls, 0);
     return {
-        version: 7,
+        version: 8,
         setupSynthesized,
         synthesized: setupSynthesized + rows.reduce((n, r) => n + r.synthesized, 0),
         setupEvaluations,

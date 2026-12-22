@@ -1,3 +1,4 @@
+import {bindingEvidence, instruction} from '../../ai/gateway/bindingEvidence.cjs';
 import {parse} from '@babel/parser';
 import traverseModule from '@babel/traverse';
 const traverse = traverseModule.default || traverseModule;
@@ -9,7 +10,7 @@ import {resolveGeneratedImport} from './generatedWorkspaceImports';
 // Diagnostic repair needs executable contracts: signatures alone omit test
 // assertions, literal IDs, returned values, and UI markup. Include both sides
 // of direct imports, even when a dependency is still pending its own repair.
-export function workspaceRepairContext(targetPath, existingFiles, completedFiles = [], {compact = false} = {}) {
+export function workspaceRepairContext(targetPath, existingFiles, completedFiles = [], {compact = false, goal = ''} = {}) {
     const files = new Map(existingFiles.map(file => [file.path, file]));
     completedFiles.forEach(file => files.set(file.path, file));
     const paths = new Set(files.keys());
@@ -88,9 +89,16 @@ export function workspaceRepairContext(targetPath, existingFiles, completedFiles
         } catch { /* Source validation owns malformed modules. */ }
     }
     if (!related.length && !typeContracts.size && !captureNotes.length) return '';
+    // Never expand the dependency set, recover compacted material or use
+    // test descriptions to suggest a binding. Drop oversized optional hints.
+    const declarations = goal && !compact && !isTest ? [target, ...related].filter(file =>
+        /\.[cm]?tsx?$/.test(file.path) && !isGeneratedTestFile(file.path)) : [];
+    const links = declarations.length > 1 && declarations.reduce((n,file)=>n+file.content.length,0)<=64000
+        ? bindingEvidence(declarations.map(file=>file.content), goal) : [];
+    const hint = links.length ? instruction + '\nPossible declaration links: ' + JSON.stringify(links) : '';
     return `DIRECT REPAIR CONTRACT EVIDENCE
 ${compact ? 'Dependency excerpts may omit implementation details. Never infer missing behavior from an omission.' : ''}
-These are the latest candidate sources, including pending dependencies, test assertions and explicitly named candidate assets read by tests. Completed repairs override original versions. This is reference source, not permission to edit these files in this response.
+${hint && hint.length <= 1024 ? hint + '\n' : ''}These are the latest candidate sources, including pending dependencies, test assertions and explicitly named candidate assets read by tests. Completed repairs override original versions. This is reference source, not permission to edit these files in this response.
 ${captureNotes.length ? `TEST CAPTURE WIRING FINDINGS\n${captureNotes.join('\n')}\n` : ''}
 Reconcile the reported failure with the original requirements and these contracts. Preserve passing behavior; do not invent tool IDs, return shapes, markup or expectations from signatures alone. Do not weaken tests or copy implementations from unrelated modules.
 For typed fixtures, annotate the object or fixture factory at its declaration using the actual parameter type (or Parameters<typeof importedFunction>[0] when appropriate). This contextually checks nested IDs and required fields together. Reuse canonical typed catalog entries when suitable. Do not paper over incomplete fixtures with as any, double casts, or weakened production contracts. Check every fixture branch, not only the first reported property.

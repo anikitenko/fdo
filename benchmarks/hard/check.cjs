@@ -344,3 +344,122 @@ test('whole pipelines change both bindings, keep the prompt blind and never coun
     assert.ok(pipelines.some(row=>row.operation==='Importer_delegate' && row.field==='base_actor'));
     assert.doesNotMatch(JSON.stringify(pipelines),/expected|oracle|verified|reference/);
 });
+
+test('links follow public declarations under renaming, reordering and contradictory evidence', () => {
+    const { bindingEvidence } = require('../../src/utils/ai/gateway/bindingEvidence.cjs');
+    const client = `/** render active subscription */ export function a(k:string) {}
+        /** write dormant record */ export function b(k:string) {}`;
+    const model = `export interface Entry {
+        /** subscription from invoice */ id:string;
+        /** local record */ key:string;
+    }`;
+    const goal = 'Invoice goes missing';
+    const evidence = bindingEvidence([client, model], goal);
+    assert.deepEqual(evidence, [{ operation: 'a', field: 'id', sharedTerms: 1, issueTerms: 1 }]);
+    assert.deepEqual(bindingEvidence([model, client], goal), evidence);
+    assert.deepEqual(bindingEvidence([model.replace('id:', 'other:'), client.replace('a(', 'view(')], goal), [
+        { ...evidence[0], operation: 'view', field: 'other' },
+    ]);
+    assert.deepEqual(bindingEvidence([model, client], 'Dormant record needs a write'), [
+        { operation: 'b', field: 'key', sharedTerms: 1, issueTerms: 3 },
+    ]);
+    for (const variant of [model.replace('local record', 'subscription record'), model + model, 'broken {{']) {
+        assert.deepEqual(bindingEvidence([variant, client], goal), []);
+    }
+    assert.deepEqual(bindingEvidence([model, client], 'unrelated'), []);
+    assert.deepEqual(bindingEvidence([model, client], 'write dormant invoice'), []);
+    assert.doesNotMatch(JSON.stringify(evidence), /invoice|subscription/i);
+});
+
+test('the public input is independent of private indices and linked suggestions do not grant credit', async () => {
+    const api = await loadHost();
+    const task = tasks[0][1];
+    const view = baseline(task);
+    assert.deepEqual(view, baseline({ issue: task.issue, files: task.files }));
+    const changed = {
+        ...task,
+        files: {
+            ...task.files,
+            'model.ts': task.files['model.ts']
+                .replace('account that initiated the session', 'unused')
+                .replace('owner of the billing plan', 'account that initiated the session'),
+        },
+    };
+    const [link] = baseline(changed).links;
+    assert.ok(link && link.field !== view.links[0].field);
+    const result = await trial(api, changed, () => ({ operation: link.operation, field: link.field }), 1);
+    assert.equal(result.success, false);
+    assert.equal(result.submissions[0].status, 'output contract');
+});
+
+test('new public probes split tied behavior and disclose no desired output', () => {
+    const { publicBehavior } = require('./grade.cjs');
+    let separated = 0;
+    for (const [, task] of tasks) {
+        const { operations, distinctions } = publicBehavior(task);
+        const signatures = operations.map((row) => JSON.stringify(row.samples));
+        for (const { key, samples } of distinctions) {
+            assert.equal(typeof key, 'string');
+            assert.equal(samples.length, operations.length);
+            const count = new Set(signatures).size;
+            samples.forEach((sample, i) => {
+                signatures[i] += '\n' + JSON.stringify(sample);
+            });
+            assert.ok(new Set(signatures).size > count);
+            separated++;
+        }
+        assert.doesNotMatch(JSON.stringify(distinctions), /expected|oracle|private|verified/);
+    }
+    assert.ok(separated > 0);
+});
+
+test('missing completions spend budget, preserve the pending turn and stop on recurrence', async () => {
+    const api = await loadHost(),
+        task = tasks[0][0];
+    const unavailable = () => {
+        throw Object.assign(Error('private transport details'), { code: 'INCOMPLETE_COMPLETION' });
+    };
+    const calls = [];
+    const recovered = await trial(
+        api,
+        task,
+        (input) => {
+            calls.push(input);
+            return calls.length === 1 ? unavailable() : offline(input);
+        },
+        2,
+    );
+    assert.deepEqual(calls[1], calls[0]);
+    assert.equal(recovered.success, true);
+    assert.equal(recovered.first, false);
+    assert.equal(recovered.incomplete, 1);
+    assert.equal(recovered.submissions[0].call, 2);
+    assert.doesNotMatch(JSON.stringify(recovered), /private transport/);
+    assert.equal((await trial(api, task, unavailable, 'unlimited')).calls, 2);
+    assert.equal((await trial(api, task, unavailable, 1)).calls, 1);
+    assert.equal((await trial(api, task, unavailable, 2, { arm: 'context' })).calls, 1);
+    assert.equal(
+        (
+            await trial(
+                api,
+                task,
+                () => {
+                    throw Error('denied');
+                },
+                2,
+            )
+        ).calls,
+        1,
+    );
+});
+
+test('report keeps final submitted choices but never raw invalid identifiers or answer material', async () => {
+    const api = await loadHost(),
+        task = tasks[0][0];
+    const bad = { field: 'base_job', operation: 'Importer_robot' };
+    const rejected = await trial(api, task, () => bad, 1);
+    assert.deepEqual(rejected.submissions, [{ call: 1, ...bad, status: 'output contract' }]);
+    const invalid = await trial(api, task, () => ({ ...bad, field: 'private_input' }), 1);
+    assert.deepEqual(invalid.submissions, []);
+    assert.doesNotMatch(JSON.stringify(invalid), /private_input/);
+});

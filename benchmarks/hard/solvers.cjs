@@ -28,6 +28,11 @@ function offline({ files, issue, advice, attempts }) {
     return next ? { operation: next.operation, field: next.field } : null;
 }
 
+function incomplete(record, reason) {
+    record.outcome = reason;
+    return Object.assign(Error('Incomplete provider response'), { code: 'INCOMPLETE_COMPLETION' });
+}
+
 async function openrouter() {
     if (process.env.CI || process.env.DEBUG || process.env.PWDEBUG) throw Error('Live dispatch disabled');
     const { openRouterKey } = await import('../../tests/evaluation/openRouter.js');
@@ -54,7 +59,20 @@ async function openrouter() {
         });
         record.http = response.status;
         if (!response.ok) throw Error('Dispatch failed');
-        const data = await response.json();
+        let data;
+        try {
+            data = await response.json();
+        } catch (error) {
+            throw incomplete(
+                record,
+                error.name === 'TimeoutError'
+                    ? 'body-timeout'
+                    : error.name === 'SyntaxError'
+                      ? 'invalid-envelope'
+                      : 'interrupted-body',
+            );
+        }
+        if (!data) throw incomplete(record, 'empty-envelope');
         const choice = data.choices?.[0];
         if (typeof data.model === 'string' && /^[\w./:-]{1,120}$/.test(data.model)) record.model = data.model;
         record.outcome = choice?.finish_reason === 'length' ? 'length' : 'invalid';
@@ -142,7 +160,9 @@ async function codex() {
                 child.stdin.end(JSON.stringify(input));
             });
             await session.assertAuthentication();
-            return decode(await fs.readFile(file, 'utf8'), record);
+            const message = await fs.readFile(file, 'utf8');
+            if (!message.trim()) throw incomplete(record, 'empty-completion');
+            return decode(message, record);
         } finally {
             await session.cleanup();
         }
