@@ -377,10 +377,33 @@ test('floating assistant preserves its draft, shares the IDE session, and redock
             await expect(working.getByRole('button', {name: 'Stop', exact: true})).toBeInViewport();
         };
         await checkMonitor();
+        const checkWorkingHover = async (page, surface) => {
+            const control = page.getByRole('button', {name: 'Jump to latest', exact: true});
+            const dots = page.getByRole('status', {name: 'Agent working'});
+            const arrow = control.locator('svg');
+            await page.mouse.move(2, 2);
+            await expect(dots).toHaveCSS('opacity', '1');
+            await expect(arrow).toHaveCSS('visibility', 'hidden');
+            const bounds = await control.boundingBox();
+            const panel = page.locator('[data-assistant-thread]:visible');
+            const before = await panel.evaluate(el => el.scrollTop);
+            // Locator.hover scrolls a sticky target into the panel's 16px scroll
+            // padding. Move the pointer directly to exercise real hover alone.
+            await page.mouse.move(bounds.x + bounds.width / 2, bounds.y + bounds.height / 2);
+            await expect(arrow).toBeVisible();
+            await expect(dots).toHaveCSS('opacity', '0');
+            expect(await control.boundingBox()).toEqual(bounds);
+            await page.screenshot({path:testInfo.outputPath(surface + '-hover.png'),scale:'css'});
+            await page.mouse.move(2, 2);
+            await expect(dots).toHaveCSS('opacity', '1');
+            await expect(arrow).toHaveCSS('visibility', 'hidden');
+            await page.screenshot({path:testInfo.outputPath(surface + '-dots.png'),scale:'css'});
+            expect(await panel.evaluate(el => el.scrollTop)).toBe(before);
+        };
         const dots = working.getByRole('status',{name:'Agent working'});
         await expect(dots).toBeInViewport();
         await monitor.evaluate(element => { element.previousElementSibling.scrollTop = 120; });
-        await expect(dots).toHaveCount(0);
+        await checkWorkingHover(working, 'companion');
         await monitor.getByRole('button', {name: 'View execution details'}).click();
         await expect(execution).toBeVisible();
         await working.getByRole('button', {name: 'Back to conversation', exact: true}).click();
@@ -388,7 +411,8 @@ test('floating assistant preserves its draft, shares the IDE session, and redock
         await expect.poll(() => monitor.evaluate(element => element.previousElementSibling.scrollTop)).toBe(120);
         await working.getByRole('button', {name: 'Jump to latest', exact: true}).click();
         await expect.poll(bottomGap).toBeLessThanOrEqual(1);
-        await expect(working.getByRole('button', {name: 'Jump to latest', exact: true})).toHaveCount(0);
+        await working.mouse.move(2, 2);
+        await expect(dots).toHaveCSS('opacity', '1');
         await expect(dots).toBeInViewport();
         await app.evaluate(({BrowserWindow}) => {
             BrowserWindow.getAllWindows().find(window => window.webContents.getURL() === 'about:blank').setContentSize(360, 500);
@@ -466,13 +490,15 @@ test('floating assistant preserves its draft, shares the IDE session, and redock
         await transcript.evaluate(panel => { panel.scrollTop = 100; });
         const jump = editor.getByRole('button', {name: 'Jump to latest', exact: true});
         await expect(jump).toBeInViewport();
-        await expect(editor.getByRole('status',{name:'Agent working'})).toHaveCount(0);
+        await checkWorkingHover(editor, 'editor');
         await editor.screenshot({path:testInfo.outputPath('jump-to-latest.png'),scale:'css'});
         await reply(1, longReply + 'The entry point is intact.');
         await expect(editor.getByTestId('ai-coding-response')).toContainText('The entry point is intact.');
         await expect.poll(() => transcript.evaluate(panel => panel.scrollTop)).toBe(100);
         await expect(jump).toBeInViewport();
-        await jump.click();
+        await expect(jump.locator('svg')).toBeVisible();
+        await expect(editor.getByRole('status', {name:'Agent working'})).toHaveCount(0);
+        await jump.press('Enter');
         await expect(hint).toBeVisible();
         const followUpWindow = app.waitForEvent('window');
         await editor.getByRole('button', {name: 'Open assistant window'}).click();

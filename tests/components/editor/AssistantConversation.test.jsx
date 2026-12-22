@@ -6,7 +6,7 @@ import {AssistantComposer, ConversationTail, ConversationThreadMarkers} from '..
 const model = {id: 'a', name: 'Test', model: 'Example'};
 
 test('Ask exposes the actual read-only state and preserves the previous editing mode', () => {
-    const props = {assistants: [model], assistant: model, autoApply: true, setAutoApply: jest.fn()};
+    const props = {assistants: [model], assistant: model, changeAction: jest.fn(), autoApply: true, setAutoApply: jest.fn()};
     const {rerender} = render(<AssistantComposer {...props} action="explain"/>);
     const changes = screen.getByRole('combobox', {name: 'Changes'});
     expect(changes).toBeDisabled();
@@ -19,14 +19,14 @@ test('Ask exposes the actual read-only state and preserves the previous editing 
 
 test('Conversation offers Attach selection for the current editor selection', () => {
     const attachSelection = jest.fn();
-    render(<AssistantComposer assistants={[model]} assistant={model} action="edit"
+    render(<AssistantComposer assistants={[model]} assistant={model} action="edit" changeAction={jest.fn()}
         selection="export const render = () => null;" attachSelection={attachSelection}/>);
     fireEvent.click(screen.getByRole('button', {name: 'Attach selection'}));
     expect(attachSelection).toHaveBeenCalledTimes(1);
 });
 
 test('Send and Stop use distinct semantic variants and disabled buttons do not dispatch', () => {
-    const props = {assistants: [model], assistant: model, action: 'edit', onSend: jest.fn(), onStop: jest.fn()};
+    const props = {assistants: [model], assistant: model, action: 'edit', changeAction: jest.fn(), onSend: jest.fn(), onStop: jest.fn()};
     const {rerender} = render(<AssistantComposer {...props} disabled/>);
     const send = screen.getByRole('button', {name: 'Submit'});
     expect(send).toHaveAttribute('data-variant', 'primary');
@@ -97,17 +97,24 @@ test('image limits and text-only capability checks run before decoding', async (
     await expect(readAttachments([{...picture, size: 6 * 1024 * 1024}], [], false, false)).rejects.toThrow('5 MB');
 });
 
-test('the conversation tail gives unread activity priority over progress and leaves no idle control', () => {
+test('the working dots persist when reading earlier turns and the same button jumps until caught up', () => {
     const onJump = jest.fn();
     const tail = (working, away) => <ConversationTail working={working} away={away} onJump={onJump}/>;
     const {rerender} = render(tail(true,false));
     expect(screen.getByRole('status',{name:'Agent working'}).children).toHaveLength(3);
-    expect(screen.queryByRole('button')).toBeNull();
+    const control = screen.getByRole('button',{name:'Jump to latest'});
+    fireEvent.click(control);
+    expect(onJump).toHaveBeenCalledTimes(1);
+    onJump.mockClear();
+    control.focus();
     rerender(tail(true,true));
-    expect(screen.queryByRole('status')).toBeNull();
+    expect(control).toHaveFocus();
+    expect(screen.getByRole('button',{name:'Jump to latest'})).toBe(control);
+    expect(screen.getByRole('status',{name:'Agent working'})).toBeVisible();
     fireEvent.click(screen.getByRole('button',{name:'Jump to latest'}));
     expect(onJump).toHaveBeenCalledTimes(1);
     rerender(tail(false,true));
+    expect(screen.queryByRole('status')).toBeNull();
     expect(screen.getByRole('button',{name:'Jump to latest'})).toBeVisible();
     rerender(tail(false,false));
     expect(screen.queryByRole('button')).toBeNull();

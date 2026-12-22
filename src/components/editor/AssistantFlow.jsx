@@ -81,6 +81,8 @@ const starters = [
 ];
 
 export function ModelPicker({assistants, assistant, choose, disabled}) {
+    if (!assistants.length) return <FdoEmptyState variant="select" icon="people" title="No coding assistants"
+        description="Add a coding assistant in Settings → AI Assistants to continue."/>;
     return <label className={s.row}><Icon icon="people"/><strong>Assistant</strong>
         <select aria-label="Task assistant" disabled={disabled} value={assistant?.id || ''}
             onChange={e => choose(assistants.find(item => item.id === e.target.value))}>
@@ -97,7 +99,7 @@ function References({icon, name, items, goal, setGoal, empty}) {
             <span>{count ? count + ' selected' : 'None selected'}</span>
         </>}>
         <div className={s.references}>
-            {!items.length && <p>{empty}</p>}
+            {!items.length && <FdoEmptyState variant="list" icon={icon} title={empty}/>}
             {items.map(({title, insertText, subtitle}) => <label key={insertText} title={subtitle}>
                 <AssistantInput type="checkbox" checked={tokens.includes(insertText)} onChange={event => {
                     if (event.target.checked) setGoal((goal.trimEnd() + ' ' + insertText).trimStart());
@@ -208,7 +210,7 @@ export function Checks({reports = [], current = reports.at(-1)}) {
     const attempts = reports.filter(report => displayableVerificationChecks(report).length);
     return <section className={s.flow} aria-label="Verification checks">
         <FdoSectionHeader title="Checks" meta={attempts.length + (attempts.length === 1 ? ' attempt' : ' attempts')}/>
-        {!displayableVerificationChecks(current).length && <FdoEmptyState icon="tick-circle" title="No checks yet"
+        {!displayableVerificationChecks(current).length && <FdoEmptyState variant="list" icon="tick-circle" title="No checks yet"
             description="Verification results will appear when FDO checks this request."/>}
         <VerificationAttempts reports={attempts} current={current}/>
         <p className={s.hint}>Build and type checks cover compatibility. Only executed tests provide evidence for the behaviors they exercise.</p>

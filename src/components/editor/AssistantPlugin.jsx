@@ -286,7 +286,7 @@ export default function AssistantPlugin({workspace, taskSection, taskActive, tas
                 <option value="" disabled>Choose a coding assistant</option>
                 {available.map(item => <option key={item.id} value={item.id}>{item.name} · {item.model}</option>)}
             </select>
-        </FdoField> : <p>Add a coding assistant in Settings → AI Assistants to continue.</p>;
+        </FdoField> : <ModelPicker assistants={available}/>;
     const brief = <section className={s.stage}><div>
         <FdoSectionHeader title="Create plugin" meta={<><Icon icon="cube" size={13}/>New workspace</>}/>
         <fieldset disabled={working}>

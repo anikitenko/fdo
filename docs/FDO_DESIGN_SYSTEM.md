@@ -15,12 +15,34 @@ With the project dependencies installed, run `npm run design:gallery` and open `
 
 Run `npm run test:design` with Playwright Chromium available. It builds the file, tests it in both color schemes and at 360 CSS pixels, and writes screenshots to `test-results-design/verification`.
 
+## Empty states
+
+Use `FdoEmptyState` on BlueprintJS v6 surfaces. Name what is missing, explain why it matters in one sentence and offer the next useful action close to the explanation. Use sentence case, the shared typography and theme tokens. Reserve teal for the primary action and the violet highlight for the assistant mark. A first visit is neutral.
+
+| Variant | When to use it | Interaction |
+| --- | --- | --- |
+| `select` | A field or picker has no available choices | Replace the control with a compact, labelled explanation. Keep the source of the choices clear. Restore the real picker when choices arrive. |
+| `list` | A collection has no entries | Use one quiet row. Keep the list toolbar available and show its create action only once. |
+| `block` | A review or results panel has no content yet | Use a padded, bounded surface. Explain what will appear here and what starts it. |
+| `search` | A query or filter excludes available entries | Preserve the query and filters. Offer **Clear search** when it can help, return focus to the field and keep other filters. |
+| `setup` | The first task requires configuration | Present the two-tone assistant mark and one primary action. Show the exact Settings path. Keep independent local workflows available as secondary actions. |
+
+An empty selector with a fake option, a full-page warning for an unused feature, a blank bordered panel, and several copies of the same action are anti-patterns. Keep loading, access restrictions and failed requests distinct. Use `FdoProgress` while loading and `FdoNotification` with a recovery action on failure.
+
+Use a heading appropriate to the section or a short inline label in a picker. Decorative marks stay hidden from assistive technology. Announce changing results once in the parent status region. Keep static onboarding silent and preserve keyboard focus. Allow text and actions to wrap, with full-width setup buttons in a narrow container. Check **Empty states** in the gallery in both themes and the assistant at 200% zoom.
+
 ## Visual separation and autocomplete
 
 **Three or more sections without visible separation are an anti-pattern.** Group related fields together. Give each distinct subject a heading and a visible boundary in both themes. Use a padded surface with a subtle outline for independent groups, or dividers between related rows. Leave room on both sides of the boundary for text, actions and keyboard focus. A change in font weight or color alone is insufficient. Keep one scroll owner and verify that the action bar never covers instructions.
 
 - **Full picker** — use the existing `@` and `$` menus in the composer when developers need to browse context, attachments or skills.
 - **Compact autocomplete** — for a single-purpose field, show matching choices directly below the input. Keep focus in the field. Use the arrow keys to move, Enter or a click to accept, Escape to dismiss and Tab to leave. In a multiline path field, replace only the active line. Allow free text and preserve other paths. A suggestion never attaches, reads or sends the file.
+
+## Contract designer
+
+Use **Agent settings → Contracts** or the command palette. Group the module, export and seed together. Give each criterion its own boundary and separate cases inside it. Reuse the compact file autocomplete, typed fields and one primary action per step. The coverage list uses dividers and explicit outcome labels. Violet identifies private knowledge and teal marks the next action.
+
+Keep compiled inputs and answers out of the displayed report. Show aggregate counts, local scope, revision and preview outcomes. Preserve the distinction between previewing a module and verifying a repair. Confirm replacement with the workspace and target visible. At 200% zoom, stack controls and wrap labels without creating a second vertical scroll area.
 
 ## Recognizing files and actions
 
@@ -57,7 +79,7 @@ The alert dialog announces its heading and description. Start focus on **Cancel*
 
 ## Conversation navigation
 
-Use one floating location just above the composer or execution monitor. At the latest message, three teal dots indicate work in progress. Pause the animation for reduced motion and hide it when a decision is pending. When earlier content is being read, use the same location for a **Jump to latest** arrow. A reply must not take away the reader's place. Activating the arrow restores following and moves keyboard focus to the transcript.
+Use one floating button just above the composer or execution monitor. While the agent works, show three teal dots even when the reader scrolls up. Hover reveals a down arrow in the same hit area. Moving away always restores the dots while work continues. Keyboard focus has a visible ring and the button is named **Jump to latest**. Enter, Space or a click restores following and moves focus to the transcript. Hover alone never scrolls. Respect reduced motion and stop the pulse when a decision is pending. Once work stops, keep the arrow only if there is content below the current view.
 
 Keep thread markers in a left gutter beside long conversations. Use horizontal strokes of increasing length near the current request. Make the active stroke solid teal, with a 24 px or larger hit area per marker. Hover or keyboard focus previews a request. Arrow keys, Home and End navigate without changing the reading position until activation. The same behavior applies in the docked and separate windows.
 

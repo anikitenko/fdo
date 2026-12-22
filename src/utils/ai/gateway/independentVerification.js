@@ -6,19 +6,7 @@ import {challengeSource} from './independentRunner';
 
 const digest = value=>createHash('sha256').update(JSON.stringify(value)).digest('hex');
 const hash = z.string().regex(/^[a-f0-9]{64}$/);
-const label = z.string().regex(/^[A-Za-z0-9][A-Za-z0-9 ._-]{0,63}$/);
-const mode = z.enum(['boundary','differential','property']);
-const scalar = z.union([z.string().max(2048),z.boolean(),z.null(),z.number(),
-    z.strictObject({number:z.enum(['-0','NaN','Infinity','-Infinity'])})]);
-const limit = 1024;
-const manifest = z.strictObject({
-    version:z.literal(1), source:label, seed:z.int().min(1).max(4294967295),
-    path:z.string().regex(/^\/[\w./-]+\.[cm]?[jt]s$/), symbol:z.string().regex(/^[A-Za-z_$][\w$]*$/),
-    criteria:z.array(z.strictObject({name:label, kind:mode,
-        cases:z.array(z.tuple([z.array(scalar).max(8),scalar])).min(1).max(limit),
-    })).min(1).max(16),
-}).refine(c=>new Set(c.criteria.map(row=>row.name)).size===c.criteria.length &&
-    c.criteria.reduce((n,row)=>n+row.cases.length,0)<=limit);
+const {manifest,mode,label,maxBytes}=require('./evaluationManifest.cjs');
 
 const state = z.enum(['passed','failed','skipped','blocked','inconclusive','stale']);
 export const independentSchema = z.strictObject({
@@ -29,15 +17,15 @@ export const independentSchema = z.strictObject({
 });
 const revision = files=>digest(files.map(({path,content})=>[path,content]).sort(([a],[b])=>a<b?-1:a>b?1:0));
 const environment = (workspace,sdk,policy)=>digest([workspace,sdk,policy,process.versions.node,process.versions.electron,1]);
-const filename = (root,workspace)=>path.join(root,'verification',digest(workspace)+'.json');
+export const contractFilename = (root,workspace)=>path.join(root,'verification',digest(workspace)+'.json');
 
-// Local developer configuration only. Neither a workspace file, model
-// response nor a renderer-supplied set of expectations can register checks.
+// Only compiled data lives here. The desktop designer requires an explicit
+// local file selection or save before installing a new revision.
 export function readContract(root,workspace) {
     try {
-        const file=filename(root,workspace);
+        const file=contractFilename(root,workspace);
         const stats=fs.lstatSync(file);
-        if (!stats.isFile() || stats.size>512*1024) throw Error();
+        if (!stats.isFile() || stats.size>maxBytes) throw Error();
         const bytes=fs.readFileSync(file,'utf8');
         return {revision:digest(bytes), contract:manifest.parse(JSON.parse(bytes))};
     } catch (error) {
@@ -61,6 +49,25 @@ function outcome(rows,cases) {
     if (!rows) return 'inconclusive';
     return cases.every(([,expected],i)=>rows[i] && Object.hasOwn(rows[i],'value') &&
         Object.is(decode(rows[i].value),decode(expected))) ? 'passed' : 'failed';
+}
+
+// A designer preview is intentionally separate from a repair receipt.
+// Only aggregate results leave the main process.
+export async function previewSuite(contract,source) {
+    const {criteria,seed,symbol}=contract;
+    const cases=criteria.flatMap(group=>group.cases);
+    const order=permutation(cases.length,seed);
+    const rows=await challengeSource({source,typescript:contract.path.endsWith('ts'),symbol,
+        inputs:order.map(i=>cases[i][0])},3000);
+    if (!rows) return;
+    const checked=[];
+    order.forEach((index,i)=>{checked[index]=rows[i];});
+    let offset=0;
+    return criteria.map(group=>{
+        const start=offset;
+        offset+=group.cases.length;
+        return outcome(checked.slice(start,offset),group.cases);
+    });
 }
 
 export function independentVerifier(root,workspace,paths,pinned) {

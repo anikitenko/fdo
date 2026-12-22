@@ -10,6 +10,15 @@
     color: var(--coding-ink, var(--fdo-ink));
     font: var(--fdo-text);
 }
+.firstIssue {
+    grid-column: 1 / -1;
+    padding: clamp(12px, 3cqw, 24px);
+    overflow: auto;
+}
+.firstIssue > [data-empty] {
+    max-width: 540px;
+    margin: clamp(16px, 6cqw, 56px) auto;
+}
 .list, .detail {
     min-width: 0;
     min-height: 0;

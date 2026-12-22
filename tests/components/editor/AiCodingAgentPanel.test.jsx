@@ -909,6 +909,15 @@ describe("AiCodingAgentPanel auto-apply patch flow", () => {
         expect(window.electron.settings.ai.getAssistants).toHaveBeenCalledTimes(2);
     });
 
+    test('distinguishes a failed lookup from first setup and retries', async () => {
+        window.electron.settings.ai.getAssistants.mockRejectedValueOnce(new Error('Unavailable'));
+        render(<TestHarness />);
+        expect(await screen.findByText(/Could not reload AI assistants/)).toBeVisible();
+        expect(screen.queryByText('Set up the AI Coding Assistant')).toBeNull();
+        fireEvent.click(screen.getByRole('button', {name: 'Reload AI assistants'}));
+        expect(await screen.findByLabelText('AI Assistant')).toBeVisible();
+    });
+
     test('offers assistant reload when none were configured at window opening', async () => {
         window.electron.settings.ai.getAssistants.mockResolvedValueOnce([]);
         render(<TestHarness />);

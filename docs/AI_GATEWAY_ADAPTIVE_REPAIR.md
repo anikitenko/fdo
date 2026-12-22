@@ -74,7 +74,9 @@ A passing workspace suite can miss an overfit repair. Open **Review → Independ
 
 ### Trusted reference cases
 
-Provision one versioned JSON contract per workspace in the local Electron user data directory, under `verification/<key>.json`. The key is the lowercase SHA-256 digest of `JSON.stringify(workspaceId)` in UTF-8. Use the exact editor sandbox ID, including its prefix. Only install reference cases you trust, derived independently from a specification, verified reference implementation or other authoritative evidence. Keep this file out of plugin source, instructions, attachments and skill folders. FDO never accepts a provider response as a contract. There is no setup UI in this phase.
+Open **Agent settings → Contracts** to build private examples or import a compiled TypeScript suite. See [Private evaluation suites](EVALUATION_SUITES.md) for authoring, preview and activation.
+
+The host stores one versioned JSON contract per workspace in the local Electron user data directory, under `verification/<key>.json`. The key is the lowercase SHA-256 digest of `JSON.stringify(workspaceId)` in UTF-8. Use the exact editor sandbox ID, including its prefix. Only install reference cases you trust, derived independently from a specification, verified reference implementation or other authoritative evidence. Keep this file out of plugin source, instructions, attachments and skill folders. FDO never accepts a provider response as a contract.
 
 ```json
 {
@@ -161,7 +163,7 @@ Run the focused offline checks from the repository root with installed developme
 
 ```sh
 node scripts/run-jest.cjs --maxWorkers=2 --runTestsByPath \
-  tests/unit/independent-verification.test.js tests/unit/plugin-issue-learning.test.js tests/unit/plugin-issue-privacy.test.js \
+  tests/unit/evaluation-suites.test.js tests/unit/independent-verification.test.js tests/unit/plugin-issue-learning.test.js tests/unit/plugin-issue-privacy.test.js \
   tests/unit/adaptive-repair.test.js tests/unit/ai-recovery-budget.test.js tests/unit/ai-provider-route.test.js \
   tests/unit/ai-coding-transient-recovery.test.js tests/components/editor/RecoveryDecisions.test.jsx \
   tests/unit/repair-observations.test.js tests/unit/repair-history.test.js tests/unit/ai-candidate-validation.test.js \
@@ -181,8 +183,9 @@ node scripts/run-jest.cjs --maxWorkers=2 --runTestsByPath \
 After a production build, run the offline Plugin Factory repair and acceptance scenarios in Electron.
 
 ```sh
+npm run test:evals
 npm run build
-npm run test:e2e -- tests/e2e/ai-gateway-resume.spec.js tests/e2e/ai-gateway-recovery.spec.js \
+npm run test:e2e -- tests/e2e/evaluation-suites.spec.js tests/e2e/ai-gateway-resume.spec.js tests/e2e/ai-gateway-recovery.spec.js \
   tests/e2e/plugin-issue-acceptance.spec.js tests/e2e/plugin-issue-queue.spec.js \
   tests/e2e/plugin-issue-repair.spec.js tests/e2e/workspace-preapply-validation.spec.js --workers=1 --retries=0
 ```

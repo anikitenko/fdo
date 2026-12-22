@@ -80,6 +80,7 @@ export default function PluginIssuesWorkspace({
     const evidenceApi = useMemo(() => evidenceClient || defaultPluginIssueEvidenceClient(), [evidenceClient]);
     const root = useRef(null);
     const listBox = useRef(null);
+    const searchInput = useRef(null);
     const detailBox = useRef(null);
     const restored = useRef(false);
     const saving = useRef(false);
@@ -365,7 +366,7 @@ export default function PluginIssuesWorkspace({
         if (listBox.current) listBox.current.scrollTop = ui.listScroll || 0;
         if (detailBox.current) detailBox.current.scrollTop = ui.detailScroll || 0;
         const focus = ui.focus;
-        if (focus === 'search') root.current?.querySelector('[aria-label="Search issues"]')?.focus({preventScroll: true});
+        if (focus === 'search') searchInput.current?.focus({preventScroll: true});
         else if (focus === 'detail') detailBox.current?.focus({preventScroll: true});
         else if (ui.selectedId) {
             root.current?.querySelector(`[data-issue-id="${ui.selectedId}"]`)?.focus({preventScroll: true});
@@ -719,19 +720,32 @@ export default function PluginIssuesWorkspace({
     const empty = status === 'ready' && !issues.length;
     const noMatch = status === 'ready' && issues.length > 0 && !visibleIssues.length;
 
+    const header = <div className={styles.header}>
+        <div>
+            <h1>Issues</h1>
+            <p className={styles.plugin}>{pluginName}</p>
+        </div>
+        {onBackToTasks && <FdoButton variant="quiet" onClick={onBackToTasks}>Back to tasks</FdoButton>}
+    </div>;
+    const create = <FdoButton primary onClick={startCreate}><Icon icon="plus" size={14}/>New issue</FdoButton>;
+    if (empty && !ui.composing && !queueView && !progress?.active) {
+        return <section ref={root} className={styles.workspace} aria-label="Issues">
+            <div className={styles.firstIssue}>
+                {header}
+                <FdoEmptyState icon="issue" title="No issues yet" heading="h2"
+                    description="Record a problem for this plugin. A title is enough to save it locally. Add evidence when you’re ready."
+                    action={create}/>
+            </div>
+        </section>;
+    }
+
     return <section ref={root} className={styles.workspace} aria-label="Issues"
         data-narrow={narrow} data-pane={ui.composing || ui.pane === 'detail' ? 'detail' : 'list'}>
         {showList && <div ref={listBox} className={styles.list} onScroll={rememberScroll}>
-            <div className={styles.header}>
-                <div>
-                    <h1>Issues</h1>
-                    <p className={styles.plugin}>{pluginName}</p>
-                </div>
-                {onBackToTasks && <FdoButton variant="quiet" onClick={onBackToTasks}>Back to tasks</FdoButton>}
-            </div>
-            <FdoButton primary onClick={startCreate}><Icon icon="plus" size={14}/>New issue</FdoButton>
+            {header}
+            {create}
             <FdoField label="Search issues">
-                <AssistantInput type="search" aria-label="Search issues" value={ui.query}
+                <AssistantInput ref={searchInput} type="search" aria-label="Search issues" value={ui.query}
                     onChange={event => patch({query: event.target.value, focus: 'search'})}/>
             </FdoField>
             <div className={styles.filters} role="group" aria-label="Issue filters">
@@ -749,11 +763,14 @@ export default function PluginIssuesWorkspace({
             {status === 'error' && <FdoNotification intent="danger">
                 {error} <FdoButton onClick={() => load()}>Retry</FdoButton>
             </FdoNotification>}
-            {empty && <FdoEmptyState icon="issue" title="No issues yet"
-                description="Record a problem for this plugin. A title is enough to save it offline."
-                action={<FdoButton primary onClick={startCreate}>New issue</FdoButton>}/>}
-            {noMatch && <FdoEmptyState icon="search" title="No matching issues"
-                description="No issue in this filter matches the current search."/>}
+            {empty && <FdoEmptyState variant="list" icon="issue" title="No issues yet"
+                description="Use New issue to record a problem. A title is enough to save it offline."/>}
+            {noMatch && <FdoEmptyState variant="search" title="No matching issues"
+                description={ui.query ? 'Try another search or change the filter.' : 'Choose another issue filter.'}
+                action={ui.query && <FdoButton onClick={() => {
+                    patch({query: '', focus: 'search'});
+                    searchInput.current?.focus();
+                }}>Clear search</FdoButton>}/>}
             {status === 'ready' && !!visibleIssues.length && <div className={styles.rows} role="group" aria-label="Issue list">
                 {visibleIssues.map(issue => <button key={issue.id} type="button"
                     className={styles.row} data-issue-id={issue.id}
@@ -848,7 +865,7 @@ export default function PluginIssuesWorkspace({
                         patch({composing: false, selectedId: issue.id, pane: 'detail'});
                     }}
                     onReturn={cancelCreate}/>
-            </> : !selected ? <FdoEmptyState icon="issue" title="Select an issue"
+            </> : !selected && (!visibleIssues.length || status !== 'ready') ? null : !selected ? <FdoEmptyState icon="issue" title="Select an issue"
                 description="Choose a row to inspect its status, notes and activity."/> :
             reviewOpen && selected ? <PluginIssueReview
                 issue={selected}

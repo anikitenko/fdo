@@ -171,6 +171,7 @@ contextBridge.exposeInMainWorld('electron', {
             ipcRenderer.on(AiCodingAgentChannels.MEMORY_CHANGED, listener);
             return () => ipcRenderer.removeListener(AiCodingAgentChannels.MEMORY_CHANGED, listener);
         },
+        evaluations: command => ipcRenderer.invoke(AiCodingAgentChannels.EVALUATIONS, command),
         memory: command => ipcRenderer.invoke(AiCodingAgentChannels.MEMORY, command),
         pluginIssues: command => ipcRenderer.invoke(AiCodingAgentChannels.PLUGIN_ISSUES, command),
         onPluginIssuesChanged: callback => {

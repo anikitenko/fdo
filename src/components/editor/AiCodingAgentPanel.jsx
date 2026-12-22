@@ -9,6 +9,7 @@ import {FdoDialog, FdoNotification, FdoProgress} from '../common/FdoFeedback';
 import {FdoButton} from '../common/FdoControls';
 import {FdoActionBar} from '../common/FdoActionBar';
 import {FdoDisclosure} from '../common/FdoDisclosure';
+import ContractDesigner from './ContractDesigner';
 import useAssistantPolicy from './useAssistantPolicy';
 import {AssistantSettings, RunApproval, SettingsTabs} from './AssistantSettings';
 import {ReviewedRegressionTests} from './RegressionTests';
@@ -91,7 +92,6 @@ import {
     FormGroup,
     HTMLSelect,
     KeyComboTag,
-    NonIdealState,
     Spinner,
     Tag,
     TextArea,
@@ -7122,11 +7122,9 @@ ${problemsContext}`);
         return (
             <div className={styles["ai-coding-agent-panel"]}>
                 <div className={styles["panel-content"]}>
-                    <NonIdealState
-                        icon={<Spinner size={40} />}
-                        title="Loading AI Assistants"
-                        description="Please wait..."
-                    />
+                    <div role="status">
+                        <FdoProgress label="Loading AI assistants"/>Loading AI assistants…
+                    </div>
                 </div>
             </div>
         );
@@ -7165,24 +7163,29 @@ ${problemsContext}`);
             void window.electron.aiCodingAgent.memory({op: 'sourceChanged'});
         }}/>;
 
-    // Show message if no assistants available
+    const contracts=writeGate && taskSection==='Agent settings' && policy.page==='Contracts' &&
+        <ContractDesigner key={workspace} getFiles={getAllProjectFiles} workspace={virtualFS.pluginName || workspace}
+            busy={!!(workspaceBusy || isLoading || skillReview || decision)}/>;
+
+    // Private checks are local even before an assistant is configured.
     if (assistants.length === 0) {
+        const localChecks = writeGate && <FdoButton onClick={() => editPolicy('Contracts')}>Design local checks</FdoButton>;
+        const reload = <FdoButton primary loading={refreshingAssistants} onClick={() => reloadAssistants()}>
+            Reload AI assistants
+        </FdoButton>;
         return (
             <div className={styles["ai-coding-agent-panel"]}>
                 <div className={styles["panel-content"]}>
                     {!writeGate && <CodingMemory key={workspace} busy={workspaceBusy} guidance={guidanceEditor} getFiles={getAllProjectFiles}/>}
-                    <FdoEmptyState
-                        icon="warning-sign"
-                        heading="h2" title="Set up the AI Coding Assistant"
-                        description={
-                            <div>
-                                <p>Add an assistant for coding in Settings → AI Assistants, then reload the list here.</p>
-                                {assistantLoadError && <p>{assistantLoadError}</p>}
-                            </div>
-                        }
-                        action={<Button text="Reload AI assistants" icon="refresh" loading={refreshingAssistants}
-                            onClick={() => reloadAssistants()} />}
-                    />
+                    {writeGate && taskSection==='Agent settings' && <SettingsTabs policy={policy} contracts/>}
+                    {contracts || (assistantLoadError ? <>
+                        <FdoNotification intent="danger">{assistantLoadError}</FdoNotification>
+                        <div className={styles['action-buttons']}>{reload}{localChecks}</div>
+                    </> : <FdoEmptyState variant="setup" heading="h2" title="Set up the AI Coding Assistant"
+                        description={<>In <strong>Settings → AI Assistants</strong>, add an assistant for coding.
+                            {' '}Return here and reload the list.{writeGate && ' You can design local checks without a provider.'}</>}
+                        action={<>{reload}{localChecks}</>}
+                    />)}
                 </div>
             </div>
         );
@@ -7369,8 +7372,9 @@ ${problemsContext}`);
                     Back to conversation
                 </FdoButton>
             </div>}
-            {writeGate && taskSection === 'Agent settings' && <SettingsTabs policy={policy}/>}
-            {writeGate && taskSection === 'Agent settings' && !settingsView && <AssistantSettings policy={policy}
+            {writeGate && taskSection === 'Agent settings' && <SettingsTabs policy={policy} contracts/>}
+            {contracts}
+            {writeGate && taskSection === 'Agent settings' && !settingsView && policy.page!=='Contracts' && <AssistantSettings policy={policy}
                 workspace={virtualFS.pluginName || workspace} task={taskTitle} readOnly={action === 'explain'} busy={isLoading}/>}
             {setupView && <NewTask queuePreview={!!queueIntent} goal={prompt} setGoal={setPrompt} action={action} setAction={setAction}
                 autoApply={autoApply} setAutoApply={setAutoApply} files={getAllProjectFiles()} path={getCurrentFilePath()}
@@ -7498,7 +7502,7 @@ ${problemsContext}`);
             {writeGate && emptyThread && conversationView && !mentionMenuVisible && !previewDraft && <ConversationStart file={liveFileTarget.path}
                 onFocus={() => promptInputRef.current?.focus()} onReview={handleWorkspaceReview} disabled={!selectedAssistant || reading || !!attachmentError || !!referenceBlocker}/>}
             {activityView && isLoading && requestProgress}
-            {activityView && !hasActivity && !isLoading && <FdoEmptyState icon="timeline-events" title="No activity yet"
+            {activityView && !hasActivity && !isLoading && <FdoEmptyState variant="list" icon="timeline-events" title="No activity yet"
                 description="Run a request in Conversation to see its progress and verification results here."/>}
             {(!writeGate || activityView) && !showFloatingProgress && activityTimeline}
             {activityView && (repairRun?.status === 'running' || (isLoading && repairBrief)) && <Button text="Pause" icon="pause" onClick={handlePauseRequest}/>}

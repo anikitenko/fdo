@@ -55,9 +55,9 @@ export function RunApproval({policy, active, onEdit}) {
     </FdoDialog>;
 }
 
-export function SettingsTabs({policy}) {
+export function SettingsTabs({policy, contracts = false}) {
     return <FdoSegmentedControl className={s.choices} label="Agent settings sections"
-        items={['General', 'Autonomy', 'Collaboration']} value={policy.page} onChange={policy.setPage}/>;
+        items={['General', 'Autonomy', 'Collaboration', ...(contracts ? ['Contracts'] : [])]} value={policy.page} onChange={policy.setPage}/>;
 }
 
 function Route({value, team}) {

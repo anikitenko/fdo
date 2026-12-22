@@ -13,6 +13,19 @@ for (const [width, scheme] of [[1120,'dark'], [1120,'light'], [360,'light'], [36
         const button = name => page.getByRole('button', {name, exact:true});
         await expect(surface).toHaveCSS('color-scheme', scheme);
         await page.screenshot({path:info.outputPath('gallery.png'),fullPage:true});
+        const samples = page.getByRole('region', {name:'Empty states'});
+        for (const variant of ['setup', 'select', 'list', 'block', 'search']) {
+            const state = samples.locator('[data-empty="' + variant + '"]');
+            await expect(state).toBeVisible();
+            expect(await state.evaluate(el => el.scrollWidth <= el.clientWidth + 1)).toBe(true);
+        }
+        await samples.screenshot({path:info.outputPath('empty-states.png'), animations:'disabled'});
+        await samples.getByRole('button', {name:'Clear search'}).press('Enter');
+        await expect(samples.getByRole('searchbox')).toBeFocused();
+        await expect(samples.getByText('Decimal precision')).toBeVisible();
+        await button('Simulate setup').press('Enter');
+        await expect(samples.getByText('Example assistant')).toBeVisible();
+        await button('Reset setup example').click();
         const nav = page.getByRole('navigation', {name:'Task sections'});
         const selected = button('Conversation');
         await selected.click();
@@ -72,8 +85,15 @@ for (const [width, scheme] of [[1120,'dark'], [1120,'light'], [360,'light'], [36
         await expect(issues.getByRole('button', {name:/^Active/})).toBeVisible();
         await expect(issues.getByRole('button', {name:/0\.1 \+ 0\.2/})).toBeVisible();
         await issues.screenshot({path:info.outputPath('populated.png')});
+        const issueSearch = issues.getByLabel('Search issues');
+        await issueSearch.fill('nonexistent title');
+        await issues.getByRole('button', {name:'Clear search'}).press('Enter');
+        await expect(issueSearch).toBeFocused();
+        await expect(issueSearch).toHaveValue('');
         await button('Empty').press('Enter');
         await expect(issues.getByText('No issues yet')).toBeVisible();
+        await expect(issues.getByRole('button', {name:'New issue'})).toHaveCount(1);
+        await expect(issues.getByText('Select an issue')).toHaveCount(0);
         await issues.screenshot({path:info.outputPath('empty.png')});
         await button('Load error').press('Enter');
         await expect(issues.getByRole('alert')).toContainText('Plugin issues could not be loaded');

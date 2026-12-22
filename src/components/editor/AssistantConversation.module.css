@@ -197,7 +197,7 @@
     z-index: 2;
 }
 .tail[data-working] { height: 44px; }
-.tail button.tailButton[data-variant], .working {
+.tail button.tailButton[data-variant] {
     box-sizing: border-box;
     width: 36px;
     height: 36px;
@@ -208,13 +208,23 @@
     box-shadow: 0 2px 8px #0002;
 }
 .tail button.tailButton[data-variant] { pointer-events: auto; }
-.tail button.tailButton[data-variant]:enabled:hover {
+.tail[data-working] button.tailButton[data-variant] {
+    width: 44px;
+    border-radius: 20px;
+}
+.tail[data-working] .tailButton:not(:hover) > * { visibility: hidden; }
+.tailButton:hover + .working { opacity: 0; }
+.tail button.tailButton[data-variant]:enabled:is(:hover, :focus-visible) {
     background: var(--coding-rail);
     color: var(--coding-accent);
     border-color: var(--coding-accent);
 }
 .tail button.tailButton:active { transform: translateY(1px); }
 .working {
+    position: absolute;
+    bottom: 0;
+    height: 36px;
+    pointer-events: none;
     display: inline-flex;
     align-items: center;
     justify-content: center;

@@ -59,15 +59,16 @@ export function RecoveryShortcut({panelRef, label, onReview}) {
     </div>;
 }
 
-// Use one location for progress and navigation. Only the arrow is interactive.
+// Keep the jump target mounted as activity arrives. Hover changes only
+// the glyph. Reading older messages must not hide the working dots.
 export function ConversationTail({working, away, onJump}) {
     if (!working && !away) return null;
     return <div className={styles.tail} data-working={working || undefined}>
-        {away ? <FdoIconButton label="Jump to latest" icon="arrow-down" iconSize={17}
-            className={styles.tailButton} onClick={onJump}/> :
-            <span className={styles.working} role="status" aria-label="Agent working">
-                <span aria-hidden="true"/><span aria-hidden="true"/><span aria-hidden="true"/>
-            </span>}
+        <FdoIconButton label="Jump to latest" icon="arrow-down" iconSize={17}
+            className={styles.tailButton} onClick={onJump}/>
+        {working && <span className={styles.working} role="status" aria-label="Agent working">
+            <span aria-hidden="true"/><span aria-hidden="true"/><span aria-hidden="true"/>
+        </span>}
     </div>;
 }
 

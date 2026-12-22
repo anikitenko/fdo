@@ -57,7 +57,9 @@ import {observeIpcSender, sendToIpcSender} from "../utils/desktop/ipcReplyTarget
 import {waitForLiveAiDeveloperInput, assertLiveAiTestRequestsAvailable, reserveLiveAiTestRequest, recordLiveAiTestValidatedFile} from "../utils/ai/testing/liveAiTestBudget";
 import {CODEX_PROPOSAL_FEATURES, createPluginAssistantIsolation} from "../utils/plugins/security/pluginAssistantIsolation";
 import {extractCodexFailure} from "../utils/ai/codex/codexCliJson";
-import {app, ipcMain} from "electron";
+import {app, BrowserWindow, dialog, ipcMain} from "electron";
+import {createSuiteDesigner} from './evaluationSuites';
+import {assistantCompanionWindow} from '../utils/desktop/assistantWindowPolicy';
 import {AiCodingAgentChannels} from "./channels.js";
 import LLM, {UNDECLARED_TOOL_CALL} from "../utils/ai/providers/aiProviderClient";
 import log from 'electron-log/main';
@@ -3064,6 +3066,15 @@ async function handleSkillReview(event, data) {
 }
 
 export function registerAiCodingAgentHandlers() {
+    const suites=createSuiteDesigner();
+    ipcMain.handle(AiCodingAgentChannels.EVALUATIONS, async (event,command)=>{
+        const access=(await import('./codingMemory')).editorContextAccess(event);
+        if (!access) return {error:'Open the workspace in its desktop editor to configure verification.'};
+        const owner=BrowserWindow.fromWebContents(event.sender);
+        const companion=assistantCompanionWindow(owner);
+        return suites({...access,root:app.getPath('userData'),dialog,
+            window:companion?.isFocused() ? companion : owner,locked:key=>generationWorkspaceLocks.has(key)},command);
+    });
     ipcMain.handle(AiCodingAgentChannels.GATEWAY_TASK, (_event, data) => {
         try {
             if (data.op === 'confirmRepairStep') return {success:repairGuards.answer(_event.sender, data)};

@@ -23,7 +23,7 @@ import {FdoMarkdown} from '../../src/components/common/FdoMarkdown';
 import {FdoCodeBlock} from '../../src/components/common/FdoCodeBlock';
 import {FdoQuestionAnswer} from '../../src/components/common/FdoMessageBubble';
 import {FdoProgress, FdoNotification} from '../../src/components/common/FdoFeedback';
-import {FdoSectionHeader} from '../../src/components/common/FdoSections';
+import {FdoSectionHeader, FdoEmptyState} from '../../src/components/common/FdoSections';
 import {FdoSectionNav} from '../../src/components/common/FdoSectionNav';
 import PluginIssuesWorkspace from '../../src/components/editor/PluginIssuesWorkspace';
 import PluginIssueCaptureForm from '../../src/components/editor/PluginIssueCaptureForm';
@@ -95,6 +95,43 @@ function MenuSample({dark}) {
             <p>This changes only the gallery example. Your project files stay unchanged.</p>
         </FdoConfirmation>
         <div role="status">{result}</div>
+    </section>;
+}
+
+function EmptySamples() {
+    const [query, setQuery] = useState('rounding');
+    const [ready, setReady] = useState(false);
+    const match = 'Decimal precision'.toLowerCase().includes(query.trim().toLowerCase());
+    const input = React.useRef(null);
+    return <section className="sample wide" aria-label="Empty states">
+        <FdoSectionHeader title="Empty states" meta="Local examples"/>
+        <div className="emptySamples">
+            <div><h3>Assistant setup</h3>
+                {ready ? <FdoButton onClick={() => setReady(false)}>Reset setup example</FdoButton> :
+                    <FdoEmptyState variant="setup" title="Set up the AI Coding Assistant"
+                        description="Add a coding assistant in Settings → AI Assistants. Local checks work without a provider."
+                        action={<FdoButton primary onClick={() => setReady(true)}>Simulate setup</FdoButton>}/>}
+            </div>
+            <div>
+                <h3>Task assistant</h3>
+                {ready ? <p>Example assistant</p> : <FdoEmptyState variant="select" icon="people"
+                    title="No coding assistants" description="Complete setup to choose an assistant."/>}
+                <h3>Activity</h3>
+                <FdoEmptyState variant="list" icon="timeline-events" title="No activity yet"
+                    description="Steps appear here when you start a task."/>
+            </div>
+            <div><h3>Review</h3>
+                <FdoEmptyState icon="code" title="Nothing to review yet"
+                    description="This task’s proposed changes and check results will appear here."/>
+            </div>
+            <div><FdoField label="Search criteria">
+                <input type="search" ref={input} value={query} onChange={event => setQuery(event.target.value)}/>
+            </FdoField>
+                {match ? <p role="status">Decimal precision</p> :
+                    <FdoEmptyState variant="search" title="No matching criteria" description="Try a shorter name."
+                        action={<FdoButton onClick={() => {setQuery(''); input.current.focus();}}>Clear search</FdoButton>}/>}
+            </div>
+        </div>
     </section>;
 }
 
@@ -252,6 +289,7 @@ function Gallery() {
                         <FdoButton variant="danger" disabled={!goal} onClick={()=>setGoal('')}>Clear goal</FdoButton>
                     </FdoActionBar>
                 </section>
+                <EmptySamples/>
             </div>
         </div>
     </div>;

@@ -113,3 +113,6 @@ release-downloads/
 release-assets/
 
 test-results-design/
+
+# Local verification cases and reference answers
+*.fdo-eval
