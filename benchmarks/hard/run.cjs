@@ -96,6 +96,10 @@ async function trial(api, task, solver, maxRequestsPerTask, { arm = 'recovery', 
         // Reduced evidence only. Hidden values, names and assertions stay local.
         attempts.push({ ...edit, failure });
         const compiler = failure.startsWith('TS');
+        // Grading returns only the first failed behavioral check. Switching
+        // from a state failure to an output failure (or vice versa) does not
+        // establish that a previously failing requirement now passes.
+        if (!compiler && outcomes.some(outcome => !outcome.startsWith('types-'))) return result('stalled');
         outcomes.push(compiler ? 'types-' + failure.slice(2) : failure);
         feedback = api.repairRetry({ outcomes, maxAttempts: limit, remainingCalls: limit - calls });
         if (!feedback) return result('stalled');
@@ -183,7 +187,7 @@ async function run({
             }
     const totalRequests = setup.requests + rows.reduce((total, r) => total + r.calls, 0);
     return {
-        version: 4,
+        version: 5,
         fingerprint: fingerprint(api),
         config: { budgets, gaps, pairs },
         route: solver === offline ? 'offline' : solver.route || 'custom',

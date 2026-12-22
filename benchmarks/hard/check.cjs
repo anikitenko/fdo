@@ -287,3 +287,13 @@ test('a state failure gets state-specific guidance and repeated outcomes stop ev
     assert.equal(result.calls, 2);
     assert.match(calls[1].feedback, /state before and after/);
 });
+
+test('changing the first behavioral failure alone does not prove progress', async () => {
+    const api = await loadHost();
+    const task = tasks[5][1];
+    const initial = await trial(api, task, offline, 'unlimited');
+    assert.equal(initial.calls, 2);
+    assert.equal(initial.semanticRetries, 1);
+    assert.deepEqual(initial.failures, ['output contract', 'state invariant']);
+    assert.equal(initial.status, 'stalled');
+});

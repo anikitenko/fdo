@@ -21,7 +21,7 @@ FDO_MEMORY_KEYCHAIN=1 node benchmarks/hard/run.cjs --openrouter --pairs=0 --gaps
 
 This sends at most five synthetic chat requests after a model catalog check. There are no hidden client retries. The smoke check requires verified setup and a passing advised probe. Inspect all four rows even on a nonzero exit. Model routing can vary across calls. A single group cannot demonstrate an effect.
 
-To repeat the version 3 paired smoke runs, use the following commands on macOS with an authenticated native Codex CLI and OpenRouter benchmark key. Each route has at most 14 solver calls across the two budgets. CLI calls count isolated invocations. Provider-internal retries and model routing are outside the harness.
+To repeat the paired smoke protocol with the current runner, use the following commands on macOS with an authenticated native Codex CLI and OpenRouter benchmark key. Each route has at most 14 solver calls across the two budgets. CLI calls count isolated invocations. Provider-internal retries and model routing are outside the harness.
 
 ```sh
 node benchmarks/hard/run.cjs --codex --pairs=0 --gaps=0 --maxRequestsPerTask=1,2
@@ -86,6 +86,27 @@ The [version 3 hard-suite results](assets/adaptive-repair/hard-structured.json) 
 | OpenRouter Free | 2 | Behavior failed | Transport failed | Passed | Behavior failed | 6 |
 
 These trials exercise the initial declaration constraints. None required a live identifier retry. Synthetic tests separately exercise that recovery path. Both OpenRouter adaptive cells failed in transport, and the free router selected different models across requests. One repeated pair cannot establish a causal advantage. Keep all interrupted cells in the denominator.
+
+## Semantic recovery
+
+The editor keeps a temporary record of numeric examples from approved public checks for the current function. It pairs each input with the check that produced it. A repeated wrong output, a collision between distinct inputs, signed-zero differences and regressions receive different feedback. If the first draft fixes one check and breaks another, FDO can ask for a combined repair from the original checkpoint. Contradictory expectations suppress the comparison. The trace is local to the active run. It cannot grant a retry, approve an edit or supply private test operands.
+
+In the hard suite, a compiled binding can fail its output contract, change state incorrectly or throw. An eligible retry gets a list of untried combinations and a comparison of the public client operations on fixed synthetic keys using fresh state. Only the checked-in TypeScript functions run for this comparison. There is no expected value, alternate patch grading or reference lookup. All four arms start with identical public context. The lexical offline solver ignores the extra examples.
+
+The [semantic Rose trials](assets/adaptive-repair/rose-semantic.json) ran with unchanged public and private checks and no human repair guidance. Codex used one request, passed 17 public checks, 407 private cases and the 80,802-case grid before and after Apply, then completed close, reopen and restoration. OpenRouter used four requests including one diagnosis. All three measured drafts passed 11/17, with five regressions on the first and four on each of the next two. The fourth observation repeats the final decision. Apply stayed blocked. Both trials preserved protected files.
+
+The [hard-suite records](assets/adaptive-repair/hard-semantic.json) include the version 4 live trials at `ad7ea97` and a separate version 5 offline check. One- and two-call probes used the same public input digests across providers. The experiment uses one pair with zero distractors. Treat each budget as a repeated measurement of that pair.
+
+| Route | Cap | Training A | Context | Adaptive | Learning | Forgotten | Calls including A |
+| --- | ---: | --- | --- | --- | --- | --- | ---: |
+| Codex | 1 | Passed | Behavior failed | Behavior failed | Passed | Behavior failed | 5 |
+| Codex | 2 | Passed | Behavior failed | Behavior failed twice | Passed | Behavior failed twice | 7 |
+| OpenRouter Free | 1 | Transport failed | Behavior failed | Transport failed | Behavior failed without advice | Transport failed | 5 |
+| OpenRouter Free | 2 | Passed | Behavior failed | Behavior failed twice | Passed | Transport failed | 6 |
+
+All three advised probes passed on the first call. None of the three behavioral retries converted a failed probe to a pass. Four OpenRouter calls recorded HTTP 200 without a usable completion. This includes one training call. They count as transport failures. There is no demonstrated live improvement from semantic retries on this sample.
+
+Version 4's offline matrix spent 1,578 calls. On the editor-focus task the grader switched between a state failure and an output failure. The first failure category alone cannot prove progress. Version 5 stops a repeated behavioral failure even when its category changes. Across 576 probes this removed 18 calls at the higher budgets with unchanged success on every probe. All 1- and 2-call rows were identical. The change only affects eligibility for a third or later call, outside these live budgets. The final offline aggregates match the earlier [1,560-call report](assets/adaptive-repair/hard.json).
 
 ## Closure criteria
 
