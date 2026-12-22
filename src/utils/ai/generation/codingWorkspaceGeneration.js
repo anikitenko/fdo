@@ -12,6 +12,7 @@ import {workspaceTestContracts, formatWorkspaceTestContracts} from '../../plugin
 import {normalizeSerializedActionMethods} from '../../plugins/validation/serializedActionMethods';
 import {workspaceMetadataContract} from './workspaceMetadata';
 import {PLUGIN_PACKAGE_INSTRUCTIONS} from '../../sdk/pluginPackageAuthoring';
+import {structuredText} from '../gateway/structuredRepair.cjs';
 import {focusEdit, correctionPrompt} from '../gateway/repairExamples';
 import {readSkillFingerprint, stampSkillFingerprint} from '../../sdk/pluginGuideFingerprint';
 import {createPluginGuideRecoveryError} from '../assistant/pluginGuideRecovery';
@@ -472,7 +473,7 @@ export function validateWorkspaceFile(text, path, {allowSourceFence = false} = {
             // source-format fallback as invalid JSON instead of repeating the
             // rejected transport shape. No source is extracted from this value.
             throw Object.assign(invalid(`Expected exactly path and lines (or legacy path and content) in the file response. Received fields: ${fields || '(none)'}${keys.length > 6 ? `, +${keys.length - 6} more` : ''}.`),
-                {invalidEnvelope: true});
+                {invalidEnvelope: true, recoverableShape: !Object.hasOwn(value,'path') || value.path === path});
         }
         if (value.path !== path) throw invalid('The file path does not match the requested path.');
         if (usesLines && (!value.lines.length || value.lines.length > (path === "/SKILL.md" ? 16001 : MAX_FILE_LINES)
@@ -1103,7 +1104,7 @@ RESPONSE SHAPE — this request accepts ONLY the compact JSON inventory {"files"
             const focused = correction && focusEdit({path:file.path, content:originalRepairSource},correction.focus);
             let scopedSource;
             if (focused) {
-                const focusedRequest = correctionPrompt({...correction, source:focused.source, budget:regressionBudget});
+                const focusedRequest = correctionPrompt({...correction, source:focused.source, identity:focused.identity, budget:regressionBudget});
                 if (focusedRequest.omitted) onStage({phase:'repair-evidence', path:file.path,
                     message:focusedRequest.omitted + ' examples omitted to fit. The full suite will still run.'});
                 const answer = await requestWithSkill({minimumRequests:pending.length, maxOutputTokens,
@@ -1116,7 +1117,7 @@ RESPONSE SHAPE — this request accepts ONLY the compact JSON inventory {"files"
                     'Return one JSON object with path and lines. The first line must start with export function ' +
                     correction.focus.symbol + ' (or export async function if originally async). Keep the same parameters. ' +
                     'Return only that complete declaration, one line per string. The last line ends with its closing brace.');
-                const section = validateWorkspaceFile(answer, file.path, {allowSourceFence:true});
+                const section = validateWorkspaceFile(structuredText(answer), file.path, {allowSourceFence:true});
                 const fragment = section.match(/\n```\w*\n([\s\S]*)\n```$/)[1];
                 scopedSource = focused.merge(fragment);
                 responseText = JSON.stringify({path:file.path,content:scopedSource});
@@ -1567,7 +1568,10 @@ Do not repeat other files or add prose. Preserve all requested functionality ass
                 const repairedCandidate = [...candidate.values()];
                 const diagnostics = await validateRepairFile({path: file.path, content}, repairedCandidate);
                 if (scopedSource != null && diagnostics.length) {
-                    compilerRejection = typeScriptRecovery(diagnostics, [file.path])?.guidance;
+                    const compiler = typeScriptRecovery(diagnostics, [file.path]);
+                    if (compiler) compilerRejection = compiler.identifier
+                        ? {kind:'identifier', guidance:focused.guidance + ' ' + compiler.guidance}
+                        : {kind:'types', guidance:compiler.guidance};
                 }
                 errors.push(...diagnostics.map(message => safeBriefText(message)));
                 assertActive();
@@ -1740,7 +1744,8 @@ Do not repeat other files or add prose. Preserve all requested functionality ass
                 const correctionIssue = !correction ? undefined
                     : error.invalidSyntax ? {kind:'syntax'}
                     : error.invalidJson || error.linesShape ? {kind:'format'}
-                    : compilerRejection ? {kind:'types', guidance:compilerRejection} : undefined;
+                    : error.recoverableShape ? {kind:'shape'}
+                    : error.correctionIssue || compilerRejection;
                 onValidation({path: file.path, kind, repairAvailable: repairAvailable || extraRepair, correctionIssue,
                     // The rejection text itself is diagnostic material for
                     // test artifacts: positions without reasons cannot say

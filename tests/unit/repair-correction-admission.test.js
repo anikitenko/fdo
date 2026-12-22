@@ -15,6 +15,10 @@ const results = n => ['one','two','three'].map((name,i)=>({name,file:files[1].pa
 
 test.each([
     [3, ['format'], 'ready', 3],
+    [3, ['shape'], 'ready', 3],
+    [3, ['identifier'], 'ready', 3],
+    [5, ['identifier','identifier'], 'blocked', 3],
+    [2, ['identifier'], 'blocked', 2],
     [3, ['syntax'], 'ready', 3],
     [4, ['types','format'], 'ready', 4],
     [6, ['syntax','syntax'], 'blocked', 3],
@@ -53,7 +57,7 @@ test.each([
         expect(prompts).toHaveLength(calls);
         expect(prompts.join('')).not.toContain('untrusted message');
         expect(authorize.mock.calls.filter(([action])=>action==='retry').length).toBeGreaterThanOrEqual(calls-1);
-        if(calls>2) expect(prompts[2]).toMatch(/JSON validation|could not be parsed|Keep strict checks/);
+        if(calls>2) expect(prompts[2]).toMatch(/JSON validation|exactly two keys|could not be parsed|Keep strict checks/);
     } finally {rmSync(dir,{recursive:true,force:true});}
 });
 

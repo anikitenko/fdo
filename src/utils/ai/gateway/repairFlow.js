@@ -57,6 +57,17 @@ export function recoveryFacts(flow, observations) {
     ].join('\n').slice(0, 2048);
 }
 
+function correctionHint(issue) {
+    switch (issue?.kind) {
+        case 'format': return 'The reply failed JSON validation. Return only the requested path and an array of individual source lines. Escape JSON strings.';
+        case 'shape': return 'Return exactly two keys, path and lines. Use the approved path and a nonempty array of source lines. Omit all other fields.';
+        case 'syntax': return 'The declaration could not be parsed. Check closing delimiters and return a complete function with its original signature.';
+        case 'identifier':
+        case 'types': return issue.guidance;
+        default: return undefined;
+    }
+}
+
 export async function runRepairFlow({task, workspace, destination, assertActive, authorize,
     selection, references, budget, rankingEvidence, independent, diagnose, review, focusBaseline=false, reproduce, propose, validate, canRecover, publish = () => {}, receipt = () => undefined}) {
     const saved = task.record.repair;
@@ -173,11 +184,7 @@ export async function runRepairFlow({task, workspace, destination, assertActive,
                     // normal authorization and dispatch path on the same checked
                     // base only for new, locally classified evidence.
                     const issue = error.correctionIssue;
-                    const hint = issue?.kind === 'format'
-                        ? 'The reply failed JSON validation. Return only the requested path and an array of individual source lines. Escape JSON strings.'
-                        : issue?.kind === 'syntax'
-                            ? 'The declaration could not be parsed. Check closing delimiters and return a complete function with its original signature.'
-                            : issue?.kind === 'types' ? issue.guidance : undefined;
+                    const hint = correctionHint(issue);
                     if (reason === 'rejected' && hint && !rejectedKinds.has(issue.kind) && !canRecover()) {
                         const forecast = budget?.forecastExtra?.(Buffer.byteLength(hint) + 1);
                         if (forecast && !forecast.limit) {

@@ -4,6 +4,7 @@ import {safeBriefText} from '../../persistence/pluginIssueRedaction';
 // Never derive instructions from message text, source, or a provider response.
 export function typeScriptRecovery(errors, paths) {
     const owners = new Set(paths);
+    let identifier = false;
     const findings = new Set();
     const advice = new Set();
     for (const diagnostic of errors) {
@@ -18,6 +19,7 @@ export function typeScriptRecovery(errors, paths) {
         const match = /^(\/[^:\r\n]+):(\d+):(\d+): TS(\d+): (.+)/.exec(error);
         if (!match || !owners.has(match[1])) continue;
         const [, path, line, column, code, message] = match;
+        if (/^(2304|2305|2339|2551|2552|2614|2724)$/.test(code)) identifier = true;
         const detail = safeBriefText(message).replace(/\s+/g, ' ').trim().slice(0, 200);
         findings.add(`${path}:${line}:${column}: TS${code}: ${detail}`);
         if (/['"]BigInt['"]/.test(message) && /^(2322|2345|236[235]|2469|2551)$/.test(code)) {
@@ -28,7 +30,7 @@ export function typeScriptRecovery(errors, paths) {
             advice.add('Compare the value at its origin with the declared target or overload. Fix the producer or call while preserving the public signature.');
         } else if (/^(2339|2551|1804[678]|253[123])$/.test(code)) {
             advice.add('Narrow the actual union or guard missing values before access. Check member names against the installed declarations.');
-        } else if (/^(230[457]|2614|2724)$/.test(code)) {
+        } else if (/^(230[457]|2552|2614|2724)$/.test(code)) {
             advice.add('Check the symbol and import against actual exports, module paths and installed declarations.');
         }
     }
@@ -41,5 +43,5 @@ export function typeScriptRecovery(errors, paths) {
     const excerpt = safeBriefText([...findings].join('\n'));
     const limit = Math.min(900, 1600 - guidance.length);
     const evidence = excerpt.length > limit ? excerpt.slice(0, limit - 1) + '…' : excerpt;
-    return {guidance, evidence};
+    return {guidance, evidence, ...(identifier && {identifier})};
 }

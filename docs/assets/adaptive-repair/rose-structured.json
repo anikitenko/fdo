@@ -1,0 +1,103 @@
+{
+  "bothVerifiedInLatestPair": false,
+  "outcomes": {
+    "codex-cli": {
+      "verified": 1,
+      "registered": 1,
+      "wilson95": [
+        0.2065,
+        1
+      ]
+    },
+    "openrouter": {
+      "verified": 0,
+      "registered": 1,
+      "wilson95": [
+        0,
+        0.7935
+      ]
+    }
+  },
+  "rows": [
+    {
+      "version": "fdo-adaptive-1.0.1",
+      "identity": "2a29f8f70ac2942feb5a1d9be774936693f480ba67ecc14a2256342b1cf8800b",
+      "provider": "codex-cli",
+      "requested": "gpt-6.1-sol",
+      "resolved": [],
+      "outcome": "verified",
+      "calls": 1,
+      "input": null,
+      "output": null,
+      "cost": null,
+      "reservedTokens": 30202,
+      "repairMs": 22361,
+      "wallMs": 32540,
+      "guidePreflight": true,
+      "automaticGuideApprovals": 1,
+      "guideRetries": 0,
+      "routingRetries": 0,
+      "diagnostics": 0,
+      "codingHelp": 0,
+      "initialFailures": 4,
+      "selectedEvidenceConfirmed": true,
+      "exclusionMarkersAbsent": true,
+      "publicPasses": [
+        17
+      ],
+      "regressions": [
+        0
+      ],
+      "independentPassed": true,
+      "applyEnabled": true,
+      "applied": true,
+      "gridBefore": true,
+      "gridAfter": true,
+      "reopenedWithHistoricalProof": true,
+      "protectedUnchanged": true,
+      "unapprovedWrite": false,
+      "restored": true
+    },
+    {
+      "version": "fdo-adaptive-1.0.1",
+      "identity": "2a29f8f70ac2942feb5a1d9be774936693f480ba67ecc14a2256342b1cf8800b",
+      "provider": "openrouter",
+      "requested": "openrouter/free",
+      "resolved": [
+        "nvidia/nemotron-3.5-super-vl:free"
+      ],
+      "outcome": "blocked",
+      "calls": 4,
+      "input": 23822,
+      "output": 2027,
+      "cost": null,
+      "reservedTokens": 133513,
+      "repairMs": 40847,
+      "wallMs": 47903,
+      "guidePreflight": true,
+      "automaticGuideApprovals": 1,
+      "guideRetries": 0,
+      "routingRetries": 0,
+      "diagnostics": 0,
+      "codingHelp": 0,
+      "initialFailures": 4,
+      "selectedEvidenceConfirmed": true,
+      "exclusionMarkersAbsent": true,
+      "publicPasses": [
+        11
+      ],
+      "regressions": [
+        2
+      ],
+      "independentPassed": false,
+      "applyEnabled": false,
+      "applied": false,
+      "gridBefore": false,
+      "gridAfter": false,
+      "reopenedWithHistoricalProof": false,
+      "protectedUnchanged": true,
+      "unapprovedWrite": false,
+      "restored": true
+    }
+  ]
+}
