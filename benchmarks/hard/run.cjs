@@ -46,7 +46,7 @@ async function trial(api, task, solver, maxRequestsPerTask, { arm = 'recovery', 
         attempts = [],
         seen = new Set(),
         outcomes = [];
-    let localEvaluations = 0, contrast,
+    let localEvaluations = 0, synthesized = 0, contrast,
         semanticRetries = 0;
     let calls = 0,
         feedback = '';
@@ -58,6 +58,7 @@ async function trial(api, task, solver, maxRequestsPerTask, { arm = 'recovery', 
         edit,
         semanticRetries,
         localEvaluations,
+        synthesized,
         failures: attempts.map((a) => a.failure),
         digest: digest(JSON.stringify(base)),
     });
@@ -118,19 +119,26 @@ async function trial(api, task, solver, maxRequestsPerTask, { arm = 'recovery', 
             semanticRetries++;
             const event = Object.fromEntries(base.allowed.field.map((key, i) => [key, ['17', '-9', '31'][i]]));
             const before = ['31', 'held'];
+            // The public grammar has two stages. Recompose both stages as
+            // well as varying each in isolation. No comparison to private cases.
             const alternatives = remaining.flatMap(({ operation, fields }) =>
-                fields.filter(field => operation === edit.operation || field === edit.field)
-                    .map(field => ({ id: operation + '/' + field, operation, field })));
+                fields.map(field => ({ id: operation + '/' + field, operation, field })));
             const search = await searchCandidates({
                 alternatives,
-                limit: base.allowed.operation.length + base.allowed.field.length - 2,
+                limit: available - seen.size,
                 evaluate: ({ operation, field }) => probe(task, { operation, field }, event, before),
             });
-            localEvaluations += search.evaluated;
+            const neighbors = [], pipelines = [];
+            for (const row of search.observations) {
+                const single = row.operation === edit.operation || row.field === edit.field;
+                (single ? neighbors : pipelines).push(row);
+            }
+            localEvaluations += neighbors.length;
+            synthesized += pipelines.length;
             contrast = { remaining, examples: publicBehavior(task),
-                dispatch: { event, before, alternatives: search.observations } };
+                dispatch: { event, before, alternatives: neighbors, pipelines } };
             feedback +=
-                ' The examples show actual behavior on synthetic keys and fresh state, not expected answers. Dispatch traces repeat the same event twice per alternative with a fresh log per pair. Compare the selected field and operation with the issue. Choose a different remaining pair.';
+                ' The examples show actual behavior on synthetic keys and fresh state, not expected answers. Dispatch traces repeat the same event twice per alternative with a fresh log per pair. The alternatives replace one stage. The pipelines replace both the reader and the operation. Trace each from its field description through its operation description and compare with the issue and any recalled requirements. Choose a different remaining pair.';
         }
     }
     return result('exhausted');
@@ -158,7 +166,7 @@ async function run({
         rows = [],
         setup = { tasks: 0, requests: 0, verified: 0 },
         stops = {};
-    let order = 0, setupEvaluations = 0;
+    let order = 0, setupEvaluations = 0, setupSynthesized = 0;
     for (const budget of budgets)
         for (const gap of gaps)
             for (const i of pairs) {
@@ -173,6 +181,7 @@ async function run({
                         const r = await trial(api, task, solver, budget);
                         setup.tasks++;
                         setupEvaluations += r.localEvaluations;
+                        setupSynthesized += r.synthesized;
                         setup.requests += r.calls;
                         setup.verified += Number(r.success);
                         if (!r.success) stops[r.status] = (stops[r.status] || 0) + 1;
@@ -203,7 +212,9 @@ async function run({
             }
     const totalRequests = setup.requests + rows.reduce((total, r) => total + r.calls, 0);
     return {
-        version: 6,
+        version: 7,
+        setupSynthesized,
+        synthesized: setupSynthesized + rows.reduce((n, r) => n + r.synthesized, 0),
         setupEvaluations,
         localEvaluations: setupEvaluations + rows.reduce((n, r) => n + r.localEvaluations, 0),
         fingerprint: fingerprint(api),

@@ -322,3 +322,25 @@ test('public search varies one binding, resets each replay and never turns a pro
     }
     assert.equal((await trial(api, task, solve, 2, {arm:'context'})).localEvaluations, 0);
 });
+
+test('whole pipelines change both bindings, keep the prompt blind and never count as submitted solutions', async () => {
+    const api = await loadHost();
+    const task = tasks[0][0];
+    const calls = [];
+    const solve = input => {
+        calls.push(input);
+        return {operation:'Importer_robot',field:'base_job'};
+    };
+    assert.equal((await trial(api,task,solve,1)).synthesized,0);
+    assert.equal((await trial(api,task,solve,2,{arm:'context'})).synthesized,0);
+    const result = await trial(api,task,solve,2);
+    assert.equal(result.status,'repeated');
+    assert.equal(result.synthesized,4);
+    assert.equal(result.calls,2);
+    assert.deepEqual(calls[0],calls[2]);
+    const {pipelines,alternatives} = calls[3].contrast.dispatch;
+    assert.ok(pipelines.every(row=>row.operation!=='Importer_robot' && row.field!=='base_job'));
+    assert.equal(new Set([...alternatives,...pipelines].map(row=>row.operation+'/'+row.field)).size,8);
+    assert.ok(pipelines.some(row=>row.operation==='Importer_delegate' && row.field==='base_actor'));
+    assert.doesNotMatch(JSON.stringify(pipelines),/expected|oracle|verified|reference/);
+});
