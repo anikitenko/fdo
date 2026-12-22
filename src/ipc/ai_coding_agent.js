@@ -1467,6 +1467,7 @@ async function executeCodingPrompt(metrics, event, requestId, assistantInfo, pro
             const addedRepairPaths = [...(repairTask?.record.repair.added || [])];
             const generate = async ({workspace = workspaceFiles, feedback, focus, baselinePasses} = {}) => {
                 const logicalSteps = new Set();
+                const rejectedCorrections = new Map();
                 // A correction may reuse the reviewed host migration, never
                 // regenerate it or change verification rules.
                 const savedRepair = repairTask?.record.repair;
@@ -1515,7 +1516,8 @@ async function executeCodingPrompt(metrics, event, requestId, assistantInfo, pro
                         recover: guideReview.recover,
                     },
                     onPlanValidation: (status, formatError) => metrics?.validation('plan', status, formatError),
-                    onValidation: ({kind, path, paths, repairAvailable}) => {
+                    onValidation: ({kind, path, paths, repairAvailable, correctionIssue}) => {
+                        if (feedback && correctionIssue && path === focus?.path) rejectedCorrections.set(path, correctionIssue);
                         for (const key of paths || [path]) metrics?.validation(key, 'failed', kind === 'format' || kind === 'exact-edit');
                         recordE2ECodingLifecycle('workspace-file-validation', requestId, {kind, path, paths, repairAvailable});
                     },
@@ -1542,7 +1544,7 @@ async function executeCodingPrompt(metrics, event, requestId, assistantInfo, pro
                         // oversized plan or module and leak a premature UI error.
                         if (repairGrant && workspaceStep && logicalSteps.has(workspaceStep) && (feedback || !repairGrant.retry)) {
                             throw Object.assign(new Error('This file needs a new repair decision. Review the saved task.'),
-                                {pause:true, code:'REPAIR_RETRY_REJECTED'});
+                                {pause:true, code:'REPAIR_RETRY_REJECTED', correctionIssue:rejectedCorrections.get(workspaceStep)});
                         }
                         logicalSteps.add(workspaceStep);
                         await cliSession?.isolation.assertAuthentication?.();

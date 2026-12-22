@@ -110,6 +110,7 @@ export async function runRepairFlow({task, workspace, destination, assertActive,
     try {
         let feedback, focus, baselineFocus, rankingValid;
         const failedOperations = new Set();
+        const rejectedKinds = new Set();
         if (flow.baseline === 'pending') {
             transition('reproduce');
             await guard('read');
@@ -168,6 +169,23 @@ export async function runRepairFlow({task, workspace, destination, assertActive,
                     if (!feedback || !reason || !task.record.repair.completed.length) throw error;
                     await guard('read');
                     flow = measuredFlow;
+                    // A malformed response never became a candidate. Re-enter the
+                    // normal authorization and dispatch path on the same checked
+                    // base only for new, locally classified evidence.
+                    const issue = error.correctionIssue;
+                    const hint = issue?.kind === 'format'
+                        ? 'The reply failed JSON validation. Return only the requested path and an array of individual source lines. Escape JSON strings.'
+                        : issue?.kind === 'syntax'
+                            ? 'The declaration could not be parsed. Check closing delimiters and return a complete function with its original signature.'
+                            : issue?.kind === 'types' ? issue.guidance : undefined;
+                    if (reason === 'rejected' && hint && !rejectedKinds.has(issue.kind) && !canRecover()) {
+                        const forecast = budget?.forecastExtra?.(Buffer.byteLength(hint) + 1);
+                        if (forecast && !forecast.limit) {
+                            rejectedKinds.add(issue.kind);
+                            feedback += '\n' + hint;
+                            continue;
+                        }
+                    }
                     transition('blocked', {reason,...decision({action:'stop',cause:reason},flow,
                         task.record.repair.history,error.limit ? {limit:error.limit} : undefined)});
                     return finish();
@@ -180,6 +198,7 @@ export async function runRepairFlow({task, workspace, destination, assertActive,
                     transition('blocked', {reason:'scope'});
                     throw new Error('The proposed scope changed. Review the approved files.');
                 }
+                rejectedKinds.clear();
                 // A crash here resumes validation of these exact bytes.
                 transition('validate', {staged:files}, {pending:[], receipt:receipt()});
             } else transition('validate');

@@ -1030,7 +1030,7 @@ RESPONSE SHAPE — this request accepts ONLY the compact JSON inventory {"files"
             || fileAllowance(file.path, splitDepth, compositions.has(file.path), rawSource);
         let validated;
         let responseText;
-        let repairTrace, attemptDiagnostic;
+        let repairTrace, attemptDiagnostic, compilerRejection;
         // Validation failures intentionally share this boundary with operation failures.
         try {
             const interactionRepair = fileIssue.includes('SDK_ACTION_BINDING_REQUIRED') || prompt.split('\n')
@@ -1566,6 +1566,9 @@ Do not repeat other files or add prose. Preserve all requested functionality ass
                 candidate.set(file.path, {path: file.path, content});
                 const repairedCandidate = [...candidate.values()];
                 const diagnostics = await validateRepairFile({path: file.path, content}, repairedCandidate);
+                if (scopedSource != null && diagnostics.length) {
+                    compilerRejection = typeScriptRecovery(diagnostics, [file.path])?.guidance;
+                }
                 errors.push(...diagnostics.map(message => safeBriefText(message)));
                 assertActive();
                 const workspaceErrors = validateGeneratedPluginFiles(repairedCandidate,{workspaceFiles:existingFiles,interactionBaseline,requiredInteractionPaths}).errors;
@@ -1732,7 +1735,13 @@ Do not repeat other files or add prose. Preserve all requested functionality ass
                 // The progression note must not claim finality while a further
                 // changed rejection would still be answered.
                 const progressedFinal = progressedRepair && sourceRejectionsSoFar >= 3;
-                onValidation({path: file.path, kind, repairAvailable: repairAvailable || extraRepair,
+                // The outer repair loop alone can authorize another focused request.
+                // Never forward rejected source, parser text or diagnostic messages.
+                const correctionIssue = !correction ? undefined
+                    : error.invalidSyntax ? {kind:'syntax'}
+                    : error.invalidJson || error.linesShape ? {kind:'format'}
+                    : compilerRejection ? {kind:'types', guidance:compilerRejection} : undefined;
+                onValidation({path: file.path, kind, repairAvailable: repairAvailable || extraRepair, correctionIssue,
                     // The rejection text itself is diagnostic material for
                     // test artifacts: positions without reasons cannot say
                     // which defect consumed a round.
