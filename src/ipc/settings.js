@@ -477,11 +477,17 @@ export function registerSettingsHandlers() {
             auth = await (gemini ? readGeminiAuthStatus : readCodexAuthStatus)(runtime);
         } catch (error) {
             const missing = /not found|ENOENT|does not exist/i.test(error.message);
-            auth = {status: 'error', message: missing
+            let message;
+            if (error.code === 'CLI_RUNTIME_INVALID') message = error.message;
+            else if (error.killed) message = label + ' CLI timed out. Run its version command in Terminal and retry.';
+            else if (['EACCES', 'EPERM'].includes(error.code)) message = 'Permission denied while launching ' + label + ' CLI. Choose an executable you can run.';
+            else if (Number.isInteger(error.code)) message = label + ' CLI exited with code ' + error.code + ' during the version check. Run the executable with --version in Terminal.';
+            else message = missing
                 ? label + ' CLI was not found. Choose the installed executable or reinstall the CLI, then check again.'
-                : 'Could not verify ' + label + ' CLI. Check its version and permissions or choose another installation.'};
+                : 'Could not verify ' + label + ' CLI. Run the executable with --version in Terminal to check the installation.';
+            auth = {status: 'error', message};
             // A rejected selection must never replace the configured path.
-            if (choose) return auth;
+            if (choose) return {...auth, rejectedPath: configuredPath};
         }
 
         const current = find();

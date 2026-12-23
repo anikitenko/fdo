@@ -434,7 +434,7 @@ export default function AIAssistantsPanel() {
         const key = cliKey(latest || assistant);
         probes.current.set(key, {});
         setChecked(prev => ({...prev, [key]: true}));
-        setAssistants(list => list.map(item => cliKey(item) === key ? {...item, codexAuth: auth} : item));
+        if (!auth.rejectedPath) setAssistants(list => list.map(item => cliKey(item) === key ? {...item, codexAuth: auth} : item));
         setCodexAuthDialog(prev => ({
             ...prev, loading: false, action: "",
             assistant: {...(latest || assistant), codexAuth: auth},
@@ -506,6 +506,7 @@ export default function AIAssistantsPanel() {
         : codexAuthDialog.assistant?.codexRuntime;
 
     const codexAuthStatus = codexAuthDialog.assistant?.codexAuth?.status || "unknown";
+    const rejectedPath = codexAuthDialog.assistant?.codexAuth?.rejectedPath;
     const busy = codexAuthDialog.loading;
     const pending = codexAuthStatus === "pending";
     const authorized = codexAuthStatus === "authorized" && !busy;
@@ -894,13 +895,18 @@ export default function AIAssistantsPanel() {
                     <section>
                         <strong>{codexAuthDialog.assistant.name}</strong>
                         <span>{authProviderLabel} CLI {!busy && codexAuthStatus !== "error" && authRuntime?.version}</span>
+                        <small>Saved executable</small>
                         <code>{codexAuthDialog.assistant.executablePath || "Auto-detected"}</code>
                     </section>
                     <FdoNotification intent={busy ? "primary" : authorized ? "success" : codexAuthStatus === "error" ? "danger" : "none"}>
                         {busy ? <><strong>{progressLabel}</strong><FdoProgress label={progressLabel}/></> : <>
-                            <strong>{formatCodexAuthLabel(codexAuthStatus)}</strong>
+                            {rejectedPath ? <section>
+                                <strong>Selected CLI could not be saved</strong>
+                                <code>{rejectedPath}</code>
+                            </section> : <strong>{formatCodexAuthLabel(codexAuthStatus)}</strong>}
                             <div>{pending ? "Finish signing in outside FDO. We’ll check automatically." :
                                 formatCodexAuthCardMessage(codexAuthDialog.assistant)}</div>
+                            {rejectedPath && <small>Your saved executable is unchanged.</small>}
                             {codexAuthDialog.assistant.codexAuth?.checkedAt &&
                                 <small>{formatCheckedAt(codexAuthDialog.assistant.codexAuth.checkedAt)}</small>}
                         </>}
@@ -911,7 +917,7 @@ export default function AIAssistantsPanel() {
                         ["error", "unknown"].includes(codexAuthStatus) ? <FdoButton primary disabled={busy} onClick={() => runCodexAuthAction("choose")}>Choose CLI…</FdoButton> :
                         <FdoButton primary disabled={busy || codexAuthStatus === "unknown"} onClick={() => runCodexAuthAction("login")}>Sign in</FdoButton>
                     }>
-                        <FdoButton disabled={busy} onClick={() => runCodexAuthAction("check")}>Check auth</FdoButton>
+                        <FdoButton disabled={busy} onClick={() => runCodexAuthAction("check")}>{rejectedPath ? "Check saved CLI" : "Check auth"}</FdoButton>
                         {authorized && <FdoButton variant="danger" onClick={() => runCodexAuthAction("logout")}>Sign out</FdoButton>}
                     </FdoActionBar>
                 </div>}

@@ -60,3 +60,23 @@ test("checks CLI cards independently and enables default selection only after co
     expect(ai.setDefaultAssistant).toHaveBeenCalledWith({name: "gemini-cli", purpose: "coding"});
     expect(ai.getCodexAuthStatus).toHaveBeenCalledTimes(2);
 });
+
+test("a rejected CLI stays separate from the saved path and its status", async () => {
+    const assistant = {id: "old", name: "Local", purpose: "coding", provider: "gemini-cli", executablePath: "/old/gemini"};
+    const ai = {
+        getAssistants: async () => [assistant],
+        getCodexAuthStatus: async () => ({status: "error", message: "Missing executable"}),
+        chooseCodexExecutable: async () => ({status: "error", message: "Upgrade from 0.38.0 to 0.60.0",
+            rejectedPath: "/opt/homebrew/bin/gemini"}),
+    };
+    window.electron = {settings: {ai}};
+    render(<AIAssistantsPanel/>);
+    await screen.findByText("Missing executable");
+    fireEvent.click(screen.getByText("Manage Auth"));
+    await waitFor(() => expect(screen.getByText("Choose CLI…").disabled).toBe(false));
+    fireEvent.click(screen.getByText("Choose CLI…"));
+    expect(await screen.findByText("/opt/homebrew/bin/gemini")).toBeTruthy();
+    expect(screen.getByText("Upgrade from 0.38.0 to 0.60.0")).toBeTruthy();
+    expect(screen.getByText("Check saved CLI")).toBeTruthy();
+    expect(screen.getAllByText("/old/gemini")).toHaveLength(2);
+});

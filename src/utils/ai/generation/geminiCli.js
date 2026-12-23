@@ -36,7 +36,7 @@ function buildInvocation(command = "") {
             if (manifest.name !== '@google/gemini-cli') throw new Error('Not a Gemini CLI package.');
             entrypoint = path.resolve(root, typeof manifest.bin === 'string' ? manifest.bin : manifest.bin.gemini);
             if (!entrypoint.startsWith(root + path.sep) || !executableExists(entrypoint)) throw new Error('Invalid Gemini package entry point.');
-        } catch {throw new Error('Cannot resolve this Windows Gemini shim. Install @google/gemini-cli separately with npm, or select its JavaScript entry point.');}
+        } catch {throw Object.assign(new Error('Cannot resolve this Windows Gemini shim. Install @google/gemini-cli separately with npm, or select its JavaScript entry point.'), {code: 'CLI_RUNTIME_INVALID'});}
     }
     if (/\.(?:js|mjs|cjs)$/i.test(entrypoint)) {
         return {
@@ -66,7 +66,15 @@ async function externalGeminiInvocation(command, source) {
         });
         version = String(stdout || '').trim().match(/(?:^|\n)\s*(?:Gemini(?: CLI)?\s*)?v?(\d+\.\d+\.\d+)\b/i)?.[1];
         const parts = version?.split('.').map(Number);
-        if (!parts || (parts[0] === 0 && parts[1] < 60)) throw new Error('FDO requires Gemini CLI 0.60.0 or later for restricted proposal generation. Update your separate installation with npm install -g @google/gemini-cli.');
+        if (!parts || (parts[0] === 0 && parts[1] < 60)) {
+            const reason = version ? `Gemini CLI ${version} is installed.` : 'Gemini CLI returned an unreadable version.';
+            const homebrew = /\/(?:Cellar|opt)\/gemini-cli\//.test(invocation.entrypoint) ||
+                command === '/opt/homebrew/bin/gemini';
+            const upgrade = homebrew ? 'Run brew upgrade gemini-cli in Terminal, then choose the executable again.'
+                : 'Update Gemini CLI with your package manager, then choose the executable again.';
+            throw Object.assign(new Error(`${reason} FDO requires 0.60.0 or later for restricted proposal generation. ${upgrade}`),
+                {code: 'CLI_RUNTIME_INVALID'});
+        }
         geminiRuntimeCache.set(key, version);
     }
     return {...invocation, source, bundled: false, version};
