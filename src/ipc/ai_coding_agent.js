@@ -41,7 +41,7 @@ import {codingFailureMetadata} from '../utils/ai/assistant/aiCodingFailure';
 import {createPluginGuideReview} from "../utils/plugins/authoring/pluginGuideReview";
 import {scopedReadinessIssues} from '../utils/plugins/validation/scopedProcessReadiness';
 import {typecheckPluginWorkspace, validatePluginTypeScriptRepair} from '../utils/sdk/pluginWorkspaceTypecheck';
-import {stampSkillFingerprint} from '../utils/sdk/installedSdkCapabilities';
+import {stampSkillFingerprint} from '../utils/sdk/pluginGuideFingerprint';
 import {readPluginAcceptanceCriteria} from '../utils/plugins/authoring/pluginAcceptanceCriteria';
 import {createInstalledSdkValidator} from '../utils/sdk/installedSdkValidation';
 import {pluginAuthoringInstructions} from '../utils/sdk/pluginAuthoringContract';
@@ -269,6 +269,7 @@ function cancelActiveCodingRequest(requestId) {
     const activeRequest = activeCodingRequests.get(requestId);
     if (!activeRequest || activeRequest.cancelled) return;
     activeRequest.cancelled = true;
+    activeRequest.abortController?.abort();
     repairGuards.cancel(requestId);
     activeRequest.cancel?.();
 }
@@ -914,8 +915,11 @@ async function runCodexCliTransport(event, requestId, assistantInfo, prompt, {im
 
         let result = await runAttempt({ jsonMode: initialJsonMode, retrying: false });
         if (result.cancelled || isActiveCodingRequestCancelled(requestId)) {
-            //noinspection ExceptionCaughtLocallyJS
-            throw new AiCodingRequestCancelledError();
+            sendCodingEvent(event, AiCodingAgentChannels.on_off.STREAM_CANCELLED, {
+                requestId,
+                message: "AI request stopped by user.",
+            });
+            return {success: false, requestId, cancelled: true, error: "AI request stopped by user."};
         }
         let usedJsonFallback = false;
         if (result.retryWithoutJson && !recoverySchema && !singleAttempt) {
@@ -931,14 +935,24 @@ async function runCodexCliTransport(event, requestId, assistantInfo, prompt, {im
             }
             result = await runAttempt({ jsonMode: false, retrying: true });
             if (result.cancelled || isActiveCodingRequestCancelled(requestId)) {
-                //noinspection ExceptionCaughtLocallyJS
-                throw new AiCodingRequestCancelledError();
+                sendCodingEvent(event, AiCodingAgentChannels.on_off.STREAM_CANCELLED, {
+                    requestId,
+                    message: "AI request stopped by user.",
+                });
+                return {success: false, requestId, cancelled: true, error: "AI request stopped by user."};
             }
         }
 
         if (!result.content.trim() && !recoverySchema) {
-            //noinspection ExceptionCaughtLocallyJS
-            throw new Error("Codex did not produce any assistant text for this request. Try a narrower prompt or another assistant.");
+            const error = new Error("Codex did not produce any assistant text for this request. Try a narrower prompt or another assistant.");
+            const message = error.message;
+            updateCodexAssistantState(assistantInfo, {codexAuth: {status: "error", message, checkedAt: new Date().toISOString()}});
+            sendCodingEvent(event, AiCodingAgentChannels.on_off.STREAM_ERROR, {
+                requestId, error: message, failure: codingFailureMetadata(error),
+                guideRecovery: pluginGuideRecoveryMetadata(error),
+            });
+            return {success: false, requestId, error: message, failure: codingFailureMetadata(error),
+                ...interruptionResult(error), guideRecovery: pluginGuideRecoveryMetadata(error)};
         }
 
         if (initialJsonMode && !usedJsonFallback) {
@@ -1067,11 +1081,21 @@ function recoveryProfile(assistant, image) {
 }
 
 async function executeCodingPrompt(metrics, event, requestId, assistantInfo, prompt, { image = null, messageContext, workspace = false, workspaceFiles, repairPaths, repairRecoveryPath, regressionSelection, refreshGuideFingerprint, userRequirements, generationCheckpoint, repairTask, repairGrant, routes, investigationStep = false, maxOutputTokens, developerAnswers, smartRequest, pluginId, responseMode, target, source, reviewWorkspace, originalTask, newPlugin, editorContext, contextTarget, compactRepairContext = false, contextCompression = false, onDispatch } = {}) {
-    registerActiveCodingRequest(requestId, {answers: developerAnswers});
+    const abortController = new AbortController();
+    registerActiveCodingRequest(requestId, {answers: developerAnswers, abortController});
     const validatedPaths = new Set();
     const dispatchedPaths = new Set();
     let stopObservingSender = () => {};
     let cliSession;
+    const failValidation = message => {
+        const error = new Error(message);
+        const failure = codingFailureMetadata(error);
+        sendCodingEvent(event, AiCodingAgentChannels.on_off.STREAM_ERROR, {
+            requestId, error: message, failure, guideRecovery: pluginGuideRecoveryMetadata(error),
+        });
+        return {success: false, requestId, error: message, failure, ...interruptionResult(error),
+            guideRecovery: pluginGuideRecoveryMetadata(error)};
+    };
     // Validation failures intentionally share this boundary with operation failures.
     try {
         const mode = responseMode || (investigationStep ? 'investigation' : workspace || smartRequest ? 'workspace' : 'message');
@@ -1441,37 +1465,31 @@ async function executeCodingPrompt(metrics, event, requestId, assistantInfo, pro
                 const existing = await store.load(workspaceId);
                 if (id) {
                     if (!existing || existing.id !== id) {
-                        //noinspection ExceptionCaughtLocallyJS
-                        throw new Error('The generation checkpoint is no longer available. Refresh recovery before retrying.');
+                        return failValidation('The generation checkpoint is no longer available. Refresh recovery before retrying.');
                     }
                     const summary = generationCheckpointSummary(existing, workspaceFiles, installedValidator.capabilities.fingerprint);
                     if (!summary.canResume) {
-                        //noinspection ExceptionCaughtLocallyJS
-                        throw new Error(summary.reason);
+                        return failValidation(summary.reason);
                     }
                     savedCheckpoint = existing;
                     if (mode === 'resume') {
                         if ((existing.codexSkillFingerprint || '') !== codexSkillFingerprint) {
-                            //noinspection ExceptionCaughtLocallyJS
-                            throw new Error('Assigned Codex extensions changed since this attempt. Restore the previous assignments or retry with smaller scope to create a new plan.');
+                            return failValidation('Assigned Codex extensions changed since this attempt. Restore the previous assignments or retry with smaller scope to create a new plan.');
                         }
                         if (userRequirements !== existing.requirements) {
-                            //noinspection ExceptionCaughtLocallyJS
-                            throw new Error('Resume preserves the saved requirements. Choose Retry with smaller scope to change them.');
+                            return failValidation('Resume preserves the saved requirements. Choose Retry with smaller scope to change them.');
                         }
                         if ((existing.contextFingerprint || '') !== contextFingerprint) {
-                            throw new Error('Reattach the same message references to resume, or replan with a smaller scope.');
+                            return failValidation('Reattach the same message references to resume, or replan with a smaller scope.');
                         }
                         if ((existing.imageFingerprint || '') !== generationImageFingerprint(image)) {
-                            //noinspection ExceptionCaughtLocallyJS
-                            throw new Error('Resume requires the same reference image. Reattach it, or replan with smaller scope using your current reference.');
+                            return failValidation('Resume requires the same reference image. Reattach it, or replan with smaller scope using your current reference.');
                         }
                         prompt = existing.prompt; userRequirements = existing.requirements;
                     }
                 } else {
                     if (existing) {
-                        //noinspection ExceptionCaughtLocallyJS
-                        throw new Error('This workspace has saved generation work. Resume it, reuse it with a smaller scope, or explicitly discard it before starting a fresh generation.');
+                        return failValidation('This workspace has saved generation work. Resume it, reuse it with a smaller scope, or explicitly discard it before starting a fresh generation.');
                     }
                     savedCheckpoint = store.create({workspaceId, workspaceFiles, prompt, requirements: userRequirements || prompt, sdkFingerprint: installedValidator.capabilities.fingerprint, image});
                 }
@@ -1630,19 +1648,16 @@ async function executeCodingPrompt(metrics, event, requestId, assistantInfo, pro
                     ready:'Checks passed. Review the proposed changes', blocked:'Review the failed checks',
                     paused:'Repair paused', stopped:'Repair stopped', failed:'Repair interrupted'};
                 let usage = currentTurnUsage(), started = Date.now();
+                const changedDestination = () => Object.assign(new Error('Diagnosis destination changed.'), {changed:true});
                 const participant = peer => {
                     const verify = () => {
                         assertActive();
-                        try {
-                            const primary=selectCodingAssistant(assistantInfo.id,assistantInfo.routing);
-                            if (providerDestination(primary)!==destination || primary.routing.localOnly!==assistantInfo.routing.localOnly ||
-                                primary.disabled || primary.enabled===false) throw Error();
-                            const record=peer ? peer.verify() : primary;
-                            if (peer && (repairGrant.mode!=='reviewer' || repairGrant.secondary!==record.id)) throw Error();
-                            return record;
-                        } catch {
-                            throw Object.assign(new Error('Diagnosis destination changed.'),{changed:true});
-                        }
+                        const primary=selectCodingAssistant(assistantInfo.id,assistantInfo.routing);
+                        if (providerDestination(primary)!==destination || primary.routing.localOnly!==assistantInfo.routing.localOnly ||
+                            primary.disabled || primary.enabled===false) throw changedDestination();
+                        const record=peer ? peer.verify() : primary;
+                        if (peer && (repairGrant.mode!=='reviewer' || repairGrant.secondary!==record.id)) throw changedDestination();
+                        return record;
                     };
                     return {verify,cancel:()=>getActiveCodingRequestState(requestId)?.cancel?.(),
                         target: text=>{
@@ -1686,7 +1701,7 @@ async function executeCodingPrompt(metrics, event, requestId, assistantInfo, pro
                         } finally { if (isolated) await closeCliSession(isolated); }
                     },
                 });
-                const testOptions=repairTask.record.repair.contract ? {restricted:true,timeoutMs:10000} : undefined;
+                const testOptions={...(repairTask.record.repair.contract && {restricted:true}),timeoutMs:10000,signal:abortController.signal};
                 const verify=independentVerifier(app.getPath('userData'),repairTask.record.workspace,
                     repairTask.record.repair.paths,repairTask.record.repair.contract ?? null);
                 let transports=recovery.balance().transports;
@@ -1902,11 +1917,18 @@ async function runCodingPromptAttempt(event, requestId, assistantInfo, prompt, o
                         onFileReply: options.onFileReply, compactDiagnostic: options.compactDiagnostic,
                         validateWorkspaceFile} : {}),
                 });
+                const rejectAttempt = error => {
+                    active.metrics?.rejected(error);
+                    attempt.block(error.code || 'Provider failed');
+                    return error;
+                };
+                const input = handoff ? maskPromptSecrets(nextPrompt, {apiKey: assistantInfo.apiKey}) : nextPrompt;
+                if (active.authorizeRepair && !await active.authorizeRepair('send')) {
+                    throw rejectAttempt(Object.assign(new Error('Repair permissions or destination changed. No further request was sent.'), {pause:true}));
+                }
+                let result;
                 try {
-                    const input = handoff ? maskPromptSecrets(nextPrompt, {apiKey: assistantInfo.apiKey}) : nextPrompt;
-                    if (active.authorizeRepair && !await active.authorizeRepair('send'))
-                        throw Object.assign(new Error('Repair permissions or destination changed. No further request was sent.'), {pause:true});
-                    const result = await active.recovery.run(step, outputTokens, (admit,onAnswerProgress) =>
+                    result = await active.recovery.run(step, outputTokens, (admit,onAnswerProgress) =>
                         runProviderAttempt(event, requestId, destination, input, {...options, attempt, onAnswerProgress, deferCompletion: true,
                             ...(handoff ? {cliSession: undefined, fallbackStep: {...requirements, localOnly: handoff.localOnly}} : {}),
                             onProviderDispatch: (bytes, retry) => {
@@ -1936,28 +1958,30 @@ async function runCodingPromptAttempt(event, requestId, assistantInfo, prompt, o
                         peers:options.peerForecast?.(0, requirements.inputBytes),
                         rate: usageLedger.rates?.[rateKey(destination.provider, destination.model)],
                     });
-                    active.metrics?.received(result);
-                    if (!result.success) {
-                        attempt.block('Provider failed');
-                        return result;
-                    }
-                    if (isActiveCodingRequestCancelled(requestId)) throw new AiCodingRequestCancelledError();
-                    const normalized = attempt.finish(result.content);
-                    if (!normalized) throw new Error('The provider attempt was superseded.');
-                    // Attribute only complete accepted responses. Activity reports
-                    // failed attempts independently, including router switches.
-                    const model = result.responseModel || (result.requestedModel && 'Requested · ' + result.requestedModel);
-                    if (model && !active.holdCandidate) active.responseModels?.add(model);
-                    if (result.responseModel) active.repairModels?.add(result.responseModel);
-                    active.routes?.add(result.responseModel ? revisionOf([destination.provider, result.responseModel]) : null);
-                    active.metrics?.normalized(normalized);
-                    handoff?.report({...active.recovery.usage(), completed: true});
-                    return {...result, ...normalized};
                 } catch (error) {
                     active.metrics?.rejected(error);
                     attempt.block(error.code || 'Provider failed');
                     throw error;
                 }
+                active.metrics?.received(result);
+                if (!result.success) {
+                    attempt.block('Provider failed');
+                    return result;
+                }
+                if (isActiveCodingRequestCancelled(requestId)) {
+                    throw rejectAttempt(new AiCodingRequestCancelledError());
+                }
+                const normalized = attempt.finish(result.content);
+                if (!normalized) throw rejectAttempt(new Error('The provider attempt was superseded.'));
+                // Attribute only complete accepted responses. Activity reports
+                // failed attempts independently, including router switches.
+                const model = result.responseModel || (result.requestedModel && 'Requested · ' + result.requestedModel);
+                if (model && !active.holdCandidate) active.responseModels?.add(model);
+                if (result.responseModel) active.repairModels?.add(result.responseModel);
+                active.routes?.add(result.responseModel ? revisionOf([destination.provider, result.responseModel]) : null);
+                active.metrics?.normalized(normalized);
+                handoff?.report({...active.recovery.usage(), completed: true});
+                return {...result, ...normalized};
             });
         },
         };
@@ -2019,6 +2043,34 @@ async function runProviderAttempt(event, requestId, assistantInfo, prompt, {diag
     let fullContent = "";
     let clearFirstContentDeadline = () => {};
     let clearAnswerDeadline = () => {};
+    let usageEntry;
+    const finishCancelled = () => {
+        recordE2ECodingLifecycle("request-failed", requestId, {
+            ...stepDetails, elapsedMs: Date.now() - attemptStartedAt, name: "AiCodingRequestCancelledError", cancelled: true,
+        });
+        clearFirstContentDeadline();
+        clearAnswerDeadline();
+        if (waitingHeartbeat) clearInterval(waitingHeartbeat);
+        sendCodingEvent(event, AiCodingAgentChannels.on_off.STREAM_CANCELLED, {
+            requestId, message: "AI request stopped by user.",
+        });
+        return {success: false, requestId, cancelled: true, error: "AI request stopped by user."};
+    };
+    const finishExpectedFailure = error => {
+        recordE2ECodingLifecycle("request-failed", requestId, {
+            ...stepDetails, elapsedMs: Date.now() - attemptStartedAt,
+            ...(Number.isFinite(error?.status) ? {status: error.status} : {}), name: error?.name || "Error", cancelled: false,
+        });
+        clearFirstContentDeadline();
+        clearAnswerDeadline();
+        if (waitingHeartbeat) clearInterval(waitingHeartbeat);
+        sendCodingEvent(event, AiCodingAgentChannels.on_off.STREAM_ERROR, {
+            requestId, error: error.message, failure: codingFailureMetadata(error),
+            guideRecovery: pluginGuideRecoveryMetadata(error),
+        });
+        return {success: false, requestId, error: error.message, failure: codingFailureMetadata(error),
+            ...interruptionResult(error), guideRecovery: pluginGuideRecoveryMetadata(error)};
+    };
     // Validation failures intentionally share this boundary with operation failures.
     try {
         // CLI providers do not receive the API assistant's system prompt. API
@@ -2027,8 +2079,7 @@ async function runProviderAttempt(event, requestId, assistantInfo, prompt, {diag
         // only current integration restrictions can block it at this point.
         const inputCapabilities = assistantInputCapabilities({...assistantInfo, inputCapabilities: undefined});
         if (image && assistantInfo.provider !== 'codex-cli' && inputCapabilities.imageSupport === 'unsupported') {
-            //noinspection ExceptionCaughtLocallyJS
-            throw new Error(`${imageSupportLabel(inputCapabilities)}. Select an image-capable assistant for screenshot requests.`);
+            return finishExpectedFailure(new Error(`${imageSupportLabel(inputCapabilities)}. Select an image-capable assistant for screenshot requests.`));
         }
         // providers receive the guide from createCodingLlm(), while CLI
         // providers receive the exact same public guide in their prompt.
@@ -2114,28 +2165,23 @@ async function runProviderAttempt(event, requestId, assistantInfo, prompt, {diag
         };
         if (isCliProvider) {
             const scopedPrompt = await prepare();
-            const entry = usageLedger.begin(assistantInfo.provider, assistantInfo.model);
-            try {
-                const options = {image, deferCompletion, maximumResponseCharacters, cliSession, singleAttempt, attempt, onAnswerProgress,
-                    onProviderDispatch: (size, retry) => {onProviderDispatch?.(size, retry); receipt(scopedPrompt, retry);}};
-                const result = assistantInfo.provider === 'codex-cli'
-                    ? await runCodexCliStream(event, requestId, assistantInfo, scopedPrompt, {...options,
-                        recoverySchema: responseSchema === DECISION_RETRY_SCHEMA || responseSchema?.properties?.outcome?.enum?.includes('missing-sdk-api')
-                            ? responseSchema : undefined})
-                    : await runGeminiCliStream(event, requestId, assistantInfo, scopedPrompt, options);
-                entry?.finish(result.success ? 'completed' : 'failed');
-                return result;
-            } catch (error) {entry?.finish('failed');
-            //noinspection ExceptionCaughtLocallyJS
-            throw error;}
+            usageEntry = usageLedger.begin(assistantInfo.provider, assistantInfo.model);
+            const options = {image, deferCompletion, maximumResponseCharacters, cliSession, singleAttempt, attempt, onAnswerProgress,
+                onProviderDispatch: (size, retry) => {onProviderDispatch?.(size, retry); receipt(scopedPrompt, retry);}};
+            const result = assistantInfo.provider === 'codex-cli'
+                ? await runCodexCliStream(event, requestId, assistantInfo, scopedPrompt, {...options,
+                    recoverySchema: responseSchema === DECISION_RETRY_SCHEMA || responseSchema?.properties?.outcome?.enum?.includes('missing-sdk-api')
+                        ? responseSchema : undefined})
+                : await runGeminiCliStream(event, requestId, assistantInfo, scopedPrompt, options);
+            usageEntry?.finish(result.success ? 'completed' : 'failed');
+            return result;
         }
 
         if (["ollama", "cloudflare", "opencode", "openrouter"].includes(assistantInfo.provider)) {
             const inspection = new AbortController();
             updateActiveCodingRequest(requestId, {cancel: () => inspection.abort()});
             if (isActiveCodingRequestCancelled(requestId)) {
-                //noinspection ExceptionCaughtLocallyJS
-                throw new AiCodingRequestCancelledError();
+                return finishCancelled();
             }
             if (assistantInfo.provider === "cloudflare") {
                 await inspectCloudflareModel(assistantInfo, {requireVision: !!image, signal: inspection.signal});
@@ -2146,7 +2192,7 @@ async function runProviderAttempt(event, requestId, assistantInfo, prompt, {diag
                 const modelMetadata = await inspectOpenRouterModel({apiKey: assistantInfo.apiKey, model: assistantInfo.model}, {requireVision: !!image, signal: inspection.signal});
                 if (assistantInfo.routing?.freeModel && (!modelMetadata.free ||
                     (image && !modelMetadata.modalities?.some(type => ['image', 'image_url'].includes(type))))) {
-                    throw new Error('The selected free model no longer matches this request. Review compatible models.');
+                    return finishExpectedFailure(new Error('The selected free model no longer matches this request. Review compatible models.'));
                 }
                 assistantInfo = {...assistantInfo, modelMetadata};
             } else {
@@ -2174,8 +2220,7 @@ async function runProviderAttempt(event, requestId, assistantInfo, prompt, {diag
         // A Stop click can race provider initialization. Do not begin a
         // network request after the user has already cancelled it.
         if (isActiveCodingRequestCancelled(requestId)) {
-            //noinspection ExceptionCaughtLocallyJS
-            throw new AiCodingRequestCancelledError();
+            return finishCancelled();
         }
         const startedAt = Date.now();
         const firstContentTimeoutMs = codingFirstResponseTimeoutMs(assistantInfo);
@@ -2256,7 +2301,7 @@ async function runProviderAttempt(event, requestId, assistantInfo, prompt, {diag
         })) + (image?.length || 0);
         if (fallbackStep && !fitsStep(providerProfile(assistantInfo),
             {...fallbackStep, inputBytes: inputBytes - (image?.length || 0)})) {
-            throw new Error('The fallback cannot accept this complete step. No workspace content was sent to it.');
+            return finishExpectedFailure(new Error('The fallback cannot accept this complete step. No workspace content was sent to it.'));
         }
         onProviderDispatch?.(inputBytes);
         receipt(scopedPrompt);
@@ -2374,14 +2419,14 @@ async function runProviderAttempt(event, requestId, assistantInfo, prompt, {diag
             }
 
             if (isActiveCodingRequestCancelled(requestId)) {
-                //noinspection ExceptionCaughtLocallyJS
-                throw new AiCodingRequestCancelledError();
+                return finishCancelled();
             }
 
             const completedResponse = await resp.complete();
             if (!fullContent.trim()) {
-                //noinspection ExceptionCaughtLocallyJS
-                throw new Error("The assistant returned no text. Check the selected model, provider access and output-token limit.");
+                const error = diagnostic ? new Error('Diagnosis unavailable.')
+                    : new Error("The assistant returned no text. Check the selected model, provider access and output-token limit.");
+                return finishExpectedFailure(error);
             }
             sendBackendStatus(
                 event,
@@ -2397,9 +2442,9 @@ async function runProviderAttempt(event, requestId, assistantInfo, prompt, {diag
             return { success: true, requestId, content: fullContent, responseModel, requestedModel: modelId(assistantInfo.model),
                 ...(completedResponse?.usage ? {usage:completedResponse.usage} : {}) };
         }
-        //noinspection ExceptionCaughtLocallyJS
-        throw new Error("Invalid response from assistant backend");
+        return finishExpectedFailure(new Error(diagnostic ? 'Diagnosis unavailable.' : "Invalid response from assistant backend"));
     } catch (error) {
+        usageEntry?.finish('failed');
         if (diagnostic) {
             clearFirstContentDeadline();
             clearAnswerDeadline();
@@ -2413,25 +2458,18 @@ async function runProviderAttempt(event, requestId, assistantInfo, prompt, {diag
         if (isAiCodingOutputLimitError(error)) {
             error.reasoningOnly = reasoningReceived && !fullContent.trim();
         }
+        if (error instanceof AiCodingRequestCancelledError || isActiveCodingRequestCancelled(requestId)) {
+            return finishCancelled();
+        }
         recordE2ECodingLifecycle("request-failed", requestId, {
             ...stepDetails, elapsedMs: Date.now() - attemptStartedAt,
             ...(error.reasoningOnly ? {reasoningOnly: true, requestedOutputTokens: maxOutputTokens} : {}),
             ...(Number.isFinite(error?.status) ? {status: error.status} : {}),
-            name: error?.name || "Error",
-            cancelled: error instanceof AiCodingRequestCancelledError || isActiveCodingRequestCancelled(requestId),
+            name: error?.name || "Error", cancelled: false,
         });
         clearFirstContentDeadline();
         clearAnswerDeadline();
-        if (waitingHeartbeat) {
-            clearInterval(waitingHeartbeat);
-        }
-        if (error instanceof AiCodingRequestCancelledError || isActiveCodingRequestCancelled(requestId)) {
-            sendCodingEvent(event, AiCodingAgentChannels.on_off.STREAM_CANCELLED, {
-                requestId,
-                message: "AI request stopped by user.",
-            });
-            return { success: false, requestId, cancelled: true, error: "AI request stopped by user." };
-        }
+        if (waitingHeartbeat) clearInterval(waitingHeartbeat);
         if (isAiCodingTransientError(error)) {
             // Interrupted text is evidence only. Never feed it back into the
             // proposal, conversation history, checkpoint or the next prompt.
@@ -2731,17 +2769,27 @@ async function handleFixCode(event, data) {
 
     console.log('[AI Coding Agent Backend] Fix code request', { requestId, language, codeLength: code?.length, assistantId });
 
+    const failureResult = error => {
+        const failure = codingFailureMetadata(error);
+        const guideRecovery = pluginGuideRecoveryMetadata(error);
+        sendCodingEvent(event, AiCodingAgentChannels.on_off.STREAM_ERROR, {requestId, error: error.message, failure, guideRecovery});
+        return {success: false, requestId, error: error.message, failure, ...interruptionResult(error), guideRecovery};
+    };
     try {
         const assistantInfo = selectCodingAssistant(assistantId, data.routing);
 
         let repairTask;
         if (data.workspaceId && data.repairTask && data.workspaceFiles?.some(file =>
             file.path === targetFilePath && file.content === code)) {
-            if (generationWorkspaceLocks.has(data.workspaceId)) throw new Error('Another operation is active in this workspace.');
+            if (generationWorkspaceLocks.has(data.workspaceId)) {
+                return failureResult(new Error('Another operation is active in this workspace.'));
+            }
             generationWorkspaceLocks.set(data.workspaceId, requestId);
             repairTask = openRepair(gatewayTasks(), repairContext(data), {request: error, paths: [targetFilePath],
                 resume: data.repairTask.resume, direct: true, findings: data.repairTask.findings});
-            if (!repairTask.record.repair.direct || repairTask.record.pending[0] !== targetFilePath) throw new Error('Invalid saved Fix target.');
+            if (!repairTask.record.repair.direct || repairTask.record.pending[0] !== targetFilePath) {
+                return failureResult(new Error('Invalid saved Fix target.'));
+            }
         }
         const prompt = buildFixCodePrompt({error: repairTask?.record.request || error, language, code, context, targetFilePath});
         const result = await runCodingPrompt(event, requestId, assistantInfo, prompt, {
@@ -2758,13 +2806,7 @@ async function handleFixCode(event, data) {
         }
         return result;
     } catch (error) {
-        sendCodingEvent(event, AiCodingAgentChannels.on_off.STREAM_ERROR, {
-            requestId,
-            error: error.message,
-            failure: codingFailureMetadata(error),
-            guideRecovery: pluginGuideRecoveryMetadata(error),
-        });
-        return { success: false, requestId, error: error.message, failure: codingFailureMetadata(error), ...interruptionResult(error), guideRecovery: pluginGuideRecoveryMetadata(error) };
+        return failureResult(error);
     } finally {
         if (data.workspaceId && generationWorkspaceLocks.get(data.workspaceId) === requestId) generationWorkspaceLocks.delete(data.workspaceId);
     }
@@ -2984,19 +3026,34 @@ async function handlePlanCode(event, data) {
 
     console.log('[AI Coding Agent Backend] Plan code request', { requestId, promptLength: prompt?.length, hasImage: !!image, assistantId });
 
+    const failureResult = error => {
+        const failure = codingFailureMetadata(error);
+        const guideRecovery = pluginGuideRecoveryMetadata(error);
+        sendCodingEvent(event, AiCodingAgentChannels.on_off.STREAM_ERROR, {
+            requestId, error: error.message, failure, guideRecovery,
+        });
+        return {success: false, requestId, error: error.message, failure, ...interruptionResult(error),
+            requestSent, ...(repairTask ? {repairToken: repairTask.token} : {}), guideRecovery};
+    };
     // Validation failures intentionally share this boundary with operation failures.
     try {
         let repairPaths = explicitRepairPaths ?? readWorkspaceRepairScope(prompt, workspaceFiles);
-        if (data.repairTask && (!workspaceId || checkpointId || !repairPaths)) throw new Error('Invalid saved repair request.');
+        if (data.repairTask && (!workspaceId || checkpointId || !repairPaths)) {
+            return failureResult(new Error('Invalid saved repair request.'));
+        }
         if (data.repairTask) {
-            if (generationWorkspaceLocks.has(workspaceId)) throw new Error('Another operation is active in this workspace.');
+            if (generationWorkspaceLocks.has(workspaceId)) {
+                return failureResult(new Error('Another operation is active in this workspace.'));
+            }
             generationWorkspaceLocks.set(workspaceId, requestId);
             ownsLock = true;
             repairTask = openRepair(gatewayTasks(), repairContext(data), {
                 ...data.repairTask, issueAttempt:data.issueAttempt, paths: repairPaths, answers: data.developerAnswers,
                 recoveryPath: repairRecoveryPath, migrateGuide: data.refreshGuideFingerprint === true,
             });
-            if (repairTask.record.repair.direct) throw new Error('Resume the saved Fix request from its original file.');
+            if (repairTask.record.repair.direct) {
+                return failureResult(new Error('Resume the saved Fix request from its original file.'));
+            }
             repairPaths = repairTask.record.repair.paths;
         }
         const assistantInfo = selectCodingAssistant(assistantId, data.routing);
@@ -3005,18 +3062,15 @@ async function handlePlanCode(event, data) {
             || isExistingPluginFeatureRequest({prompt: userRequirements || prompt, workspaceFiles});
         if (workspaceId && repairPaths === undefined) {
             if (generationWorkspaceLocks.has(workspaceId)) {
-                //noinspection ExceptionCaughtLocallyJS
-                throw new Error('Another generation is running for this workspace. Stop it before starting another attempt.');
+                return failureResult(new Error('Another generation is running for this workspace. Stop it before starting another attempt.'));
             }
             generationWorkspaceLocks.set(workspaceId, requestId); ownsLock = true;
             if (checkpointId && !['resume', 'smaller-scope'].includes(recoveryMode)) {
-                //noinspection ExceptionCaughtLocallyJS
-                throw new Error('Choose a checkpoint recovery mode.');
+                return failureResult(new Error('Choose a checkpoint recovery mode.'));
             }
             if (!focusedEdit) generationCheckpoint = {store: checkpointStore(), workspaceId, id: checkpointId, mode: recoveryMode, retrySourcePath: recoveryPath};
         } else if (checkpointId) {
-            //noinspection ExceptionCaughtLocallyJS
-            throw new Error('Checkpoint recovery requires workspace generation and cannot be used for a scoped repair.');
+            return failureResult(new Error('Checkpoint recovery requires workspace generation and cannot be used for a scoped repair.'));
         }
         const staged = useStagedWorkspaceGeneration(assistantInfo.provider, true, repairPaths, !!generationCheckpoint);
         console.log("[AI Coding Agent Backend] Plan request context", {
@@ -3093,14 +3147,7 @@ async function handlePlanCode(event, data) {
             sendCodingEvent(event, AiCodingAgentChannels.on_off.STREAM_CANCELLED, {requestId, message: 'AI request stopped by user.'});
             return {success: false, requestId, cancelled: true, error: error.message};
         }
-        sendCodingEvent(event, AiCodingAgentChannels.on_off.STREAM_ERROR, {
-            requestId,
-            error: error.message,
-            failure: codingFailureMetadata(error),
-            guideRecovery: pluginGuideRecoveryMetadata(error),
-        });
-        return { success: false, requestId, error: error.message, failure: codingFailureMetadata(error), ...interruptionResult(error),
-            requestSent, ...(repairTask ? {repairToken: repairTask.token} : {}), guideRecovery: pluginGuideRecoveryMetadata(error) };
+        return failureResult(error);
     } finally { if (ownsLock && generationWorkspaceLocks.get(workspaceId) === requestId) generationWorkspaceLocks.delete(workspaceId); }
 }
 
@@ -3124,21 +3171,23 @@ async function handleCompressContext(event, data = {}) {
     const requestId = typeof data.requestId === 'string' ? data.requestId.slice(0, 100) : '';
     try {
         if (!requestId || typeof data.historyContext !== 'string' || !data.historyContext.trim() || data.historyContext.length > 100000) {
-            throw new Error('There is no usable saved conversation to summarize. Narrow the request manually.');
+            return {success: false, requestId, error: 'There is no usable saved conversation to summarize. Narrow the request manually.'};
         }
         const assistantInfo = selectCodingAssistant(data.assistantId, {localOnly: data.localOnly === true,
             ...(data.freeModel && {freeModel: data.freeModel, primary: data.destination, inspect: true, mode: 'solo'})});
         if (providerDestination(assistantInfo) !== data.destination) {
-            throw new Error('The assistant or its provider settings changed. Restore the original destination before summarizing.');
+            return {success: false, requestId, error: 'The assistant or its provider settings changed. Restore the original destination before summarizing.'};
         }
         const compression = buildConversationCompressionPrompt(data.historyContext, providerProfile(assistantInfo).context);
         const result = await runCodingPrompt(event, requestId, assistantInfo, compression.prompt, {
             responseMode: 'message', contextCompression: true, maxOutputTokens: compression.outputTokens,
         });
         const summary = typeof result?.content === 'string' ? result.content.trim() : '';
-        if (!result?.success || !summary) throw new Error(result?.error || 'The assistant did not return a usable summary. Your saved conversation is unchanged.');
+        if (!result?.success || !summary) return {success: false, requestId,
+            error: result?.error || 'The assistant did not return a usable summary. Your saved conversation is unchanged.'};
         if (Buffer.byteLength(summary) >= Buffer.byteLength(data.historyContext.trim())) {
-            throw new Error('The assistant summary was not shorter than the saved conversation. Nothing was changed; narrow the request manually.');
+            return {success: false, requestId,
+                error: 'The assistant summary was not shorter than the saved conversation. Nothing was changed; narrow the request manually.'};
         }
         return {success: true, requestId, summary, sourceCharacters: compression.sourceCharacters,
             includedCharacters: compression.includedCharacters, omittedCharacters: compression.omittedCharacters};
@@ -3196,7 +3245,7 @@ export function registerAiCodingAgentHandlers() {
         try {
             if (data.op === 'confirmRepairStep') return {success:repairGuards.answer(_event.sender, data)};
             if (generationWorkspaceLocks.has(data.workspaceId) && data.op !== 'inspect') {
-                throw new Error('Stop the active repair first.');
+                return {success: false, error: 'Stop the active repair first.'};
             }
             const store = gatewayTasks();
             const context = data.op === 'discard' || (data.op === 'inspect' && !store.inspect(['editor', data.workspaceId]))
@@ -3221,8 +3270,7 @@ export function registerAiCodingAgentHandlers() {
     ipcMain.handle(AiCodingAgentChannels.DISCARD_GENERATION_CHECKPOINT, async (_event, data) => {
         // Validation failures intentionally share this boundary with operation failures.
         try { if (generationWorkspaceLocks.has(data.workspaceId)) {
-            //noinspection ExceptionCaughtLocallyJS
-            throw new Error('Stop generation before discarding its checkpoint.');
+            return {success: false, error: 'Stop generation before discarding its checkpoint.'};
         }
             await checkpointStore().discard(data.workspaceId, data.id); return {success: true};
         } catch (error) {return {success: false, error: error.message};}

@@ -111,3 +111,20 @@ test('structured assertion comparisons retain scalar types without trusting thro
     expect(rows.runtime.failureKind).toBe('runtime');
     expect(rows.runtime.comparison).toBeUndefined();
 });
+
+test('ordinary workspace tests are stopped by the parent timeout even when a test loops synchronously', async () => {
+    const result = await runPluginWorkspaceTests({
+        '/stuck.test.ts': "import {test} from 'node:test'; test('stuck',()=>{while(true){}});",
+    }, {timeoutMs:500});
+    expect(result).toMatchObject({success:false,timedOut:true,results:[],output:''});
+    expect(result.error).toContain('500 ms');
+});
+
+test('an abort signal kills an ordinary workspace test child', async () => {
+    const controller = new AbortController();
+    const running = runPluginWorkspaceTests({
+        '/waiting.test.ts': "import {test} from 'node:test'; test('waiting',()=>new Promise(()=>{}));",
+    }, {timeoutMs:10000,signal:controller.signal});
+    setTimeout(() => controller.abort(), 200);
+    await expect(running).resolves.toMatchObject({success:false,cancelled:true,results:[],output:''});
+});
