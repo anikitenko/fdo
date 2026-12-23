@@ -1,3 +1,4 @@
+import {FdoCodeBlock} from '../../common/FdoCodeBlock';
 import {FdoDialog, FdoNotification, FdoProgress} from '../../common/FdoFeedback';
 import {FdoActionBar} from '../../common/FdoActionBar';
 import {FdoButton} from '../../common/FdoControls';
@@ -252,7 +253,7 @@ export default function AIAssistantsPanel() {
                 }
                 if (probes.current.get(key) !== token) return;
                 setAssistants(list => list.map(item => cliKey(item) === key ? {...item, codexAuth: auth} : item));
-                setChecked(prev => ({...prev, [key]: true}));
+                setChecked(prev => ({...prev, [key]: auth}));
             };
             void check();
         }
@@ -433,7 +434,7 @@ export default function AIAssistantsPanel() {
         if (request !== authRequest.current) return;
         const key = cliKey(latest || assistant);
         probes.current.set(key, {});
-        setChecked(prev => ({...prev, [key]: true}));
+        if (!auth.rejectedPath) setChecked(prev => ({...prev, [key]: auth}));
         if (!auth.rejectedPath) setAssistants(list => list.map(item => cliKey(item) === key ? {...item, codexAuth: auth} : item));
         setCodexAuthDialog(prev => ({
             ...prev, loading: false, action: "",
@@ -560,6 +561,9 @@ export default function AIAssistantsPanel() {
                         const cli = isCli(record);
                         const managing = busy && codexAuthDialog.assistant?.id === record.id;
                         const checking = cli && (managing || (!checked[cliKey(record)] && record.codexAuth?.status !== "pending"));
+                        const result = checked[cliKey(record)];
+                        const upgrade = cli && !checking && record.codexAuth?.status === "error" &&
+                            result?.checkedAt === record.codexAuth.checkedAt && result?.upgradeCommand;
                         const ready = !cli || (!checking && record.codexAuth?.status === "authorized");
                         const a = checking ? {...record, codexAuth: {status: "checking"}} : record;
                         return (
@@ -654,6 +658,7 @@ export default function AIAssistantsPanel() {
                                                     </div>
                                                     {checking ? <FdoProgress label={`${a.name} · ${managing ? progressLabel : "Checking authentication"}`}/> :
                                                         <span role="status">{formatCodexAuthCardMessage(a)}</span>}
+                                                    {upgrade && <FdoCodeBlock command code={upgrade}/>}
                                                 </div>
                                             </>
                                         ) : null}
@@ -906,6 +911,8 @@ export default function AIAssistantsPanel() {
                             </section> : <strong>{formatCodexAuthLabel(codexAuthStatus)}</strong>}
                             <div>{pending ? "Finish signing in outside FDO. We’ll check automatically." :
                                 formatCodexAuthCardMessage(codexAuthDialog.assistant)}</div>
+                            {codexAuthDialog.assistant.codexAuth?.upgradeCommand &&
+                                <FdoCodeBlock command code={codexAuthDialog.assistant.codexAuth.upgradeCommand}/>}
                             {rejectedPath && <small>Your saved executable is unchanged.</small>}
                             {codexAuthDialog.assistant.codexAuth?.checkedAt &&
                                 <small>{formatCheckedAt(codexAuthDialog.assistant.codexAuth.checkedAt)}</small>}

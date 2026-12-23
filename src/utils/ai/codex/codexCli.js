@@ -265,8 +265,8 @@ export async function verifyCodexModelAccess(invocation, model = "") {
     }
 }
 
-function runtimeError(message) {
-    return Object.assign(new Error(message), {code: 'CLI_RUNTIME_INVALID'});
+function runtimeError(message, upgradePath) {
+    return Object.assign(new Error(message), {code: 'CLI_RUNTIME_INVALID', upgradePath});
 }
 
 // Resolve npm shims to the native binary so isolation never needs a shell or Node wrapper.
@@ -293,7 +293,7 @@ export async function resolveCodexCliInvocation({configuredPath = ""} = {}) {
     const version = await readExecutableVersion(command);
     if (!version) throw runtimeError(`Could not read the Codex CLI version. Run codex --version and check for version ${MIN_CODEX_VERSION} or later.`);
     if (compareSemver(version, MIN_CODEX_VERSION) < 0)
-        throw runtimeError(`Codex CLI ${version} is installed. FDO requires ${MIN_CODEX_VERSION} or later. Update Codex with your package manager, then choose the executable again.`);
+        throw runtimeError(`Codex CLI ${version} is installed. FDO requires ${MIN_CODEX_VERSION} or later. Update Codex with your package manager, then choose the executable again.`, entrypoint);
     const execCapabilities = await detectExecCapabilities(command);
     const missing = [
         !execCapabilities.supportsSandbox && '--sandbox',

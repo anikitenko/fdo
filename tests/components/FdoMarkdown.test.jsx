@@ -46,3 +46,20 @@ test('copies the original code using the containing window and reports permissio
         frame.remove();
     }
 });
+
+test('the entire command is a keyboard accessible copy button', async () => {
+    const original = Object.getOwnPropertyDescriptor(navigator, 'clipboard');
+    const writeText = jest.fn().mockResolvedValue(undefined);
+    Object.defineProperty(navigator, 'clipboard', {configurable: true, value: {writeText}});
+    try {
+        render(<FdoCodeBlock command code="brew upgrade gemini-cli"/>);
+        const button = screen.getByRole('button', {name: 'Copy command brew upgrade gemini-cli'});
+        fireEvent.click(screen.getByText('brew upgrade gemini-cli'));
+        expect(await screen.findByText('Copied')).toBeVisible();
+        expect(button.type).toBe('button');
+        expect(writeText).toHaveBeenCalledWith('brew upgrade gemini-cli');
+    } finally {
+        if (original) Object.defineProperty(navigator, 'clipboard', original);
+        else delete navigator.clipboard;
+    }
+});

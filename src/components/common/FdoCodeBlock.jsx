@@ -3,7 +3,7 @@ import {FdoButton} from './FdoControls';
 import hljs from '../../assets/js/hljs/highlight.min';
 import * as styles from './FdoMarkdown.module.css';
 
-export function FdoCodeBlock({code, language, ...props}) {
+export function FdoCodeBlock({code, language, command = false, ...props}) {
     const target = useRef(null);
     const [feedback, setFeedback] = useState('');
     const sequence = useRef(0);
@@ -37,7 +37,11 @@ export function FdoCodeBlock({code, language, ...props}) {
             element.className = 'language-' + language;
             hljs.highlightElement(element);
         }
-    }, [code, language]);
+    }, [code, language, command]);
+    if (command) return <FdoButton className={styles.command} onClick={copy} aria-label={`Copy command ${code}`}>
+        <code ref={target}/>
+        <span role="status">{feedback || 'Copy'}</span>
+    </FdoButton>;
     return <div className={styles.code}>
         <div className={styles.toolbar}>
             <span>{language || 'Code'}</span>

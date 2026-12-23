@@ -57,7 +57,7 @@ test.each(['darwin', 'linux', 'win32'])('external Gemini authentication launcher
     } finally {Object.defineProperty(process, 'platform', original);}
 });
 
-test('an outdated Homebrew install reports both versions and the correct upgrade command', async () => {
+test('an outdated Homebrew install reports both versions and its resolved installation', async () => {
     const dir = path.join(root, 'Cellar', 'gemini-cli', '0.38.0', 'bin');
     fs.mkdirSync(dir, {recursive: true});
     const configuredPath = path.join(dir, 'gemini');
@@ -65,6 +65,6 @@ test('an outdated Homebrew install reports both versions and the correct upgrade
     require('node:child_process').execFile[require('node:util').promisify.custom]
         .mockResolvedValueOnce({stdout: '0.38.0\n'});
     await expect(resolveGeminiCliInvocation({configuredPath})).rejects.toMatchObject({
-        code: 'CLI_RUNTIME_INVALID', message: expect.stringMatching(/0\.38\.0.*0\.60\.0.*brew upgrade gemini-cli/),
+        code: 'CLI_RUNTIME_INVALID', upgradePath: fs.realpathSync(configuredPath), message: expect.stringMatching(/0\.38\.0.*0\.60\.0/),
     });
 });

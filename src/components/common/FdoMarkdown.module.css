@@ -71,3 +71,19 @@ pre.block > code { overflow: auto; padding: 12px; }
 .block :global(.hljs .hljs-title), .block :global(.hljs .hljs-built_in) { color: var(--fdo-blue); }
 .block :global(.hljs .hljs-number), .block :global(.hljs .hljs-literal) { color: var(--fdo-warning); }
 .block :global(.hljs .hljs-attr), .block :global(.hljs .hljs-variable) { color: var(--fdo-accent); }
+
+button.command[data-variant] {
+    width: 100%;
+    margin-block: 10px;
+    justify-content: space-between;
+    flex-wrap: wrap;
+    text-align: start;
+}
+button.command[data-variant] code {
+    min-width: 0;
+    padding: 2px;
+    background: transparent;
+    white-space: pre-wrap;
+    user-select: text;
+}
+.command [role=status] { color: var(--fdo-accent); font-weight: 600; }

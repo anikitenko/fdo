@@ -68,12 +68,8 @@ async function externalGeminiInvocation(command, source) {
         const parts = version?.split('.').map(Number);
         if (!parts || (parts[0] === 0 && parts[1] < 60)) {
             const reason = version ? `Gemini CLI ${version} is installed.` : 'Gemini CLI returned an unreadable version.';
-            const homebrew = /\/(?:Cellar|opt)\/gemini-cli\//.test(invocation.entrypoint) ||
-                command === '/opt/homebrew/bin/gemini';
-            const upgrade = homebrew ? 'Run brew upgrade gemini-cli in Terminal, then choose the executable again.'
-                : 'Update Gemini CLI with your package manager, then choose the executable again.';
-            throw Object.assign(new Error(`${reason} FDO requires 0.60.0 or later for restricted proposal generation. ${upgrade}`),
-                {code: 'CLI_RUNTIME_INVALID'});
+            throw Object.assign(new Error(`${reason} FDO requires 0.60.0 or later for restricted proposal generation. Update Gemini CLI using its original installer, then choose the executable again.`),
+                {code: 'CLI_RUNTIME_INVALID', upgradePath: version ? invocation.entrypoint : undefined});
         }
         geminiRuntimeCache.set(key, version);
     }
