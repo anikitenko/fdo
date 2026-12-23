@@ -158,13 +158,13 @@ function normalizeCodexAuthState(output = "", error = "", code = 0) {
             message: "FDO cannot execute the selected Codex CLI. Check the installation and its file permissions.",
         };
     }
-    if (/401 Unauthorized|not logged in|login required|sign in/i.test(text)) {
+    if (/401 Unauthorized|not logged in|not authenticated|unauthenticated|login required|sign in/i.test(text)) {
         return {
             status: "unauthorized",
             message: firstLine || "Codex CLI is not authenticated.",
         };
     }
-    if (code === 0 && /logged in|chatgpt|api key|authenticated|subscription/i.test(text)) {
+    if (code === 0 && /^(?:logged in|authenticated)\b/im.test(text)) {
         return {
             status: "authorized",
             message: firstLine || "Codex CLI is authenticated.",
@@ -179,10 +179,12 @@ function normalizeCodexAuthState(output = "", error = "", code = 0) {
 export async function readCodexAuthStatus(invocation) {
     try {
         const { stdout, stderr } = await execFileAsync(invocation.command, [...(invocation.args || []), "login", "status"], {
+            timeout: 10000, windowsHide: true,
             env: { ...process.env, ...(invocation.env || {}) },
         });
         return normalizeCodexAuthState(stdout, stderr, 0);
     } catch (error) {
+        if (error.killed) return {status: "error", message: "Codex did not respond. Check the CLI and retry."};
         const stdout = error?.stdout || "";
         const stderr = error?.stderr || error?.message || "";
         return normalizeCodexAuthState(stdout, stderr, error?.code ?? 1);

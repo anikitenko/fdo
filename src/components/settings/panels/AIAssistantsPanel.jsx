@@ -1,3 +1,6 @@
+import {FdoDialog, FdoNotification, FdoProgress} from '../../common/FdoFeedback';
+import {FdoActionBar} from '../../common/FdoActionBar';
+import {FdoButton} from '../../common/FdoControls';
 import CodexSetup from './CodexSetup';
 import {diagnosticText, operationError} from '../../../utils/desktop/notificationContent';
 import React, { useState, useEffect } from "react";
@@ -221,30 +224,14 @@ export default function AIAssistantsPanel() {
         }
     }, []);
 
+    const authRequest = React.useRef(0);
+    const [confirmed, setConfirmed] = useState({});
     useEffect(() => {
-        if (!codexAuthDialog.open || !codexAuthDialog.assistant?.id) return;
-        if (codexAuthDialog.assistant?.codexAuth?.status !== "pending") return;
-
-        const interval = setInterval(async () => {
-            try {
-                await window.electron.settings.ai.getCodexAuthStatus(codexAuthDialog.assistant.id);
-            } catch (_) {
-                // Keep polling; transient status-check failures should not freeze dialog state.
-            }
-            const list = await refreshAssistants();
-            const updatedAssistant = list.find((item) => item.id === codexAuthDialog.assistant.id);
-            if (updatedAssistant) {
-                setCodexAuthDialog((prev) => ({
-                    ...prev,
-                    assistant: updatedAssistant,
-                    loading: updatedAssistant.codexAuth?.status === "pending",
-                    action: updatedAssistant.codexAuth?.status === "pending" ? prev.action : "",
-                }));
-            }
-        }, 2000);
-
-        return () => clearInterval(interval);
-    }, [codexAuthDialog.open, codexAuthDialog.assistant?.id, codexAuthDialog.assistant?.codexAuth?.status]);
+        if (!codexAuthDialog.open || codexAuthDialog.loading ||
+            codexAuthDialog.assistant?.codexAuth?.status !== "pending") return;
+        const timer = setTimeout(() => runCodexAuthAction("check"), 2000);
+        return () => clearTimeout(timer);
+    }, [codexAuthDialog]);
 
     const handleAdd = async () => {
         const validationError = !form.name.trim() ? "Assistant name is required."
@@ -379,54 +366,46 @@ export default function AIAssistantsPanel() {
     };
 
     const closeCodexAuthDialog = () => {
+        authRequest.current++;
         setCodexAuthDialog(EMPTY_CODEX_AUTH_DIALOG);
     };
 
-    const openCodexAuthDialog = (assistant) => {
-        setCodexAuthDialog({
-            open: true,
-            assistant,
-            loading: false,
-            action: "",
-            autoCloseOnAuthorized: false,
-        });
+    const openCodexAuthDialog = (assistant, action = "check") => {
+        setCodexAuthDialog({...EMPTY_CODEX_AUTH_DIALOG, open: true, assistant});
+        if (assistant.codexAuth?.status !== "pending") void runCodexAuthAction(action, assistant);
     };
 
-    const runCodexAuthAction = async (action) => {
-        if (!codexAuthDialog.assistant?.id) return;
+    const runCodexAuthAction = async (action, assistant = codexAuthDialog.assistant) => {
+        const id = assistant?.id;
+        if (!id) return;
+        const request = ++authRequest.current;
+        setConfirmed(prev => ({...prev, [id]: null}));
+        setCodexAuthDialog(prev => ({...prev, loading: true, action}));
+        const ai = window.electron.settings.ai;
+        let latest = assistant;
+        let auth;
         try {
-            setCodexAuthDialog((prev) => ({ ...prev, loading: true, action }));
-            let ipcResult = null;
-            if (action === "check") {
-                ipcResult = await window.electron.settings.ai.getCodexAuthStatus(codexAuthDialog.assistant.id);
-            } else if (action === "login") {
-                const res = await window.electron.settings.ai.startCodexLogin(codexAuthDialog.assistant.id);
-                ipcResult = res?.auth;
-            } else if (action === "logout") {
-                ipcResult = await window.electron.settings.ai.codexLogout(codexAuthDialog.assistant.id);
-            } else if (action === "cancel") {
-                ipcResult = await window.electron.settings.ai.cancelCodexAuth(codexAuthDialog.assistant.id);
-            }
-
-            const list = await refreshAssistants();
-            let updatedAssistant = list.find((item) => item.id === codexAuthDialog.assistant.id) || codexAuthDialog.assistant;
-
-            // If we have a direct result from the IPC call, prefer it (it's the most recent state)
-            if (ipcResult && updatedAssistant) {
-                updatedAssistant = { ...updatedAssistant, codexAuth: ipcResult };
-            }
-
-            setCodexAuthDialog((prev) => ({
-                ...prev,
-                loading: updatedAssistant.codexAuth?.status === "pending",
-                assistant: updatedAssistant,
-                action: updatedAssistant.codexAuth?.status === "pending" ? action : "",
-                autoCloseOnAuthorized: action === "login" || (prev.autoCloseOnAuthorized && updatedAssistant.codexAuth?.status !== "authorized"),
-            }));
-        } catch (err) {
-            setCodexAuthDialog((prev) => ({ ...prev, loading: false, action: "" }));
-            AppToaster.show({ message: operationError("Could not complete AI provider sign-in", err, "Review the assistant configuration and try again."), intent: "danger" });
+            if (action === "check") auth = await ai.getCodexAuthStatus(id);
+            if (action === "choose") auth = await ai.chooseCodexExecutable(id);
+            if (action === "login") auth = (await ai.startCodexLogin(id))?.auth;
+            if (action === "logout") auth = await ai.codexLogout(id);
+            if (action === "cancel") auth = await ai.cancelCodexAuth(id);
+            if (request !== authRequest.current) return;
+            latest = (await refreshAssistants()).find(item => item.id === id);
+            if (!latest || latest.provider !== assistant.provider) throw Error();
+            if (action === "choose" && !auth) auth = await ai.getCodexAuthStatus(id);
+            if (!auth?.status) throw Error();
+        } catch {
+            auth = {status: "error", message: "Unable to confirm authentication. Check your CLI installation and try again."};
         }
+        if (request !== authRequest.current) return;
+        if (auth.status === "authorized" && auth.checkedAt)
+            setConfirmed(prev => ({...prev, [id]: auth.checkedAt}));
+        setCodexAuthDialog(prev => ({
+            ...prev, loading: false, action: "",
+            assistant: {...(latest || assistant), codexAuth: auth},
+            autoCloseOnAuthorized: action === "login" || (prev.autoCloseOnAuthorized && action === "check"),
+        }));
     };
 
     useEffect(() => {
@@ -443,6 +422,7 @@ export default function AIAssistantsPanel() {
 
     const formatCodexAuthLabel = (status) => {
         switch (status) {
+            case "checking": return "Checking…";
             case "authorized":
                 return "Authenticated";
             case "pending":
@@ -492,18 +472,13 @@ export default function AIAssistantsPanel() {
         : codexAuthDialog.assistant?.codexRuntime;
 
     const codexAuthStatus = codexAuthDialog.assistant?.codexAuth?.status || "unknown";
-    const codexAuthIntent =
-        codexAuthStatus === "authorized" ? "success" :
-            codexAuthStatus === "pending" ? "warning" :
-                codexAuthStatus === "unauthorized" ? "danger" : "none";
-    const codexActionLabel =
-        codexAuthDialog.action === "login" ? `Signing in to ${authProviderLabel}...` :
-            codexAuthDialog.action === "logout" ? `Signing out of ${authProviderLabel}...` :
-                codexAuthDialog.action === "check" ? `Checking ${authProviderLabel} auth...` : "";
-    const codexCanPrimaryAction = !codexAuthDialog.loading && codexAuthStatus !== "pending";
-    const codexCanSignOut = !codexAuthDialog.loading && ["authorized", "error"].includes(codexAuthStatus);
-    const codexCanCheck = !codexAuthDialog.loading;
-    const codexCanCancel = !codexAuthDialog.loading && codexAuthStatus === "pending";
+    const busy = codexAuthDialog.loading;
+    const pending = codexAuthStatus === "pending";
+    const authorized = codexAuthStatus === "authorized" && !busy;
+    const progressLabel = ({
+        login: "Starting sign-in…", logout: "Signing out…", cancel: "Cancelling sign-in…",
+        choose: "Checking installation…", check: "Checking authentication…",
+    })[codexAuthDialog.action];
 
     return (
         <div className={styles["card-panel"]}>
@@ -546,8 +521,15 @@ export default function AIAssistantsPanel() {
                 />
             ) : (
                 <div>
-                    {assistants.map((a) => (
-                        <Card key={a.name} style={{padding: "12px 16px"}} interactive={true} onClick={() => setDefault(a.name, a.purpose)}>
+                    {assistants.map((record) => {
+                        const cli = ["codex-cli", "gemini-cli"].includes(record.provider);
+                        const checking = cli && busy && codexAuthDialog.assistant?.id === record.id;
+                        const ready = cli && !checking && record.codexAuth?.status === "authorized" &&
+                            !!confirmed[record.id] && confirmed[record.id] === record.codexAuth.checkedAt;
+                        const a = cli && (checking || (!ready && record.codexAuth?.status === "authorized"))
+                            ? {...record, codexAuth: checking ? {status: "checking", message: progressLabel} : null} : record;
+                        return (
+                        <Card key={a.name} style={{padding: "12px 16px"}} interactive={!cli} onClick={cli ? undefined : () => setDefault(a.name, a.purpose)}>
                             <div>
                                 <H2 style={{ margin: 0 }}>{a.name} {a.default === true && <Tag intent={"success"}>default</Tag>}</H2>
                                 <Button
@@ -595,15 +577,15 @@ export default function AIAssistantsPanel() {
                                 <b>Purpose:</b>{" "}
                                 {PURPOSES.find((p) => p.value === a.purpose)?.label || a.purpose}
                             </p>
-                    {a.provider === "codex-cli" && <CodexSetup assistant={a} onRefresh={refreshAssistants}/>}
-                    {(a.provider === "codex-cli" || a.provider === "gemini-cli") && a.executablePath ? (
+                    {a.provider === "codex-cli" && <CodexSetup assistant={a} busy={checking} onCheck={() => openCodexAuthDialog(a)} onChoose={() => openCodexAuthDialog(a, "choose")}/>}
+                    {cli ? (
                                 <>
                                     <div className={styles["assistant-meta-row"]}>
                                         <div className={styles["assistant-meta-label"]}>Executable:</div>
                                         <div className={styles["assistant-meta-value"]}>
-                                            <span className={styles["dialog-code-value"]}>{a.executablePath}</span>
+                                            <span className={styles["dialog-code-value"]}>{a.executablePath || "Auto-detected"}</span>
                                         </div>
-                                        {(a.codexRuntime || a.geminiRuntime) ? (
+                                        {!checking && (a.codexRuntime || a.geminiRuntime) && !(a.codexRuntime || a.geminiRuntime).bundled ? (
                                             <>
                                                 <div className={styles["assistant-meta-label"]}>Runtime:</div>
                                                 <div className={styles["assistant-meta-value"]}>
@@ -642,19 +624,22 @@ export default function AIAssistantsPanel() {
                                         <div className={styles["assistant-card-actions"]}>
                                             <Button
                                                 size="small"
-                                                text="Manage Auth"
+                                                text="Manage Auth" disabled={checking}
                                                 icon="key"
                                                 onClick={(e) => {
                                                     e.stopPropagation();
                                                     openCodexAuthDialog(a);
                                                 }}
                                             />
+                                            {!a.default && <FdoButton disabled={!ready} onClick={() => setDefault(a.name, a.purpose)}>
+                                                Set as default
+                                            </FdoButton>}
                                         </div>
                                     ) : null}
                                 </>
                             ) : null}
                         </Card>
-                    ))}
+                    );})}
                 </div>
             )}
 
@@ -869,92 +854,34 @@ export default function AIAssistantsPanel() {
                     </div>
                 </div>
             </Dialog>
-            <Dialog
-                isOpen={codexAuthDialog.open}
-                onClose={codexAuthDialog.loading ? undefined : closeCodexAuthDialog}
-                title={`Manage ${authProviderLabel} Auth`}
-                canEscapeKeyClose={!codexAuthDialog.loading}
-                canOutsideClickClose={!codexAuthDialog.loading}
-                style={{ width: "min(760px, calc(100vw - 24px))", maxWidth: "calc(100vw - 24px)" }}
-            >
-                <div className={`bp6-dialog-body ${styles["dialog-body-scroll"]}`}>
-                    {codexAuthDialog.assistant ? (
-                        <>
-                            <div className={styles["dialog-metadata-row"]}>
-                                <div className={styles["dialog-metadata-label"]}>Assistant:</div>
-                                <div className={styles["dialog-metadata-value"]}>{codexAuthDialog.assistant.name}</div>
-                                <div className={styles["dialog-metadata-label"]}>Executable:</div>
-                                <div className={styles["dialog-metadata-value"]}>
-                                    <span className={styles["dialog-code-value"]}>{codexAuthDialog.assistant.executablePath || "Auto-detected"}</span>
-                                </div>
-                                <div className={styles["dialog-metadata-label"]}>Runtime:</div>
-                                <div className={styles["dialog-metadata-value"]}>
-                                    <span className={styles["dialog-code-value"]}>
-                                        {authRuntime?.source || "unknown"}
-                                        {authRuntime?.version ? ` (${authRuntime.version})` : ""}
-                                    </span>
-                                </div>
-                            </div>
-                            <p className={styles["dialog-wrap-text"]} style={{ color: "var(--bp6-text-color-muted, #5f6b7c)" }}>
-                                This is the runtime layer. Authentication state is tracked separately below.
-                            </p>
-                            <div className={styles["dialog-status-row"]}>
-                                <b>Account:</b> <Tag intent={codexAuthIntent}>{formatCodexAuthLabel(codexAuthStatus)}</Tag>
-                                {(codexAuthDialog.loading || codexAuthStatus === "pending") ? <Spinner size={16} /> : null}
-                            </div>
-                            {codexAuthDialog.assistant.codexAuth?.message ? (
-                                <p className={styles["dialog-wrap-text"]} style={{ color: "var(--bp6-text-color-muted, #5f6b7c)" }}>
-                                    {codexAuthDialog.assistant.codexAuth.message}
-                                </p>
-                            ) : null}
-                            <p className={styles["dialog-wrap-text"]} style={{ color: "var(--bp6-text-color-muted, #5f6b7c)" }}>
-                                {formatCheckedAt(codexAuthDialog.assistant.codexAuth?.checkedAt)}
-                            </p>
-                            {(codexAuthDialog.loading || codexAuthStatus === "pending") && codexActionLabel ? (
-                                <p className={styles["dialog-wrap-text"]} style={{ color: "var(--bp6-text-color-muted, #5f6b7c)" }}>
-                                    {codexActionLabel}
-                                </p>
-                            ) : null}
-                            <p className={styles["dialog-wrap-text"]} style={{ color: "var(--bp6-text-color-muted, #5f6b7c)" }}>
-                                {codexAuthDialog.assistant?.provider === "gemini-cli"
-                                    ? (codexAuthStatus === "authorized"
-                                        ? "Gemini authentication is active. You can refresh status at any time or sign out."
-                                        : codexAuthStatus === "pending"
-                                            ? "Complete the sign-in flow in Terminal, then click Check auth."
-                                            : "Sign in opens Gemini in a terminal window. After completing the flow, click Check auth.")
-                                    : (codexAuthStatus === "authorized"
-                                        ? "Codex authentication is active. You can refresh status at any time or sign out."
-                                        : codexAuthStatus === "pending"
-                                            ? "Codex login is in progress in a background utility process. The dialog will keep syncing status automatically."
-                                            : "Sign in starts Codex login in a background utility process. After login finishes, FDO will sync the new auth state automatically.")}
-                            </p>
-                        </>
-                    ) : null}
-                </div>
-                <div className="bp6-dialog-footer">
-                    <div className={`${styles["dialog-actions-nowrap"]} bp6-dialog-footer-actions`}>
-                        <Button text="Check auth" icon="confirm" onClick={() => runCodexAuthAction("check")} loading={codexAuthDialog.loading && codexAuthDialog.action === "check"} disabled={!codexCanCheck} style={{ whiteSpace: "nowrap" }} />
-                        <Button text="Cancel sign-in" icon="cross" onClick={() => runCodexAuthAction("cancel")} loading={codexAuthDialog.loading && codexAuthDialog.action === "cancel"} disabled={!codexCanCancel} style={{ whiteSpace: "nowrap" }} />
-                        <Button text="Sign out" icon="log-out" onClick={() => runCodexAuthAction("logout")} loading={codexAuthDialog.loading && codexAuthDialog.action === "logout"} disabled={!codexCanSignOut} style={{ whiteSpace: "nowrap" }} />
-                        <Button
-                            intent={codexAuthStatus === "authorized" ? "success" : "primary"}
-                            text={codexAuthStatus === "authorized" ? "Done" : codexAuthStatus === "pending" ? "Signing in..." : "Sign in"}
-                            icon={codexAuthStatus === "authorized" ? "application" : "key"}
-                            onClick={() => {
-                                if (codexAuthStatus === "authorized") {
-                                    closeCodexAuthDialog();
-                                    AppToaster.show({ message: `${authProviderLabel} is ready to use in AI Coding Assistant.`, intent: "success" });
-                                    return;
-                                }
-                                void runCodexAuthAction("login");
-                            }}
-                            loading={codexAuthDialog.loading && codexAuthDialog.action === "login"}
-                            disabled={!codexCanPrimaryAction}
-                            style={{ whiteSpace: "nowrap" }}
-                        />
-                    </div>
-                </div>
-            </Dialog>
+            <FdoDialog isOpen={codexAuthDialog.open} onClose={closeCodexAuthDialog}
+                title={`Manage ${authProviderLabel} Auth`} style={{width: "min(540px, calc(100vw - 24px))"}}>
+                {codexAuthDialog.assistant && <div className={styles.cliAuth}>
+                    <section>
+                        <strong>{codexAuthDialog.assistant.name}</strong>
+                        <span>{authProviderLabel} CLI {!busy && codexAuthStatus !== "error" && authRuntime?.version}</span>
+                        <code>{codexAuthDialog.assistant.executablePath || "Auto-detected"}</code>
+                    </section>
+                    <FdoNotification intent={busy ? "primary" : authorized ? "success" : codexAuthStatus === "error" ? "danger" : "none"}>
+                        {busy ? <><strong>{progressLabel}</strong><FdoProgress label={progressLabel}/></> : <>
+                            <strong>{formatCodexAuthLabel(codexAuthStatus)}</strong>
+                            <div>{pending ? "Finish signing in outside FDO. We’ll check automatically." :
+                                formatCodexAuthCardMessage(codexAuthDialog.assistant)}</div>
+                            {codexAuthDialog.assistant.codexAuth?.checkedAt &&
+                                <small>{formatCheckedAt(codexAuthDialog.assistant.codexAuth.checkedAt)}</small>}
+                        </>}
+                    </FdoNotification>
+                    <FdoActionBar label="Authentication actions" primary={
+                        authorized ? <FdoButton primary onClick={closeCodexAuthDialog}>Done</FdoButton> :
+                        pending ? <FdoButton disabled={busy} onClick={() => runCodexAuthAction("cancel")}>Cancel sign-in</FdoButton> :
+                        ["error", "unknown"].includes(codexAuthStatus) ? <FdoButton primary disabled={busy} onClick={() => runCodexAuthAction("choose")}>Choose CLI…</FdoButton> :
+                        <FdoButton primary disabled={busy || codexAuthStatus === "unknown"} onClick={() => runCodexAuthAction("login")}>Sign in</FdoButton>
+                    }>
+                        <FdoButton disabled={busy} onClick={() => runCodexAuthAction("check")}>Check auth</FdoButton>
+                        {authorized && <FdoButton variant="danger" onClick={() => runCodexAuthAction("logout")}>Sign out</FdoButton>}
+                    </FdoActionBar>
+                </div>}
+            </FdoDialog>
         </div>
     );
 }

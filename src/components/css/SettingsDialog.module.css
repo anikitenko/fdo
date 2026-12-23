@@ -317,3 +317,17 @@
     .registryCertificateRow { grid-template-columns: minmax(0, 1fr); gap: 10px; }
     .registryCertificateRow > button { justify-self: start; }
 }
+
+.cliAuth {
+    display: grid;
+    gap: 16px;
+    padding: 20px;
+    overflow: auto;
+    color: var(--fdo-ink);
+    overflow-wrap: anywhere;
+}
+.cliAuth > * { min-width: 0; }
+.cliAuth section { display: grid; gap: 6px; }
+.cliAuth section span, .cliAuth small { color: var(--fdo-muted); }
+.cliAuth code { display: block; padding: 10px 12px; border-radius: 8px; white-space: pre-wrap; }
+.cliAuth [role="progressbar"] { margin-top: 10px; }

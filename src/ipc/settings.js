@@ -453,20 +453,63 @@ export function registerSettingsHandlers() {
         await Certs.generateRootCA(label, true);
     });
 
-    ipcMain.handle(SettingsChannels.ai_assistants.CHOOSE_CODEX_EXECUTABLE, async (_event, id) => {
-        const selected = await dialog.showOpenDialog({title: 'Choose Codex CLI executable', properties: ['openFile', 'showHiddenFiles']});
-        if (selected.canceled || !selected.filePaths.length) return;
-        const runtime = await resolveCodexCliInvocation({configuredPath: selected.filePaths[0]});
-        const auth = await readCodexAuthStatus(runtime);
-        const records = assistantRecords(settings, 'coding');
-        const assistant = records.find(a => a.id === id && a.provider === 'codex-cli');
-        if (!assistant) throw new Error('Codex assistant no longer exists.');
-        stopCodexAuthProcess(id);
-        settings.set('ai.coding', records.map(a => a.id !== id ? a : {...a, executablePath: runtime.entrypoint,
-            codexRuntime: {source: runtime.source, version: runtime.version, bundled: false},
-            codexAuth: {...auth, checkedAt: new Date().toISOString()}}));
-        broadcastAIAssistantsUpdate();
-    });
+    // Keep the existing preload channels compatible with both CLI providers.
+    const checkCli = async (id, choose = false) => {
+        const find = () => assistantRecords(settings, 'coding').find(item => item.id === id);
+        const assistant = find();
+        if (!assistant || !['codex-cli', 'gemini-cli'].includes(assistant.provider))
+            throw new Error('CLI assistant not found.');
+        const gemini = assistant.provider === 'gemini-cli';
+        const label = gemini ? 'Gemini' : 'Codex';
+        const processes = gemini ? activeGeminiAuthProcesses : activeCodexAuthProcesses;
+        let configuredPath = assistant.executablePath;
+        if (choose) {
+            if (processes.has(id)) throw new Error('Cancel sign-in before changing the CLI.');
+            const selected = await dialog.showOpenDialog({title: 'Choose ' + label + ' CLI executable',
+                properties: ['openFile', 'showHiddenFiles']});
+            if (selected.canceled || !selected.filePaths.length) return;
+            configuredPath = selected.filePaths[0];
+        }
+
+        let runtime, auth;
+        try {
+            runtime = await (gemini ? resolveGeminiCliInvocation : resolveCodexCliInvocation)({configuredPath});
+            auth = await (gemini ? readGeminiAuthStatus : readCodexAuthStatus)(runtime);
+        } catch (error) {
+            const missing = /not found|ENOENT|does not exist/i.test(error.message);
+            auth = {status: 'error', message: missing
+                ? label + ' CLI was not found. Choose the installed executable or reinstall the CLI, then check again.'
+                : 'Could not verify ' + label + ' CLI. Check its version and permissions or choose another installation.'};
+            // A rejected selection must never replace the configured path.
+            if (choose) return auth;
+        }
+
+        const current = find();
+        if (!current || current.provider !== assistant.provider || current.executablePath !== assistant.executablePath)
+            return {status: 'error', message: 'The assistant changed. Reopen its authentication settings.'};
+        if (current.codexAuth?.checkedAt !== assistant.codexAuth?.checkedAt || (choose && processes.has(id)))
+            return current.codexAuth;
+        if (processes.has(id) && auth.status !== 'authorized' && auth.status !== 'error')
+            return current.codexAuth;
+
+        const updated = {status: auth.status, message: auth.message || null, checkedAt: new Date().toISOString()};
+        const patch = {
+            codexAuth: updated,
+            ...(choose && {executablePath: runtime.entrypoint || runtime.command}),
+            [gemini ? 'geminiRuntime' : 'codexRuntime']: runtime
+                ? {source: runtime.source, version: runtime.version || '', bundled: !!runtime.bundled}
+                : null,
+        };
+        if (choose) updateCodexAssistantState(id, patch);
+        else {
+            // Checking availability does not change the assistant destination.
+            const records = assistantRecords(settings, 'coding');
+            settings.set('ai.coding', records.map(item => item.id === id ? {...item, ...patch} : item));
+            broadcastAIAssistantsUpdate();
+        }
+        return updated;
+    };
+    ipcMain.handle(SettingsChannels.ai_assistants.CHOOSE_CODEX_EXECUTABLE, (_, id) => checkCli(id, true));
 
     ipcMain.handle(SettingsChannels.ai_assistants.UPDATE_OLLAMA_URL, async (_event, id, baseUrl) => {
         for (const purpose of ['chat', 'coding']) {
@@ -806,44 +849,7 @@ export function registerSettingsHandlers() {
         }
     });
 
-    ipcMain.handle(SettingsChannels.ai_assistants.CODEX_AUTH_STATUS, async (_, assistantId) => {
-        const list = assistantRecords(settings, 'coding');
-        const assistant = list.find((item) => item.id === assistantId);
-        if (!assistant || !["codex-cli", "gemini-cli"].includes(assistant.provider)) {
-            throw new Error("CLI assistant not found.");
-        }
-        
-        let authStatus;
-        if (assistant.provider === "codex-cli") {
-            const invocation = await resolveCodexCliInvocation({configuredPath: assistant.executablePath});
-            authStatus = await readCodexAuthStatus(invocation);
-        } else {
-            const invocation = await resolveGeminiCliInvocation({
-                configuredPath: assistant.executablePath,
-                preferBundled: true,
-            });
-            authStatus = await readGeminiAuthStatus(invocation);
-        }
-
-        // Keep pending only while a login process is actively running.
-        const hasActiveProcess = assistant.provider === "codex-cli" 
-            ? activeCodexAuthProcesses.has(assistant.id)
-            : activeGeminiAuthProcesses.has(assistant.id);
-
-        if (authStatus.status !== "authorized" && hasActiveProcess) {
-            return assistant.codexAuth;
-        }
-
-        const updated = {
-            status: authStatus.status,
-            message: authStatus.message || null,
-            checkedAt: new Date().toISOString(),
-        };
-        const nextList = list.map((item) => item.id === assistant.id ? { ...item, codexAuth: updated } : item);
-        settings.set("ai.coding", nextList);
-        broadcastAIAssistantsUpdate();
-        return updated;
-    });
+    ipcMain.handle(SettingsChannels.ai_assistants.CODEX_AUTH_STATUS, (_, id) => checkCli(id));
 
     ipcMain.handle(SettingsChannels.ai_assistants.CODEX_AUTH_LOGIN, async (_, assistantId) => {
         const list = assistantRecords(settings, 'coding');

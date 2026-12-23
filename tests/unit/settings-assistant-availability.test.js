@@ -37,3 +37,18 @@ test('removal broadcasts the current metadata, including removal of the final co
     await remove({}, {purpose: 'coding', id: 'b'});
     expect(send).toHaveBeenLastCalledWith(channels.on_off.UPDATED, []);
 });
+
+test.each(['codex-cli', 'gemini-cli'])('%s invalidates saved authorization when its executable disappears', async provider => {
+    const records = {'ai.coding': [{id: 'old', provider, executablePath: '/missing/fdo-test/cli',
+        codexAuth: {status: 'authorized', checkedAt: '2026-04-17T20:32:33.000Z'}}]};
+    settings.get.mockImplementation((key, fallback) => records[key] || fallback);
+    settings.set.mockImplementation((key, value) => {records[key] = value;});
+    BrowserWindow.getAllWindows.mockReturnValue([]);
+    registerSettingsHandlers();
+    const check = ipcMain.handle.mock.calls.find(([name]) => name === SettingsChannels.ai_assistants.CODEX_AUTH_STATUS)[1];
+    const result = await check({}, 'old');
+    expect(result.status).toBe('error');
+    expect(result.message).toMatch(/CLI/);
+    expect(records['ai.coding'][0].codexAuth).toEqual(result);
+    expect(records['ai.coding'][0].executablePath).toBe('/missing/fdo-test/cli');
+});
