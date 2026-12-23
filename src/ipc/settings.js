@@ -1,4 +1,4 @@
-import {cliUpgradeCommand} from '../utils/ai/cliUpgrade';
+import {cliUpgradeGuide} from '../utils/ai/cliUpgrade';
 import {desktopEnvironment} from '../../services/plugin-mcp/desktop-environment.cjs';
 import {cliExecutable} from '../utils/system/installFDOCLI';
 import {importRootCertificate} from '../utils/system/certificateImports';
@@ -487,7 +487,7 @@ export function registerSettingsHandlers() {
                 ? label + ' CLI was not found. Choose the installed executable or reinstall the CLI, then check again.'
                 : 'Could not verify ' + label + ' CLI. Run the executable with --version in Terminal to check the installation.';
             auth = {status: 'error', message};
-            if (error.upgradePath) auth.upgradeCommand = cliUpgradeCommand(assistant.provider, error.upgradePath);
+            if (error.upgradePath) auth.upgradeGuide = cliUpgradeGuide(assistant.provider, error.upgradePath);
             // A rejected selection must never replace the configured path.
             if (choose) return {...auth, rejectedPath: configuredPath};
         }
@@ -516,7 +516,7 @@ export function registerSettingsHandlers() {
             broadcastAIAssistantsUpdate();
         }
         // Guidance belongs to the current check only, never to persisted account state.
-        return auth.upgradeCommand ? {...updated, upgradeCommand: auth.upgradeCommand} : updated;
+        return auth.upgradeGuide ? {...updated, upgradeGuide: auth.upgradeGuide} : updated;
     };
     ipcMain.handle(SettingsChannels.ai_assistants.CHOOSE_CODEX_EXECUTABLE, (_, id) => checkCli(id, true));
 

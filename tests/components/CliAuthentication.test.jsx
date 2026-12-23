@@ -80,3 +80,26 @@ test("a rejected CLI stays separate from the saved path and its status", async (
     expect(screen.getByText("Check saved CLI")).toBeTruthy();
     expect(screen.getAllByText("/old/gemini")).toHaveLength(2);
 });
+
+test.each([
+    ['win32', 'Windows', 'C:/Program Files/nodejs/node_modules/@google/gemini-cli/index.js', 'npm.cmd install -g @google/gemini-cli@latest', 'where.exe gemini'],
+    ['linux', 'Linux', '/usr/lib/node_modules/@google/gemini-cli/index.js', 'npm install -g @google/gemini-cli@latest', 'command -v gemini'],
+    ['darwin', 'macOS', '/opt/homebrew/Cellar/gemini-cli/0.38/bin/gemini', 'brew upgrade gemini-cli', 'command -v gemini'],
+])('shows the %s upgrade and lookup commands in the auth dialog', async (platform, label, path, upgrade, locate) => {
+    const {cliUpgradeGuide} = require('../../src/utils/ai/cliUpgrade');
+    const {within} = require('@testing-library/react');
+    const assistant = {id: 'local', name: 'Local', provider: 'gemini-cli', purpose: 'coding', executablePath: path};
+    const ai = {
+        getAssistants: async () => [assistant],
+        getCodexAuthStatus: async () => ({status: 'error', message: 'Upgrade required',
+            upgradeGuide: cliUpgradeGuide(assistant.provider, path, platform)}),
+    };
+    window.electron = {settings: {ai}};
+    render(<AIAssistantsPanel/>);
+    await screen.findByText('Upgrade required');
+    fireEvent.click(screen.getByText('Manage Auth'));
+    const dialog = within(await screen.findByRole('dialog'));
+    const guide = within(await dialog.findByRole('region', {name: label + ' update instructions'}));
+    for (const command of [upgrade, locate])
+        expect(guide.getByRole('button', {name: 'Copy command ' + command})).toBeEnabled();
+});

@@ -57,6 +57,21 @@ const EMPTY_CODEX_AUTH_DIALOG = {
     autoCloseOnAuthorized: false,
 };
 
+function CliUpgradeGuide({guide}) {
+    return <section className={styles.cliUpgrade} aria-label={guide.platform + " update instructions"}>
+        <strong>{guide.platform} · {guide.shell}</strong>
+        <ol>
+            <li>{guide.instruction}
+                {guide.command && <FdoCodeBlock command code={guide.command}/>}
+            </li>
+            <li>Find the updated executable.
+                <FdoCodeBlock command code={guide.locate}/>
+            </li>
+            <li>{guide.select}</li>
+        </ol>
+    </section>;
+}
+
 export default function AIAssistantsPanel() {
     const [assistants, setAssistants] = useState([]);
     const [isLoading, setIsLoading] = useState(true);
@@ -563,7 +578,7 @@ export default function AIAssistantsPanel() {
                         const checking = cli && (managing || (!checked[cliKey(record)] && record.codexAuth?.status !== "pending"));
                         const result = checked[cliKey(record)];
                         const upgrade = cli && !checking && record.codexAuth?.status === "error" &&
-                            result?.checkedAt === record.codexAuth.checkedAt && result?.upgradeCommand;
+                            result?.checkedAt === record.codexAuth.checkedAt && result?.upgradeGuide;
                         const ready = !cli || (!checking && record.codexAuth?.status === "authorized");
                         const a = checking ? {...record, codexAuth: {status: "checking"}} : record;
                         return (
@@ -658,7 +673,7 @@ export default function AIAssistantsPanel() {
                                                     </div>
                                                     {checking ? <FdoProgress label={`${a.name} · ${managing ? progressLabel : "Checking authentication"}`}/> :
                                                         <span role="status">{formatCodexAuthCardMessage(a)}</span>}
-                                                    {upgrade && <FdoCodeBlock command code={upgrade}/>}
+                                                    {upgrade && <CliUpgradeGuide guide={upgrade}/>}
                                                 </div>
                                             </>
                                         ) : null}
@@ -911,8 +926,8 @@ export default function AIAssistantsPanel() {
                             </section> : <strong>{formatCodexAuthLabel(codexAuthStatus)}</strong>}
                             <div>{pending ? "Finish signing in outside FDO. We’ll check automatically." :
                                 formatCodexAuthCardMessage(codexAuthDialog.assistant)}</div>
-                            {codexAuthDialog.assistant.codexAuth?.upgradeCommand &&
-                                <FdoCodeBlock command code={codexAuthDialog.assistant.codexAuth.upgradeCommand}/>}
+                            {codexAuthDialog.assistant.codexAuth?.upgradeGuide &&
+                                <CliUpgradeGuide guide={codexAuthDialog.assistant.codexAuth.upgradeGuide}/>}
                             {rejectedPath && <small>Your saved executable is unchanged.</small>}
                             {codexAuthDialog.assistant.codexAuth?.checkedAt &&
                                 <small>{formatCheckedAt(codexAuthDialog.assistant.codexAuth.checkedAt)}</small>}

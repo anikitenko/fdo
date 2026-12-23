@@ -331,3 +331,17 @@
 .cliAuth section span, .cliAuth small { color: var(--fdo-muted); }
 .cliAuth code { display: block; padding: 10px 12px; border-radius: 8px; white-space: pre-wrap; }
 .cliAuth [role="progressbar"] { margin-top: 10px; }
+
+.cliUpgrade {
+    composes: tokens from "../common/FdoTokens.module.css";
+    margin-top: 12px;
+    padding: 12px;
+    border: 1px solid var(--fdo-line);
+    border-radius: var(--fdo-radius);
+    color: var(--fdo-ink);
+    background: var(--fdo-bg);
+    line-height: 1.5;
+}
+.cliUpgrade ol { margin: 4px 0 0; padding-inline-start: 20px; }
+.cliUpgrade li + li { margin-top: 6px; }
+.cliUpgrade li::marker { color: var(--fdo-accent); font-weight: 600; }
