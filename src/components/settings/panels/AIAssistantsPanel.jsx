@@ -22,6 +22,9 @@ import * as styles from "../../css/SettingsDialog.module.css";
 import {AppToaster} from "../../AppToaster";
 import {assistantInputCapabilities, imageSupportLabel, imageSupportOptionSuffix} from '../../../utils/ai/assistant/aiAssistantInputCapabilities';
 
+const isCli = assistant => ["codex-cli", "gemini-cli"].includes(assistant.provider);
+const cliKey = ({id, provider, executablePath}) => JSON.stringify([id, provider, executablePath]);
+
 const PROVIDERS = [
     {label: "Gemini API (Google)", value: "gemini"},
     {label: "Cloudflare Workers AI", value: "cloudflare"},
@@ -225,7 +228,36 @@ export default function AIAssistantsPanel() {
     }, []);
 
     const authRequest = React.useRef(0);
-    const [confirmed, setConfirmed] = useState({});
+    // A settings broadcast from one check must not restart every other check.
+    const probes = React.useRef(new Map());
+    const [checked, setChecked] = useState({});
+    useEffect(() => {
+        const keys = new Set(assistants.filter(isCli).map(cliKey));
+        for (const key of probes.current.keys()) {
+            if (!keys.has(key)) probes.current.delete(key);
+        }
+        for (const assistant of assistants.filter(isCli)) {
+            const key = cliKey(assistant);
+            if (probes.current.has(key) || assistant.codexAuth?.status === "pending" ||
+                (codexAuthDialog.open && codexAuthDialog.assistant?.id === assistant.id)) continue;
+            const token = {};
+            probes.current.set(key, token);
+            const check = async () => {
+                let auth;
+                try {
+                    auth = await window.electron.settings.ai.getCodexAuthStatus(assistant.id);
+                    if (!auth?.status) throw Error();
+                } catch {
+                    auth = {status: "error", message: "Could not verify this CLI. Open Manage Auth to retry."};
+                }
+                if (probes.current.get(key) !== token) return;
+                setAssistants(list => list.map(item => cliKey(item) === key ? {...item, codexAuth: auth} : item));
+                setChecked(prev => ({...prev, [key]: true}));
+            };
+            void check();
+        }
+    }, [assistants, codexAuthDialog]);
+
     useEffect(() => {
         if (!codexAuthDialog.open || codexAuthDialog.loading ||
             codexAuthDialog.assistant?.codexAuth?.status !== "pending") return;
@@ -379,7 +411,7 @@ export default function AIAssistantsPanel() {
         const id = assistant?.id;
         if (!id) return;
         const request = ++authRequest.current;
-        setConfirmed(prev => ({...prev, [id]: null}));
+
         setCodexAuthDialog(prev => ({...prev, loading: true, action}));
         const ai = window.electron.settings.ai;
         let latest = assistant;
@@ -399,8 +431,10 @@ export default function AIAssistantsPanel() {
             auth = {status: "error", message: "Unable to confirm authentication. Check your CLI installation and try again."};
         }
         if (request !== authRequest.current) return;
-        if (auth.status === "authorized" && auth.checkedAt)
-            setConfirmed(prev => ({...prev, [id]: auth.checkedAt}));
+        const key = cliKey(latest || assistant);
+        probes.current.set(key, {});
+        setChecked(prev => ({...prev, [key]: true}));
+        setAssistants(list => list.map(item => cliKey(item) === key ? {...item, codexAuth: auth} : item));
         setCodexAuthDialog(prev => ({
             ...prev, loading: false, action: "",
             assistant: {...(latest || assistant), codexAuth: auth},
@@ -438,7 +472,7 @@ export default function AIAssistantsPanel() {
             case "error":
                 return "Authentication error";
             default:
-                return "Auth state unknown";
+                return "Could not confirm sign-in";
         }
     };
 
@@ -463,7 +497,7 @@ export default function AIAssistantsPanel() {
         if (status === "authorized") return `${providerLabel} authentication is active.`;
         if (status === "pending") return `${providerLabel} login is in progress.`;
         if (status === "unauthorized") return "Sign in is required.";
-        return "Auth state has not been checked yet.";
+        return "Open Manage Auth to check the installation and try again.";
     };
 
     const authProviderLabel = codexAuthDialog.assistant?.provider === "gemini-cli" ? "Gemini" : "Codex";
@@ -522,14 +556,16 @@ export default function AIAssistantsPanel() {
             ) : (
                 <div>
                     {assistants.map((record) => {
-                        const cli = ["codex-cli", "gemini-cli"].includes(record.provider);
-                        const checking = cli && busy && codexAuthDialog.assistant?.id === record.id;
-                        const ready = cli && !checking && record.codexAuth?.status === "authorized" &&
-                            !!confirmed[record.id] && confirmed[record.id] === record.codexAuth.checkedAt;
-                        const a = cli && (checking || (!ready && record.codexAuth?.status === "authorized"))
-                            ? {...record, codexAuth: checking ? {status: "checking", message: progressLabel} : null} : record;
+                        const cli = isCli(record);
+                        const managing = busy && codexAuthDialog.assistant?.id === record.id;
+                        const checking = cli && (managing || (!checked[cliKey(record)] && record.codexAuth?.status !== "pending"));
+                        const ready = !cli || (!checking && record.codexAuth?.status === "authorized");
+                        const a = checking ? {...record, codexAuth: {status: "checking"}} : record;
                         return (
-                        <Card key={a.name} style={{padding: "12px 16px"}} interactive={!cli} onClick={cli ? undefined : () => setDefault(a.name, a.purpose)}>
+                        <Card key={a.id || a.name} style={{padding: "12px 16px"}} interactive={ready}
+                            onClick={ready ? event => {
+                                if (!event.target.closest("button, input, a, select")) void setDefault(a.name, a.purpose);
+                            } : undefined}>
                             <div>
                                 <H2 style={{ margin: 0 }}>{a.name} {a.default === true && <Tag intent={"success"}>default</Tag>}</H2>
                                 <Button
@@ -615,7 +651,8 @@ export default function AIAssistantsPanel() {
                                                             </span>
                                                         ) : null}
                                                     </div>
-                                                    <span className={styles["dialog-code-value"]}>{formatCodexAuthCardMessage(a)}</span>
+                                                    {checking ? <FdoProgress label={`${a.name} · ${managing ? progressLabel : "Checking authentication"}`}/> :
+                                                        <span role="status">{formatCodexAuthCardMessage(a)}</span>}
                                                 </div>
                                             </>
                                         ) : null}
@@ -631,9 +668,6 @@ export default function AIAssistantsPanel() {
                                                     openCodexAuthDialog(a);
                                                 }}
                                             />
-                                            {!a.default && <FdoButton disabled={!ready} onClick={() => setDefault(a.name, a.purpose)}>
-                                                Set as default
-                                            </FdoButton>}
                                         </div>
                                     ) : null}
                                 </>
