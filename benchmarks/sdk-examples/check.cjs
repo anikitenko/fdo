@@ -95,7 +95,7 @@ test('enforce edit boundary and never execute unknown source, extra files or ins
     assert.equal(await gradeEdit(t, { ...edit(t), path: '../index.ts' }), 'invalid');
     assert.equal(await gradeEdit(t, { ...edit(t), extra: 'new source' }), 'invalid');
     assert.equal(await gradeEdit(t, edit(t, t.mutation)), 'unchanged');
-    assert.equal(await gradeEdit(t, edit(t, 'throw new Error("must never execute")')), 'unsupported');
+    assert.equal(await gradeEdit(t, edit(t, 'throw new Error("must never execute")')), 'types');
     assert.equal(JSON.stringify(t.broken), baseline);
     const result = await evaluate(t, () => {
         throw Error('connection failed');
@@ -196,4 +196,125 @@ test('ordinary provider errors never trigger nested SDK retries', async () => {
     );
     assert.equal(r.calls, 3);
     assert.equal(audit.retry, undefined);
+});
+
+test('semantically equivalent repairs pass in isolated worker while unsafe and looping edits are stopped', async () => {
+    const byId = Object.fromEntries(cases.map((c) => [c.id, c]));
+    const equivalents = [
+        ['02', 'this.counter = this.counter + 1;'],
+        ['11', '.filter((e) => Boolean(e.active))'],
+        ['13b', 'return typeof page.nextCursor === "string" ? page.nextCursor.trim() : "";'],
+        ['19b', 'available: response.ok === true'],
+        ['20b', 'code: (code ?? "SERVICE_ERROR")'],
+    ];
+    for (const [id, after] of equivalents) {
+        const t = byId[id];
+        const meta = {};
+        assert.equal(await gradeEdit(t, edit(t, after), meta), 'pass', id);
+        assert.equal(meta.verification, 'isolated-behavior');
+    }
+    const wrongMeta = {};
+    assert.equal(await gradeEdit(byId['02'], edit(byId['02'], 'this.counter = this.counter + 5;'), wrongMeta), 'behavior');
+    assert.equal(wrongMeta.verification, 'isolated-behavior');
+
+    for (const bad of [
+        'this.counter = (process.exit(1), 1);',
+        'this.counter = (globalThis.x = 1);',
+        'this.counter = Number((this as any).constructor.name.length);',
+    ]) {
+        const meta = {};
+        assert.equal(await gradeEdit(byId['02'], edit(byId['02'], bad), meta), 'unsupported');
+        assert.equal(meta.reason, 'unsafe');
+    }
+    const loopMeta = {};
+    assert.equal(await gradeEdit(byId['02'], edit(byId['02'], 'while (true) {} this.counter += 1;'), loopMeta), 'unsupported');
+    assert.equal(loopMeta.reason, 'timeout');
+});
+
+test('behavioral review verification separates site reproduction from category labels and tracks oracle coverage', async () => {
+    const { verifyReview } = require('./verify.cjs');
+    const byId = Object.fromEntries(cases.map((c) => [c.id, c]));
+    const hosts = byId['11'];
+    const verified = await verifyReview(
+        hosts,
+        hosts.broken,
+        { path: hosts.file, category: 'state', quote: hosts.mutation },
+        false,
+    );
+    assert.equal(verified.siteMatch, true);
+    assert.equal(verified.categoryMatch, false);
+    assert.equal(verified.reproduced, true);
+    assert.equal(verified.behavioralVerified, true);
+
+    const counter = byId['02'];
+    const exercised = await verifyReview(
+        counter,
+        counter.clean,
+        { path: counter.file, category: 'state', quote: counter.original },
+        true,
+    );
+    assert.equal(exercised.behavioral, 'oracle-exercised-clean');
+
+    const persist = byId['03'];
+    const renderLine = persist.clean[persist.file].split('\n').find((l) => l.includes('render()'));
+    const outside = await verifyReview(
+        persist,
+        persist.clean,
+        { path: persist.file, category: 'storage', quote: renderLine.trim() },
+        true,
+    );
+    assert.equal(outside.behavioral, 'outside-oracle');
+});
+
+test('schema and quote rejection classification, whitespace-tolerant unique matching and single rejection retry work cleanly', async () => {
+    const { readAnswer } = require('../hard/stream.cjs');
+    const t = cases[0];
+    const audit = {};
+    const prompts = [];
+    // Simulate: 1st review has invalid quote, shared spare retries with hint and
+    // returns a whitespace-shifted valid quote; repair passes cleanly.
+    const replies = [
+        { findings: [] },
+        { findings: [{ path: t.file, category: t.category, quote: 'this.noSuchQuote();' }] },
+        { findings: [{ path: t.file, category: t.category, quote: '  ' + t.mutation.replaceAll(' ', '   ') + '  ' }] },
+        edit(t),
+        edit(t),
+    ];
+    const result = await evaluate(
+        t,
+        (payload) => {
+            prompts.push(payload.instruction);
+            return replies.shift();
+        },
+        audit,
+    );
+    assert.equal(result.calls, 5);
+    assert.equal(result.review, 'localized');
+    assert.equal(result.endToEnd, true);
+    assert.equal(audit.retry, 'review');
+    assert.equal(audit.retryKind, 'rejection');
+    assert.equal(audit.retryReason, 'quote-not-found');
+    assert.equal(audit.review.matchMode, 'whitespace');
+    assert.ok(prompts[2].includes('quote-not-found'));
+
+    // Stream telemetry captures model from non-choice frame and timing counters without raw text.
+    const rec = {};
+    let tick = 100;
+    const text = await readAnswer(
+        [
+            { model: 'vendor/model:free', choices: [] },
+            { choices: [{ index: 0, delta: { reasoning: 'PRIVATE_REASONING' } }] },
+            { choices: [{ index: 0, delta: { content: '{}' }, finish_reason: 'stop' }] },
+        ],
+        rec,
+        () => {},
+        () => (tick += 50),
+    );
+    assert.equal(text, '{}');
+    assert.equal(rec.model, 'vendor/model:free');
+    assert.equal(rec.firstChunkMs, 150);
+    assert.equal(rec.firstContentMs, 200);
+    assert.equal(rec.reasoningChunks, 1);
+    assert.equal(rec.chunks, 2);
+    assert.ok(!JSON.stringify(rec).includes('PRIVATE_REASONING'));
 });

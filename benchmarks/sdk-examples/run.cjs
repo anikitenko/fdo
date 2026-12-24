@@ -1,7 +1,7 @@
 'use strict';
 const assert = require('node:assert/strict');
 const { cases, entries, plugins, fingerprint, sdkDigest, sdk, typecheck } = require('./catalog.cjs');
-const { verify } = require('./verify.cjs');
+const { verify, verifyPatch, verifyReview, locateQuote } = require('./verify.cjs');
 const { openrouter, codex } = require('../hard/solvers.cjs');
 
 const { reviewStandard } = require('../../src/utils/ai/gateway/completionPolicy.cjs');
@@ -18,19 +18,53 @@ const snippet = (value) => typeof value === 'string' && value.trim().length > 0 
 const unique = (src, quote) =>
     snippet(quote) && src.includes(quote) && src.indexOf(quote) === src.lastIndexOf(quote);
 
-function finding(reply, files) {
-    if (!exact(reply, 'findings') || !Array.isArray(reply.findings)) return;
-    if (!reply.findings.length) return null;
+function classifyReview(reply, files) {
+    if (!reply || typeof reply !== 'object' || Array.isArray(reply)) return { error: 'not-object' };
+    if (!exact(reply, 'findings') || !Array.isArray(reply.findings)) return { error: 'bad-shape' };
+    if (!reply.findings.length) return { finding: null };
+    if (reply.findings.length !== 1) return { error: 'extra-findings' };
     const [f] = reply.findings;
-    if (
-        reply.findings.length === 1 &&
-        exact(f, 'category,path,quote') &&
-        categories.includes(f.category) &&
-        typeof f.path === 'string' &&
-        Object.hasOwn(files, f.path) &&
-        unique(files[f.path], f.quote)
-    )
-        return f;
+    if (!exact(f, 'category,path,quote')) return { error: 'bad-finding-shape' };
+    if (typeof f.category !== 'string' || !categories.includes(f.category)) return { error: 'unknown-category' };
+    if (typeof f.path !== 'string' || !Object.hasOwn(files, f.path)) return { error: 'unknown-path' };
+    const loc = locateQuote(files[f.path], f.quote);
+    if (loc.error) return { error: loc.error };
+    return { finding: { path: f.path, category: f.category, quote: loc.text }, matchMode: loc.matchMode };
+}
+
+function classifyEdit(task, reply) {
+    if (!reply || typeof reply !== 'object' || Array.isArray(reply)) return { error: 'not-object' };
+    if (!exact(reply, 'after,before,path')) return { error: 'bad-shape' };
+    if (typeof reply.path !== 'string' || !Object.hasOwn(task.broken, reply.path)) return { error: 'unknown-path' };
+    if (typeof reply.before !== 'string' || !reply.before.trim()) return { error: 'before-empty' };
+    if (reply.before.length > 320) return { error: 'before-too-long' };
+    const loc = locateQuote(task.broken[reply.path], reply.before);
+    if (loc.error) return { error: loc.error.replace('quote-', 'before-') };
+    if (typeof reply.after !== 'string' || !reply.after.trim()) return { error: 'after-empty' };
+    if (reply.after.length > 320) return { error: 'after-too-long' };
+    return { edit: { path: reply.path, before: loc.text, after: reply.after }, matchMode: loc.matchMode };
+}
+
+function finding(reply, files) {
+    const check = classifyReview(reply, files);
+    return check.error ? undefined : check.finding;
+}
+
+function rejectionHint(kind, reason) {
+    if (kind === 'review') {
+        return (
+            'Previous reply was rejected (' +
+            reason +
+            '). Return JSON {"findings":[]} or exactly one finding with exact keys path, category (one of ' +
+            categories.join(', ') +
+            '), and quote (an exact unique substring of at most 320 characters from the supplied files).'
+        );
+    }
+    return (
+        'Previous reply was rejected (' +
+        reason +
+        '). Return JSON with exact keys path, before (an exact unique substring of at most 320 characters from the supplied files), and after (at most 320 characters).'
+    );
 }
 function gradeReview(task, files, reply, clean) {
     if (reply === interrupted) return 'transport';
@@ -43,65 +77,107 @@ function gradeReview(task, files, reply, clean) {
         : 'unmatched';
 }
 
-async function gradeEdit(task, reply) {
+async function gradeEdit(task, reply, meta) {
     if (reply === interrupted) return 'transport';
-    if (
-        !exact(reply, 'after,before,path') ||
-        typeof reply.path !== 'string' ||
-        !Object.hasOwn(task.broken, reply.path) ||
-        !unique(task.broken[reply.path], reply.before) ||
-        !snippet(reply.after)
-    )
+    const checked = classifyEdit(task, reply);
+    if (checked.error) {
+        if (meta) meta.rejection = checked.error;
         return 'invalid';
-    const changed = task.broken[reply.path].replace(reply.before, () => reply.after);
-    if (changed === task.broken[reply.path]) return 'unchanged';
-    // Select a pinned implementation. A provider cannot send executable code
-    // to the test host. Report out-of-grammar edits separately from failures.
-    const index = task.variants.findIndex((v) => v[reply.path] === changed);
-    if (index < 0) return 'unsupported';
-    return (await verify(task.id, index)).status;
+    }
+    const { edit } = checked;
+    if (meta && checked.matchMode === 'whitespace') meta.matchMode = 'whitespace';
+    const changed = task.broken[edit.path].replace(edit.before, () => edit.after);
+    if (changed === task.broken[edit.path]) return 'unchanged';
+    // Fast path: match predeclared variants verbatim.
+    const index = task.variants.findIndex((v) => v[edit.path] === changed);
+    if (index >= 0) {
+        if (meta) meta.verification = 'exact';
+        return (await verify(task.id, index)).status;
+    }
+    // Semantically equivalent patches run through AST safety checks, strict
+    // TypeScript compilation and the permission-restricted child oracle.
+    const result = await verifyPatch(task.id, { ...task.broken, [edit.path]: changed }, edit.path);
+    if (meta) {
+        meta.verification = result.verification;
+        if (result.reason) meta.reason = result.reason;
+    }
+    return result.status;
 }
 
-function location(files, reply) {
-    const f = finding(reply, files);
-    if (!f) return;
-    const line = files[f.path].slice(0, files[f.path].indexOf(f.quote)).split('\n').length;
-    return { path: f.path, category: f.category, line, end: line + f.quote.split('\n').length - 1 };
+async function inspectCitation(task, files, reply, clean) {
+    const checked = classifyReview(reply, files);
+    if (checked.error || !checked.finding) return;
+    const info = await verifyReview(task, files, checked.finding, clean);
+    return checked.matchMode === 'whitespace' ? { ...info, matchMode: 'whitespace' } : info;
 }
 async function evaluate(task, solver, audit) {
     let calls = 0;
     // One additional transmission shared by the complete case. Never
     // retry on an oracle result, a policy error or an unsupported patch.
     let spare = true;
-    const ask = async (payload, stage) => {
+    const ask = async (payload, stage, validate) => {
         const solve = solver.forTask?.(spare ? 2 : 1) ?? solver;
-        const send = async () => {
+        const send = async (body) => {
             calls++;
-            return solve(structuredClone(payload));
+            return solve(structuredClone(body));
         };
+        let reply;
         try {
-            return await send();
+            reply = await send(payload);
         } catch (error) {
             if (!spare || error.code !== 'INCOMPLETE_COMPLETION' || solve.available?.() === false)
                 return interrupted;
             spare = false;
-            if (audit) audit.retry = stage;
+            if (audit) {
+                audit.retry = stage;
+                audit.retryKind = 'incomplete';
+            }
             try {
-                return await send();
+                return await send(payload);
             } catch {
                 return interrupted;
             }
         }
+        // Spend the same single shared spare on a closed schema/quote rejection.
+        // Oracle outcomes (behavior, types, missed, flagged, unmatched, unsupported)
+        // never trigger a retry.
+        if (spare && validate && solve.available?.() !== false) {
+            const check = validate(reply);
+            if (check?.error) {
+                spare = false;
+                if (audit) {
+                    audit.retry = stage;
+                    audit.retryKind = 'rejection';
+                    audit.retryReason = check.error;
+                }
+                const kind = stage === 'repair' || stage === 'linkedRepair' ? 'repair' : 'review';
+                try {
+                    return await send({
+                        ...payload,
+                        instruction: payload.instruction + ' ' + rejectionHint(kind, check.error),
+                    });
+                } catch {
+                    return interrupted;
+                }
+            }
+        }
+        return reply;
     };
-    const inspect = (files, stage) => ask({ instruction: review, categories, files }, stage);
-    const fix = (report, stage) => ask({ instruction: repair, report, files: task.broken }, stage);
+    const inspect = (files, stage) =>
+        ask({ instruction: review, categories, files }, stage, (reply) => classifyReview(reply, files));
+    const fix = (report, stage) =>
+        ask({ instruction: repair, report, files: task.broken }, stage, (reply) => classifyEdit(task, reply));
     const responses = {};
     for (const stage of reviewOrder(task.id))
         responses[stage] = await inspect(stage === 'clean' ? task.clean : task.broken, stage);
     const { clean, review: reviewed } = responses;
     if (audit) {
-        audit.clean = location(task.clean, clean);
-        audit.review = location(task.broken, reviewed);
+        audit.clean = await inspectCitation(task, task.clean, clean, true);
+        audit.review = await inspectCitation(task, task.broken, reviewed, false);
+        const cleanCheck = clean === interrupted ? null : classifyReview(clean, task.clean);
+        const reviewCheck = reviewed === interrupted ? null : classifyReview(reviewed, task.broken);
+        if (cleanCheck?.error) audit.cleanRejection = cleanCheck.error;
+        if (reviewCheck?.error) audit.reviewRejection = reviewCheck.error;
     }
     const standalone = await fix(task.symptom, 'repair');
     const discovered = finding(reviewed, task.broken);
@@ -109,13 +185,24 @@ async function evaluate(task, solver, audit) {
     // the repair solver how a review was scored or which file is defective.
     const linked = discovered ? await fix(discovered, 'linkedRepair') : undefined;
     const status = gradeReview(task, task.broken, reviewed, false);
-    const combined = discovered ? await gradeEdit(task, linked) : 'no finding';
+    const repairMeta = {};
+    const linkedMeta = {};
+    const repairStatus = await gradeEdit(task, standalone, repairMeta);
+    const combined = discovered ? await gradeEdit(task, linked, linkedMeta) : 'no finding';
+    if (audit) {
+        if (repairMeta.verification) audit.repairVerification = repairMeta.verification;
+        if (repairMeta.reason) audit.repairReason = repairMeta.reason;
+        if (repairMeta.rejection) audit.repairRejection = repairMeta.rejection;
+        if (linkedMeta.verification) audit.linkedVerification = linkedMeta.verification;
+        if (linkedMeta.reason) audit.linkedReason = linkedMeta.reason;
+        if (linkedMeta.rejection) audit.linkedRejection = linkedMeta.rejection;
+    }
     return {
         id: task.id,
         calls,
         clean: gradeReview(task, task.clean, clean, true),
         review: status,
-        repair: await gradeEdit(task, standalone),
+        repair: repairStatus,
         linkedRepair: combined,
         endToEnd: status === 'localized' && combined === 'pass',
     };

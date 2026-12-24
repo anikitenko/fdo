@@ -170,7 +170,7 @@ async function openrouter() {
         );
         let text;
         try {
-            text = await readAnswer(stream, record, progress);
+            text = await readAnswer(stream, record, progress, elapsed);
         } catch (error) {
             if (error.code === 'ECONNRESET' || error.cause?.code === 'UND_ERR_SOCKET')
                 throw incomplete(record, 'interrupted-body');

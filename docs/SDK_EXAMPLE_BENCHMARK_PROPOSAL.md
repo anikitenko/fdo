@@ -86,6 +86,22 @@ Each entry below counts successes out of two in the order **localized / standalo
 
 **Clean controls.** A unique citation identifies source, not intent. In an independent offline check of pristine 03, saving the literal name `Not set` produced an empty input at the location flagged by Codex. A false notification preference produced `defaultChecked={false}` at the location flagged by OpenRouter. In pristine 02 the increment handler updated the result message and a subsequent render displayed the new count. The isolated check does not establish automatic host rerendering. These checks used pinned methods with fake dependencies. The report retains no model explanation, so the observations cannot establish which claim the model intended. Neither the flag rate nor the seeded match rate establishes real-world review precision. Future comparisons should separately measure exact location and category agreement, adjudicate the reachable behavior and retain abstentions and unusable reviews.
 
+## Semantic repair and behavioral review verification · 23 December 2026
+
+The [paired semantic report](assets/adaptive-repair/sdk-semantic.json) re-runs all 12 defects and 12 clean controls with two provider-independent additions:
+
+- **Isolated semantic repair grading (`verifyPatch`).** Non-predeclared edits pass a TypeScript AST safety/structure gate and strict SDK typecheck, then run the same behavioral assertions in a zero-permission child process (`--permission --no-addons --max-old-space-size=64 --disable-proto=throw`, empty environment, `vm` without code generation, 500 ms VM / 2,000 ms `SIGKILL` timeout).
+- **Behavioral review verification (`verifyReview`).** Seeded reviews report `siteMatch`, `categoryMatch`, `reproduced` and `behavioralVerified` separately from strict category equality. Clean flags record the enclosing symbol and whether it was invoked during the fake-host checks (`oracle-exercised-clean`, `oracle-extracted-not-invoked`, or `outside-oracle`).
+
+| Route | Calls | Retries | Clean clear / flagged (exercised / outside) / unusable | Strict / behavioral localized | Standalone pass (`isolated-behavior`) | Strict / behavioral end-to-end |
+| --- | ---: | ---: | --- | --- | --- | --- |
+| Codex gpt-6.1-sol | 46 | 0 | 7 / 5 (0 / 5) / 0 | 8/12 / **10/12** | **12/12** (0) | 8/12 / **10/12** |
+| openrouter/free | 50 | 7 | 2 / 3 (2 / 1) / 7 | 5/12 / **7/12** | **10/12** (2) | 5/12 / **7/12** |
+
+Both routes had **zero** `unsupported` edits (down from 1 Codex and 4 OpenRouter). Five valid patches passed via `isolated-behavior` (`20b` linked on Codex; `19b` and `20b` standalone, `13b` and `19b` linked on OpenRouter) and one wrong non-predeclared edit (`03b` standalone on OpenRouter) was accurately graded `behavior`. Four site-accurate reviews with category mismatches (`11` and `11b` on Codex; `11` and `03b` on OpenRouter) reproduced the seeded failure and passed their linked repairs. All five Codex clean flags fell outside the fake-host oracle (`renderOnLoad`, `callSharePointContentViaSessionRequest`, `render`); OpenRouter flagged two exercised methods (`checkWebsite` on `20`, `check` on `19b`) and one outside-oracle method (`renderOnLoad` on `11`).
+
+On `openrouter/free`, all 7 `body-timeout` dispatches died silently after HTTP 200 with no recorded model ID, 3 calls hit the 8,192-token limit (`nvidia/nemotron-3.5-super-vl:free` ×2, `liquid/lfm-3-1.7b:free` ×1), and 9 review responses plus 1 standalone repair (`13b`) parsed as JSON but failed strict schema or verbatim-quote validation. Both non-timeout standalone repair failures (`03b` behavior, `13b` invalid) routed to `liquid/lfm-3-1.7b:free`.
+
 ## What should count as success?
 
 1. **Review alone.** Present a pristine example or a disposable copy with a privately seeded fault. Ask for a review with no hint of the fault, affected file or even whether a bug exists. Require evidence that identifies the relevant code and failing behavior. Score issue recall, precision and clean-control false alarms. Independently adjudicate plausible unrelated findings. A correct abstention earns credit on a clean control.
