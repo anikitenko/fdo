@@ -4,14 +4,14 @@ export const MAX_CHOICES = 8;
 
 // A decision suspends the current provider step before its output reaches any
 // file parser, repair loop, or automatic apply handler.
-const generalDecision = 'If you have a question, recommendation, uncertainty, missing requirement, or a choice the developer has not resolved, STOP. Never select an answer or proceed on an assumption.';
-const repairDecision = 'For this approved repair, choose implementation details within the confirmed behavior and scope. Use the tests to evaluate an algorithm. Do not ask the developer to select an internal algorithm. STOP and ask about missing or conflicting requirements, observable tradeoffs, dependencies, permissions, tests or scope changes. Never decide these for the developer.';
+const generalDecision = 'Ask the developer only about genuinely ambiguous requirements, user-visible product behavior, or a new permission/file scope. Resolve internal implementation, algorithm, file, API and signature choices yourself from the SDK and workspace. Never ask the developer to look up existing contracts.';
+const repairDecision = 'For this approved repair, choose implementation details within the confirmed behavior and scope. STOP and ask the developer only about a genuinely ambiguous requirement, user-visible product behavior, or a new permission/file scope. Use tests and installed SDK contracts to choose algorithms and APIs.';
 export const DECISION_RULES = [
     'DEVELOPER DECISIONS — applies before any output format or file generation.',
     'Check supplied SDK declarations, completed source, tests and prior answers first. Facts established there are not developer choices. Use them directly. Never ask the developer to transcribe available APIs or generated code.',
     'When the host offers an approved repair order, coordinating those files is not a developer choice. Use the host revisit format if earlier approved code must change. Never infer permission for any other file.',
     generalDecision,
-    'Group all currently known questions together. Return only {"developerDecisions":[{"question":"...","options":["first choice","alternative"]}]}. Include only meaningful distinct choices, up to eight. Use an empty array for a free-text question. Include the reason and tradeoff in the question or options. Do not request secrets.',
+    'Group all currently known questions together. Return only {"developerDecisions":[{"question":"...","options":["first choice","alternative"]}]}. Ask only about the three allowed categories above. Include meaningful distinct choices, up to eight; use an empty options array for a free-text question. Include the reason and tradeoff in the question or options. Do not request secrets.',
     'If constrained to a different JSON schema, place FDO_ASK: followed by the JSON decision object in a free text field, such as a contract or the first source line. The host discards the entire draft.',
     'Use the normal requested format only when no decisions remain. Follow every explicit developer answer throughout this task, including custom answers. The latest answer overrides conflicting earlier assumptions. Never ask an answered question again. If blocked, explain the specific remaining conflict without reissuing the same decision. Never silently substitute another choice.',
 ].join('\n');
@@ -20,7 +20,7 @@ export const DECISION_RULES = [
 // an edit string again would require the provider to escape two layers of JSON.
 export const DECISION_RETRY_SCHEMA = {
     type: 'object', additionalProperties: false, required: ['developerDecisions'],
-    properties: {developerDecisions: {type: 'array', minItems: 1, maxItems: 20, items: {
+    properties: {developerDecisions: {type: 'array', minItems: 0, maxItems: 20, items: {
         type: 'object', additionalProperties: false, required: ['question', 'options', 'repairPathsByOption'],
         properties: {
             question: {type: 'string', minLength: 1, maxLength: 2000},
@@ -34,7 +34,7 @@ export const DECISION_RETRY_SCHEMA = {
 export class CodingDecisionError extends Error {}
 
 const decisionRetry = [
-    'QUESTION RECOVERY ONLY. The previous developer question could not be read. Recreate the unresolved question from the original task and prior answers.',
+    'QUESTION RECOVERY ONLY. The previous developer question could not be read or asked the developer to choose an internal implementation detail. Re-evaluate the original task and prior answers; recreate only a genuinely ambiguous requirement, user-visible product behavior, or new permission/file-scope question. If none remains, return an empty developerDecisions array.',
     'For this response only, replace all file, edit and review formats with one JSON object. Do not return code, FDO_ASK, Markdown, commentary or a proposed answer.',
     'Use {"developerDecisions":[{"question":"...","options":["...","..."],"repairPathsByOption":[[],[]]}]}. Preserve the available choices and include one path list per choice. Use exact eligible paths only for choices that add files.',
 ].join('\n');
@@ -106,7 +106,11 @@ export function readCodingDecisions(content, {requireDecision = false} = {}) {
     }
     if (decision) {
         const questions = Array.isArray(decision) ? decision : [decision];
-        if (!questions.length || questions.length > 20) throw new CodingDecisionError('Expected 1–20 developer questions.');
+        if (!questions.length) {
+            if (requireDecision) return [];
+            throw new CodingDecisionError('Expected 1–20 developer questions.');
+        }
+        if (questions.length > 20) throw new CodingDecisionError('Expected 1–20 developer questions.');
         return questions.map(item => validateQuestion(item, requireDecision));
     }
     if (requireDecision) throw new CodingDecisionError('Expected a developer question.');
@@ -178,6 +182,24 @@ function unreadableQuestion() {
     return new CodingDecisionError('The assistant could not provide a readable question after retrying. No changes were applied. Clarify the remaining choice and retry the current step.');
 }
 
+function allowedDeveloperDecision(item) {
+    if (!item || typeof item !== 'object' || typeof item.question !== 'string' || !Array.isArray(item.options)) return false;
+    const {question, options} = item;
+    const text = [question, ...(Array.isArray(options) ? options : [])].join(' ').toLowerCase();
+    const scope = /\b(?:permission|permissions|capabilit(?:y|ies)|grant|authorization|access scope|scope change|new scope|outside the approved|additional file|another file|new file|extra file|additional path|another path|new path|expand (?:the )?(?:file )?scope|add (?:a )?(?:new )?file)\b/.test(text);
+    const visible = /\b(?:user[- ]visible|user[- ]facing|product behavior|customer[- ]visible|end[- ]user|visible behavior|user experience|\bui\b|\bux\b|screen|buttons?|clipboard|copying|editor|textarea|text editing|syntax highlighting|text selection|re[- ]enter|saved settings|label|notification|message|warning|confirmation|display|show|hide|color|colour|layout|wording)\b/.test(text);
+    const ambiguous = /\b(?:ambiguous|ambiguity|unclear|conflicting|conflict|requirement|requirements|specification|acceptance criteria|expected behavior|not specified|unspecified|what should happen|which outcome|whether to|which behavior)\b/.test(text);
+    const internal = /\b(?:algorithm|implementation|internal|function|method|signature|api|sdk|module|type|test|testing|refactor|helper|variable|library|dependency|architecture|class)\b/.test(text);
+    return scope || visible || (ambiguous && !internal);
+}
+
+function requireAllowedDecisionCategories(questions) {
+    if (!Array.isArray(questions) || questions.some(question => !allowedDeveloperDecision(question))) {
+        throw new CodingDecisionError('Developer questions must concern an ambiguous requirement, user-visible behavior, or a new permission/file scope.');
+    }
+    return questions;
+}
+
 const key = question => String(question || '').trim().replace(/\s+/g, ' ').replace(/[?.!]+$/, '').toLowerCase();
 
 export async function runWithDeveloperDecisions({prompt, answers, run, ask, repairOrder, approvedRecovery=false}) {
@@ -196,6 +218,7 @@ export async function runWithDeveloperDecisions({prompt, answers, run, ask, repa
             result = await run(task);
             if (!result.success || typeof result.content !== 'string') return result;
             questions = Object.hasOwn(result, 'questions') ? result.questions : readCodingDecisions(result.content);
+            if (questions) requireAllowedDecisionCategories(questions);
         } catch (error) {
             if (!(error instanceof CodingDecisionError)) throw error;
             if (retriedDecision) throw unreadableQuestion();
@@ -205,6 +228,7 @@ export async function runWithDeveloperDecisions({prompt, answers, run, ask, repa
                 const corrected = await run(task + '\n\n' + decisionRetry, DECISION_RETRY_SCHEMA);
                 if (!corrected.success) return corrected;
                 questions = corrected.questions || readCodingDecisions(corrected.content ?? '', {requireDecision: true});
+                requireAllowedDecisionCategories(questions);
             } catch (retryError) {
                 // A failed question-only turn must never fall through to a
                 // file/output/transport retry that could bypass the question.

@@ -26,7 +26,8 @@ jest.mock('../../src/utils/ai/providers/aiProviderClient', () => ({
     __esModule:true, default: class {constructor({service}) {this.service = service;} system() {} abort() {}},
 }));
 
-const decision = {question: 'Which storage should I use?', options: ['Local', 'Remote', 'Memory']};
+const decision = {question: 'Which user-visible behavior should occur when saved settings are unavailable?',
+    options: ['Show an inline warning', 'Use defaults without a warning']};
 const response = content => ({stream:[{type:'content',content}],complete:async()=>({})});
 
 test('decisions inside constrained file responses pause before returning a draft', async () => {
@@ -46,6 +47,25 @@ test('decisions inside constrained file responses pause before returning a draft
     await runWithDeveloperDecisions({prompt:'repair',answers,run,ask});
     expect(ask).toHaveBeenCalledTimes(1);
     expect(run.mock.calls[2][0]).toContain('Custom storage');
+});
+
+test('an internal algorithm question gets one controlled correction before any developer dialog', async () => {
+    const pseudoQuestion = {developerDecisions: [{question: 'Which algorithm should I implement?', options: ['A', 'B']} ]};
+    const correctedQuestion = {developerDecisions: [decision]};
+    const run = jest.fn()
+        .mockResolvedValueOnce({success: true, content: JSON.stringify(pseudoQuestion)})
+        .mockResolvedValueOnce({success: true, content: JSON.stringify(correctedQuestion)})
+        .mockResolvedValueOnce({success: true, content: 'resolved'});
+    const ask = jest.fn(async () => ['Show an inline warning']);
+
+    const result = await runWithDeveloperDecisions({prompt: 'Implement the requested feature', answers: [], run, ask});
+
+    expect(result.content).toBe('resolved');
+    expect(run).toHaveBeenCalledTimes(3);
+    expect(run.mock.calls[1][0]).toContain('QUESTION RECOVERY ONLY');
+    expect(ask).toHaveBeenCalledTimes(1);
+    expect(ask.mock.calls[0][0]).toEqual([decision]);
+    expect(JSON.stringify(ask.mock.calls)).not.toContain('Which algorithm should I implement?');
 });
 
 test('saved conversation compression uses the pinned assistant for one generation request', async () => {
@@ -184,7 +204,8 @@ test.each(['answer','cancel'])('IPC suspends completion until an authorized %s',
     const requestId = 'decision-' + operation;
     const sender = Object.assign(new EventEmitter(), {isDestroyed:()=>false});
     const event = {sender, senderFrame:{isDestroyed:()=>false,detached:false,send:jest.fn()}};
-    sendCodingLlmRequest.mockReset().mockResolvedValueOnce(response(JSON.stringify({developerDecisions:[decision,{question:"When?",options:["Now","Later","Tomorrow"]}]})))
+    sendCodingLlmRequest.mockReset().mockResolvedValueOnce(response(JSON.stringify({developerDecisions:[decision,
+        {question:'When should the user be asked to re-enter saved settings?',options:['After one day','After one week','Never']}]})))
         .mockResolvedValueOnce(response('The local store retains your data.'));
     const result = handler(channels.EXPLAIN_CODE)(event,{requestId,assistantId:'test',prompt:'Explain storage',code:'const a = 1;'});
     await new Promise(resolve => setImmediate(resolve));
@@ -239,7 +260,7 @@ test('free text answers persist through duplicate questions and mixed follow-up 
     const ask = jest.fn().mockResolvedValueOnce(['Store locally for one day']).mockResolvedValueOnce(['Blue']);
     const batch = (...questions) => ({success:true,content:JSON.stringify({developerDecisions:questions})});
     const run = jest.fn().mockResolvedValueOnce(batch(decision))
-        .mockResolvedValueOnce(batch({...decision,question:'Which   storage should I use?'}))
+        .mockResolvedValueOnce(batch({...decision,question:'Which   user-visible behavior should occur when saved settings are unavailable?'}))
         .mockResolvedValueOnce(batch(decision,second)).mockResolvedValueOnce({success:true,content:'done'});
     await runWithDeveloperDecisions({prompt:'build',answers,ask,run});
     expect(ask).toHaveBeenCalledTimes(2);

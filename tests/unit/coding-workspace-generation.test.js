@@ -110,6 +110,19 @@ test('recorded return-type repair cannot pass by repeating the diagnostic owner 
     expect(onFileValidated.mock.calls).toEqual([['/index.ts']]);
 });
 
+test('complete SDK resolver contracts are verified in the outbound staged-file prompt', async () => {
+    const sdkEvidence = 'SDK CONTRACT BEGIN: sym:./ui:useWidget\nexport declare function useWidget(): void;\nSDK CONTRACT END: sym:./ui:useWidget';
+    const request = jest.fn().mockResolvedValue(file('/view.ts', 'export const view = "ready";'));
+    const getEvidence = jest.fn(() => sdkEvidence);
+
+    await generateStagedWorkspace({prompt: 'Create a widget view', request, getEvidence,
+        workspaceFiles: [{path: '/view.ts', content: 'export const view = "old";'}], repairPaths: ['/view.ts']});
+
+    expect(getEvidence).toHaveBeenCalledWith(expect.objectContaining({targetPath: '/view.ts'}));
+    expect(request).toHaveBeenCalledTimes(1);
+    expect(request.mock.calls[0][0].prompt).toContain(sdkEvidence);
+});
+
 test('an unchanged repair is bounded and cannot manufacture validated progress', async () => {
     const source = 'export const value: string = 1;';
     const request = jest.fn().mockResolvedValue(file('/value.ts', source));

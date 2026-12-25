@@ -1,5 +1,6 @@
-import {buildCodingEvidence} from '../../src/utils/ai/generation/codingEvidence';
+import {assertSdkEvidenceInPrompt, buildCodingEvidence} from '../../src/utils/ai/generation/codingEvidence';
 import {buildFdoSdkKnowledgeIndex} from '../../src/utils/sdk/fdoSdkKnowledge';
+import {getCachedFdoSdkKnowledgeIndex} from '../../src/utils/sdk/installedSdkKnowledge';
 
 test('supplies styling repair guidance even without retrieved SDK declarations', () => {
     const evidence = buildCodingEvidence([], {
@@ -45,6 +46,67 @@ test('uses the installed signature rather than a fixed API recipe', () => {
     const request = {prompt: 'Use Gadget'};
     expect(buildCodingEvidence(indexFor('open(): void;'), request)).toContain('open(): void;');
     expect(buildCodingEvidence(indexFor('open(value: number): void;'), request)).toContain('open(value: number): void;');
+});
+
+test('resolves complete authoring-api contracts and transitive types ahead of ranked excerpts', () => {
+    const api = {
+        schemaVersion: '1.0.0',
+        package: {version: '1.16.0'},
+        entrypoints: [{specifier: '@anikitenko/fdo-sdk/ui', allowedEnvironments: ['frontend']}],
+        symbols: [{id: 'sym:./ui:useWidget', name: 'useWidget', entrypoint: '@anikitenko/fdo-sdk/ui',
+            kind: 'function', importKind: 'value', environment: 'frontend', declarationPath: 'dist/@types/ui/widget.d.ts',
+            signatures: ['function useWidget(options: WidgetOptions): WidgetController'],
+            dependencies: ['type:public:WidgetOptions', 'type:public:WidgetController'],
+            relatedTypeIds: ['type:public:WidgetOptions', 'type:public:WidgetController'], exampleIds: ['ex:widget']}],
+        typeGraph: {
+            'type:public:WidgetOptions': {id: 'type:public:WidgetOptions', name: 'WidgetOptions', kind: 'interface',
+                visibility: 'public', importable: true, importSpecifier: '@anikitenko/fdo-sdk/ui',
+                declarationPath: 'dist/@types/ui/types.d.ts', dependencies: ['type:public:WidgetMode']},
+            'type:public:WidgetController': {id: 'type:public:WidgetController', name: 'WidgetController', kind: 'interface',
+                visibility: 'public', importable: true, importSpecifier: '@anikitenko/fdo-sdk/ui',
+                declarationPath: 'dist/@types/ui/widget.d.ts', dependencies: []},
+            'type:public:WidgetMode': {id: 'type:public:WidgetMode', name: 'WidgetMode', kind: 'alias',
+                visibility: 'public', importable: true, importSpecifier: '@anikitenko/fdo-sdk/ui',
+                declarationPath: 'dist/@types/ui/types.d.ts', dependencies: []},
+        },
+        examples: [{id: 'ex:widget', title: 'Minimal widget setup', path: 'examples/widget.ts',
+            verification: {passed: true, method: 'typescript-typecheck'}}],
+    };
+    const index = buildFdoSdkKnowledgeIndex([
+        {path: 'dist/authoring-api.json', content: JSON.stringify(api)},
+        {path: '@types/ui/widget.d.ts', content: 'export declare function useWidget(options: WidgetOptions): WidgetController;\nexport interface WidgetController { close(): void; }'},
+        {path: '@types/ui/types.d.ts', content: 'export interface WidgetOptions { mode: WidgetMode; }\nexport type WidgetMode = "compact" | "full";'},
+        {path: '@types/ui/unrelated.d.ts', content: 'export interface UnrelatedContract { secret(): void; }'},
+    ]);
+    const evidence = buildCodingEvidence(index, {targetPath: '/features/widget/view.ts', limit: 1,
+        source: 'import {useWidget} from "@anikitenko/fdo-sdk/ui";\nuseWidget({mode: "compact"});', prompt: 'Create a widget'});
+
+    for (const contract of ['function useWidget(options: WidgetOptions): WidgetController',
+        'interface WidgetController { close(): void; }', 'interface WidgetOptions { mode: WidgetMode; }',
+        'type WidgetMode = "compact" | "full"', 'importKind: value', 'environment: frontend',
+        'ex:widget', 'examples/widget.ts']) expect(evidence).toContain(contract);
+    expect(evidence).toContain('WidgetOptions; kind: interface; importKind: type; environment context: frontend');
+    expect(evidence).toContain('WidgetController; kind: interface; importKind: type; environment context: frontend');
+    expect(evidence).not.toContain('UnrelatedContract');
+    expect(assertSdkEvidenceInPrompt(evidence, `Provider task:\n${evidence}\nReturn the file.`)).toBe(true);
+    expect(() => assertSdkEvidenceInPrompt(evidence, 'Provider task without the resolved contracts.')).toThrow(/missing.*SDK contract/i);
+});
+
+test('resolves SDK 1.16 authoring-api symbols from the installed manifest and declarations', () => {
+    const index = getCachedFdoSdkKnowledgeIndex();
+    const manifest = JSON.parse(require('node:fs').readFileSync(
+        'node_modules/@anikitenko/fdo-sdk/dist/authoring-api.json', 'utf8'));
+    const symbol = manifest.symbols.find(item => item.name === 'DOMInput' && item.entrypoint === '@anikitenko/fdo-sdk');
+    const evidence = buildCodingEvidence(index, {targetPath: '/features/render.tsx',
+        source: 'import {DOMInput} from "@anikitenko/fdo-sdk";', prompt: 'Use DOMInput for the input control.'});
+
+    expect(manifest.package.version).toBe('1.16.0');
+    expect(evidence).toContain(`SDK CONTRACT BEGIN: ${symbol.id}`);
+    expect(evidence).toContain('importKind: both; environment: shared');
+    expect(evidence).toContain(`declarationPath: ${symbol.declarationPath}`);
+    expect(evidence).toContain('export declare class DOMInput');
+    for (const id of symbol.relatedTypeIds) expect(evidence).toContain(manifest.typeGraph[id].name);
+    expect(assertSdkEvidenceInPrompt(evidence, `Model request:\n${evidence}`)).toBe(true);
 });
 
 test('retrieves service contracts from backend source even while generating a separate UI file', () => {
