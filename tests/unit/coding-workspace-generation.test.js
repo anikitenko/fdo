@@ -123,6 +123,32 @@ test('complete SDK resolver contracts are verified in the outbound staged-file p
     expect(request.mock.calls[0][0].prompt).toContain(sdkEvidence);
 });
 
+test('focused declaration repair forwards the complete SDK contract in its approved structured request', async () => {
+    const path = '/widget.ts';
+    const sdkEvidence = 'SDK CONTRACT BEGIN: test:focused-widget-format\nexport declare function formatWidget(value: string): string;\nSDK CONTRACT END: test:focused-widget-format';
+    const source = 'export function formatWidget(value: string): string {\n    return value.trim();\n}\n\nexport const retained = "keep me";';
+    const updatedDeclaration = ['export function formatWidget(value: string): string {', '    return value.toUpperCase();', '}'];
+    const request = jest.fn().mockResolvedValue(JSON.stringify({path, lines: updatedDeclaration}));
+    const getEvidence = jest.fn(() => sdkEvidence);
+
+    const result = await generateStagedWorkspace({prompt: 'Repair formatWidget', request, getEvidence,
+        correction: {focus: {path, symbol: 'formatWidget', examples: [{test: 'formatWidget normalizes labels',
+            change: 'trimmed label', actual: 'ready', expected: 'READY', input: '" ready "'}]}, goal: 'Normalize the widget label.',
+            feedback: 'The current declaration does not normalize the label.'},
+        workspaceFiles: [{path, content: source}], repairPaths: [path]});
+
+    expect(getEvidence).toHaveBeenCalledWith(expect.objectContaining({targetPath: path}));
+    expect(request).toHaveBeenCalledTimes(1);
+    const outbound = request.mock.calls[0][0];
+    expect(outbound.workspaceStep).toBe(path);
+    expect(outbound.prompt).toContain('Repair the selected declaration within the approved scope below.');
+    expect(outbound.prompt.split(sdkEvidence)).toHaveLength(2);
+    expect(outbound.responseSchema).toEqual(workspaceFileSchema(path));
+    expect(outbound.repairOrder.paths).toEqual([path]);
+    expect(outbound.repairOrder.availablePaths).toEqual([]);
+    expect(result).toContain(file(path, source.replace('return value.trim();', 'return value.toUpperCase();')));
+});
+
 test('an unchanged repair is bounded and cannot manufacture validated progress', async () => {
     const source = 'export const value: string = 1;';
     const request = jest.fn().mockResolvedValue(file('/value.ts', source));

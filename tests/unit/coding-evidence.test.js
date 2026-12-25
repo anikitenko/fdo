@@ -94,13 +94,19 @@ test('resolves complete authoring-api contracts and transitive types ahead of ra
 
 test('resolves SDK 1.16 authoring-api symbols from the installed manifest and declarations', () => {
     const index = getCachedFdoSdkKnowledgeIndex();
+    const projectPackage = require('../../package.json');
+    const packageLock = require('../../package-lock.json');
+    const installedPackage = require('../../node_modules/@anikitenko/fdo-sdk/package.json');
     const manifest = JSON.parse(require('node:fs').readFileSync(
         'node_modules/@anikitenko/fdo-sdk/dist/authoring-api.json', 'utf8'));
     const symbol = manifest.symbols.find(item => item.name === 'DOMInput' && item.entrypoint === '@anikitenko/fdo-sdk');
     const evidence = buildCodingEvidence(index, {targetPath: '/features/render.tsx',
         source: 'import {DOMInput} from "@anikitenko/fdo-sdk";', prompt: 'Use DOMInput for the input control.'});
 
-    expect(manifest.package.version).toBe('1.16.0');
+    expect(projectPackage.dependencies['@anikitenko/fdo-sdk']).toBe('1.16.1');
+    expect(packageLock.packages['node_modules/@anikitenko/fdo-sdk'].version).toBe(projectPackage.dependencies['@anikitenko/fdo-sdk']);
+    expect(installedPackage.version).toBe(projectPackage.dependencies['@anikitenko/fdo-sdk']);
+    expect(manifest.package.version).toBe(installedPackage.version);
     expect(evidence).toContain(`SDK CONTRACT BEGIN: ${symbol.id}`);
     expect(evidence).toContain('importKind: both; environment: shared');
     expect(evidence).toContain(`declarationPath: ${symbol.declarationPath}`);
