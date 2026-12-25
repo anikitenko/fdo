@@ -895,7 +895,7 @@ When you click "Execute Plan":
 - Use the snapshot feature to undo and try again
 
 **Vision models not working:**
-- Choose a model that accepts images. FDO checks both the installed Codex CLI's `--image` option and the selected model's recent local catalog entry. Gemini CLI in FDO accepts text only.
+- Choose a model that accepts images. FDO checks both the installed Codex CLI's `--image` option and the selected model's recent local catalog entry.
 - In Conversation, attach one PNG, JPEG, WebP, GIF or BMP. The file and the PNG created from its pixels must each fit within 5 MB. Animated images contribute one frame.
 - FDO sends the image separately. Codex receives a temporary PNG in the isolated working directory. FDO removes that file after the attempt.
 

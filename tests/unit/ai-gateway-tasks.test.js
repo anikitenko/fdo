@@ -117,7 +117,7 @@ test('budget reservations survive cancellation, repeated resume and an authorize
     await expect(initial.run('/view.ts', 4, async admit => {admit(5); throw new Error('cancelled');})).rejects.toThrow('cancelled');
     const second = openRepair(restart(), context, {resume: first.token});
     expect(second.record.repair.usage).toMatchObject({requests: 1, tokens: 9});
-    await expect(pool(second, 'gemini-cli').run('/view.ts', 4, async admit => admit(5))).rejects.toThrow(/request limit/);
+    await expect(pool(second, 'openai').run('/view.ts', 4, async admit => admit(5))).rejects.toThrow(/request limit/);
 });
 
 test('corruption, unknown schema and expiration fail closed, and unreadable records can be discarded', () => {

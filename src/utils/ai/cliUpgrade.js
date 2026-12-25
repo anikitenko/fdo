@@ -1,6 +1,5 @@
 // Keep paths out of shell commands. Only known installation layouts get an upgrade command.
 const tools = {
-    'gemini-cli': {name: 'gemini', pkg: '@google/gemini-cli'},
     'codex-cli': {name: 'codex', pkg: '@openai/codex'},
 };
 
@@ -13,8 +12,7 @@ function windows(tool, path) {
             : 'Update the CLI with its Windows installer. Open a new PowerShell window to locate the updated launcher.',
         command: npm ? 'npm.cmd install -g ' + tool.pkg + '@latest' : undefined,
         locate: 'where.exe ' + tool.name,
-        select: tool.name === 'gemini' ? 'Select the updated gemini.cmd or Gemini JavaScript entry point.'
-            : 'Select the updated codex.exe or npm launcher.',
+        select: 'Select the updated codex.exe or npm launcher.',
     };
 }
 
@@ -26,9 +24,7 @@ function unixNpm(tool, path) {
 
 function macOS(tool, path) {
     let command;
-    if (tool.name === 'gemini' && /^\/(?:opt\/homebrew|usr\/local)\/Cellar\/gemini-cli\//.test(path))
-        command = 'brew upgrade gemini-cli';
-    else if (tool.name === 'codex' && /^\/(?:opt\/homebrew|usr\/local)\/Caskroom\/codex\//.test(path))
+    if (tool.name === 'codex' && /^\/(?:opt\/homebrew|usr\/local)\/Caskroom\/codex\//.test(path))
         command = 'brew upgrade --cask codex';
     else command = unixNpm(tool, path);
     return {
@@ -41,8 +37,7 @@ function macOS(tool, path) {
 }
 
 function linux(tool, path) {
-    const command = tool.name === 'gemini' && path.startsWith('/home/linuxbrew/.linuxbrew/Cellar/gemini-cli/')
-        ? 'brew upgrade gemini-cli' : unixNpm(tool, path);
+    const command = unixNpm(tool, path);
     return {
         platform: 'Linux', shell: 'Terminal',
         instruction: command ? 'Open a terminal in the same Linux environment as FDO and update the CLI.'

@@ -12,11 +12,12 @@ import {inspectOpenCodeModel} from './opencodeProvider.cjs';
 import {openrouterRequest} from './openrouter';
 import {inspectOpenRouterModel} from './openRouterProvider.cjs';
 import {ollamaRequest} from './ollama';
+import {bedrockRequest, inspectBedrockModel} from './bedrock';
 import {usageLedger} from '../billing/ledger';
 import {assertProviderNotHtml, findProviderResponseError, providerMetadataFetch} from './providerResponseDiagnostics.cjs';
 import {AI_PROVIDER_EMPTY_RESPONSE} from '../assistant/aiCodingOutputRecovery';
 
-const providers = {openai: openaiRequest, anthropic: anthropicRequest, cloudflare: cloudflareRequest, gemini: geminiRequest, opencode: opencodeRequest, openrouter: openrouterRequest, ollama: ollamaRequest};
+const providers = {openai: openaiRequest, anthropic: anthropicRequest, cloudflare: cloudflareRequest, gemini: geminiRequest, opencode: opencodeRequest, openrouter: openrouterRequest, ollama: ollamaRequest, bedrock: bedrockRequest};
 
 export const UNDECLARED_TOOL_CALL = 'undeclared_tool_call';
 
@@ -80,7 +81,7 @@ export default class AiProviderClient {
     addMessage(role, content, native) { this.messages.push({role, content, ...(native ? {native} : {})}); }
     abort() { this.controller.abort(); }
     describeTransport() {
-        const name = {openai: 'OpenAI', anthropic: 'Anthropic', cloudflare: 'Cloudflare', gemini: 'Gemini', opencode: 'OpenCode Zen', openrouter: 'OpenRouter', ollama: 'Ollama'}[this.service];
+        const name = {openai: 'OpenAI', anthropic: 'Anthropic', cloudflare: 'Cloudflare', gemini: 'Gemini', opencode: 'OpenCode Zen', openrouter: 'OpenRouter', ollama: 'Ollama', bedrock: 'Amazon Bedrock'}[this.service];
         if (!this.transport.requestStarted) return `Preparing the ${name} request.`;
         // Fetch resolves when response headers arrive, not when the connection
         // is established. Buffered generation may wait here for the whole file.
@@ -120,7 +121,9 @@ export default class AiProviderClient {
         let complete, finished = false;
         const self = this;
         const stream = (async function* () {
-            const entry = usageLedger.begin(self.service, options.model);
+            const billing = self.service === 'bedrock' ? {awsRegion: options.awsRegion,
+                foundationModelId: options.modelMetadata?.foundationModelId} : undefined;
+            const entry = usageLedger.begin(self.service, options.model, undefined, billing);
             let observedUsage, reportedUsage = false, outcome = 'interrupted', serviceTier;
             try {
                 for await (const event of events) {
@@ -228,6 +231,10 @@ export default class AiProviderClient {
         return safe;
     }
     async verifyConnection() {
+        if (this.service === 'bedrock') {
+            await inspectBedrockModel(this.options);
+            return true;
+        }
         if (this.service === 'gemini') {
             await inspectGeminiModel(this.options, {fetchImpl: this.options.fetchImpl, signal: this.controller.signal});
             return true;

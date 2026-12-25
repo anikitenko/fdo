@@ -52,12 +52,13 @@ test('the entire command is a keyboard accessible copy button', async () => {
     const writeText = jest.fn().mockResolvedValue(undefined);
     Object.defineProperty(navigator, 'clipboard', {configurable: true, value: {writeText}});
     try {
-        render(<FdoCodeBlock command code="brew upgrade gemini-cli"/>);
-        const button = screen.getByRole('button', {name: 'Copy command brew upgrade gemini-cli'});
-        fireEvent.click(screen.getByText('brew upgrade gemini-cli'));
+        render(<FdoCodeBlock command code="npm install -g @openai/codex@latest"/>);
+        const command = 'npm install -g @openai/codex@latest';
+        const button = screen.getByRole('button', {name: 'Copy command ' + command});
+        fireEvent.click(screen.getByText(command));
         expect(await screen.findByText('Copied')).toBeVisible();
         expect(button.type).toBe('button');
-        expect(writeText).toHaveBeenCalledWith('brew upgrade gemini-cli');
+        expect(writeText).toHaveBeenCalledWith(command);
     } finally {
         if (original) Object.defineProperty(navigator, 'clipboard', original);
         else delete navigator.clipboard;

@@ -23,7 +23,7 @@ import * as styles from "../../css/SettingsDialog.module.css";
 import {AppToaster} from "../../AppToaster";
 import {assistantInputCapabilities, imageSupportLabel, imageSupportOptionSuffix} from '../../../utils/ai/assistant/aiAssistantInputCapabilities';
 
-const isCli = assistant => ["codex-cli", "gemini-cli"].includes(assistant.provider);
+const isCli = assistant => assistant.provider === "codex-cli";
 const cliKey = ({id, provider, executablePath}) => JSON.stringify([id, provider, executablePath]);
 
 const PROVIDERS = [
@@ -31,12 +31,24 @@ const PROVIDERS = [
     {label: "Cloudflare Workers AI", value: "cloudflare"},
     { label: "OpenAI", value: "openai" },
     { label: "Anthropic", value: "anthropic" },
-    { label: "OpenCode Zen (free & curated models)", value: "opencode" },
-    { label: "OpenRouter (free & curated models)", value: "openrouter" },
+    { label: "OpenCode Zen (free and paid models)", value: "opencode" },
+    { label: "OpenRouter (free and paid models)", value: "openrouter" },
     { label: "Ollama (local or remote)", value: "ollama" },
+    {label: "Amazon Bedrock", value: "bedrock"},
     { label: "Codex CLI (separate installation)", value: "codex-cli" },
-    { label: "Gemini CLI (separate installation)", value: "gemini-cli" },
 ]
+
+const MODEL_TIER_PROVIDERS = ["opencode", "openrouter"];
+const MODEL_TIERS = [
+    {label: "Free models", value: "free"},
+    {label: "Paid models", value: "paid"},
+];
+
+function modelsForTier(models, provider, tier) {
+    return MODEL_TIER_PROVIDERS.includes(provider)
+        ? models.filter(model => tier === "free" ? model.free !== false : model.free === false)
+        : models;
+}
 
 const PURPOSES = [
     { label: "Chat Assistant", value: "chat" },
@@ -84,6 +96,7 @@ export default function AIAssistantsPanel() {
     const [modelInputCapabilities, setModelInputCapabilities] = useState(null);
     const [loadingInputCapabilities, setLoadingInputCapabilities] = useState(false);
     const [ollamaUrlEdit, setOllamaUrlEdit] = useState(null);
+    const [assistantModelEdit, setAssistantModelEdit] = useState(null);
     const [savingOllamaMode, setSavingOllamaMode] = useState(null);
     const [codexAuthDialog, setCodexAuthDialog] = useState(EMPTY_CODEX_AUTH_DIALOG);
 
@@ -91,18 +104,21 @@ export default function AIAssistantsPanel() {
         name: "",
         provider: "openai",
         model: "",
+        modelTier: "free",
         purpose: "chat",
         apiKey: "",
         baseUrl: "http://127.0.0.1:11434",
         contextLength: 32768,
         ollamaOpenAICompatible: true,
         accountId: "",
+        awsRegion: "us-east-1",
+        awsProfile: "",
         executablePath: "",
         defaultThinkingMode: "auto",
         firstResponseTimeoutMs: "",
     });
 
-    const filteredModels = providerModels;
+    const filteredModels = modelsForTier(providerModels, form.provider, form.modelTier);
     const displayedInputCapabilities = assistantInputCapabilities({provider: form.provider, model: form.model},
         modelInputCapabilities || providerModels.find(model => model.value === form.model)?.modelMetadata || {});
 
@@ -112,7 +128,8 @@ export default function AIAssistantsPanel() {
         setLoadingInputCapabilities(false);
         if (!isDialogOpen || !form.model || form.purpose !== 'coding') return;
         const config = {provider: form.provider, model: form.model, apiKey: form.apiKey,
-            baseUrl: form.baseUrl, accountId: form.accountId, ollamaOpenAICompatible: form.ollamaOpenAICompatible};
+            baseUrl: form.baseUrl, accountId: form.accountId, ollamaOpenAICompatible: form.ollamaOpenAICompatible,
+            awsRegion: form.awsRegion, awsProfile: form.awsProfile};
         const fallback = assistantInputCapabilities(config);
         if (fallback.source === 'integration') { setModelInputCapabilities(fallback); return; }
         if (typeof window.electron.settings.ai.getInputCapabilities !== 'function') return;
@@ -125,7 +142,8 @@ export default function AIAssistantsPanel() {
             }).finally(() => { if (!cancelled) setLoadingInputCapabilities(false); });
         }, 250);
         return () => { cancelled = true; clearTimeout(timer); };
-    }, [isDialogOpen, form.provider, form.model, form.purpose, form.apiKey, form.baseUrl, form.accountId, form.ollamaOpenAICompatible]);
+    }, [isDialogOpen, form.provider, form.model, form.purpose, form.apiKey, form.baseUrl, form.accountId,
+        form.ollamaOpenAICompatible, form.awsRegion, form.awsProfile]);
 
     useEffect(() => {
         if (!isDialogOpen) {
@@ -135,28 +153,28 @@ export default function AIAssistantsPanel() {
             return;
         }
 
-        if (form.provider === "codex-cli" || form.provider === "gemini-cli") {
+        if (form.provider === "codex-cli") {
             let cancelled = false;
 
             (async () => {
                 try {
                     setIsLoadingModels(true);
                     setModelsError("");
-                    const models = await window.electron.settings.ai.getAvailableModels(form.provider, "", undefined, undefined, form.provider === "codex-cli" ? form.executablePath : undefined);
+                    const models = await window.electron.settings.ai.getAvailableModels(form.provider, "", undefined, undefined, form.executablePath);
                     if (cancelled) return;
                     setProviderModels(models);
                     setForm((prev) => {
                         const hasCurrentModel = models.some((model) => model.value === prev.model);
                         return {
                             ...prev,
-                            model: hasCurrentModel ? prev.model : (models[0]?.value || (form.provider === "codex-cli" ? "" : "gemini-2.5-pro")),
+                            model: hasCurrentModel ? prev.model : (models[0]?.value || ""),
                             purpose: "coding",
                         };
                     });
                 } catch (err) {
                     if (cancelled) return;
                     setProviderModels([]);
-                    setModelsError(err.message || (form.provider === "codex-cli" ? "Failed to load Codex models." : "Failed to load Gemini models."));
+                    setModelsError(err.message || "Failed to load Codex models.");
                     setForm((prev) => ({ ...prev, purpose: "coding" }));
                 } finally {
                     if (!cancelled) {
@@ -171,7 +189,7 @@ export default function AIAssistantsPanel() {
         }
 
         const apiKey = form.apiKey.trim();
-        if ((!apiKey && form.provider !== "ollama") || (form.provider === "cloudflare" && !/^[a-f0-9]{32}$/i.test(form.accountId.trim()))) {
+        if ((!apiKey && !["ollama", "bedrock"].includes(form.provider)) || (form.provider === "cloudflare" && !/^[a-f0-9]{32}$/i.test(form.accountId.trim()))) {
             setProviderModels([]);
             setIsLoadingModels(false);
             setModelsError("");
@@ -187,7 +205,9 @@ export default function AIAssistantsPanel() {
             try {
                 setIsLoadingModels(true);
                 setModelsError("");
-                const models = form.provider === "ollama"
+                const models = form.provider === "bedrock"
+                    ? await window.electron.settings.ai.getAvailableModels(form.provider, "", undefined, undefined, undefined, undefined, form.awsRegion, form.awsProfile)
+                    : form.provider === "ollama"
                     ? await window.electron.settings.ai.getAvailableModels(form.provider, apiKey, form.baseUrl, undefined, undefined, form.ollamaOpenAICompatible)
                     : await window.electron.settings.ai.getAvailableModels(form.provider, apiKey, form.baseUrl,
                         ...(form.provider === "cloudflare" ? [form.accountId.trim()] : []));
@@ -195,10 +215,11 @@ export default function AIAssistantsPanel() {
 
                 setProviderModels(models);
                 setForm((prev) => {
-                    const hasCurrentModel = models.some((model) => model.value === prev.model);
+                    const availableModels = modelsForTier(models, form.provider, prev.modelTier);
+                    const hasCurrentModel = availableModels.some((model) => model.value === prev.model);
                     return {
                         ...prev,
-                        model: hasCurrentModel ? prev.model : (models[0]?.value || ""),
+                        model: hasCurrentModel ? prev.model : (availableModels[0]?.value || ""),
                     };
                 });
             } catch (err) {
@@ -216,7 +237,8 @@ export default function AIAssistantsPanel() {
         return () => {
             cancelled = true;
         };
-    }, [form.apiKey, form.provider, form.baseUrl, form.accountId, form.executablePath, form.ollamaOpenAICompatible, isDialogOpen, modelReload]);
+    }, [form.apiKey, form.provider, form.baseUrl, form.accountId, form.executablePath, form.ollamaOpenAICompatible,
+        form.awsRegion, form.awsProfile, isDialogOpen, modelReload]);
 
     useEffect(() => {
         (async () => {
@@ -283,28 +305,27 @@ export default function AIAssistantsPanel() {
 
     const handleAdd = async () => {
         const validationError = !form.name.trim() ? "Assistant name is required."
-            : !["codex-cli", "gemini-cli", "ollama"].includes(form.provider) && !form.apiKey.trim() ? "API key is required." : "";
+            : !["codex-cli", "ollama", "bedrock"].includes(form.provider) && !form.apiKey.trim() ? "API key is required." : "";
         if (validationError) {
             AppToaster.show({message: validationError, intent: "danger"});
             return;
         }
         try {
             setIsLoading(true);
-            const {baseUrl, contextLength, ollamaOpenAICompatible, accountId, firstResponseTimeoutMs, executablePath, ...assistantForm} = form;
+            const {baseUrl, contextLength, ollamaOpenAICompatible, accountId, awsRegion, awsProfile, firstResponseTimeoutMs, executablePath, ...assistantForm} = form;
             const nextForm = {
                 ...assistantForm,
-                ...(["codex-cli", "gemini-cli"].includes(form.provider) ? {executablePath} : {}),
+                ...(form.provider === "codex-cli" ? {executablePath} : {}),
                 ...(form.provider === "ollama" ? {baseUrl, contextLength, ollamaOpenAICompatible} : {}),
                 ...(form.provider === "cloudflare" ? {accountId: accountId.trim()} : {}),
+                ...(form.provider === "bedrock" ? {awsRegion: awsRegion.trim(), awsProfile: awsProfile.trim()} : {}),
                 ...(form.purpose === "coding" && firstResponseTimeoutMs !== "" ? {firstResponseTimeoutMs} : {}),
                 default: true,
-                apiKey: ["codex-cli", "gemini-cli"].includes(form.provider) ? "" : form.apiKey,
+                apiKey: ["codex-cli", "bedrock"].includes(form.provider) ? "" : form.apiKey,
                 model: form.provider === "codex-cli"
                     ? (form.model || "gpt-5")
-                    : form.provider === "gemini-cli"
-                        ? (form.model || "gemini-2.5-pro")
-                        : form.model,
-                purpose: ["codex-cli", "gemini-cli", "cloudflare", "opencode", "openrouter"].includes(form.provider) ? "coding" : form.purpose,
+                    : form.model,
+                purpose: ["codex-cli", "cloudflare", "opencode", "openrouter"].includes(form.provider) ? "coding" : form.purpose,
                 defaultThinkingMode: form.defaultThinkingMode || "auto",
             };
             await window.electron.settings.ai.addAssistant(nextForm);
@@ -312,10 +333,10 @@ export default function AIAssistantsPanel() {
             const addedAssistant = updated.find((item) =>
                 item.name === form.name &&
                 item.provider === form.provider &&
-                item.purpose === (["codex-cli", "gemini-cli", "openrouter"].includes(form.provider) ? "coding" : form.purpose)
+                item.purpose === (["codex-cli", "openrouter"].includes(form.provider) ? "coding" : form.purpose)
             );
 
-            if (["codex-cli", "gemini-cli"].includes(form.provider) && addedAssistant) {
+            if (form.provider === "codex-cli" && addedAssistant) {
                 if (addedAssistant.codexAuth?.status !== "authorized") {
                     setCodexAuthDialog({
                         open: true,
@@ -328,7 +349,7 @@ export default function AIAssistantsPanel() {
                 AppToaster.show({
                     message: addedAssistant.codexAuth?.status === "authorized"
                         ? `AI Assistant “${form.name}” added successfully.`
-                        : `AI Assistant “${form.name}” added and ${form.provider === "gemini-cli" ? "Gemini sign-in" : "Codex authentication"} started.`,
+                        : `AI Assistant “${form.name}” added and Codex authentication started.`,
                     intent: "success",
                 });
             } else {
@@ -343,12 +364,15 @@ export default function AIAssistantsPanel() {
                 name: "",
                 provider: "openai",
                 model: "",
+                modelTier: "free",
                 purpose: "chat",
                 apiKey: "",
                 baseUrl: "http://127.0.0.1:11434",
                 contextLength: 32768,
                 ollamaOpenAICompatible: true,
                 accountId: "",
+                awsRegion: "us-east-1",
+                awsProfile: "",
                 executablePath: "",
                 defaultThinkingMode: "auto",
                 firstResponseTimeoutMs: "",
@@ -381,6 +405,38 @@ export default function AIAssistantsPanel() {
         } catch (error) {
             setOllamaUrlEdit(current => current && {...current, saving: false});
             AppToaster.show({message: diagnosticText(error.message) || "Could not update the Ollama server URL.", intent: "danger"});
+        }
+    };
+
+    const startAssistantModelEdit = async assistant => {
+        const identity = {id: assistant.id, name: assistant.name, provider: assistant.provider, purpose: assistant.purpose};
+        const matches = current => current?.assistant?.purpose === identity.purpose &&
+            (identity.id ? current.assistant.id === identity.id : current.assistant.name === identity.name && current.assistant.provider === identity.provider);
+        setAssistantModelEdit({assistant: identity, model: "", models: [], tier: "free", loading: true, saving: false, error: ""});
+        try {
+            const models = await window.electron.settings.ai.getAssistantModels(identity);
+            const selectedModel = models.find(model => model.value === assistant.model);
+            setAssistantModelEdit(current => matches(current) ? {...current, models, loading: false,
+                tier: selectedModel?.free === false ? "paid" : "free",
+                model: selectedModel ? assistant.model : ""} : current);
+        } catch (error) {
+            setAssistantModelEdit(current => matches(current) ? {...current, loading: false,
+                error: diagnosticText(error.message) || "Could not load this assistant's available models."} : current);
+        }
+    };
+
+    const saveAssistantModel = async () => {
+        const edit = assistantModelEdit;
+        if (!edit?.model || !edit.assistant) return;
+        setAssistantModelEdit(current => current?.assistant === edit.assistant ? {...current, saving: true, error: ""} : current);
+        try {
+            await window.electron.settings.ai.updateAssistantModel(edit.assistant, edit.model);
+            setAssistantModelEdit(null);
+            await refreshAssistants();
+            AppToaster.show({message: "AI assistant model updated.", intent: "success"});
+        } catch (error) {
+            setAssistantModelEdit(current => current?.assistant === edit.assistant ? {...current, saving: false,
+                error: diagnosticText(error.message) || "Could not update this assistant's model."} : current);
         }
     };
 
@@ -462,10 +518,9 @@ export default function AIAssistantsPanel() {
         if (!codexAuthDialog.open || codexAuthDialog.loading) return;
         if (!codexAuthDialog.autoCloseOnAuthorized) return;
         if (codexAuthDialog.assistant?.codexAuth?.status !== "authorized") return;
-        const providerLabel = codexAuthDialog.assistant?.provider === "gemini-cli" ? "Gemini" : "Codex";
         const timeout = setTimeout(() => {
             closeCodexAuthDialog();
-            AppToaster.show({ message: `${providerLabel} is authenticated and ready for AI Coding Assistant.`, intent: "success" });
+            AppToaster.show({ message: `Codex is authenticated and ready for AI Coding Assistant.`, intent: "success" });
         }, 1500);
         return () => clearTimeout(timeout);
     }, [codexAuthDialog.open, codexAuthDialog.loading, codexAuthDialog.autoCloseOnAuthorized, codexAuthDialog.assistant?.codexAuth?.status]);
@@ -508,18 +563,14 @@ export default function AIAssistantsPanel() {
     const formatCodexAuthCardMessage = (assistant) => {
         const status = assistant?.codexAuth?.status || "unknown";
         const message = String(assistant?.codexAuth?.message || "").trim();
-        const providerLabel = assistant?.provider === "gemini-cli" ? "Gemini" : "Codex";
         if (message) return message;
-        if (status === "authorized") return `${providerLabel} authentication is active.`;
-        if (status === "pending") return `${providerLabel} login is in progress.`;
+        if (status === "authorized") return `Codex authentication is active.`;
+        if (status === "pending") return `Codex login is in progress.`;
         if (status === "unauthorized") return "Sign in is required.";
         return "Open Manage Auth to check the installation and try again.";
     };
 
-    const authProviderLabel = codexAuthDialog.assistant?.provider === "gemini-cli" ? "Gemini" : "Codex";
-    const authRuntime = codexAuthDialog.assistant?.provider === "gemini-cli"
-        ? codexAuthDialog.assistant?.geminiRuntime
-        : codexAuthDialog.assistant?.codexRuntime;
+    const authRuntime = codexAuthDialog.assistant?.codexRuntime;
 
     const codexAuthStatus = codexAuthDialog.assistant?.codexAuth?.status || "unknown";
     const rejectedPath = codexAuthDialog.assistant?.codexAuth?.rejectedPath;
@@ -551,7 +602,7 @@ export default function AIAssistantsPanel() {
                 {assistants.some(assistant => assistant.credentialMigrationPending)
                     ? 'Existing API keys still need OS protection. Legacy values are removed only after verified migration succeeds.'
                     : 'Saved API keys use your operating system credential store and are never returned in the assistant list.'}
-                {' '}CLI providers manage their own sign-in credentials.
+                {' '}CLI providers manage their own sign-in credentials. Amazon Bedrock uses your AWS SDK credential chain or a named AWS profile; FDO does not store AWS keys.
                 {assistants.some(assistant => assistant.credentialMigrationPending) && <>
                     <p>Existing keys are preserved. Unlock your system keychain, then retry migration.</p>
                     <Button icon="refresh" text="Retry credential migration" loading={isSecuringCredentials} onClick={async () => {
@@ -581,6 +632,10 @@ export default function AIAssistantsPanel() {
                             result?.checkedAt === record.codexAuth.checkedAt && result?.upgradeGuide;
                         const ready = !cli || (!checking && record.codexAuth?.status === "authorized");
                         const a = checking ? {...record, codexAuth: {status: "checking"}} : record;
+                        const editingModel = !!assistantModelEdit?.assistant && assistantModelEdit.assistant.purpose === a.purpose &&
+                            (assistantModelEdit.assistant.id ? assistantModelEdit.assistant.id === a.id : !a.id &&
+                                assistantModelEdit.assistant.name === a.name && assistantModelEdit.assistant.provider === a.provider);
+                        const editableModels = modelsForTier(assistantModelEdit?.models || [], a.provider, assistantModelEdit?.tier);
                         return (
                         <Card key={a.id || a.name} style={{padding: "12px 16px"}} interactive={ready}
                             onClick={ready ? event => {
@@ -599,9 +654,49 @@ export default function AIAssistantsPanel() {
                             <p>
                                 <b>Provider:</b> {PROVIDERS.find((m) => m.value === a.provider)?.label || a.provider}
                             </p>
-                            <p>
-                                <b>Model:</b> {a.model}
-                            </p>
+                            {editingModel ? (
+                                <>
+                                    {MODEL_TIER_PROVIDERS.includes(a.provider) && <div className={styles["assistant-model-tier"]} onClick={e => e.stopPropagation()}>
+                                        <b>Model pricing:</b>
+                                        <HTMLSelect aria-label={`${a.name} model pricing`} value={assistantModelEdit.tier}
+                                            disabled={assistantModelEdit.loading || assistantModelEdit.saving}
+                                            options={MODEL_TIERS}
+                                            onChange={event => setAssistantModelEdit(current => {
+                                                const tier = event.target.value;
+                                                const models = modelsForTier(current.models, a.provider, tier);
+                                                return {...current, tier, model: models.some(model => model.value === current.model)
+                                                    ? current.model : (models[0]?.value || "")};
+                                            })}/>
+                                    </div>}
+                                    <div className={styles["assistant-model-editor"]} onClick={e => e.stopPropagation()}>
+                                        <b className={styles["assistant-model-label"]}>Model:</b>
+                                        <HTMLSelect fill aria-label={`${a.name} model`} value={assistantModelEdit.model}
+                                            disabled={assistantModelEdit.loading || assistantModelEdit.saving || editableModels.length === 0}
+                                            options={assistantModelEdit.loading ? [{label: "Loading models…", value: ""}] : [
+                                                {label: "Select a model", value: ""},
+                                                ...editableModels.map(model => ({label: model.label || model.value, value: model.value})),
+                                            ]}
+                                            onChange={event => setAssistantModelEdit(current => ({...current, model: event.target.value}))}/>
+                                        <div className={styles["assistant-model-actions"]}>
+                                            <Button size="small" intent="primary" text="Save model" loading={assistantModelEdit.saving}
+                                                disabled={assistantModelEdit.loading || !assistantModelEdit.model || assistantModelEdit.model === a.model}
+                                                onClick={() => void saveAssistantModel()}/>
+                                            <Button size="small" text="Cancel" disabled={assistantModelEdit.saving}
+                                                onClick={() => setAssistantModelEdit(null)}/>
+                                        </div>
+                                        {assistantModelEdit.error && <span className={styles["assistant-model-error"]} role="alert">{assistantModelEdit.error}</span>}
+                                    </div>
+                                </>
+                            ) : (
+                                <p>
+                                    <b>Model:</b> {a.model}{" "}
+                                    <Button size="small" variant="minimal" icon="edit" text="Change model"
+                                        onClick={e => {e.stopPropagation(); void startAssistantModelEdit(a);}}/>
+                                </p>
+                            )}
+                            {a.provider === "bedrock" && <p>
+                                <b>AWS region:</b> {a.awsRegion || "us-east-1"}{a.awsProfile ? ` · profile ${a.awsProfile}` : " · default credential chain"}
+                            </p>}
                             {a.provider === "ollama" && (ollamaUrlEdit?.id === a.id ? (
                                 <div style={{display: "flex", gap: 8, alignItems: "center", marginBottom: 8}} onClick={e => e.stopPropagation()}>
                                     <b>Server URL:</b>
@@ -641,19 +736,19 @@ export default function AIAssistantsPanel() {
                                         <div className={styles["assistant-meta-value"]}>
                                             <span className={styles["dialog-code-value"]}>{a.executablePath || "Auto-detected"}</span>
                                         </div>
-                                        {!checking && (a.codexRuntime || a.geminiRuntime) && !(a.codexRuntime || a.geminiRuntime).bundled ? (
+                                        {!checking && a.codexRuntime && !a.codexRuntime.bundled ? (
                                             <>
                                                 <div className={styles["assistant-meta-label"]}>Runtime:</div>
                                                 <div className={styles["assistant-meta-value"]}>
                                                     <span className={styles["dialog-code-value"]}>
-                                                        {(a.codexRuntime || a.geminiRuntime).source}
-                                                        {(a.codexRuntime || a.geminiRuntime).version ? ` (${(a.codexRuntime || a.geminiRuntime).version})` : ""}
-                                                        {(a.codexRuntime || a.geminiRuntime).bundled ? " [bundled]" : ""}
+                                                        {a.codexRuntime.source}
+                                                        {a.codexRuntime.version ? ` (${a.codexRuntime.version})` : ""}
+                                                        {a.codexRuntime.bundled ? " [bundled]" : ""}
                                                     </span>
                                                 </div>
                                             </>
                                         ) : null}
-                                        {["codex-cli", "gemini-cli"].includes(a.provider) ? (
+                                        {a.provider === "codex-cli" ? (
                                             <>
                                                 <div className={styles["assistant-meta-label"]}>Auth:</div>
                                                 <div className={styles["assistant-meta-value"]}>
@@ -678,7 +773,7 @@ export default function AIAssistantsPanel() {
                                             </>
                                         ) : null}
                                     </div>
-                                    {["codex-cli", "gemini-cli"].includes(a.provider) ? (
+                                    {a.provider === "codex-cli" ? (
                                         <div className={styles["assistant-card-actions"]}>
                                             <Button
                                                 size="small"
@@ -726,8 +821,9 @@ export default function AIAssistantsPanel() {
                                 setForm({
                                     ...form,
                                     provider,
-                                    purpose: ["codex-cli", "gemini-cli", "cloudflare", "opencode", "openrouter"].includes(provider) ? "coding" : form.purpose,
+                                    purpose: ["codex-cli", "cloudflare", "opencode", "openrouter"].includes(provider) ? "coding" : form.purpose,
                                     model: "",
+                                    modelTier: "free",
                                     firstResponseTimeoutMs: "",
                                 });
                             }}
@@ -742,21 +838,44 @@ export default function AIAssistantsPanel() {
                         </FormGroup>
                     ) : null}
 
+                    {form.provider === "bedrock" && <>
+                        <FormGroup label="AWS region" labelFor="ai-bedrock-region"
+                            helperText="Region used for model discovery and inference; for example, us-east-1.">
+                            <InputGroup id="ai-bedrock-region" value={form.awsRegion}
+                                onChange={e => setForm({...form, awsRegion: e.target.value})} />
+                        </FormGroup>
+                        <FormGroup label="AWS profile (optional)" labelFor="ai-bedrock-profile"
+                            helperText="Leave empty to use the standard AWS SDK credential chain, including environment credentials and attached IAM roles.">
+                            <InputGroup id="ai-bedrock-profile" value={form.awsProfile} placeholder="default"
+                                onChange={e => setForm({...form, awsProfile: e.target.value})} />
+                        </FormGroup>
+                    </>}
 
-                    <FormGroup label={form.provider === "codex-cli" ? "Codex Model" : form.provider === "gemini-cli" ? "Gemini Model" : "Model"} labelFor="ai-model">
+                    {MODEL_TIER_PROVIDERS.includes(form.provider) && <FormGroup label="Model pricing" labelFor="ai-model-tier"
+                        helperText="Choose whether to browse free or paid models.">
+                        <HTMLSelect id="ai-model-tier" options={MODEL_TIERS} value={form.modelTier}
+                            onChange={event => {
+                                const modelTier = event.target.value;
+                                const models = modelsForTier(providerModels, form.provider, modelTier);
+                                setForm(current => ({...current, modelTier,
+                                    model: models.some(model => model.value === current.model)
+                                        ? current.model : (models[0]?.value || "")}));
+                            }}/>
+                    </FormGroup>}
+
+                    <FormGroup label={form.provider === "codex-cli" ? "Codex Model" : "Model"} labelFor="ai-model">
                         <HTMLSelect
                             id="ai-model"
                             options={
                                 isLoadingModels
                                     ? [{ label: `Loading ${PROVIDERS.find((p) => p.value === form.provider)?.label || form.provider} models...`, value: "" }]
                                     : filteredModels.length > 0
-                                        ? filteredModels.map(model => ({...model, label: form.purpose === 'coding' ? `${model.label}${imageSupportOptionSuffix(
+                                        ? filteredModels.map(model => ({label: form.purpose === 'coding' ? `${model.label}${imageSupportOptionSuffix(
                                             model.value === form.model && modelInputCapabilities ? modelInputCapabilities
-                                                : assistantInputCapabilities({provider: form.provider, model: model.value}, model.modelMetadata || model))}` : model.label}))
+                                                : assistantInputCapabilities({provider: form.provider, model: model.value}, model.modelMetadata || model))}` : model.label, value: model.value}))
                                         : [{ label: form.provider === "codex-cli"
                                             ? "No Codex models available"
-                                            : form.provider === "gemini-cli"
-                                                ? "No Gemini models available"
+                                            : form.provider === "bedrock" ? "Configure AWS credentials to discover models"
                                                 : ((form.apiKey.trim() || form.provider === "ollama") ? `No ${PROVIDERS.find((p) => p.value === form.provider)?.label || form.provider} models available` : `Enter API key to load ${PROVIDERS.find((p) => p.value === form.provider)?.label || form.provider} models`), value: "" }]
                             }
                             value={form.model}
@@ -778,10 +897,6 @@ export default function AIAssistantsPanel() {
                             <div style={{ marginTop: "6px", color: "var(--bp6-text-color-muted, #5f6b7c)", fontSize: "12px" }}>
                                 Install Codex CLI separately to use this coding assistant. FDO loads models from your local installation. Saving checks the model catalog without running an AI request. Sign-in opens automatically when authentication is needed.
                             </div>
-                        ) : form.provider === "gemini-cli" ? (
-                            <div style={{ marginTop: "6px", color: "var(--bp6-text-color-muted, #5f6b7c)", fontSize: "12px" }}>
-                                Gemini CLI is a separate tool, not bundled with FDO. Install and authenticate it on macOS, Windows or Linux, then FDO launches it as an external process. Gemini API assistants do not require the CLI.
-                            </div>
                         ) : null}
                     </FormGroup>
 
@@ -790,7 +905,7 @@ export default function AIAssistantsPanel() {
                             id="ai-purpose"
                             options={PURPOSES}
                             value={form.purpose}
-                            disabled={["codex-cli", "gemini-cli", "cloudflare", "opencode", "openrouter"].includes(form.provider)}
+                            disabled={["codex-cli", "cloudflare", "opencode", "openrouter"].includes(form.provider)}
                             onChange={(e) => setForm({ ...form, purpose: e.target.value })}
                         />
                     </FormGroup>
@@ -799,7 +914,7 @@ export default function AIAssistantsPanel() {
                         <FormGroup label="First answer timeout (seconds)" labelFor="ai-first-response-timeout"
                             helperText="Initial wait for answer text; confirmed reasoning or buffered generation can use up to 3× this time. Blank uses 240 seconds (300 for local, routed, and CLI providers); 10–600 seconds. Stop remains available.">
                             <InputGroup id="ai-first-response-timeout" type="number" min="10" max="600" step="1"
-                                placeholder={["cloudflare", "ollama", "opencode", "openrouter", "codex-cli", "gemini-cli"].includes(form.provider) ? "300" : "240"}
+                                placeholder={["cloudflare", "ollama", "opencode", "openrouter", "codex-cli"].includes(form.provider) ? "300" : "240"}
                                 value={form.firstResponseTimeoutMs === "" ? "" : Number(form.firstResponseTimeoutMs) / 1000}
                                 onChange={e => setForm({...form, firstResponseTimeoutMs: e.target.value === "" ? "" : Number(e.target.value) * 1000})} />
                         </FormGroup>
@@ -838,20 +953,6 @@ export default function AIAssistantsPanel() {
                                 </div>
                             </FormGroup>
                         </>
-                    ) : form.provider === "gemini-cli" ? (
-                        <>
-                            <FormGroup label="Executable Path" labelFor="ai-gemini-path">
-                                <InputGroup
-                                    id="ai-gemini-path"
-                                    placeholder="Optional: auto-detect 'gemini' from PATH"
-                                    value={form.executablePath}
-                                    onChange={(e) => setForm({ ...form, executablePath: e.target.value })}
-                                />
-                            </FormGroup>
-                            <div style={{ marginTop: "6px", color: "var(--bp6-text-color-muted, #5f6b7c)", fontSize: "12px" }}>
-                                Install Gemini CLI 0.60.0 or later separately: npm install -g @google/gemini-cli. Run gemini once to sign in, then leave this path empty for PATH discovery or select its installed entry point. On Windows, npm’s gemini.cmd is resolved to JavaScript and launched without a shell. FDO does not install Gemini CLI for you.
-                            </div>
-                        </>
                     ) : form.provider === "ollama" ? (
                         <>
                             <Checkbox label="Use OpenAI-compatible API" checked={form.ollamaOpenAICompatible}
@@ -873,6 +974,8 @@ export default function AIAssistantsPanel() {
                             </FormGroup>
                             <p>Uses models available on your local or remote Ollama server, for chat and coding.</p>
                         </>
+                    ) : form.provider === "bedrock" ? (
+                        <p>Model discovery uses AWS Bedrock metadata only. Requests use the selected model’s Converse API with the AWS SDK credential chain.</p>
                     ) : (
                         <FormGroup
                             label={form.provider === "cloudflare" ? "API Token" : "API Key"}
@@ -910,11 +1013,11 @@ export default function AIAssistantsPanel() {
                 </div>
             </Dialog>
             <FdoDialog isOpen={codexAuthDialog.open} onClose={closeCodexAuthDialog}
-                title={`Manage ${authProviderLabel} Auth`} style={{width: "min(540px, calc(100vw - 24px))"}}>
+                title="Manage Codex Auth" style={{width: "min(540px, calc(100vw - 24px))"}}>
                 {codexAuthDialog.assistant && <div className={styles.cliAuth}>
                     <section>
                         <strong>{codexAuthDialog.assistant.name}</strong>
-                        <span>{authProviderLabel} CLI {!busy && codexAuthStatus !== "error" && authRuntime?.version}</span>
+                        <span>Codex CLI {!busy && codexAuthStatus !== "error" && authRuntime?.version}</span>
                         <small>Saved executable</small>
                         <code>{codexAuthDialog.assistant.executablePath || "Auto-detected"}</code>
                     </section>

@@ -88,6 +88,8 @@ export const SettingsChannels = withPrefix('settings', {
         REMOVE: 'remove',
         SET_DEFAULT: 'set-default',
         GET_AVAILABLE_MODELS: 'get-available-models',
+        GET_ASSISTANT_MODELS: 'get-assistant-models',
+        UPDATE_ASSISTANT_MODEL: 'update-assistant-model',
         GET_INPUT_CAPABILITIES: 'get-input-capabilities',
         CODEX_AUTH_STATUS: 'codex-auth-status',
         CODEX_AUTH_LOGIN: 'codex-auth-login',

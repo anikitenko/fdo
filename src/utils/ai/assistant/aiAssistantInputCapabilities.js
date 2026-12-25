@@ -17,7 +17,7 @@ export function assistantInputCapabilities(assistant = {}, metadata = assistant.
     if (assistant.provider === 'codex-cli' && assistant.codexRuntime?.supportsImage === true) {
         return {...identity, imageSupport: 'supported', source: 'provider-metadata', reason: 'The installed Codex CLI and selected model accept images.'};
     }
-    if (['codex-cli', 'gemini-cli'].includes(assistant.provider)) return {...identity, imageSupport: 'unsupported', source: 'integration',
+    if (assistant.provider === 'codex-cli') return {...identity, imageSupport: 'unsupported', source: 'integration',
         reason: 'This CLI integration accepts text only in FDO, even if the underlying model supports images.'};
     if (metadata.imageSupport && metadata.provider === assistant.provider && metadata.model === assistant.model) return metadata;
     if (metadata.imageSupport) metadata = {};

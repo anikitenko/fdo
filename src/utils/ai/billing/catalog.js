@@ -1,10 +1,11 @@
-// Standard direct-API USD rates per million tokens, verified 2026-09-20.
+// Standard USD rates per million tokens; verification windows are stored per rate card.
 // Exact IDs only: never assign a future model the price of a similar name.
 export const PRICING_SOURCES = {
     openai: 'https://developers.openai.com/api/docs/pricing',
     anthropic: 'https://platform.claude.com/docs/en/about-claude/pricing',
     gemini: 'https://ai.google.dev/gemini-api/docs/pricing',
     cloudflare: 'https://developers.cloudflare.com/workers-ai/platform/pricing/',
+    bedrock: 'https://aws.amazon.com/bedrock/pricing/',
 };
 const card = (provider, input, output, cached, extra = {}) => ({input, output, ...(cached != null ? {cached} : {}),
     source: PRICING_SOURCES[provider], verifiedAt: '2026-09-20', validUntil: '2026-12-19', ...extra});
@@ -12,6 +13,8 @@ const card = (provider, input, output, cached, extra = {}) => ({input, output, .
 const openai = (input, output, cached, extra) => card('openai', input, output, cached, {maxInputTokens: 128000, ...extra});
 const claude = (input, output, cached = input * 0.1) => card('anthropic', input, output, cached,
     {cacheWrite: input * 1.25, cacheWriteHour: input * 2, maxInputTokens: 200000});
+const bedrock = (input, output, cached, cacheWrite, cacheWriteHour) => ({input, output, cached, cacheWrite, cacheWriteHour,
+    source: PRICING_SOURCES.bedrock, verifiedAt: '2026-12-24', validFrom: '2026-12-24', validUntil: '2027-03-24'});
 export const PRICING_CATALOG = {
     openai: {
         'gpt-6-astra': openai(10, 50, 1, {cacheWrite: 12.5}),
@@ -41,5 +44,21 @@ export const PRICING_CATALOG = {
         '@cf/openai/gpt-oss-120b': card('cloudflare', .35, .75),
         '@cf/openai/gpt-oss-20b': card('cloudflare', .2, .3),
         '@cf/zai-org/glm-5.3': card('cloudflare', 1.4, 4.4, .26),
+    },
+    bedrock: {
+        'us-east-1': {
+            'anthropic.claude-haiku-4-5-20251001-v1:0': {
+                regional: bedrock(1.1, 5.5, .11, 1.375, 2.2),
+                global: bedrock(1, 5, .1, 1.25, 2),
+            },
+            'anthropic.claude-sonnet-4-5-20250929-v1:0': {
+                regional: bedrock(3.3, 16.5, .33, 4.125, 6.6),
+                global: bedrock(3, 15, .3, 3.75, 6),
+            },
+            'anthropic.claude-sonnet-4-6': {
+                regional: bedrock(3.3, 16.5, .33, 4.125, 6.6),
+                global: bedrock(3, 15, .3, 3.75, 6),
+            },
+        },
     },
 };

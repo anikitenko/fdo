@@ -5037,7 +5037,8 @@ test.each(['success', 'stop', 'edit', 'scoped'])('candidate compilation keeps th
     if (outcome === 'scoped') expect(window.electron.aiCodingAgent.planCode).toHaveBeenCalledWith(expect.objectContaining({repairPaths: ['/logic.ts']}));
 });
 
-test.each(['codex-cli', 'gemini-cli'])('%s workspace options errors are repaired before editor application', async provider => {
+test('Codex workspace options errors are repaired before editor application', async () => {
+    const provider = 'codex-cli';
     window.electron.settings.ai.getAssistants.mockResolvedValue([{id: 'assistant-1', name: provider, provider, model: 'test-model', purpose: 'coding', default: true}]);
     const helper = 'export interface Options {dom: object; css: object} export function render(opts: Options) {return opts;}';
     const original = 'import {render} from "./helper"; export const run = () => render({dom: {}, css: {}});';

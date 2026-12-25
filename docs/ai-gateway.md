@@ -136,7 +136,7 @@ Records contain the filtered task text, source hashes, findings, decisions, appr
 
 ## Prompt privacy
 
-FDO replaces recognized credentials with `[FDO_REDACTED]` on the desktop before a prompt reaches an AI provider. The filter covers common API keys, authorization headers, password assignments, private keys, signed tokens and credentials in URLs. It also checks text assembled from history, source context, developer answers and retries. It runs for direct API calls, Codex CLI and Gemini CLI. Transport authentication is separate.
+FDO replaces recognized credentials with `[FDO_REDACTED]` on the desktop before a prompt reaches an AI provider. The filter covers common API keys, authorization headers, password assignments, private keys, signed tokens and credentials in URLs. It also checks text assembled from history, source context, developer answers and retries. It runs for direct API calls and Codex CLI. Transport authentication is separate.
 
 New Chat messages and saved task requests retain the filtered text. Recovering a request does not restore masked values. The editor keeps the original workspace for exact matching and rejects proposed replacements containing the mask. Reference credentials through the SDK secret store.
 

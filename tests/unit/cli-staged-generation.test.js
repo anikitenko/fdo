@@ -23,7 +23,6 @@ jest.mock('electron-log/main', () => ({warn: jest.fn()}));
 jest.mock('electron', () => ({app: {getVersion: () => '1.0', getPath: jest.fn(), getAppPath: () => '/fdo', isPackaged: true}, ipcMain: {handle: jest.fn()}}));
 jest.mock('../../src/utils/persistence/store', () => ({settings: {get: jest.fn(), set: jest.fn()}}));
 jest.mock('../../src/utils/ai/codex/codexCli', () => ({resolveCodexCliInvocation: jest.fn(async () => ({command: '/fdo/codex', args: [], native: true, source: 'bundled', version: '0.162.1', execCapabilities: {supportsSandbox: true, supportsSkipGitRepoCheck: true, supportsModel: true}}))}));
-jest.mock('../../src/utils/ai/generation/geminiCli', () => ({resolveGeminiCliInvocation: jest.fn(async () => ({command: '/electron', args: ['/external/gemini.js'], bundled: false}))}));
 jest.mock('../../src/utils/plugins/security/pluginAssistantIsolation', () => ({CODEX_PROPOSAL_FEATURES: ['shell_tool', 'unified_exec', 'view_image', 'code_mode_host'], createPluginAssistantIsolation: async (invocation, _provider, _hostPaths, options) => ({command: invocation.command, args: [], options: {cwd: invocation.testWorkspace || '/private/empty', shell: false}, skillNames: options?.codexSkills?.map(skill => skill.name), setActiveSkills: async () => {}, cleanup: () => mockIsolationCleanup()})}));
 jest.mock('../../src/utils/sdk/installedSdkValidation', () => ({createInstalledSdkValidator: () => {const validate = () => []; validate.capabilities = {sdkVersion: 'test', fingerprint: 'test'}; validate.plan = () => []; return validate;}}));
 jest.mock('../../src/utils/ai/generation/codingWorkspaceGeneration', () => ({
@@ -70,7 +69,8 @@ test('Codex waits for process exit before removing its private home after a pipe
     expect(mockIsolationCleanup).toHaveBeenCalledTimes(1);
 });
 
-test.each(['codex-cli', 'gemini-cli'].flatMap(provider => [undefined, 'smaller-scope'].map(recoveryMode => [provider, recoveryMode])))('%s stages generation with recovery %s and emits only one final completion', async (provider, recoveryMode) => {
+test.each([undefined, 'smaller-scope'])('Codex stages generation with recovery %s and emits only one final completion', async recoveryMode => {
+    const provider = 'codex-cli';
     const directory = await fs.mkdtemp(path.join(os.tmpdir(), 'fdo-cli-stages-'));
     app.getPath.mockReturnValue(directory);
     const assistant = {id: 'cli', purpose: 'coding', provider, model: 'test-model'};
@@ -117,7 +117,6 @@ test.each(['codex-cli', 'gemini-cli'].flatMap(provider => [undefined, 'smaller-s
         expect(event.senderFrame.send.mock.calls.filter(([channel]) => channel === AiCodingAgentChannels.on_off.STREAM_DONE)).toHaveLength(1);
         expect((await createGenerationCheckpointStore(path.join(directory, 'ai-generation-checkpoints')).load(provider)).completed[0].path).toBe('/a.ts');
         expect((await createGenerationCheckpointStore(path.join(directory, 'ai-generation-checkpoints')).load(provider)).requirements).toBe('Build helpers');
-        if (provider === 'gemini-cli') expect(spawn.mock.lastCall[1]).toEqual(expect.arrayContaining(['/external/gemini.js', '--output-format', 'text']));
     } finally {await fs.rm(directory, {recursive: true, force: true});}
 });
 

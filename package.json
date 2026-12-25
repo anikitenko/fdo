@@ -70,7 +70,7 @@
     "test:ai:transport": "node scripts/diagnose-electron-transport.cjs",
     "test:ai:probe": "node scripts/diagnose-ai-provider.cjs",
     "test:ai:reliability": "node scripts/test-ai-reliability.cjs",
-    "test:ai:safety": "node scripts/run-jest.cjs tests/unit/coding-workspace-generation.test.js tests/unit/workspace-type-import-repair.test.js tests/unit/generated-module-exports.test.js tests/unit/workspace-css-composition.test.js tests/unit/generated-workspace-imports.test.js tests/unit/retired-providers.test.js tests/unit/ai-billing.test.js tests/components/AiUsagePopover.test.jsx tests/unit/ai-model-capabilities.test.js tests/unit/gemini-provider.test.js tests/unit/anthropic-provider-policy.test.js tests/unit/ai-provider-client.test.js tests/unit/native-provider-contracts.test.js tests/unit/openrouter-provider.test.js tests/unit/opencode-provider.test.js tests/unit/cloudflare-structured-output.test.js tests/unit/provider-structured-output.test.js tests/unit/coding-llm-request.test.js tests/unit/cloudflare-provider.test.js tests/components/editor/AiCodingAgentPanel.test.jsx tests/components/AIAssistantsPanel.ollama.test.jsx tests/unit/ollama-provider.test.js tests/unit/coding-ollama-stream.test.js tests/unit/coding-first-content-deadline.test.js tests/unit/coding-llm-stream.test.js tests/unit/ai-coding-output-recovery.test.js tests/unit/ai-coding-transient-recovery.test.js tests/unit/ai-coding-agent-plugin-scope.test.js tests/unit/ai-coding-agent-issue-scope.test.js tests/unit/ai-coding-agent-timeouts.test.js tests/unit/live-ai-lifecycle.test.js tests/unit/live-ai-transport-log.test.js tests/unit/stdio-errors.test.js tests/unit/ipc-reply-target.test.js tests/unit/live-ai-reliability.test.js tests/unit/live-ai-test-budget.test.js --runInBand",
+    "test:ai:safety": "node scripts/run-jest.cjs tests/unit/coding-workspace-generation.test.js tests/unit/workspace-type-import-repair.test.js tests/unit/generated-module-exports.test.js tests/unit/workspace-css-composition.test.js tests/unit/generated-workspace-imports.test.js tests/unit/retired-providers.test.js tests/unit/ai-billing.test.js tests/unit/bedrock-provider.test.js tests/components/AiUsagePopover.test.jsx tests/unit/ai-model-capabilities.test.js tests/unit/gemini-provider.test.js tests/unit/anthropic-provider-policy.test.js tests/unit/ai-provider-client.test.js tests/unit/native-provider-contracts.test.js tests/unit/openrouter-provider.test.js tests/unit/opencode-provider.test.js tests/unit/cloudflare-structured-output.test.js tests/unit/provider-structured-output.test.js tests/unit/coding-llm-request.test.js tests/unit/cloudflare-provider.test.js tests/components/editor/AiCodingAgentPanel.test.jsx tests/components/AIAssistantsPanel.ollama.test.jsx tests/unit/ollama-provider.test.js tests/unit/coding-ollama-stream.test.js tests/unit/coding-first-content-deadline.test.js tests/unit/coding-llm-stream.test.js tests/unit/ai-coding-output-recovery.test.js tests/unit/ai-coding-transient-recovery.test.js tests/unit/ai-coding-agent-plugin-scope.test.js tests/unit/ai-coding-agent-issue-scope.test.js tests/unit/ai-coding-agent-timeouts.test.js tests/unit/live-ai-lifecycle.test.js tests/unit/live-ai-transport-log.test.js tests/unit/stdio-errors.test.js tests/unit/ipc-reply-target.test.js tests/unit/live-ai-reliability.test.js tests/unit/live-ai-test-budget.test.js --runInBand",
     "test:ai:isolation": "node scripts/check-plugin-assistant-isolation.cjs",
     "test:ai:live:codex": "FDO_E2E_LIVE_AI=1 node scripts/evaluate-plugin-assistant.cjs",
     "test:ai:hardening": "node scripts/run-jest.cjs tests/unit/workspace-sdk-dom-repair.test.js tests/unit/generated-workspace-calls.test.js tests/unit/generated-workspace-options.test.js tests/unit/ai-workspace-candidate.test.js tests/unit/ai-workspace-apply.test.js tests/unit/ai-release-gate.test.js tests/components/editor/AiCodingAgentPanel.test.jsx tests/components/editor/utils/VirtualFS.test.js --runInBand",
@@ -155,6 +155,9 @@
   "dependencies": {
     "@anikitenko/fdo-sdk": "1.15.0",
     "@anthropic-ai/sdk": "0.134.0",
+    "@aws-sdk/client-bedrock": "^3.1197.0",
+    "@aws-sdk/client-bedrock-runtime": "^3.1197.0",
+    "@aws-sdk/credential-provider-ini": "^3.974.2",
     "@babel/generator": "^8.0.6",
     "@babel/parser": "^8.0.7",
     "@babel/standalone": "^8.0.7",
@@ -194,8 +197,8 @@
     "ignore": "^7.0.12",
     "jimp": "^1.6.1",
     "js-yaml": "^5.4.3",
-    "lodash": "^4.17.21",
     "lazy-val": "file:packages/lazy-val",
+    "lodash": "^4.17.21",
     "lodash.isequal": "file:packages/lodash-isequal",
     "lookpath": "^1.2.3",
     "lz-string": "^1.5.0",
@@ -208,7 +211,6 @@
     "normalize.css": "^8.0.1",
     "ollama": "0.6.4",
     "openai": "7.34.0",
-    "parse5": "8.1.1",
     "pdfjs-dist": "6.5.438",
     "pify": "^6.1.0",
     "playwright-core": "1.64.1",
@@ -270,7 +272,9 @@
     "tar": "^8.0.2",
     "css-select@4.3.0": {
       "css-what": "^8.0.1"
-    }
+    },
+    "domutils": "^4.1.0",
+    "parse5": "^8.1.1"
   },
   "build": {
     "appId": "me.alexvwan.fdo",
@@ -318,16 +322,23 @@
       "!dist/**/*.spec.*",
       "!dist/**/__tests__/**/*",
       "!dist/**/*.md",
-      "!dist/main/node_modules/@google/gemini-cli/**/*",
-      "!dist/main/node_modules/@google/gemini-cli-core/**/*",
       "!dist/main/node_modules/@openai/codex*/**/*"
     ],
     "extraResources": [
-      {"from": "plugin-development/skills", "to": "plugin-development/skills"},
+      {
+        "from": "plugin-development/skills",
+        "to": "plugin-development/skills"
+      },
       {
         "from": "examples/developer-insights",
         "to": "plugin-development/examples/developer-insights",
-        "filter": ["*.ts", "*.tsx", "*.css", "package.json", "README.md"]
+        "filter": [
+          "*.ts",
+          "*.tsx",
+          "*.css",
+          "package.json",
+          "README.md"
+        ]
       },
       {
         "from": "dist/legal",

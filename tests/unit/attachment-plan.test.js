@@ -9,13 +9,13 @@ const needs = draftRequirement('Summarize', [{type:'attachment', name:'a.txt', c
 const candidate = (id, context_length, vision = false) => ({id, context_length, pricing:{prompt:'0',completion:'0'},
     architecture:{input_modalities:vision ? ['text','image'] : ['text']}});
 
-test.each(['openai','anthropic','gemini','ollama','openrouter','opencode','cloudflare','codex-cli','gemini-cli'])(
+test.each(['openai','anthropic','gemini','ollama','openrouter','opencode','cloudflare','codex-cli'])(
     '%s uses shared estimates with provider and runtime limits', provider => {
         const a = {id:'a', provider, model:'example', codexRuntime:{supportsImage:true}};
         a.inputCapabilities = assistantInputCapabilities(a, {input_modalities:['text','image'],context_length:96000});
         const plan = assessDraft(a, needs);
-        expect(plan.verified).toBe(provider !== 'gemini-cli');
-        expect(plan.reason).toBe(provider === 'gemini-cli' ? 'Text only' : '');
+        expect(plan.verified).toBe(true);
+        expect(plan.reason).toBe('');
         if (!provider.endsWith('-cli')) expect(plan.context).toBe(96000);
         expect(assessDraft({...a,contextLength:4000}, needs).reason).toBeTruthy();
     });

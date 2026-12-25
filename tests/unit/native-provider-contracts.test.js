@@ -129,6 +129,10 @@ test('breaking off a stream prevents completion and aborts the native request', 
     await expect(response.complete()).rejects.toThrow('not completed');
 });
 
+test('AWS Bedrock assistants can use the AWS credential chain without an API key', () => {
+    expect(() => new AiProviderClient({service: 'bedrock', model: 'anthropic.claude-3-haiku-20240307-v1:0', awsRegion: 'us-east-1'})).not.toThrow();
+});
+
 test('undeclared tool proposals cannot reach the application execution path', async () => {
     const client = new AiProviderClient({...options('anthropic'), tools: [tool], fetchImpl: async () => Response.json({
         stop_reason: 'tool_use', content: [

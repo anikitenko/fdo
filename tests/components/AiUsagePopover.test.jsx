@@ -35,6 +35,19 @@ test('rates are edited for one exact provider/model and empty optional categorie
     fireEvent.click(screen.getByRole('button', {name: 'Save rates'}));
     await waitFor(() => expect(window.electron.aiUsage.saveRate).toHaveBeenCalledWith({provider: 'gemini', model: 'custom-model', rate: {input: 1.5, output: 6}}));
 });
+test('Bedrock custom rates are saved for the selected AWS region', async () => {
+    const model = 'global.anthropic.claude-haiku-4-5-20251001-v1:0';
+    window.electron.aiUsage.get.mockResolvedValue({...unknown, groups: [{provider: 'bedrock', model, awsRegion: 'us-east-1',
+        requests: 1, pending: 0, unknown: 1, external: 0, priced: 0, knownCost: 0}]});
+    render(<AiUsagePopover surface="coding" />);
+    fireEvent.click(screen.getByRole('button', {name: 'Usage and cost'}));
+    fireEvent.click(await screen.findByRole('button', {name: 'Edit rates'}));
+    fireEvent.change(await screen.findByLabelText('Input'), {target: {value: '1.5'}});
+    fireEvent.change(screen.getByLabelText('Output'), {target: {value: '6'}});
+    fireEvent.click(screen.getByRole('button', {name: 'Save rates'}));
+    await waitFor(() => expect(window.electron.aiUsage.saveRate).toHaveBeenCalledWith({provider: 'bedrock', model,
+        awsRegion: 'us-east-1', rate: {input: 1.5, output: 6, cached: .1, cacheWrite: 1.25, cacheWriteHour: 2}}));
+});
 test('a failed refresh is visible rather than showing a fabricated total', async () => {
     window.electron.aiUsage.get.mockRejectedValue(new Error('offline'));
     render(<AiUsagePopover surface="coding" />);

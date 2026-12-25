@@ -56,6 +56,7 @@ import {inspectCloudflareModel} from "../utils/ai/providers/cloudflareProvider.c
 import {inspectOpenCodeModel} from "../utils/ai/providers/opencodeProvider.cjs";
 import {inspectOpenRouterModel} from "../utils/ai/providers/openRouterProvider.cjs";
 import {ollamaLlmOptions, inspectOllamaModel} from "../utils/ai/providers/ollamaProvider.cjs";
+import {bedrockLlmOptions} from "../utils/ai/providers/bedrock";
 import {observeIpcSender, sendToIpcSender} from "../utils/desktop/ipcReplyTarget";
 import {waitForLiveAiDeveloperInput, assertLiveAiTestRequestsAvailable, reserveLiveAiTestRequest, recordLiveAiTestValidatedFile} from "../utils/ai/testing/liveAiTestBudget";
 import {CODEX_PROPOSAL_FEATURES, createPluginAssistantIsolation} from "../utils/plugins/security/pluginAssistantIsolation";
@@ -93,7 +94,6 @@ import {buildAiProviderInstructionBlock, getAiProviderInstructions} from "../uti
 import {settings} from "../utils/persistence/store.js";
 import {spawn} from "node:child_process";
 import { resolveCodexCliInvocation } from "../utils/ai/codex/codexCli.js";
-import {resolveGeminiCliInvocation} from "../utils/ai/generation/geminiCli.js";
 import {CodingDecisionError, DECISION_RETRY_SCHEMA, runWithDeveloperDecisions} from '../utils/ai/generation/codingDecision';
 import {createHash, randomUUID} from "node:crypto";
 import { extractCodexExecution, createCodexAnswerReader, extractCodexJsonProgress, extractCodexJsonToolActivity, extractCodexJsonReasoningActivity, extractCodexJsonFileRead, isCodexJsonTurnStarted, isLikelyCodexJsonEventStream } from "../utils/ai/codex/codexCliJson.js";
@@ -389,6 +389,7 @@ async function createCodingLlm(assistantInfo, stream = false, reviewReport = fal
         apiKey: assistantInfo.apiKey,
         model: assistantInfo.model,
         ...(assistantInfo.provider === 'openrouter' ? {modelMetadata: assistantInfo.modelMetadata} : {}),
+        ...bedrockLlmOptions(assistantInfo),
         ...(['cloudflare', 'openrouter'].includes(assistantInfo.provider) && ['on', 'off'].includes(assistantInfo.defaultThinkingMode)
             ? {think: assistantInfo.defaultThinkingMode === 'on'} : {}),
         ...(assistantInfo.reasoningEffort ? {reasoningEffort: assistantInfo.reasoningEffort} : {}),
@@ -1004,56 +1005,6 @@ async function runCodexCliTransport(event, requestId, assistantInfo, prompt, {im
     }
 }
 
-async function runGeminiCliStream(event, requestId, assistantInfo, prompt, {deferCompletion = false, maximumResponseCharacters, cliSession, onProviderDispatch, onAnswerProgress} = {}) {
-    const invocation = cliSession?.invocation || await resolveGeminiCliInvocation({configuredPath: assistantInfo?.executablePath});
-    const isolation = cliSession?.isolation || await createPluginAssistantIsolation(invocation, 'gemini-cli');
-    let child;
-    try {
-        return await new Promise((resolve, reject) => {
-            reserveLiveAiTestRequest();
-            const args = [...isolation.args, ...(invocation.args || []), '--prompt', 'Follow the task supplied on stdin exactly.', '--output-format', 'text',
-                ...(assistantInfo.model ? ['--model', String(assistantInfo.model)] : [])];
-            onProviderDispatch?.(Buffer.byteLength(prompt));
-            child = spawn(isolation.command, args, isolation.options);
-            if (cliSession) cliSession.child = child;
-            child.stdout.setEncoding?.('utf8'); child.stderr.setEncoding?.('utf8');
-            const responseDeadline = cliCodingResponseDeadline(assistantInfo, child, reject);
-            // Text mode does not expose Gemini's internal reasoning phases.
-            responseDeadline.bufferedBeforeAnswer();
-            let content = '', stderr = '', limitError;
-            const startedAt = Date.now();
-            updateActiveCodingRequest(requestId, {cancel: () => child.kill()});
-            sendBackendStatus(event, requestId, 'Starting separately installed Gemini CLI.', {phase: 'launch', provider: 'gemini-cli'});
-            const heartbeat = setInterval(() => sendBackendStatus(event, requestId, buildAiCodingWaitingStatus({elapsedMs: Date.now() - startedAt}), {phase: 'waiting-for-content'}), 10000);
-            child.stdout.on('data', chunk => {
-                if (limitError) return;
-                const text = String(chunk);
-                try {enforceCodingResponseSize(content.length + text.length, maximumResponseCharacters, () => child.kill());}
-                catch (error) {limitError = error; return;}
-                responseDeadline.content();
-                onAnswerProgress?.(text);
-                content += text;
-                sendCodingEvent(event, AiCodingAgentChannels.on_off.STREAM_DELTA, {requestId, type: 'content', content: text});
-            });
-            child.stderr.on('data', chunk => {stderr = (stderr + String(chunk)).slice(-16000);});
-            child.on('error', error => {clearInterval(heartbeat); responseDeadline.clear(); reject(error);});
-            child.stdin.on('error', error => {if (error.code !== 'EPIPE') {clearInterval(heartbeat); responseDeadline.clear(); child.kill(); reject(error);}});
-            child.on('close', code => {
-                clearInterval(heartbeat); responseDeadline.clear();
-                if (isActiveCodingRequestCancelled(requestId)) {reject(new AiCodingRequestCancelledError()); return;}
-                if (limitError) {reject(limitError); return;}
-                if (code !== 0 || !content.trim()) {reject(new Error(stderr.trim() || `Gemini CLI exited with code ${code} without a response. Check its separate installation and authentication.`)); return;}
-                if (!deferCompletion) sendCodingEvent(event, AiCodingAgentChannels.on_off.STREAM_DONE, {requestId, fullContent: content});
-                resolve({success: true, requestId, content});
-            });
-            child.stdin.end(maskPromptSecrets(prompt));
-        });
-    } finally {
-        if (cliSession) await stopCliChild(child);
-        else await closeCliSession({child, isolation});
-    }
-}
-
 function runCodingPrompt(event, requestId, assistantInfo, prompt, options) {
     return withGatewayTrace(event.sender, async metrics => {
         if (!options?.repairTask && !options?.repairPaths?.length)
@@ -1352,7 +1303,7 @@ async function executeCodingPrompt(metrics, event, requestId, assistantInfo, pro
             prompt += [metadata?.guidance, processGuidance].filter(Boolean).map(context => '\n\n' + context).join('');
         }
         if (initialEvidence && !staged) prompt = `${prompt}\n\n${initialEvidence}`;
-        if (!staged && ["codex-cli", "gemini-cli"].includes(assistantInfo.provider)) {
+        if (!staged && assistantInfo.provider === "codex-cli") {
             const result = await runCodingPromptAttempt(event, requestId, assistantInfo, prompt, {image, processWorkspace});
             return await finalizeResponse(result);
         }
@@ -1398,12 +1349,12 @@ async function executeCodingPrompt(metrics, event, requestId, assistantInfo, pro
         });
         if (staged) {
             let codexSkillFingerprint = '';
-            if ((!repairTask || repairTask.record.repair.pending.length) && ['codex-cli', 'gemini-cli'].includes(assistantInfo.provider)) {
-                const codexSkills = assistantInfo.provider === 'codex-cli' ? selectedCodexSkills(settings.get('ai.codexSkills', []), assistantInfo.id) : [];
-                const codexMcpServers = assistantInfo.provider === 'codex-cli' ? selectedCodexMcpServers(settings.get('ai.codexMcpServers', []), assistantInfo.id) : [];
-                const codexHooks = assistantInfo.provider === 'codex-cli' ? selectedCodexHooks(settings.get('ai.codexHooks', []), assistantInfo.id) : [];
+            if ((!repairTask || repairTask.record.repair.pending.length) && assistantInfo.provider === 'codex-cli') {
+                const codexSkills = selectedCodexSkills(settings.get('ai.codexSkills', []), assistantInfo.id);
+                const codexMcpServers = selectedCodexMcpServers(settings.get('ai.codexMcpServers', []), assistantInfo.id);
+                const codexHooks = selectedCodexHooks(settings.get('ai.codexHooks', []), assistantInfo.id);
                 codexSkillFingerprint = codexSkills.length || codexMcpServers.length || codexHooks.length ? generationImageFingerprint({skills: codexSkills, hooks: codexHooks, mcp: codexMcpServers.map(({checkedAt, tools, ...server}) => server)}) : '';
-                const invocation = assistantInfo.provider === 'codex-cli' ? await resolveCodexExecutable(assistantInfo) : await resolveGeminiCliInvocation({configuredPath: assistantInfo.executablePath});
+                const invocation = await resolveCodexExecutable(assistantInfo);
                 const isolation = await createPluginAssistantIsolation(invocation, assistantInfo.provider, [app.getAppPath(), app.getPath('userData'), process.resourcesPath, process.execPath],
                     {codexSkills, codexMcpServers, codexHooks});
                 cliSession = {invocation, isolation, hooks: codexHooks, mcpServers: codexMcpServers, skills: codexSkills, explicitSkillNames: explicitCodexSkillNames(editorContext?.intent ?? userRequirements ?? prompt, codexSkills)};
@@ -2083,7 +2034,7 @@ async function runProviderAttempt(event, requestId, assistantInfo, prompt, {diag
         }
         // providers receive the guide from createCodingLlm(), while CLI
         // providers receive the exact same public guide in their prompt.
-        const isCliProvider = assistantInfo.provider === "codex-cli" || assistantInfo.provider === "gemini-cli";
+        const isCliProvider = assistantInfo.provider === "codex-cli";
         const providerInstructions = buildAiProviderInstructionBlock(
             getAiProviderInstructions(settings.get("ai.providerInstructions", {}), assistantInfo.provider),
         );
@@ -2168,11 +2119,9 @@ async function runProviderAttempt(event, requestId, assistantInfo, prompt, {diag
             usageEntry = usageLedger.begin(assistantInfo.provider, assistantInfo.model);
             const options = {image, deferCompletion, maximumResponseCharacters, cliSession, singleAttempt, attempt, onAnswerProgress,
                 onProviderDispatch: (size, retry) => {onProviderDispatch?.(size, retry); receipt(scopedPrompt, retry);}};
-            const result = assistantInfo.provider === 'codex-cli'
-                ? await runCodexCliStream(event, requestId, assistantInfo, scopedPrompt, {...options,
-                    recoverySchema: responseSchema === DECISION_RETRY_SCHEMA || responseSchema?.properties?.outcome?.enum?.includes('missing-sdk-api')
-                        ? responseSchema : undefined})
-                : await runGeminiCliStream(event, requestId, assistantInfo, scopedPrompt, options);
+            const result = await runCodexCliStream(event, requestId, assistantInfo, scopedPrompt, {...options,
+                recoverySchema: responseSchema === DECISION_RETRY_SCHEMA || responseSchema?.properties?.outcome?.enum?.includes('missing-sdk-api')
+                    ? responseSchema : undefined});
             usageEntry?.finish(result.success ? 'completed' : 'failed');
             return result;
         }
@@ -2872,7 +2821,7 @@ async function handleRouteJudge(_event, data = {}) {
 
     try {
         const assistantInfo = selectCodingAssistant(assistantId, data.routing);
-        if (!assistantInfo?.provider || assistantInfo.provider === "codex-cli" || assistantInfo.provider === "gemini-cli") {
+        if (!assistantInfo?.provider || assistantInfo.provider === "codex-cli") {
             return {
                 success: true,
                 judge: {
@@ -2927,6 +2876,7 @@ async function handleRouteJudge(_event, data = {}) {
             service: assistantInfo.provider,
             apiKey: assistantInfo.apiKey,
             model: assistantInfo.model,
+            ...bedrockLlmOptions(assistantInfo),
             ...(['cloudflare', 'openrouter'].includes(assistantInfo.provider) && ['on', 'off'].includes(assistantInfo.defaultThinkingMode)
                 ? {think: assistantInfo.defaultThinkingMode === 'on'} : {}),
             ...ollamaLlmOptions({...assistantInfo, modelMetadata: ollamaMetadata}),

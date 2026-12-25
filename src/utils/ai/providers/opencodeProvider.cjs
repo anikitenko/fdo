@@ -73,8 +73,7 @@ async function listOpenCodeModels(apiKey, options = {}) {
             inputModalities: openCodeModelModalities(entry.item),
             free: isOpenCodeFreeModel(entry.id),
         }))
-        .sort((a, b) => (Number(b.free) - Number(a.free)) || a.label.localeCompare(b.label))
-        .map(({free, ...model}) => model);
+        .sort((a, b) => (Number(b.free) - Number(a.free)) || a.label.localeCompare(b.label));
 }
 
 // Validates the key and model against the live catalog without generating

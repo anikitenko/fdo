@@ -171,7 +171,7 @@ const importSourceSpecifiers = source => {
 };
 
 export function useStagedWorkspaceGeneration(provider, workspace, repairPaths, checkpointable = false) {
-    if (['codex-cli', 'gemini-cli'].includes(provider)) return workspace === true;
+    if (provider === 'codex-cli') return workspace === true;
     return repairPaths !== undefined || ((checkpointable || ['cloudflare', 'openrouter'].includes(provider)) && workspace === true);
 }
 

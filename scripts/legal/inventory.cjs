@@ -144,6 +144,10 @@ function generate({root=process.cwd(), platform=process.platform, arch=process.a
             'isarray@1.0.0':['isarray-1.0.0-LICENSE.txt'],
             'omggif@1.0.10':['omggif-1.0.10-NOTICE.txt'],
             'standardwebhooks@1.1.1':['standardwebhooks-1.1.1-LICENSE'],
+            // These AWS SDK monorepo packages omit the shared Apache license from their npm tarballs.
+            '@aws-sdk/credential-provider-http@3.973.2':['aws-sdk-js-v3-APACHE-2.0-LICENSE'],
+            '@aws-sdk/credential-provider-login@3.973.2':['aws-sdk-js-v3-APACHE-2.0-LICENSE'],
+            '@aws-sdk/nested-clients@3.998.10':['aws-sdk-js-v3-APACHE-2.0-LICENSE'],
             'upper-case@2.0.2':['upper-case-2.0.2-LICENSE'],
             'victory-vendor@37.3.6':['victory-37.3.6-LICENSE.txt'],
         };

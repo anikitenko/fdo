@@ -21,12 +21,11 @@ async function openCodexDialog(overrides = {}) {
     return {ai, system, dialog};
 }
 
-test('provider names say Codex and Gemini CLIs are separate installations', async () => {
+test('only Codex is offered as a separate CLI installation', async () => {
     const {dialog} = await openCodexDialog();
     const labels = dialog.getAllByRole('option').map(option => option.textContent);
     expect(labels).toContain('Codex CLI (separate installation)');
-    expect(labels).toContain('Gemini CLI (separate installation)');
-    expect(labels.join()).not.toMatch(/built into FDO/i);
+    expect(labels).not.toContain('Gemini CLI (separate installation)');
 });
 
 test('Codex executable path is editable with a PATH auto-detect placeholder', async () => {
@@ -87,24 +86,21 @@ test('saving passes the typed executable path', async () => {
 });
 
 describe('CodexSetup callout', () => {
-    test('uses Test/Browse wording and drives refresh and choose', async () => {
-        const chooseCodexExecutable = jest.fn().mockResolvedValue();
-        window.electron = {settings: {ai: {chooseCodexExecutable}}, system: {openExternal: jest.fn()}};
-        const onRefresh = jest.fn().mockResolvedValue();
-        render(<CodexSetup assistant={{id: 'a1', codexRuntime: {message: 'Codex not found'}}} onRefresh={onRefresh}/>);
+    test('shows the runtime status and delegates Test/Browse actions', () => {
+        const onCheck = jest.fn();
+        const onChoose = jest.fn();
+        render(<CodexSetup assistant={{id: 'a1', codexRuntime: {message: 'Codex not found'}}} onCheck={onCheck} onChoose={onChoose}/>);
         expect(screen.getByText('Codex not found')).toBeInTheDocument();
         expect(screen.queryByRole('button', {name: 'Check again'})).toBeNull();
         fireEvent.click(screen.getByRole('button', {name: 'Test Codex CLI'}));
-        expect(onRefresh).toHaveBeenCalledTimes(1);
+        expect(onCheck).toHaveBeenCalledTimes(1);
         fireEvent.click(screen.getByRole('button', {name: 'Browse for Codex CLI…'}));
-        await waitFor(() => expect(chooseCodexExecutable).toHaveBeenCalledWith('a1'));
-        await waitFor(() => expect(onRefresh).toHaveBeenCalledTimes(2));
+        expect(onChoose).toHaveBeenCalledTimes(1);
     });
 
-    test('shows the error when choosing fails', async () => {
-        window.electron = {settings: {ai: {chooseCodexExecutable: jest.fn().mockRejectedValue(new Error('Not a Codex binary'))}}, system: {}};
-        render(<CodexSetup assistant={{id: 'a1'}} onRefresh={jest.fn()}/>);
-        fireEvent.click(screen.getByRole('button', {name: 'Browse for Codex CLI…'}));
-        expect(await screen.findByRole('alert')).toHaveTextContent('Not a Codex binary');
+    test('disables Test/Browse while authentication is busy', () => {
+        render(<CodexSetup assistant={{id: 'a1'}} busy onCheck={jest.fn()} onChoose={jest.fn()}/>);
+        expect(screen.getByRole('button', {name: 'Test Codex CLI'})).toBeDisabled();
+        expect(screen.getByRole('button', {name: 'Browse for Codex CLI…'})).toBeDisabled();
     });
 });

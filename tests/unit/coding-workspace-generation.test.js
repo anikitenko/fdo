@@ -1013,11 +1013,10 @@ test('enables staged generation for Cloudflare and OpenRouter workspace requests
     expect(useStagedWorkspaceGeneration('openai', true)).toBe(false);
 });
 
-test('workspace and repair transport are staged for both CLI and API assistants', () => {
+test('workspace and repair transport are staged for Codex CLI and API assistants', () => {
     expect(useStagedWorkspaceGeneration('codex-cli', true, ['/new.ts'])).toBe(true);
     expect(useStagedWorkspaceGeneration('codex-cli', true)).toBe(true);
     expect(useStagedWorkspaceGeneration('codex-cli', false)).toBe(false);
-    expect(useStagedWorkspaceGeneration('gemini-cli', true, ['/new.ts'])).toBe(true);
     expect(useStagedWorkspaceGeneration('openai', true, ['/new.ts'])).toBe(true);
     expect(useStagedWorkspaceGeneration('openrouter', true, ['/new.ts'])).toBe(true);
 });

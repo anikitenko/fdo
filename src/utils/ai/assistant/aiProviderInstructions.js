@@ -7,7 +7,7 @@ export const AI_INSTRUCTION_PROVIDERS = Object.freeze([
     "opencode",
     "openrouter",
     "codex-cli",
-    "gemini-cli",
+    "bedrock",
 ]);
 
 export const MAX_AI_PROVIDER_INSTRUCTION_LENGTH = 4000;

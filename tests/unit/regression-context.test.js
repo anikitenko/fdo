@@ -73,7 +73,7 @@ async function promptFor(options) {
     return prompts[0];
 }
 
-test.each(['openai','anthropic','gemini','cloudflare','ollama','opencode','openrouter','codex-cli','gemini-cli'])(
+test.each(['openai','anthropic','gemini','cloudflare','ollama','opencode','openrouter','codex-cli'])(
     '%s routes scoped repair through the common prompt with exactly one relevant read-only test', async provider => {
         expect(useStagedWorkspaceGeneration(provider,true,targets)).toBe(true);
         const prompt = await promptFor({});
