@@ -28,6 +28,7 @@
     "build:renderer": "webpack --config webpack.renderer.config.js --mode=production",
     "design:gallery": "webpack --config tests/design/webpack.config.cjs --mode production",
     "test:evals": "tsc -p scripts/evaluations && node --test tests/evaluations/*.test.mts",
+    "test:ai:prompt-ablation": "node scripts/run-jest.cjs tests/unit/prompt-ablation.test.js --runInBand",
     "test:design": "npm run design:gallery && playwright test --config tests/design/playwright.config.cjs",
     "build:renderer:dev": "webpack --config webpack.renderer.config.js --mode=development --watch",
     "build:analyze": "npm run build && source-map-explorer 'dist/renderer/*.js' 'dist/main/*.js' --html bundle-report.html --only-mapped",
