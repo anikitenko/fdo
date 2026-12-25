@@ -51,7 +51,7 @@ test('uses the installed signature rather than a fixed API recipe', () => {
 test('resolves complete authoring-api contracts and transitive types ahead of ranked excerpts', () => {
     const api = {
         schemaVersion: '1.0.0',
-        package: {version: '1.16.0'},
+        package: {name: '@anikitenko/fdo-sdk', version: '1.16.1'},
         entrypoints: [{specifier: '@anikitenko/fdo-sdk/ui', allowedEnvironments: ['frontend']}],
         symbols: [{id: 'sym:./ui:useWidget', name: 'useWidget', entrypoint: '@anikitenko/fdo-sdk/ui',
             kind: 'function', importKind: 'value', environment: 'frontend', declarationPath: 'dist/@types/ui/widget.d.ts',
@@ -73,11 +73,11 @@ test('resolves complete authoring-api contracts and transitive types ahead of ra
             verification: {passed: true, method: 'typescript-typecheck'}}],
     };
     const index = buildFdoSdkKnowledgeIndex([
-        {path: 'dist/authoring-api.json', content: JSON.stringify(api)},
         {path: '@types/ui/widget.d.ts', content: 'export declare function useWidget(options: WidgetOptions): WidgetController;\nexport interface WidgetController { close(): void; }'},
         {path: '@types/ui/types.d.ts', content: 'export interface WidgetOptions { mode: WidgetMode; }\nexport type WidgetMode = "compact" | "full";'},
         {path: '@types/ui/unrelated.d.ts', content: 'export interface UnrelatedContract { secret(): void; }'},
     ]);
+    Object.defineProperty(index, 'authoringApi', {value: api});
     const evidence = buildCodingEvidence(index, {targetPath: '/features/widget/view.ts', limit: 1,
         source: 'import {useWidget} from "@anikitenko/fdo-sdk/ui";\nuseWidget({mode: "compact"});', prompt: 'Create a widget'});
 

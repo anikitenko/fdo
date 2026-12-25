@@ -73,22 +73,24 @@ export function getCachedFdoSdkKnowledgeIndex() {
     }
 
     const topLevelDocsFilter = (file) => /README|CHANGELOG|package\.json/i.test(file.path);
-    const authoringApiPath = path.join(distPath, 'authoring-api.json');
+    const installedAuthoring = readInstalledAuthoringContracts(packagePath);
     const files = [
         {path: 'fdo-host/deployment-tools.json', content: JSON.stringify(deploymentTools)},
         {path: 'fdo-host/DEPLOYMENT_TOOLS.md', content: DEPLOYMENT_TOOLS_AUTHORING_GUIDE},
         {path: 'fdo-host/NETWORK_CREDENTIALS.md', content: NETWORK_CREDENTIALS_AUTHORING_GUIDE},
         {path: 'fdo-host/network-scopes.json', content: JSON.stringify(getAllHostNetworkScopePolicies())},
         {path: 'fdo-host/SECRETS_SSH_GIT.md', content: HOST_SERVICES_AUTHORING_GUIDE},
-        ...(fs.existsSync(authoringApiPath) ? [{path: 'dist/authoring-api.json', content: fs.readFileSync(authoringApiPath, 'utf8')}] : []),
         ...getFilesTreeSafe(distPath, '@types'),
         ...getFilesTreeSafe(packagePath, '.', topLevelDocsFilter),
         ...getFilesTreeSafe(packagePath, 'docs'),
         ...getFilesTreeSafe(packagePath, 'examples'),
         ...getFilesTreeSafe(distPath, 'docs'),
-        ...readInstalledAuthoringContracts(packagePath).files,
+        ...installedAuthoring.files,
     ];
     const index = buildFdoSdkKnowledgeIndex(files);
+    if (installedAuthoring.authoringApi.status === 'supported') {
+        Object.defineProperty(index, 'authoringApi', {value: installedAuthoring.authoringApi.data});
+    }
     fdoSdkKnowledgeCache = {
         sourcePath,
         index,
