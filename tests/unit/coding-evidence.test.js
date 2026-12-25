@@ -243,6 +243,80 @@ test('test repair prioritizes an omitted registry import and callback capture se
     expect(evidence).toContain('preserve actual async behavior');
 });
 
+test('manifest-authoritative missing-binding guidance distinguishes type exports from runtime exports', () => {
+    const index = getCachedFdoSdkKnowledgeIndex();
+    const typeEvidence = buildCodingEvidence(index, {source: 'import type {DOMStyleMap} from "@anikitenko/fdo-sdk";',
+        diagnostics: "TS2304: Cannot find name 'DOMStyleMap'."});
+    expect(typeEvidence).toContain('importKind: type-only');
+    expect(typeEvidence).toContain('DOMStyleMap is a type-only export');
+    expect(typeEvidence).toContain('interface DOMStyleMap');
+    expect(typeEvidence).toContain('declarationPath: dist/@types/DOM.d.ts');
+    expect(typeEvidence).not.toContain('DOMStyleMap are declared exports. Import the needed value bindings');
+    expect(typeEvidence).not.toContain('Import DOMStyleMap as a runtime value');
+
+    const runtimeEvidence = buildCodingEvidence(index, {source: 'import {DOMInput} from "@anikitenko/fdo-sdk";',
+        diagnostics: "TS2304: Cannot find name 'DOMInput'."});
+    expect(runtimeEvidence).toContain('DOMInput is a runtime export from @anikitenko/fdo-sdk');
+    expect(runtimeEvidence).toContain('importKind: both');
+    expect(runtimeEvidence).toContain('export declare class DOMInput');
+});
+
+test('manifest missing-binding guidance honors aliased and namespace entrypoint imports and frontend execution', () => {
+    const index = getCachedFdoSdkKnowledgeIndex();
+    const aliasedEvidence = buildCodingEvidence(index, {source: 'import {mountDialog as showDialog} from "@anikitenko/fdo-sdk/ui";\nshowDialog(root);',
+        diagnostics: "TS2304: Cannot find name 'showDialog'."});
+    expect(aliasedEvidence).toContain('symbol: mountDialog; entrypoint: @anikitenko/fdo-sdk/ui;');
+    expect(aliasedEvidence).not.toContain('symbol: mountDialog; entrypoint: @anikitenko/fdo-sdk;');
+    expect(aliasedEvidence).toContain('mountDialog is a runtime export from @anikitenko/fdo-sdk/ui');
+    expect(aliasedEvidence).toContain('frontend-only execution');
+    expect(aliasedEvidence).toContain('export declare function mountDialog(');
+
+    const namespaceEvidence = buildCodingEvidence(index, {source: 'import * as SDKUI from "@anikitenko/fdo-sdk/ui";\nSDKUI.mountDialog(root);',
+        diagnostics: "TS2304: Cannot find name 'mountDialog'."});
+    expect(namespaceEvidence).toContain('symbol: mountDialog; entrypoint: @anikitenko/fdo-sdk/ui;');
+    expect(namespaceEvidence).not.toContain('symbol: mountDialog; entrypoint: @anikitenko/fdo-sdk;');
+    expect(namespaceEvidence).toContain('mountDialog is a runtime export from @anikitenko/fdo-sdk/ui');
+    expect(namespaceEvidence).toContain('frontend-only execution');
+
+    const bothEntrypointsEvidence = buildCodingEvidence(index, {diagnostics: "TS2304: Cannot find name 'mountDialog'."});
+    expect(bothEntrypointsEvidence).toContain('mountDialog is a runtime export from @anikitenko/fdo-sdk and @anikitenko/fdo-sdk/ui');
+    expect(bothEntrypointsEvidence).toContain('frontend-only execution');
+});
+
+test('declaration fallback resolves public imports through the installed SDK root and UI barrels', () => {
+    const installedIndex = getCachedFdoSdkKnowledgeIndex();
+    const declarationOnlyIndex = installedIndex.filter(item => /\.d\.ts$/i.test(item.path));
+    const typeEvidence = buildCodingEvidence(declarationOnlyIndex, {source: 'import type {DOMStyleMap} from "@anikitenko/fdo-sdk";',
+        diagnostics: "TS2304: Cannot find name 'DOMStyleMap'."});
+    expect(typeEvidence).toContain('DOMStyleMap is a type-only export');
+    expect(typeEvidence).not.toContain('DOMStyleMap is a runtime export');
+
+    const dialogEvidence = buildCodingEvidence(declarationOnlyIndex, {diagnostics: "TS2304: Cannot find name 'mountDialog'."});
+    expect(dialogEvidence).toContain('mountDialog is a runtime export from @anikitenko/fdo-sdk and @anikitenko/fdo-sdk/ui');
+    expect(dialogEvidence).not.toContain('frontend-only execution');
+    expect(dialogEvidence).toContain('export declare function mountDialog(');
+});
+
+test.each(['absent', 'invalid'])('fallback missing-binding guidance requires an exported declaration when manifest is %s', manifestState => {
+    const index = buildFdoSdkKnowledgeIndex([
+        {path: '@types/index.d.ts', content: 'export * from "./runtime";'},
+        {path: '@types/runtime.d.ts', content: 'export declare function PublicRuntime(): void;'},
+        {path: '@types/internal/private.d.ts', content: 'export declare function InternalOnly(): void;'},
+    ]);
+    if (manifestState === 'invalid') {
+        Object.defineProperty(index, 'authoringApi', {value: {schemaVersion: '1.0.0', package: {name: '@anikitenko/fdo-sdk', version: '1.16.1'},
+            entrypoints: 'not-an-array', symbols: 'not-an-array'}});
+    }
+    const publicEvidence = buildCodingEvidence(index, {diagnostics: "TS2304: Cannot find name 'PublicRuntime'."});
+    expect(publicEvidence).toContain('PublicRuntime is a runtime export from @anikitenko/fdo-sdk');
+
+    const internalEvidence = buildCodingEvidence(index, {diagnostics: "TS2304: Cannot find name 'InternalOnly'."});
+    expect(internalEvidence).toContain('declaration evidence includes InternalOnly');
+    expect(internalEvidence).toContain('exports do not establish a public SDK import');
+    expect(internalEvidence).not.toContain('InternalOnly are declared exports. Import the needed value bindings');
+    expect(internalEvidence).not.toContain('InternalOnly is a runtime export from @anikitenko/fdo-sdk');
+});
+
 test('published SDK preview metadata enables provider-neutral component and repair guidance',()=>{
     const index=buildFdoSdkKnowledgeIndex([{path:'dist/ui-previews.json',content:'{"contractVersion":"1.0.0","cases":[]}'},
         {path:'docs/AUTHORING_COMPONENTS.md',content:'mountAsyncActionButton requires onAction with AbortSignal; createTabs and createInlineAlert compose HTML.'}]);
