@@ -564,18 +564,22 @@ const proof = ["import test from 'node:test';import assert from 'node:assert/str
     ...protectedRows.map(({name},i)=>"test('"+name+"',()=>assert.equal(add("+(i+1)+",1),"+(i+2)+"));")].join('\n');
 const requirements = {requiredInteractionPaths:[], requiredTestRuns:[]};
 
-function protectedRepair(replies, {retry=true, issueAttempt, routing}={}) {
+function protectedRepair(replies, {retry=true, issueAttempt, routing, choose}={}) {
     const workspaceId='protected-'+ ++sequence;
     const gateway=ipcMain.handle.mock.calls.find(([channel])=>channel===AiCodingAgentChannels.GATEWAY_TASK)[1];
     const sender=Object.assign(new EventEmitter(),{isDestroyed:()=>false});
     const event={sender,senderFrame:{isDestroyed:()=>false,detached:false,send(channel,message) {
+        if (message.comparison && choose) {
+            const answer=ipcMain.handle.mock.calls.find(([channel])=>channel===AiCodingAgentChannels.ANSWER_DECISION)[1];
+            answer(event,{requestId:message.requestId,decisionId:message.decisionId,answers:[choose(message)]});
+        }
         if (message.type==='repair-guard') gateway({sender},{...message,op:'confirmRepairStep',valid:true});
     }}};
     const prompt='Fix the addition function in /logic.ts. Preserve all passing tests.';
     const files=Object.entries({...publishingFixture(),'logic.ts':logic(9),'proof.test.ts':proof})
         .map(([name,content])=>({path:'/'+name,content}));
     const context={workspaceId,workspaceFiles:files,snapshot:'before',repairPolicy:[{retry,
-        ...(routing && {mode:'reviewer',secondary:freeRouter.id})}]};
+        ...(routing && {mode:routing.mode,secondary:freeRouter.id})}]};
     const file=join(temp,'core-gateway','tasks',revisionOf(['editor',workspaceId])+'.json');
     const saved=()=>JSON.parse(readFileSync(file)).data;
     const sends=[];
@@ -732,6 +736,42 @@ test('protected repair binds a queued manual review to the exact attempt even wi
     install(temp,task.context.workspaceId,roseContract());
     expect(task.command(args).success).toBe(false);
     expect(task.sends).toHaveLength(1);
+},30000);
+
+test('consensus binds the selected primary to the completed comparison and reopens without sending',async()=>{
+    const peer={...assistant,id:'peer',model:'second'};
+    const routing={enabled:true,mode:'consensus',primary:destination(assistant),chain:[destination(peer)]};
+    const choose=jest.fn(message=>message.questions[0].options[0]);
+    const task=protectedRepair([logic(16)],{routing,choose});
+    settings.get.mockImplementation((key,fallback)=>key==='ai.coding' ? [assistant,peer] : fallback);
+    const local=globalThis.fetch;
+    const comparisons=[];
+    globalThis.fetch=async(url,init)=>{
+        if (!String(url).endsWith('/api/chat') || JSON.parse(init.body).model!==peer.model) return local(url,init);
+        comparisons.push(task.saved().repair);
+        const content=JSON.stringify({files:[{path:'/logic.ts',content:logic(17)}]});
+        return Response.json({message:{role:'assistant',content},done:true,done_reason:'stop'});
+    };
+    const result=await task.submit();
+    expect(result.error).toBeUndefined();
+    expect(choose).toHaveBeenCalledTimes(1);
+    const proposal=[{path:'/logic.ts',content:logic(16)}];
+    const {presented}=result.repairReport;
+    expect(comparisons[0].completed).toEqual([]);
+    expect(presented.response).toEqual({id:comparisons[0].usage.dispatch.id,revision:workspaceRevision(proposal)});
+    expect(task.saved()).toMatchObject({answers:[],repair:{questions:[],completed:proposal,applying:false,
+        capturedDispatch:presented.response.id,usage:{requests:2}}});
+    const again=await task.submit(result.repairToken);
+    expect(again.repairReport.presented).toEqual(presented);
+    const validate={op:'validate',proposal,requirements,token:again.repairToken,reviewRevision:presented.revision};
+    for (const change of [{proposal:[{path:'/logic.ts',content:logic(17)}]}, {reviewRevision:'f'.repeat(64)},
+        {repairPolicy:[{mode:'consensus',secondary:'different'}]}, {snapshot:'other'}]) {
+        expect(task.command({...validate,...change}).success).toBe(false);
+    }
+    expect(task.command(validate).success).toBe(true);
+    expect(task.sends).toHaveLength(1);
+    expect(comparisons).toHaveLength(1);
+    expect(dialog.showMessageBox).not.toHaveBeenCalled();
 },30000);
 
 test('protected repair keeps reviewer and author dispatches distinct through restart',async()=>{

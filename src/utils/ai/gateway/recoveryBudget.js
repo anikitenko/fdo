@@ -5,7 +5,9 @@ import {randomUUID} from 'node:crypto';
 
 export class RecoveryLimitError extends Error {
     constructor(limit) {
-        super('Automatic recovery stopped at the ' + limit + ' limit. No changes were applied. Retry with a smaller task.');
+        super(limit === 'permission'
+            ? 'Automatic recovery stopped at the permission limit. No further request was sent. Review retry permissions in Agent settings.'
+            : 'Automatic recovery stopped at the ' + limit + ' limit. No changes were applied. Retry with a smaller task.');
         this.code = 'AI_RECOVERY_LIMIT';
         this.limit = limit;
     }

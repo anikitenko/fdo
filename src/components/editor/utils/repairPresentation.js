@@ -14,6 +14,8 @@ export function repairAction(report,run,{closed,applied,historical,stale}={}) {
     if (stale) return 'Check the current workspace';
     if (run?.pendingQuestion || run?.pauseRequested || run?.stale || run?.error ||
         ['paused','interrupted','stopped','failed','closed','revised'].includes(run?.status)) return run.progress;
+    if (report?.phase==='ready' && report.gates?.some(([id,status])=>id==='publishing' && status==='failed'))
+        return 'Ready for local review · existing registry issue';
     if (report?.phase==='recover') {
         const action=report.decisions?.at(-1)?.action;
         if (action==='change') return 'Trying a different approach';
@@ -25,7 +27,7 @@ export function repairAction(report,run,{closed,applied,historical,stale}={}) {
 }
 
 export function needsRepair(run) {
-    return run?.status==='needs_review' && ['paused','blocked'].includes(run.repairReport?.phase);
+    return (run?.status==='needs_review' || (run?.status==='failed' && run.noProposal)) && ['paused','blocked'].includes(run.repairReport?.phase);
 }
 
 export function lastMeasurement(report) {

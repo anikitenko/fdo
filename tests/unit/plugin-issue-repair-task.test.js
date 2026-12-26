@@ -681,3 +681,20 @@ test('review rechecks the linked issue criteria even when the editor has reloade
     await expect(controller.validateForReview(run,false,{...issue,expected:'New acceptance criterion'}))
         .rejects.toThrow(/acceptance criteria changed/i);
 });
+
+test('a discarded final attempt persists evidence without a resumable proposal', async () => {
+    const {controller,gateway,store,issue,attempt}=setup();
+    const repairReport={phase:'paused',reason:'diagnosis',rolledBack:true,rejected:{candidate:'discarded'}};
+    gateway.send=jest.fn(async request=>{
+        request.onProgress({transition:'old',phase:'validate'});
+        return {ok:false,repairReport,checkpointToken:{id:'old'},requestSent:true};
+    });
+    await controller.start({issue,attempt,files,brief:{title:'Repair #1',brief:'Fix decimals'}});
+    expect(store.load(attempt.id)).toMatchObject({status:'failed',repairReport,completed:[],pending:[],
+        checkpointToken:null,proposal:null,writeAuthority:false,writes:0});
+    expect(controller.snapshot().liveReport).toBeUndefined();
+    controller.restore(attempt.id);
+    expect(controller.needsYou()[0].action).toBe('View execution');
+    expect((await controller.resume()).ok).toBe(false);
+    expect(gateway.send).toHaveBeenCalledTimes(1);
+});

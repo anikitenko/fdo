@@ -63,7 +63,7 @@ export function recoveryFacts(flow, observations) {
 }
 
 export async function runRepairFlow({task, workspace, destination, assertActive, authorize,
-    selection, references, budget, rankingEvidence, checkKnowledge, fieldFeedback, independent, diagnose, review, focusBaseline=false, probeDomain, reproduce, propose, validate, canRecover, publish = () => {}, receipt = () => undefined}) {
+    selection, references, budget, rankingEvidence, checkKnowledge, fieldFeedback, independent, diagnose, review, consensus, focusBaseline=false, probeDomain, reproduce, propose, validate, canRecover, publish = () => {}, receipt = () => undefined}) {
     const saved = task.record.repair;
     let flow = saved.flow || {round:0, destination, baseline:'pending', gates:[], ...zero};
     const transition = (phase, patch = {}, repair = {}) => {
@@ -245,8 +245,12 @@ export async function runRepairFlow({task, workspace, destination, assertActive,
                 // A crash here resumes validation of these exact bytes.
                 const sent = task.record.repair.usage?.dispatch;
                 const stagedRevision = workspaceRevision(files);
+                const comparison = consensus?.();
                 const response = sent?.status === 'completed' && sent.outcome === 'response' &&
-                    sent.id !== previousSend && scope.includes(sent.step) ? {id:sent.id, revision:stagedRevision} : undefined;
+                    sent.id !== previousSend && (consensus
+                        ? comparison?.id === sent.id && comparison.revision === stagedRevision
+                        : scope.includes(sent.step)) ? {id:sent.id, revision:stagedRevision} : undefined;
+                if (consensus && !response) throw new Error('The selected comparison changed. Review a fresh proposal.');
                 transition('validate', {staged:files, stagedRevision, response}, {
                     pending:[], receipt:receipt(), ...(response && {capturedDispatch:response.id}),
                 });
@@ -351,9 +355,14 @@ export async function runRepairFlow({task, workspace, destination, assertActive,
             const comparable = !hasTests || ['unchanged','improved'].includes(attempt.verdict);
             const timedOut = budget?.balance().remainingMs===0;
             const reviewable = allowsReview(evidence,state.contract);
+            // A local edit with no test suite can retain an existing registry
+            // diagnostic. Keep the failed publishing check visible. Never
+            // relax a protected suite or infer a pass from a missing gate.
+            const baselineOnly = !hasTests && result.baselinePublishingFailure === true &&
+                gates.some(([id,status]) => id === 'publishing' && status === 'failed');
             const ready = reviewable && (!hasTests || suitePassed) && !timedOut && !missing && !changedGuide && !changedTest && !result.errors.length && comparable &&
-                !gates.some(([,status]) => status === 'failed') &&
-                ['source','contracts','publishing','types','build', ...(hasTests ? ['tests'] : [])]
+                !gates.some(([id,status]) => status === 'failed' && !(baselineOnly && id === 'publishing')) &&
+                ['source','contracts','types','build', ...(hasTests ? ['tests'] : []), ...(baselineOnly ? [] : ['publishing'])]
                     .every(id => gates.some(([name,status]) => name === id && status === 'passed'));
             const retained = retainedProposal(task.record, history, files, ready);
             measurements.presented = retained.presented;

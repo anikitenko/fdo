@@ -58,7 +58,7 @@ export default function PluginIssueRepairTask({
             : run.status === 'needs_review'
                 ? applied ? 'Applied · Verify the expected behavior in Review' : 'Proposal ready for review'
                 : 'No pending file';
-    const canResume = ['interrupted', 'paused', 'failed', 'stopped'].includes(run.status) && !run.stale;
+    const canResume = !run.noProposal && ['interrupted', 'paused', 'failed', 'stopped'].includes(run.status) && !run.stale;
     const showReview = run.interrupted || run.stale || run.status === 'failed' || run.status === 'paused';
 
     return <section className={styles.task} aria-label="Linked repair">
@@ -123,7 +123,7 @@ export default function PluginIssueRepairTask({
                 {run.error?.kind === 'guide' ? 'Review SKILL.md and resume' : 'Resume'}
             </FdoButton> :
             run.status === 'running' ? <FdoButton primary onClick={onPause}>Pause</FdoButton> :
-            run.stale ? <FdoButton primary onClick={onFreshBrief}>Start fresh brief</FdoButton> :
+            run.stale || run.noProposal ? <FdoButton primary onClick={onFreshBrief}>Start fresh brief</FdoButton> :
             run.status === 'needs_review' ? <FdoButton primary onClick={() => onReviewProposal?.(run)}>Review changes</FdoButton> :
             <FdoButton primary onClick={onReviewContext}>Review context</FdoButton>
         }>

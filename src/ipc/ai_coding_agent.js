@@ -1163,6 +1163,7 @@ async function executeCodingPrompt(metrics, event, requestId, assistantInfo, pro
                 rate:usageLedger.rates?.[rateKey(record.provider, record.model)]};
         });
         const guardedReviewer = repairGrant && policy?.mode==='reviewer';
+        let consensusReceipt;
         const releaseCandidate = async (content, paths, checkedResult) => {
             if (!policy) return content;
             assertReviewActive();
@@ -1225,6 +1226,11 @@ async function executeCodingPrompt(metrics, event, requestId, assistantInfo, pro
                 },
             });
             assertReviewActive();
+            // A consensus dispatch names the peer, not a workspace path. Bind
+            // only the final rechecked selection to this completed comparison.
+            if (repairGrant && policy.mode === 'consensus' && reviewed.files) {
+                consensusReceipt = {id:repairTask.record.repair.usage?.dispatch?.id, revision:workspaceRevision(reviewed.files)};
+            }
             if (repairTask?.record.repair.direct && reviewed.files) repairTask.checkpoint({completed: reviewed.files, pending: []});
             if (!repairGrant) {
                 updateActiveCodingRequest(requestId, {holdCandidate: false});
@@ -1783,6 +1789,7 @@ async function executeCodingPrompt(metrics, event, requestId, assistantInfo, pro
                     repairTask.record.repair.paths,repairTask.record.repair.contract ?? null);
                 let transports=recovery.balance().transports;
                 const flow = await runRepairFlow({
+                    consensus:policy?.mode === 'consensus' ? () => consensusReceipt : undefined,
                     task:repairTask, workspace:workspaceFiles, destination:revisionOf([destination, assistantInfo.routing]),
                     fieldFeedback: !compactRepairContext && repairGrant.goal
                         ? files=>fieldRetryAdvice(files,repairGrant.goal) : undefined,
@@ -2251,7 +2258,8 @@ async function runProviderAttempt(event, requestId, assistantInfo, prompt, {diag
                 const window = isCliProvider ? await codexWindow(assistantInfo.model) : undefined;
                 const guard = owner.authorizeRepair;
                 const needsRetry = retry || retryDispatch;
-                if (guard && ((needsRetry && !await guard('retry')) || !await guard('send'))) {
+                if (guard && needsRetry && !await guard('retry')) throw new RecoveryLimitError('permission');
+                if (guard && !await guard('send')) {
                     throw new Error('Repair permissions or destination changed. No further request was sent.');
                 }
                 await context?.revalidate?.();

@@ -13,7 +13,7 @@ import os from 'node:os';
 import {createPluginTemplateFiles} from '../../src/components/editor/utils/virtualTemplates';
 import {starterGuideWithCriteria} from '../../src/utils/plugins/authoring/starterGuideMigration';
 import {stampSkillFingerprint} from '../../src/utils/sdk/pluginGuideFingerprint';
-import {createCoreTaskStore} from '../../src/utils/ai/gateway/coreTasks';
+import {createCoreTaskStore, workspaceRevision} from '../../src/utils/ai/gateway/coreTasks';
 import {openRepair, repairCommand} from '../../src/utils/ai/gateway/repairTasks';
 import {collectRepairObservations} from '../../src/utils/ai/gateway/repairObservations';
 import {testExecutionFingerprint} from '../../src/components/editor/utils/aiTestRepairProgress';
@@ -623,4 +623,21 @@ test.each(['verifier','reviewer','budget'])('unavailable %s blocks approval acro
     expect(driver.propose).toHaveBeenCalledTimes(1);
     expect(()=>repairCommand(store(),ctx,{op:'validate',token:driver.task.token,proposal:proposal(16),
         requirements:{requiredInteractionPaths:[],requiredTestRuns:[]}})).toThrow(/failed checks/);
+});
+
+test.each(['changed bytes','different dispatch'])('consensus rejects %s before staging',async mismatch=>{
+    const budget=createRecoveryBudget({provider:'ollama',adaptive:true,checkpoint:usage=>job.save({usage})});
+    driver.propose=async()=>{
+        await budget.run('peer',100,async admit=>{
+            admit(20,false,{route:'a'.repeat(64),fingerprint:'b'.repeat(64)})('response');
+            return {success:true,content:'reviewed'};
+        });
+        return proposal(16);
+    };
+    driver.consensus=()=>({id:mismatch==='different dispatch'?'old':inspect().usage.dispatch.id,
+        revision:workspaceRevision(proposal(mismatch==='changed bytes'?15:16))});
+    await expect(runRepairFlow(driver)).rejects.toThrow('selected comparison changed');
+    expect(driver.validate).not.toHaveBeenCalled();
+    expect(inspect().completed).toEqual([]);
+    expect(inspect().capturedDispatch).toBeUndefined();
 });

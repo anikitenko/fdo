@@ -357,6 +357,7 @@ export function defaultPluginIssueRepairGateway() {
                         ok: false,
                         requestSent: result?.requestSent ?? !(result?.preflight || result?.guideRecovery),
                         guideRecovery: result?.guideRecovery,
+                        repairReport: result?.repairReport,
                         requestId: request.requestId,
                         sequence: request.sequence,
                         attemptId: request.attemptId,
@@ -778,6 +779,23 @@ export function createPluginIssueRepairController({
             return persist(run);
         }
         if (event.ok === false) {
+            const report = event.repairReport;
+            if (report?.rolledBack && !report.presented && ['paused', 'blocked'].includes(report.phase)) {
+                // The gateway retained only the baseline. Keep the final evidence
+                // for inspection, never a resumable file or a Review token.
+                delete run.liveReport;
+                run.repairReport = report;
+                run.noProposal = true;
+                run.pending = [];
+                run.completed = [];
+                run.proposal = null;
+                run.checkpointToken = null;
+                run.status = 'failed';
+                run.progress = 'No safe draft retained';
+                run.history.at(-1).label = run.progress;
+                await recordTerminal(run, 'failed', 'paused');
+                return persist(run);
+            }
             const failure = classifyRepairFailure(event);
             run.history.at(-1).label = failure.kind === 'guide' ? 'SDK review requested' : failure.title;
             run.error = failure;
@@ -1064,7 +1082,7 @@ export function createPluginIssueRepairController({
             store.release?.(currentPluginKey, attempt.id);
             const previous = store.load(attempt.id);
             if (previous) {
-                Object.assign(previous, {status: 'revised', progress: 'Attempt retired',
+                Object.assign(previous, {status: 'revised', noProposal:false, progress: 'Attempt retired',
                     interrupted: false, waitingDecision: null, pendingQuestion: null, error: null});
                 store.save(attempt.id, previous);
                 if (active?.attemptId === attempt.id) active = previous;
@@ -1104,7 +1122,7 @@ export function createPluginIssueRepairController({
         async resume({issue, files: nextFiles, pluginKey: nextPlugin, reviewGuide = false} = {}) {
             currentFiles = nextFiles || currentFiles;
             if (!active) return {ok: false, error: 'No saved repair to resume.'};
-            if (!['paused', 'interrupted', 'stopped', 'failed'].includes(active.status)) return {ok: false, error: 'This repair cannot be resumed.'};
+            if (active.noProposal || !['paused', 'interrupted', 'stopped', 'failed'].includes(active.status)) return {ok: false, error: 'This repair cannot be resumed.'};
             const latest = await loadIssue(active.issueId);
             if (latest?.attempts?.at(-1)?.status === 'completed') {
                 return {ok: false, code: 'completed', error: 'The repair already finished. Open Review for the current proposal.'};
@@ -1228,7 +1246,7 @@ export function createPluginIssueRepairController({
                     taskId: run.taskId,
                     issueId: run.issueId,
                     issueNumber: run.issueNumber,
-                    action: run.stale ? 'Review context' : 'Resume',
+                    action: run.noProposal ? 'View execution' : run.stale ? 'Review context' : 'Resume',
                     progress: run.progress,
                 }];
             }

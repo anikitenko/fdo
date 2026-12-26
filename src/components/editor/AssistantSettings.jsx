@@ -23,13 +23,13 @@ export function RunApproval({policy, active, onEdit}) {
     const offer = policy.pending;
     if (!offer || !active) return null;
     const {team, value, input, stops, writes} = offer;
-    const shared = value.mode !== 'solo';
+    const shared = !offer.localApply && value.mode !== 'solo';
     const canSolo = !teamFor({...value, mode: 'solo'}, policy.assistants).problem;
-    return <FdoDialog isOpen title={shared ? 'Review sharing for this run' : 'Approve this run'} onClose={policy.cancel}
+    return <FdoDialog isOpen title={offer.localApply ? 'Apply reviewed changes?' : shared ? 'Review sharing for this run' : 'Approve this run'} onClose={policy.cancel}
         className={s.approval} icon={shared ? 'people' : 'shield'} isCloseButtonShown>
         <FdoApprovalPanel className={s.settings} bodyClassName={s.requestDetails} label="Run approval"
             primary={<FdoButton primary disabled={!!team.problem} onClick={() => offer.confirm(false)}>
-                {shared ? 'Share once & run' : 'Approve & run'}</FdoButton>}
+                {offer.localApply ? 'Recheck and apply' : shared ? 'Share once & run' : 'Approve & run'}</FdoButton>}
             actions={<>
                 <FdoButton onClick={() => {policy.cancel(); onEdit();}}>Edit settings</FdoButton>
                 <FdoButton onClick={policy.cancel}>Cancel</FdoButton>
@@ -39,16 +39,17 @@ export function RunApproval({policy, active, onEdit}) {
             <Route value={value} team={team}/>
             {team.problem && <FdoNotification intent="danger">{team.problem}</FdoNotification>}
             {!!stops.length && <p>Approve once · {stops.join(' → ')}</p>}
-            <p>{explanations[value.mode]}</p>
-            <div className={s.boundaries}>
+            {offer.localApply ? <p>Recheck draft {offer.localApply.slice(0,12)} locally and save the changes in a new snapshot. No provider request will be sent.</p> :
+                <p>{explanations[value.mode]}</p>}
+            {!offer.localApply && <div className={s.boundaries}>
                 {shared && <>
                     <strong><Icon icon="share" size={13}/>Shared for this run</strong>
                     <p>Shared steps may include filtered workspace code, SDK context, answers, diagnostics, proposed changes and any attached image. Provider charges may apply.</p>
                     <strong><Icon icon="lock" size={13}/>Private repair references stay local.</strong>
                 </>}
                 <p>{writes ? 'You selected applying checked edits. Protected actions still require approval.' : 'No permission to apply files is granted here.'}</p>
-            </div>
-            <FdoDisclosure variant="compact" summary="Review request">
+            </div>}
+            <FdoDisclosure variant="compact" summary={offer.localApply ? 'Review proposed files' : 'Review request'}>
                 <pre>{safeText(input.text, policy.assistants)}</pre>
             </FdoDisclosure>
         </FdoApprovalPanel>

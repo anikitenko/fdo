@@ -75,6 +75,7 @@ export async function validateAiWorkspaceCandidate({files, workspaceFiles, readW
         update('publishing', 'running');
         const publishing = await validatePublishingChange(workspaceFiles, candidate, checkPublishing, newPlugin, publishingReport);
         assertCurrent();
+        if (publishing.status === 'failed' && !publishing.errors.length) report.baselinePublishingFailure = true;
         update('publishing', publishing.status, publishing.detail);
         errors.push(...publishing.errors);
         update('acceptance', 'running');

@@ -14,7 +14,7 @@ export function candidateValidator({workspace, task, newPlugin = isNewPluginCrea
     return async files => {
         assertActive();
         const errors = [];
-        let checks = [], observations = [], results, coverageByTest, testTimedOut;
+        let baselinePublishingFailure, checks = [], observations = [], results, coverageByTest, testTimedOut;
         const checked = run => async (...args) => {
             if (beforeCheck) await beforeCheck('checks');
             assertActive();
@@ -47,6 +47,7 @@ export function candidateValidator({workspace, task, newPlugin = isNewPluginCrea
                 },
                 onVerification: report => {
                     if (report.observations) observations = report.observations;
+                    baselinePublishingFailure = report.baselinePublishingFailure;
                     checks = [source, ...report.checks.map(({id, label, status}) =>
                         ({id, label, status: ['pending', 'running'].includes(status) ? 'not-run' : status}))];
                 },
@@ -56,6 +57,6 @@ export function candidateValidator({workspace, task, newPlugin = isNewPluginCrea
             errors.push(error.message || 'Candidate validation failed.');
         }
         assertActive();
-        return {checks, ...(beforeCheck && {results,coverageByTest,...(testTimedOut && {testTimedOut})}), ...(observation && {observations}), errors: errors.slice(0, 8).map(error => maskPromptSecrets(String(error)).slice(0, 700))};
+        return {checks, ...(baselinePublishingFailure && {baselinePublishingFailure}), ...(beforeCheck && {results,coverageByTest,...(testTimedOut && {testTimedOut})}), ...(observation && {observations}), errors: errors.slice(0, 8).map(error => maskPromptSecrets(String(error)).slice(0, 700))};
     };
 }

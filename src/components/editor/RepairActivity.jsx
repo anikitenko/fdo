@@ -40,12 +40,13 @@ export function RepairActivity({run,report,title,running,elapsed,applied,closed,
     const step=lastMeasurement(report);
     const checks=step?.observation;
     const question=run?.pendingQuestion;
-    const resume=run && ['interrupted','paused','failed','stopped'].includes(run.status) && !run.stale;
+    const resume=run && !run.noProposal && ['interrupted','paused','failed','stopped'].includes(run.status) && !run.stale;
     const issue=run?.issueNumber;
     const action=waiting || repairAction(report,run,{applied,closed,historical,stale}) || 'Preparing a repair';
     const state=workspaceState({report,closed,applied,historical,stale:stale || run?.stale});
     const inspect=!running && !question && !!onReview && !run?.stale;
-    const primary=question && onAnswer ? <FdoButton primary disabled={!answer.trim()} onClick={()=>{
+    const primary=run?.noProposal ? <FdoButton primary data-repair-execution="" onClick={onExecution}>View execution</FdoButton> :
+        question && onAnswer ? <FdoButton primary disabled={!answer.trim()} onClick={()=>{
         onAnswer(answer.trim()); setAnswer('');
     }}>Submit answer</FdoButton> : run?.stale ? <FdoButton primary onClick={onFresh}>Start fresh brief</FdoButton> :
         resume && onResume ? <FdoButton primary onClick={()=>onResume({reviewGuide:run.error?.kind==='guide'})}>
@@ -70,11 +71,14 @@ export function RepairActivity({run,report,title,running,elapsed,applied,closed,
             run?.error ? <FdoNotification intent={run.error.kind==='guide' ? 'warning' : 'danger'}>
                 {run.error.explanation} {run.error.nextStep}
             </FdoNotification> : run?.interrupted && <span>Check the saved context before resuming. Previous consent has expired.</span>}
+        {run?.noProposal && <FdoNotification intent="warning">
+            Inspect the failed checks, then return to issue #{issue} to start a fresh brief.
+        </FdoNotification>}
         {question && onAnswer && <FdoField label={question.question}>
             <AssistantInput as="textarea" rows={2} value={answer} placeholder="Your answer" onChange={e=>setAnswer(e.target.value)}/>
         </FdoField>}
         <FdoActionBar label="Repair actions" primary={primary}>
-            <FdoButton data-repair-execution="" onClick={onExecution}>View execution</FdoButton>
+            {!run?.noProposal && <FdoButton data-repair-execution="" onClick={onExecution}>View execution</FdoButton>}
             {running && onPause && <FdoButton disabled={run?.pauseRequested} onClick={onPause}>Pause</FdoButton>}
             {running && onStop && <FdoButton variant="danger" onClick={onStop}>Stop</FdoButton>}
             {resume && onContext && <FdoButton onClick={onContext}>Review context</FdoButton>}
@@ -102,6 +106,7 @@ export function RepairExecution({report,run,title,elapsed,running,applied,closed
             {outcome && <span>Attempt {step.round} · {outcome.passed} of {outcome.total} tests passing{outcome.discarded && ' · discarded draft'}</span>}
             <span>{workspaceState({report,applied,closed,historical,stale:stale || run?.stale})}</span>
         </div>
+        {run?.noProposal && <span>Return to issue #{run.issueNumber} and choose Start fresh brief to revise the repair.</span>}
         {report?.reason==='checks' && run?.repairPolicy?.[0]?.retry===false &&
             <FdoNotification intent="warning">Retry permission was not granted. Review Agent settings before starting a fresh repair.</FdoNotification>}
         {running && <span>Pending · {report?.phase==='validate' ? 'Validation results' : 'Next candidate and checks'}</span>}

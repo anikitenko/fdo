@@ -12,18 +12,18 @@ const labels = {
 };
 const reasons = {
     context: 'Review the attachments or narrow the task to fit the available context.',
-    checks: 'Review the check results and request changes to try another repair.',
+    checks: 'Review the check results before another repair.',
     budget: 'The remaining budget cannot cover another repair. Review the saved checks or narrow the task.',
     diagnosis: 'Review the diagnosis and clarify the expected behavior before another repair.',
     unavailable: 'Some checks could not run. Restore the test environment and try again.',
-    repeat: 'The repair stopped improving. Inspect the saved checks and request changes.',
+    repeat: 'The repair stopped improving. Inspect the saved checks before another repair.',
     scope: 'Review the repair scope and protected tests before continuing.',
     stale: 'Review the workspace, assistant and permissions again.',
     question: 'Answer the pending question to continue.',
     permission: 'Review the task permissions before continuing.',
     cancelled: 'Repair stopped.',
     interrupted: 'Validation was interrupted.',
-    rejected: 'The correction failed local validation. Review the previous checks and request changes to try again.',
+    rejected: 'The correction failed local validation. Review the previous checks before trying again.',
 };
 
 const rejectionLabels = {
@@ -121,6 +121,7 @@ export function repairFeedback(report) {
 export function RepairChecks({report,execution=false}) {
     if (!report) return null;
     const checks = (report.rejected?.gates || report.gates || []).map(([id, status]) => ({id, label: labels[id] || id, status}));
+    const registryWarning=report.phase==='ready' && checks.some(check=>check.id==='publishing' && check.status==='failed');
     const content=<>
         <p>Baseline tests {report.baseline} · Attempt {report.round}</p>
         {report.search && <p>Local search across attempts · {report.search.evaluated} checked · {report.search.selected} selected
@@ -151,8 +152,8 @@ export function RepairChecks({report,execution=false}) {
         <FdoVerificationSummary report={{checks}} attemptLabel="Pre-apply checks" showUnverified/>
         {!execution && reasons[report.reason] && <p>{reasons[report.reason]}</p>}
     </>;
-    return execution ? content : <FdoDisclosure variant="compact" defaultOpen={report.phase !== 'ready'} resetKey={report.transition}
-        summary={report.phase === 'ready' ? 'Validated proposal · ready for review' : 'Repair needs attention'}>
+    return execution ? content : <FdoDisclosure variant="compact" defaultOpen={report.phase !== 'ready' || registryWarning} resetKey={report.transition}
+        summary={registryWarning ? 'Ready for local review · existing registry issue' : report.phase === 'ready' ? 'Validated proposal · ready for review' : 'Repair needs attention'}>
         {content}
     </FdoDisclosure>;
 }

@@ -3882,9 +3882,11 @@ Rules:
     }) : run();
     const latestDraft = useRef(null);
     latestDraft.current = {prompt, action, autoApply, uploadedImage, response, mentionSkills, references, reading};
-    const authorize = (start, {title = 'Workspace task', text, readOnly, writes} = {}) => policy.request({
-        title, readOnly, writes, start, onError: setError,
-        describe: () => ({text: text ?? latestDraft.current.prompt, draft: text == null ? latestDraft.current : {
+    const authorize = (start, {title = 'Workspace task', text, readOnly, writes, localApply} = {}) => policy.request({
+        title, readOnly, writes, localApply, start, onError: setError,
+        describe: () => ({text: text ?? latestDraft.current.prompt,
+            ...(localApply && {reviewRevision:currentRequestRef.current?.repairReport?.presented?.revision}),
+            draft: text == null ? latestDraft.current : {
             response: latestDraft.current.response, skills: latestDraft.current.mentionSkills, references: latestDraft.current.references, reading: latestDraft.current.reading, image: latestDraft.current.uploadedImage},
             files: validationWorkspaceKey(getAllProjectFiles()), messages: conversationRef.current.map(({bookmarked, ...turn}) => turn), selection: getSelectedCode(), target: getCurrentFilePath(),
             revision: virtualFS.fs.snapshotSwitchRevision || 0}),
@@ -3895,7 +3897,8 @@ Rules:
             return;
         }
         return run();
-    }), {title: 'Validate and apply proposal', text: response, writes: true});
+    }), {title: 'Validate and apply proposal', text: response, writes: true,
+        localApply: currentRequestRef.current?.repairReport?.presented?.candidate});
     const handleExecutePlan = () => applyCurrentProposal(executeCurrentPlan);
     const applyReviewedIssueProposal = async () => {
         if (stale) return {ok: false, error: 'The workspace changed. Request a fresh proposal before applying.'};

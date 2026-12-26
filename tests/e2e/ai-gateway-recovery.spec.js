@@ -1,3 +1,4 @@
+const {repairCheckpoint,candidateId} = require('./helpers/repairCheckpoint');
 const {test, expect, _electron: electron} = require('@playwright/test');
 const {launchElectronApp, closeElectronApp} = require('./helpers/electronApp');
 
@@ -13,7 +14,7 @@ for (const [mode,title] of [
     ['private','a weak visible pass still needs independent verification before Apply'],
     ['correct','one linked repair corrects a failing test before the developer applies it'],
     ['first-shape','a rejected first proposal earns one focused correction before review'],
-    ['reject','a rejected correction returns to blocked Review without another request'],
+    ['reject','a rejected correction preserves measured evidence without a proposal or another request'],
     ['cycle','changing wrong answers earn one distinct approach, then stop without writes'],
 ]) test(title, async () => {
     test.setTimeout(100000);
@@ -140,6 +141,8 @@ for (const [mode,title] of [
         await button('Open issue').click();
         await button('Ask AI to fix').click();
         await button('Review brief').click();
+        const version=()=>editor.evaluate(()=>window.__editorTestApi.getFileVersion('/logic.ts'));
+        const initial=await version();
         await button('Confirm linked task').click();
         if (mode==='correct') {
             // Hold the first response so the running repair cannot disappear
@@ -165,8 +168,29 @@ for (const [mode,title] of [
             }
         }
         const issue = () => editor.evaluate(async () => (await window.electron.aiCodingAgent.pluginIssues({op:'list'})).issues[0]);
-        await expect.poll(async () => (await issue()).status,{timeout:40000}).toBe('needs_review');
-        if (!await button('Apply proposed changes').isVisible()) await button('Review changes').click();
+        const noDraft = {'disagree-diagnosis':'diagnosis',denied:'checks',reject:'rejected',cycle:'repeat'}[mode];
+        await expect.poll(async () => (await issue()).status,{timeout:40000}).toBe(noDraft ? 'paused' : 'needs_review');
+        if (noDraft) {
+            const {repair}=await repairCheckpoint(app);
+            const attempts=repair.history.attempts;
+            expect(repair).toMatchObject({completed:[],applying:false,history:{best:null,reference:null},
+                flow:{phase:diagnosis?'paused':'blocked',reason:noDraft,rolledBack:true,
+                    rejected:{candidate:attempts.at(-1).candidate}}});
+            expect(repair.flow.presented).toBeUndefined();
+            const expressions=diagnosis ? ['a * b + 1','a * b + 2'] :
+                mode==='cycle' ? ['a * b + 1','a * b + 2','a * b + 3'] : ['a * b'];
+            expect(attempts.map(row=>row.candidate)).toEqual(expressions.map(expression=>
+                candidateId('/logic.ts',original.replace('a - b',expression))));
+            expect(repair.usage.requests).toBe((await app.evaluate(()=>globalThis.calls)).length);
+            expect(attempts.map(row=>[row.verdict,row.executed.filter(([,ok])=>ok).length,row.executed.length]))
+                .toEqual(Array(mode==='cycle'?3:diagnosis?2:1).fill(diagnosis?['regressed',3,5]:['unchanged',3,4]));
+            expect((await issue()).attempts.at(-1)).toMatchObject({status:'failed'});
+            expect(await read()).toBe(original);
+            expect(await version()).toBe(initial);
+            await expect(button('Resume')).toHaveCount(0);
+            await expect(button('Review changes')).toHaveCount(0);
+            await expect(button('Apply proposed changes')).toHaveCount(0);
+        } else if (!await button('Apply proposed changes').isVisible()) await button('Review changes').click();
         const capture=async (element,name)=>{
             const surface=editor.locator('[data-assistant-layout]').first();
             const expand=surface.getByRole('button',{name:'Expand',exact:true});
@@ -197,11 +221,17 @@ for (const [mode,title] of [
             await expect(timeline).toContainText('Responding model · observed-local');
             return timeline;
         };
+        if (noDraft) {
+            const timeline=await execution();
+            await expect(timeline).toContainText('Original workspace retained');
+            await expect(timeline).toContainText('Discarded draft');
+            await expect(button('Apply proposed changes')).toHaveCount(0);
+        }
         if (mode==='denied' || mode==='restore') {
             const denied=mode==='denied';
-            if (denied) await expect(button('Apply proposed changes')).toBeDisabled();
-            else await expect(button('Apply proposed changes')).toBeEnabled();
-            const timeline=await execution();
+            if (!denied) await expect(button('Apply proposed changes')).toBeEnabled();
+            else await expect(editor.getByRole('region',{name:'Agent execution'})).toContainText('Retry permission was not granted');
+            const timeline=denied ? editor.getByRole('region',{name:'Agent execution'}) : await execution();
             await expect(timeline).toContainText(denied ? 'Automatic recovery is unavailable' : 'Discarded draft');
             if (!denied) await expect(timeline).toContainText('Return to saved draft');
             await capture(timeline,denied ? 'denied-permission' : 'restored-candidate');
@@ -341,8 +371,7 @@ for (const [mode,title] of [
             expect(await read()).toBe(original);
             if (blocked) {
                 await expect(editor.getByText(/assistants disagreed/)).toBeVisible();
-                await expect(button('Apply proposed changes')).toBeDisabled();
-                await capture(await execution(),'paused-retry');
+                await capture(editor.getByRole('region',{name:'Agent execution'}),'paused-retry');
             } else {
                 expect(requests.find(r=>!r.review && r.advice)?.model).toBe('test-model');
                 if (peer) expect(requests.at(-1)).toMatchObject({review:true,model:'local-peer'});
@@ -351,13 +380,11 @@ for (const [mode,title] of [
             return;
         }
         if (mode==='cycle') {
-            await expect(button('Apply proposed changes')).toBeDisabled();
-            await button('Recovery decisions').click();
             const history = editor.getByRole('list',{name:'Repair decisions'});
             await expect(history).toContainText('Attempt 2 · Change approach');
             await expect(history).toContainText('Attempt 3 · Stop recovery');
             await expect(history).toContainText('The same checks still fail');
-            await capture(await execution(),'changed-strategy');
+            await capture(editor.getByRole('region',{name:'Agent execution'}),'changed-strategy');
             const popout=app.waitForEvent('window');
             await button('Open assistant window').click();
             const companion=await popout;
@@ -409,11 +436,13 @@ for (const [mode,title] of [
         }
         if (mode==='reject') {
             await expect(editor.getByText(/The correction failed local validation/)).toBeVisible();
-            await button('Recovery decisions').click();
             const history = editor.getByRole('list',{name:'Repair decisions'});
             await expect(history).toContainText('Correction rejected');
             await expect(history).toContainText('Last checked draft · Attempt 1');
-            await expect(button('Apply proposed changes')).toBeDisabled();
+            await button('Back to issue #1').click();
+            await button('Start fresh brief').click();
+            await expect(button('Review brief')).toBeVisible();
+            expect(await version()).toBe(initial);
             expect(await read()).toBe(original);
             expect((await issue()).attempts).toHaveLength(1);
             expect(await app.evaluate(() => globalThis.calls)).toHaveLength(2);
