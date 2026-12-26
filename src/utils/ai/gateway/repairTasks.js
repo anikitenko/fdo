@@ -1,5 +1,6 @@
 import {newTask, assertTask, workspaceRevision, sourceReferences, proposalRevision} from './coreTasks';
-import {appendRepairAttempt, historyBlocker} from './repairHistory';
+import {appendRepairAttempt, historyBlocker, measuredTests, presentationFor, retainedProposal, revisionOf, testRevision} from './repairHistory';
+import {isGeneratedTestFile} from '../../plugins/validation/generatedWorkspaceTestDiagnostics';
 import {answerPaths} from '../generation/repairDecision';
 import {sanitizeVirtualWorkspacePath} from '../../../components/editor/utils/aiCodingAgentWorkspacePath';
 
@@ -8,6 +9,17 @@ const unique = values => [...new Set(values)];
 const checks = ['types', 'build', 'tests'];
 const filesOnly = files => files.map(({path, content}) => ({path, content}));
 const token = ({id, sequence}) => ({id, sequence});
+
+// Pre-upgrade records could copy a failed first attempt into completed.
+// Never expose those bytes on inspection or claim them on resume.
+function safeSnapshot(task) {
+    const state = task?.repair;
+    const flow = state?.flow;
+    const history = state?.history;
+    if (!history || !flow || flow.staged || flow.phase === 'ready' || state.pending.length ||
+        history.best || history.reference || !state.completed.length) return task;
+    return {...task,steps:[],repair:{...state,completed:[],candidate:undefined,checks:[],outstanding:checks}};
+}
 
 function blocker(task, {workspace, files, snapshot, sdk, policy, contract}) {
     if (task.repair.contract !== contract) return 'Independent checks changed. Review a fresh repair.';
@@ -37,16 +49,13 @@ export function resumedRepairPrompt(record, summarized = false) {
 export function openRepair(store, context, options) {
     const {workspace, files, sdk, snapshot} = context;
     const key = owner(workspace);
-    let task = store.inspect(key);
+    let task = safeSnapshot(store.inspect(key));
     const save = fields => {
         const state = {...task.repair, ...fields};
-        // Bind result capture to the same atomic write as the host's candidate
-        // or saved decision. A ledger write alone never acknowledges a result.
+        // Re-saving a flow (including a stale staged draft) is not evidence
+        // that the latest provider response was consumed.
         const sent = state.usage?.dispatch;
-        if (sent?.outcome === 'response' && (fields.flow?.staged || fields.questions?.length ||
-            fields.completed?.some(file => file.path === sent.step || state.direct || fields.flow?.phase === 'ready'))) {
-            state.capturedDispatch = sent.id;
-        }
+        if (sent?.outcome === 'response' && fields.questions?.length) state.capturedDispatch = sent.id;
         task = store.save(key, {...task, repair: state, steps: state.completed.map(file => file.path),
             pending: state.pending}, task);
     };
@@ -88,7 +97,12 @@ export function openRepair(store, context, options) {
             const paths = [...completed, ...pending].map(file => file.path);
             if (paths.length !== task.repair.paths.length || new Set(paths).size !== paths.length ||
                 paths.some(path => !task.repair.paths.includes(path))) throw new Error('Saved repair order mismatch.');
-            save({completed: filesOnly(completed), pending: pending.map(file => file.path)});
+            const {usage, direct, pending:previous} = task.repair;
+            const sent = usage?.dispatch;
+            const captured = sent?.outcome === 'response' && completed.some(file =>
+                previous.includes(file.path) && (direct || file.path === sent.step));
+            save({completed: filesOnly(completed), pending: pending.map(file => file.path),
+                ...(captured && {capturedDispatch:sent.id})});
         },
     };
 }
@@ -96,10 +110,12 @@ export function openRepair(store, context, options) {
 export function repairCommand(store, context, command) {
     const key = owner(context.workspace);
     if (command.op === 'discard') return store.discard(key, command.token);
-    const task = store.inspect(key);
+    const task = safeSnapshot(store.inspect(key));
     if (command.op === 'inspect' && task?.repair?.issueAttempt) return null;
     const lostBaseline = task?.repair?.history && !task.repair.flow?.staged && !task.repair.completed.length && !task.repair.pending.length;
-    const review = lostBaseline ? 'The proposal broke a passing workspace test. Review a fresh repair.' : '';
+    const review = !lostBaseline ? '' : task.repair.history.attempts.at(-1)?.verdict === 'regressed'
+        ? 'The proposal broke a passing workspace test. Review a fresh repair.'
+        : 'No verified draft was retained. The workspace is unchanged. Review a fresh repair.';
     if (command.op === 'inspect') return task && {...task, reason: blocker(task, context) || review};
     assertTask(task, command.token);
     const reason = blocker(task, context) || historyBlocker(task, command.requirements, command.paths);
@@ -132,22 +148,43 @@ export function repairCommand(store, context, command) {
     const candidate = proposalRevision(proposal, requirements);
     const stale = historyBlocker(task, requirements ?? null);
     if (stale) throw new Error(stale);
-    if (command.op === 'validate') {
-        if (state.flow && state.flow.phase !== 'ready') throw new Error('Review the failed checks before applying.');
-        if (state.flow && workspaceRevision(proposal) !== workspaceRevision(state.completed)) {
+    if (state.flow) {
+        const {flow, history} = state;
+        if (flow.phase !== 'ready') throw new Error('Review the failed checks before applying.');
+        const current = history?.attempts.at(-1);
+        const presented = flow.presented;
+        if (!current || !presented || flow.rolledBack || current.candidate !== candidate ||
+            flow.measuredCandidate !== candidate || workspaceRevision(proposal) !== workspaceRevision(state.completed) ||
+            revisionOf(presented) !== revisionOf(presentationFor(task,current)) ||
+            (flow.reviewer && flow.reviewer.revision !== presented.revision) ||
+            (state.usage?.dispatch && (state.usage.dispatch.id !== state.capturedDispatch ||
+                state.capturedDispatch !== (flow.reviewer?.id ?? presented.response?.id))) ||
+            current.tests !== testRevision(context.files) || flow.suite !== current.suite ||
+            revisionOf(flow.independent ?? null) !== revisionOf(current.independent ?? null) ||
+            (command.reviewRevision && command.reviewRevision !== presented.revision)) {
             throw new Error('The validated proposal changed. Review a fresh repair.');
         }
+        if (command.op === 'observe' || command.op === 'issueEvidence')
+            throw new Error('The checked repair already has a validation record.');
+        if (command.op === 'apply' && (command.reviewRevision !== presented.revision ||
+            revisionOf(measuredTests(context.files, command.results)) !== presented.execution)) {
+            throw new Error('The validation evidence changed since Review. Check the complete suite again.');
+        }
+    }
+    if (command.op === 'validate') {
         if (!state.flow && candidate === state.candidate) return {...token(task), passed: state.checks};
         // Keep the latest normalized drafts, including corrections from a
         // validation retry. A supplemental manifest is host-derived on resume.
         const completed = filesOnly(proposal.filter(file => state.paths.includes(file.path)));
         // Never replace the recovery source with an unmeasured retry.
-        return {...update({candidate, completed:state.history?.best || state.history?.reference ? state.completed : completed, checks: [], outstanding: checks}), passed: []};
+        return {...update({candidate, completed:state.history ? state.completed : completed, checks: [], outstanding: checks}), passed: []};
     }
     if (command.op === 'issueEvidence' && state.issueAttempt) {
         if (workspaceRevision(proposal) !== workspaceRevision(state.completed)) throw new Error('The issue proposal changed.');
         const history = appendRepairAttempt(task, context.files, command, candidate, state.baselineChecks);
-        return history === state.history ? token(task) : update({history});
+        if (history === state.history) return token(task);
+        const retained = retainedProposal(task,history,proposal);
+        return update({history, completed:filesOnly(retained.files)});
     }
     if (command.op === 'observe') {
         const history = appendRepairAttempt(task, context.files, command, candidate, state.baselineChecks);
@@ -156,25 +193,29 @@ export function repairCommand(store, context, command) {
             return {...token(task), replay:true, retained:!!retained && retained.candidate !== candidate};
         }
         if (candidate !== state.candidate) throw new Error('The validation candidate changed.');
-        const best = history.best;
-        const completed = best ? best.files.filter(file=>state.paths.includes(file.path)) : state.completed;
         const current = history.attempts.at(-1);
-        // A first regression has no earlier proposal to restore. The original
-        // workspace is the protected baseline. Keep only the rejection facts.
-        if (!best && !history.reference && current.verdict === 'regressed') {
-            const next = update({history, completed:[], candidate:undefined, checks:[], outstanding:checks});
-            return {...next, verdict:current.verdict, baselineRetained:true};
-        }
-        // Check receipts only ever belong to the exact proposal that earned them.
-        const retained = best || history.reference;
-        const rollback = retained && retained.candidate !== candidate;
+        // Ordinary (non-adaptive) editor repairs can have no test suite.
+        // They still need a complete validation before manual Apply.
+        const validated = !state.outstanding.length && !state.contract &&
+            (current.verdict === 'unchanged' && current.executed?.every(([,passed])=>passed) ||
+             current.verdict === 'incomparable' && ![...context.files,...proposal].some(f=>isGeneratedTestFile(f.path)) &&
+             ['source','contracts','publishing','types','build'].every(id=>current.gates.some(([name,status])=>name===id && status==='passed')));
+        const retained = retainedProposal(task,history,proposal,validated);
+        const completed = filesOnly(retained.files.filter(file=>state.paths.includes(file.path)));
+        const rollback = retained.presented?.candidate !== candidate;
         const next = update({history, completed, ...(rollback && {candidate:undefined, checks:[], outstanding:checks})});
-        return {...next, verdict:current.verdict, retained:!!rollback};
+        return {...next, verdict:current.verdict, retained:rollback && !!completed.length,
+            baselineRetained:!completed.length};
     }
     if (candidate !== state.candidate) throw new Error('The validation candidate changed.');
     if (command.op === 'passed' && state.outstanding.includes(command.check)) {
         return update({checks: [...state.checks, command.check], outstanding: state.outstanding.filter(step => step !== command.check)});
     }
-    if (command.op === 'apply' && !state.outstanding.length && state.completed.length) return update({applying: true});
+    if (command.op === 'apply' && !state.outstanding.length && state.completed.length) {
+        const scoped = proposal.filter(file=>state.paths.includes(file.path));
+        if (workspaceRevision(scoped) !== workspaceRevision(state.completed))
+            throw new Error('The retained proposal changed. Review a fresh repair.');
+        return update({applying:true, approvedRevision:state.flow?.presented?.revision ?? candidate});
+    }
     throw new Error('Finish validation before applying a saved repair.');
 }

@@ -116,19 +116,31 @@ export function independentVerifier(root,workspace,paths,pinned) {
 }
 
 export function independentReady(report) {
-    return !report || report.status==='passed' || report.status==='skipped';
+    return report?.status==='passed' && report.reason==='measured' && report.criteria.length > 0 &&
+        report.criteria.every(row=>row.count > 0 && row.status==='passed');
+}
+
+// A workspace without a contract can still receive manual review. Never
+// describe that path, or an out-of-scope contract, as measured success.
+export function allowsReview(report,contract) {
+    if (!contract && (!report || (report.status==='skipped' && report.reason==='absent'))) return true;
+    return independentReady(report) && (!contract || report.revision===contract);
+}
+
+export function matchesIndependent({files,workspace,sdk,policy},report,proposal) {
+    const staged=proposal ? [...new Map([...files,...proposal].map(f=>[f.path,f])).values()] : files;
+    return report?.environment===environment(workspace,sdk,policy) && report.staged===revision(staged) &&
+        (!proposal || report.baseline===revision(files));
 }
 
 // Recompute all bindings on use, including after an editor restart and
 // after Apply. The user's approval remains a separate requirement.
 export function assertIndependentCurrent(root,context,report,proposal) {
-    const {files,workspace,sdk,policy}=context;
-    const config=readContract(root,workspace);
-    const staged=proposal ? [...new Map([...files,...proposal].map(f=>[f.path,f])).values()] : files;
+    const config=readContract(root,context.workspace);
     if (!report && !config.contract && !config.invalid) return;
-    if (!report || !independentReady(report) || config.invalid || report.revision!==config.revision ||
-        report.environment!==environment(workspace,sdk,policy) || report.staged!==revision(staged) ||
-        (proposal && report.baseline!==revision(files))) {
+    if (!report || config.invalid || !allowsReview(report,config.contract && config.revision) ||
+        !!config.contract !== independentReady(report) || report.revision!==config.revision ||
+        !matchesIndependent(context,report,proposal)) {
         throw new Error('Independent checks are stale or incomplete. Review a fresh repair before continuing.');
     }
 }
@@ -137,11 +149,16 @@ export function assertIndependentCurrent(root,context,report,proposal) {
 // separate host receipt for each ready attempt. It contains no test data.
 const receiptName = (root,workspace,attempt)=>path.join(root,'verification-receipts',digest([workspace,attempt])+'.json');
 const lifetime=7*86400000;
-export function saveIndependentReceipt(root,workspace,attempt,report) {
+const issueReceipt = z.strictObject({report:independentSchema, revision:hash, candidate:hash, execution:hash});
+function readReceipt(file) {
+    const value=JSON.parse(fs.readFileSync(file,'utf8'));
+    return value.report ? issueReceipt.parse(value) : {report:independentSchema.parse(value)};
+}
+export function saveIndependentReceipt(root,workspace,attempt,report,presented) {
     if (!attempt) return;
     const target=receiptName(root,workspace,attempt);
     // A stopped or failed recheck must never expose a previous pass.
-    if (!report || !independentReady(report) || report.reason==='absent') {
+    if (!report || !allowsReview(report) || (report.reason==='absent' && !presented)) {
         fs.rmSync(target,{force:true});
         return;
     }
@@ -152,7 +169,10 @@ export function saveIndependentReceipt(root,workspace,attempt,report) {
         const file=path.join(directory,name);
         if (Date.now()-fs.statSync(file).mtimeMs>=lifetime) fs.unlinkSync(file);
     }
-    fs.writeFileSync(target,JSON.stringify(independentSchema.parse(report)),{mode:0o600});
+    // A manual-only review also needs a durable binding when the queue moves on.
+    const value=presented ? issueReceipt.parse({report,revision:presented.revision,
+        candidate:presented.candidate,execution:presented.execution}) : independentSchema.parse(report);
+    fs.writeFileSync(target,JSON.stringify(value),{mode:0o600});
 }
 
 // Recheck the same short-lived host receipt for each lesson lookup. No
@@ -162,7 +182,7 @@ export function currentLessonReceipt(root,workspace,outcome,policy) {
     if (!proof || policy!==proof.policy || readContract(root,workspace).revision!==proof.contract) return false;
     const file=receiptName(root,workspace,outcome.issue.attempt);
     if (!fs.existsSync(file) || Date.now()-fs.statSync(file).mtimeMs>=lifetime) return false;
-    const report=independentSchema.parse(JSON.parse(fs.readFileSync(file,'utf8')));
+    const {report}=readReceipt(file);
     return report.status==='passed' && report.reason==='measured' && report.revision===proof.contract &&
         report.baseline===proof.before && report.staged===outcome.candidate && report.staged===proof.after &&
         report.environment===environment(workspace,outcome.host+'/'+outcome.sdk,policy) &&
@@ -170,11 +190,14 @@ export function currentLessonReceipt(root,workspace,outcome,policy) {
         report.criteria.filter(r=>r.baseline==='failed').length===proof.repaired;
 }
 
-export function checkIssueReceipt(root,context,attempt,proposal,expectedRevision) {
+export function checkIssueReceipt(root,context,attempt,proposal,expectedRevision,review) {
     const file=receiptName(root,context.workspace,attempt);
-    let report;
-    if (fs.existsSync(file) && Date.now()-fs.statSync(file).mtimeMs<lifetime)
-        report=independentSchema.parse(JSON.parse(fs.readFileSync(file,'utf8')));
+    const receipt=fs.existsSync(file) && Date.now()-fs.statSync(file).mtimeMs<lifetime ? readReceipt(file) : undefined;
+    const report=receipt?.report;
+    if ((review || receipt?.revision) && (!review?.revision || receipt?.revision!==review.revision ||
+        (proposal && (receipt.candidate!==review.candidate || receipt.execution!==review.execution)))) {
+        throw new Error('The reviewed proposal or test evidence changed. Review a fresh repair.');
+    }
     if (expectedRevision && report?.revision!==expectedRevision)
         throw new Error('Independent verification expired. Review a fresh repair.');
     assertIndependentCurrent(root,context,report,proposal);

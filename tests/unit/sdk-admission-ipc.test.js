@@ -5,11 +5,16 @@ import {tmpdir} from 'node:os';
 import {join} from 'node:path';
 import {editorContextAccess} from '../../src/ipc/codingMemory';
 import {repairContextFixture} from './fixtures/repairContext';
-import {createInstalledSdkValidator} from '../../src/utils/sdk/installedSdkValidation';
+import * as installedSdk from '../../src/utils/sdk/installedSdkValidation';
 import * as validation from '../../src/utils/ai/gateway/candidateValidation';
 import {usageLedger} from '../../src/utils/ai/billing/ledger';
 import {rateKey} from '../../src/utils/ai/billing/pricing';
 import {destination} from '../../src/utils/ai/gateway/providerProfile';
+import {runPluginWorkspaceTests} from '../../src/utils/plugins/runtime/pluginTestRunner';
+import {publishingFixture} from '../helpers/publishingFixture';
+import {proposalRevision, workspaceRevision} from '../../src/utils/ai/gateway/coreTasks';
+import {parseAiWorkspacePlanResponse} from '../../src/components/editor/utils/aiCodingAgentPlanResponse';
+import {install, roseContract} from '../fixtures/plugin-issues/private-contracts.cjs';
 import {revisionOf} from '../../src/utils/ai/gateway/repairHistory';
 import {app, dialog, ipcMain} from 'electron';
 import {settings} from '../../src/utils/persistence/store';
@@ -23,6 +28,11 @@ jest.mock('electron', () => ({dialog: {showMessageBox: jest.fn()}, ipcMain: {han
 // CI runs unit tests before packaging the desktop app.
 jest.mock('../../src/utils/plugins/runtime/pluginRuntimeBundle', () => ({
     getHostPluginNodeModulesPath: () => require('node:fs').realpathSync('node_modules'),
+    ensureExecutableEsbuildBinary: () => {},
+    loadHostEsbuild: () => require('esbuild'),
+}));
+jest.mock('../../src/ipc/plugin', () => ({
+    buildUsingEsbuild: files => require('esbuild').transform(files['/logic.ts'], {loader:'ts'}),
 }));
 jest.mock('electron-log/main', () => ({warn: jest.fn(), error: jest.fn(), info: jest.fn()}));
 jest.mock('../../src/utils/persistence/store', () => ({settings: {get: jest.fn()}}));
@@ -369,7 +379,7 @@ test('revoking the reviewer after its routing rejection prevents a second review
 }, 30000);
 
 test.each(['memory disabled', 'learning revoked', 'unchanged'])('native retries revalidate one memory consent, %s', async mode => {
-    const fingerprint = createInstalledSdkValidator(repairContextFixture().files).capabilities.fingerprint;
+    const fingerprint = installedSdk.createInstalledSdkValidator(repairContextFixture().files).capabilities.fingerprint;
     const {files, intent, state, targets} = repairContextFixture(fingerprint);
     const posts = [];
     const revoked = mode !== 'unchanged';
@@ -543,3 +553,238 @@ test('a terminal output limit permits the authorized compact retry', async () =>
     expect(requests[1].messages.at(-1).content).toContain('OUTPUT-LIMIT RECOVERY');
     expect(dialog.showMessageBox).not.toHaveBeenCalled();
 }, 15000);
+
+// Use the real IPC handlers, persisted host checkpoints, validator and Node
+// workspace test runner. The provider is scripted only at the HTTP boundary.
+const logic = n => 'export function add(i:number, b:number) { return i <= '+n+' ? i+b : 0; }';
+const protectedRows = Array.from({length:16}, (_,i) => ({file:'/proof.test.ts', name:'sum '+(i+1), passed:true}));
+const proof = ["import test from 'node:test';import assert from 'node:assert/strict';import {add} from './logic';",
+    ...protectedRows.map(({name},i)=>"test('"+name+"',()=>assert.equal(add("+(i+1)+",1),"+(i+2)+"));")].join('\n');
+const requirements = {requiredInteractionPaths:[], requiredTestRuns:[]};
+
+function protectedRepair(replies, {retry=true, issueAttempt, routing}={}) {
+    const workspaceId='protected-'+ ++sequence;
+    const gateway=ipcMain.handle.mock.calls.find(([channel])=>channel===AiCodingAgentChannels.GATEWAY_TASK)[1];
+    const sender=Object.assign(new EventEmitter(),{isDestroyed:()=>false});
+    const event={sender,senderFrame:{isDestroyed:()=>false,detached:false,send(channel,message) {
+        if (message.type==='repair-guard') gateway({sender},{...message,op:'confirmRepairStep',valid:true});
+    }}};
+    const prompt='Fix the addition function in /logic.ts. Preserve all passing tests.';
+    const files=Object.entries({...publishingFixture(),'logic.ts':logic(9),'proof.test.ts':proof})
+        .map(([name,content])=>({path:'/'+name,content}));
+    const context={workspaceId,workspaceFiles:files,snapshot:'before',repairPolicy:[{retry,
+        ...(routing && {mode:'reviewer',secondary:freeRouter.id})}]};
+    const file=join(temp,'core-gateway','tasks',revisionOf(['editor',workspaceId])+'.json');
+    const saved=()=>JSON.parse(readFileSync(file)).data;
+    const sends=[];
+    const local=globalThis.fetch;
+    globalThis.fetch=async(url,init)=>{
+        if (!String(url).endsWith('/api/chat')) return local(url,init);
+        sends.push(saved().repair.usage.dispatch);
+        const content=replies.shift();
+        if (!content) throw new Error('Unexpected provider request');
+        firstReply=secondReply=JSON.stringify({path:'/logic.ts',lines:[content]});
+        return local(url,init);
+    };
+    return {saved,context,sends,command:args=>gateway(event,{...context,...args}),
+        submit:resume=>plan(event,{...context,requestId:'protected-'+ ++sequence,assistantId:assistant.id,
+            prompt,repairPaths:['/logic.ts'],guardedRepair:true,routing,issueAttempt,
+            repairTask:resume ? {resume} : {request:prompt,findings:[]}})};
+}
+
+test('protected repair retains the baseline after a first regression and a restart',async()=>{
+    const task=protectedRepair([logic(6),logic(16)],{retry:false});
+    const result=await task.submit();
+    expect(result.error).toMatch(/no safe draft/i);
+    expect(task.saved().repair.history.attempts[0].verdict).toBe('regressed');
+    expect(task.saved().repair.completed).toEqual([]);
+    expect(task.sends).toHaveLength(1);
+    const again=await task.submit(result.repairToken);
+    expect(again.error).toMatch(/no safe draft/i);
+    expect(task.sends).toHaveLength(1);
+    expect(JSON.stringify(task.saved())).not.toContain(logic(6));
+    expect(task.command({op:'apply',token:again.repairToken,proposal:[{path:'/logic.ts',content:logic(6)}],requirements}).success).toBe(false);
+    const fresh=await task.submit();
+    expect(fresh.repairReport?.phase).toBe('ready');
+    expect(fresh.repairToken.id).not.toBe(result.repairToken.id);
+    expect(task.sends).toHaveLength(2);
+},30000);
+
+test.each([logic(6), logic(16).replace('i <= 16','i !== 1')])(
+    'protected repair restores the strongest draft after %s and binds Apply to the reviewed revision',async rejected=>{
+    const task=protectedRepair([logic(13),rejected,logic(15),logic(16)]);
+    const result=await task.submit();
+    const {repair}=task.saved();
+    expect(repair.history?.attempts.map(row=>row.verdict)).toEqual(['improved','regressed','improved','improved']);
+    expect(result.repairReport.phase).toBe('ready');
+    const proposal=parseAiWorkspacePlanResponse(result.content).files;
+    expect(proposal[0].content).toBe(logic(16));
+    expect(repair.flow.presented.candidate).toBe(proposalRevision(proposal,requirements));
+    expect(repair.flow.presented.response.revision).toBe(workspaceRevision(proposal));
+    const {presented, independent}=repair.flow;
+    const attempts=repair.history.attempts;
+    expect(independent).toMatchObject({status:'skipped', reason:'absent'});
+    expect(attempts.map(a=>a.executed.filter(([,pass])=>pass).length)).toEqual([13,rejected===logic(6)?6:15,15,16]);
+    expect(attempts[2].parent).toBe(attempts[0].id);
+    expect(attempts.map(a=>a.response.id)).toEqual(task.sends.map(d=>d.id));
+    expect(attempts.map(a=>a.response.revision)).toEqual([logic(13),rejected,logic(15),logic(16)]
+        .map(content=>workspaceRevision([{path:'/logic.ts',content}])));
+    expect(presented.attempt).toBe(attempts[3].id);
+    expect(repair.capturedDispatch).toBe(presented.response.id);
+    expect(repair.completed[0].content).toBe(logic(16));
+    expect(JSON.stringify(repair)).not.toContain(rejected);
+    expect(repair.usage.requests).toBe(4);
+    expect(task.sends).toHaveLength(4);
+    expect(repair.applying).toBe(false);
+    const {workspaceFiles}=task.context;
+    const {results}=await runPluginWorkspaceTests(Object.fromEntries([...workspaceFiles,...proposal].map(f=>[f.path,f.content])));
+    const input={proposal,requirements,reviewRevision:presented.revision,results};
+    let token=result.repairToken;
+    const step=(op,extra={})=>{
+        const reply=task.command({...input,token,op,...extra});
+        expect(reply.error).toBeUndefined();
+        token=reply.value;
+    };
+    step('resume');
+    step('validate');
+    for (const check of ['types','build','tests']) step('passed',{check});
+    const changed=path=>workspaceFiles.map(f=>f.path===path ? {...f,content:f.content+'\n// changed'} : f);
+    for (const extra of [
+        {proposal:[{path:'/logic.ts',content:rejected}]},
+        {workspaceFiles:changed('/logic.ts')}, {workspaceFiles:changed('/proof.test.ts')},
+        {workspaceFiles:[...workspaceFiles,{path:'/SKILL.md',content:'New guide'}]},
+        {requirements:{...requirements,requiredTestRuns:['another']}},
+        {repairPolicy:[{retry:false}]}, {reviewRevision:attempts[0].candidate},
+        {results:results.slice(1)}, {results:[{...results[0],passed:false},...results.slice(1)]},
+    ]) expect(task.command({...input,token,op:'apply',...extra}).success).toBe(false);
+    const changedSdk=jest.spyOn(installedSdk,'createInstalledSdkValidator')
+        .mockReturnValue({capabilities:{fingerprint:'other-sdk'}});
+    try { expect(task.command({...input,token,op:'apply'}).success).toBe(false); }
+    finally { changedSdk.mockRestore(); }
+    expect(task.saved().repair.applying).toBe(false);
+    step('apply');
+    expect(task.saved().repair).toMatchObject({applying:true,approvedRevision:presented.revision,usage:repair.usage});
+    expect(task.command({...input,token,op:'apply'}).success).toBe(false);
+    expect(task.sends).toHaveLength(4);
+},45000);
+
+test('protected repair cannot substitute visible passes for a failed independent contract',async()=>{
+    const task=protectedRepair([logic(16)],{retry:false});
+    install(temp,task.context.workspaceId,roseContract());
+    const result=await task.submit();
+    const {repair}=task.saved();
+    const item=repair.history.attempts[0];
+    expect(item.executed.every(([,ok])=>ok)).toBe(true);
+    expect(item.independent).toMatchObject({status:'failed',reason:'measured'});
+    expect(repair.flow.rejected).toMatchObject({candidate:item.candidate,independent:item.independent});
+    expect(repair.completed).toEqual([]);
+    const again=await task.submit(result.repairToken);
+    expect(again.success).toBe(false);
+    expect(task.command({op:'validate',token:again.repairToken,proposal:[{path:'/logic.ts',content:logic(16)}],requirements}).success).toBe(false);
+    expect(task.sends).toHaveLength(1);
+},30000);
+
+test.each(['unavailable','budget'])('protected repair cannot bypass an %s reviewer',async mode=>{
+    const posts=[];
+    const routing={enabled:true,mode:'reviewer',primary:destination(assistant),chain:[destination(freeRouter)]};
+    const task=protectedRepair([logic(16)],{routing});
+    settings.get.mockImplementation((key,fallback)=>key==='ai.coding' ? [assistant,freeRouter] :
+        key==='ai.codingRecoveryLimits' && mode==='budget' && task.sends.length ? {maxRequests:1} : fallback);
+    jest.replaceProperty(usageLedger,'rates',{[rateKey(freeRouter.provider,freeRouter.model)]:{input:0,output:0}});
+    rejectRouter(body=>posts.push(body),503);
+    const result=await task.submit();
+    const saved=task.saved().repair;
+    expect(saved.flow.phase).toBe('blocked');
+    expect(saved.flow.reason).toBe(mode==='budget'?'budget':'checks');
+    const again=await task.submit(result.repairToken);
+    expect(again.repairReport.phase).toBe('blocked');
+    expect(again.repairReport.presented).toBeUndefined();
+    expect(saved.completed).toEqual([]);
+    expect(saved.history.best).toBeNull();
+    expect(saved.history.attempts[0].verdict).toBe('blocked');
+    for (const op of ['validate','apply']) expect(task.command({op,token:again.repairToken,
+        proposal:[{path:'/logic.ts',content:logic(16)}],requirements}).success).toBe(false);
+    expect(posts).toHaveLength(mode==='budget'?0:1);
+    expect(task.sends).toHaveLength(1);
+    expect(task.saved().repair.usage.requests).toBe(1+posts.length);
+},30000);
+
+test('protected repair binds a queued manual review to the exact attempt even without an installed contract',async()=>{
+    const issueAttempt='linked-approval';
+    const task=protectedRepair([logic(16)],{issueAttempt});
+    const result=await task.submit();
+    expect(result.repairReport.phase).toBe('ready');
+    const {presented,independent}=result.repairReport;
+    expect(independent.status).toBe('skipped');
+    const proposal=task.saved().repair.completed;
+    const args={op:'checkIndependent',issueAttempt,proposal,requirements,results:protectedRows,reviewRevision:presented.revision};
+    expect(task.command(args).success).toBe(true);
+    for (const change of [{issueAttempt:'another'}, {reviewRevision:'f'.repeat(64)}, {results:protectedRows.slice(1)},
+        {proposal:[{path:'/logic.ts',content:logic(15)}]}, {repairPolicy:[{retry:false}]}]) {
+        expect(task.command({...args,...change}).success).toBe(false);
+    }
+    // Closing after Apply requires the exact resulting workspace. Undo cannot reuse it.
+    const applied=task.context.workspaceFiles.map(file=>proposal.find(item=>item.path===file.path) || file);
+    expect(task.command({...args,proposal:undefined,workspaceFiles:applied}).success).toBe(true);
+    expect(task.command({...args,proposal:undefined}).success).toBe(false);
+    install(temp,task.context.workspaceId,roseContract());
+    expect(task.command(args).success).toBe(false);
+    expect(task.sends).toHaveLength(1);
+},30000);
+
+test('protected repair keeps reviewer and author dispatches distinct through restart',async()=>{
+    const peer={...assistant,id:'review',model:'review-model'};
+    const routing={enabled:true,mode:'reviewer',primary:destination(assistant),chain:[destination(peer)]};
+    const task=protectedRepair([logic(16)],{routing});
+    settings.get.mockImplementation((key,fallback)=>key==='ai.coding' ? [assistant,peer] : fallback);
+    const local=globalThis.fetch;
+    const reviews=[];
+    globalThis.fetch=async(url,init)=>{
+        if (!String(url).endsWith('/api/chat') || JSON.parse(init.body).model!==peer.model) return local(url,init);
+        reviews.push(task.saved().repair);
+        return Response.json({message:{role:'assistant',content:'{"findings":[]}'},done:true,done_reason:'stop'});
+    };
+    const result=await task.submit();
+    expect(result.repairReport?.phase).toBe('ready');
+    expect(reviews[0].completed).toEqual([]);
+    const {presented,reviewer}=result.repairReport;
+    expect(presented.response.id).toBe(task.sends[0].id);
+    expect(reviewer).toEqual({id:reviews[0].usage.dispatch.id,revision:presented.revision});
+    expect(task.saved().repair).toMatchObject({usage:{requests:2},capturedDispatch:reviewer.id,applying:false});
+    const again=await task.submit(result.repairToken);
+    expect(again.repairReport.presented).toEqual(presented);
+    expect(task.command({op:'validate',proposal:task.saved().repair.completed,token:again.repairToken,
+        requirements,reviewRevision:presented.revision}).success).toBe(true);
+    expect(task.sends).toHaveLength(1);
+    expect(reviews).toHaveLength(1);
+    expect(dialog.showMessageBox).not.toHaveBeenCalled();
+},30000);
+
+test.each([true,false])('protected repair distinguishes a measured independent pass from an unsupported scope, matches=%s',async matches=>{
+    const task=protectedRepair([logic(16)],{retry:false});
+    const suite={...roseContract(),path:matches?'/logic.ts':'/another.ts',
+        criteria:[{name:'Additional sum',kind:'boundary',cases:[[[14,12],26]]}]};
+    install(temp,task.context.workspaceId,suite);
+    const result=await task.submit();
+    const {repair}=task.saved();
+    const item=repair.history.attempts[0];
+    const input={op:'validate',token:result.repairToken,proposal:[{path:'/logic.ts',content:logic(16)}],
+        requirements,reviewRevision:repair.flow.presented?.revision};
+    if (matches) {
+        expect(item.independent).toMatchObject({status:'passed',reason:'measured',
+            baseline:workspaceRevision(task.context.workspaceFiles),
+            staged:workspaceRevision(task.context.workspaceFiles.map(f=>f.path==='/logic.ts'?input.proposal[0]:f))});
+        expect(repair.flow.phase).toBe('ready');
+        const validation=task.command(input);
+        expect(validation.success).toBe(true);
+        install(temp,task.context.workspaceId,{...suite,seed:suite.seed+1});
+        expect(task.command({...input,token:validation.value,op:'apply',results:protectedRows}).error).toMatch(/stale|changed/i);
+    } else {
+        expect(item.independent).toMatchObject({status:'skipped',reason:'outside'});
+        expect(repair.flow.phase).not.toBe('ready');
+        expect(repair.completed).toEqual([]);
+        expect(task.command(input).success).toBe(false);
+    }
+    expect(task.sends).toHaveLength(1);
+    expect(task.saved().repair.applying).toBe(false);
+},30000);

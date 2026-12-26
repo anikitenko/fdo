@@ -1,5 +1,5 @@
 import {behaviorSchema, describeFailure} from './repairBehavior';
-import {independentSchema, independentReady} from './independentVerification';
+import {independentSchema, allowsReview, matchesIndependent} from './independentVerification';
 import {stampSkillFingerprint} from '../../sdk/pluginGuideFingerprint';
 import {starterGuideWithCriteria} from '../../plugins/authoring/starterGuideMigration';
 import {readPluginAcceptanceCriteria} from '../../plugins/authoring/pluginAcceptanceCriteria';
@@ -7,7 +7,7 @@ import {parse} from '@babel/parser';
 import generatorModule from '@babel/generator';
 import {createHash} from 'node:crypto';
 import {z} from 'zod';
-import {compareTestExecutions, indexTestExecutions} from '../../../components/editor/utils/aiTestRepairProgress';
+import {compareTestExecutions, indexTestExecutions, testExecutionFingerprint} from '../../../components/editor/utils/aiTestRepairProgress';
 import {isGeneratedTestFile} from '../../plugins/validation/generatedWorkspaceTestDiagnostics';
 import {fingerprintWorkspaceFiles} from '../../../components/editor/utils/workspaceFingerprint';
 import {collectRepairObservations, RepairObservation} from './repairObservations';
@@ -23,10 +23,16 @@ export const repairReceipt = z.strictObject({
     respondent:key.nullable().optional(), unstable:z.boolean().optional(), localEdit:z.boolean().optional(),
     route:key.nullable(), cost:z.number().nonnegative().nullable(), elapsed:count.nullable(), requests:count.nullable(),
 });
-const protectedChecks = {id:key, candidate:key, executed:checks, passedGates:z.array(RepairObservation.shape.stage)};
+export const capturedResponse = z.strictObject({id:z.uuid(), revision:key});
+export const presentation = z.strictObject({
+    attempt:key, candidate:key, revision:key, tests:key, execution:key, suite:z.string().optional(),
+    response:capturedResponse.optional(),
+});
+const protectedChecks = {presentation:presentation.optional(), id:key, candidate:key, executed:checks, passedGates:z.array(RepairObservation.shape.stage)};
 const repairMethod = z.enum(['initial','correct','change','restore','decompose']);
 const attempt = z.strictObject({
     id:key, parent:key.nullable(), candidate:key, tests:key, strategy, verdict,
+    suite:z.string().optional(), response:capturedResponse.optional(),
     independent:independentSchema.optional(), shape:key.optional(), family:key.optional(),
     method:repairMethod.optional(), behavior:behaviorSchema.optional(),
     executed:checks.nullable(), gates:z.array(z.tuple([RepairObservation.shape.stage, RepairObservation.shape.outcome])),
@@ -46,7 +52,7 @@ export const repairHistorySchema = proposal => z.strictObject({
         method:repairMethod.optional(), behavior:behaviorSchema.optional(), family:key.optional(), executed:z.boolean()})).optional(),
 });
 
-const testRevision = files => revisionOf(files.filter(file => isGeneratedTestFile(file.path))
+export const testRevision = files => revisionOf(files.filter(file => isGeneratedTestFile(file.path))
     .map(({path,content}) => [path,content]).sort(([a],[b]) => a < b ? -1 : a > b ? 1 : 0));
 // Review SKILL.md and resume authorizes only the installed SDK stamp and
 // the starter's own test mapping. An arbitrary model-authored guide, even
@@ -150,6 +156,28 @@ export function repairShape(files) {
     }).sort(([a],[b])=>a.localeCompare(b)));
 }
 
+// The attempt describes the measured bytes. A rollback can present a different
+// attempt, or no draft at all when only the workspace baseline is safe.
+export function presentationFor(task, item) {
+    const {sdk, policy, contract} = task.repair;
+    const {id, candidate, tests, executed, suite, response, independent, gates, verdict} = item;
+    const execution = revisionOf(executed);
+    const revision = revisionOf([task.id, task.revision, task.request, task.answers, scopeRevision(task.repair),
+        task.repair.baselineChecks, sdk, policy, contract, id, item.parent, candidate, tests,
+        execution, suite, gates, verdict, response, independent && independentSchema.parse(independent)]);
+    return {attempt:id, candidate, revision, tests, execution, suite, response};
+}
+
+export function retainedProposal(task, history, proposal, ready = false) {
+    const latest = history.attempts.at(-1);
+    if (ready || latest.verdict === 'reference' || latest.verdict === 'improved') {
+        return {files:proposal, presented:presentationFor(task, latest)};
+    }
+    if (history.best) return {files:history.best.files, presented:history.best.presentation};
+    if (history.reference) return {files:task.repair.completed, presented:history.reference.presentation};
+    return {files:[], presented:undefined};
+}
+
 export function appendRepairAttempt(task, files, command, candidate, baselineChecks) {
     const {proposal, requirements, dispatchId, observations, results, receipt} = command;
     if (typeof dispatchId !== 'string' || !dispatchId) throw new Error('A repair dispatch identifier is required.');
@@ -178,13 +206,20 @@ export function appendRepairAttempt(task, files, command, candidate, baselineChe
     const comparable = tests===history.tests && !!executed && !!changed.length &&
         !(changed.some(file=>file.path==='/SKILL.md') && !approvedMigration(state,files,proposal));
     const verified = comparable && passesRequiredGates(gates,executed,measured,results,files,merged,history.best || history.reference);
-    const decision = !comparable ? 'incomparable' :
-        (command.independent?.reason!=='suite' && !independentReady(command.independent)) || !verified ? 'blocked' : compare(history,executed);
+    // Pending private checks may retain partial public progress only while
+    // the protected suite itself still has failures.
+    const evidence = command.independent;
+    const waitingForSuite = evidence?.reason==='suite' && evidence.status==='blocked' && executed?.some(([,ok])=>!ok);
+    const bound = !state.contract || (evidence?.revision===state.contract &&
+        matchesIndependent({workspace:task.workspace,files,sdk:state.sdk,policy:state.policy},evidence,proposal));
+    const allowed = bound && (waitingForSuite || allowsReview(evidence,state.contract));
+    const decision = !comparable ? 'incomparable' : !allowed || !verified ? 'blocked' : compare(history,executed);
     const repeated = failures.length > 0 && history.attempts.findLast(item=>item.strategy===feature &&
         item.failures.length===failures.length && item.failures.every((value,i)=>value===failures[i]));
     const dispatch = receipt || (!history.total && state.receipt);
     const item = {
         id, parent:history.best?.id ?? history.reference?.id ?? null, candidate, tests, strategy:feature,
+        suite:testExecutionFingerprint(results) || undefined, response:state.flow?.response,
         independent:command.independent, shape:repairShape(proposal), method:command.method || 'initial',
         family:revisionOf(command.independent?.status==='failed'
             ? command.independent.criteria.map(row=>row.status) : measured.filter(row=>row.outcome==='failed').map(row=>
@@ -196,7 +231,7 @@ export function appendRepairAttempt(task, files, command, candidate, baselineChe
         item.behavior = describeFailure(history,item,command.focus);
     }
     const passedGates = gates.filter(([id,status])=>id!=='tests' && status==='passed').map(([id])=>id);
-    const checkpoint = {id,candidate,executed,passedGates};
+    const checkpoint = {id,candidate,executed,passedGates,presentation:presentationFor(task,item)};
     const best = decision === 'improved' ? {...checkpoint,files:proposal.map(({path,content})=>({path,content}))} : history.best;
     const attempts = [...history.attempts,item];
     // Bound rejection data by serialized size independently of the retry budget.

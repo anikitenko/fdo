@@ -78,7 +78,7 @@ function RepairEvidence({evidence}) {
 
 const explanationsByReason = {
     absent:'No trusted reference cases are installed. Check the expected behavior manually before accepting this repair.',
-    outside:'The installed contract covers another file. Verify this change manually.',
+    outside:'The installed contract covers another file. Review the scope and run the matching checks.',
     suite:'The protected suite must pass unchanged before independent checks can run.',
     invalid:'The local verification contract is invalid. Repair it and request a fresh check.',
     runtime:'A run exceeded its limits or could not run in isolation. Review the contract and retry.',
@@ -112,15 +112,15 @@ function IndependentChecks({evidence}) {
 }
 
 export function repairFeedback(report) {
-    if (report.independent?.status==='failed') return 'The visible suite passed but independent checks failed. Preserve passing behavior and address the full acceptance criteria.';
-    const failed = report.gates.filter(([, status]) => status === 'failed').map(([id]) => labels[id] || id);
+    if ((report.rejected?.independent || report.independent)?.status==='failed') return 'The visible suite passed but independent checks failed. Preserve passing behavior and address the full acceptance criteria.';
+    const failed = (report.rejected?.gates || report.gates).filter(([, status]) => status === 'failed').map(([id]) => labels[id] || id);
     return 'Fix ' + (failed.length ? failed.join(', ') : 'the remaining verification failures') +
         '. Preserve passing behavior and all existing test assertions.';
 }
 
 export function RepairChecks({report,execution=false}) {
     if (!report) return null;
-    const checks = (report.gates || []).map(([id, status]) => ({id, label: labels[id] || id, status}));
+    const checks = (report.rejected?.gates || report.gates || []).map(([id, status]) => ({id, label: labels[id] || id, status}));
     const content=<>
         <p>Baseline tests {report.baseline} · Attempt {report.round}</p>
         {report.search && <p>Local search across attempts · {report.search.evaluated} checked · {report.search.selected} selected
@@ -130,7 +130,9 @@ export function RepairChecks({report,execution=false}) {
         {!!report.search?.timedOutDrafts && <p>Tests timed out on a draft. Local search restarted from the saved checkpoint.</p>}
         {!!report.search?.synthesized && <p>Whole-function alternatives · {report.search.synthesized} checked · {report.search.algorithmSelections} selected
             {report.search.lastAlgorithm && <> · Last selection used {report.search.lastAlgorithm}</>}</p>}
-        {!execution && report.rolledBack && <p>An earlier draft is shown. These checks describe the discarded attempt.</p>}
+        {!execution && report.presented && <p>Draft <code>{report.presented.candidate.slice(0,12)}</code></p>}
+        {!execution && report.rolledBack && <p>{report.presented ? 'An earlier draft is shown.' : 'The original workspace was retained.'}
+            {' '}These checks describe the discarded attempt <code>{report.rejected?.candidate.slice(0,12)}</code>.</p>}
         {!execution && report.measured && <p>{report.retained} still passing · {report.fixed} fixed · {report.broken} newly failing · {report.remaining} failing in total</p>}
         {execution && reasons[report.reason] && <p>{reasons[report.reason]}</p>}
         {report.application && <FdoDisclosure variant="compact" summary="Reviewed knowledge">
@@ -143,7 +145,7 @@ export function RepairChecks({report,execution=false}) {
         </FdoDisclosure>}
         <ProposalRejections report={report}/>
         <RepairEvidence evidence={report.evidence}/>
-        <IndependentChecks evidence={report.independent}/>
+        <IndependentChecks evidence={report.rejected ? report.rejected.independent : report.independent}/>
         <RepairDiagnosis report={report}/>
         <RecoveryDecisions report={report} execution={execution}/>
         <FdoVerificationSummary report={{checks}} attemptLabel="Pre-apply checks" showUnverified/>

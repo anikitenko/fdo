@@ -883,8 +883,12 @@ export function createPluginIssueRepairController({
             policies.set(taskId, read);
             return () => { if (policies.get(taskId) === read) policies.delete(taskId); };
         },
-        async validateForReview(run, checkSnapshot = true) {
+        async validateForReview(run, checkSnapshot = true, issue) {
             if (!run?.repairReport) return;
+            if (issue) {
+                const stale = staleReason(run, {issue,files:getFiles?.() || currentFiles,pluginKey:currentPluginKey});
+                if (stale) throw new Error(stale);
+            }
             if (!samePolicy(run)) throw new Error('Task permissions changed. Review a fresh brief.');
             if (run.repairReport.phase !== 'ready') throw new Error('Resolve the repair checks before applying.');
             if (checkSnapshot && run.snapshotVersion !== getSnapshot()) throw new Error('Snapshot changed. Request a fresh proposal.');

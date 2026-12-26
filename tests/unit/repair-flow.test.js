@@ -210,7 +210,13 @@ test('a regression retains the best candidate and labels discarded evidence',asy
     const result = await runRepairFlow(driver);
     expect(result.report).toMatchObject({phase:'blocked',rolledBack:true,broken:3,reason:'repeat'});
     expect(result.files).toEqual(proposal(13));
-    expect(inspect().history.total).toBe(2);
+    const {history,flow}=inspect();
+    expect(history.total).toBe(2);
+    expect(flow.presented).toEqual(history.best.presentation);
+    expect(flow.presented.candidate).toBe(history.attempts[0].candidate);
+    expect(flow.rejected.candidate).toBe(history.attempts[1].candidate);
+    expect(flow.suite).toBe(testExecutionFingerprint(rows(13)));
+    expect(flow.rejected.suite).toBe(testExecutionFingerprint(rows(6)));
 });
 
 test('approval requires exact checked bytes and a new round of checks',async ()=>{
@@ -553,4 +559,68 @@ test('field checks see the measured failed draft only and do not grant success',
     expect(driver.fieldFeedback).toHaveBeenCalledWith(proposal(13));
     expect(driver.propose.mock.calls[1][0].feedback).toContain('Check the input role independently.');
     expect(outcome.files).toEqual(proposal(16));
+});
+
+test('a first regression retains the baseline across restart and cannot be applied',async()=>{
+    driver.propose.mockResolvedValue(proposal(6));
+    driver.canRecover=()=> 'checks';
+    const result=await runRepairFlow(driver);
+    const state=inspect();
+    driver.task=openRepair(store(),ctx,{...options,resume:job.token});
+    const again=await runRepairFlow(driver);
+    expect(state.completed).toEqual([]);
+    expect(result.files).toEqual([]);
+    expect(again).toEqual(result);
+    expect(state.history.best).toBeNull();
+    const [rejected]=state.history.attempts;
+    expect(rejected.verdict).toBe('regressed');
+    expect(rejected.executed.filter(([,ok])=>ok)).toHaveLength(6);
+    expect(again.report).toMatchObject({phase:'blocked',rolledBack:true,rejected:{candidate:rejected.candidate}});
+    expect(again.report.presented).toBeUndefined();
+    expect(driver.propose).toHaveBeenCalledTimes(1);
+    expect(JSON.stringify(inspect())).not.toContain(proposal(6)[0].content);
+    for (const op of ['validate','apply']) expect(()=>repairCommand(store(),ctx,{op,token:driver.task.token,
+        proposal:proposal(6),requirements:{requiredInteractionPaths:[],requiredTestRuns:[]}})).toThrow(/failed checks/);
+});
+
+test('resaving an old staged candidate cannot acknowledge a newer response for the same path',async()=>{
+    const budget=createRecoveryBudget({provider:'ollama',adaptive:true,checkpoint:usage=>job.save({usage})});
+    const respond=content=>budget.run('/logic.ts',100,async admit=>{
+        admit(20,false,{route:'a'.repeat(64),fingerprint:'b'.repeat(64)});
+        return {success:true,content};
+    });
+    driver.propose=async()=>{await respond('first response'); return proposal(13);};
+    driver.validate.mockRejectedValueOnce(new Error('interrupted'));
+    await expect(runRepairFlow(driver)).rejects.toThrow('interrupted');
+    const {flow,capturedDispatch}=inspect();
+    expect(flow.response.id).toBe(capturedDispatch);
+    await respond('different response');
+    const newer=inspect().usage.dispatch;
+    expect(newer.id).not.toBe(capturedDispatch);
+    job.save({flow});
+    const saved=inspect();
+    expect(saved.capturedDispatch).toBe(capturedDispatch);
+    expect(saved.usage).toMatchObject({requests:2,dispatch:newer});
+    const restored=createRecoveryBudget({provider:'ollama',adaptive:true,saved:saved.usage,
+        capturedDispatch:saved.capturedDispatch});
+    await expect(restored.reconcile({staged:true,confirm:async()=>false})).rejects.toThrow(/not saved/);
+    await expect(restored.run('other',100,jest.fn())).rejects.toMatchObject({pause:true});
+});
+
+test.each(['verifier','reviewer','budget'])('unavailable %s blocks approval across reload',async mode=>{
+    driver.propose.mockResolvedValue(proposal(16));
+    const hash='a'.repeat(64);
+    driver.review=jest.fn(async()=>{throw Object.assign(Error('unavailable'),mode==='budget'?{code:'AI_RECOVERY_LIMIT'}:{});});
+    if (mode==='verifier') driver.independent=async()=>({revision:hash,baseline:hash,staged:hash,environment:hash,
+        status:'inconclusive',reason:'runtime',criteria:[]});
+    const stopped=await runRepairFlow(driver);
+    driver.task=openRepair(store(),ctx,{...options,resume:job.token});
+    const again=await runRepairFlow(driver);
+    expect(again).toEqual(stopped);
+    expect(again.report.phase).not.toBe('ready');
+    expect(again.files).toEqual([]);
+    expect(driver.review).toHaveBeenCalledTimes(mode==='verifier'?0:1);
+    expect(driver.propose).toHaveBeenCalledTimes(1);
+    expect(()=>repairCommand(store(),ctx,{op:'validate',token:driver.task.token,proposal:proposal(16),
+        requirements:{requiredInteractionPaths:[],requiredTestRuns:[]}})).toThrow(/failed checks/);
 });

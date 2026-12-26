@@ -37,6 +37,7 @@ export function workspaceState({applied,closed,historical,report,stale}) {
     if (closed) return 'Verified and closed';
     if (applied) return 'Applied · verification pending';
     if (stale) return 'Workspace changed · review again';
+    if (report?.rolledBack && report.rejected && !report.presented) return 'Original workspace retained · no safe draft';
     if (report?.rolledBack) return 'Earlier draft retained · workspace unchanged';
     if (report?.phase==='ready') return 'Saved proposal · workspace unchanged';
     return 'Workspace unchanged';

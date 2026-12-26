@@ -3920,7 +3920,7 @@ Rules:
         setError(null);
         setCheckingProposal(true);
         try {
-            await repairController.validateForReview?.(run);
+            await repairController.validateForReview?.(run, true, latest.issue);
             const result = await executePlanResponse(formatRepairProposal(files), {
                 allowValidationRetry: false, allowTestRetry: false, allowProgressTestRetry: false,
                 allowProblemsRetry: false, protectTests: true, reviewedIssue: latest.issue,
@@ -4118,7 +4118,8 @@ Rules:
         if (prepared.repair) stagePendingFiles(formatPlanFiles(files));
         const requiredInteractionPaths=currentRequestRef.current?.requiredInteractionPaths||[];
         const checkedDraft = reviewedRun?.repairReport || savedRequest?.repairReport;
-        const candidate = {proposal: files.map(({path, content}) => ({path, content})), requirements: {requiredInteractionPaths, requiredTestRuns}};
+        const candidate = {proposal: files.map(({path, content}) => ({path, content})), requirements: {requiredInteractionPaths, requiredTestRuns},
+            reviewRevision:checkedDraft?.presented?.revision};
         const validation = savedRequest && await saveRepairStep(savedRequest, {op: 'validate', ...candidate});
         const pluginValidation = validateGeneratedPluginFiles(files, {workspaceFiles: existingWorkspaceFiles,requiredInteractionPaths});
         pluginValidation.errors.push(...getExplicitQuotedAssignmentViolations(originalPrompt, files, requestMeta.targetFilePath || ""));
@@ -4339,9 +4340,9 @@ Rules:
         }
 
         if (reviewedIssue) {
-            await repairController?.validateForReview?.(reviewedRun, false);
+            await repairController?.validateForReview?.(reviewedRun, false, reviewedIssue);
             if (checkedDraft) await gatewayTask({op:'checkIndependent', issueAttempt:repairBrief.attemptId,
-                repairPolicy:reviewedRun.repairPolicy, proposal:candidate.proposal,
+                repairPolicy:reviewedRun.repairPolicy, ...candidate, results,
                 expectedRevision:checkedDraft.independent?.reason==='absent' ? undefined : checkedDraft.independent?.revision});
             const current = await defaultPluginIssuesClient().command({op: 'get', id: reviewedIssue.id});
             if (!current?.ok || current.issue.revision !== reviewedIssue.revision ||
@@ -4350,7 +4351,7 @@ Rules:
             }
         }
         if (savedRequest) {
-            await saveRepairStep(savedRequest, {op: 'apply', ...candidate});
+            await saveRepairStep(savedRequest, {op: 'apply', ...candidate, results});
             prepared.assertCurrent?.();
         }
         const folders = new Set();
@@ -7251,6 +7252,7 @@ ${problemsContext}`);
                     if (run?.repairReport || repairBrief.repairReport) {
                         const reference=evidence || repairBrief.repairReport?.independent;
                         await gatewayTask({op:'checkIndependent', issueAttempt:repairBrief.attemptId,repairPolicy:run?.repairPolicy,
+                            reviewRevision:(run?.repairReport || repairBrief.repairReport)?.presented?.revision,
                             expectedRevision:reference?.reason==='absent' ? undefined : reference?.revision});
                     }
                 }}

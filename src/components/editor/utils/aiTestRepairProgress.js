@@ -4,7 +4,7 @@ import {fingerprintText} from './workspaceFingerprint';
 // advanced. Never copy test titles or diagnostics into task presentation state.
 export function testExecutionFingerprint(results) {
     const entries = indexTestExecutions(results);
-    return entries ? fingerprintText(JSON.stringify([...entries.keys()].sort())) : null;
+    return entries ? fingerprintText(JSON.stringify([...entries].sort(([a],[b]) => a < b ? -1 : a > b ? 1 : 0))) : null;
 }
 
 // A complete execution has one result per identity. A newly passing case

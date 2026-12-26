@@ -1,7 +1,7 @@
 import {classifyProposal} from './proposalFailure.cjs';
 import {diagnosisFeedback, diagnosisInput, shouldDiagnose} from './repairDiagnosis';
 import {collectRepairObservations} from './repairObservations';
-import {independentReady} from './independentVerification';
+import {allowsReview} from './independentVerification';
 import {rankStrategies} from './repairRanking';
 import {budgetDelta, repairOptions, strategyInstruction} from './adaptiveRepair';
 import {semanticTrace,semanticAdvice} from './semanticRepair.cjs';
@@ -9,9 +9,8 @@ import {identifyDomain, exploreDomain} from './domainRepair';
 import {exploreRepair} from './repairCandidates';
 import {behaviorFeedback} from './repairBehavior';
 import {focusedFailure, focusEdit, publicControls} from './repairExamples';
-import {testExecutionFingerprint} from '../../../components/editor/utils/aiTestRepairProgress';
-import {proposalRevision} from './coreTasks';
-import {appendRepairAttempt, approvedMigration, measuredTests, revisionOf, testIdentity} from './repairHistory';
+import {proposalRevision, workspaceRevision} from './coreTasks';
+import {appendRepairAttempt, approvedMigration, measuredTests, retainedProposal, revisionOf, testIdentity} from './repairHistory';
 import {isGeneratedTestFile} from '../../plugins/validation/generatedWorkspaceTestDiagnostics';
 
 // Only the host owns the checkpoint. Neither the renderer nor the provider
@@ -69,7 +68,21 @@ export async function runRepairFlow({task, workspace, destination, assertActive,
     let flow = saved.flow || {round:0, destination, baseline:'pending', gates:[], ...zero};
     const transition = (phase, patch = {}, repair = {}) => {
         const transition = revisionOf([task.record.id, task.record.sequence + 1, phase]);
+        const previous = flow;
         flow = {...flow, phase, transition, reason:undefined, ...patch};
+        // Keep the evidence for the discarded round out of the presented
+        // draft's suite and independent receipt. Strategy selection still
+        // operates on the just-measured attempt.
+        if (patch.rolledBack) {
+            flow.rejected = {candidate:patch.measuredCandidate, gates:patch.gates, suite:patch.suite, independent:patch.independent};
+            flow.gates = patch.presented && patch.presented.attempt===previous.presented?.attempt ? previous.gates : [];
+            flow.suite = patch.presented?.suite;
+            flow.independent = repair.history.attempts.find(row=>row.id===patch.presented?.attempt)?.independent;
+        } else if (patch.rolledBack === false) flow.rejected = undefined;
+        if (!flow.staged) {
+            flow.stagedRevision = undefined;
+            flow.response = undefined;
+        }
         if (phase!=='recover' && flow.diagnosis?.status==='pending') {
             Object.assign(flow,{diagnosis:{...flow.diagnosis,status:'interrupted'}},
                 decision({action:'pause',cause:'uncertain'},flow,task.record.repair.history));
@@ -90,10 +103,10 @@ export async function runRepairFlow({task, workspace, destination, assertActive,
         // Preserve an attempt's own measurements even after restoring an earlier draft.
         const observation=latest && measurements.measured!==undefined && cause!=='rejected' ? {
             ...(comparable && {passed:checks.filter(([,ok])=>ok).length,total:checks.length}),
-            discarded:!!measurements.rolledBack,model:latest.model,omitted:latest.omitted,unstable:!!latest.unstable,
+            candidate:latest.candidate,discarded:!!measurements.rolledBack,model:latest.model,omitted:latest.omitted,unstable:!!latest.unstable,
         } : undefined;
         const entry = {round:flow.round, action,cause,observation,...(ranking && {ranking}),remaining:measurements.remaining,broken:measurements.broken,
-            independentFailures:measurements.independent?.criteria.filter(row=>row.status==='failed').length,
+            independentFailures:(measurements.rejected?.independent || measurements.independent)?.criteria.filter(row=>row.status==='failed').length,
             checkpoint:checkpoint>=0 && checkpoint!=null ? checkpoint+1 : undefined,
             behavior:history?.attempts.at(-1)?.behavior,delta,forecast};
         return {balance,admissions:budget?.audit(),decisions:[...(flow.decisions || []),entry].slice(-64)};
@@ -106,7 +119,7 @@ export async function runRepairFlow({task, workspace, destination, assertActive,
     const finish = () => ({files:task.record.repair.completed, report:summary(flow)});
     const hasTests = workspace.some(file => isGeneratedTestFile(file.path));
     if (flow.destination !== destination) throw new Error('The approved destination changed. Review a fresh repair.');
-    if (saved.flow && !flow.staged && !saved.pending.length && saved.completed.length) {
+    if (saved.flow && !flow.staged && !saved.pending.length && (saved.completed.length || saved.history)) {
         await guard('read');
         // Recovery may have been interrupted after recording the earlier
         // candidate. Never turn reopening Review into a new provider request.
@@ -156,7 +169,10 @@ export async function runRepairFlow({task, workspace, destination, assertActive,
         while (true) {
             const resumed = !!flow.staged;
             let files = flow.staged;
+            if (files && flow.stagedRevision && flow.stagedRevision !== workspaceRevision(files))
+                throw Object.assign(new Error('The staged repair changed. Review a fresh repair.'), {pause:true});
             if (!files) {
+                const previousSend = task.record.repair.usage?.dispatch?.id;
                 await guard(feedback ? 'retry' : 'draftFiles');
                 if (rankingValid && !rankingValid()) {
                     transition('paused',{reason:'stale'});
@@ -227,7 +243,13 @@ export async function runRepairFlow({task, workspace, destination, assertActive,
                 }
                 rejectedKinds.clear();
                 // A crash here resumes validation of these exact bytes.
-                transition('validate', {staged:files}, {pending:[], receipt:receipt()});
+                const sent = task.record.repair.usage?.dispatch;
+                const stagedRevision = workspaceRevision(files);
+                const response = sent?.status === 'completed' && sent.outcome === 'response' &&
+                    sent.id !== previousSend && scope.includes(sent.step) ? {id:sent.id, revision:stagedRevision} : undefined;
+                transition('validate', {staged:files, stagedRevision, response}, {
+                    pending:[], receipt:receipt(), ...(response && {capturedDispatch:response.id}),
+                });
             } else transition('validate');
             await guard('checks');
             let result = await checked(()=>validate(cleanFiles(files), guard, flow.dispatch));
@@ -275,7 +297,7 @@ export async function runRepairFlow({task, workspace, destination, assertActive,
                     // A local transformation is not evidence for ranking a model's
                     // response. Persist the exact bytes before independent review.
                     const receipt = task.record.repair.receipt;
-                    transition('validate',{staged:files,search:counts},
+                    transition('validate',{staged:files,stagedRevision:workspaceRevision(files),search:counts},
                         search.best && receipt ? {receipt:{...receipt,localEdit:true}} : {});
                 }
             }
@@ -314,7 +336,7 @@ export async function runRepairFlow({task, workspace, destination, assertActive,
             const measurements = {
                 application,
                 ...difference(state.baselineChecks, attempt.executed), independent:evidence, gates, rolledBack:false,
-                measured:Boolean(attempt.executed), suite:testExecutionFingerprint(result.results) || undefined,
+                measured:Boolean(attempt.executed), suite:attempt.suite, measuredCandidate:candidate,
             };
             const invalidEvidence = attempt.executed && state.baselineChecks && (
                 attempt.executed.length!==state.baselineChecks.length ||
@@ -328,27 +350,40 @@ export async function runRepairFlow({task, workspace, destination, assertActive,
             const changedGuide = guide && !migrated && guide.content !== workspace.find(file => file.path === guide.path)?.content;
             const comparable = !hasTests || ['unchanged','improved'].includes(attempt.verdict);
             const timedOut = budget?.balance().remainingMs===0;
-            const ready = independentReady(evidence) && !timedOut && !missing && !changedGuide && !changedTest && !result.errors.length && comparable &&
+            const reviewable = allowsReview(evidence,state.contract);
+            const ready = reviewable && (!hasTests || suitePassed) && !timedOut && !missing && !changedGuide && !changedTest && !result.errors.length && comparable &&
                 !gates.some(([,status]) => status === 'failed') &&
                 ['source','contracts','publishing','types','build', ...(hasTests ? ['tests'] : [])]
                     .every(id => gates.some(([name,status]) => name === id && status === 'passed'));
-            const retained = history.best?.files || (history.reference && state.completed.length ? state.completed : files);
-            measurements.rolledBack = !ready && proposalRevision(retained, requirements) !== candidate;
-            const repair = {history, completed:ready ? files : retained, pending:[]};
+            const retained = retainedProposal(task.record, history, files, ready);
+            measurements.presented = retained.presented;
+            measurements.rolledBack = retained.presented?.attempt !== attempt.id;
+            const repair = {history, completed:retained.files, pending:[]};
             if (ready) {
                 if (review) {
-                    // A guarded reviewer sees an eligible draft only. Store
-                    // it first so an interruption cannot replay their call.
-                    transition('recover',{...measurements,staged:undefined},repair);
+                    // While review is outstanding, persist the attempt as
+                    // evidence only. A crash, refusal or unavailable reviewer
+                    // must leave the previous checkpoint in place.
+                    const held = {...history, best:state.history?.best ?? null, reference:state.history?.reference ?? null,
+                        attempts:[...history.attempts.slice(0,-1), {...attempt,verdict:'blocked'}]};
+                    const previous = retainedProposal(task.record,held,files);
+                    const waiting = {...measurements,presented:previous.presented,rolledBack:true};
+                    transition('recover',{...waiting,staged:undefined},{history:held,completed:previous.files,pending:[]});
                     try {
                         await guard('send');
-                        await review(files,result);
+                        const beforeReview = task.record.repair.usage?.dispatch?.id;
+                        await review(cleanFiles(files),result);
+                        const reviewer = task.record.repair.usage?.dispatch;
+                        if (reviewer?.outcome==='response' && reviewer.id!==beforeReview) {
+                            repair.capturedDispatch = reviewer.id;
+                            measurements.reviewer = {id:reviewer.id, revision:retained.presented.revision};
+                        }
                         await guard('read');
                     } catch (error) {
                         assertActive();
                         if (error.pause) throw error;
                         const reason=error.code==='AI_RECOVERY_LIMIT' ? 'budget' : 'checks';
-                        transition('blocked',{reason,...decision({action:'stop',cause:reason},measurements,history)});
+                        transition('blocked',{reason,...decision({action:'stop',cause:reason},waiting,held)});
                         return finish();
                     }
                 }
@@ -371,7 +406,7 @@ export async function runRepairFlow({task, workspace, destination, assertActive,
                 focus.semantic = trace(focus,result.observations);
             }
             const forecast = budget?.forecast();
-            const unsupported = evidence && !independentReady(evidence) && !['suite','measured'].includes(evidence.reason);
+            const unsupported = !reviewable && !['suite','measured'].includes(evidence?.reason);
             const {baseline,alternatives}=repairOptions({history,focus,missing,restricted,forecast,
                 restored:!!saved.flow?.staged,denied:timedOut ? 'budget' : unsupported ? 'unavailable' : canRecover()});
             const plan={...baseline};

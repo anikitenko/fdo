@@ -19,6 +19,7 @@ import {maskPromptSecrets} from '../utils/ai/gateway/promptSecrets';
 import {buildConversationCompressionPrompt, CONTEXT_COMPRESSION_MAX_RESPONSE_CHARS,
     CONTEXT_COMPRESSION_OUTPUT_TOKENS} from '../utils/ai/gateway/contextCompression';
 import {gatewayTasks} from '../utils/ai/gateway/aiGateway';
+import {proposalRevision, workspaceRevision} from '../utils/ai/gateway/coreTasks';
 import {measuredTests, revisionOf} from '../utils/ai/gateway/repairHistory';
 import {openRepair, repairCommand, resumedRepairPrompt} from '../utils/ai/gateway/repairTasks';
 import {startCompactRepairTrace, withGatewayTrace} from './ai/observability';
@@ -1174,7 +1175,11 @@ async function executeCodingPrompt(metrics, event, requestId, assistantInfo, pro
                 workspace: workspaceSnapshot, scope: paths, content, peers, task, answers: active.answers,
                 evidence: repairTask?.record.findings || [],
                 assertActive: assertReviewActive,
-                validate: checkedResult ? async ()=>checkedResult : candidateValidator({workspace: workspaceSnapshot, task, newPlugin, assertActive: assertReviewActive,
+                validate: checkedResult ? async files => {
+                    if (workspaceRevision(files) !== workspaceRevision(parseAiWorkspacePlanResponse(content).files))
+                        throw new Error('The reviewed candidate changed. Run the checks again.');
+                    return checkedResult;
+                } : candidateValidator({workspace: workspaceSnapshot, task, newPlugin, assertActive: assertReviewActive,
                     observation: {taskId: repairTask?.record.id || requestId, attemptId:requestId, scope:paths},
                     requiredInteractionPaths: repairTask?.record.repair.interactionPaths,
                     build: async files => (await import('./plugin')).buildUsingEsbuild(files)}),
@@ -1310,7 +1315,7 @@ async function executeCodingPrompt(metrics, event, requestId, assistantInfo, pro
             }
             const notice = await recovery.reconcile({
                 staged: !!saved.flow?.staged,
-                reviewOnly: !!saved.flow && !saved.pending.length && !!saved.completed.length,
+                reviewOnly: !!saved.flow && !saved.flow.staged && !saved.pending.length && !!saved.history,
                 confirm,
             });
             if (notice) sendBackendStatus(event, requestId, notice, {phase: 'repair-paused'});
@@ -1841,7 +1846,7 @@ async function executeCodingPrompt(metrics, event, requestId, assistantInfo, pro
                     canRecover: () => !repairGrant.retry || (policy && !guardedReviewer) ? 'checks' : null,
                     publish: report => {
                         recordE2ECodingLifecycle('repair-phase', requestId, {phase:report.phase, reason:report.reason,
-                            round:report.round, rejections:report.rejections, gate:report.gates?.find(([,status])=>status==='failed')?.[0]});
+                            round:report.round, rejections:report.rejections, gate:(report.rejected?.gates || report.gates)?.find(([,status])=>status==='failed')?.[0]});
                         // Keep the changing report out of the append-only activity log.
                         sendCodingEvent(event, AiCodingAgentChannels.on_off.STREAM_DELTA,
                             {requestId,type:'repair-progress',report});
@@ -1853,11 +1858,16 @@ async function executeCodingPrompt(metrics, event, requestId, assistantInfo, pro
                     const root=app.getPath('userData');
                     assertIndependentCurrent(root,{workspace,files:workspaceFiles,sdk:repair.sdk,policy:repair.policy},
                         flow.report.independent,flow.files);
-                    saveIndependentReceipt(root,workspace,repair.issueAttempt,flow.report.independent);
+                    saveIndependentReceipt(root,workspace,repair.issueAttempt,flow.report.independent,flow.report.presented);
                     if (learningCapture && flow.report.independent?.status==='passed') {
                         try { await access.remember(repairTask.record,workspaceFiles,flow.files,assistantInfo.id,usedLesson,learningCapture); }
                         catch { /* A lesson cannot block a verified proposal. */ }
                     }
+                }
+                if (!flow.files.length) {
+                    sendCodingEvent(event, AiCodingAgentChannels.on_off.STREAM_DELTA, {requestId, type:'reset'});
+                    return {success:false, requestId, repairReport:flow.report,
+                        error:'No safe draft was retained. The original workspace is unchanged. Review the checks and start a fresh repair.'};
                 }
                 content = formatPlanFiles(flow.files);
                 repairReport = flow.report;
@@ -3401,7 +3411,11 @@ export function registerAiCodingAgentHandlers() {
             const context = data.op === 'discard' || (data.op === 'inspect' && !store.inspect(['editor', data.workspaceId]))
                 ? {workspace: data.workspaceId} : repairContext(data);
             if (data.op==='checkIndependent') {
-                checkIssueReceipt(app.getPath('userData'),context,data.issueAttempt,data.proposal,data.expectedRevision);
+                checkIssueReceipt(app.getPath('userData'),context,data.issueAttempt,data.proposal,data.expectedRevision,{
+                    revision:data.reviewRevision,
+                    candidate:data.proposal && proposalRevision(data.proposal,data.requirements),
+                    execution:revisionOf(measuredTests(context.files,data.results)),
+                });
                 return {success:true};
             }
             if (data.op==='validate' || data.op==='apply') {

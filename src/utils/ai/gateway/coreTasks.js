@@ -8,7 +8,7 @@ import {createHash, randomUUID} from 'node:crypto';
 import {z} from 'zod';
 import {diagnosisSchema} from './repairDiagnosis';
 import {independentSchema} from './independentVerification';
-import {repairHistorySchema, repairReceipt} from './repairHistory';
+import {repairHistorySchema, repairReceipt, presentation, capturedResponse} from './repairHistory';
 
 const day = 86400000;
 const lifetime = 7 * day;
@@ -57,7 +57,7 @@ const forecast = z.strictObject({
 const stepDecision = z.strictObject({
     ranking:rankDecision.optional(),
     observation:z.strictObject({
-        passed:count.optional(),total:count.optional(),discarded:z.boolean(),
+        candidate:fingerprint.optional(), passed:count.optional(),total:count.optional(),discarded:z.boolean(),
         model:z.string().regex(/^[a-z0-9_@./:~+-]{1,160}$/i).optional(),
         omitted:count.optional(),unstable:z.boolean(),
     }).optional(),
@@ -66,6 +66,7 @@ const stepDecision = z.strictObject({
     cause:z.union([recoveryReason,z.enum(['progress','new-stage','first','regression','patch','cycle','stalled','separable','uncertain','passed'])]),
     remaining:count, broken:count, independentFailures:count.optional(), checkpoint:count.optional(), delta:z.strictObject(spend).optional(), forecast:forecast.optional(),
 });
+const validationGates = z.array(z.tuple([id, z.enum(['passed','failed','not-run','blocked','stale','skipped'])]));
 const flow = z.strictObject({
     rejections:z.array(z.strictObject({
         round:count, kind:z.enum(rejectionKinds),
@@ -83,7 +84,7 @@ const flow = z.strictObject({
         start:count.optional(), end:count.optional(), before:count.optional(), bytes:count.optional(), measured:z.boolean(),
     }).optional(),
     reason: recoveryReason.optional(),
-    gates: z.array(z.tuple([id, z.enum(['passed','failed','not-run','blocked','stale','skipped'])])),
+    gates: validationGates,
     suite: id.optional(), measured: z.boolean().optional(), rolledBack: z.boolean().optional(),
     retained: count, fixed: count, broken: count, remaining: count,
     // Persist an unvalidated result separately from the strongest measured draft.
@@ -93,7 +94,9 @@ const flow = z.strictObject({
         lastAlgorithm:z.enum(['decimal coefficients','compensated summation',
             'glob','history','cache','graph','intervals','scheduler','filter','wire','sdk']).optional(),
     }).optional(),
-    staged: z.array(proposal).optional(),
+    staged: z.array(proposal).optional(), stagedRevision:fingerprint.optional(), response:capturedResponse.optional(),
+    presented:presentation.optional(), reviewer:capturedResponse.optional(), measuredCandidate:fingerprint.optional(),
+    rejected:z.strictObject({candidate:fingerprint, gates:validationGates, suite:id.optional(), independent:independentSchema.optional()}).optional(),
 });
 const repair = z.strictObject({
     flow: flow.optional(), contract:id.optional(), capturedDispatch: z.uuid().optional(),
@@ -105,7 +108,7 @@ const repair = z.strictObject({
     approvedManifest: id.optional(), guide: text.optional(), guideApproved: z.boolean().optional(),
     issueAttempt:id.optional(), policy:id.optional(), baselineChecks:z.array(z.tuple([id,z.boolean()])).optional(), receipt:repairReceipt.optional(),
     history: repairHistorySchema(proposal).optional(),
-    candidate: id.optional(), checks: z.array(id), outstanding: z.array(id),
+    approvedRevision:fingerprint.optional(), candidate: id.optional(), checks: z.array(id), outstanding: z.array(id),
     usage: recoveryUsage.optional(), applying: z.boolean(), recoveryPath: id.optional(), migrateGuide: z.boolean(),
 });
 const taskSchema = z.strictObject({

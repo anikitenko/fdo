@@ -672,3 +672,12 @@ test('a task override revokes a queued review without changing its sibling', asy
     release();
     await expect(controller.validateForReview({...run,snapshotVersion:'old'})).rejects.toThrow(/Snapshot changed/);
 });
+
+test('review rechecks the linked issue criteria even when the editor has reloaded the changed issue',async()=>{
+    const {controller,issue,attempt}=setup();
+    await controller.start({issue,attempt,files});
+    const run={...controller.snapshot(),repairReport:{phase:'ready'}};
+    await expect(controller.validateForReview(run,false,issue)).resolves.toBeUndefined();
+    await expect(controller.validateForReview(run,false,{...issue,expected:'New acceptance criterion'}))
+        .rejects.toThrow(/acceptance criteria changed/i);
+});
