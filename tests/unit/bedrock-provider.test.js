@@ -185,7 +185,7 @@ test('Bedrock coding destinations are available without keys and pin region/prof
     expect(modelKey({...assistant, awsRegion: 'us-east-1'})).not.toBe(modelKey(assistant));
 });
 
-test.each(['allowed', 'revoked', 'exhausted'])('Bedrock SDK retries authorize each serialized attempt, %s', async mode => {
+test.each(['allowed', 'revoked', 'exhausted', 'timeout'])('Bedrock SDK retries authorize each serialized attempt, %s', async mode => {
     const {BedrockRuntimeClient} = await import('@aws-sdk/client-bedrock-runtime');
     const {Readable} = await import('node:stream');
     const sends = [];
@@ -197,6 +197,7 @@ test.each(['allowed', 'revoked', 'exhausted'])('Bedrock SDK retries authorize ea
         signer: {sign: async request => request}, credentials: {accessKeyId: 'fixture', secretAccessKey: 'fixture'},
         requestHandler: {handle: async request => {
             sends.push({size: Buffer.byteLength(request.body), reservation: saved.dispatch});
+            if (mode === 'timeout') throw Object.assign(new Error('response lost'), {name: 'TimeoutError', code: 'ETIMEDOUT'});
             return {response: {statusCode: 503, headers: {'content-type': 'application/json'},
                 body: Readable.from([Buffer.from('{"message":"Unavailable"}')])}};
         }}});
@@ -215,6 +216,12 @@ test.each(['allowed', 'revoked', 'exhausted'])('Bedrock SDK retries authorize ea
         sends.forEach(({size, reservation}, index) =>
             expect(reservation).toMatchObject({number: index + 1, input: size, output: 512, status: 'pending'}));
         expect(saved.requests).toBe(sends.length);
-        expect(saved.dispatch.status).toBe('completed');
+        expect(saved.dispatch).toMatchObject({...sends.at(-1).reservation, status: mode === 'timeout' ? 'uncertain' : 'completed'});
+        if (mode === 'timeout') {
+            expect(saved.tokens).toBe(sends[0].size + 512);
+            const retry = jest.fn();
+            await expect(pool.run('review', 512, retry)).rejects.toMatchObject({pause: true, retryable: false});
+            expect(retry).not.toHaveBeenCalled();
+        } else expect(saved.dispatch.outcome).toBe('rejected');
     } finally { runtime.destroy(); }
 });

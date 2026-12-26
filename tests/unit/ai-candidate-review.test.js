@@ -128,7 +128,7 @@ test('consent pins identity, rejects CLI, duplicate, restricted and non-local de
 
 test('one aggregate price cap covers the initial primary call and the review', async () => {
     const budget = createRecoveryBudget({provider: 'openai', model: 'fixture', rate: {input: 2, output: 10}, chargeInitial: true, limits: {maxCostUsd: .015}});
-    const dispatch = jest.fn(async admit => { admit(1000); return {}; });
+    const dispatch = jest.fn(async admit => { admit(1000); return {content: 'draft'}; });
     await budget.run('primary', 1000, dispatch);
     await expect(budget.run('review', 1000, dispatch, null, {provider: 'openai', model: 'fixture', rate: {input: 2, output: 10}, handoff: true,
         minimumBytes: 1000})).rejects.toThrow(/estimated cost/);

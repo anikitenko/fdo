@@ -32,8 +32,12 @@ const decision = {question: 'Which user-visible behavior should occur when saved
 const mockTransport = send => async (llm, prompt, image, options) => {
     const body = JSON.stringify({prompt});
     const commit = await options.authorizeDispatch();
-    commit(options.verifyBody(body), body);
-    return send(llm, prompt);
+    const settle = commit(options.verifyBody(body), body);
+    try { return await send(llm, prompt); }
+    catch (error) {
+        if (error.status === 408) settle(); // Simulated HTTP response, not a dropped connection.
+        throw error;
+    }
 };
 const response = content => ({stream:[{type:'content',content}],complete:async()=>({})});
 

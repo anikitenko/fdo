@@ -21,6 +21,11 @@ import {recoveryFacts, runRepairFlow} from '../../src/utils/ai/gateway/repairFlo
 import {createRepairGuard} from '../../src/utils/ai/gateway/repairGuard';
 import {guardedRepair} from '../../src/components/editor/utils/repairGuard';
 
+// These fixtures start local validation with a known provider response.
+function receiveReply(admit) {
+    const settle = admit(100);
+    settle('response');
+}
 const proposal = n => [{path:'/logic.ts',content:'export const n = '+n+';'}];
 const files = [...proposal(0),{path:'/proof.test.ts',content:'// private suite'}];
 const rows = n => Array.from({length:16},(_,i)=>({file:files[1].path,name:'private control '+i,passed:i<n}));
@@ -303,7 +308,7 @@ test.each([
     driver.budget=createRecoveryBudget({provider:'ollama',model:'fixture',adaptive:true,limits:{maxRequests},
         checkpoint:usage=>job.save({usage})});
     driver.propose=jest.fn(()=>driver.budget.run('file',500,async admit=>{
-        admit(100);
+        receiveReply(admit);
         return proposal(sequence.shift());
     }));
     const result=await runRepairFlow(driver);
@@ -404,7 +409,7 @@ test.each(['cold','ranked','limited','withdrawn','unavailable','denied'])(
     driver.budget=createRecoveryBudget({provider:'ollama',model:'fixture',adaptive:true,
         limits:mode==='limited' ? {maxTokens:1250} : {}});
     driver.propose=jest.fn(args=>driver.budget.run('file',500,async admit=>{
-        admit(100);
+        receiveReply(admit);
         return generate(args);
     }));
     let valid=true;
@@ -499,7 +504,7 @@ test.each([
     driver.budget=createRecoveryBudget({provider:'test',adaptive:true,limits:{maxRequests}});
     let i=0;
     driver.propose.mockImplementation(({workspace,feedback,initialRetry})=>driver.budget.run('file',100,async admit=>{
-        admit(100);
+        receiveReply(admit);
         expect(workspace).toEqual(files);
         expect(initialRetry).toBe(i>0);
         if(i) expect(feedback).toContain('Preserve 9 passing checks');
@@ -532,7 +537,7 @@ test('revoking retry after an initial rejection prevents another send',async()=>
     driver.budget=createRecoveryBudget({provider:'test',adaptive:true});
     driver.authorize.mockImplementation(async action=>action!=='retry');
     driver.propose.mockImplementation(()=>driver.budget.run('file',100,async admit=>{
-        admit(100);
+        receiveReply(admit);
         throw Object.assign(Error('rejected'),{code:'REPAIR_RETRY_REJECTED',correctionIssue:{kind:'syntax'}});
     }));
     await expect(runRepairFlow(driver)).rejects.toMatchObject({pause:true});

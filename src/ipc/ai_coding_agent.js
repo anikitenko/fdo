@@ -611,7 +611,7 @@ async function runCodexCliTransport(event, requestId, assistantInfo, prompt, {im
             ? path.join(isolation.options.cwd, 'fdo-response-' + randomUUID() + '.json') : null;
         const finalPath = recoverySchema && invocation.execCapabilities?.supportsLastMessage
             ? path.join(isolation.options.cwd, 'fdo-final-' + randomUUID() + '.json') : null;
-        let finalFile, imagePath;
+        let finalFile, imagePath, settle;
         let child;
         try {
         if (image) imagePath = await writeCodexImage(isolation.options.cwd, image);
@@ -625,7 +625,7 @@ async function runCodexCliTransport(event, requestId, assistantInfo, prompt, {im
             const startedAt = Date.now();
             let firstContentAt = null;
             const inputSize = admission.cli(stdin, schemaPath ? recoverySchema : undefined, toolCatalog(mcpServers), activeInstructions);
-            commit(inputSize, JSON.stringify([stdin, schemaPath ? recoverySchema : null, toolCatalog(mcpServers), activeInstructions, image, jsonMode]));
+            settle = commit(inputSize, JSON.stringify([stdin, schemaPath ? recoverySchema : null, toolCatalog(mcpServers), activeInstructions, image, jsonMode]));
             child = spawn(isolation.command, [...isolation.args, ...execArgs], isolation.options);
             if (cliSession) cliSession.child = child;
             child.stdout.setEncoding?.('utf8'); child.stderr.setEncoding?.('utf8');
@@ -930,6 +930,12 @@ async function runCodexCliTransport(event, requestId, assistantInfo, prompt, {im
             if (!suppressContent && result.content) sendCodingEvent(event, AiCodingAgentChannels.on_off.STREAM_DELTA,
                 {requestId, type: 'content', content: result.content});
         }
+        // Only a clean exit with an answer (including a skill control)
+        // or a recognized JSON-mode fallback can release this launch.
+        if (!result.cancelled && !result.earlyRetryTriggered) {
+            if (result.retryWithoutJson) settle?.();
+            else if (result.content.trim()) settle?.('response');
+        }
         return result;
         } finally {
             if (imagePath) await unlink(imagePath).catch(() => {});
@@ -1115,6 +1121,7 @@ async function executeCodingPrompt(metrics, event, requestId, assistantInfo, pro
             adaptive: !!repairGrant, retryAllowed: !grant || grant.retry, rate: usageLedger.rates?.[rateKey(provider, model)],
             authority: revisionOf([destination, assistantInfo.routing, assistantInfo.executablePath, !!grant]),
             saved: repairTask?.record.repair.usage || (generationCheckpoint?.id ? existing?.usage : undefined),
+            capturedDispatch: repairTask?.record.repair.capturedDispatch ?? existing?.capturedDispatch,
             checkpoint, limits: recoveryLimits(), currentLimits: recoveryLimits});
         const route = createProviderRoute({
             primary: assistantInfo, policy: !assistantInfo.routing?.mode || assistantInfo.routing.mode === 'fallback'
@@ -1285,9 +1292,10 @@ async function executeCodingPrompt(metrics, event, requestId, assistantInfo, pro
                 return providerDestination(fresh) === destination && fresh.routing.localOnly === assistantInfo.routing.localOnly;
             } catch { return false; }
         };
-        const confirm = async () => {
+        const confirm = async ({missingResult}) => {
             const options = {type: 'warning', buttons: ['Keep paused', 'Send a new request'], defaultId: 0, cancelId: 0,
-                message: 'The previous provider request has an unknown outcome.',
+                message: missingResult ? 'The previous provider response was not saved.' :
+                    'The previous provider request has an unknown outcome.',
                 detail: 'The provider may have charged for it. Its reservation is retained. Continuing may send the same work again and incur another charge within the remaining budget.'};
             const owner = BrowserWindow?.fromWebContents?.(event.sender);
             const answer = await dialog?.showMessageBox?.(...(owner ? [owner, options] : [options]));
@@ -1589,6 +1597,11 @@ async function executeCodingPrompt(metrics, event, requestId, assistantInfo, pro
                         if (!generationCheckpoint) return;
                         assertActive();
                         savedCheckpoint = {...savedCheckpoint, ...progress, updatedAt: new Date().toISOString()};
+                        const sent = savedCheckpoint.usage?.dispatch;
+                        if (sent?.outcome === 'response' && ((sent.step === 'plan' && progress.plan?.length) ||
+                            progress.completed?.some(file => file.path === sent.step))) {
+                            savedCheckpoint.capturedDispatch = sent.id;
+                        }
                         await generationCheckpoint.store.save(savedCheckpoint);
                         assertActive();
                         generationCheckpoint.saved = savedCheckpoint;
@@ -1734,9 +1747,10 @@ async function executeCodingPrompt(metrics, event, requestId, assistantInfo, pro
                                 maxOutputTokens:output,maximumResponseCharacters:4096,
                                 attempt:createCodingGateway({taskId:requestId}).begin(),
                                 onProviderDispatch:(bytes,retry,identity)=>{
-                                    onAdmit(bytes,retry,identity);
+                                    const settle = onAdmit(bytes,retry,identity);
                                     onDispatch?.();
                                     metrics?.dispatch('diagnosis','diagnosis',target,null,false);
+                                    return settle;
                                 },
                             });
                             metrics?.received(result);
@@ -2404,6 +2418,7 @@ async function runProviderAttempt(event, requestId, assistantInfo, prompt, {diag
         const resp = await Promise.race([
             sendCodingLlmRequest(llm, scopedPrompt, image, {
                 authorizeDispatch: authorize(scopedPrompt),
+                onTerminalResponseError: () => settled?.('response'),
                 verifyBody: body => {
                     try { return admission.wire(body); }
                     catch (error) { throw deny(error); }
@@ -3051,9 +3066,10 @@ async function handleRouteJudge(_event, data = {}) {
                 authorizeDispatch: () => size => {
                     checkDispatchDestination(target, pinned, size, 260);
                     assertLiveAiTestRequestsAvailable(1);
-                    admit(size, sent);
+                    const settle = admit(size, sent);
                     sent = true;
                     reserveLiveAiTestRequest();
+                    return settle;
                 },
             }), () => routerLlm.abort());
         const raw = typeof resp === "string" ? resp : (resp?.content || "");

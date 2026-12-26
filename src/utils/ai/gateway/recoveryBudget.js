@@ -14,7 +14,7 @@ export class RecoveryLimitError extends Error {
 // One pool per task, shared across paths, schema retries and transports.
 // Guarded repairs charge every call, including initial work, peer review
 // and failed sends. Legacy generation charges only additional dispatches.
-export function createRecoveryBudget({provider, model, rate, limits = {}, currentLimits, saved, authority, checkpoint, chargeInitial = false, adaptive = false, retryAllowed = true}) {
+export function createRecoveryBudget({provider, model, rate, limits = {}, currentLimits, saved, capturedDispatch, authority, checkpoint, chargeInitial = false, adaptive = false, retryAllowed = true}) {
     if (saved?.authority && saved.authority !== authority)
         throw new Error('The approved destination or permissions changed. Review a fresh request.');
     const {maxCostUsd} = limits;
@@ -47,7 +47,14 @@ export function createRecoveryBudget({provider, model, rate, limits = {}, curren
     // Older stores used the same timestamp for all three. Fail closed when ambiguous.
     let latest = saved?.dispatch;
     let legacyUncertain = saved?.legacyUncertain || (saved?.inFlight != null && saved.activity !== 'local' && !latest);
-    let needsConsent = legacyUncertain || latest?.status === 'pending' || latest?.status === 'uncertain';
+    // A returned answer is available to its live caller. On restart the host
+    // must have checkpointed that exact response before it can resume freely.
+    const missingResult = () => latest?.status === 'completed' && latest.outcome !== 'rejected' &&
+        latest.id !== capturedDispatch;
+    let needsConsent = legacyUncertain || missingResult() || latest?.status === 'pending' || latest?.status === 'uncertain';
+    // The active id also protects pools without a checkpoint writer.
+    let outstanding;
+    const locked = () => !!outstanding || needsConsent;
     const persist = (inFlight, activity) => checkpoint?.({authority, started: [...started], requests, tokens, cost, elapsed, ceiling, inFlight,
         activity, dispatch: latest, legacyUncertain: legacyUncertain || undefined,
         maxRequests, maxTokens, maxDurationMs, requirePrice, unpriced, verificationMs, dispatchMs,
@@ -56,9 +63,11 @@ export function createRecoveryBudget({provider, model, rate, limits = {}, curren
     // Approval is deliberately process-local. A second crash before the next
     // reservation cannot turn an unanswered request into a reusable grant.
     async function reconcile({staged, reviewOnly, confirm}) {
+        if (outstanding) throw uncertain(' The request is still in progress.');
         if (!needsConsent) return;
         if (latest?.status === 'pending') latest = {...latest, status:'uncertain'};
-        if (staged && legacyUncertain) legacyUncertain = needsConsent = false;
+        // Pre-upgrade staged candidates predate dispatch-to-result binding.
+        if (staged && (legacyUncertain || (missingResult() && !latest.outcome))) legacyUncertain = needsConsent = false;
         persist();
         if (!needsConsent) return;
         // An interrupted reviewer can only reopen the retained draft. Keep
@@ -66,11 +75,17 @@ export function createRecoveryBudget({provider, model, rate, limits = {}, curren
         if (reviewOnly) return uncertain(' No request was repeated.').message;
         if (requests >= maxRequests || tokens >= maxTokens || elapsed >= maxDurationMs || !retryAllowed)
             throw uncertain(' No authorized retry budget remains.');
-        if (await confirm() !== true) throw uncertain();
+        const interrupted = latest;
+        if (await confirm?.({missingResult: missingResult()}) !== true || interrupted !== latest || !needsConsent || outstanding)
+            throw uncertain();
         needsConsent = false;
     }
-    const uncertain = (next = ' Resume and confirm before sending another request.') =>
-        Object.assign(new Error('The interrupted provider request may have been charged.' + next), {pause:true});
+    const uncertain = (next = ' Resume and confirm before sending another request.') => {
+        const message = missingResult()
+            ? 'The previous provider response was not saved. The request may have been charged.'
+            : 'The interrupted provider request may have been charged.';
+        return Object.assign(new Error(message + next), {pause: true, retryable: false});
+    };
 
     function refreshLimits() {
         if (!currentLimits) return;
@@ -176,7 +191,7 @@ export function createRecoveryBudget({provider, model, rate, limits = {}, curren
         let failures = 0;
         return {
             canWait(delay) {
-                if (!previous || !retryAllowed) return false;
+                if (locked() || !previous || !retryAllowed) return false;
                 const {input, output, target} = previous;
                 const share = 1 + Math.max(1, pending) * (2 ** failures - 1);
                 if (adaptive) return !forecast({...previous, pending:Math.max(pending,share), delay}).limit;
@@ -200,7 +215,7 @@ export function createRecoveryBudget({provider, model, rate, limits = {}, curren
     }
 
     async function run(step, outputTokens, dispatch, cancel, destination = initial) {
-        if (needsConsent) throw uncertain();
+        if (locked()) throw uncertain();
         // Do not even probe a fallback endpoint when no retry is left.
         // Recheck and reserve the complete request at the transport boundary.
         if (destination.handoff) check(destination.minimumBytes ?? 0, outputTokens, destination);
@@ -216,10 +231,13 @@ export function createRecoveryBudget({provider, model, rate, limits = {}, curren
             ? Object.assign(new Error('The provider exceeded its transport deadline. No response was accepted.'), {code:'ETIMEDOUT'})
             : new RecoveryLimitError('time');
         const deadline = new Promise((_, reject) => { timeout = reject; });
-        let physical, completed = false, closed = false;
+        let physical, admitted, completed = false, closed = false;
         const admit = (promptBytes, transport=false, identity) => {
             if (closed) throw new RecoveryLimitError('time');
             if (expired) throw expired;
+            // An SDK retry may enter this same run before its first send
+            // resolves. Never reserve or replace a live dispatch in that gap.
+            if (locked()) throw uncertain();
             refreshLimits();
             if (checkpoint && authority && !identity) throw new Error('Missing provider dispatch identity.');
             if (since !== undefined && Date.now()-since >= Math.min(allowance,maxDurationMs-elapsed)) throw deadlineError();
@@ -239,24 +257,26 @@ export function createRecoveryBudget({provider, model, rate, limits = {}, curren
             }
             if (!destination.diagnostic) previous = proposed;
             // A late callback can settle only its own reservation.
-            let reservation;
-            const settle = () => {
-                if (closed || !physical || reservation !== physical.id || physical.status !== 'pending') return;
-                physical = latest = {...physical, status: 'completed'};
-                persist(since, since === undefined ? undefined : 'local');
+            const reservation = randomUUID();
+            const settle = (outcome = 'rejected') => {
+                if (closed || outstanding !== reservation) return;
+                if (physical) {
+                    physical = latest = {...physical, status: 'completed', outcome};
+                    persist(since, since === undefined ? undefined : 'local');
+                }
+                outstanding = undefined;
             };
             const record = estimate => {
-                if (!identity || !checkpoint) return;
+                admitted = outstanding = reservation;
                 legacyUncertain = false;
-                reservation = randomUUID();
-                physical = latest = {id:reservation, step, number:requests, route:identity.route,
+                physical = latest = identity && {id:reservation, step, number:requests, route:identity.route,
                     fingerprint:identity.fingerprint, input:promptBytes, output:outputTokens,
                     cost:estimate ?? null, status:'pending'};
             };
             if (!adaptive && !chargeInitial && !started.has(step) && !destination.handoff) {
                 started.add(step);
                 record();
-                persist(physical ? Date.now() : undefined, physical ? 'transport' : undefined);
+                persist(Date.now(), 'transport');
                 return settle;
             }
             // Reserve a conservative text estimate before sending any data.
@@ -302,7 +322,8 @@ export function createRecoveryBudget({provider, model, rate, limits = {}, curren
         };
         try {
             const result = await Promise.race([dispatch(admit,progress), deadline]);
-            completed = !result?.cancelled;
+            const content = typeof result === 'string' ? result : result?.content;
+            completed = !result?.cancelled && result?.success !== false && typeof content === 'string' && !!content.trim();
             if (!last) return result;
             if (Date.now() - since >= allowance) throw deadlineError();
             const usage = result?.usage;
@@ -317,12 +338,18 @@ export function createRecoveryBudget({provider, model, rate, limits = {}, curren
                 if (cost > ceiling) throw new RecoveryLimitError('estimated cost');
             }
             return result;
-        } catch (error) {
-            if (error.status >= 400 || error.$metadata?.httpStatusCode >= 400) completed = true;
-            throw error;
         } finally {
             closed = true;
-            if (physical?.status === 'pending') latest = {...physical, status: completed ? 'completed' : 'uncertain'};
+            // A thrown error (including a stale SDK status), cancellation or
+            // wrapped failure cannot stand in for transport settlement.
+            if (admitted && outstanding === admitted) {
+                outstanding = undefined;
+                needsConsent = !completed;
+                if (physical) latest = completed
+                    ? {...physical, status: 'completed', outcome: 'response'}
+                    : {...physical, status: 'uncertain'};
+                else legacyUncertain = !completed;
+            }
             window=undefined;
             clearTimeout(timer);
             if (since !== undefined) {
@@ -330,7 +357,7 @@ export function createRecoveryBudget({provider, model, rate, limits = {}, curren
                 elapsed += duration;
                 dispatchMs = Math.max(dispatchMs,duration);
                 persist();
-            } else if (physical) persist();
+            } else if (admitted) persist();
         }
     }
     // Check the additional instruction bytes against the same limits and

@@ -70,6 +70,10 @@ test('a slow send is charged, cancelled once and cannot accept a late answer or 
         expect(cancel).toHaveBeenCalledTimes(1);
         const next = createRecoveryBudget({ ...options, saved });
         expect(next.balance()).toMatchObject({ requests: 1, remainingMs: 600000 - deadline });
+        const automatic = jest.fn();
+        await expect(next.run('edit', 8192, automatic)).rejects.toThrow(/may have been charged/);
+        expect(automatic).not.toHaveBeenCalled();
+        await next.reconcile({confirm: async () => true});
         await next.run(
             'edit',
             8192,

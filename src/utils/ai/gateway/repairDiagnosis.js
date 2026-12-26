@@ -123,7 +123,7 @@ export async function diagnoseRepair({report,prompt,participants,budget,guard,sa
                     if (retry || admitted) throw Error();
                     admitted=true;
                     participants.forEach(peer=>peer.verify());
-                    admit(bytes,false,identity);
+                    return admit(bytes,false,identity);
                 }),person.cancel,{...target,diagnostic:true,collaborator:i>0,peers:[...targets.slice(i+1),...reservation.required]});
             } finally {
                 const end=budget.balance();

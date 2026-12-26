@@ -331,7 +331,7 @@ test.each([['local-only', 1], ['changed destination', 1], ['workspace revoked', 
         expect(request).toMatchObject({model: 'openrouter/free', contract: true,
             usage: {requests: i + 1, dispatch: {number: i + 1, status: 'pending', input: request.size}}});
     }
-    expect(task.saved().repair.usage).toMatchObject({requests: count, transports: count - 1, dispatch: {status: 'completed'}});
+    expect(task.saved().repair.usage).toMatchObject({requests: count, transports: count - 1, dispatch: {status: 'completed', outcome: 'rejected'}});
     expect(dialog.showMessageBox).not.toHaveBeenCalled();
 }, 30000);
 
@@ -409,6 +409,8 @@ test('resume during staged validation rechecks the same candidate without sendin
     expect(checked).toHaveLength(1);
     const {data: {id, sequence, repair}} = JSON.parse(bytes);
     expect(repair.flow.staged).toEqual(checked[0]);
+    expect(repair.capturedDispatch).toBe(repair.usage.dispatch.id);
+    expect(repair.usage.dispatch.outcome).toBe('response');
     expect(repair.usage).toMatchObject({activity: 'local', requests: 1, dispatch: {status: 'completed'}});
     writeFileSync(task.file, bytes);
     await task.submit({id, sequence});
@@ -453,3 +455,91 @@ test('route classifier respects local-only revocation inside the adapter', async
     expect(posts.length).toBe(1);
     expect(result.judge.available).toBe(false);
 });
+
+test('a dropped Ollama connection cannot trigger an automatic second POST in the running repair', async () => {
+    const task = guardedPlan();
+    settings.get.mockImplementation((key, fallback) => key === 'ai.coding' ? [assistant] :
+        key === 'ai.codingRecoveryLimits' ? {maxRequests: 2} : fallback);
+    const local = globalThis.fetch;
+    const sends = [];
+    globalThis.fetch = async (url, init) => {
+        if (!String(url).endsWith('/api/chat')) return local(url, init);
+        sends.push(task.saved().repair.usage);
+        throw Object.assign(new Error('socket reset after upload'), {code: 'ECONNRESET'});
+    };
+    const result = await task.submit();
+    expect(result.success).toBe(false);
+    expect(sends.length).toBe(1);
+    expect(task.saved().repair.usage).toMatchObject({requests: 1, tokens: sends[0].tokens,
+        dispatch: {...sends[0].dispatch, status: 'uncertain'}});
+    dialog.showMessageBox.mockResolvedValueOnce({response: 0});
+    await task.submit(result.repairToken);
+    expect(dialog.showMessageBox).toHaveBeenCalledTimes(1);
+    expect(sends.length).toBe(1);
+}, 15000);
+
+test('a crash after the provider response but before candidate persistence cannot repeat the POST', async () => {
+    let bytes;
+    const task = guardedPlan(action => {
+        if (action === 'read' && requests.length && !bytes) {
+            bytes = readFileSync(task.file);
+            return false;
+        }
+        return true;
+    });
+    firstReply = JSON.stringify({path: '/index.ts', lines: corrected.split('\n')});
+    jest.spyOn(validation, 'candidateValidator').mockReturnValue(async () => { throw new Error('Unexpected validation'); });
+    secondReply = firstReply;
+    await task.submit();
+    const {data: {id, sequence, repair}} = JSON.parse(bytes);
+    expect(repair.flow.staged).toBeUndefined();
+    expect(repair.usage.dispatch).toMatchObject({status: 'completed', outcome: 'response'});
+    expect(repair.capturedDispatch).not.toBe(repair.usage.dispatch.id);
+    expect(requests.length).toBe(1);
+    writeFileSync(task.file, bytes);
+    dialog.showMessageBox.mockResolvedValueOnce({response: 0});
+    const stopped = await task.submit({id, sequence});
+    expect(requests.length).toBe(1);
+    expect(stopped.error).toMatch(/not saved|not captured/i);
+    expect(dialog.showMessageBox).toHaveBeenCalledWith(expect.objectContaining({
+        message: expect.stringMatching(/not saved/i), detail: expect.stringMatching(/another charge/i), defaultId: 0,
+    }));
+    expect(task.saved().repair.usage).toMatchObject({requests: 1, tokens: repair.usage.tokens,
+        dispatch: {id: repair.usage.dispatch.id, status: 'completed'}});
+}, 15000);
+
+test('a confirmed routing rejection cannot settle the next disconnected POST', async () => {
+    const task = guardedPlan();
+    settings.get.mockImplementation((key, fallback) => key === 'ai.coding' ? [{...freeRouter, id: assistant.id}] :
+        key === 'ai.codingRecoveryLimits' ? {maxRequests: 3} : fallback);
+    const sends = [];
+    rejectRouter(() => {
+        sends.push(task.saved().repair.usage);
+        if (sends.length > 1) throw Object.assign(new Error('socket reset after upload'), {code: 'ECONNRESET'});
+    });
+    const result = await task.submit();
+    expect(result.success).toBe(false);
+    expect(sends).toHaveLength(2);
+    expect(sends[0].dispatch.id).not.toBe(sends[1].dispatch.id);
+    expect(task.saved().repair.usage).toMatchObject({requests: 2, tokens: sends[1].tokens,
+        dispatch: {...sends[1].dispatch, status: 'uncertain'}});
+    expect(dialog.showMessageBox).not.toHaveBeenCalled();
+}, 15000);
+
+test('a terminal output limit permits the authorized compact retry', async () => {
+    const local = globalThis.fetch;
+    globalThis.fetch = async (url, init) => {
+        const response = await local(url, init);
+        if (!String(url).endsWith('/api/chat') || requests.length !== 1) return response;
+        return Response.json({...await response.json(), done_reason: 'length'});
+    };
+    const smart = ipcMain.handle.mock.calls.find(([channel]) => channel === AiCodingAgentChannels.SMART_MODE)[1];
+    const sender = Object.assign(new EventEmitter(), {isDestroyed: () => false});
+    secondReply = 'The view renders the plugin.';
+    const result = await smart({sender, senderFrame: {isDestroyed: () => false, detached: false, send: jest.fn()}},
+        {assistantId: assistant.id, requestId: 'output-' + ++sequence, prompt: 'Explain the view.'});
+    expect(result.success).toBe(true);
+    expect(requests).toHaveLength(2);
+    expect(requests[1].messages.at(-1).content).toContain('OUTPUT-LIMIT RECOVERY');
+    expect(dialog.showMessageBox).not.toHaveBeenCalled();
+}, 15000);

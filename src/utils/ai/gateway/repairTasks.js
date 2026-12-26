@@ -40,6 +40,13 @@ export function openRepair(store, context, options) {
     let task = store.inspect(key);
     const save = fields => {
         const state = {...task.repair, ...fields};
+        // Bind result capture to the same atomic write as the host's candidate
+        // or saved decision. A ledger write alone never acknowledges a result.
+        const sent = state.usage?.dispatch;
+        if (sent?.outcome === 'response' && (fields.flow?.staged || fields.questions?.length ||
+            fields.completed?.some(file => file.path === sent.step || state.direct || fields.flow?.phase === 'ready'))) {
+            state.capturedDispatch = sent.id;
+        }
         task = store.save(key, {...task, repair: state, steps: state.completed.map(file => file.path),
             pending: state.pending}, task);
     };

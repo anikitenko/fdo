@@ -123,7 +123,8 @@ test.each([undefined, 'smaller-scope'])('Codex stages generation with recovery %
         const final = await store.load(provider);
         expect(final.completed[0].path).toBe('/a.ts');
         expect(final.requirements).toBe('Build helpers');
-        expect(final.usage.dispatch.status).toBe('completed');
+        expect(final.usage.dispatch).toMatchObject({status: 'completed', outcome: 'response'});
+        expect(final.capturedDispatch).toBe(final.usage.dispatch.id);
         expect(launches.map(value => value.usage.dispatch.status)).toEqual(['pending', 'pending']);
         for (const interrupted of launches) {
             await store.save(interrupted);
@@ -504,4 +505,38 @@ test.each([false, true])('Codex rechecks local-only before a JSON fallback spawn
     const result = await handler(event, {requestId: 'cli-retry-' + revoked, assistantId: assistant.id, prompt: 'Explain the view.'});
     expect(spawn).toHaveBeenCalledTimes(revoked ? 1 : 2);
     expect(result.success).toBe(!revoked);
+});
+
+test('a Codex process returning no answer leaves its wrapped failure locked on restart', async () => {
+    const directory = await fs.mkdtemp(path.join(os.tmpdir(), 'fdo-cli-outcome-'));
+    app.getPath.mockReturnValue(directory);
+    const store = createGenerationCheckpointStore(path.join(directory, 'ai-generation-checkpoints'));
+    const assistant = {id: 'cli-empty', provider: 'codex-cli', model: 'fixture'};
+    settings.get.mockImplementation((key, fallback) => key === 'ai.coding' ? [assistant] : fallback);
+    resolveCodexCliInvocation.mockResolvedValue({command: '/fdo/codex', args: [], native: true,
+        execCapabilities: {supportsJson: false, supportsModel: true}});
+    spawn.mockReset().mockImplementation(() => {
+        const child = Object.assign(new EventEmitter(), {stdout: new EventEmitter(), stderr: new EventEmitter(),
+            stdin: new EventEmitter(), kill: jest.fn()});
+        child.stdin.end = () => queueMicrotask(() => child.emit('close', 0));
+        return child;
+    });
+    generateStagedWorkspace.mockImplementation(async options => options.request({prompt: 'Plan the files',
+        planStage: true, maxOutputTokens: 2048, minimumRequests: 1}));
+    registerAiCodingAgentHandlers();
+    const handler = ipcMain.handle.mock.calls.find(([name]) => name === AiCodingAgentChannels.PLAN_CODE)[1];
+    const event = {sender: Object.assign(new EventEmitter(), {isDestroyed: () => false}),
+        senderFrame: {send: jest.fn(), isDestroyed: () => false, detached: false}};
+    const input = {assistantId: assistant.id, workspaceId: assistant.id, workspaceFiles: [], prompt: 'Build helpers'};
+    try {
+        const result = await handler(event, {...input, requestId: 'empty-cli'});
+        expect(result.success).toBe(false);
+        const saved = await store.load(input.workspaceId);
+        expect(spawn).toHaveBeenCalledTimes(1);
+        const resumed = await handler(event, {...input, requestId: 'resume-empty-cli', recoveryMode: 'resume', checkpointId: saved.id});
+        expect(spawn).toHaveBeenCalledTimes(1);
+        expect(saved.usage.dispatch.status).toBe('uncertain');
+        expect(resumed.error).toMatch(/may have been charged/i);
+        expect((await store.load(input.workspaceId)).usage.dispatch).toEqual(saved.usage.dispatch);
+    } finally { await fs.rm(directory, {recursive: true, force: true}); }
 });

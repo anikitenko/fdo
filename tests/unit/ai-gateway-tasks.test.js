@@ -113,11 +113,14 @@ test('budget reservations survive cancellation, repeated resume and an authorize
     const pool = (job, provider) => createRecoveryBudget({provider, model: 'test', limits: {maxRequests: 1},
         saved: job.record.repair.usage, checkpoint: usage => job.save({usage})});
     const initial = pool(first, 'codex-cli');
-    await initial.run('/view.ts', 4, async admit => {admit(5); return {};});
+    await initial.run('/view.ts', 4, async admit => {admit(5); return {content: 'draft'};});
     await expect(initial.run('/view.ts', 4, async admit => {admit(5); throw new Error('cancelled');})).rejects.toThrow('cancelled');
     const second = openRepair(restart(), context, {resume: first.token});
     expect(second.record.repair.usage).toMatchObject({requests: 1, tokens: 9});
-    await expect(pool(second, 'openai').run('/view.ts', 4, async admit => admit(5))).rejects.toThrow(/request limit/);
+    const resumed = pool(second, 'openai');
+    expect(resumed.balance().remainingRequests).toBe(0);
+    await expect(resumed.reconcile({confirm: async () => true})).rejects.toThrow(/No authorized retry budget/);
+    await expect(resumed.run('/view.ts', 4, async admit => admit(5))).rejects.toThrow(/may have been charged/);
 });
 
 test('corruption, unknown schema and expiration fail closed, and unreadable records can be discarded', () => {

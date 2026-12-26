@@ -1,7 +1,7 @@
 import {cloudflareConnection} from './cloudflareProvider.cjs';
 import {codingFirstResponseTimeoutMs} from '../generation/codingRequestPolicy.cjs';
 import {providerRetryAfterMs} from './aiProviderRetry';
-import {conversation} from './messages';
+import {conversation, TerminalResponseError} from './messages';
 import {openaiRequest, createOpenAIClient} from './openai';
 import {anthropicRequest, createAnthropicClient} from './anthropic';
 import {cloudflareRequest} from './cloudflare';
@@ -39,7 +39,7 @@ function validateProviderResult(result, reason, {service, model, tools = [], rea
     if (!result.content?.trim() && !result.tool_calls?.length) {
         const finishReason = /^[a-z_]{1,40}$/.test(reason || '') ? ` Finish reason: ${reason}.` : '';
         const reasoningOnly = reasoningCharacters > 0;
-        throw Object.assign(new Error(`${service}${modelId} completed without answer text or tool calls.${finishReason}`
+        throw Object.assign(new TerminalResponseError(`${service}${modelId} completed without answer text or tool calls.${finishReason}`
             + (reasoningOnly ? ' The model returned reasoning only.' : ' The provider returned an empty answer.')),
         {code: AI_PROVIDER_EMPTY_RESPONSE, reasoningOnly});
     }
@@ -162,6 +162,7 @@ export default class AiProviderClient {
                 finished = true;
                 outcome = 'completed';
             } catch (error) {
+                if (error instanceof TerminalResponseError) options.onTerminalResponseError?.();
                 if (error.usage) { observedUsage = error.usage; reportedUsage = true; }
                 outcome = self.controller.signal.aborted ? 'cancelled' : 'failed';
                 throw self.normalizeError(error);

@@ -31,6 +31,7 @@ const dispatch = z.strictObject({
     id: z.uuid(), step: id, number: count, route: fingerprint, fingerprint,
     input: count, output: count, cost: z.number().nonnegative().nullable(),
     status: z.enum(['pending', 'completed', 'uncertain']),
+    outcome: z.enum(['response', 'rejected']).optional(),
 });
 export const recoveryUsage = z.strictObject({authority: fingerprint.optional(), started: z.array(id), requests: count, tokens: count, elapsed: count,
     dispatch: dispatch.optional(), activity: z.enum(['transport','local']).optional(),
@@ -95,7 +96,7 @@ const flow = z.strictObject({
     staged: z.array(proposal).optional(),
 });
 const repair = z.strictObject({
-    flow: flow.optional(), contract:id.optional(),
+    flow: flow.optional(), contract:id.optional(), capturedDispatch: z.uuid().optional(),
     imageFingerprint: z.string().regex(/^[a-f0-9]{64}$/).optional(),
     contextFingerprint: z.string().regex(/^[a-f0-9]{64}$/).optional(),
     direct: z.boolean(), snapshot: z.string(), sdk: z.string(), sources: z.array(z.strictObject({path: id, hash: id})),

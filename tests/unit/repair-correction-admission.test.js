@@ -35,7 +35,8 @@ test.each([
         const result=await runRepairFlow({task,budget,workspace:files,destination:'route',
             assertActive:()=>{},canRecover:()=>null,authorize,reproduce:async()=>({results:results(1)}),
             propose:({feedback,workspace})=>budget.run('file',500,async admit=>{
-                admit(100);
+                const settle = admit(100);
+                settle('response'); // The fixture already has the provider reply before local validation.
                 prompts.push(feedback);
                 if (!feedback) return [file(2)];
                 expect(workspace[0]).toEqual(file(2));
