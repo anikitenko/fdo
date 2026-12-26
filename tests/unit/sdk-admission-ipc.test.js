@@ -4,6 +4,7 @@ import {mkdtempSync, readFileSync, rmSync, writeFileSync} from 'node:fs';
 import {tmpdir} from 'node:os';
 import {join} from 'node:path';
 import {editorContextAccess} from '../../src/ipc/codingMemory';
+import {registrations, sender as invoiceSender, shadowed} from './fixtures/lexicalInvoice';
 import {repairContextFixture} from './fixtures/repairContext';
 import * as installedSdk from '../../src/utils/sdk/installedSdkValidation';
 import * as validation from '../../src/utils/ai/gateway/candidateValidation';
@@ -881,4 +882,27 @@ test('an oversized runtime payload contract cannot be silently omitted before tr
     expect(result.success).toBe(false);
     expect(result.error).toMatch(/Required workspace runtime contracts for \/sender.ts exceed the evidence limit/);
     expect(requests).toHaveLength(0);
+});
+
+test.each(registrations)('encoded Ollama POST includes the lexical invoice validator with %s', async (_, adapter) => {
+    const updated = invoiceSender.replace('content:id', 'content:"invoice:" + id');
+    firstReply = JSON.stringify({path: '/sender.ts', lines: [updated]});
+    const result = await run({
+        prompt: 'Repair the sender to match the receiver payload format. Preserve public interfaces.',
+        repairPaths: ['/sender.ts'],
+        workspaceFiles: [
+            {path: '/sender.ts', content: invoiceSender},
+            {path: '/adapter.ts', content: adapter},
+            {path: '/other.ts', content: shadowed},
+        ],
+    });
+    expect(result.error).toBeUndefined();
+    expect(requests).toHaveLength(1);
+    const [body] = requests;
+    expect(body.options).toMatchObject({num_ctx: 32768, num_predict: 6144});
+    expect(Math.ceil(Buffer.byteLength(JSON.stringify(body)) / 3) + 6144).toBeLessThanOrEqual(32768);
+    const prompt = body.messages.at(-1).content;
+    expect(prompt).toContain(JSON.stringify(['/adapter.ts', adapter]));
+    expect(prompt).not.toMatch(/wrong-route:|wrong-method:/);
+    expect(result.content).toContain(updated);
 });

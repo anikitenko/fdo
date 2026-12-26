@@ -24,6 +24,49 @@ const text = (node) =>
           ? node.quasis[0].value.cooked
           : undefined;
 
+// Follow immutable references at their actual use sites, including each
+// initializer in its own lexical scope. Never evaluate calls or expressions.
+function referenceResolver(references, byStatement) {
+    const resolved = new Map();
+    function follow(node, chain) {
+        while (node) {
+            if (['TSAsExpression', 'TSSatisfiesExpression', 'TSNonNullExpression'].includes(node.type)) {
+                node = node.expression;
+                continue;
+            }
+            if (node.type === 'MemberExpression' || node.type === 'OptionalMemberExpression')
+                return {method: node.computed ? text(node.property) : name(node.property)};
+            if (node.type !== 'Identifier') return {literal: text(node)};
+            const binding = references.get(node);
+            if (!binding) return {method: node.name};
+            if (!binding.constant || chain.has(binding)) return {};
+            if (resolved.has(binding)) return resolved.get(binding);
+            chain.add(binding);
+            const declaration = binding.path.node;
+            if (binding.kind === 'module') {
+                return {
+                    method: name(declaration.imported) || node.name,
+                    imported: byStatement.get(binding.path.parent),
+                };
+            }
+            if (declaration.type !== 'VariableDeclarator') return {};
+            if (declaration.id.type === 'ObjectPattern') {
+                const field = declaration.id.properties.find((item) => item.value === binding.identifier);
+                return {method: field?.computed ? text(field.key) : name(field?.key)};
+            }
+            if (declaration.id.type !== 'Identifier') return {};
+            node = declaration.init;
+        }
+        return {};
+    }
+    return (node) => {
+        const chain = new Set();
+        const result = follow(node, chain);
+        for (const binding of chain) resolved.set(binding, result);
+        return result;
+    };
+}
+
 // Keep statements whole. In particular, neither a typed return nor an
 // annotated initializer is a substitute for the validator's implementation.
 function describe({path, content}) {
@@ -41,7 +84,7 @@ function describe({path, content}) {
         return {path, content, opaque: true, rows: []};
     }
     const bindings = new Map();
-    const aliases = new Map();
+    const references = new WeakMap();
     const rows = ast.program.body.map((statement) => {
         const declaration = statement.declaration || statement;
         const row = {
@@ -70,17 +113,9 @@ function describe({path, content}) {
             if (spec.exported) row.exports.add(name(spec.exported));
             if (!statement.source) row.refs.add(name(spec.local));
             if (spec.type.startsWith('Import')) bindings.set(spec.local.name, row);
-            if (spec.imported) aliases.set(spec.local.name, name(spec.imported));
         }
         for (const variable of declaration.declarations || []) {
             if (variable.id.name && text(variable.init)) row.literals.add(text(variable.init));
-            if (variable.id.type === 'ObjectPattern') {
-                for (const field of variable.id.properties) {
-                    if (field.value?.name) aliases.set(field.value.name, name(field.key));
-                }
-            } else if (variable.init?.type === 'MemberExpression') {
-                aliases.set(variable.id.name, name(variable.init.property));
-            }
         }
         traverseFast(statement, (node) => {
             if (node.type === 'UnaryExpression' && node.operator === 'typeof') row.guard = true;
@@ -124,6 +159,7 @@ function describe({path, content}) {
             ReferencedIdentifier(p) {
                 const key = p.node.name;
                 const binding = p.scope.getBinding(key);
+                if (binding) references.set(p.node, binding);
                 if (!bindings.has(key) && binding?.kind !== 'param') return;
                 const root = p.findParent((parent) => parent.parentPath?.isProgram());
                 const row = byStatement.get(root?.node);
@@ -139,7 +175,17 @@ function describe({path, content}) {
                 if (node.type === 'Identifier' && bindings.has(node.name)) row.refs.add(node.name);
             });
     }
-    return {path, content, rows, bindings, aliases};
+    // Resolve before releasing the Babel scopes. Cache only the method,
+    // literal or import statement needed by the workspace graph.
+    const resolve = referenceResolver(references, byStatement);
+    for (const row of rows) {
+        row.channels = row.channels.map(resolve);
+        row.calls = row.calls.map(({callee, arguments: args}) => ({
+            method: resolve(callee).method,
+            channel: resolve(args[0]),
+        }));
+    }
+    return {path, content, rows, bindings};
 }
 
 function closure(roots, links) {
@@ -204,9 +250,7 @@ function connect(rows, modules, target) {
         const channels = [...row.channels];
         let bridge = false,
             ui = false;
-        for (const {callee, arguments: args} of row.calls) {
-            const key = name(callee.property || callee);
-            const method = callee.property ? key : modules.get(path)?.aliases?.get(key) || key;
+        for (const {method, channel} of row.calls) {
             if (bridges.has(method)) bridge = true;
             if (method === 'defineRenderOnLoadActions' || method === 'DOMInput') ui = true;
             if (
@@ -220,9 +264,9 @@ function connect(rows, modules, target) {
                     'DOMInput',
                     'getElementById',
                 ].includes(method) ||
-                (method === 'createBackendReq' && text(args[0]) !== 'UI_MESSAGE')
+                (method === 'createBackendReq' && channel.literal !== 'UI_MESSAGE')
             )
-                channels.push(args[0]);
+                channels.push(channel);
         }
         signals.set(row, {bridge, ui, channels});
     }
@@ -265,15 +309,12 @@ export function createRuntimeContractDiscovery() {
         const labels = (row) => {
             if (resolved.has(row)) return resolved.get(row);
             const values = new Set();
-            for (const node of signals.get(row).channels) {
-                if (text(node)) values.add(text(node));
-                if (node?.type === 'Identifier') {
-                    const binding = modules.get(row.path)?.bindings?.get(node.name);
-                    if (!binding) continue;
-                    for (const dep of closure([binding], dependencies)) {
-                        if (++literalSteps > maxEdges) throw limit(target);
-                        for (const value of dep.literals) values.add(value);
-                    }
+            for (const {literal, imported} of signals.get(row).channels) {
+                if (literal) values.add(literal);
+                if (!imported) continue;
+                for (const dep of closure([imported], dependencies)) {
+                    if (++literalSteps > maxEdges) throw limit(target);
+                    for (const value of dep.literals) values.add(value);
                 }
             }
             resolved.set(row, values);
