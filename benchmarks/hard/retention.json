@@ -1,0 +1,8 @@
+{
+    "version": 5,
+    "trainingCap": 2,
+    "probeCap": 1,
+    "liveFamilies": [0, 1],
+    "liveCheckpoints": [[0, 0], [32, 30]],
+    "offlineCheckpoints": [[0, 0], [10, 0], [32, 0], [0, 30], [32, 30], [32, 91]]
+}

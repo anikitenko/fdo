@@ -268,7 +268,7 @@ function validateBackendRequestEnvelopes(files, errors) {
     }
 }
 
-function validatePluginRenderingSyntax(files, errors) {
+function validatePluginRenderingSyntax(files, errors, sdkChecks) {
     files.filter((file) => !isPluginTestFilePath(file?.path)).forEach((file) => {
         const content = normalizeLineEndings(file?.content || "");
         // The virtual plugin build treats workspace source as TypeScript and
@@ -276,18 +276,21 @@ function validatePluginRenderingSyntax(files, errors) {
         // className/htmlFor) therefore cannot be passed to dom.renderHTML().
         const jsxPassedToRenderHtml = /\brenderHTML\s*\(\s*<\s*[A-Za-z][\w.-]*(?=[\s>])[\s\S]{0,500}\b(?:className|htmlFor)\s*=/m.test(content);
         if (jsxPassedToRenderHtml) {
+            sdkChecks.push({id:'sdk', status:'failed', rule:'render-html', file:file.path});
             errors.push(`${file.path || "/render.tsx"}: React JSX is unsupported in plugin workspace files. Use an SDK DOM instance’s createElement(...) or DOMText/DOMNested helpers and pass their rendered HTML string to dom.renderHTML(...); use "class", not JSX className.`);
         }
     });
 }
 
-function validatePluginDomHelperUsage(files, errors) {
+function validatePluginDomHelperUsage(files, errors, sdkChecks) {
     files.filter((file) => !isPluginTestFilePath(file?.path)).forEach((file) => {
         const content = file?.content || "";
         if (/\bDOM\.createElement\s*\(/.test(content)) {
+            sdkChecks.push({id:'sdk', status:'failed', rule:'dom-instance', file:file.path});
             errors.push(`${file.path || "/render.tsx"}: DOM.createElement(...) is not an SDK static method. Create one instance, for example const dom = new DOM(), then call dom.createElement(...).`);
         }
         if (/\bnew\s+DOMNested\s*\(\s*\[/.test(content) || /\bnew\s+DOMText\s*\(\s*["'`]/.test(content)) {
+            sdkChecks.push({id:'sdk', status:'failed', rule:'dom-constructor', file:file.path});
             errors.push(`${file.path || "/render.tsx"}: DOMNested and DOMText constructors do not create markup from constructor arguments. Compose the returned strings from dom.createElement(...); if needed, call explicit instance factory methods such as new DOMText().createPText(...).`);
         }
     });
@@ -408,8 +411,9 @@ export function validateGeneratedPluginFiles(files = [], {partial = false, works
         }
     }
 
-    validatePluginRenderingSyntax(files, errors);
-    validatePluginDomHelperUsage(files, errors);
+    const sdkChecks = [];
+    validatePluginRenderingSyntax(files, errors, sdkChecks);
+    validatePluginDomHelperUsage(files, errors, sdkChecks);
     validateReservedHostBindingMarkers(files, errors);
     // These contracts can be rejected within a leaf module. Run them during
     // generation, before the remaining workspace consumes more requests.
@@ -430,5 +434,5 @@ export function validateGeneratedPluginFiles(files = [], {partial = false, works
         if (styleIssues.length) warnings.push(`${styleIssues[0].file}: reachable CSS imports (${styleIssues.slice(1).map(issue => issue.file).join(', ') || styleIssues[0].file}) have no SDK createClassFromStyle registration. ${styleIssues[0].repair}`);
     }
 
-    return { warnings, errors };
+    return { warnings, errors, ...(sdkChecks.length && {sdkChecks}) };
 }

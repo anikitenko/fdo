@@ -87,6 +87,7 @@ async function launchElectronApp(electron, options = {}) {
         ...(executablePath ? {executablePath} : {}),
         // Electron loads this after Playwright's own preload, before app ready.
         args: [...(packagedLoader ? ['-r', packagedLoader] : []), '-r', require.resolve('./credentialStoreBootstrap.cjs'),
+          ...(options.offlineRegistry ? ['-r', require.resolve('./offlineRegistry.cjs')] : []),
           ...(process.platform === 'darwin' ? ['--use-mock-keychain'] : []),
           ...(executablePath ? [] : ['.']), ...(options.args || [])],
         env: {
@@ -109,10 +110,19 @@ async function launchElectronApp(electron, options = {}) {
   if (!app) {
     throw lastError || new Error("Electron app launch failed");
   }
+  const child = app.process();
+  // Playwright releases its process record on 'close', after stdio closes.
+  // Helpers launched by Electron can inherit the pipes and outlive its exit.
+  // Release only our pipe ends, and only after the owned process has exited.
+  const closed = new Promise(resolve => child.once('close', resolve));
+  child.once('exit', () => {
+    child.stdout?.destroy();
+    child.stderr?.destroy();
+  });
   appUserDataDirs.set(app, {
     path: userDataDir,
     isolated: isolatedUserDataDir,
-    child: app.process(),
+    child, closed,
   });
   // Install before new editor documents mount, including after renderer reloads.
   await app.context().addInitScript(() => { window.__E2E__ = true; });
@@ -283,6 +293,15 @@ async function closeElectronApp(app) {
       clearTimeout(deadline);
       child.off('exit', onExit);
     }
+  }
+
+  if (appUserData?.closed) {
+    let deadline;
+    try {
+      await Promise.race([appUserData.closed, new Promise((_, reject) => {
+        deadline = setTimeout(() => reject(new Error('Electron output streams did not close')), 5000);
+      })]);
+    } finally { clearTimeout(deadline); }
   }
 
   if (appUserData?.path && process.env.FDO_E2E_KEEP_USER_DATA !== "1") {

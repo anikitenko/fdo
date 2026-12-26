@@ -134,7 +134,9 @@ test('Plugin Factory · offline capture, ordered recovery, verification and work
         await form.getByLabel('What happened').fill('0.1 + 0.2 displays 0.30000000000000004');
         const paths = form.getByLabel('File paths');
         await paths.fill('logic.ts\nind');
-        await expect(form.getByRole('option', { name: 'index.ts' })).toBeVisible();
+        const indexOption = form.getByRole('option', { name: 'index.ts' });
+        await expect(indexOption).toBeVisible();
+        await expect(indexOption.locator('img')).toHaveAttribute('src', 'static://assets/icons/files/file_ts.svg');
         await paths.press('Escape');
         await expect(form).toBeVisible();
         await expect(paths).toHaveValue('logic.ts\nind');

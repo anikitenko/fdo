@@ -49,8 +49,8 @@ test('OpenCode Zen discovery, listing and vision preflight use catalog metadata 
     const models = await listOpenCodeModels(options.apiKey, {fetchImpl});
     // Free models sort first and are labelled; the provider field drives Settings.
     expect(models).toEqual([
-        {label: 'mimo-v2.6-flash-free (free)', value: 'mimo-v2.6-flash-free', provider: 'opencode', inputModalities: ['text', 'image']},
-        {label: 'kimi-k3', value: 'kimi-k3', provider: 'opencode', inputModalities: null},
+        {label: 'mimo-v2.6-flash-free (free)', value: 'mimo-v2.6-flash-free', provider: 'opencode', inputModalities: ['text', 'image'], free: true},
+        {label: 'kimi-k3', value: 'kimi-k3', provider: 'opencode', inputModalities: null, free: false},
     ]);
 
     await expect(inspectOpenCodeModel({...options}, {fetchImpl})).resolves.toMatchObject({id: options.model, free: true});

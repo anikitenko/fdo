@@ -38,6 +38,14 @@ for (const unchanged of [false, true]) {
             }, [...Object.entries(saved).map(([path, content]) => ({path, content})), {path: '/styles.css', content: '.shell {display: block}'}]);
             const prompts = await app.evaluate(() => globalThis.__renderRepairPrompts);
             expect(prompts.length, JSON.stringify(result)).toBeGreaterThan(1);
+            for (const prompt of prompts) {
+                expect(prompt).toContain('SDK CONTRACT BEGIN: sym:.:DOM\n');
+                expect(prompt).not.toContain('SDK CONTRACT BEGIN: sym:./ui:DOM\n');
+                expect(prompt).toContain('constructor(selfCloseTag?: boolean);');
+                expect(prompt).toContain('createClassFromStyle(styleObj: DOMStyleMap): string;');
+                expect(prompt).toContain('export interface DOMOptions {');
+                expect(prompt).toContain('[propertyOrSelector: string]: string | number | null | undefined | DOMStyleMap;');
+            }
             expect(prompts[1]).toContain('DOM is not defined');
             expect(prompts[1]).toContain('renderDashboard from /ui/dashboard.ts declares zero parameters');
             expect(prompts[1]).toContain('renderJsonWorkspace from /ui/jsonWorkspace.ts declares zero parameters');

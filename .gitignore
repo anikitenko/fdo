@@ -113,3 +113,10 @@ release-downloads/
 release-assets/
 
 test-results-design/
+
+# Local verification cases and reference answers
+*.fdo-eval
+
+# Only the synthetic, frozen Rose benchmark suite is distributable.
+!tests/longitudinal/adaptive/rose.fdo-eval
+artifacts/phase147/

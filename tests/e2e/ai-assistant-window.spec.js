@@ -231,11 +231,20 @@ test('floating assistant preserves its draft, shares the IDE session, and redock
         await openTaskSection(assistant, 'Agent settings');
         await expect(assistant.getByText('Agent guidance', {exact: true})).toBeVisible();
         await assistant.getByRole('button', {name: 'Reset workspace conversation'}).click();
-        await expect(assistant.getByRole('alertdialog')).toBeVisible();
+        const reset = assistant.getByRole('alertdialog', {name:'Reset workspace conversation?'});
+        await expect(reset).toBeVisible();
+        await expect(reset.getByRole('button',{name:'Cancel'})).toBeFocused();
+        await expect(reset.getByRole('button',{name:'Reset conversation'})).toHaveAttribute('data-variant','danger');
+        await expect(reset.locator('[data-fdo-icon="conversationReset"]')).toHaveCount(1);
+        await assistant.screenshot({path:testInfo.outputPath('reset-conversation.png'),scale:'css',animations:'disabled'});
         expect(await editor.getByRole('alertdialog').count()).toBe(0);
         await assistant.getByRole('button', {name: 'Cancel', exact: true}).click();
-        await expect(assistant.locator('.bp6-alert')).toHaveCount(0);
+        await expect(reset).toHaveCount(0);
+        await assistant.getByRole('button', {name: 'Reset workspace conversation'}).click();
+        await reset.getByRole('button', {name:'Cancel'}).press('Escape');
+        await expect(reset).toHaveCount(0);
         await assistant.getByRole('button', {name: 'Conversation', exact: true}).click();
+        await expect(assistant.locator('#prompt-input')).toHaveValue('Trace the plugin startup flow');
         await assistant.screenshot({path: testInfo.outputPath('assistant-window.png'), scale: 'css'});
         await app.evaluate(({BrowserWindow}) => {
             BrowserWindow.getAllWindows().find(window => window.webContents.getURL() === 'about:blank').setContentSize(1020, 780);
@@ -251,17 +260,23 @@ test('floating assistant preserves its draft, shares the IDE session, and redock
         await expect(assistant.getByLabel('What should it do?')).toHaveValue('');
         await expect(assistant.getByRole('button', {name: 'Preview guide'})).toBeDisabled();
         await sidebar.getByRole('button', {name: /Trace the plugin/}).click();
-        await assistant.locator('#prompt-input').fill('Edited in the floating window.');
+        const floatingDraft = assistant.locator('#prompt-input');
+        await floatingDraft.fill('Edited in the floating window.');
+        await floatingDraft.blur();
+        await expect(floatingDraft).toHaveValue('Edited in the floating window.');
         // The source editor stays in its existing renderer and does not acquire
         // a second assistant instance or a duplicate prompt field.
         expect(await editor.locator('#prompt-input').count()).toBe(0);
         await expect(editor.getByRole('button', {name: 'Show assistant window'})).toBeVisible();
         await editor.getByRole('button', {name: /Return the assistant to the editor/}).click();
         await expect(prompt).toHaveValue('Edited in the floating window.');
+        await prompt.blur();
         const secondWindow = app.waitForEvent('window');
         await editor.getByRole('button', {name: 'Open assistant window'}).click();
         const reopened = await secondWindow;
         await expect(reopened.locator('#prompt-input')).toHaveValue('Edited in the floating window.');
+        // Exercise the second redock with a focused draft as well.
+        await reopened.locator('#prompt-input').focus();
         await app.evaluate(({BrowserWindow}) => {
             const child = BrowserWindow.getAllWindows().find(window => window.webContents.getURL() === 'about:blank');
             child.close();
@@ -362,7 +377,36 @@ test('floating assistant preserves its draft, shares the IDE session, and redock
             await expect(working.getByRole('button', {name: 'Stop', exact: true})).toBeInViewport();
         };
         await checkMonitor();
+        const checkWorkingHover = async (page, surface) => {
+            const control = page.getByRole('button', {name: 'Jump to latest', exact: true});
+            const dots = page.getByRole('status', {name: 'Agent working'});
+            const arrow = control.locator('svg');
+            await page.mouse.move(2, 2);
+            await expect(dots).toHaveCSS('opacity', '1');
+            await expect(arrow).toHaveCSS('visibility', 'hidden');
+            const bounds = await control.boundingBox();
+            const panel = page.locator('[data-assistant-thread]:visible');
+            const before = await panel.evaluate(el => el.scrollTop);
+            // Locator.hover scrolls a sticky target into the panel's 16px scroll
+            // padding. Move the pointer directly to exercise real hover alone.
+            await page.mouse.move(bounds.x + bounds.width / 2, bounds.y + bounds.height / 2);
+            await expect(arrow).toBeVisible();
+            await expect(dots).toHaveCSS('opacity', '0');
+            expect(await control.boundingBox()).toEqual(bounds);
+            await page.screenshot({path:testInfo.outputPath(surface + '-hover.png'),scale:'css'});
+            await page.mouse.move(2, 2);
+            await expect(dots).toHaveCSS('opacity', '1');
+            await expect(arrow).toHaveCSS('visibility', 'hidden');
+            await page.screenshot({path:testInfo.outputPath(surface + '-dots.png'),scale:'css'});
+            expect(await panel.evaluate(el => el.scrollTop)).toBe(before);
+        };
+        const expectCaughtUp = async page => {
+            await expect(page.getByRole('button',{name:'Jump to latest',exact:true})).toHaveCount(0);
+            await expect(page.getByRole('status',{name:'Agent working'})).toHaveCount(0);
+        };
+        await expectCaughtUp(working);
         await monitor.evaluate(element => { element.previousElementSibling.scrollTop = 120; });
+        await checkWorkingHover(working, 'companion');
         await monitor.getByRole('button', {name: 'View execution details'}).click();
         await expect(execution).toBeVisible();
         await working.getByRole('button', {name: 'Back to conversation', exact: true}).click();
@@ -370,7 +414,8 @@ test('floating assistant preserves its draft, shares the IDE session, and redock
         await expect.poll(() => monitor.evaluate(element => element.previousElementSibling.scrollTop)).toBe(120);
         await working.getByRole('button', {name: 'Jump to latest', exact: true}).click();
         await expect.poll(bottomGap).toBeLessThanOrEqual(1);
-        await expect(working.getByRole('button', {name: 'Jump to latest', exact: true})).toHaveCount(0);
+        await working.mouse.move(2, 2);
+        await expectCaughtUp(working);
         await app.evaluate(({BrowserWindow}) => {
             BrowserWindow.getAllWindows().find(window => window.webContents.getURL() === 'about:blank').setContentSize(360, 500);
         });
@@ -402,6 +447,29 @@ test('floating assistant preserves its draft, shares the IDE session, and redock
         await expect(editor.getByTestId('ai-coding-response')).toContainText('Fixture response survived moving the assistant.');
         const transcript = editor.locator('[data-assistant-thread]');
         await expect.poll(() => transcript.evaluate(panel => panel.scrollHeight - panel.scrollTop - panel.clientHeight)).toBeLessThanOrEqual(1);
+        const hint = editor.getByRole('button', {name: 'Insert suggested message'});
+        await expect(hint).toBeVisible();
+        await expect(prompt).toHaveValue('');
+        const suggestion = await prompt.getAttribute('placeholder');
+        const activity = editor.getByRole('dialog', {name: 'AI Coding Assistant status'});
+        if (await activity.isVisible()) await activity.getByRole('button', {name: /Close .* status/}).click();
+        await expect(activity).toBeHidden();
+        const send = editor.getByRole('button', {name:'Submit', exact:true});
+        await expect(send).toBeDisabled();
+        await expect.poll(async () => {
+            const box = await hint.boundingBox();
+            return (await send.boundingBox()).y - (box.y + box.height);
+        }).toBeGreaterThanOrEqual(6);
+        await prompt.focus();
+        await prompt.press('Tab');
+        await expect(hint).toBeFocused();
+        await hint.press('Shift+Tab');
+        await expect(prompt).toBeFocused();
+        await editor.screenshot({path: testInfo.outputPath('suggested-message.png'), scale: 'css', animations: 'disabled'});
+        await prompt.press('Enter');
+        await prompt.press('ArrowRight');
+        await expect(prompt).toHaveValue(suggestion);
+        await expect(hint).toHaveCount(0);
         await switchTask(editor, secondId);
         await expect(prompt).toHaveValue('Independent draft while the first request runs');
         await expect(editor.getByTestId('ai-coding-response')).toHaveCount(0);
@@ -416,18 +484,42 @@ test('floating assistant preserves its draft, shares the IDE session, and redock
         await editor.getByLabel('Action', {exact: true}).selectOption('explain');
         await editor.getByRole('button', {name: 'Submit', exact: true}).click();
         await expect.poll(() => app.evaluate(() => globalThis.__assistantWindowRequests)).toBe(3);
+        // A short running conversation must leave its action row unobstructed.
+        await expectCaughtUp(editor);
+        await editor.screenshot({path:testInfo.outputPath('short-running-task.png'),scale:'css'});
         await editor.getByRole('button', {name: 'Stop', exact: true}).click();
         await expect(editor.getByRole('button', {name: 'Stop', exact: true})).toHaveCount(0);
         await switchTask(editor, 'workspace');
         await expect(editor.getByRole('button', {name: 'Stop', exact: true})).toBeVisible();
+        await expect.poll(() => transcript.evaluate(el=>el.scrollHeight-el.scrollTop-el.clientHeight)).toBeLessThanOrEqual(1);
+        await expectCaughtUp(editor);
         await transcript.evaluate(panel => { panel.scrollTop = 100; });
         const jump = editor.getByRole('button', {name: 'Jump to latest', exact: true});
         await expect(jump).toBeInViewport();
+        await checkWorkingHover(editor, 'editor');
+        await editor.screenshot({path:testInfo.outputPath('jump-to-latest.png'),scale:'css'});
         await reply(1, longReply + 'The entry point is intact.');
         await expect(editor.getByTestId('ai-coding-response')).toContainText('The entry point is intact.');
         await expect.poll(() => transcript.evaluate(panel => panel.scrollTop)).toBe(100);
         await expect(jump).toBeInViewport();
-        await jump.click();
+        await expect(jump.locator('svg')).toBeVisible();
+        await expect(editor.getByRole('status', {name:'Agent working'})).toHaveCount(0);
+        await jump.press('Enter');
+        await expectCaughtUp(editor);
+        await expect(hint).toBeVisible();
+        const followUpWindow = app.waitForEvent('window');
+        await editor.getByRole('button', {name: 'Open assistant window'}).click();
+        const followUp = await followUpWindow;
+        const detachedPrompt = followUp.locator('#prompt-input');
+        await expect(detachedPrompt).toHaveValue('');
+        await expect(followUp.getByRole('button', {name: 'Insert suggested message'})).toBeVisible();
+        await followUp.screenshot({path: testInfo.outputPath('suggested-message-window.png'), scale: 'css'});
+        await detachedPrompt.press('Escape');
+        await expect(followUp.getByRole('button', {name: 'Insert suggested message'})).toHaveCount(0);
+        await followUp.getByRole('button', {name: 'Return to editor'}).click();
+        await expect(hint).toHaveCount(0);
+        await expect(prompt).toHaveValue('');
+        expect(await app.evaluate(() => globalThis.__assistantWindowRequests)).toBe(3);
         await expect.poll(() => transcript.evaluate(panel => panel.scrollHeight - panel.scrollTop - panel.clientHeight)).toBeLessThanOrEqual(1);
         await switchTask(editor, secondId);
         await expect(editor.getByTestId('ai-coding-response')).toHaveCount(0);

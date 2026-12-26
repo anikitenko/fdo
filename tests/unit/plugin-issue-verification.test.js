@@ -168,6 +168,7 @@ test('decimal fixture: amend, manual confirmation, close, duplicate close, reope
     const undone = controller.undo({issue: reopened.issue});
     expect(undone.ok).toBe(true);
     expect(controller.snapshot().proposalState).toBe('restored');
+    expect(controller.applyProposal({issue:reopened.issue})).toMatchObject({ok:false,writeAuthority:false});
     expect(controller.snapshot().checks.some(check => check.status === 'stale')).toBe(true);
     expect(workspace.files()[0].content).toContain('return a + b');
 });
@@ -445,4 +446,17 @@ test('review suggests checks from numeric differences only, with space for edita
     expect(draft.match(/Check scale/g)).toHaveLength(1);
     expect(failedTestFeedback([{name:'0.3', passed:false, message:'expected 0.3'}])).not.toContain('Suggested checks');
     expect(failedTestFeedback([failed('2','3')])).not.toContain('Suggested checks');
+});
+
+test('restart preserves a developer rejection and refuses a different applied revision',()=>{
+    const {controller,issue,workspace,clients,store}=setup();
+    controller.discard({issue});
+    const reopened=createPluginIssueVerificationController({workspace,client:clients.client,store,files:workspace.files()});
+    reopened.open({issue,proposal:DECIMAL_REVIEW_PROPOSAL,attemptId:issue.attempts[0].id});
+    expect(reopened.snapshot()).toMatchObject({proposalState:'discarded',writeAuthority:false});
+    expect(reopened.applyProposal({issue}).ok).toBe(false);
+    expect(reopened.restoreDiscarded({issue}).ok).toBe(true);
+    expect(reopened.recordApplied({issue,files:DECIMAL_AMENDED_PROPOSAL})).toMatchObject({ok:false,writeAuthority:false});
+    expect(reopened.snapshot().proposalState).toBe('proposed');
+    expect(workspace.files()).toEqual(DECIMAL_REVIEW_FILES);
 });

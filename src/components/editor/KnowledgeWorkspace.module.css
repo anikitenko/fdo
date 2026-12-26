@@ -112,6 +112,29 @@
 .evidence [data-fdo-disclosure] { margin-top: var(--fdo-space-2); }
 .evidence [data-fdo-panel] { padding-block: var(--fdo-space-1); }
 .proposal .decision { margin-top: 0; }
+.outcomes { composes: tokens from "../common/FdoTokens.module.css"; }
+.outcomes, .recoveryRecord, .recoveryMetrics {
+    display: grid;
+    grid-template-columns: minmax(0, 1fr);
+    min-width: 0;
+    gap: var(--fdo-space-2);
+    scroll-margin-block-start: var(--fdo-space-3);
+}
+.outcomes {
+    padding-block: var(--fdo-space-3);
+    border-block: 1px solid var(--line);
+    margin-block: var(--fdo-space-3);
+}
+.outcomes > .row > strong { color: var(--iris); }
+.recoveryMetrics { grid-template-columns: repeat(auto-fit, minmax(min(100%, 126px), 1fr)); }
+.recoveryMetrics > *, .recoveryRecord {
+    background: var(--entry);
+    padding: var(--fdo-space-3);
+    border-radius: var(--fdo-radius);
+}
+.recoveryRecord + .recoveryRecord { margin-top: var(--fdo-space-2); }
+.recoveryRecord > button { justify-self: start; }
+.outcomes [data-fdo-disclosure] { padding-block: var(--fdo-space-1); }
 .fact { padding: 14px; border-radius: 10px; background: var(--rail); border: 1px solid var(--line); }
 .inspector strong { font-size: 15px; }
 .mint { --t: var(--coding-accent); }
@@ -212,3 +235,36 @@
 .sectionHeader, .destination { display: grid; gap: 8px; min-width: 0; }
 .destination small { color: var(--dim); }
 .awaiting { color: var(--fdo-warning, var(--ink)); }
+
+.lesson {
+    display: grid;
+    min-width: 0;
+    gap: 12px;
+    padding: clamp(12px, 3cqi, 18px);
+    margin-block: 12px;
+    border: 1px solid var(--hair);
+    border-radius: 12px;
+    background: var(--bg);
+}
+.lesson p { margin: 0; }
+.lessonEvidence {
+    display: grid;
+    gap: 6px;
+    padding: 12px;
+    border-radius: 8px;
+    background: var(--wash);
+}
+.lessonEvidence > strong { color: var(--iris); }
+.lesson textarea {
+    resize: vertical;
+    padding: 10px 12px;
+    color: var(--ink);
+    background: var(--entry);
+    border: 1px solid var(--line);
+    border-radius: 8px;
+    width: 100%;
+    font: inherit;
+}
+@container knowledge (max-width: 440px) {
+    .lesson [role="group"] button { width: 100%; justify-content: center; }
+}

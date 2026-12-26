@@ -10,7 +10,6 @@ const PROVIDERS = [
     {label: "Anthropic", value: "anthropic"},
     {label: "Ollama (local)", value: "ollama"},
     {label: "Codex CLI (ChatGPT)", value: "codex-cli"},
-    {label: "Gemini CLI (Google)", value: "gemini-cli"},
 ];
 
 export default function AICodingInstructionsPanel() {

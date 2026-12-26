@@ -46,3 +46,18 @@ test.each(['darwin', 'linux', 'win32'])('integrated package selection maps x64 a
     expect(getCodexPlatformPackageName(platform, 'x64')).toBe(`codex-${platform}-x64`);
     expect(getCodexPlatformPackageName(platform, 'arm64')).toBe(`codex-${platform}-arm64`);
 });
+
+test('an outdated Codex binary reports the installed and required versions', async () => {
+    const root = fs.mkdtempSync(path.join(os.tmpdir(), 'fdo-codex-version-'));
+    try {
+        const configuredPath = path.join(root, 'codex');
+        fs.writeFileSync(configuredPath, Buffer.from(process.platform === 'darwin' ? 'cffaedfe' : process.platform === 'linux' ? '7f454c46' : '4d5a0000', 'hex'));
+        require('node:child_process').execFile[require('node:util').promisify.custom]
+            .mockResolvedValueOnce({stdout: 'codex-cli 0.150.0\n'});
+        await expect(resolveCodexCliInvocation({configuredPath})).rejects.toMatchObject({
+            code: 'CLI_RUNTIME_INVALID', message: expect.stringMatching(/0\.150\.0.*0\.162\.1/),
+        });
+    } finally {
+        fs.rmSync(root, {recursive: true, force: true});
+    }
+});

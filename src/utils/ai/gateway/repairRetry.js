@@ -1,3 +1,5 @@
+import {semanticAdvice} from './semanticRepair.cjs';
+
 // Feedback from the previous *local* check only. Never interpolate provider
 // text, hidden assertions or a historical diagnostic into a retry.
 const findings = {
@@ -20,7 +22,7 @@ export function repairRetry({outcomes, remainingCalls, maxAttempts = 2}) {
               .map((code) => 'TS' + code)
               .join(', ') +
           '.'
-        : Object.hasOwn(findings, latest) && findings[latest];
+        : Object.hasOwn(findings, latest) ? findings[latest] : semanticAdvice(latest);
     if (!issue) return;
     return (
         issue +

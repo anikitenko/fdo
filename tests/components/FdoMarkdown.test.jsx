@@ -46,3 +46,21 @@ test('copies the original code using the containing window and reports permissio
         frame.remove();
     }
 });
+
+test('the entire command is a keyboard accessible copy button', async () => {
+    const original = Object.getOwnPropertyDescriptor(navigator, 'clipboard');
+    const writeText = jest.fn().mockResolvedValue(undefined);
+    Object.defineProperty(navigator, 'clipboard', {configurable: true, value: {writeText}});
+    try {
+        render(<FdoCodeBlock command code="npm install -g @openai/codex@latest"/>);
+        const command = 'npm install -g @openai/codex@latest';
+        const button = screen.getByRole('button', {name: 'Copy command ' + command});
+        fireEvent.click(screen.getByText(command));
+        expect(await screen.findByText('Copied')).toBeVisible();
+        expect(button.type).toBe('button');
+        expect(writeText).toHaveBeenCalledWith(command);
+    } finally {
+        if (original) Object.defineProperty(navigator, 'clipboard', original);
+        else delete navigator.clipboard;
+    }
+});

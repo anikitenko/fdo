@@ -128,7 +128,7 @@ test('consent pins identity, rejects CLI, duplicate, restricted and non-local de
 
 test('one aggregate price cap covers the initial primary call and the review', async () => {
     const budget = createRecoveryBudget({provider: 'openai', model: 'fixture', rate: {input: 2, output: 10}, chargeInitial: true, limits: {maxCostUsd: .015}});
-    const dispatch = jest.fn(async admit => { admit(1000); return {}; });
+    const dispatch = jest.fn(async admit => { admit(1000); return {content: 'draft'}; });
     await budget.run('primary', 1000, dispatch);
     await expect(budget.run('review', 1000, dispatch, null, {provider: 'openai', model: 'fixture', rate: {input: 2, output: 10}, handoff: true,
         minimumBytes: 1000})).rejects.toThrow(/estimated cost/);
@@ -177,4 +177,11 @@ test('separate files can be combined, but the developer can decline every candid
     await expect(evaluateCandidates(options)).rejects.toThrow(/No proposal selected/);
     expect(options.ask.mock.calls[0][0].options[0]).toBe('Use Combined changes');
     expect(options.validate.mock.calls[2][0]).toEqual([file(first), file('new', '/notes.md')]);
+});
+test('candidate observations stay outside peer prompts and published review events', async () => {
+    const options = fixture({validate:async()=>({...ok, observations:[{local:'private measurement'}]})});
+    await evaluateCandidates(options);
+    expect(options.publish).toHaveBeenCalledTimes(1);
+    expect(options.publish.mock.calls[0][0].final).toEqual(ok);
+    expect(JSON.stringify([options.request.mock.calls, options.publish.mock.calls])).not.toContain('private measurement');
 });

@@ -2,7 +2,7 @@ const {test, expect, _electron: electron} = require('@playwright/test');
 const {launchElectronApp, closeElectronApp} = require('./helpers/electronApp');
 
 test('native URL events and second-instance argv dispatch only valid registry links', async () => {
-    const app = await launchElectronApp(electron, {isolatedUserDataDir:true});
+    const app = await launchElectronApp(electron, {isolatedUserDataDir:true, offlineRegistry:true});
     try {
         await app.evaluate(({app}) => {
             globalThis.deepLinkRequests = [];
@@ -20,8 +20,12 @@ test('native URL events and second-instance argv dispatch only valid registry li
         expect(await app.evaluate(()=>globalThis.deepLinkPrevented)).toBe(true);
         expect(await app.evaluate(()=>globalThis.deepLinkRequests.length)).toBe(0);
         await app.evaluate(({app}) => app.emit('open-url', {preventDefault(){}}, 'fdo-fiddle://registry/plugins/example/1.2.3'));
-        await expect.poll(()=>app.evaluate(()=>globalThis.deepLinkRequests.length)).toBe(1);
         const page = await app.firstWindow();
+        await expect.poll(async () => {
+            const status = await page.evaluate(() => window.electron.registryInstall.getStatus());
+            if (status?.phase === 'error') throw new Error(status.error);
+            return app.evaluate(() => globalThis.deepLinkRequests.length);
+        }, {timeout: 15000}).toBe(1);
         const progress = page.getByRole('dialog', {name:'Install plugin',exact:true});
         await expect(progress).toBeVisible();
         await expect(progress.getByText('Checking release and publisher…')).toBeVisible();

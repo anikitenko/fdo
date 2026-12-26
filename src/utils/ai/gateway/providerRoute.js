@@ -34,6 +34,8 @@ export function createProviderRoute({primary, policy, configured, resolve, cance
         Array.isArray(policy.chain) && policy.chain.length > 0;
     const steps = new Map();
     const chain = enabled ? [...new Set(policy.chain)] : [];
+    const approvedOwner = list => list.find(a => destination(a) === policy.primary &&
+        !a.disabled && a.enabled !== false && (!a.purpose || a.purpose === 'coding') && !restricted(a));
     const localOnly = !!(policy?.localOnly || primary.localOnly);
     assertLocal(primary, localOnly);
 
@@ -47,8 +49,8 @@ export function createProviderRoute({primary, policy, configured, resolve, cance
             let assistant = primary;
             if (state.current || failure) {
                 const list = configured();
-                const original = list.find(a => a.id === primary.id && modelKey(a) === modelKey(primary));
-                if (!original || restricted(original) || requirements.tools) {
+                const original = approvedOwner(list);
+                if (!original || requirements.tools) {
                     throw failure || new Error('Routing permissions changed. Start a new request.');
                 }
                 const eligible = a => fitsStep(providerProfile(a), {...requirements, localOnly});
@@ -80,9 +82,9 @@ export function createProviderRoute({primary, policy, configured, resolve, cance
                     verify: () => {
                         // Model preflight can yield to settings changes or revocation.
                         const latest = configured();
-                        const owner = latest.find(a => a.id === primary.id && modelKey(a) === modelKey(primary));
+                        const owner = approvedOwner(latest);
                         const candidate = latest.find(a => destination(a) === state.current);
-                        if (cancelled() || !owner || restricted(owner) || !candidate ||
+                        if (cancelled() || !owner || !candidate ||
                             !fitsStep(providerProfile(candidate), {...requirements, localOnly: localOnly || owner.localOnly})) {
                             throw new Error('Provider fallback approval is no longer valid.');
                         }

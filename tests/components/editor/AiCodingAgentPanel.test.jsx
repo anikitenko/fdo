@@ -337,7 +337,23 @@ test('saved conversation thread markers jump to their matching request', async (
     ]));
     render(<TestHarness writeGate={jest.fn()}/>);
     const markers = await screen.findByRole('navigation', {name: 'Conversation threads'});
+    const first = within(markers).getByRole('button', {name: 'Jump to thread 1'});
+    fireEvent.mouseEnter(first);
+    const preview = within(markers).getByRole('group', {name: 'Thread preview'});
+    expect(preview).toHaveTextContent('First reply');
+    const bookmark = within(preview).getByRole('button', {name: 'Bookmark thread'});
+    fireEvent.click(bookmark);
+    expect(bookmark).toHaveAttribute('aria-pressed', 'true');
+    const stored = () => JSON.parse(localStorage.getItem(historyStorageKey(virtualFS.sandboxName)));
+    expect(stored()[0].bookmarked).toBe(true);
+    fireEvent.click(bookmark);
+    expect(stored()[0].bookmarked).toBeUndefined();
+    fireEvent.keyDown(bookmark, {key: 'Escape'});
+    expect(first).toHaveFocus();
+    expect(preview).not.toBeInTheDocument();
     const secondThread = within(markers).getByRole('button', {name: 'Jump to thread 2'});
+    fireEvent.mouseEnter(secondThread);
+    expect(markers).toHaveTextContent('No reply saved');
     const target = document.getElementById(secondThread.getAttribute('aria-controls'));
     const scrollIntoView = jest.fn();
     target.scrollIntoView = scrollIntoView;
@@ -909,6 +925,15 @@ describe("AiCodingAgentPanel auto-apply patch flow", () => {
         expect(window.electron.settings.ai.getAssistants).toHaveBeenCalledTimes(2);
     });
 
+    test('distinguishes a failed lookup from first setup and retries', async () => {
+        window.electron.settings.ai.getAssistants.mockRejectedValueOnce(new Error('Unavailable'));
+        render(<TestHarness />);
+        expect(await screen.findByText(/Could not reload AI assistants/)).toBeVisible();
+        expect(screen.queryByText('Set up the AI Coding Assistant')).toBeNull();
+        fireEvent.click(screen.getByRole('button', {name: 'Reload AI assistants'}));
+        expect(await screen.findByLabelText('AI Assistant')).toBeVisible();
+    });
+
     test('offers assistant reload when none were configured at window opening', async () => {
         window.electron.settings.ai.getAssistants.mockResolvedValueOnce([]);
         render(<TestHarness />);
@@ -998,6 +1023,34 @@ describe("AiCodingAgentPanel auto-apply patch flow", () => {
         fireEvent.click(screen.getByText('Earlier attempts (1)'));
         fireEvent.click(screen.getByText('Run 1 · Attempt 1 · Historical'));
         expect(screen.getByLabelText('Verification attempt 1')).toBeVisible();
+    });
+
+    test.each(['keyboard', 'click', 'dismiss', 'typing'])('a suggested message is only an editable draft (%s)', async mode => {
+        virtualFS.sandboxName = 'local-suggestion';
+        localStorage.setItem('fdo:plugin-ai-history:v1:local-suggestion', JSON.stringify([
+            {role: 'user', content: 'Explain the tests.'},
+            {role: 'assistant', content: 'These tests cover ordinary input.'},
+        ]));
+        const writeGate = jest.fn();
+        render(<TestHarness writeGate={writeGate} taskSection="Conversation"/>);
+        const insert = await screen.findByRole('button', {name: 'Insert suggested message'});
+        const prompt = document.getElementById('prompt-input');
+        expect(prompt).toHaveValue('');
+        expect(prompt.placeholder).toMatch(/edge cases/);
+        const suggestion = prompt.placeholder;
+        expect(fireEvent.keyDown(prompt, {key:'Tab'})).toBe(true);
+        fireEvent.keyDown(prompt, {key:'ArrowRight', ctrlKey:true});
+        fireEvent.keyDown(prompt, {key:'ArrowRight', isComposing:true});
+        fireEvent.keyDown(prompt, {key:'Enter'});
+        expect(prompt).toHaveValue('');
+        if (mode === 'keyboard') fireEvent.keyDown(prompt, {key:'ArrowRight'});
+        if (mode === 'click') fireEvent.click(insert);
+        if (mode === 'dismiss') fireEvent.keyDown(prompt, {key:'Escape'});
+        if (mode === 'typing') fireEvent.change(prompt, {target:{value:'My own draft'}});
+        expect(prompt).toHaveValue(mode === 'dismiss' ? '' : mode === 'typing' ? 'My own draft' : suggestion);
+        expect(insert).not.toBeInTheDocument();
+        expect(writeGate).not.toHaveBeenCalled();
+        expect(window.electron.aiCodingAgent.explainCode).not.toHaveBeenCalled();
     });
 
     test('an unfinished restored request explains recovery and requires review without resubmitting', async () => {
@@ -1277,7 +1330,7 @@ describe("AiCodingAgentPanel auto-apply patch flow", () => {
             expect(window.electron.settings.ai.getAssistants).toHaveBeenCalled();
         });
 
-        fireEvent.change(screen.getByLabelText("Changes"), {target: {value: "apply"}});
+        fireEvent.change(await screen.findByLabelText("Changes"), {target: {value: "apply"}});
         fireEvent.change(screen.getByLabelText(/Action/i), { target: { value: "smart" } });
         fireEvent.change(screen.getByLabelText(/Describe what you want to do/i), {
             target: { value: "I need you to run tests and fix them.. I also see blank screen when open plugin's page" },
@@ -1350,7 +1403,7 @@ describe("AiCodingAgentPanel auto-apply patch flow", () => {
             expect(window.electron.settings.ai.getAssistants).toHaveBeenCalled();
         });
 
-        fireEvent.change(screen.getByLabelText("Changes"), {target: {value: "apply"}});
+        fireEvent.change(await screen.findByLabelText("Changes"), {target: {value: "apply"}});
         fireEvent.change(screen.getByLabelText(/Action/i), { target: { value: "smart" } });
         fireEvent.change(screen.getByLabelText(/Describe what you want to do/i), {
             target: { value: "tests are still failing" },
@@ -1437,7 +1490,7 @@ describe("AiCodingAgentPanel auto-apply patch flow", () => {
             expect(window.electron.settings.ai.getAssistants).toHaveBeenCalled();
         });
 
-        fireEvent.change(screen.getByLabelText("Changes"), {target: {value: "apply"}});
+        fireEvent.change(await screen.findByLabelText("Changes"), {target: {value: "apply"}});
         fireEvent.change(screen.getByLabelText(/Action/i), { target: { value: "fix" } });
         fireEvent.change(screen.getByLabelText(/Describe the error/i), {
             target: { value: "please fix current problems in code" },
@@ -1517,7 +1570,7 @@ describe("AiCodingAgentPanel auto-apply patch flow", () => {
             expect(window.electron.settings.ai.getAssistants).toHaveBeenCalled();
         });
 
-        fireEvent.change(screen.getByLabelText("Changes"), {target: {value: "apply"}});
+        fireEvent.change(await screen.findByLabelText("Changes"), {target: {value: "apply"}});
         fireEvent.change(screen.getByLabelText(/Action/i), { target: { value: "generate" } });
         fireEvent.change(screen.getByRole("textbox"), {
             target: { value: "can you please make name of plugin from undefined to a better name?" },
@@ -1590,7 +1643,7 @@ describe("AiCodingAgentPanel auto-apply patch flow", () => {
             expect(window.electron.settings.ai.getAssistants).toHaveBeenCalled();
         });
 
-        fireEvent.change(screen.getByLabelText("Changes"), {target: {value: "apply"}});
+        fireEvent.change(await screen.findByLabelText("Changes"), {target: {value: "apply"}});
         fireEvent.change(screen.getByLabelText(/Describe what you want to do/i), {
             target: { value: "please change plugin's name in metadata from undefined to something more useful and meaningful" },
         });
@@ -1820,7 +1873,7 @@ describe("AiCodingAgentPanel auto-apply patch flow", () => {
             expect(window.electron.settings.ai.getAssistants).toHaveBeenCalled();
         });
 
-        fireEvent.change(screen.getByLabelText("Changes"), {target: {value: "apply"}});
+        fireEvent.change(await screen.findByLabelText("Changes"), {target: {value: "apply"}});
         fireEvent.change(screen.getByLabelText(/Describe what you want to do/i), {
             target: { value: "please change plugin's name to something more creative" },
         });
@@ -1955,7 +2008,7 @@ describe("AiCodingAgentPanel auto-apply patch flow", () => {
             expect(window.electron.settings.ai.getAssistants).toHaveBeenCalled();
         });
 
-        fireEvent.change(screen.getByLabelText("Changes"), {target: {value: "apply"}});
+        fireEvent.change(await screen.findByLabelText("Changes"), {target: {value: "apply"}});
         fireEvent.change(screen.getByLabelText(/Describe what you want to do/i), {
             target: { value: "can you please rename plugin's name in metadata from undefined to something more usefull or meaningful?" },
         });
@@ -2043,7 +2096,7 @@ describe("AiCodingAgentPanel auto-apply patch flow", () => {
             expect(window.electron.settings.ai.getAssistants).toHaveBeenCalled();
         });
 
-        fireEvent.change(screen.getByLabelText("Changes"), {target: {value: "apply"}});
+        fireEvent.change(await screen.findByLabelText("Changes"), {target: {value: "apply"}});
         fireEvent.change(screen.getByLabelText(/Action/i), { target: { value: "fix" } });
         fireEvent.change(screen.getByLabelText(/Describe the error/i), {
             target: { value: "please fix tests issue" },
@@ -2117,7 +2170,7 @@ describe("AiCodingAgentPanel auto-apply patch flow", () => {
             expect(window.electron.settings.ai.getAssistants).toHaveBeenCalled();
         });
 
-        fireEvent.change(screen.getByLabelText("Changes"), {target: {value: "apply"}});
+        fireEvent.change(await screen.findByLabelText("Changes"), {target: {value: "apply"}});
         fireEvent.change(screen.getByLabelText(/Action/i), { target: { value: "smart" } });
         fireEvent.change(screen.getByLabelText(/Describe what you want to do/i), {
             target: { value: "please fix tests issue" },
@@ -2217,7 +2270,7 @@ describe("AiCodingAgentPanel auto-apply patch flow", () => {
             expect(window.electron.settings.ai.getAssistants).toHaveBeenCalled();
         });
 
-        fireEvent.change(screen.getByLabelText("Changes"), {target: {value: "apply"}});
+        fireEvent.change(await screen.findByLabelText("Changes"), {target: {value: "apply"}});
         fireEvent.change(screen.getByLabelText(/Action/i), { target: { value: "smart" } });
         fireEvent.change(screen.getByLabelText(/Describe what you want to do/i), {
             target: { value: "please run tests and investigate errors" },
@@ -2346,7 +2399,7 @@ describe("AiCodingAgentPanel auto-apply patch flow", () => {
             expect(window.electron.settings.ai.getAssistants).toHaveBeenCalled();
         });
 
-        fireEvent.change(screen.getByLabelText("Changes"), {target: {value: "apply"}});
+        fireEvent.change(await screen.findByLabelText("Changes"), {target: {value: "apply"}});
         fireEvent.change(screen.getByLabelText(/Action/i), { target: { value: "smart" } });
         fireEvent.change(screen.getByLabelText(/Describe what you want to do/i), {
             target: { value: "please run tests and fix errors if any exists" },
@@ -2448,7 +2501,7 @@ describe("AiCodingAgentPanel auto-apply patch flow", () => {
             expect(window.electron.settings.ai.getAssistants).toHaveBeenCalled();
         });
 
-        fireEvent.change(screen.getByLabelText("Changes"), {target: {value: "apply"}});
+        fireEvent.change(await screen.findByLabelText("Changes"), {target: {value: "apply"}});
         fireEvent.change(screen.getByLabelText(/Action/i), { target: { value: "smart" } });
         fireEvent.change(screen.getByLabelText(/Describe what you want to do/i), {
             target: { value: "please run tests and fix errors if any exists" },
@@ -2522,7 +2575,7 @@ describe("AiCodingAgentPanel auto-apply patch flow", () => {
             expect(window.electron.settings.ai.getAssistants).toHaveBeenCalled();
         });
 
-        fireEvent.change(screen.getByLabelText("Changes"), {target: {value: "apply"}});
+        fireEvent.change(await screen.findByLabelText("Changes"), {target: {value: "apply"}});
         fireEvent.change(screen.getByLabelText(/Action/i), { target: { value: "smart" } });
         fireEvent.change(screen.getByLabelText(/Describe what you want to do/i), {
             target: { value: "please fix tests issue" },
@@ -3323,7 +3376,7 @@ describe("AiCodingAgentPanel auto-apply patch flow", () => {
             expect(window.electron.settings.ai.getAssistants).toHaveBeenCalled();
         });
 
-        fireEvent.change(screen.getByLabelText("Changes"), {target: {value: "apply"}});
+        fireEvent.change(await screen.findByLabelText("Changes"), {target: {value: "apply"}});
         fireEvent.change(screen.getByLabelText(/Action/i), { target: { value: "fix" } });
         fireEvent.change(screen.getByLabelText(/Describe the error/i), {
             target: { value: "please fix current problems in code" },
@@ -3456,7 +3509,7 @@ describe("AiCodingAgentPanel auto-apply patch flow", () => {
             expect(window.electron.settings.ai.getAssistants).toHaveBeenCalled();
         });
 
-        fireEvent.change(screen.getByLabelText("Changes"), {target: {value: "apply"}});
+        fireEvent.change(await screen.findByLabelText("Changes"), {target: {value: "apply"}});
         fireEvent.change(screen.getByLabelText(/Action/i), { target: { value: "smart" } });
         fireEvent.change(screen.getByLabelText(/Describe what you want to do/i), {
             target: { value: "I want a plugin like https://switchhosts.app with dry-run, tests, and clear error toasts." },
@@ -3513,7 +3566,7 @@ describe("AiCodingAgentPanel auto-apply patch flow", () => {
             expect(window.electron.settings.ai.getAssistants).toHaveBeenCalled();
         });
 
-        fireEvent.change(screen.getByLabelText("Changes"), {target: {value: "apply"}});
+        fireEvent.change(await screen.findByLabelText("Changes"), {target: {value: "apply"}});
         fireEvent.change(screen.getByLabelText(/Action/i), { target: { value: "smart" } });
         fireEvent.change(screen.getByLabelText(/Describe what you want to do/i), {
             target: { value: "What is the difference between system.hosts.write and system.fs.scope.<scope-id> capabilities in latest SDK?" },
@@ -3568,7 +3621,7 @@ describe("AiCodingAgentPanel auto-apply patch flow", () => {
             expect(window.electron.settings.ai.getAssistants).toHaveBeenCalled();
         });
 
-        fireEvent.change(screen.getByLabelText("Changes"), {target: {value: "apply"}});
+        fireEvent.change(await screen.findByLabelText("Changes"), {target: {value: "apply"}});
         fireEvent.change(screen.getByLabelText(/Action/i), { target: { value: "smart" } });
         fireEvent.change(screen.getByLabelText(/Describe the error|Describe what you want to do/i), {
             target: { value: "but can you please checkout plugin logs to confirm?" },
@@ -4984,7 +5037,8 @@ test.each(['success', 'stop', 'edit', 'scoped'])('candidate compilation keeps th
     if (outcome === 'scoped') expect(window.electron.aiCodingAgent.planCode).toHaveBeenCalledWith(expect.objectContaining({repairPaths: ['/logic.ts']}));
 });
 
-test.each(['codex-cli', 'gemini-cli'])('%s workspace options errors are repaired before editor application', async provider => {
+test('Codex workspace options errors are repaired before editor application', async () => {
+    const provider = 'codex-cli';
     window.electron.settings.ai.getAssistants.mockResolvedValue([{id: 'assistant-1', name: provider, provider, model: 'test-model', purpose: 'coding', default: true}]);
     const helper = 'export interface Options {dom: object; css: object} export function render(opts: Options) {return opts;}';
     const original = 'import {render} from "./helper"; export const run = () => render({dom: {}, css: {}});';

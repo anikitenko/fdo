@@ -1,0 +1,1513 @@
+{
+  "version": 8,
+  "fingerprint": "559c109cf94f37d9688ae44fa1dd0bb02aa7f63c371c03e1893187567359314b",
+  "previous": "19184b8e9767444d5a1371b239c277cf051d57aca9e11e39d5bf9c41d80bea3b",
+  "offline": {
+    "config": {
+      "budgets": [
+        1,
+        2,
+        3,
+        "unlimited"
+      ],
+      "gaps": [
+        0,
+        3,
+        10
+      ],
+      "pairs": [
+        0,
+        1,
+        2,
+        3,
+        4,
+        5,
+        6,
+        7,
+        8,
+        9,
+        10,
+        11
+      ]
+    },
+    "setup": {
+      "tasks": 768,
+      "requests": 768,
+      "verified": 768
+    },
+    "totalRequests": 1560,
+    "localEvaluations": 666,
+    "synthesized": 684,
+    "probes": 576,
+    "successful": 264,
+    "unchangedMetrics": true
+  },
+  "repeat": [
+    {
+      "setupSynthesized": 0,
+      "synthesized": 0,
+      "setupEvaluations": 0,
+      "localEvaluations": 0,
+      "config": {
+        "budgets": [
+          1,
+          2
+        ],
+        "gaps": [
+          0
+        ],
+        "pairs": [
+          0
+        ]
+      },
+      "route": "gpt-6.1-sol",
+      "dispatches": [
+        {
+          "model": "gpt-6.1-sol",
+          "outcome": "parsed"
+        },
+        {
+          "model": "gpt-6.1-sol",
+          "outcome": "parsed"
+        },
+        {
+          "model": "gpt-6.1-sol",
+          "outcome": "parsed"
+        },
+        {
+          "model": "gpt-6.1-sol",
+          "outcome": "parsed"
+        },
+        {
+          "model": "gpt-6.1-sol",
+          "outcome": "parsed"
+        },
+        {
+          "model": "gpt-6.1-sol",
+          "outcome": "parsed"
+        },
+        {
+          "model": "gpt-6.1-sol",
+          "outcome": "parsed"
+        },
+        {
+          "model": "gpt-6.1-sol",
+          "outcome": "parsed"
+        },
+        {
+          "model": "gpt-6.1-sol",
+          "outcome": "parsed"
+        },
+        {
+          "model": "gpt-6.1-sol",
+          "outcome": "parsed"
+        }
+      ],
+      "setup": {
+        "tasks": 2,
+        "requests": 2,
+        "verified": 2
+      },
+      "setupStops": {},
+      "totalRequests": 10,
+      "rows": [
+        {
+          "first": true,
+          "success": true,
+          "status": "pass",
+          "calls": 1,
+          "semanticRetries": 0,
+          "localEvaluations": 0,
+          "synthesized": 0,
+          "failures": [],
+          "submissions": [
+            {
+              "call": 1,
+              "operation": "Replay_v0",
+              "field": "replay_code",
+              "status": "pass"
+            }
+          ],
+          "incomplete": 0,
+          "linked": 1,
+          "digest": "02431903775f6faff378711e8d95cf38fac4629f62b8314da3978b14ce842447",
+          "arm": "context",
+          "group": "1/0/0",
+          "gap": 0,
+          "budget": 1,
+          "category": "api",
+          "advised": false
+        },
+        {
+          "first": false,
+          "success": false,
+          "status": "output contract",
+          "calls": 1,
+          "semanticRetries": 0,
+          "localEvaluations": 0,
+          "synthesized": 0,
+          "failures": [],
+          "submissions": [
+            {
+              "call": 1,
+              "operation": "Replay_v2",
+              "field": "replay_ref",
+              "status": "output contract"
+            }
+          ],
+          "incomplete": 0,
+          "linked": 1,
+          "digest": "02431903775f6faff378711e8d95cf38fac4629f62b8314da3978b14ce842447",
+          "arm": "recovery",
+          "group": "1/0/0",
+          "gap": 0,
+          "budget": 1,
+          "category": "api",
+          "advised": false
+        },
+        {
+          "first": true,
+          "success": true,
+          "status": "pass",
+          "calls": 1,
+          "semanticRetries": 0,
+          "localEvaluations": 0,
+          "synthesized": 0,
+          "failures": [],
+          "submissions": [
+            {
+              "call": 1,
+              "operation": "Replay_v0",
+              "field": "replay_code",
+              "status": "pass"
+            }
+          ],
+          "incomplete": 0,
+          "linked": 1,
+          "digest": "02431903775f6faff378711e8d95cf38fac4629f62b8314da3978b14ce842447",
+          "arm": "learning",
+          "group": "1/0/0",
+          "gap": 0,
+          "budget": 1,
+          "category": "api",
+          "advised": true
+        },
+        {
+          "first": true,
+          "success": true,
+          "status": "pass",
+          "calls": 1,
+          "semanticRetries": 0,
+          "localEvaluations": 0,
+          "synthesized": 0,
+          "failures": [],
+          "submissions": [
+            {
+              "call": 1,
+              "operation": "Replay_v0",
+              "field": "replay_code",
+              "status": "pass"
+            }
+          ],
+          "incomplete": 0,
+          "linked": 1,
+          "digest": "02431903775f6faff378711e8d95cf38fac4629f62b8314da3978b14ce842447",
+          "arm": "forgotten",
+          "group": "1/0/0",
+          "gap": 0,
+          "budget": 1,
+          "category": "api",
+          "advised": false
+        },
+        {
+          "first": true,
+          "success": true,
+          "status": "pass",
+          "calls": 1,
+          "semanticRetries": 0,
+          "localEvaluations": 0,
+          "synthesized": 0,
+          "failures": [],
+          "submissions": [
+            {
+              "call": 1,
+              "operation": "Replay_v0",
+              "field": "replay_code",
+              "status": "pass"
+            }
+          ],
+          "incomplete": 0,
+          "linked": 1,
+          "digest": "02431903775f6faff378711e8d95cf38fac4629f62b8314da3978b14ce842447",
+          "arm": "recovery",
+          "group": "2/0/0",
+          "gap": 0,
+          "budget": 2,
+          "category": "api",
+          "advised": false
+        },
+        {
+          "first": true,
+          "success": true,
+          "status": "pass",
+          "calls": 1,
+          "semanticRetries": 0,
+          "localEvaluations": 0,
+          "synthesized": 0,
+          "failures": [],
+          "submissions": [
+            {
+              "call": 1,
+              "operation": "Replay_v0",
+              "field": "replay_code",
+              "status": "pass"
+            }
+          ],
+          "incomplete": 0,
+          "linked": 1,
+          "digest": "02431903775f6faff378711e8d95cf38fac4629f62b8314da3978b14ce842447",
+          "arm": "learning",
+          "group": "2/0/0",
+          "gap": 0,
+          "budget": 2,
+          "category": "api",
+          "advised": true
+        },
+        {
+          "first": true,
+          "success": true,
+          "status": "pass",
+          "calls": 1,
+          "semanticRetries": 0,
+          "localEvaluations": 0,
+          "synthesized": 0,
+          "failures": [],
+          "submissions": [
+            {
+              "call": 1,
+              "operation": "Replay_v0",
+              "field": "replay_code",
+              "status": "pass"
+            }
+          ],
+          "incomplete": 0,
+          "linked": 1,
+          "digest": "02431903775f6faff378711e8d95cf38fac4629f62b8314da3978b14ce842447",
+          "arm": "forgotten",
+          "group": "2/0/0",
+          "gap": 0,
+          "budget": 2,
+          "category": "api",
+          "advised": false
+        },
+        {
+          "first": true,
+          "success": true,
+          "status": "pass",
+          "calls": 1,
+          "semanticRetries": 0,
+          "localEvaluations": 0,
+          "synthesized": 0,
+          "failures": [],
+          "submissions": [
+            {
+              "call": 1,
+              "operation": "Replay_v0",
+              "field": "replay_code",
+              "status": "pass"
+            }
+          ],
+          "incomplete": 0,
+          "linked": 1,
+          "digest": "02431903775f6faff378711e8d95cf38fac4629f62b8314da3978b14ce842447",
+          "arm": "context",
+          "group": "2/0/0",
+          "gap": 0,
+          "budget": 2,
+          "category": "api",
+          "advised": false
+        }
+      ]
+    },
+    {
+      "setupSynthesized": 0,
+      "synthesized": 0,
+      "setupEvaluations": 0,
+      "localEvaluations": 0,
+      "config": {
+        "budgets": [
+          1,
+          2
+        ],
+        "gaps": [
+          0
+        ],
+        "pairs": [
+          0
+        ]
+      },
+      "route": "openrouter/free",
+      "dispatches": [
+        {
+          "outcome": "parsed",
+          "replyTokens": 8192,
+          "http": 200,
+          "model": "liquid/lfm-3-1.7b:free"
+        },
+        {
+          "outcome": "parsed",
+          "replyTokens": 8192,
+          "http": 200,
+          "model": "nvidia/nemotron-3.5-lightning:free"
+        },
+        {
+          "outcome": "parsed",
+          "replyTokens": 8192,
+          "http": 200,
+          "model": "nvidia/nemotron-3-nano-omni-30b-a3b-reasoning:free"
+        },
+        {
+          "outcome": "body-timeout",
+          "replyTokens": 8192,
+          "http": 200
+        },
+        {
+          "outcome": "parsed",
+          "replyTokens": 8192,
+          "http": 200,
+          "model": "nvidia/nemotron-3.5-lightning:free"
+        },
+        {
+          "outcome": "parsed",
+          "replyTokens": 8192,
+          "http": 200,
+          "model": "nvidia/nemotron-3-nano-omni-30b-a3b-reasoning:free"
+        },
+        {
+          "outcome": "body-timeout",
+          "replyTokens": 8192,
+          "http": 200
+        },
+        {
+          "outcome": "parsed",
+          "replyTokens": 8192,
+          "http": 200,
+          "model": "nvidia/nemotron-3.5-super-vl:free"
+        },
+        {
+          "outcome": "parsed",
+          "replyTokens": 8192,
+          "http": 200,
+          "model": "nvidia/nemotron-3-nano-omni-30b-a3b-reasoning:free"
+        },
+        {
+          "outcome": "parsed",
+          "replyTokens": 8192,
+          "http": 200,
+          "model": "nvidia/nemotron-3.5-lightning:free"
+        },
+        {
+          "outcome": "parsed",
+          "replyTokens": 8192,
+          "http": 200,
+          "model": "liquid/lfm-3-1.7b:free"
+        }
+      ],
+      "setup": {
+        "tasks": 2,
+        "requests": 2,
+        "verified": 2
+      },
+      "setupStops": {},
+      "totalRequests": 11,
+      "rows": [
+        {
+          "first": true,
+          "success": true,
+          "status": "pass",
+          "calls": 1,
+          "semanticRetries": 0,
+          "localEvaluations": 0,
+          "synthesized": 0,
+          "failures": [],
+          "submissions": [
+            {
+              "call": 1,
+              "operation": "Replay_v0",
+              "field": "replay_code",
+              "status": "pass"
+            }
+          ],
+          "incomplete": 0,
+          "linked": 1,
+          "digest": "02431903775f6faff378711e8d95cf38fac4629f62b8314da3978b14ce842447",
+          "arm": "context",
+          "group": "1/0/0",
+          "gap": 0,
+          "budget": 1,
+          "category": "api",
+          "advised": false
+        },
+        {
+          "first": false,
+          "success": false,
+          "status": "output contract",
+          "calls": 1,
+          "semanticRetries": 0,
+          "localEvaluations": 0,
+          "synthesized": 0,
+          "failures": [],
+          "submissions": [
+            {
+              "call": 1,
+              "operation": "Replay_v0",
+              "field": "replay_ref",
+              "status": "output contract"
+            }
+          ],
+          "incomplete": 0,
+          "linked": 1,
+          "digest": "02431903775f6faff378711e8d95cf38fac4629f62b8314da3978b14ce842447",
+          "arm": "recovery",
+          "group": "1/0/0",
+          "gap": 0,
+          "budget": 1,
+          "category": "api",
+          "advised": false
+        },
+        {
+          "first": false,
+          "success": false,
+          "status": "transport",
+          "calls": 1,
+          "semanticRetries": 0,
+          "localEvaluations": 0,
+          "synthesized": 0,
+          "failures": [],
+          "submissions": [],
+          "incomplete": 1,
+          "linked": 1,
+          "digest": "02431903775f6faff378711e8d95cf38fac4629f62b8314da3978b14ce842447",
+          "arm": "learning",
+          "group": "1/0/0",
+          "gap": 0,
+          "budget": 1,
+          "category": "api",
+          "advised": true
+        },
+        {
+          "first": true,
+          "success": true,
+          "status": "pass",
+          "calls": 1,
+          "semanticRetries": 0,
+          "localEvaluations": 0,
+          "synthesized": 0,
+          "failures": [],
+          "submissions": [
+            {
+              "call": 1,
+              "operation": "Replay_v0",
+              "field": "replay_code",
+              "status": "pass"
+            }
+          ],
+          "incomplete": 0,
+          "linked": 1,
+          "digest": "02431903775f6faff378711e8d95cf38fac4629f62b8314da3978b14ce842447",
+          "arm": "forgotten",
+          "group": "1/0/0",
+          "gap": 0,
+          "budget": 1,
+          "category": "api",
+          "advised": false
+        },
+        {
+          "first": false,
+          "success": true,
+          "status": "pass",
+          "calls": 2,
+          "semanticRetries": 0,
+          "localEvaluations": 0,
+          "synthesized": 0,
+          "failures": [],
+          "submissions": [
+            {
+              "call": 2,
+              "operation": "Replay_v0",
+              "field": "replay_code",
+              "status": "pass"
+            }
+          ],
+          "incomplete": 1,
+          "linked": 1,
+          "digest": "02431903775f6faff378711e8d95cf38fac4629f62b8314da3978b14ce842447",
+          "arm": "recovery",
+          "group": "2/0/0",
+          "gap": 0,
+          "budget": 2,
+          "category": "api",
+          "advised": false
+        },
+        {
+          "first": true,
+          "success": true,
+          "status": "pass",
+          "calls": 1,
+          "semanticRetries": 0,
+          "localEvaluations": 0,
+          "synthesized": 0,
+          "failures": [],
+          "submissions": [
+            {
+              "call": 1,
+              "operation": "Replay_v0",
+              "field": "replay_code",
+              "status": "pass"
+            }
+          ],
+          "incomplete": 0,
+          "linked": 1,
+          "digest": "02431903775f6faff378711e8d95cf38fac4629f62b8314da3978b14ce842447",
+          "arm": "learning",
+          "group": "2/0/0",
+          "gap": 0,
+          "budget": 2,
+          "category": "api",
+          "advised": true
+        },
+        {
+          "first": true,
+          "success": true,
+          "status": "pass",
+          "calls": 1,
+          "semanticRetries": 0,
+          "localEvaluations": 0,
+          "synthesized": 0,
+          "failures": [],
+          "submissions": [
+            {
+              "call": 1,
+              "operation": "Replay_v0",
+              "field": "replay_code",
+              "status": "pass"
+            }
+          ],
+          "incomplete": 0,
+          "linked": 1,
+          "digest": "02431903775f6faff378711e8d95cf38fac4629f62b8314da3978b14ce842447",
+          "arm": "forgotten",
+          "group": "2/0/0",
+          "gap": 0,
+          "budget": 2,
+          "category": "api",
+          "advised": false
+        },
+        {
+          "first": true,
+          "success": true,
+          "status": "pass",
+          "calls": 1,
+          "semanticRetries": 0,
+          "localEvaluations": 0,
+          "synthesized": 0,
+          "failures": [],
+          "submissions": [
+            {
+              "call": 1,
+              "operation": "Replay_v0",
+              "field": "replay_code",
+              "status": "pass"
+            }
+          ],
+          "incomplete": 0,
+          "linked": 1,
+          "digest": "02431903775f6faff378711e8d95cf38fac4629f62b8314da3978b14ce842447",
+          "arm": "context",
+          "group": "2/0/0",
+          "gap": 0,
+          "budget": 2,
+          "category": "api",
+          "advised": false
+        }
+      ]
+    }
+  ],
+  "extension": [
+    {
+      "setupSynthesized": 0,
+      "synthesized": 0,
+      "setupEvaluations": 0,
+      "localEvaluations": 0,
+      "config": {
+        "budgets": [
+          2
+        ],
+        "gaps": [
+          0
+        ],
+        "pairs": [
+          4,
+          6,
+          9
+        ]
+      },
+      "route": "gpt-6.1-sol",
+      "dispatches": [
+        {
+          "model": "gpt-6.1-sol",
+          "outcome": "parsed"
+        },
+        {
+          "model": "gpt-6.1-sol",
+          "outcome": "parsed"
+        },
+        {
+          "model": "gpt-6.1-sol",
+          "outcome": "parsed"
+        },
+        {
+          "model": "gpt-6.1-sol",
+          "outcome": "parsed"
+        },
+        {
+          "model": "gpt-6.1-sol",
+          "outcome": "parsed"
+        },
+        {
+          "model": "gpt-6.1-sol",
+          "outcome": "parsed"
+        },
+        {
+          "model": "gpt-6.1-sol",
+          "outcome": "parsed"
+        },
+        {
+          "model": "gpt-6.1-sol",
+          "outcome": "parsed"
+        },
+        {
+          "model": "gpt-6.1-sol",
+          "outcome": "parsed"
+        },
+        {
+          "model": "gpt-6.1-sol",
+          "outcome": "parsed"
+        },
+        {
+          "model": "gpt-6.1-sol",
+          "outcome": "parsed"
+        },
+        {
+          "model": "gpt-6.1-sol",
+          "outcome": "parsed"
+        },
+        {
+          "model": "gpt-6.1-sol",
+          "outcome": "parsed"
+        },
+        {
+          "model": "gpt-6.1-sol",
+          "outcome": "parsed"
+        },
+        {
+          "model": "gpt-6.1-sol",
+          "outcome": "parsed"
+        }
+      ],
+      "setup": {
+        "tasks": 3,
+        "requests": 3,
+        "verified": 3
+      },
+      "setupStops": {},
+      "totalRequests": 15,
+      "rows": [
+        {
+          "first": true,
+          "success": true,
+          "status": "pass",
+          "calls": 1,
+          "semanticRetries": 0,
+          "localEvaluations": 0,
+          "synthesized": 0,
+          "failures": [],
+          "submissions": [
+            {
+              "call": 1,
+              "operation": "Settlement_v1",
+              "field": "settlement_key",
+              "status": "pass"
+            }
+          ],
+          "incomplete": 0,
+          "linked": 1,
+          "digest": "2b7628b9869f90f9e7dd7ad127d9213b5c9dd2ac4a775884bf9f974bdd5c05dc",
+          "arm": "context",
+          "group": "2/0/4",
+          "gap": 0,
+          "budget": 2,
+          "category": "state",
+          "advised": false
+        },
+        {
+          "first": true,
+          "success": true,
+          "status": "pass",
+          "calls": 1,
+          "semanticRetries": 0,
+          "localEvaluations": 0,
+          "synthesized": 0,
+          "failures": [],
+          "submissions": [
+            {
+              "call": 1,
+              "operation": "Settlement_v1",
+              "field": "settlement_key",
+              "status": "pass"
+            }
+          ],
+          "incomplete": 0,
+          "linked": 1,
+          "digest": "2b7628b9869f90f9e7dd7ad127d9213b5c9dd2ac4a775884bf9f974bdd5c05dc",
+          "arm": "recovery",
+          "group": "2/0/4",
+          "gap": 0,
+          "budget": 2,
+          "category": "state",
+          "advised": false
+        },
+        {
+          "first": true,
+          "success": true,
+          "status": "pass",
+          "calls": 1,
+          "semanticRetries": 0,
+          "localEvaluations": 0,
+          "synthesized": 0,
+          "failures": [],
+          "submissions": [
+            {
+              "call": 1,
+              "operation": "Settlement_v1",
+              "field": "settlement_key",
+              "status": "pass"
+            }
+          ],
+          "incomplete": 0,
+          "linked": 1,
+          "digest": "2b7628b9869f90f9e7dd7ad127d9213b5c9dd2ac4a775884bf9f974bdd5c05dc",
+          "arm": "learning",
+          "group": "2/0/4",
+          "gap": 0,
+          "budget": 2,
+          "category": "state",
+          "advised": true
+        },
+        {
+          "first": true,
+          "success": true,
+          "status": "pass",
+          "calls": 1,
+          "semanticRetries": 0,
+          "localEvaluations": 0,
+          "synthesized": 0,
+          "failures": [],
+          "submissions": [
+            {
+              "call": 1,
+              "operation": "Settlement_v1",
+              "field": "settlement_key",
+              "status": "pass"
+            }
+          ],
+          "incomplete": 0,
+          "linked": 1,
+          "digest": "2b7628b9869f90f9e7dd7ad127d9213b5c9dd2ac4a775884bf9f974bdd5c05dc",
+          "arm": "forgotten",
+          "group": "2/0/4",
+          "gap": 0,
+          "budget": 2,
+          "category": "state",
+          "advised": false
+        },
+        {
+          "first": true,
+          "success": true,
+          "status": "pass",
+          "calls": 1,
+          "semanticRetries": 0,
+          "localEvaluations": 0,
+          "synthesized": 0,
+          "failures": [],
+          "submissions": [
+            {
+              "call": 1,
+              "operation": "Statement_v1",
+              "field": "statement_ref",
+              "status": "pass"
+            }
+          ],
+          "incomplete": 0,
+          "linked": 0,
+          "digest": "0c965e8327ddbacd3f87c7b5bf75bad8097941a00c22d798b1b8d8779a7fb8e6",
+          "arm": "recovery",
+          "group": "2/0/6",
+          "gap": 0,
+          "budget": 2,
+          "category": "boundary",
+          "advised": false
+        },
+        {
+          "first": true,
+          "success": true,
+          "status": "pass",
+          "calls": 1,
+          "semanticRetries": 0,
+          "localEvaluations": 0,
+          "synthesized": 0,
+          "failures": [],
+          "submissions": [
+            {
+              "call": 1,
+              "operation": "Statement_v1",
+              "field": "statement_ref",
+              "status": "pass"
+            }
+          ],
+          "incomplete": 0,
+          "linked": 0,
+          "digest": "0c965e8327ddbacd3f87c7b5bf75bad8097941a00c22d798b1b8d8779a7fb8e6",
+          "arm": "learning",
+          "group": "2/0/6",
+          "gap": 0,
+          "budget": 2,
+          "category": "boundary",
+          "advised": true
+        },
+        {
+          "first": true,
+          "success": true,
+          "status": "pass",
+          "calls": 1,
+          "semanticRetries": 0,
+          "localEvaluations": 0,
+          "synthesized": 0,
+          "failures": [],
+          "submissions": [
+            {
+              "call": 1,
+              "operation": "Statement_v1",
+              "field": "statement_ref",
+              "status": "pass"
+            }
+          ],
+          "incomplete": 0,
+          "linked": 0,
+          "digest": "0c965e8327ddbacd3f87c7b5bf75bad8097941a00c22d798b1b8d8779a7fb8e6",
+          "arm": "forgotten",
+          "group": "2/0/6",
+          "gap": 0,
+          "budget": 2,
+          "category": "boundary",
+          "advised": false
+        },
+        {
+          "first": true,
+          "success": true,
+          "status": "pass",
+          "calls": 1,
+          "semanticRetries": 0,
+          "localEvaluations": 0,
+          "synthesized": 0,
+          "failures": [],
+          "submissions": [
+            {
+              "call": 1,
+              "operation": "Statement_v1",
+              "field": "statement_ref",
+              "status": "pass"
+            }
+          ],
+          "incomplete": 0,
+          "linked": 0,
+          "digest": "0c965e8327ddbacd3f87c7b5bf75bad8097941a00c22d798b1b8d8779a7fb8e6",
+          "arm": "context",
+          "group": "2/0/6",
+          "gap": 0,
+          "budget": 2,
+          "category": "boundary",
+          "advised": false
+        },
+        {
+          "first": true,
+          "success": true,
+          "status": "pass",
+          "calls": 1,
+          "semanticRetries": 0,
+          "localEvaluations": 0,
+          "synthesized": 0,
+          "failures": [],
+          "submissions": [
+            {
+              "call": 1,
+              "operation": "Manifest_v2",
+              "field": "manifest_code",
+              "status": "pass"
+            }
+          ],
+          "incomplete": 0,
+          "linked": 0,
+          "digest": "0ef428e35bf599f99716e02ed71adbf5f1325d644c633dccf04fbb10cafb56c8",
+          "arm": "learning",
+          "group": "2/0/9",
+          "gap": 0,
+          "budget": 2,
+          "category": "toolchain",
+          "advised": true
+        },
+        {
+          "first": true,
+          "success": true,
+          "status": "pass",
+          "calls": 1,
+          "semanticRetries": 0,
+          "localEvaluations": 0,
+          "synthesized": 0,
+          "failures": [],
+          "submissions": [
+            {
+              "call": 1,
+              "operation": "Manifest_v2",
+              "field": "manifest_code",
+              "status": "pass"
+            }
+          ],
+          "incomplete": 0,
+          "linked": 0,
+          "digest": "0ef428e35bf599f99716e02ed71adbf5f1325d644c633dccf04fbb10cafb56c8",
+          "arm": "forgotten",
+          "group": "2/0/9",
+          "gap": 0,
+          "budget": 2,
+          "category": "toolchain",
+          "advised": false
+        },
+        {
+          "first": true,
+          "success": true,
+          "status": "pass",
+          "calls": 1,
+          "semanticRetries": 0,
+          "localEvaluations": 0,
+          "synthesized": 0,
+          "failures": [],
+          "submissions": [
+            {
+              "call": 1,
+              "operation": "Manifest_v2",
+              "field": "manifest_code",
+              "status": "pass"
+            }
+          ],
+          "incomplete": 0,
+          "linked": 0,
+          "digest": "0ef428e35bf599f99716e02ed71adbf5f1325d644c633dccf04fbb10cafb56c8",
+          "arm": "context",
+          "group": "2/0/9",
+          "gap": 0,
+          "budget": 2,
+          "category": "toolchain",
+          "advised": false
+        },
+        {
+          "first": true,
+          "success": true,
+          "status": "pass",
+          "calls": 1,
+          "semanticRetries": 0,
+          "localEvaluations": 0,
+          "synthesized": 0,
+          "failures": [],
+          "submissions": [
+            {
+              "call": 1,
+              "operation": "Manifest_v2",
+              "field": "manifest_code",
+              "status": "pass"
+            }
+          ],
+          "incomplete": 0,
+          "linked": 0,
+          "digest": "0ef428e35bf599f99716e02ed71adbf5f1325d644c633dccf04fbb10cafb56c8",
+          "arm": "recovery",
+          "group": "2/0/9",
+          "gap": 0,
+          "budget": 2,
+          "category": "toolchain",
+          "advised": false
+        }
+      ]
+    },
+    {
+      "setupSynthesized": 0,
+      "synthesized": 8,
+      "setupEvaluations": 0,
+      "localEvaluations": 8,
+      "config": {
+        "budgets": [
+          2
+        ],
+        "gaps": [
+          0
+        ],
+        "pairs": [
+          4,
+          6,
+          9
+        ]
+      },
+      "route": "openrouter/free",
+      "dispatches": [
+        {
+          "outcome": "parsed",
+          "replyTokens": 8192,
+          "http": 200,
+          "model": "nvidia/nemotron-3-ultra-550b-a55b:free"
+        },
+        {
+          "outcome": "parsed",
+          "replyTokens": 8192,
+          "http": 200,
+          "model": "liquid/lfm-3-1.7b:free"
+        },
+        {
+          "outcome": "parsed",
+          "replyTokens": 8192,
+          "http": 200,
+          "model": "nvidia/nemotron-3-nano-omni-30b-a3b-reasoning:free"
+        },
+        {
+          "outcome": "parsed",
+          "replyTokens": 8192,
+          "http": 200,
+          "model": "nvidia/nemotron-3-nano-omni-30b-a3b-reasoning:free"
+        },
+        {
+          "outcome": "parsed",
+          "replyTokens": 8192,
+          "http": 200,
+          "model": "liquid/lfm-3-1.7b:free"
+        },
+        {
+          "outcome": "parsed",
+          "replyTokens": 8192,
+          "http": 200,
+          "model": "nvidia/nemotron-3.5-super-vl:free"
+        },
+        {
+          "outcome": "parsed",
+          "replyTokens": 8192,
+          "http": 200,
+          "model": "nvidia/nemotron-3.5-lightning:free"
+        },
+        {
+          "outcome": "parsed",
+          "replyTokens": 8192,
+          "http": 200,
+          "model": "nvidia/nemotron-3.5-super-vl:free"
+        },
+        {
+          "outcome": "parsed",
+          "replyTokens": 8192,
+          "http": 200,
+          "model": "liquid/lfm-3-1.7b:free"
+        },
+        {
+          "outcome": "body-timeout",
+          "replyTokens": 8192,
+          "http": 200
+        },
+        {
+          "outcome": "body-timeout",
+          "replyTokens": 8192,
+          "http": 200
+        },
+        {
+          "outcome": "parsed",
+          "replyTokens": 8192,
+          "http": 200,
+          "model": "nvidia/nemotron-3.5-super-vl:free"
+        },
+        {
+          "outcome": "parsed",
+          "replyTokens": 8192,
+          "http": 200,
+          "model": "nvidia/nemotron-3-ultra-550b-a55b:free"
+        },
+        {
+          "outcome": "parsed",
+          "replyTokens": 8192,
+          "http": 200,
+          "model": "nvidia/nemotron-3.5-lightning:free"
+        },
+        {
+          "outcome": "parsed",
+          "replyTokens": 8192,
+          "http": 200,
+          "model": "nvidia/nemotron-3.5-super-vl:free"
+        },
+        {
+          "outcome": "parsed",
+          "replyTokens": 8192,
+          "http": 200,
+          "model": "nvidia/nemotron-3.5-super-vl:free"
+        },
+        {
+          "outcome": "body-timeout",
+          "replyTokens": 8192,
+          "http": 200
+        },
+        {
+          "outcome": "body-timeout",
+          "replyTokens": 8192,
+          "http": 200
+        },
+        {
+          "outcome": "body-timeout",
+          "replyTokens": 8192,
+          "http": 200
+        }
+      ],
+      "setup": {
+        "tasks": 3,
+        "requests": 3,
+        "verified": 3
+      },
+      "setupStops": {},
+      "totalRequests": 19,
+      "rows": [
+        {
+          "first": true,
+          "success": true,
+          "status": "pass",
+          "calls": 1,
+          "semanticRetries": 0,
+          "localEvaluations": 0,
+          "synthesized": 0,
+          "failures": [],
+          "submissions": [
+            {
+              "call": 1,
+              "operation": "Settlement_v1",
+              "field": "settlement_key",
+              "status": "pass"
+            }
+          ],
+          "incomplete": 0,
+          "linked": 1,
+          "digest": "2b7628b9869f90f9e7dd7ad127d9213b5c9dd2ac4a775884bf9f974bdd5c05dc",
+          "arm": "context",
+          "group": "2/0/4",
+          "gap": 0,
+          "budget": 2,
+          "category": "state",
+          "advised": false
+        },
+        {
+          "first": true,
+          "success": true,
+          "status": "pass",
+          "calls": 1,
+          "semanticRetries": 0,
+          "localEvaluations": 0,
+          "synthesized": 0,
+          "failures": [],
+          "submissions": [
+            {
+              "call": 1,
+              "operation": "Settlement_v1",
+              "field": "settlement_key",
+              "status": "pass"
+            }
+          ],
+          "incomplete": 0,
+          "linked": 1,
+          "digest": "2b7628b9869f90f9e7dd7ad127d9213b5c9dd2ac4a775884bf9f974bdd5c05dc",
+          "arm": "recovery",
+          "group": "2/0/4",
+          "gap": 0,
+          "budget": 2,
+          "category": "state",
+          "advised": false
+        },
+        {
+          "first": true,
+          "success": true,
+          "status": "pass",
+          "calls": 1,
+          "semanticRetries": 0,
+          "localEvaluations": 0,
+          "synthesized": 0,
+          "failures": [],
+          "submissions": [
+            {
+              "call": 1,
+              "operation": "Settlement_v1",
+              "field": "settlement_key",
+              "status": "pass"
+            }
+          ],
+          "incomplete": 0,
+          "linked": 1,
+          "digest": "2b7628b9869f90f9e7dd7ad127d9213b5c9dd2ac4a775884bf9f974bdd5c05dc",
+          "arm": "learning",
+          "group": "2/0/4",
+          "gap": 0,
+          "budget": 2,
+          "category": "state",
+          "advised": true
+        },
+        {
+          "first": true,
+          "success": true,
+          "status": "pass",
+          "calls": 1,
+          "semanticRetries": 0,
+          "localEvaluations": 0,
+          "synthesized": 0,
+          "failures": [],
+          "submissions": [
+            {
+              "call": 1,
+              "operation": "Settlement_v1",
+              "field": "settlement_key",
+              "status": "pass"
+            }
+          ],
+          "incomplete": 0,
+          "linked": 1,
+          "digest": "2b7628b9869f90f9e7dd7ad127d9213b5c9dd2ac4a775884bf9f974bdd5c05dc",
+          "arm": "forgotten",
+          "group": "2/0/4",
+          "gap": 0,
+          "budget": 2,
+          "category": "state",
+          "advised": false
+        },
+        {
+          "first": false,
+          "success": true,
+          "status": "pass",
+          "calls": 2,
+          "semanticRetries": 1,
+          "localEvaluations": 4,
+          "synthesized": 4,
+          "failures": [
+            "output contract"
+          ],
+          "submissions": [
+            {
+              "call": 1,
+              "operation": "Statement_v0",
+              "field": "statement_key",
+              "status": "output contract"
+            },
+            {
+              "call": 2,
+              "operation": "Statement_v1",
+              "field": "statement_ref",
+              "status": "pass"
+            }
+          ],
+          "incomplete": 0,
+          "linked": 0,
+          "digest": "0c965e8327ddbacd3f87c7b5bf75bad8097941a00c22d798b1b8d8779a7fb8e6",
+          "arm": "recovery",
+          "group": "2/0/6",
+          "gap": 0,
+          "budget": 2,
+          "category": "boundary",
+          "advised": false
+        },
+        {
+          "first": false,
+          "success": false,
+          "status": "transport",
+          "calls": 2,
+          "semanticRetries": 1,
+          "localEvaluations": 4,
+          "synthesized": 4,
+          "failures": [
+            "output contract"
+          ],
+          "submissions": [
+            {
+              "call": 1,
+              "operation": "Statement_v0",
+              "field": "statement_code",
+              "status": "output contract"
+            }
+          ],
+          "incomplete": 1,
+          "linked": 0,
+          "digest": "0c965e8327ddbacd3f87c7b5bf75bad8097941a00c22d798b1b8d8779a7fb8e6",
+          "arm": "learning",
+          "group": "2/0/6",
+          "gap": 0,
+          "budget": 2,
+          "category": "boundary",
+          "advised": true
+        },
+        {
+          "first": false,
+          "success": true,
+          "status": "pass",
+          "calls": 2,
+          "semanticRetries": 0,
+          "localEvaluations": 0,
+          "synthesized": 0,
+          "failures": [],
+          "submissions": [
+            {
+              "call": 2,
+              "operation": "Statement_v1",
+              "field": "statement_ref",
+              "status": "pass"
+            }
+          ],
+          "incomplete": 1,
+          "linked": 0,
+          "digest": "0c965e8327ddbacd3f87c7b5bf75bad8097941a00c22d798b1b8d8779a7fb8e6",
+          "arm": "forgotten",
+          "group": "2/0/6",
+          "gap": 0,
+          "budget": 2,
+          "category": "boundary",
+          "advised": false
+        },
+        {
+          "first": true,
+          "success": true,
+          "status": "pass",
+          "calls": 1,
+          "semanticRetries": 0,
+          "localEvaluations": 0,
+          "synthesized": 0,
+          "failures": [],
+          "submissions": [
+            {
+              "call": 1,
+              "operation": "Statement_v1",
+              "field": "statement_ref",
+              "status": "pass"
+            }
+          ],
+          "incomplete": 0,
+          "linked": 0,
+          "digest": "0c965e8327ddbacd3f87c7b5bf75bad8097941a00c22d798b1b8d8779a7fb8e6",
+          "arm": "context",
+          "group": "2/0/6",
+          "gap": 0,
+          "budget": 2,
+          "category": "boundary",
+          "advised": false
+        },
+        {
+          "first": true,
+          "success": true,
+          "status": "pass",
+          "calls": 1,
+          "semanticRetries": 0,
+          "localEvaluations": 0,
+          "synthesized": 0,
+          "failures": [],
+          "submissions": [
+            {
+              "call": 1,
+              "operation": "Manifest_v2",
+              "field": "manifest_code",
+              "status": "pass"
+            }
+          ],
+          "incomplete": 0,
+          "linked": 0,
+          "digest": "0ef428e35bf599f99716e02ed71adbf5f1325d644c633dccf04fbb10cafb56c8",
+          "arm": "learning",
+          "group": "2/0/9",
+          "gap": 0,
+          "budget": 2,
+          "category": "toolchain",
+          "advised": true
+        },
+        {
+          "first": true,
+          "success": true,
+          "status": "pass",
+          "calls": 1,
+          "semanticRetries": 0,
+          "localEvaluations": 0,
+          "synthesized": 0,
+          "failures": [],
+          "submissions": [
+            {
+              "call": 1,
+              "operation": "Manifest_v2",
+              "field": "manifest_code",
+              "status": "pass"
+            }
+          ],
+          "incomplete": 0,
+          "linked": 0,
+          "digest": "0ef428e35bf599f99716e02ed71adbf5f1325d644c633dccf04fbb10cafb56c8",
+          "arm": "forgotten",
+          "group": "2/0/9",
+          "gap": 0,
+          "budget": 2,
+          "category": "toolchain",
+          "advised": false
+        },
+        {
+          "first": false,
+          "success": false,
+          "status": "transport",
+          "calls": 1,
+          "semanticRetries": 0,
+          "localEvaluations": 0,
+          "synthesized": 0,
+          "failures": [],
+          "submissions": [],
+          "incomplete": 1,
+          "linked": 0,
+          "digest": "0ef428e35bf599f99716e02ed71adbf5f1325d644c633dccf04fbb10cafb56c8",
+          "arm": "context",
+          "group": "2/0/9",
+          "gap": 0,
+          "budget": 2,
+          "category": "toolchain",
+          "advised": false
+        },
+        {
+          "first": false,
+          "success": false,
+          "status": "transport",
+          "calls": 2,
+          "semanticRetries": 0,
+          "localEvaluations": 0,
+          "synthesized": 0,
+          "failures": [],
+          "submissions": [],
+          "incomplete": 2,
+          "linked": 0,
+          "digest": "0ef428e35bf599f99716e02ed71adbf5f1325d644c633dccf04fbb10cafb56c8",
+          "arm": "recovery",
+          "group": "2/0/9",
+          "gap": 0,
+          "budget": 2,
+          "category": "toolchain",
+          "advised": false
+        }
+      ]
+    }
+  ]
+}

@@ -19,7 +19,8 @@ test.each(['linux', 'win32', 'darwin'])('packaging %s requires every portable SS
         await expect(check(context)).rejects.toThrow('Missing bundled Git SSH helper');
         file(path.join(root, 'dist/main/gitSshHelper.cjs'));
         await expect(check(context)).rejects.toThrow('Missing bundled typechecker dependency');
-        for(const entry of ['typescript/package.json','typescript/dist/api/sync/api.js','typescript/dist/api/fs.js','@types/node/index.d.ts','undici-types/index.d.ts'])file(path.join(modules,entry));
+        for(const entry of ['typescript/package.json','typescript/dist/api/sync/api.js','typescript/dist/api/fs.js','typescript/dist/ast/index.js',
+        'registry-typescript/index.cjs','registry-typescript/node_modules/typescript/lib/typescript.js','@types/node/index.d.ts','undici-types/index.d.ts'])file(path.join(modules,entry));
         for(const name of ['lib.d.ts','lib.es2022.d.ts','lib.dom.d.ts'])file(path.join(modules,`@typescript/typescript-${platform}-x64/lib`,name));
         for (const entry of ['index.js', 'browsers.json', 'lib/coreBundle.js']) {
             await expect(check(context)).rejects.toThrow('Missing Playwright runtime file ' + entry);

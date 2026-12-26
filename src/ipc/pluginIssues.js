@@ -1,4 +1,5 @@
 import {BrowserWindow, ipcMain} from 'electron';
+import {createHash} from 'node:crypto';
 import {AiCodingAgentChannels} from './channels';
 import {editorSender} from './workspaceGit';
 import {assistantCompanionWindow} from '../utils/desktop/assistantWindowPolicy';
@@ -63,6 +64,25 @@ function allowedSender(event, win, owner) {
     return !!owner && !!win && !win.isDestroyed()
         && editorSender(event, win, editorEntry)
         && event.senderFrame?.url === owner.url;
+}
+
+// The detached assistant is an editor-owned portal. Both surfaces invoke
+// IPC through the same bound main frame. Never select an owner by payload.
+export function boundGatewayWorkspace(event, workspaceId, scaffold = false) {
+    const win = BrowserWindow.fromWebContents(event.sender);
+    const owner = owners.get(win);
+    if (!allowedSender(event, win, owner) || typeof workspaceId !== 'string' ||
+        (scaffold ? !/^sandbox_[a-z0-9-]+$/.test(workspaceId) : workspaceId !== 'sandbox_' + owner.pluginId)) {
+        throw new Error('Open this workspace in its desktop editor to manage saved work.');
+    }
+    // New-plugin previews live under the initiating editor, never under
+    // the target editor's generation, even when the target name matches.
+    const key = scaffold && workspaceId !== 'sandbox_' + owner.pluginId ? [...owner.storeKey, 'scaffold', workspaceId] : owner.storeKey;
+    return {
+        generation: createHash('sha256').update(JSON.stringify(key)).digest('hex'),
+        ownsAttempt: id => storeFor(owner).list().issues?.some(issue =>
+            issue.attempts.some(attempt => attempt.id === id && attempt.taskLink === 'linked')),
+    };
 }
 
 function hasForgedAuthority(command) {

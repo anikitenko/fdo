@@ -1,5 +1,6 @@
 import React, {useEffect, useMemo, useRef, useState} from 'react';
 import {IssueLearningStatus} from './PluginIssueLearning';
+import {RepairChecks, repairFeedback} from './RepairChecks';
 import {FdoApprovalPanel} from '../common/FdoApprovalPanel';
 import {FdoButton} from '../common/FdoControls';
 import {FdoDisclosure} from '../common/FdoDisclosure';
@@ -10,13 +11,16 @@ import {FdoVerificationSummary} from '../common/FdoVerificationSummary';
 import {AssistantInput} from './AssistantInput';
 import {
     checkStatusLabel,
+    hasRecordedChange,
     mapCriteriaToChecks,
     parseAcceptanceCriteria,
     relatedIssueChecks,
 } from './utils/pluginIssueVerification';
 import * as styles from './PluginIssueReview.module.css';
 
-function proposalStateLabel(state) {
+function proposalStateLabel(session) {
+    const state = session?.proposalState;
+    if (!state || (['applied', 'corrected'].includes(state) && !hasRecordedChange(session))) return 'No change recorded';
     if (state === 'applied') return 'Applied';
     if (state === 'discarded') return 'Discarded';
     if (state === 'restored') return 'Restored';
@@ -25,6 +29,7 @@ function proposalStateLabel(state) {
 }
 
 export default function PluginIssueReview({
+    repairPolicy,
     issue,
     session,
     controller,
@@ -37,6 +42,8 @@ export default function PluginIssueReview({
     getFiles,
     onChanged,
     onApply,
+    repairReport,
+    verifyIndependent,
     onUndo,
     onDiscard,
 }) {
@@ -55,7 +62,9 @@ export default function PluginIssueReview({
     const mapped = mapCriteriaToChecks(criteria, checks, current?.manuals || {});
     const blockers = current?.blockers || [];
     const closed = issue?.status === 'closed';
-    const applied = ['applied', 'corrected'].includes(current?.proposalState);
+    const applied = hasRecordedChange(current);
+    // Standalone issues can still be verified manually without an AI attempt.
+    const canDocument = applied || (!current?.attemptId && current?.proposalState === 'corrected');
     const proposed = current?.proposalState === 'proposed';
     const staleProposal = current?.staleProposal === true;
     const canClose = current?.canClose === true && !closed;
@@ -64,6 +73,8 @@ export default function PluginIssueReview({
         : blockers[0] || '';
     const applyReason = staleProposal
         ? 'The workspace changed. Request a fresh proposal before applying. Intervening edits stay in place.'
+        : repairReport && repairReport.phase !== 'ready'
+            ? 'Resolve the pre-apply checks before applying.'
         : !proposed
             ? 'Apply is available while the proposal is still staged.'
             : '';
@@ -154,9 +165,10 @@ export default function PluginIssueReview({
                     return controller.applyProposal({issue});
                 })}>Apply proposed changes</FdoButton>
             : <FdoButton primary disabled={busy || !canClose} aria-describedby={closeReason ? id + '-close' : undefined}
-                onClick={() => run(() => controller.verifyAndClose({
-                    issue, confirmed: true, commandId: 'close-' + issue.id + '-' + issue.revision,
-                }))}>Verify and close</FdoButton>;
+                onClick={() => run(async () => {
+                    if (current?.proposalState==='applied') await verifyIndependent?.();
+                    return controller.verifyAndClose({issue,confirmed:true,commandId:'close-'+issue.id+'-'+issue.revision});
+                })}>Verify and close</FdoButton>;
 
     return <section className={styles.review} aria-label={'Review issue ' + issue.number}>
         <div className={styles.nav}>
@@ -172,7 +184,7 @@ export default function PluginIssueReview({
             {issue.status ? ' · ' + issue.status.replaceAll('_', ' ') : ''}
             {current?.verificationHistorical ? ' · Previous verification is historical' : ''}
         </p>
-        {closed && <IssueLearningStatus issue={issue} getFiles={getFiles}/>}
+        {closed && <IssueLearningStatus repairPolicy={repairPolicy} issue={issue} getFiles={getFiles}/>}
         <div className={styles.together}>
             <FdoSectionGroup title="Original reproduction" icon="bug" className={styles.section}>
                 <p>{issue.observed || 'No reproduction text was saved.'}</p>
@@ -183,19 +195,30 @@ export default function PluginIssueReview({
             </FdoSectionGroup>
             <FdoSectionGroup title="Current attempt" icon="history" className={styles.section}>
                 <p>{attempt?.status ? 'Attempt ' + attempt.status : 'No linked attempt is active.'}</p>
-                <p className={styles.state} role="status">Proposal state: {proposalStateLabel(current?.proposalState)}</p>
+                <p className={styles.state} role="status">Proposal state: {proposalStateLabel(current)}</p>
+                {!staleProposal && !current?.verificationHistorical && <small>{closed ? 'Verified and closed' :
+                    applied ? 'Workspace updated · verification pending' :
+                    proposed ? repairReport?.phase==='ready' ? 'Validated draft · awaiting Apply' :
+                        'Saved draft · workspace unchanged' : null}</small>}
             </FdoSectionGroup>
         </div>
+        {proposed && !staleProposal && repairReport && <FdoSectionGroup title="Repair validation" icon="diagnosis">
+            <RepairChecks report={repairReport}/>
+            {repairReport.phase !== 'ready' && <FdoButton disabled={busy || feedback.includes(repairFeedback(repairReport))}
+                onClick={() => setFeedback([feedback.trim(), repairFeedback(repairReport)].filter(Boolean).join('\n\n'))}>
+                Add check results to feedback
+            </FdoButton>}
+        </FdoSectionGroup>}
         <FdoSectionGroup title="Acceptance criteria" icon="tick-circle" aria-label="Acceptance criteria mapping">
             <ul className={styles.criteria}>
                 {mapped.map(item => <li key={item.id} data-result={item.status}>
                     <strong>{item.text}</strong>
                     <span>{item.kind === 'manual' ? 'Manual verification step' : item.label} · {checkStatusLabel(item.status)}</span>
-                    {item.kind === 'manual' && applied && !closed && <FdoField label={'Manual check for ' + item.text}>
+                    {item.kind === 'manual' && canDocument && !closed && <FdoField label={'Manual check for ' + item.text}>
                         <AssistantInput value={manualNotes[item.id] || ''} disabled={busy}
                             onChange={event => setManualNotes(previous => ({...previous, [item.id]: event.target.value}))}/>
                     </FdoField>}
-                    {item.kind === 'manual' && applied && !closed && <FdoButton disabled={busy}
+                    {item.kind === 'manual' && canDocument && !closed && <FdoButton disabled={busy}
                         onClick={() => run(() => controller.recordManualCheck({
                             criterionId: item.id, note: manualNotes[item.id], confirmed: true, issue,
                         }))}>Record manual check</FdoButton>}
@@ -209,7 +232,8 @@ export default function PluginIssueReview({
             <FdoDisclosure variant="compact" summary={'Changed files · ' + (current?.diffs?.length || 0)} defaultOpen>
                 {(current?.diffs || []).map(file => <article key={file.path} className={styles.diff} aria-label={'Diff ' + file.path}>
                     <p className={styles.path}>{file.path}</p>
-                    <pre>{(file.lines || []).map(([, line]) => line).join('\n')}</pre>
+                    <pre>{(file.lines || []).map(([type,line],index)=>
+                        <span key={index} data-change={type}>{line}{'\n'}</span>)}</pre>
                 </article>)}
                 {!(current?.diffs || []).length && <p>No file changes are staged.</p>}
             </FdoDisclosure>
@@ -227,12 +251,12 @@ export default function PluginIssueReview({
             {!!current?.requestFeedback && <FdoDisclosure variant="compact" summary="Earlier review feedback" defaultOpen>
                 <p>{current.requestFeedback}</p>
             </FdoDisclosure>}
-            {!closed && applied && <FdoField label="Expected behavior confirmation"
+            {!closed && canDocument && <FdoField label="Expected behavior confirmation"
                 description="Confirm the original reproduction now meets the expected outcome.">
                 <AssistantInput value={confirmNote} disabled={busy}
                     onChange={event => setConfirmNote(event.target.value)}/>
             </FdoField>}
-            {!closed && applied && <FdoButton disabled={busy} onClick={() => run(() => controller.confirmExpectedBehavior({
+            {!closed && canDocument && <FdoButton disabled={busy} onClick={() => run(() => controller.confirmExpectedBehavior({
                 confirmed: true, note: confirmNote, issue,
             }))}>Confirm expected behavior</FdoButton>}
             {failedChecks && proposed && !closed && !staleProposal && <FdoNotification intent="danger">

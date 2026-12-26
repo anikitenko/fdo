@@ -20,8 +20,9 @@
 }
 .question {
     display: grid;
-    gap: 8px;
+    gap: var(--fdo-space-2);
     min-width: 0;
+    overflow-wrap: anywhere;
 }
 .history {
     list-style: none;
@@ -49,14 +50,38 @@
     padding: 8px;
     border: 1px solid var(--coding-line, var(--fdo-line));
 }
-.question label {
-    display: grid;
-    gap: 4px;
+.question > label {
+    display: flex;
+    align-items: baseline;
+    gap: var(--fdo-space-2);
 }
-.question input {
-    min-width: 0;
-    font: inherit;
+.question input[type="checkbox"] {
+    flex: none;
+    margin: 0;
+    accent-color: var(--fdo-accent);
 }
 .task :is(button) {
     white-space: normal;
+}
+
+.question button {
+    white-space: normal;
+    overflow-wrap: anywhere;
+    height: auto;
+    min-height: var(--fdo-control);
+}
+.question button[aria-pressed="true"] {
+    background: var(--fdo-tint);
+    color: var(--fdo-accent);
+    font-weight: 600;
+}
+.question textarea {
+    width: 100%;
+    box-sizing: border-box;
+    padding: var(--fdo-space-2) var(--fdo-space-3);
+    color: var(--fdo-ink);
+    background: var(--fdo-entry);
+    border: 1px solid var(--fdo-line);
+    border-radius: var(--fdo-radius);
+    font: var(--fdo-text);
 }

@@ -142,20 +142,33 @@ function formatSpawnError(error) {
     return error.message || String(error);
 }
 
-async function executeNodeTestFiles(compiledDir, compiledTestFiles, nodeModulesPath, timeoutMs, host) {
+async function executeNodeTestFiles(compiledDir, compiledTestFiles, nodeModulesPath, timeoutMs, signal, host, publicStrings) {
     const reporter = path.join(path.dirname(compiledDir), 'fdo-results.cjs');
     const resultsPath = path.join(path.dirname(compiledDir), 'fdo-results.jsonl');
-    await fs.writeFile(reporter, `module.exports = async function* (events) {
+    // Host-supplied public labels only. Never persist arbitrary string operands.
+    const labels = Array.isArray(publicStrings) ? publicStrings.filter(value =>
+        typeof value === 'string' && /^[a-zA-Z]{0,16}$/.test(value) &&
+        !/secret|token|passw|credential|bearer|auth|apikey/i.test(value)).slice(0, 64) : [];
+    await fs.writeFile(reporter, `const labels = new Set(${JSON.stringify(labels)});
+    module.exports = async function* (events) {
         for await (const event of events) if (event.type === 'test:pass' || event.type === 'test:fail') {
             const {name, file, skip, todo} = event.data;
             const cause = event.data.details?.error?.cause;
-            // Keep the two numbers for review without forwarding arbitrary
-            // assertion payloads, source, or stacks. JSON loses -0 and NaN.
+            // JSON loses -0 and NaN. Keep the legacy numeric pair for Review.
+            // Only small scalar assertion values may enter the typed channel.
             const numberText = value => Object.is(value, -0) ? '-0' : String(value);
             const comparison = cause?.code === 'ERR_ASSERTION' && cause.operator === 'strictEqual'
                 && typeof cause.actual === 'number' && typeof cause.expected === 'number'
                 ? {actual: numberText(cause.actual), expected: numberText(cause.expected)} : null;
-            const record = JSON.stringify({name, file, ...(comparison ? {comparison} : {}), ...(event.data.details?.error ? {message: event.data.details.error.message} : {}), passed: event.type === 'test:pass', skipped: !!skip, todo: !!todo}) + "\\n";
+            const scalar = value => typeof value === 'number' ? {type:'number', value:numberText(value)}
+                : labels.has(value) ? {type:'string', value} : null;
+            const assertion = cause?.code === 'ERR_ASSERTION';
+            const pair = assertion && cause.operator === 'strictEqual' && !comparison &&
+                scalar(cause.actual) && scalar(cause.expected)
+                ? {actual:scalar(cause.actual), expected:scalar(cause.expected)} : comparison;
+            const kind = event.type !== 'test:fail' || skip || todo ? null : assertion ? 'assertion'
+                : event.data.details?.error?.failureType === 'testCodeFailure' ? 'runtime' : null;
+            const record = JSON.stringify({name, file, ...(pair ? {comparison:pair} : {}), ...(kind ? {failureKind:kind} : {}), ...(event.data.details?.error ? {message: event.data.details.error.message} : {}), passed: event.type === 'test:pass', skipped: !!skip, todo: !!todo}) + "\\n";
             ${host.restricted ? 'require("node:fs").appendFileSync(' + JSON.stringify(resultsPath) + ', record);' : ''}
             yield record;
         }
@@ -177,9 +190,46 @@ async function executeNodeTestFiles(compiledDir, compiledTestFiles, nodeModulesP
                     NODE_PATH: nodeModulesPath,
                 },
                 stdio: ["ignore", "pipe", "pipe"],
+                detached: process.platform !== "win32",
             }
         );
 
+        // The in-process Node test timer cannot interrupt a synchronous loop.
+        // Enforce the host's limit from the parent and discard partial rows.
+        let timedOut = false;
+        let cancelled = false;
+        const killChild = () => {
+            if (child.exitCode !== null || child.signalCode !== null) return;
+            if (!child.pid) {
+                child.once('spawn', () => {
+                    if (child.exitCode === null && child.signalCode === null) killChild();
+                });
+                return;
+            }
+            if (process.platform === 'win32') child.kill('SIGKILL');
+            else {
+                try { process.kill(-child.pid, 'SIGKILL'); }
+                catch { child.kill('SIGKILL'); }
+            }
+        };
+        const onAbort = () => {
+            cancelled = true;
+            killChild();
+        };
+        let watchdog;
+        const cleanup = () => {
+            clearTimeout(watchdog);
+            signal?.removeEventListener('abort', onAbort);
+        };
+        if (Number.isSafeInteger(timeoutMs) && timeoutMs > 0) {
+            watchdog = setTimeout(() => {
+                if (child.exitCode !== null || child.signalCode !== null || child.killed) return;
+                timedOut = true;
+                killChild();
+            }, timeoutMs);
+        }
+        if (signal?.aborted) onAbort();
+        else signal?.addEventListener('abort', onAbort, {once: true});
         let stdout = "";
         let stderr = "";
 
@@ -191,7 +241,7 @@ async function executeNodeTestFiles(compiledDir, compiledTestFiles, nodeModulesP
             received += chunk.length;
             if (received > limit) {
                 exceeded = true;
-                child.kill('SIGKILL');
+                killChild();
                 return;
             }
             if (stream === 'stdout') stdout += chunk.toString();
@@ -201,6 +251,11 @@ async function executeNodeTestFiles(compiledDir, compiledTestFiles, nodeModulesP
         child.stderr.on("data", chunk => capture(chunk, 'stderr'));
 
         child.on("error", (error) => {
+            cleanup();
+            if (cancelled) {
+                resolve({success:false,cancelled:true,results:[],output:''});
+                return;
+            }
             resolve({
                 success: false,
                 output: stderr || stdout,
@@ -209,6 +264,16 @@ async function executeNodeTestFiles(compiledDir, compiledTestFiles, nodeModulesP
         });
 
         child.on("close", async (code) => {
+            cleanup();
+            if (cancelled || signal?.aborted) {
+                resolve({success:false,cancelled:true,results:[],output:''});
+                return;
+            }
+            if (timedOut) {
+                resolve({success:false, timedOut:true, results:[], output:'',
+                    error:'Workspace tests exceeded the execution limit of ' + timeoutMs + ' ms.'});
+                return;
+            }
             const output = [stdout.trim(), stderr.trim()].filter(Boolean).join("\n");
             let results = [];
             if (exceeded) {
@@ -218,14 +283,17 @@ async function executeNodeTestFiles(compiledDir, compiledTestFiles, nodeModulesP
             let handle;
             try {
                 const info = await fs.lstat(resultsPath);
-                if (!info.isFile() || info.nlink !== 1 || info.size > limit) throw Error('Invalid test report');
-                handle = await fs.open(resultsPath, constants.O_RDONLY | (constants.O_NOFOLLOW || 0) | (constants.O_NONBLOCK || 0));
-                const opened = await handle.stat();
-                if (opened.dev !== info.dev || opened.ino !== info.ino) throw Error('Test report changed');
-                const bytes = Buffer.alloc(info.size + 1);
-                const {bytesRead} = await handle.read(bytes);
-                if (bytesRead !== info.size) throw Error('Test report changed');
-                results = bytes.toString('utf8', 0, bytesRead).trim().split('\n').filter(Boolean).map(line => JSON.parse(line));
+                if (info.isFile() && info.nlink === 1 && info.size <= limit) {
+                    handle = await fs.open(resultsPath, constants.O_RDONLY | (constants.O_NOFOLLOW || 0) | (constants.O_NONBLOCK || 0));
+                    const opened = await handle.stat();
+                    if (opened.dev === info.dev && opened.ino === info.ino) {
+                        const bytes = Buffer.alloc(info.size + 1);
+                        const {bytesRead} = await handle.read(bytes);
+                        if (bytesRead === info.size) {
+                            results = bytes.toString('utf8', 0, bytesRead).trim().split('\n').filter(Boolean).map(line => JSON.parse(line));
+                        }
+                    }
+                }
             }
             catch { /* Missing structured evidence cannot satisfy acceptance criteria. */ }
             finally { await handle?.close(); }
@@ -239,7 +307,7 @@ async function executeNodeTestFiles(compiledDir, compiledTestFiles, nodeModulesP
     });
 }
 
-export async function runWorkspaceTests(latestContent, {timeoutMs} = {}, host) {
+export async function runWorkspaceTests(latestContent, {timeoutMs, publicStrings, signal} = {}, host) {
     const files = collectPluginWorkspaceFiles(latestContent);
     const testFiles = files.map((file) => file.path).filter(isPluginTestFile);
 
@@ -267,7 +335,7 @@ export async function runWorkspaceTests(latestContent, {timeoutMs} = {}, host) {
         await fs.mkdir(sdkScope, {recursive: true});
         await fs.symlink(path.resolve(nodeModulesPath, '@anikitenko', 'fdo-sdk'),
             path.join(sdkScope, 'fdo-sdk'), process.platform === 'win32' ? 'junction' : 'dir');
-        const result = await executeNodeTestFiles(compiledDir, compiledTestFiles, nodeModulesPath, timeoutMs, host);
+        const result = await executeNodeTestFiles(compiledDir, compiledTestFiles, nodeModulesPath, timeoutMs, signal, host, publicStrings);
         // esbuild reports canonical paths even when Electron supplied a Windows
         // short temp path. macOS source maps may also repeat the /private alias.
         const normalize = value => process.platform === 'darwin'

@@ -201,7 +201,7 @@ test('a confirmed turn grants a bounded generation allowance without exposing re
     deadline.noteGeneration();jest.advanceTimersByTime(480000);await failure;expect(abort).toHaveBeenCalledTimes(1);
 });
 
-test.each(['openrouter', 'codex-cli', 'gemini-cli', 'openai'])('answer silence uses the configured allowance for %s', provider => {
+test.each(['openrouter', 'codex-cli', 'openai'])('answer silence uses the configured allowance for %s', provider => {
     const {codingAnswerIdleTimeoutMs} = require('../../src/utils/ai/generation/codingRequestPolicy.cjs');
     expect(codingAnswerIdleTimeoutMs({provider, firstResponseTimeoutMs: 300000})).toBe(300000);
     expect(codingAnswerIdleTimeoutMs({provider, firstResponseTimeoutMs: 420000})).toBe(420000);

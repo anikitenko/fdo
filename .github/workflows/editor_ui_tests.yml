@@ -45,6 +45,23 @@ jobs:
           node-version: 24
           cache: npm
       - run: npm ci
+      - name: Check adaptive study restart and fingerprint protections offline
+        run: node scripts/check-adaptive-benchmark.cjs ci
+      - name: Verify paired cross-file repair fixtures offline
+        run: npm run test:repair-hard
+      - name: Verify SDK 1.16.1 example review and repair controls offline
+        run: |
+          node --test benchmarks/sdk-examples/check.cjs
+          mkdir -p artifacts
+          node benchmarks/sdk-examples/run.cjs > artifacts/sdk-1.16.1-offline.json
+          cmp docs/assets/adaptive-repair/sdk-1.16.1-offline.json artifacts/sdk-1.16.1-offline.json
+      - name: Upload verified SDK 1.16.1 offline record
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7
+        with:
+          name: sdk-1.16.1-offline
+          path: artifacts/sdk-1.16.1-offline.json
+          retention-days: 14
+          if-no-files-found: error
       - name: Check dependency security and deprecations
         run: npm run check:dependencies
       - name: Check host contract backward compatibility
@@ -53,6 +70,8 @@ jobs:
         run: |
           node scripts/build-workspace-cli.cjs
           node scripts/build-web-export-assets.cjs
+      - name: Run TypeScript evaluation tests
+        run: npm run test:evals
       - name: Run every Jest suite
         run: |
           mkdir -p artifacts

@@ -12,6 +12,10 @@ test.each(PLUGIN_TEMPLATES.map(template => template.value))('previews the real %
     expect(result.html).toContain('Preview &lt;Team&gt;');
     expect(result.html).toContain('#101820');
     expect(result.html).toContain('<style');
+    // Check the emitted selectors. The SDK can split nested pseudo-classes
+    // into two selectors even when the source CSS parses correctly.
+    expect(result.html).toContain('button:disabled:not([class]){');
+    expect(result.html).toContain('button:enabled:hover:not([class]){');
 });
 
 test('does not execute module initialization, constructors, init or backend handlers', async () => {
@@ -85,4 +89,14 @@ test('workspace publication uses current source models and skips dependency/buil
     }};
     expect(liveUiWorkspacePayload(workspace)).toEqual({workspaceId: 'sandbox_a', name: 'a', snapshot: 'blue', files: {'/index.ts': 'current', '/styles.css': '.panel {}'}});
     expect(pickLiveUiSources({'/../a.ts': 'bad', '/README.md': 'text'})).toEqual({});
+});
+
+test('blank plugins ship scoped SDK toast colors, separated action states and a narrow layout',async()=>{
+    const result=await createStaticUiPreview(createPluginTemplateFiles({name:'preview'}),sdk);
+    expect(result.status).toBe('ready');
+    expect(result.html).toContain('--fdo-ui-background:#1b2936');
+    expect(result.html).toContain('.fdo-ui-toast:not([hidden])');
+    expect(result.html).toContain('button[data-fdo-ui-toast-region]');
+    expect(result.html).toContain('.fdo-ui-toast__dismiss');
+    expect(result.html).toMatch(/@media\s*\(max-width:\s*480px\)/);
 });

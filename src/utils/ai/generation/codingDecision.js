@@ -1,15 +1,18 @@
+import {pendingDecisions} from './decisionAdmission';
 import {answerPaths, RepairOrderChanged} from './repairDecision';
 // Keep the next numeric shortcut available for the custom answer.
 export const MAX_CHOICES = 8;
 
 // A decision suspends the current provider step before its output reaches any
 // file parser, repair loop, or automatic apply handler.
+const generalDecision = 'Ask the developer only about genuinely ambiguous requirements, user-visible product behavior, or a new permission/file scope. Resolve internal implementation, algorithm, file, API and signature choices yourself from the SDK and workspace. Never ask the developer to look up existing contracts.';
+const repairDecision = 'For this approved repair, choose implementation details within the confirmed behavior and scope. STOP and ask the developer only about a genuinely ambiguous requirement, user-visible product behavior, or a new permission/file scope. Use tests and installed SDK contracts to choose algorithms and APIs.';
 export const DECISION_RULES = [
     'DEVELOPER DECISIONS — applies before any output format or file generation.',
     'Check supplied SDK declarations, completed source, tests and prior answers first. Facts established there are not developer choices. Use them directly. Never ask the developer to transcribe available APIs or generated code.',
     'When the host offers an approved repair order, coordinating those files is not a developer choice. Use the host revisit format if earlier approved code must change. Never infer permission for any other file.',
-    'If you have a question, recommendation, uncertainty, missing requirement, or a choice the developer has not resolved, STOP. Never select an answer or proceed on an assumption.',
-    'Group all currently known questions together. Return only {"developerDecisions":[{"question":"...","options":["first choice","alternative"]}]}. Include only meaningful distinct choices, up to eight. Use an empty array for a free-text question. Include the reason and tradeoff in the question or options. Do not request secrets.',
+    generalDecision,
+    'Group all currently known questions together. Return only {"developerDecisions":[{"question":"...","options":["first choice","alternative"]}]}. Ask only about the three allowed categories above. Include meaningful distinct choices, up to eight; use an empty options array for a free-text question. Include the reason and tradeoff in the question or options. Do not request secrets.',
     'If constrained to a different JSON schema, place FDO_ASK: followed by the JSON decision object in a free text field, such as a contract or the first source line. The host discards the entire draft.',
     'Use the normal requested format only when no decisions remain. Follow every explicit developer answer throughout this task, including custom answers. The latest answer overrides conflicting earlier assumptions. Never ask an answered question again. If blocked, explain the specific remaining conflict without reissuing the same decision. Never silently substitute another choice.',
 ].join('\n');
@@ -18,7 +21,7 @@ export const DECISION_RULES = [
 // an edit string again would require the provider to escape two layers of JSON.
 export const DECISION_RETRY_SCHEMA = {
     type: 'object', additionalProperties: false, required: ['developerDecisions'],
-    properties: {developerDecisions: {type: 'array', minItems: 1, maxItems: 20, items: {
+    properties: {developerDecisions: {type: 'array', minItems: 0, maxItems: 20, items: {
         type: 'object', additionalProperties: false, required: ['question', 'options', 'repairPathsByOption'],
         properties: {
             question: {type: 'string', minLength: 1, maxLength: 2000},
@@ -32,7 +35,7 @@ export const DECISION_RETRY_SCHEMA = {
 export class CodingDecisionError extends Error {}
 
 const decisionRetry = [
-    'QUESTION RECOVERY ONLY. The previous developer question could not be read. Recreate the unresolved question from the original task and prior answers.',
+    'QUESTION RECOVERY ONLY. The previous developer question could not be read or asked the developer to choose an internal implementation detail. Re-evaluate the original task and prior answers; recreate only a genuinely ambiguous requirement, user-visible product behavior, or new permission/file-scope question. If none remains, return an empty developerDecisions array.',
     'For this response only, replace all file, edit and review formats with one JSON object. Do not return code, FDO_ASK, Markdown, commentary or a proposed answer.',
     'Use {"developerDecisions":[{"question":"...","options":["...","..."],"repairPathsByOption":[[],[]]}]}. Preserve the available choices and include one path list per choice. Use exact eligible paths only for choices that add files.',
 ].join('\n');
@@ -95,6 +98,9 @@ export function readCodingDecisions(content, {requireDecision = false} = {}) {
             if ((requireDecision && !direct) || (direct && Object.keys(value).length !== 1)) {
                 throw new CodingDecisionError('Expected only developer questions.');
             }
+            if (requireDecision && Array.isArray(value.developerDecision) && !value.developerDecision.length) {
+                throw new CodingDecisionError('Expected developerDecisions for an empty correction.');
+            }
             decision = findDecision(value);
         } catch {
             if (json.includes('FDO_ASK:') || /"developerDecisions?(?:"|$)/.test(json)) {
@@ -104,7 +110,11 @@ export function readCodingDecisions(content, {requireDecision = false} = {}) {
     }
     if (decision) {
         const questions = Array.isArray(decision) ? decision : [decision];
-        if (!questions.length || questions.length > 20) throw new CodingDecisionError('Expected 1–20 developer questions.');
+        if (!questions.length) {
+            if (requireDecision) return [];
+            throw new CodingDecisionError('Expected 1–20 developer questions.');
+        }
+        if (questions.length > 20) throw new CodingDecisionError('Expected 1–20 developer questions.');
         return questions.map(item => validateQuestion(item, requireDecision));
     }
     if (requireDecision) throw new CodingDecisionError('Expected a developer question.');
@@ -176,9 +186,8 @@ function unreadableQuestion() {
     return new CodingDecisionError('The assistant could not provide a readable question after retrying. No changes were applied. Clarify the remaining choice and retry the current step.');
 }
 
-const key = question => String(question || '').trim().replace(/\s+/g, ' ').replace(/[?.!]+$/, '').toLowerCase();
-
-export async function runWithDeveloperDecisions({prompt, answers, run, ask, repairOrder}) {
+export async function runWithDeveloperDecisions({prompt, answers, run, ask, repairOrder, evidence = {}, approvedRecovery=false}) {
+    const scope = {...evidence, ...repairOrder};
     let reminded = false;
     let retriedDecision = false;
     for (;;) {
@@ -187,14 +196,19 @@ export async function runWithDeveloperDecisions({prompt, answers, run, ask, repa
         const order = repairOrder ? '\nCurrent host repair paths: ' + JSON.stringify(repairOrder.paths) +
             '. Eligible additions requiring developer approval: ' + JSON.stringify(repairOrder.availablePaths) +
             '. If another eligible file is necessary, ask for approval before changing it. If a decision changes repair scope, supply repairPathsByOption as arrays of exact additional existing workspace paths, one array for each choice. Use [] for a choice that adds no files. Never request the same scope again after an answer.' : '';
-        const task = prompt + '\n\n' + DECISION_RULES + order + context + reminder;
+        const rules = approvedRecovery && repairOrder ? DECISION_RULES.replace(generalDecision,repairDecision) : DECISION_RULES;
+        const task = prompt + '\n\n' + rules + order + context + reminder;
         let result, questions;
         try {
             result = await run(task);
             if (!result.success || typeof result.content !== 'string') return result;
             questions = Object.hasOwn(result, 'questions') ? result.questions : readCodingDecisions(result.content);
+            if (!questions) return result;
         } catch (error) {
             if (!(error instanceof CodingDecisionError)) throw error;
+        }
+        let {pending, rejected} = pendingDecisions(questions || [], answers, scope);
+        if (!questions?.length || (!pending.length && rejected)) {
             if (retriedDecision) throw unreadableQuestion();
             retriedDecision = true;
             // Never send the rejected draft back or accept a file in lieu of an answer.
@@ -202,20 +216,18 @@ export async function runWithDeveloperDecisions({prompt, answers, run, ask, repa
                 const corrected = await run(task + '\n\n' + decisionRetry, DECISION_RETRY_SCHEMA);
                 if (!corrected.success) return corrected;
                 questions = corrected.questions || readCodingDecisions(corrected.content ?? '', {requireDecision: true});
+                ({pending, rejected} = pendingDecisions(questions, answers, scope));
             } catch (retryError) {
                 // A failed question-only turn must never fall through to a
                 // file/output/transport retry that could bypass the question.
                 if (retryError?.code === 'AI_RECOVERY_LIMIT') throw retryError;
                 throw unreadableQuestion();
             }
+            // An explicit empty correction consumes the sole retry. Resume
+            // with the original schema, without inventing an answer or reminder.
+            if (!questions.length) continue;
+            if (!pending.length && rejected) throw unreadableQuestion();
         }
-        if (!questions) return result;
-        const known = new Set(answers.map(item => key(item.question)));
-        const pending = questions.filter(({question}) => {
-            if (known.has(key(question))) return false;
-            known.add(key(question));
-            return true;
-        });
         if (!pending.length) {
             if (reminded) throw new Error('The assistant repeated an answered question after being reminded. Your answers are retained for this task.');
             reminded = true;

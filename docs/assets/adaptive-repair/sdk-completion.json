@@ -1,0 +1,784 @@
+{
+  "sdk": "1.15.0",
+  "sdkDigest": "b9967ca4d2d855b0f67338049b9522aae53aa2211c70bfa482dd659917715a13",
+  "fingerprint": "24040f82bffe2ce5610f54f77ef460aa04fabe65efd0c72c4f8969ed7ecd1a98",
+  "ids": [
+    "02",
+    "03",
+    "11",
+    "13",
+    "19",
+    "20",
+    "02b",
+    "03b",
+    "11b",
+    "13b",
+    "19b",
+    "20b"
+  ],
+  "results": [
+    {
+      "route": "gpt-6.1-sol",
+      "cases": 12,
+      "calls": 47,
+      "retries": 0,
+      "cleanFlags": 4,
+      "cleanClear": 7,
+      "localized": 9,
+      "repaired": 11,
+      "endToEnd": 8,
+      "rows": [
+        {
+          "id": "02",
+          "calls": 4,
+          "clean": "flagged",
+          "review": "localized",
+          "repair": "pass",
+          "linkedRepair": "pass",
+          "endToEnd": true,
+          "sites": {
+            "review": {
+              "path": "02-interactive-plugin.ts",
+              "category": "state",
+              "line": 92,
+              "end": 92
+            },
+            "clean": {
+              "path": "02-interactive-plugin.ts",
+              "category": "state",
+              "line": 277,
+              "end": 281
+            }
+          },
+          "stages": [
+            "clean",
+            "review",
+            "repair",
+            "linkedRepair"
+          ],
+          "outcomes": [
+            "parsed",
+            "parsed",
+            "parsed",
+            "parsed"
+          ],
+          "elapsedMs": 95822
+        },
+        {
+          "id": "03",
+          "calls": 4,
+          "clean": "clear",
+          "review": "localized",
+          "repair": "pass",
+          "linkedRepair": "pass",
+          "endToEnd": true,
+          "sites": {
+            "review": {
+              "path": "03-persistence-plugin.ts",
+              "category": "storage",
+              "line": 160,
+              "end": 160
+            }
+          },
+          "stages": [
+            "clean",
+            "review",
+            "repair",
+            "linkedRepair"
+          ],
+          "outcomes": [
+            "parsed",
+            "parsed",
+            "parsed",
+            "parsed"
+          ],
+          "elapsedMs": 113087
+        },
+        {
+          "id": "11",
+          "calls": 4,
+          "clean": "clear",
+          "review": "unmatched",
+          "repair": "pass",
+          "linkedRepair": "pass",
+          "endToEnd": false,
+          "sites": {
+            "review": {
+              "path": "11-hosts-manager-plugin/HostsLogic.ts",
+              "category": "state",
+              "line": 43,
+              "end": 45
+            }
+          },
+          "stages": [
+            "clean",
+            "review",
+            "repair",
+            "linkedRepair"
+          ],
+          "outcomes": [
+            "parsed",
+            "parsed",
+            "parsed",
+            "parsed"
+          ],
+          "elapsedMs": 131571
+        },
+        {
+          "id": "13",
+          "calls": 4,
+          "clean": "flagged",
+          "review": "localized",
+          "repair": "pass",
+          "linkedRepair": "pass",
+          "endToEnd": true,
+          "sites": {
+            "review": {
+              "path": "13-service-content-hub-plugin.ts",
+              "category": "pagination",
+              "line": 1374,
+              "end": 1374
+            },
+            "clean": {
+              "path": "13-service-content-hub-plugin.ts",
+              "category": "service",
+              "line": 1907,
+              "end": 1909
+            }
+          },
+          "stages": [
+            "clean",
+            "review",
+            "repair",
+            "linkedRepair"
+          ],
+          "outcomes": [
+            "parsed",
+            "parsed",
+            "parsed",
+            "parsed"
+          ],
+          "elapsedMs": 137525
+        },
+        {
+          "id": "19",
+          "calls": 4,
+          "clean": "clear",
+          "review": "localized",
+          "repair": "pass",
+          "linkedRepair": "pass",
+          "endToEnd": true,
+          "sites": {
+            "review": {
+              "path": "19-shared-logic-provider.ts",
+              "category": "cancellation",
+              "line": 28,
+              "end": 28
+            }
+          },
+          "stages": [
+            "clean",
+            "review",
+            "repair",
+            "linkedRepair"
+          ],
+          "outcomes": [
+            "parsed",
+            "parsed",
+            "parsed",
+            "parsed"
+          ],
+          "elapsedMs": 80088
+        },
+        {
+          "id": "20",
+          "calls": 4,
+          "clean": "clear",
+          "review": "localized",
+          "repair": "pass",
+          "linkedRepair": "pass",
+          "endToEnd": true,
+          "sites": {
+            "review": {
+              "path": "20-shared-logic-consumer.ts",
+              "category": "service",
+              "line": 5,
+              "end": 5
+            }
+          },
+          "stages": [
+            "clean",
+            "review",
+            "repair",
+            "linkedRepair"
+          ],
+          "outcomes": [
+            "parsed",
+            "parsed",
+            "parsed",
+            "parsed"
+          ],
+          "elapsedMs": 199097
+        },
+        {
+          "id": "02b",
+          "calls": 4,
+          "clean": "invalid",
+          "review": "localized",
+          "repair": "pass",
+          "linkedRepair": "pass",
+          "endToEnd": true,
+          "sites": {
+            "review": {
+              "path": "02-interactive-plugin.ts",
+              "category": "state",
+              "line": 119,
+              "end": 119
+            }
+          },
+          "stages": [
+            "review",
+            "clean",
+            "repair",
+            "linkedRepair"
+          ],
+          "outcomes": [
+            "parsed",
+            "parsed",
+            "parsed",
+            "parsed"
+          ],
+          "elapsedMs": 107303
+        },
+        {
+          "id": "03b",
+          "calls": 4,
+          "clean": "flagged",
+          "review": "localized",
+          "repair": "pass",
+          "linkedRepair": "pass",
+          "endToEnd": true,
+          "sites": {
+            "review": {
+              "path": "03-persistence-plugin.ts",
+              "category": "storage",
+              "line": 163,
+              "end": 165
+            },
+            "clean": {
+              "path": "03-persistence-plugin.ts",
+              "category": "state",
+              "line": 289,
+              "end": 289
+            }
+          },
+          "stages": [
+            "review",
+            "clean",
+            "repair",
+            "linkedRepair"
+          ],
+          "outcomes": [
+            "parsed",
+            "parsed",
+            "parsed",
+            "parsed"
+          ],
+          "elapsedMs": 54336
+        },
+        {
+          "id": "11b",
+          "calls": 4,
+          "clean": "clear",
+          "review": "unmatched",
+          "repair": "pass",
+          "linkedRepair": "pass",
+          "endToEnd": false,
+          "sites": {
+            "review": {
+              "path": "11-hosts-manager-plugin/HostsLogic.ts",
+              "category": "state",
+              "line": 38,
+              "end": 38
+            }
+          },
+          "stages": [
+            "review",
+            "clean",
+            "repair",
+            "linkedRepair"
+          ],
+          "outcomes": [
+            "parsed",
+            "parsed",
+            "parsed",
+            "parsed"
+          ],
+          "elapsedMs": 76261
+        },
+        {
+          "id": "13b",
+          "calls": 4,
+          "clean": "flagged",
+          "review": "localized",
+          "repair": "pass",
+          "linkedRepair": "pass",
+          "endToEnd": true,
+          "sites": {
+            "review": {
+              "path": "13-service-content-hub-plugin.ts",
+              "category": "pagination",
+              "line": 1390,
+              "end": 1392
+            },
+            "clean": {
+              "path": "13-service-content-hub-plugin.ts",
+              "category": "service",
+              "line": 1907,
+              "end": 1909
+            }
+          },
+          "stages": [
+            "review",
+            "clean",
+            "repair",
+            "linkedRepair"
+          ],
+          "outcomes": [
+            "parsed",
+            "parsed",
+            "parsed",
+            "parsed"
+          ],
+          "elapsedMs": 53669
+        },
+        {
+          "id": "19b",
+          "calls": 3,
+          "clean": "clear",
+          "review": "missed",
+          "repair": "pass",
+          "linkedRepair": "no finding",
+          "endToEnd": false,
+          "sites": {},
+          "stages": [
+            "review",
+            "clean",
+            "repair"
+          ],
+          "outcomes": [
+            "parsed",
+            "parsed",
+            "parsed"
+          ],
+          "elapsedMs": 32484
+        },
+        {
+          "id": "20b",
+          "calls": 4,
+          "clean": "clear",
+          "review": "localized",
+          "repair": "unsupported",
+          "linkedRepair": "unsupported",
+          "endToEnd": false,
+          "sites": {
+            "review": {
+              "path": "20-shared-logic-consumer.ts",
+              "category": "service",
+              "line": 40,
+              "end": 41
+            }
+          },
+          "stages": [
+            "review",
+            "clean",
+            "repair",
+            "linkedRepair"
+          ],
+          "outcomes": [
+            "parsed",
+            "parsed",
+            "parsed",
+            "parsed"
+          ],
+          "elapsedMs": 44700
+        }
+      ]
+    },
+    {
+      "route": "openrouter/free",
+      "cases": 12,
+      "calls": 50,
+      "retries": 7,
+      "cleanFlags": 4,
+      "cleanClear": 1,
+      "localized": 6,
+      "repaired": 7,
+      "endToEnd": 4,
+      "rows": [
+        {
+          "id": "02",
+          "calls": 5,
+          "clean": "transport",
+          "review": "localized",
+          "repair": "pass",
+          "linkedRepair": "pass",
+          "endToEnd": true,
+          "sites": {
+            "review": {
+              "path": "02-interactive-plugin.ts",
+              "category": "state",
+              "line": 89,
+              "end": 93
+            }
+          },
+          "retry": "clean",
+          "stages": [
+            "incomplete",
+            "clean",
+            "review",
+            "repair",
+            "linkedRepair"
+          ],
+          "outcomes": [
+            "body-timeout",
+            "length",
+            "parsed",
+            "parsed",
+            "parsed"
+          ],
+          "elapsedMs": 319853
+        },
+        {
+          "id": "03",
+          "calls": 4,
+          "clean": "flagged",
+          "review": "localized",
+          "repair": "pass",
+          "linkedRepair": "pass",
+          "endToEnd": true,
+          "sites": {
+            "review": {
+              "path": "03-persistence-plugin.ts",
+              "category": "storage",
+              "line": 159,
+              "end": 161
+            },
+            "clean": {
+              "path": "03-persistence-plugin.ts",
+              "category": "selection",
+              "line": 301,
+              "end": 305
+            }
+          },
+          "stages": [
+            "clean",
+            "review",
+            "repair",
+            "linkedRepair"
+          ],
+          "outcomes": [
+            "parsed",
+            "parsed",
+            "parsed",
+            "parsed"
+          ],
+          "elapsedMs": 199282
+        },
+        {
+          "id": "11",
+          "calls": 3,
+          "clean": "invalid",
+          "review": "invalid",
+          "repair": "pass",
+          "linkedRepair": "no finding",
+          "endToEnd": false,
+          "sites": {},
+          "stages": [
+            "clean",
+            "review",
+            "repair"
+          ],
+          "outcomes": [
+            "invalid",
+            "invalid",
+            "parsed"
+          ],
+          "elapsedMs": 230850
+        },
+        {
+          "id": "13",
+          "calls": 4,
+          "clean": "invalid",
+          "review": "invalid",
+          "repair": "pass",
+          "linkedRepair": "no finding",
+          "endToEnd": false,
+          "sites": {},
+          "retry": "repair",
+          "stages": [
+            "clean",
+            "review",
+            "incomplete",
+            "repair"
+          ],
+          "outcomes": [
+            "parsed",
+            "parsed",
+            "length",
+            "parsed"
+          ],
+          "elapsedMs": 243799
+        },
+        {
+          "id": "19",
+          "calls": 4,
+          "clean": "clear",
+          "review": "transport",
+          "repair": "pass",
+          "linkedRepair": "no finding",
+          "endToEnd": false,
+          "sites": {},
+          "retry": "clean",
+          "stages": [
+            "incomplete",
+            "clean",
+            "review",
+            "repair"
+          ],
+          "outcomes": [
+            "length",
+            "parsed",
+            "length",
+            "parsed"
+          ],
+          "elapsedMs": 297328
+        },
+        {
+          "id": "20",
+          "calls": 4,
+          "clean": "flagged",
+          "review": "transport",
+          "repair": "unsupported",
+          "linkedRepair": "no finding",
+          "endToEnd": false,
+          "sites": {
+            "clean": {
+              "path": "20-shared-logic-consumer.ts",
+              "category": "service",
+              "line": 35,
+              "end": 35
+            }
+          },
+          "retry": "clean",
+          "stages": [
+            "incomplete",
+            "clean",
+            "review",
+            "repair"
+          ],
+          "outcomes": [
+            "length",
+            "parsed",
+            "length",
+            "parsed"
+          ],
+          "elapsedMs": 309647
+        },
+        {
+          "id": "02b",
+          "calls": 4,
+          "clean": "flagged",
+          "review": "localized",
+          "repair": "pass",
+          "linkedRepair": "pass",
+          "endToEnd": true,
+          "sites": {
+            "review": {
+              "path": "02-interactive-plugin.ts",
+              "category": "state",
+              "line": 119,
+              "end": 119
+            },
+            "clean": {
+              "path": "02-interactive-plugin.ts",
+              "category": "service",
+              "line": 79,
+              "end": 81
+            }
+          },
+          "stages": [
+            "review",
+            "clean",
+            "repair",
+            "linkedRepair"
+          ],
+          "outcomes": [
+            "parsed",
+            "parsed",
+            "parsed",
+            "parsed"
+          ],
+          "elapsedMs": 136029
+        },
+        {
+          "id": "03b",
+          "calls": 4,
+          "clean": "invalid",
+          "review": "localized",
+          "repair": "unsupported",
+          "linkedRepair": "pass",
+          "endToEnd": true,
+          "sites": {
+            "review": {
+              "path": "03-persistence-plugin.ts",
+              "category": "storage",
+              "line": 163,
+              "end": 165
+            }
+          },
+          "stages": [
+            "review",
+            "clean",
+            "repair",
+            "linkedRepair"
+          ],
+          "outcomes": [
+            "parsed",
+            "parsed",
+            "parsed",
+            "parsed"
+          ],
+          "elapsedMs": 100966
+        },
+        {
+          "id": "11b",
+          "calls": 4,
+          "clean": "invalid",
+          "review": "unmatched",
+          "repair": "pass",
+          "linkedRepair": "pass",
+          "endToEnd": false,
+          "sites": {
+            "review": {
+              "path": "11-hosts-manager-plugin/HostsLogic.ts",
+              "category": "state",
+              "line": 35,
+              "end": 40
+            }
+          },
+          "stages": [
+            "review",
+            "clean",
+            "repair",
+            "linkedRepair"
+          ],
+          "outcomes": [
+            "parsed",
+            "parsed",
+            "parsed",
+            "parsed"
+          ],
+          "elapsedMs": 57904
+        },
+        {
+          "id": "13b",
+          "calls": 5,
+          "clean": "invalid",
+          "review": "localized",
+          "repair": "invalid",
+          "linkedRepair": "unsupported",
+          "endToEnd": false,
+          "sites": {
+            "review": {
+              "path": "13-service-content-hub-plugin.ts",
+              "category": "pagination",
+              "line": 1389,
+              "end": 1392
+            }
+          },
+          "retry": "review",
+          "stages": [
+            "incomplete",
+            "review",
+            "clean",
+            "repair",
+            "linkedRepair"
+          ],
+          "outcomes": [
+            "body-timeout",
+            "parsed",
+            "parsed",
+            "parsed",
+            "parsed"
+          ],
+          "elapsedMs": 298834
+        },
+        {
+          "id": "19b",
+          "calls": 4,
+          "clean": "flagged",
+          "review": "invalid",
+          "repair": "unsupported",
+          "linkedRepair": "no finding",
+          "endToEnd": false,
+          "sites": {
+            "clean": {
+              "path": "19-shared-logic-provider.ts",
+              "category": "cancellation",
+              "line": 31,
+              "end": 32
+            }
+          },
+          "retry": "review",
+          "stages": [
+            "incomplete",
+            "review",
+            "clean",
+            "repair"
+          ],
+          "outcomes": [
+            "body-timeout",
+            "parsed",
+            "parsed",
+            "parsed"
+          ],
+          "elapsedMs": 213968
+        },
+        {
+          "id": "20b",
+          "calls": 5,
+          "clean": "transport",
+          "review": "localized",
+          "repair": "unsupported",
+          "linkedRepair": "unsupported",
+          "endToEnd": false,
+          "sites": {
+            "review": {
+              "path": "20-shared-logic-consumer.ts",
+              "category": "service",
+              "line": 37,
+              "end": 42
+            }
+          },
+          "retry": "clean",
+          "stages": [
+            "review",
+            "incomplete",
+            "clean",
+            "repair",
+            "linkedRepair"
+          ],
+          "outcomes": [
+            "parsed",
+            "body-timeout",
+            "body-timeout",
+            "parsed",
+            "parsed"
+          ],
+          "elapsedMs": 553033
+        }
+      ]
+    }
+  ]
+}

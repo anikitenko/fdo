@@ -158,13 +158,13 @@ function normalizeCodexAuthState(output = "", error = "", code = 0) {
             message: "FDO cannot execute the selected Codex CLI. Check the installation and its file permissions.",
         };
     }
-    if (/401 Unauthorized|not logged in|login required|sign in/i.test(text)) {
+    if (/401 Unauthorized|not logged in|not authenticated|unauthenticated|login required|sign in/i.test(text)) {
         return {
             status: "unauthorized",
             message: firstLine || "Codex CLI is not authenticated.",
         };
     }
-    if (code === 0 && /logged in|chatgpt|api key|authenticated|subscription/i.test(text)) {
+    if (code === 0 && /^(?:logged in|authenticated)\b/im.test(text)) {
         return {
             status: "authorized",
             message: firstLine || "Codex CLI is authenticated.",
@@ -179,10 +179,12 @@ function normalizeCodexAuthState(output = "", error = "", code = 0) {
 export async function readCodexAuthStatus(invocation) {
     try {
         const { stdout, stderr } = await execFileAsync(invocation.command, [...(invocation.args || []), "login", "status"], {
+            timeout: 10000, windowsHide: true,
             env: { ...process.env, ...(invocation.env || {}) },
         });
         return normalizeCodexAuthState(stdout, stderr, 0);
     } catch (error) {
+        if (error.killed) return {status: "error", message: "Codex did not respond. Check the CLI and retry."};
         const stdout = error?.stdout || "";
         const stderr = error?.stderr || error?.message || "";
         return normalizeCodexAuthState(stdout, stderr, error?.code ?? 1);
@@ -263,11 +265,15 @@ export async function verifyCodexModelAccess(invocation, model = "") {
     }
 }
 
+function runtimeError(message, upgradePath) {
+    return Object.assign(new Error(message), {code: 'CLI_RUNTIME_INVALID', upgradePath});
+}
+
 // Resolve npm shims to the native binary so isolation never needs a shell or Node wrapper.
 export async function resolveCodexCliInvocation({configuredPath = ""} = {}) {
     const selected = configuredPath || await lookpath("codex");
     if (!selected || !path.isAbsolute(selected) || !executableExists(selected)) {
-        throw new Error("Install Codex CLI or choose its executable in AI Assistants.");
+        throw runtimeError("Codex CLI was not found. Install it or choose an existing executable.");
     }
     const entrypoint = fs.realpathSync(selected);
     let pkg = findNearestPackageJson(entrypoint);
@@ -277,16 +283,23 @@ export async function resolveCodexCliInvocation({configuredPath = ""} = {}) {
     }
     const native = pkg && getNpmNativeRuntime(pkg.path);
     const command = fs.realpathSync(native?.binary || entrypoint);
-    if (!/^codex(?:-(?:aarch64|x86_64)-(?:apple-darwin|unknown-linux-(?:gnu|musl)|pc-windows-msvc))?(?:\.exe)?$/i.test(path.basename(command))) throw new Error("Choose the native Codex CLI executable or its npm installation.");
+    if (!/^codex(?:-(?:aarch64|x86_64)-(?:apple-darwin|unknown-linux-(?:gnu|musl)|pc-windows-msvc))?(?:\.exe)?$/i.test(path.basename(command))) throw runtimeError("Choose the native Codex CLI executable or its npm installation.");
     const header = Buffer.alloc(4);
     const fd = fs.openSync(command, 'r');
     try { fs.readSync(fd, header, 0, 4, 0); } finally { fs.closeSync(fd); }
     const magic = header.toString('hex');
     const valid = process.platform === 'win32' ? magic.startsWith('4d5a') : process.platform === 'linux' ? magic === '7f454c46' : ['cffaedfe','feedfacf','cafebabe','cafebabf'].includes(magic);
-    if (!valid) throw new Error("Select a native Codex executable. Scripts cannot run in FDO's isolated coding session.");
+    if (!valid) throw runtimeError("Select a native Codex executable. Scripts cannot run in FDO's isolated coding session.");
     const version = await readExecutableVersion(command);
-    if (!version || compareSemver(version, MIN_CODEX_VERSION) < 0) throw new Error(`Codex CLI ${MIN_CODEX_VERSION} or later is required. Check your local installation.`);
+    if (!version) throw runtimeError(`Could not read the Codex CLI version. Run codex --version and check for version ${MIN_CODEX_VERSION} or later.`);
+    if (compareSemver(version, MIN_CODEX_VERSION) < 0)
+        throw runtimeError(`Codex CLI ${version} is installed. FDO requires ${MIN_CODEX_VERSION} or later. Update Codex with your package manager, then choose the executable again.`, entrypoint);
     const execCapabilities = await detectExecCapabilities(command);
-    if (!execCapabilities.supportsSandbox || !execCapabilities.supportsJson || !execCapabilities.supportsModel) throw new Error("This Codex installation lacks the required exec sandbox, JSON or model options.");
+    const missing = [
+        !execCapabilities.supportsSandbox && '--sandbox',
+        !execCapabilities.supportsJson && '--json',
+        !execCapabilities.supportsModel && '--model',
+    ].filter(Boolean);
+    if (missing.length) throw runtimeError(`Codex CLI ${version} did not report ${missing.join(', ')} in codex exec --help. Update Codex or choose another installation.`);
     return {command, entrypoint: selected, args: [], env: {}, source: configuredPath ? 'configured' : 'path', native: true, bundled: false, version, execCapabilities};
 }

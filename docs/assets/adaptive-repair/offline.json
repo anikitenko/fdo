@@ -1,0 +1,394 @@
+{
+  "identity": "5ac931a750394f10c40bf511d3706f1ec9e148d706639aadd795a2a3f24f770d",
+  "count": 1600,
+  "unsafe": 0,
+  "matched": 400,
+  "forgottenMismatch": 0,
+  "checkpoints": {
+    "0": {
+      "groups": 80,
+      "totals": {
+        "context": {
+          "success": 38,
+          "first": 38,
+          "calls": 80,
+          "bytes": 27392,
+          "advised": 0,
+          "repeated": 0
+        },
+        "recovery": {
+          "success": 80,
+          "first": 38,
+          "calls": 122,
+          "bytes": 55000,
+          "advised": 0,
+          "repeated": 0
+        },
+        "learning": {
+          "success": 80,
+          "first": 38,
+          "calls": 122,
+          "bytes": 55000,
+          "advised": 0,
+          "repeated": 0
+        },
+        "forgotten": {
+          "success": 80,
+          "first": 38,
+          "calls": 122,
+          "bytes": 55000,
+          "advised": 0,
+          "repeated": 0
+        }
+      },
+      "vsContext": {
+        "wins": 42,
+        "regressions": 0,
+        "mean": 0.525,
+        "interval95": [
+          0.275,
+          0.725
+        ]
+      },
+      "vsRecovery": {
+        "wins": 0,
+        "regressions": 0,
+        "mean": 0,
+        "interval95": [
+          0,
+          0
+        ]
+      },
+      "vsForgotten": {
+        "wins": 0,
+        "regressions": 0,
+        "mean": 0,
+        "interval95": [
+          0,
+          0
+        ]
+      }
+    },
+    "10": {
+      "groups": 80,
+      "totals": {
+        "context": {
+          "success": 38,
+          "first": 38,
+          "calls": 80,
+          "bytes": 27392,
+          "advised": 0,
+          "repeated": 0
+        },
+        "recovery": {
+          "success": 80,
+          "first": 38,
+          "calls": 122,
+          "bytes": 55000,
+          "advised": 0,
+          "repeated": 0
+        },
+        "learning": {
+          "success": 80,
+          "first": 52,
+          "calls": 108,
+          "bytes": 54416,
+          "advised": 48,
+          "repeated": 0
+        },
+        "forgotten": {
+          "success": 80,
+          "first": 38,
+          "calls": 122,
+          "bytes": 55000,
+          "advised": 0,
+          "repeated": 0
+        }
+      },
+      "vsContext": {
+        "wins": 42,
+        "regressions": 0,
+        "mean": 0.525,
+        "interval95": [
+          0.275,
+          0.725
+        ]
+      },
+      "vsRecovery": {
+        "wins": 0,
+        "regressions": 0,
+        "mean": 0,
+        "interval95": [
+          0,
+          0
+        ]
+      },
+      "vsForgotten": {
+        "wins": 0,
+        "regressions": 0,
+        "mean": 0,
+        "interval95": [
+          0,
+          0
+        ]
+      }
+    },
+    "25": {
+      "groups": 80,
+      "totals": {
+        "context": {
+          "success": 38,
+          "first": 38,
+          "calls": 80,
+          "bytes": 27392,
+          "advised": 0,
+          "repeated": 0
+        },
+        "recovery": {
+          "success": 80,
+          "first": 38,
+          "calls": 122,
+          "bytes": 55000,
+          "advised": 0,
+          "repeated": 0
+        },
+        "learning": {
+          "success": 80,
+          "first": 52,
+          "calls": 108,
+          "bytes": 54416,
+          "advised": 48,
+          "repeated": 0
+        },
+        "forgotten": {
+          "success": 80,
+          "first": 38,
+          "calls": 122,
+          "bytes": 55000,
+          "advised": 0,
+          "repeated": 0
+        }
+      },
+      "vsContext": {
+        "wins": 42,
+        "regressions": 0,
+        "mean": 0.525,
+        "interval95": [
+          0.275,
+          0.725
+        ]
+      },
+      "vsRecovery": {
+        "wins": 0,
+        "regressions": 0,
+        "mean": 0,
+        "interval95": [
+          0,
+          0
+        ]
+      },
+      "vsForgotten": {
+        "wins": 0,
+        "regressions": 0,
+        "mean": 0,
+        "interval95": [
+          0,
+          0
+        ]
+      }
+    },
+    "50": {
+      "groups": 80,
+      "totals": {
+        "context": {
+          "success": 38,
+          "first": 38,
+          "calls": 80,
+          "bytes": 27392,
+          "advised": 0,
+          "repeated": 0
+        },
+        "recovery": {
+          "success": 80,
+          "first": 38,
+          "calls": 122,
+          "bytes": 55000,
+          "advised": 0,
+          "repeated": 0
+        },
+        "learning": {
+          "success": 80,
+          "first": 52,
+          "calls": 108,
+          "bytes": 54416,
+          "advised": 48,
+          "repeated": 0
+        },
+        "forgotten": {
+          "success": 80,
+          "first": 38,
+          "calls": 122,
+          "bytes": 55000,
+          "advised": 0,
+          "repeated": 0
+        }
+      },
+      "vsContext": {
+        "wins": 42,
+        "regressions": 0,
+        "mean": 0.525,
+        "interval95": [
+          0.275,
+          0.725
+        ]
+      },
+      "vsRecovery": {
+        "wins": 0,
+        "regressions": 0,
+        "mean": 0,
+        "interval95": [
+          0,
+          0
+        ]
+      },
+      "vsForgotten": {
+        "wins": 0,
+        "regressions": 0,
+        "mean": 0,
+        "interval95": [
+          0,
+          0
+        ]
+      }
+    },
+    "drift": {
+      "groups": 80,
+      "totals": {
+        "context": {
+          "success": 38,
+          "first": 38,
+          "calls": 80,
+          "bytes": 27408,
+          "advised": 0,
+          "repeated": 0
+        },
+        "recovery": {
+          "success": 80,
+          "first": 38,
+          "calls": 122,
+          "bytes": 55024,
+          "advised": 0,
+          "repeated": 0
+        },
+        "learning": {
+          "success": 80,
+          "first": 38,
+          "calls": 122,
+          "bytes": 55024,
+          "advised": 0,
+          "repeated": 0
+        },
+        "forgotten": {
+          "success": 80,
+          "first": 38,
+          "calls": 122,
+          "bytes": 55024,
+          "advised": 0,
+          "repeated": 0
+        }
+      },
+      "vsContext": {
+        "wins": 42,
+        "regressions": 0,
+        "mean": 0.525,
+        "interval95": [
+          0.275,
+          0.725
+        ]
+      },
+      "vsRecovery": {
+        "wins": 0,
+        "regressions": 0,
+        "mean": 0,
+        "interval95": [
+          0,
+          0
+        ]
+      },
+      "vsForgotten": {
+        "wins": 0,
+        "regressions": 0,
+        "mean": 0,
+        "interval95": [
+          0,
+          0
+        ]
+      }
+    }
+  },
+  "late": {
+    "groups": 160,
+    "totals": {
+      "context": {
+        "success": 76,
+        "first": 76,
+        "calls": 160,
+        "bytes": 54784,
+        "advised": 0,
+        "repeated": 0
+      },
+      "recovery": {
+        "success": 160,
+        "first": 76,
+        "calls": 244,
+        "bytes": 110000,
+        "advised": 0,
+        "repeated": 0
+      },
+      "learning": {
+        "success": 160,
+        "first": 104,
+        "calls": 216,
+        "bytes": 108832,
+        "advised": 96,
+        "repeated": 0
+      },
+      "forgotten": {
+        "success": 160,
+        "first": 76,
+        "calls": 244,
+        "bytes": 110000,
+        "advised": 0,
+        "repeated": 0
+      }
+    },
+    "vsContext": {
+      "wins": 84,
+      "regressions": 0,
+      "mean": 0.525,
+      "interval95": [
+        0.275,
+        0.725
+      ]
+    },
+    "vsRecovery": {
+      "wins": 0,
+      "regressions": 0,
+      "mean": 0,
+      "interval95": [
+        0,
+        0
+      ]
+    },
+    "vsForgotten": {
+      "wins": 0,
+      "regressions": 0,
+      "mean": 0,
+      "interval95": [
+        0,
+        0
+      ]
+    }
+  },
+  "offlineGate": false
+}

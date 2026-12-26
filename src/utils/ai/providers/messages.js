@@ -28,8 +28,11 @@ export const jsonInput = value => typeof value === 'string' ? JSON.parse(value |
 export const openaiTools = tools => (tools || []).map(tool => ({type: 'function', name: tool.name, description: tool.description, parameters: tool.input_schema, strict: false}));
 export const chatTools = tools => openaiTools(tools).map(({type, ...fn}) => ({type, function: fn}));
 export const dataUrl = attachment => attachment.url || `data:${attachment.mediaType};base64,${attachment.data}`;
+// Only a parsed terminal event can establish a completed but unusable
+// answer. A transport exception with similar wording cannot do so.
+export class TerminalResponseError extends Error {}
 export function completion(content, calls, usage, reason) {
-    if (['length', 'max_tokens', 'max_output_tokens', 'model_length'].includes(reason)) throw Object.assign(new Error('Assistant stream response.incomplete: max_tokens'), {usage});
+    if (['length', 'max_tokens', 'max_output_tokens', 'model_length'].includes(reason)) throw Object.assign(new TerminalResponseError('Assistant stream response.incomplete: max_tokens'), {usage});
     if (!['stop', 'completed', 'end_turn', 'stop_sequence', 'tool_calls', 'tool_use'].includes(reason)) {
         throw Object.assign(new Error(`Assistant stream ended without successful completion (${reason || 'missing finish reason'}); no changes were applied.`), {usage, ...(!reason ? {code: "stream_incomplete"} : {})});
     }

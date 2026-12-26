@@ -1,7 +1,7 @@
 import {cloudflareConnection} from './cloudflareProvider.cjs';
 import {codingFirstResponseTimeoutMs} from '../generation/codingRequestPolicy.cjs';
 import {providerRetryAfterMs} from './aiProviderRetry';
-import {conversation} from './messages';
+import {conversation, TerminalResponseError} from './messages';
 import {openaiRequest, createOpenAIClient} from './openai';
 import {anthropicRequest, createAnthropicClient} from './anthropic';
 import {cloudflareRequest} from './cloudflare';
@@ -12,11 +12,12 @@ import {inspectOpenCodeModel} from './opencodeProvider.cjs';
 import {openrouterRequest} from './openrouter';
 import {inspectOpenRouterModel} from './openRouterProvider.cjs';
 import {ollamaRequest} from './ollama';
+import {bedrockRequest, inspectBedrockModel} from './bedrock';
 import {usageLedger} from '../billing/ledger';
 import {assertProviderNotHtml, findProviderResponseError, providerMetadataFetch} from './providerResponseDiagnostics.cjs';
 import {AI_PROVIDER_EMPTY_RESPONSE} from '../assistant/aiCodingOutputRecovery';
 
-const providers = {openai: openaiRequest, anthropic: anthropicRequest, cloudflare: cloudflareRequest, gemini: geminiRequest, opencode: opencodeRequest, openrouter: openrouterRequest, ollama: ollamaRequest};
+const providers = {openai: openaiRequest, anthropic: anthropicRequest, cloudflare: cloudflareRequest, gemini: geminiRequest, opencode: opencodeRequest, openrouter: openrouterRequest, ollama: ollamaRequest, bedrock: bedrockRequest};
 
 export const UNDECLARED_TOOL_CALL = 'undeclared_tool_call';
 
@@ -38,7 +39,7 @@ function validateProviderResult(result, reason, {service, model, tools = [], rea
     if (!result.content?.trim() && !result.tool_calls?.length) {
         const finishReason = /^[a-z_]{1,40}$/.test(reason || '') ? ` Finish reason: ${reason}.` : '';
         const reasoningOnly = reasoningCharacters > 0;
-        throw Object.assign(new Error(`${service}${modelId} completed without answer text or tool calls.${finishReason}`
+        throw Object.assign(new TerminalResponseError(`${service}${modelId} completed without answer text or tool calls.${finishReason}`
             + (reasoningOnly ? ' The model returned reasoning only.' : ' The provider returned an empty answer.')),
         {code: AI_PROVIDER_EMPTY_RESPONSE, reasoningOnly});
     }
@@ -80,7 +81,7 @@ export default class AiProviderClient {
     addMessage(role, content, native) { this.messages.push({role, content, ...(native ? {native} : {})}); }
     abort() { this.controller.abort(); }
     describeTransport() {
-        const name = {openai: 'OpenAI', anthropic: 'Anthropic', cloudflare: 'Cloudflare', gemini: 'Gemini', opencode: 'OpenCode Zen', openrouter: 'OpenRouter', ollama: 'Ollama'}[this.service];
+        const name = {openai: 'OpenAI', anthropic: 'Anthropic', cloudflare: 'Cloudflare', gemini: 'Gemini', opencode: 'OpenCode Zen', openrouter: 'OpenRouter', ollama: 'Ollama', bedrock: 'Amazon Bedrock'}[this.service];
         if (!this.transport.requestStarted) return `Preparing the ${name} request.`;
         // Fetch resolves when response headers arrive, not when the connection
         // is established. Buffered generation may wait here for the whole file.
@@ -91,7 +92,7 @@ export default class AiProviderClient {
             ? `Receiving the response from ${name}; ${this.transport.events} response events received.`
             : `Waiting for a response from ${name}.`;
     }
-    clientConfig() {
+    clientConfig(verifyBody, authorizeDispatch) {
         return {apiKey: this.apiKey, onRequestStarted: () => {this.transport.requestStarted = true;}, onResponseStarted: () => {this.transport.headersReceived = true;}, maxRetries: 0, timeout: 30 * 60 * 1000, fetch: async (url, init = {}) => {
             const headers = new Headers(init.headers);
             // Ollama's library can inherit OLLAMA_API_KEY. Send only the token
@@ -101,8 +102,19 @@ export default class AiProviderClient {
                 if (this.apiKey) headers.set('authorization', `Bearer ${this.apiKey}`);
             }
             const signal = init.signal ? AbortSignal.any([init.signal, this.controller.signal]) : this.controller.signal;
+            let settle;
+            if ((verifyBody || authorizeDispatch) && !['GET', 'HEAD'].includes(init.method || 'POST') &&
+                !(this.service === 'ollama' && String(url).endsWith('/api/show'))) {
+                const body = init.body ?? (url instanceof Request ? await url.clone().text() : undefined);
+                const commit = await authorizeDispatch?.();
+                signal.throwIfAborted();
+                const size = verifyBody?.(body);
+                // No await between the final checks, durable reservation and fetch.
+                settle = commit?.(size, body);
+            }
             this.transport.requestStarted = true;
             const response = await (this.options.fetchImpl || globalThis.fetch)(url, {...init, headers, signal, redirect: 'error'});
+            if (response.status >= 400) settle?.();
             this.transport.headersReceived = true;
             this.transport.status = response.status;
             this.transport.retryAfterMs = providerRetryAfterMs({headers: response.headers});
@@ -116,11 +128,13 @@ export default class AiProviderClient {
             reasoningCharacters: 0, responseMode: options.stream ? 'streaming' : 'buffered'};
         const attachments = [...(request.attachments || [])];
         if (request.image) attachments.push(Attachment.fromDataUrl(request.image));
-        const events = providers[this.service](this.clientConfig(), conversation(this.messages, prompt, attachments, this.apiKey), options, this.controller.signal);
+        const events = providers[this.service](this.clientConfig(options.verifyBody, options.authorizeDispatch), conversation(this.messages, prompt, attachments, this.apiKey), options, this.controller.signal);
         let complete, finished = false;
         const self = this;
         const stream = (async function* () {
-            const entry = usageLedger.begin(self.service, options.model);
+            const billing = self.service === 'bedrock' ? {awsRegion: options.awsRegion,
+                foundationModelId: options.modelMetadata?.foundationModelId} : undefined;
+            const entry = usageLedger.begin(self.service, options.model, undefined, billing);
             let observedUsage, reportedUsage = false, outcome = 'interrupted', serviceTier;
             try {
                 for await (const event of events) {
@@ -148,6 +162,7 @@ export default class AiProviderClient {
                 finished = true;
                 outcome = 'completed';
             } catch (error) {
+                if (error instanceof TerminalResponseError) options.onTerminalResponseError?.();
                 if (error.usage) { observedUsage = error.usage; reportedUsage = true; }
                 outcome = self.controller.signal.aborted ? 'cancelled' : 'failed';
                 throw self.normalizeError(error);
@@ -173,6 +188,10 @@ export default class AiProviderClient {
         } finally { clearTimeout(timer); }
     }
     normalizeError(error) {
+        // An SDK can wrap an admission rejection as a connection failure.
+        for (let cause = error, depth = 0; cause && depth < 8; cause = cause.cause, depth++) {
+            if (cause.code === 'CONTEXT_LIMIT') { error = cause; break; }
+        }
         const diagnostic = findProviderResponseError(error);
         if (diagnostic) error = diagnostic;
         const safe = new Error(String(error?.message || error).split(this.apiKey || '[unused-secret]').join('[REDACTED]'));
@@ -228,6 +247,10 @@ export default class AiProviderClient {
         return safe;
     }
     async verifyConnection() {
+        if (this.service === 'bedrock') {
+            await inspectBedrockModel(this.options);
+            return true;
+        }
         if (this.service === 'gemini') {
             await inspectGeminiModel(this.options, {fetchImpl: this.options.fetchImpl, signal: this.controller.signal});
             return true;

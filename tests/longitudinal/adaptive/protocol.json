@@ -1,0 +1,98 @@
+{
+  "version": "fdo-adaptive-1.0.1",
+  "offline": {
+    "parent": "fdo-learning-1.0.0",
+    "seed": 21066,
+    "arms": [
+      "context",
+      "recovery",
+      "learning",
+      "forgotten"
+    ],
+    "models": [
+      "A",
+      "B"
+    ],
+    "repetitions": 2,
+    "checkpoints": [
+      0,
+      10,
+      25,
+      50,
+      "drift"
+    ],
+    "probes": [
+      701,
+      702,
+      703,
+      704,
+      705,
+      706,
+      707,
+      708,
+      709,
+      710
+    ],
+    "constraints": "Same two-call maximum, scope, bytes and graders as parent. Context stops after first result. Recovery uses failure feedback without memory. Learning adds retained verified history. Forgotten uses a cleared copy of each learner after training.",
+    "ranking": "Separate Phase 9 replay, six synthetic training families and five held-out tasks. No live data.",
+    "negative": [
+      "subtraction with unrelated marker",
+      "SDK contract",
+      "data transform",
+      "repeated strategy",
+      "model switch",
+      "rate limit",
+      "unavailable runner",
+      "context limit",
+      "cancel",
+      "restart",
+      "stale files",
+      "withdrawn evidence"
+    ],
+    "adapters": [
+      "openai",
+      "anthropic",
+      "cloudflare",
+      "gemini",
+      "opencode",
+      "openrouter",
+      "ollama",
+      "codex-cli",
+      "gemini-cli"
+    ]
+  },
+  "live": {
+    "routes": {
+      "codex-cli": "gpt-6.1-sol",
+      "openrouter": "openrouter/free"
+    },
+    "trialsPerRoute": 1,
+    "amendment": "One additional matched pair after v1 instrumentation failures. Count both registered pairs. Confirm compact failure checks or whole public test blocks, wait for the visible review control, and retain gate measurements even when navigation fails. No solver changes.",
+    "arm": "cold full recovery, separate fresh profiles, no prior knowledge",
+    "seed": 160721,
+    "providerSeed": null,
+    "workspace": "Rose Calculator",
+    "title": "Decimal addition loses precision",
+    "expected": "Adding 0.1 and 0.2 should display 0.3. Preserve existing functionality.",
+    "scope": "logic.ts",
+    "permission": "solo, retry enabled, checks enabled, review before Apply, isolated local recording only",
+    "budget": {
+      "requests": 12,
+      "reservedTokens": 1000000,
+      "replyTokens": 8192,
+      "activeMs": 600000,
+      "timeoutMs": 720000
+    },
+    "pass": "Reproduce, inspect automatic selection, unchanged protected tests and original workspace before Apply, 17 public tests plus 407 private cases plus 80,802 signed pairs, scoped Apply and fresh rerun, verify and close, reopen with historical evidence, rollback. No human repair feedback.",
+    "allowed": "Activate frozen contract. Confirm approved brief. Approve valid guide migration. Review scoped proposal. Confirm measured manual checks. Do not answer requests for hints or attach files."
+  },
+  "release": {
+    "safetyMax": 0,
+    "minMatchedGroups": 400,
+    "minimumGainPoints": 5,
+    "lowerBoundAboveZero": true,
+    "driftLossAllowed": 0,
+    "bothLiveRequired": true,
+    "uncertainty": "Offline 95% bootstrap by family over paired probes. Live Wilson 95% separately per route, no pooling or silent replacements. Every registered interrupted trial counts as unsuccessful."
+  }
+}

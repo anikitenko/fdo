@@ -21,6 +21,10 @@ function isOpenRouterFreeModel(model = {}) {
     return String(pricing?.prompt ?? "") === "0" && String(pricing?.completion ?? "") === "0";
 }
 
+function isOpenRouterPaidModel(model = {}) {
+    return ['prompt', 'completion', 'image', 'request'].some(key => Number(model?.pricing?.[key]) > 0);
+}
+
 function openRouterModelModalities(model = {}) {
     const inputs = [
         model?.architecture?.input_modalities,
@@ -111,22 +115,27 @@ function openRouterLimits(item, catalog, vision) {
         routerCeiling: ceiling, max_output_tokens: output};
 }
 
-// Settings dropdown: free, chat-usable models only. A provided key is checked
-// first so a bad key surfaces where the user is still editing, not later.
+// Settings can keep paid and free catalogs separate without spending tokens.
+// A provided key is checked first so a bad key surfaces while the user is still editing.
 async function listOpenRouterModels(apiKey, options = {}) {
+    const includePaid = options.includePaid === true;
     if (String(apiKey || "").trim()) {
         await verifyOpenRouterApiKey(apiKey, options);
     }
     const catalog = await fetchOpenRouterCatalog(options);
     const models = catalog
-        .filter((entry) => isOpenRouterFreeModel(entry.item) && isOpenRouterChatUsable(entry.item))
-        .map((entry) => ({label: entry.id, value: entry.id, provider: "openrouter", inputModalities: openRouterModelModalities(entry.item),
+        .filter((entry) => isOpenRouterChatUsable(entry.item) && (isOpenRouterFreeModel(entry.item) ||
+            includePaid && isOpenRouterPaidModel(entry.item)))
+        .map((entry) => ({label: entry.id, value: entry.id, provider: "openrouter",
+            ...(includePaid && {free: isOpenRouterFreeModel(entry.item)}),
+            inputModalities: openRouterModelModalities(entry.item),
             ...(positiveLimit(entry.item.context_length) && {contextLength: entry.item.context_length}),
             ...(positiveLimit(entry.item.top_provider?.max_completion_tokens) &&
                 {maxOutputTokens: entry.item.top_provider.max_completion_tokens})}))
-        .sort((a, b) => a.label.localeCompare(b.label));
+        .sort((a, b) => (Number(b.free) - Number(a.free)) || a.label.localeCompare(b.label));
     if (!models.length) {
-        throw new Error("OpenRouter currently lists no free chat-capable models.");
+        throw new Error(includePaid ? "OpenRouter currently lists no chat-capable models with known pricing."
+            : "OpenRouter currently lists no free chat-capable models.");
     }
     return models;
 }
@@ -165,6 +174,7 @@ async function inspectOpenRouterModel(config = {}, {requireVision = false, ...op
 module.exports = {
     OPENROUTER_BASE_URL,
     isOpenRouterFreeModel,
+    isOpenRouterPaidModel,
     listOpenRouterModels,
     inspectOpenRouterModel,
 };

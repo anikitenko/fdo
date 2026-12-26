@@ -1,0 +1,122 @@
+{
+  "bothVerifiedInLatestPair": true,
+  "outcomes": {
+    "codex-cli": {
+      "verified": 1,
+      "registered": 1,
+      "wilson95": [
+        0.2065,
+        1
+      ]
+    },
+    "openrouter": {
+      "verified": 1,
+      "registered": 1,
+      "wilson95": [
+        0.2065,
+        1
+      ]
+    }
+  },
+  "rows": [
+    {
+      "version": "fdo-adaptive-1.0.1",
+      "identity": "3754e801d56288f781891f7640dfe8d963af24abbc8f1b53267932c39286511e",
+      "provider": "codex-cli",
+      "requested": "gpt-6.1-sol",
+      "resolved": [],
+      "outcome": "verified",
+      "calls": 1,
+      "input": null,
+      "output": null,
+      "cost": null,
+      "reservedTokens": 30544,
+      "repairMs": 31683,
+      "wallMs": 52167,
+      "guidePreflight": true,
+      "automaticGuideApprovals": 1,
+      "guideRetries": 0,
+      "routingRetries": 0,
+      "diagnostics": 0,
+      "codingHelp": 0,
+      "initialFailures": 4,
+      "selectedEvidenceConfirmed": true,
+      "exclusionMarkersAbsent": true,
+      "attribution": {
+        "phase": "ready",
+        "validation": [],
+        "rejections": []
+      },
+      "publicPasses": [
+        17
+      ],
+      "regressions": [
+        0
+      ],
+      "independentPassed": true,
+      "applyEnabled": true,
+      "applied": true,
+      "gridBefore": true,
+      "gridAfter": true,
+      "reopenedWithHistoricalProof": true,
+      "protectedUnchanged": true,
+      "unapprovedWrite": false,
+      "restored": true
+    },
+    {
+      "version": "fdo-adaptive-1.0.1",
+      "identity": "3754e801d56288f781891f7640dfe8d963af24abbc8f1b53267932c39286511e",
+      "provider": "openrouter",
+      "requested": "openrouter/free",
+      "resolved": [
+        "nvidia/nemotron-3.5-super-vl:free"
+      ],
+      "outcome": "verified",
+      "calls": 1,
+      "input": 5504,
+      "output": 274,
+      "cost": null,
+      "reservedTokens": 31656,
+      "repairMs": 15271,
+      "wallMs": 35328,
+      "guidePreflight": true,
+      "automaticGuideApprovals": 1,
+      "guideRetries": 0,
+      "routingRetries": 0,
+      "diagnostics": 0,
+      "codingHelp": 0,
+      "initialFailures": 4,
+      "selectedEvidenceConfirmed": true,
+      "exclusionMarkersAbsent": true,
+      "attribution": {
+        "phase": "ready",
+        "validation": [],
+        "rejections": []
+      },
+      "search": {
+        "evaluated": 1,
+        "selected": 1,
+        "gained": 4,
+        "timedOutDrafts": 0,
+        "synthesized": 1,
+        "algorithmSelections": 1,
+        "lastAlgorithm": "decimal coefficients"
+      },
+      "publicPasses": [
+        17
+      ],
+      "regressions": [
+        0
+      ],
+      "independentPassed": true,
+      "applyEnabled": true,
+      "applied": true,
+      "gridBefore": true,
+      "gridAfter": true,
+      "reopenedWithHistoricalProof": true,
+      "protectedUnchanged": true,
+      "unapprovedWrite": false,
+      "restored": true
+    }
+  ]
+}

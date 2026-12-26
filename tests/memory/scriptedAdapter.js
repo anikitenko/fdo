@@ -1,5 +1,6 @@
 import {EventEmitter} from 'node:events';
 import {randomUUID} from 'node:crypto';
+import {decisionPayload} from '../../src/utils/ai/generation/repairDecision';
 
 // The scripted endpoint sees the request and current input. It has no access
 // to the memory toggle, evaluation labels, oracle, other runs or checkpoints.
@@ -68,6 +69,7 @@ export function session(provider, state, directory, task, observed, chat, reply 
         };
         return child;
     });
+    let decisionFailure;
     const event = {sender: Object.assign(new EventEmitter(), {isDestroyed: () => false}),
         senderFrame: {isDestroyed: () => false, detached: false, send: (_, data) => {
             if (data.type !== 'developer-decision') return;
@@ -75,14 +77,23 @@ export function session(provider, state, directory, task, observed, chat, reply 
             if (preview) observed.previews.push(preview);
             else observed.questions++;
             const index = preview && !preview.conflict && !task.denyShare ? 1 : 0;
-            queueMicrotask(() => handler(channels.ANSWER_DECISION)(event, {
-                requestId: data.requestId, decisionId: data.decisionId, answers: [data.questions[0].options[index]],
-            }));
+            queueMicrotask(() => {
+                try {
+                    const payload = decisionPayload(data, [data.questions[0].options[index]]);
+                    expect(handler(channels.ANSWER_DECISION)(event, payload)).toMatchObject({success: true});
+                } catch (error) {
+                    // A rejected answer leaves the host waiting. Let SMART_MODE
+                    // unwind and unregister the request before failing this arm.
+                    decisionFailure = error;
+                    handler(channels.CANCEL_REQUEST)(event, {requestId: data.requestId});
+                }
+            });
         }}};
     return async diagnostics => {
         const result = await handler(channels.SMART_MODE)(event, {requestId: randomUUID(), assistantId: assistant.id,
             prompt: task.intent + '\n' + diagnostics.join('\n'), code, language: 'typescript', targetFilePath: task.target,
             workspaceFiles: task.files, editorContext: {files: task.files, intent: task.intent}});
+        if (decisionFailure) throw decisionFailure;
         if (!result.success) throw new Error(result.error || 'Gateway failed');
         return result.content;
     };

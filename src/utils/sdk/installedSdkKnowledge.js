@@ -64,6 +64,17 @@ function getFilesTreeSafe(basePath, targetPath, filter = null) {
     }
 }
 
+// Recover public identities independently of the searchable index. No
+// declarations are supplied here, so required contracts cannot pass selection.
+export function installedSdkIdentityIndex() {
+    const index = [];
+    try {
+        const {authoringApi} = readInstalledAuthoringContracts(resolveFdoSdkPackagePath());
+        if (authoringApi.status === 'supported') index.authoringApi = authoringApi.data;
+    } catch { /* Named imports still identify explicit SDK requirements. */ }
+    return index;
+}
+
 export function getCachedFdoSdkKnowledgeIndex() {
     const packagePath = resolveFdoSdkPackagePath();
     const distPath = resolveFdoSdkDistPath();
@@ -73,6 +84,7 @@ export function getCachedFdoSdkKnowledgeIndex() {
     }
 
     const topLevelDocsFilter = (file) => /README|CHANGELOG|package\.json/i.test(file.path);
+    const installedAuthoring = readInstalledAuthoringContracts(packagePath);
     const files = [
         {path: 'fdo-host/deployment-tools.json', content: JSON.stringify(deploymentTools)},
         {path: 'fdo-host/DEPLOYMENT_TOOLS.md', content: DEPLOYMENT_TOOLS_AUTHORING_GUIDE},
@@ -84,9 +96,12 @@ export function getCachedFdoSdkKnowledgeIndex() {
         ...getFilesTreeSafe(packagePath, 'docs'),
         ...getFilesTreeSafe(packagePath, 'examples'),
         ...getFilesTreeSafe(distPath, 'docs'),
-        ...readInstalledAuthoringContracts(packagePath).files,
+        ...installedAuthoring.files,
     ];
     const index = buildFdoSdkKnowledgeIndex(files);
+    if (installedAuthoring.authoringApi.status === 'supported') {
+        Object.defineProperty(index, 'authoringApi', {value: installedAuthoring.authoringApi.data});
+    }
     fdoSdkKnowledgeCache = {
         sourcePath,
         index,

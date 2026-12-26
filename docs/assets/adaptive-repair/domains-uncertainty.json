@@ -1,0 +1,465 @@
+{
+  "revision": "6d16573600cc332e3c484a9b22d9fadff70e7fac9a6e3631bcd35b3ab8a17095",
+  "verifiedOffline": 36,
+  "recoveredOffline": 27,
+  "trials": [
+    {
+      "version": 2,
+      "revision": "6d16573600cc332e3c484a9b22d9fadff70e7fac9a6e3631bcd35b3ab8a17095",
+      "route": "gpt-6.1-sol",
+      "publicSeed": 18737,
+      "heldSeed": 61123,
+      "dispatches": [
+        {
+          "outcome": "parsed",
+          "deadlineMs": 232379,
+          "model": "gpt-6.1-sol",
+          "elapsedMs": 14642
+        },
+        {
+          "outcome": "parsed",
+          "deadlineMs": 232379,
+          "model": "gpt-6.1-sol",
+          "elapsedMs": 9255
+        },
+        {
+          "outcome": "parsed",
+          "deadlineMs": 232379,
+          "model": "gpt-6.1-sol",
+          "elapsedMs": 18794
+        },
+        {
+          "outcome": "parsed",
+          "deadlineMs": 232379,
+          "model": "gpt-6.1-sol",
+          "elapsedMs": 14199
+        },
+        {
+          "outcome": "parsed",
+          "deadlineMs": 232379,
+          "model": "gpt-6.1-sol",
+          "elapsedMs": 16411
+        },
+        {
+          "outcome": "parsed",
+          "deadlineMs": 232379,
+          "model": "gpt-6.1-sol",
+          "elapsedMs": 29321
+        },
+        {
+          "outcome": "parsed",
+          "deadlineMs": 232379,
+          "model": "gpt-6.1-sol",
+          "elapsedMs": 28042
+        },
+        {
+          "outcome": "parsed",
+          "deadlineMs": 232379,
+          "model": "gpt-6.1-sol",
+          "elapsedMs": 10415
+        },
+        {
+          "outcome": "parsed",
+          "deadlineMs": 232379,
+          "model": "gpt-6.1-sol",
+          "elapsedMs": 14845
+        }
+      ],
+      "verified": 9,
+      "recovered": 0,
+      "rows": [
+        {
+          "domain": "glob",
+          "start": [
+            1,
+            1
+          ],
+          "evaluated": 1,
+          "examples": 81,
+          "witnesses": [],
+          "challenges": [],
+          "heldOut": 78,
+          "status": "verified"
+        },
+        {
+          "domain": "history",
+          "start": [
+            0,
+            1
+          ],
+          "evaluated": 1,
+          "examples": 34,
+          "witnesses": [],
+          "challenges": [],
+          "heldOut": 34,
+          "status": "verified"
+        },
+        {
+          "domain": "cache",
+          "start": [
+            0,
+            1
+          ],
+          "evaluated": 1,
+          "examples": 5,
+          "witnesses": [],
+          "challenges": [],
+          "heldOut": 5,
+          "status": "verified"
+        },
+        {
+          "domain": "graph",
+          "start": [
+            1,
+            0
+          ],
+          "evaluated": 1,
+          "examples": 28,
+          "witnesses": [],
+          "challenges": [],
+          "heldOut": 26,
+          "status": "verified"
+        },
+        {
+          "domain": "intervals",
+          "start": [
+            0,
+            1
+          ],
+          "evaluated": 1,
+          "examples": 67,
+          "witnesses": [],
+          "challenges": [],
+          "heldOut": 66,
+          "status": "verified"
+        },
+        {
+          "domain": "scheduler",
+          "start": [
+            1,
+            0
+          ],
+          "evaluated": 1,
+          "examples": 14,
+          "witnesses": [],
+          "challenges": [],
+          "heldOut": 16,
+          "status": "verified"
+        },
+        {
+          "domain": "filter",
+          "start": [
+            1,
+            0
+          ],
+          "evaluated": 1,
+          "examples": 72,
+          "witnesses": [],
+          "challenges": [],
+          "heldOut": 71,
+          "status": "verified"
+        },
+        {
+          "domain": "wire",
+          "start": [
+            0,
+            1
+          ],
+          "evaluated": 1,
+          "examples": 18,
+          "witnesses": [],
+          "challenges": [],
+          "heldOut": 13,
+          "status": "verified"
+        },
+        {
+          "domain": "sdk",
+          "start": [
+            1,
+            0
+          ],
+          "evaluated": 1,
+          "examples": 6,
+          "witnesses": [],
+          "challenges": [],
+          "heldOut": 6,
+          "status": "verified"
+        }
+      ]
+    },
+    {
+      "version": 2,
+      "revision": "6d16573600cc332e3c484a9b22d9fadff70e7fac9a6e3631bcd35b3ab8a17095",
+      "route": "openrouter/free",
+      "publicSeed": 18737,
+      "heldSeed": 61123,
+      "dispatches": [
+        {
+          "outcome": "parsed",
+          "deadlineMs": 232379,
+          "replyTokens": 8192,
+          "headersMs": 3049,
+          "http": 200,
+          "bodyMs": 10540,
+          "model": "nvidia/nemotron-3.5-super-vl:free",
+          "elapsedMs": 13611
+        },
+        {
+          "outcome": "parsed",
+          "deadlineMs": 232379,
+          "replyTokens": 8192,
+          "headersMs": 3059,
+          "http": 200,
+          "bodyMs": 7468,
+          "model": "nvidia/nemotron-3-ultra-550b-a55b:free",
+          "elapsedMs": 10527
+        },
+        {
+          "outcome": "parsed",
+          "deadlineMs": 232379,
+          "replyTokens": 8192,
+          "headersMs": 3076,
+          "http": 200,
+          "bodyMs": 9773,
+          "model": "nvidia/nemotron-3-nano-omni-30b-a3b-reasoning:free",
+          "elapsedMs": 12852
+        },
+        {
+          "outcome": "parsed",
+          "deadlineMs": 232379,
+          "replyTokens": 8192,
+          "headersMs": 3072,
+          "http": 200,
+          "bodyMs": 1846,
+          "model": "nvidia/nemotron-3-ultra-550b-a55b:free",
+          "elapsedMs": 4918
+        },
+        {
+          "outcome": "parsed",
+          "deadlineMs": 232379,
+          "replyTokens": 8192,
+          "headersMs": 3057,
+          "http": 200,
+          "bodyMs": 4465,
+          "model": "nvidia/nemotron-3.5-super-vl:free",
+          "elapsedMs": 7523
+        },
+        {
+          "outcome": "parsed",
+          "deadlineMs": 232379,
+          "replyTokens": 8192,
+          "headersMs": 3054,
+          "http": 200,
+          "bodyMs": 6096,
+          "model": "nvidia/nemotron-3.5-super-vl:free",
+          "elapsedMs": 9151
+        },
+        {
+          "outcome": "parsed",
+          "deadlineMs": 232379,
+          "replyTokens": 8192,
+          "headersMs": 3099,
+          "http": 200,
+          "bodyMs": 16388,
+          "model": "liquid/lfm-3-1.7b:free",
+          "elapsedMs": 19487
+        },
+        {
+          "outcome": "parsed",
+          "deadlineMs": 232379,
+          "replyTokens": 8192,
+          "headersMs": 3079,
+          "http": 200,
+          "bodyMs": 2632,
+          "model": "nvidia/nemotron-3.5-super-vl:free",
+          "elapsedMs": 5712
+        },
+        {
+          "outcome": "parsed",
+          "deadlineMs": 232379,
+          "replyTokens": 8192,
+          "headersMs": 3065,
+          "http": 200,
+          "bodyMs": 52941,
+          "model": "recursive/flint-v1.1:free",
+          "elapsedMs": 56008
+        }
+      ],
+      "verified": 9,
+      "recovered": 2,
+      "rows": [
+        {
+          "domain": "glob",
+          "start": [
+            1,
+            1
+          ],
+          "evaluated": 1,
+          "examples": 81,
+          "witnesses": [],
+          "challenges": [],
+          "heldOut": 78,
+          "status": "verified"
+        },
+        {
+          "domain": "history",
+          "start": [
+            0,
+            1
+          ],
+          "evaluated": 1,
+          "examples": 34,
+          "witnesses": [],
+          "challenges": [],
+          "heldOut": 34,
+          "status": "verified"
+        },
+        {
+          "domain": "cache",
+          "start": [
+            1,
+            1
+          ],
+          "evaluated": 2,
+          "examples": 5,
+          "witnesses": [
+            {
+              "index": 0,
+              "axis": 0
+            }
+          ],
+          "challenges": [
+            {
+              "bits": [
+                0,
+                0
+              ],
+              "indices": [
+                1
+              ],
+              "refutedBy": 1
+            },
+            {
+              "bits": [
+                1,
+                0
+              ],
+              "indices": [
+                0,
+                1
+              ],
+              "refutedBy": 0
+            }
+          ],
+          "heldOut": 5,
+          "status": "verified"
+        },
+        {
+          "domain": "graph",
+          "start": [
+            1,
+            0
+          ],
+          "evaluated": 1,
+          "examples": 28,
+          "witnesses": [],
+          "challenges": [],
+          "heldOut": 26,
+          "status": "verified"
+        },
+        {
+          "domain": "intervals",
+          "start": [
+            0,
+            1
+          ],
+          "evaluated": 1,
+          "examples": 67,
+          "witnesses": [],
+          "challenges": [],
+          "heldOut": 66,
+          "status": "verified"
+        },
+        {
+          "domain": "scheduler",
+          "start": [
+            1,
+            0
+          ],
+          "evaluated": 1,
+          "examples": 14,
+          "witnesses": [],
+          "challenges": [],
+          "heldOut": 16,
+          "status": "verified"
+        },
+        {
+          "domain": "filter",
+          "start": [
+            0,
+            0
+          ],
+          "evaluated": 2,
+          "examples": 72,
+          "witnesses": [
+            {
+              "index": 0,
+              "axis": 0
+            }
+          ],
+          "challenges": [
+            {
+              "bits": [
+                1,
+                1
+              ],
+              "indices": [
+                1
+              ],
+              "refutedBy": 1
+            },
+            {
+              "bits": [
+                0,
+                1
+              ],
+              "indices": [
+                0,
+                1
+              ],
+              "refutedBy": 0
+            }
+          ],
+          "heldOut": 71,
+          "status": "verified"
+        },
+        {
+          "domain": "wire",
+          "start": [
+            0,
+            1
+          ],
+          "evaluated": 1,
+          "examples": 18,
+          "witnesses": [],
+          "challenges": [],
+          "heldOut": 13,
+          "status": "verified"
+        },
+        {
+          "domain": "sdk",
+          "start": [
+            1,
+            0
+          ],
+          "evaluated": 1,
+          "examples": 6,
+          "witnesses": [],
+          "challenges": [],
+          "heldOut": 6,
+          "status": "verified"
+        }
+      ]
+    }
+  ]
+}

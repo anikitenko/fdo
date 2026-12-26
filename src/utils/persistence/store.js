@@ -73,6 +73,7 @@ const rawSettings = new Store({
                         maxTokens: {type:'integer', minimum:0, maximum:Number.MAX_SAFE_INTEGER},
                         maxDurationMs: {type:'integer', minimum:0, maximum:Number.MAX_SAFE_INTEGER},
                         maxCostUsd: {type:'number', minimum:0},
+                        requirePrice: {type:'boolean'},
                     },
                 },
                 codingTimeoutDefaultsVersion: {type:'integer',minimum:0,default:0},
@@ -129,6 +130,17 @@ const rawSettings = new Store({
                             provider: {type: "string"},
                             model: {type: "string"},
                             apiKey: {type: "string", nullable: true},
+                            awsRegion: {type: "string", maxLength: 64},
+                            awsProfile: {type: "string", maxLength: 128},
+                            modelMetadata: {type: "object", additionalProperties: false, properties: {
+                                provider: {type: "string"}, model: {type: "string"}, foundationModelId: {type: "string"},
+                                providerName: {type: "string"}, inputModalities: {type: "array", items: {type: "string"}},
+                                outputModalities: {type: "array", items: {type: "string"}},
+                                responseStreamingSupported: {type: "boolean"}, streaming: {type: "boolean"},
+                                structuredOutput: {type: "boolean"}, supportsToolUse: {type: "boolean"},
+                                capabilities: {type: "array", items: {type: "string"}},
+                                inferenceTypesSupported: {type: "array", items: {type: "string"}},
+                            }},
                             baseUrl: {type: "string"},
                             contextLength: {type: "integer", minimum: 4096, maximum: 262144},
                             ollamaOpenAICompatible: {type: "boolean"},
@@ -144,6 +156,7 @@ const rawSettings = new Store({
                                 required: ["source", "bundled"],
                                 additionalProperties: false,
                             },
+                            // Retired. The store validates before startup cleanup, so old records must still load.
                             geminiRuntime: {
                                 type: "object",
                                 nullable: true,
@@ -194,6 +207,17 @@ const rawSettings = new Store({
                             provider: {type: "string"},
                             model: {type: "string"},
                             apiKey: {type: "string", nullable: true},
+                            awsRegion: {type: "string", maxLength: 64},
+                            awsProfile: {type: "string", maxLength: 128},
+                            modelMetadata: {type: "object", additionalProperties: false, properties: {
+                                provider: {type: "string"}, model: {type: "string"}, foundationModelId: {type: "string"},
+                                providerName: {type: "string"}, inputModalities: {type: "array", items: {type: "string"}},
+                                outputModalities: {type: "array", items: {type: "string"}},
+                                responseStreamingSupported: {type: "boolean"}, streaming: {type: "boolean"},
+                                structuredOutput: {type: "boolean"}, supportsToolUse: {type: "boolean"},
+                                capabilities: {type: "array", items: {type: "string"}},
+                                inferenceTypesSupported: {type: "array", items: {type: "string"}},
+                            }},
                             firstResponseTimeoutMs: {type: "integer", minimum: 10000, maximum: 600000},
                             inputCapabilities: {
                                 type: "object",
@@ -229,6 +253,7 @@ const rawSettings = new Store({
                                 required: ["source", "bundled"],
                                 additionalProperties: false,
                             },
+                            // Retired. The store validates before startup cleanup, so old records must still load.
                             geminiRuntime: {
                                 type: "object",
                                 nullable: true,

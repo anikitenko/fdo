@@ -31,6 +31,7 @@ test('Workbench test repair uses seven scoped file requests within fourteen rema
         const page = await app.firstWindow();
         await app.evaluate((_electron, files) => {
             globalThis.__scopedRequests = [];
+            globalThis.__encodedRequests = [];
             globalThis.fetch = async (url, init = {}) => {
                 if (String(url).includes('/models/search')) return Response.json({success: true,
                     result: [{name: '@cf/test/model', task: {name: 'Text Generation'}}]});
@@ -40,6 +41,9 @@ test('Workbench test repair uses seven scoped file requests within fourteen rema
                     || body.messages.at(-1).content.match(/Generate ONLY (\/[^\s]+)\. Its contract:/)?.[1];
                 if (!path || !files[path]) throw new Error('Unexpected workspace inventory or out-of-scope request');
                 globalThis.__scopedRequests.push(path);
+                globalThis.__encodedRequests.push({path, bytes: Buffer.byteLength(init.body), reserve: body.max_tokens});
+                if (path === '/render.tsx') globalThis.__renderRequest = {prompt: body.messages.at(-1).content,
+                    bytes: Buffer.byteLength(init.body), reserve: body.max_tokens};
                 if (body.stream) return new Response([
                     {choices: [{delta: {content: JSON.stringify({path, lines: files[path].split('\n')})}}]},
                     {choices: [{delta: {}, finish_reason: 'stop'}]},
@@ -55,7 +59,26 @@ test('Workbench test repair uses seven scoped file requests within fourteen rema
                 prompt, workspaceFiles: Object.entries(files).map(([path, content]) => ({path, content}))});
         }, {prompt: buildWorkbenchConvergencePrompt(recorded), files: recorded.files});
         expect(result.success, result.error).toBe(true);
+        const {prompt, bytes, reserve} = await app.evaluate(() => globalThis.__renderRequest);
+        expect(reserve).toBe(6144);
+        expect(Math.ceil(bytes / 3) + reserve).toBeLessThanOrEqual(32768);
+        expect(prompt).toContain(recorded.files['/features/dashboard/render.ts']);
+        expect(prompt).toContain('dashboard shows the workbench title and required interactive targets');
+        expect(prompt).not.toContain('Dependency: /features/tools/logic.ts');
+        expect(prompt).not.toContain('let parsed: unknown;');
+        const selection = await app.evaluate(() => globalThis.__FDO_E2E_CODING_LIFECYCLE__.find(event =>
+            event.event === 'sdk-evidence-selection' && event.step === '/render.tsx'));
+        expect(selection).toMatchObject({ok: true, contextTokens: 32768, responseTokens: 6144});
+        expect(selection.afterEstimatedTotalTokens).toBeLessThanOrEqual(32768);
+        console.log('Workbench render admission', {bytes, reserve, selection});
         const expected = workbenchTestRepairPaths(recorded);
+        const encoded = await app.evaluate(() => globalThis.__encodedRequests);
+        expect(encoded.map(item => item.path)).toEqual(expected);
+        for (const item of encoded) {
+            expect(item.reserve).toBe(6144);
+            expect(Math.ceil(item.bytes / 3) + item.reserve).toBeLessThanOrEqual(32768);
+        }
+        console.log('Workbench encoded requests', JSON.stringify(encoded));
         expect(await app.evaluate(() => globalThis.__scopedRequests)).toEqual(expected);
         expect([...result.content.matchAll(/^### File: (.+)$/gm)].map(match => match[1])).toEqual(expected);
         expect(await app.evaluate(() => globalThis.__FDO_E2E_LIVE_AI_BUDGET__.used)).toBe(7);

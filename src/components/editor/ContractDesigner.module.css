@@ -1,0 +1,59 @@
+.designer {
+    composes: tokens from "../common/FdoTokens.module.css";
+    container: designer / inline-size;
+    color: var(--fdo-ink);
+    font: var(--fdo-text);
+    display: grid;
+    grid-template-columns: minmax(0,1fr);
+    gap: var(--fdo-space-3);
+    width: 100%;
+    max-width: 940px;
+    min-width: 0;
+    margin: 0 auto;
+    padding: 16px 2px 20px;
+    overflow-wrap: anywhere;
+}
+.designer:focus { outline: none; }
+.designer > :first-child { margin-bottom: 0; }
+.designer small { display: block; color: var(--fdo-muted); font: var(--fdo-caption); }
+.designer strong { font-weight: 600; }
+.line, .row, .tools, .target, .note {
+    display: flex;
+    gap: var(--fdo-space-2);
+    align-items: center;
+    min-width: 0;
+    flex-wrap: wrap;
+}
+.line, .row { justify-content: space-between; }
+.workspace { font: var(--fdo-label); color: var(--fdo-muted); }
+.target { font: 13px/1.6 ui-monospace, monospace; color: var(--fdo-body); }
+.target strong { color: var(--fdo-accent); }
+.metrics, .pair, .value {
+    display: grid;
+    gap: var(--fdo-space-2);
+    grid-template-columns: repeat(auto-fit,minmax(min(100%,150px),1fr));
+    align-items: start;
+}
+.metrics { grid-template-columns: repeat(auto-fit,minmax(min(100%,102px),1fr)); gap: 0; }
+.metrics, .example {
+    background: var(--fdo-rail);
+    border-radius: var(--fdo-radius);
+}
+.metrics strong { font-size: 17px; }
+.example { display: grid; gap: 10px; grid-template-columns: minmax(0,1fr); padding: 12px; }
+.value { grid-template-columns: minmax(122px,1fr) minmax(0,2fr) auto; align-items: end; }
+.row { padding: 9px 0; }
+.row + .row, .outcome { border-top: 1px solid var(--fdo-line); }
+.row:first-child { padding-top: 0; }
+.row:last-child { padding-bottom: 0; }
+.row small::first-letter { text-transform: uppercase; }
+.outcome { padding-top: 12px; }
+.note { flex-wrap: nowrap; align-items: start; font: var(--fdo-caption); color: var(--fdo-muted); }
+.note :global(.bp6-icon) { color: var(--fdo-violet); margin-top: 2px; }
+@container designer (max-width: 390px) {
+    .value { grid-template-columns: minmax(0,1fr) auto; }
+    .value > :first-child { grid-column: 1/-1; }
+    .actions button, .tools { width: 100%; }
+    .tools button { flex: 1 1 auto; }
+    .metrics strong { font-size: 15px; }
+}

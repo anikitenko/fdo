@@ -6,6 +6,7 @@ const {createRequire} = require('node:module');
 const {DatabaseSync} = require('node:sqlite');
 const Conf = createRequire(require.resolve('electron-store'))('conf').default;
 const {launchElectronApp, closeElectronApp} = require('./helpers/electronApp');
+const {checkpointEditor} = require('./helpers/stagedConfirmation.cjs');
 
 async function installTransport(app, allowExport = false) {
     await app.evaluate((_electron, allowExport) => {
@@ -108,22 +109,28 @@ test('observability settings, encrypted history migration, AI accounting and dur
     } finally {await closeElectronApp(app); fs.rmSync(profile, {recursive: true, force: true});}
 });
 
-test('a rejected compact repair can be diagnosed from local history with content capture off', async ({}, testInfo) => {
-    const app = await launchElectronApp(electron, {isolatedUserDataDir: true, reviewedWorkspaceFixture: true,
+test('a rejected compact repair can be diagnosed from local history with content capture off',
+    async ({}, info) => compactRepair(info, []));
+test('a normalized compact repair that fails a behavior test records a workspace failure',
+    async ({}, info) => compactRepair(info, [{start: 1, end: 1, after: 'export const marker = "private-candidate";'}]));
+
+async function compactRepair(testInfo, edits) {
+    const empty = edits.length === 0;
+    const app = await launchElectronApp(electron, {isolatedUserDataDir: true,
         env: {FDO_E2E_LIVE_AI: '0', LANGFUSE_ENABLED: 'false'}});
     try {
         const page = await app.firstWindow();
-        await app.evaluate(() => {
+        await app.evaluate((_, edits) => {
             globalThis.__compactRepairResponses = 0;
-            globalThis.fetch = async url => {
+            globalThis.fetch = async (url, options = {}) => {
                 const address = String(url);
                 if (address.includes('/models/search')) return Response.json({success: true,
                     result: [{name: '@cf/test/model', task: {name: 'Text Generation'}}]});
-                if (!address.endsWith('/run/@cf/test/model')) throw new Error('Unexpected fixture request');
+                if (!address.endsWith('/run/@cf/test/model') || options.method !== 'POST') throw new Error('Unexpected fixture request');
                 globalThis.__compactRepairResponses++;
-                return Response.json({result: {choices: [{message: {content: '{"edits":[]}'}, finish_reason: 'stop'}]}});
+                return Response.json({result: {choices: [{message: {content: JSON.stringify({edits})}, finish_reason: 'stop'}]}});
             };
-        });
+        }, edits);
         await page.getByLabel('Open command search').click();
         await page.getByRole('menuitem').filter({hasText: 'Configure FDO'}).click();
         await page.getByRole('tab', {name: 'Observability', exact: true}).click();
@@ -131,15 +138,59 @@ test('a rejected compact repair can be diagnosed from local history with content
         await expect(page.getByLabel('Include prompts, responses, and tool content')).not.toBeChecked();
         await page.getByRole('button', {name: 'Save observability settings'}).click();
         await expect(page.getByText('Observability settings saved.')).toBeVisible();
-        const result = await page.evaluate(async () => {
+        const editor = await checkpointEditor(app);
+        await editor.waitForFunction(() => window.__editorTestApi.getState().workspaceTreeIds.includes('/index.ts')
+            && window.__editorTestApi.getState().nodeModulesLoading === false);
+        const original = 'export const marker = "private-source";';
+        const state = () => editor.evaluate(() => {
+            const api = window.__editorTestApi;
+            return {source: api.getFileContent('/logic.ts'), version: api.getFileVersion('/logic.ts'),
+                snapshot: api.getState().currentVersion};
+        });
+        await editor.evaluate(source => {
+            const api = window.__editorTestApi;
+            for (const file of window.__withReviewedWorkspace({}).workspaceFiles) api.createFile(file.path, file.content);
+            api.createFile('/logic.ts', source);
+            api.createFile('/logic.test.ts', `import test from 'node:test';
+import assert from 'node:assert/strict';
+import {marker} from './logic';
+test('marker', () => assert.equal(marker, 'private-expected'));`);
+            api.createSnapshot();
+        }, original);
+        const before = await state();
+        expect(before.source).toBe(original);
+        const result = await editor.evaluate(async () => {
             await window.electron.settings.ai.addAssistant({name: 'Mock repair provider', purpose: 'coding', provider: 'cloudflare',
                 accountId: 'a'.repeat(32), apiKey: 'fixture-only-token', model: '@cf/test/model', defaultThinkingMode: 'off'});
             const assistant = (await window.electron.settings.ai.getAssistants()).find(item => item.name === 'Mock repair provider');
-            return window.electron.aiCodingAgent.planCode(window.__withReviewedWorkspace({requestId: 'local-trace-fixture',
-                assistantId: assistant.id, prompt: 'Correct the private-fixture behavior.', repairRecoveryPath: '/logic.ts',
-                repairPaths: ['/logic.ts'], workspaceFiles: [{path: '/logic.ts', content: 'export const marker = "private-source";'}]}));
+            const api = window.__editorTestApi;
+            const agent = window.electron.aiCodingAgent;
+            const requestId = 'local-trace-fixture', prompt = 'Correct the private-fixture behavior.';
+            const {sandboxName, currentVersion, workspaceTreeIds} = api.getState();
+            const workspaceFiles = workspaceTreeIds
+                .map(path => ({path, content: api.getFileContent(path)})).filter(file => typeof file.content === 'string');
+            const off = agent.on.streamDelta(msg => {
+                if (msg.requestId !== requestId || msg.type !== 'repair-guard') return;
+                const valid = ['read', 'draftFiles', 'checks', 'send', 'settle'].includes(msg.action)
+                    && api.getState().currentVersion === currentVersion
+                    && workspaceFiles.every(file => api.getFileContent(file.path) === file.content);
+                return agent.gatewayTask({op: 'confirmRepairStep', requestId, nonce: msg.nonce, valid});
+            });
+            try {
+                return await agent.planCode({requestId, assistantId: assistant.id, prompt,
+                    workspaceId: sandboxName, snapshot: currentVersion, workspaceFiles,
+                    guardedRepair: true, repairTask: {request: prompt}, repairPolicy: [{retry: false}],
+                    repairRecoveryPath: '/logic.ts', repairPaths: ['/logic.ts']});
+            } finally { off(); }
         });
-        expect(result.error).toContain('proposed zero edits');
+        expect(result.success).toBe(false);
+        expect(result.content).toBeUndefined();
+        if (empty) expect(result.error).toContain('proposed zero edits');
+        else expect(result.repairReport?.rejected, result.error).toMatchObject({
+            suite: expect.any(String), gates: expect.arrayContaining([['tests', 'failed']]),
+        });
+        expect(await state()).toEqual(before);
+        await page.bringToFront();
         expect(await app.evaluate(() => globalThis.__compactRepairResponses)).toBe(1);
         await page.getByRole('button', {name: 'Refresh history'}).click();
         await expect(page.getByText('Coding Assistant compact repair', {exact: true})).toBeVisible();
@@ -150,11 +201,21 @@ test('a rejected compact repair can be diagnosed from local history with content
         await dashboard.getByLabel('Dashboard time window').selectOption('1');
         await dashboard.getByRole('button', {name: /cloudflare/}).click();
         await dashboard.locator('summary').click();
-        await expect(dashboard).toContainText('Normalization rejected');
+        const attempt = dashboard.getByRole('listitem');
+        const expected = empty
+            ? {normalization: 'rejected', validation: 'not run', outcome: 'parsing'}
+            : {normalization: 'accepted', validation: 'failed', outcome: 'workspace'};
+        await expect(attempt).toContainText(empty ? 'Parsing failure' : 'Workspace failure');
+        await expect(attempt).toContainText('Normalization ' + expected.normalization);
+        await expect(attempt).toContainText('Validation ' + expected.validation);
         const history = await page.evaluate(() => window.electron.settings.observability.gateway(1));
         expect(history.until - history.since).toBe(86400000);
         expect(history.tasks).toHaveLength(1);
-        for (const value of ['private-fixture', 'private-source', '/logic.ts', 'fixture-only-token', 'local-trace-fixture']) {
+        expect(history.tasks[0].status).toBe(expected.outcome);
+        expect(history.tasks[0].attempts).toMatchObject([{format: 'JSON', ...expected}]);
+        const privateMarkers = ['private-fixture', 'private-source', 'private-candidate', 'private-expected',
+            '/logic.ts', '/logic.test.ts', 'fixture-only-token', 'local-trace-fixture'];
+        for (const value of privateMarkers) {
             expect(JSON.stringify(history)).not.toContain(value);
         }
         await dashboard.screenshot({path: testInfo.outputPath('gateway-dashboard.png')});
@@ -165,11 +226,12 @@ test('a rejected compact repair can be diagnosed from local history with content
         await expect(dashboard).toBeHidden();
         await page.getByRole('button', {name: 'View trace'}).click();
         const detail = page.getByRole('dialog').filter({hasText: 'AI trace details'}).locator('pre');
-        await expect(detail).toContainText('the assistant proposed zero edits');
+        // This trace ends at file validation. The workspace test runs afterwards.
+        await expect(detail).toContainText(empty ? 'the assistant proposed zero edits' : 'file validation passed');
         const trace = JSON.parse(await detail.textContent());
-        expect(trace).toMatchObject({status: 'failed', captureContent: false, attempts: [
-            {requestedFormat: 'line ranges', replyShape: 'object', knownFields: ['edits'], editCount: 0, providerDispatches: 1},
+        expect(trace).toMatchObject({status: empty ? 'failed' : 'completed', captureContent: false, attempts: [
+            {requestedFormat: 'line ranges', replyShape: 'object', knownFields: ['edits'], editCount: edits.length, providerDispatches: 1},
         ]});
-        for (const value of ['private-fixture', 'private-source', '/logic.ts', 'fixture-only-token']) expect(JSON.stringify(trace)).not.toContain(value);
+        for (const value of privateMarkers) expect(JSON.stringify(trace)).not.toContain(value);
     } finally {await closeElectronApp(app);}
-});
+}

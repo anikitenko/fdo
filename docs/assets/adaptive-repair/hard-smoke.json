@@ -1,0 +1,174 @@
+{
+  "pair": 0,
+  "gap": 0,
+  "maxRequestsPerTask": 1,
+  "trials": [
+    {
+      "version": 1,
+      "route": "openrouter/free",
+      "replyTokens": 1200,
+      "setup": {
+        "tasks": 1,
+        "requests": 1,
+        "verified": 1
+      },
+      "setupStops": {},
+      "totalRequests": 5,
+      "rows": [
+        {
+          "arm": "context",
+          "advised": false,
+          "status": "invalid"
+        },
+        {
+          "arm": "recovery",
+          "advised": false,
+          "status": "invalid"
+        },
+        {
+          "arm": "learning",
+          "advised": true,
+          "status": "invalid"
+        },
+        {
+          "arm": "forgotten",
+          "advised": false,
+          "status": "invalid"
+        }
+      ]
+    },
+    {
+      "version": 2,
+      "fingerprint": "91601116a3d3a50a3b8133175f84d635d6abfeb938fe56d45c0c2c8d334a8927",
+      "route": "openrouter/free",
+      "replyTokens": 1200,
+      "setup": {
+        "tasks": 1,
+        "requests": 1,
+        "verified": 0
+      },
+      "setupStops": {
+        "invalid": 1
+      },
+      "totalRequests": 5,
+      "dispatches": [
+        {
+          "outcome": "parsed",
+          "http": 200,
+          "model": "nvidia/nemotron-3.5-super-vl:free"
+        },
+        {
+          "outcome": "length",
+          "http": 200,
+          "model": "liquid/lfm-3-1.7b:free"
+        },
+        {
+          "outcome": "length",
+          "http": 200,
+          "model": "liquid/lfm-3-1.7b:free"
+        },
+        {
+          "outcome": "length",
+          "http": 200,
+          "model": "nvidia/nemotron-3-ultra-550b-a55b:free"
+        },
+        {
+          "outcome": "length",
+          "http": 200,
+          "model": "nvidia/nemotron-3-nano-omni-30b-a3b-reasoning:free"
+        }
+      ],
+      "rows": [
+        {
+          "arm": "context",
+          "advised": false,
+          "status": "invalid"
+        },
+        {
+          "arm": "recovery",
+          "advised": false,
+          "status": "invalid"
+        },
+        {
+          "arm": "learning",
+          "advised": false,
+          "status": "invalid"
+        },
+        {
+          "arm": "forgotten",
+          "advised": false,
+          "status": "invalid"
+        }
+      ]
+    },
+    {
+      "version": 2,
+      "fingerprint": "5283b67b368197b2d5b13f59a74df9c3d1a0c23b06accbbf860f07c19dc7d40e",
+      "route": "openrouter/free",
+      "replyTokens": 8192,
+      "setup": {
+        "tasks": 1,
+        "requests": 1,
+        "verified": 0
+      },
+      "setupStops": {
+        "invalid": 1
+      },
+      "totalRequests": 5,
+      "dispatches": [
+        {
+          "outcome": "parsed",
+          "replyTokens": 8192,
+          "http": 200,
+          "model": "nvidia/nemotron-3-nano-omni-30b-a3b-reasoning:free"
+        },
+        {
+          "outcome": "parsed",
+          "replyTokens": 8192,
+          "http": 200,
+          "model": "nvidia/nemotron-3.5-lightning:free"
+        },
+        {
+          "outcome": "parsed",
+          "replyTokens": 8192,
+          "http": 200,
+          "model": "liquid/lfm-3-1.7b:free"
+        },
+        {
+          "outcome": "parsed",
+          "replyTokens": 8192,
+          "http": 200,
+          "model": "nvidia/nemotron-3-nano-omni-30b-a3b-reasoning:free"
+        },
+        {
+          "outcome": "parsed",
+          "replyTokens": 8192,
+          "http": 200,
+          "model": "nvidia/nemotron-3-nano-omni-30b-a3b-reasoning:free"
+        }
+      ],
+      "rows": [
+        {
+          "arm": "context",
+          "advised": false,
+          "status": "invalid"
+        },
+        {
+          "arm": "recovery",
+          "advised": false,
+          "status": "invalid"
+        },
+        {
+          "arm": "learning",
+          "advised": false,
+          "status": "output contract"
+        },
+        {
+          "arm": "forgotten",
+          "advised": false,
+          "status": "invalid"
+        }
+      ]
+    }
+  ]
+}

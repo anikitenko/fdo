@@ -11,7 +11,7 @@ Utilities are grouped by the responsibility they own. Filenames stay descriptive
 | `ai/billing/` | Usage ledger, model pricing, and billing catalog. |
 | `ai/codex/` | Bundled Codex runtime, invocation, models, skills, hooks, and Codex MCP configuration. |
 | `ai/mcp/` | MCP connections, OAuth, discovery, and runtime bridge. |
-| `ai/generation/` | Coding request orchestration, streaming deadlines, checkpoints, recovery prompts, response budgets, and Gemini CLI invocation. |
+| `ai/generation/` | Coding request orchestration, streaming deadlines, checkpoints, recovery prompts, and response budgets. |
 | `ai/testing/` | Live-provider test budgets, policy, and assistant evaluation. |
 | `plugins/authoring/` | Plugin guides, proposal/review transport, acceptance criteria, scaffolding, and scenario catalog. |
 | `plugins/validation/` | Generated source analysis, dependency contracts, workspace validation, and focused code repairs. |

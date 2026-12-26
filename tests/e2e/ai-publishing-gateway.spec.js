@@ -12,29 +12,39 @@ const patches = locations.map(location => {
 const prompt = ['please fix the following errors during plugin export as zip:', 'Registry publishing check failed:',
     ...findings.map(item => '- ' + item)].join('\n');
 
-test('Assistant repairs the pasted ZIP report through the Gateway and confirms the additional local manifest change', async ({}, info) => {
+test('Assistant repairs the pasted ZIP report through the Gateway and confirms the additional local manifest change',
+    ({}, info) => publishingRepair(info, 'success'));
+test('ZIP report stops before question recovery without retry permission',
+    ({}, info) => publishingRepair(info, 'denied'));
+test('ZIP report rejects a malformed question correction without a third POST or writes',
+    ({}, info) => publishingRepair(info, 'malformed'));
+
+async function publishingRepair(info, scenario) {
     test.setTimeout(120000);
     const app = await launchElectronApp(electron, {isolatedUserDataDir: true});
     try {
         const home = await app.firstWindow();
         // Simulate only the Ollama endpoint. Exercise real routing, decisions,
         // normalization, snapshots, registry checks and editor writes.
-        await app.evaluate((_, patches) => {
+        await app.evaluate((_, {patches, scenario}) => {
             globalThis.requests = [];
             globalThis.fetch = async (url, init) => {
                 if (String(url).endsWith('/api/show')) return Response.json({capabilities: ['completion']});
                 if (String(url).endsWith('/api/tags')) return Response.json({models: [{name: 'fixture'}]});
                 if (String(url) !== 'http://127.0.0.1:11434/api/chat') throw new Error('Unexpected endpoint');
-                const {messages, stream} = JSON.parse(init.body);
+                if (init.method !== 'POST') throw new Error('Expected an inference POST');
+                const {messages, stream, format} = JSON.parse(init.body);
+                if (globalThis.requests.length === 1) globalThis.retrySchema = format;
                 globalThis.requests.push(messages.map(m => m.content).join('\n'));
                 const content = globalThis.requests.length === 1 ? '{"developerDecisions":[{"question":"discarded draft'
-                    : globalThis.requests.length === 2 ? 'I’ll check the source.\n' + JSON.stringify({developerDecisions: [{question: 'Which shortcut label should I use?',
-                        options: ['Ctrl / Cmd', 'Copy shortcut', 'Keyboard shortcut']}]})
+                    : globalThis.requests.length === 2 ? JSON.stringify({developerDecisions: [{question: 'Which shortcut label should I use?',
+                        options: ['Ctrl / Cmd', 'Copy shortcut', 'Keyboard shortcut'],
+                        repairPathsByOption: scenario === 'malformed' ? [[]] : [[], [], []]}]})
                     : patches;
                 const body = {message: {role: 'assistant', content}, done: true, done_reason: 'stop', prompt_eval_count: 100, eval_count: 40};
                 return stream ? new Response(JSON.stringify(body) + '\n', {headers: {'content-type': 'application/x-ndjson'}}) : Response.json(body);
             };
-        }, patches);
+        }, {patches, scenario});
         await home.evaluate(async () => {
             const api = window.electron.settings.observability;
             await api.save({...await api.get(), localTracing: true});
@@ -85,12 +95,47 @@ test('Assistant repairs the pasted ZIP report through the Gateway and confirms t
         await panel.getByRole('switch').click();
         await expect(panel.getByRole('switch')).toBeChecked();
         await close();
+        // The default denies automatic retries. This grant permits correction
+        // of a malformed reply, independently of any workspace scope change.
+        if (scenario !== 'denied') {
+            await page.getByRole('button', {name: 'Agent settings', exact: true}).click();
+            await page.getByRole('button', {name: 'Autonomy', exact: true}).click();
+            await page.getByLabel('Retry a failed check', {exact: true}).selectOption('true');
+            await page.getByRole('button', {name: 'Conversation', exact: true}).click();
+        }
+        const revisions = () => page.evaluate(() => {
+            const api = window.__editorTestApi;
+            return {view: api.getFileVersion('/view.ts'), manifest: api.getFileVersion('/package.json'),
+                content: api.getFileContent('/package.json')};
+        });
+        const before = await revisions();
         await page.locator('#ai-change-mode').selectOption('apply');
         await page.locator('#prompt-input').fill(prompt);
         await page.getByRole('button', {name: 'Submit', exact: true}).click();
         const error = page.getByTestId('ai-coding-error');
         const question = page.getByRole('dialog', {name: 'Developer input', exact: true});
         await expect(question.or(error)).toBeVisible({timeout: 15000});
+        const trace = () => page.evaluate(async () => (await window.electron.settings.observability.gateway(1)).tasks[0]);
+        expect(await revisions()).toEqual(before);
+        expect(await read()).toEqual({view: original, features: ['pluginDoctorReport']});
+        expect(await app.evaluate(() => globalThis.requests.length)).toBe(scenario === 'denied' ? 1 : 2);
+        if (scenario !== 'denied') {
+            expect(await app.evaluate(() => globalThis.retrySchema)).toMatchObject({
+                type: 'object', additionalProperties: false, required: ['developerDecisions'],
+                properties: {developerDecisions: {items: {additionalProperties: false,
+                    required: ['question', 'options', 'repairPathsByOption']}}},
+            });
+        }
+        if (scenario !== 'success') {
+            await expect(error).toContainText(scenario === 'denied' ? 'permission limit' : 'readable question');
+            await expect(question).toHaveCount(0);
+            await expect(page.getByRole('button', {name: 'Include /package.json'})).toHaveCount(0);
+            const rejected = {outcome: 'parsing', normalization: 'rejected'};
+            await expect.poll(trace).toMatchObject(scenario === 'denied'
+                ? {status: 'policy', attempts: [rejected]}
+                : {status: 'parsing', attempts: [rejected, {...rejected, corrections: 1}]});
+            return;
+        }
         expect(await error.allTextContents()).toEqual([]);
         const request = await app.evaluate(() => globalThis.requests[0]);
         expect(request).toContain('Target workspace file: /view.ts');
@@ -102,34 +147,54 @@ test('Assistant repairs the pasted ZIP report through the Gateway and confirms t
         await expect(approve.or(error)).toBeVisible({timeout: 20000});
         expect(await error.allTextContents()).toEqual([]);
         expect(await read()).toEqual({view: original, features: ['pluginDoctorReport']});
+        // Choosing a label is a product decision. Only this separate prompt
+        // can authorize the local manifest change.
+        expect(await app.evaluate(() => globalThis.requests.length)).toBe(3);
+        expect(await revisions()).toEqual(before);
         await approve.click();
+        // Manifest consent authorizes staging only. Review the checked pair
+        // before applying, even when the original submission requested Apply.
+        const apply = page.getByRole('button', {name:'Apply proposed changes',exact:true});
+        const pairReview = page.getByRole('button', {name:'Review 2 files'});
+        await expect(pairReview.or(apply).or(error).first()).toBeVisible({timeout:30000});
+        expect(await error.allTextContents()).toEqual([]);
+        if (await pairReview.isVisible()) await pairReview.click();
+        expect(await revisions()).toEqual(before);
+        await apply.click();
         await expect(page.getByRole('button', {name: 'Registry source check passed'}).or(error)).toBeVisible({timeout: 45000});
         expect(await error.allTextContents()).toEqual([]);
         expect(await read()).toEqual({view: corrected, features: ['pluginDoctorReport', 'renderOnLoadDeclarativeActions']});
+        const manifest = JSON.parse(before.content);
+        manifest.fdo.compatibility.features.push('renderOnLoadDeclarativeActions');
+        expect(await revisions()).toEqual({view: before.view + 1, manifest: before.manifest + 1, content: JSON.stringify(manifest)});
         const memory = () => page.evaluate(() => window.electron.aiCodingAgent.memory({op: 'read'}));
         await expect.poll(async () => (await memory()).entries[0]?.history.at(-1).outcome).toMatchObject({
             claim: 'local source pass', applied: true, resolved: expect.arrayContaining(['navigator references', 'feature declarations']),
             lineage: {version: 1, complete: true, edges: []},
             initial: 18, remaining: 0, checks: {publishing: 'passed', tests: 'passed'},
         });
-        expect(JSON.stringify(await memory())).not.toMatch(/view\.ts|Ctrl \/ Cmd|discarded draft|navigator\.platform|clearTimeout/);
+        const privateData = /view\.ts|\/package\.json|Ctrl \/ Cmd|Copy shortcut|Keyboard shortcut|discarded draft|navigator\.platform|clearTimeout/;
+        expect(JSON.stringify(await memory())).not.toMatch(privateData);
         expect(await read()).toEqual({view: corrected, features: ['pluginDoctorReport', 'renderOnLoadDeclarativeActions']});
         const requests = await app.evaluate(() => globalThis.requests);
         expect(requests).toHaveLength(3);
         expect(requests[1]).toContain('QUESTION RECOVERY ONLY');
         expect(requests[1]).not.toContain('discarded draft');
         expect(requests[2]).toContain('Ctrl / Cmd');
-        const trace = () => page.evaluate(async () => (await window.electron.settings.observability.gateway(1)).tasks[0]);
         await expect.poll(trace).toMatchObject({status: 'completed', attempts: [
             {mode: 'selection', outcome: 'parsing', normalization: 'rejected'},
             {mode: 'selection', outcome: 'question', corrections: 1},
             {mode: 'selection', outcome: 'accepted', corrections: 1, validation: 'passed'},
         ], checks: expect.arrayContaining([{id: 'publishing', status: 'passed'}])});
-        expect(JSON.stringify(await trace())).not.toMatch(/view\.ts|Ctrl \/ Cmd|DANGEROUS_RUNTIME_API/);
+        expect(JSON.stringify(await trace())).not.toMatch(privateData);
+        expect(JSON.stringify(await trace())).not.toContain('DANGEROUS_RUNTIME_API');
 
         // The detached surface reads the same protected record through the editor.
+        const detach = page.getByRole('button', {name:'Open assistant window'});
+        if (!await detach.isVisible()) await page.getByRole('tab',{name:/AI Coding Assistant/}).click({modifiers:['Shift']});
+        await expect(detach).toBeVisible();
         const openingAssistant = app.waitForEvent('window');
-        await page.getByRole('button', {name: 'Open assistant window'}).click();
+        await detach.click();
         const assistant = await openingAssistant;
         const resize = width => app.evaluate(({BrowserWindow}, width) =>
             BrowserWindow.getAllWindows().find(w => w.webContents.getURL() === 'about:blank').setContentSize(width, 870), width);
@@ -250,6 +315,8 @@ test('Assistant repairs the pasted ZIP report through the Gateway and confirms t
         await loadFixture();
         await expect(page.getByRole('button', {name: 'Registry publishing check failed'})).toContainText('18');
         await page.getByRole('tab', {name: /AI Coding Assistant/}).click({modifiers: ['Shift']});
+        await openTaskSection(page,'Conversation');
+        await expect(page.locator('#action-select')).toHaveValue('smart');
         await page.locator('#ai-change-mode').selectOption('review');
         await page.locator('#prompt-input').fill(prompt);
         await page.getByRole('button', {name: 'Submit', exact: true}).click();
@@ -262,6 +329,9 @@ test('Assistant repairs the pasted ZIP report through the Gateway and confirms t
         await consent.getByRole('button', {name: /Share this reference/}).click();
         await expect.poll(() => app.evaluate(() => globalThis.requests[3])).toContain('18 findings to zero');
         expect(await app.evaluate(() => globalThis.requests[3])).not.toMatch(/Which shortcut label should I use|User[^\n]*: Ctrl \/ Cmd/);
+        await expect(approve).toBeVisible({timeout:20000});
+        await approve.click();
+        await expect(pairReview.or(apply).or(error).first()).toBeVisible({timeout:30000});
         await expect(page.getByRole('button', {name: 'Processing...', exact: true})).toHaveCount(0, {timeout: 20000});
         expect(await error.allTextContents()).toEqual([]);
         expect(await read()).toEqual({view: original, features: ['pluginDoctorReport']});
@@ -304,4 +374,4 @@ test('Assistant repairs the pasted ZIP report through the Gateway and confirms t
         await page.getByRole('button', {name: /Latest request · Coding context/}).click({timeout:5000});
         await expect(page.getByText(/Workspace decision · [a-f0-9]{8} · v1/)).toBeVisible();
     } finally { await closeElectronApp(app); }
-});
+}

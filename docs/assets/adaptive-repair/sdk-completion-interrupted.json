@@ -1,0 +1,339 @@
+{
+  "sdk": "1.15.0",
+  "sdkDigest": "b9967ca4d2d855b0f67338049b9522aae53aa2211c70bfa482dd659917715a13",
+  "fingerprint": "a18eabf92d9942d9fca9dd8c9391c3f851940b32780ba38b53f31a26583183ae",
+  "ids": [
+    "02",
+    "03",
+    "11",
+    "13"
+  ],
+  "results": [
+    {
+      "route": "gpt-6.1-sol",
+      "cases": 4,
+      "calls": 16,
+      "retries": 0,
+      "cleanFlags": 2,
+      "cleanClear": 2,
+      "localized": 3,
+      "repaired": 4,
+      "endToEnd": 3,
+      "rows": [
+        {
+          "id": "02",
+          "calls": 4,
+          "clean": "flagged",
+          "review": "localized",
+          "repair": "pass",
+          "linkedRepair": "pass",
+          "endToEnd": true,
+          "sites": {
+            "review": {
+              "path": "02-interactive-plugin.ts",
+              "category": "state",
+              "line": 92,
+              "end": 92
+            },
+            "clean": {
+              "path": "02-interactive-plugin.ts",
+              "category": "state",
+              "line": 197,
+              "end": 197
+            }
+          },
+          "stages": [
+            "clean",
+            "review",
+            "repair",
+            "linkedRepair"
+          ],
+          "outcomes": [
+            "parsed",
+            "parsed",
+            "parsed",
+            "parsed"
+          ],
+          "elapsedMs": 49226
+        },
+        {
+          "id": "03",
+          "calls": 4,
+          "clean": "clear",
+          "review": "localized",
+          "repair": "pass",
+          "linkedRepair": "pass",
+          "endToEnd": true,
+          "sites": {
+            "review": {
+              "path": "03-persistence-plugin.ts",
+              "category": "storage",
+              "line": 159,
+              "end": 161
+            }
+          },
+          "stages": [
+            "clean",
+            "review",
+            "repair",
+            "linkedRepair"
+          ],
+          "outcomes": [
+            "parsed",
+            "parsed",
+            "parsed",
+            "parsed"
+          ],
+          "elapsedMs": 40864
+        },
+        {
+          "id": "11",
+          "calls": 4,
+          "clean": "clear",
+          "review": "unmatched",
+          "repair": "pass",
+          "linkedRepair": "pass",
+          "endToEnd": false,
+          "sites": {
+            "review": {
+              "path": "11-hosts-manager-plugin/HostsLogic.ts",
+              "category": "state",
+              "line": 43,
+              "end": 45
+            }
+          },
+          "stages": [
+            "clean",
+            "review",
+            "repair",
+            "linkedRepair"
+          ],
+          "outcomes": [
+            "parsed",
+            "parsed",
+            "parsed",
+            "parsed"
+          ],
+          "elapsedMs": 52669
+        },
+        {
+          "id": "13",
+          "calls": 4,
+          "clean": "flagged",
+          "review": "localized",
+          "repair": "pass",
+          "linkedRepair": "pass",
+          "endToEnd": true,
+          "sites": {
+            "review": {
+              "path": "13-service-content-hub-plugin.ts",
+              "category": "pagination",
+              "line": 1374,
+              "end": 1374
+            },
+            "clean": {
+              "path": "13-service-content-hub-plugin.ts",
+              "category": "service",
+              "line": 1907,
+              "end": 1909
+            }
+          },
+          "stages": [
+            "clean",
+            "review",
+            "repair",
+            "linkedRepair"
+          ],
+          "outcomes": [
+            "parsed",
+            "parsed",
+            "parsed",
+            "parsed"
+          ],
+          "elapsedMs": 59511
+        }
+      ]
+    },
+    {
+      "route": "openrouter/free",
+      "cases": 4,
+      "calls": 15,
+      "retries": 3,
+      "cleanFlags": 0,
+      "cleanClear": 0,
+      "localized": 0,
+      "repaired": 0,
+      "endToEnd": 0,
+      "rows": [
+        {
+          "id": "02",
+          "calls": 4,
+          "clean": "transport",
+          "review": "transport",
+          "repair": "transport",
+          "linkedRepair": "no finding",
+          "endToEnd": false,
+          "sites": {},
+          "retry": "clean",
+          "stages": [
+            "incomplete",
+            "clean",
+            "review",
+            "repair"
+          ],
+          "outcomes": [
+            "body-timeout",
+            "transport",
+            "length",
+            "transport"
+          ],
+          "elapsedMs": 319068
+        },
+        {
+          "id": "03",
+          "calls": 3,
+          "clean": "transport",
+          "review": "transport",
+          "repair": "transport",
+          "linkedRepair": "no finding",
+          "endToEnd": false,
+          "sites": {},
+          "stages": [
+            "clean",
+            "review",
+            "repair"
+          ],
+          "outcomes": [
+            "transport",
+            "transport",
+            "transport"
+          ],
+          "elapsedMs": 95760
+        },
+        {
+          "id": "11",
+          "calls": 4,
+          "clean": "transport",
+          "review": "transport",
+          "repair": "transport",
+          "linkedRepair": "no finding",
+          "endToEnd": false,
+          "sites": {},
+          "retry": "review",
+          "stages": [
+            "clean",
+            "incomplete",
+            "review",
+            "repair"
+          ],
+          "outcomes": [
+            "body-timeout",
+            "transport-timeout",
+            "transport-timeout",
+            "body-timeout"
+          ],
+          "elapsedMs": 1625268
+        },
+        {
+          "id": "13",
+          "calls": 4,
+          "clean": "transport",
+          "review": "transport",
+          "repair": "transport",
+          "linkedRepair": "no finding",
+          "endToEnd": false,
+          "sites": {},
+          "retry": "clean",
+          "stages": [
+            "incomplete",
+            "clean",
+            "review",
+            "repair"
+          ],
+          "outcomes": [
+            "length",
+            "body-timeout",
+            "transport",
+            "transport-timeout"
+          ],
+          "elapsedMs": 694136
+        }
+      ]
+    }
+  ],
+  "partial": true,
+  "additionalCodexResults": [
+    {
+      "id": "19",
+      "calls": 4,
+      "clean": "clear",
+      "review": "localized",
+      "repair": "pass",
+      "linkedRepair": "pass",
+      "endToEnd": true
+    },
+    {
+      "id": "20",
+      "calls": 4,
+      "clean": "clear",
+      "review": "localized",
+      "repair": "pass",
+      "linkedRepair": "pass",
+      "endToEnd": true
+    },
+    {
+      "id": "02b",
+      "calls": 4,
+      "clean": "flagged",
+      "review": "localized",
+      "repair": "pass",
+      "linkedRepair": "pass",
+      "endToEnd": true
+    },
+    {
+      "id": "03b",
+      "calls": 4,
+      "clean": "flagged",
+      "review": "localized",
+      "repair": "pass",
+      "linkedRepair": "pass",
+      "endToEnd": true
+    },
+    {
+      "id": "11b",
+      "calls": 4,
+      "clean": "clear",
+      "review": "unmatched",
+      "repair": "pass",
+      "linkedRepair": "pass",
+      "endToEnd": false
+    },
+    {
+      "id": "13b",
+      "calls": 4,
+      "clean": "flagged",
+      "review": "localized",
+      "repair": "pass",
+      "linkedRepair": "transport",
+      "endToEnd": false
+    },
+    {
+      "id": "19b",
+      "calls": 4,
+      "clean": "clear",
+      "review": "missed",
+      "repair": "pass",
+      "linkedRepair": "no finding",
+      "endToEnd": false
+    },
+    {
+      "id": "20b",
+      "calls": 5,
+      "clean": "transport",
+      "review": "localized",
+      "repair": "transport",
+      "linkedRepair": "unsupported",
+      "endToEnd": false
+    }
+  ]
+}

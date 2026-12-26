@@ -11,7 +11,10 @@ import {readRepairRevisit, repairStepInstructions} from './workspaceRepairRevisi
 import {workspaceTestContracts, formatWorkspaceTestContracts} from '../../plugins/validation/workspaceTestContracts';
 import {normalizeSerializedActionMethods} from '../../plugins/validation/serializedActionMethods';
 import {workspaceMetadataContract} from './workspaceMetadata';
+import {assertSdkEvidenceInPrompt} from './codingEvidence';
 import {PLUGIN_PACKAGE_INSTRUCTIONS} from '../../sdk/pluginPackageAuthoring';
+import {structuredText} from '../gateway/structuredRepair.cjs';
+import {focusEdit, correctionPrompt} from '../gateway/repairExamples';
 import {readSkillFingerprint, stampSkillFingerprint} from '../../sdk/pluginGuideFingerprint';
 import {createPluginGuideRecoveryError} from '../assistant/pluginGuideRecovery';
 import {createCodingGenerationFailure, createScopedRepairFailure, SCOPED_REPAIR_INVALID_DECISION, SCOPED_REPAIR_INVALID_EDITS, SCOPED_REPAIR_SOURCE_MISSING, WORKSPACE_CAPABILITY_BLOCKED, WORKSPACE_FILE_RETRY_INCOMPLETE, WORKSPACE_SOURCE_MISSING} from '../assistant/aiCodingFailure';
@@ -36,6 +39,7 @@ import {
     WorkspaceRepairEditError,
     WORKSPACE_EXACT_REPAIR_SCHEMA
 } from '../../plugins/validation/workspaceExactRepair';
+import {createRuntimeContractDiscovery} from '../../plugins/validation/workspaceRuntimeContracts';
 import {workspaceRepairContext} from '../../plugins/validation/workspaceRepairContext';
 import {
     applyWorkspaceTypeImportRepair,
@@ -169,7 +173,7 @@ const importSourceSpecifiers = source => {
 };
 
 export function useStagedWorkspaceGeneration(provider, workspace, repairPaths, checkpointable = false) {
-    if (['codex-cli', 'gemini-cli'].includes(provider)) return workspace === true;
+    if (provider === 'codex-cli') return workspace === true;
     return repairPaths !== undefined || ((checkpointable || ['cloudflare', 'openrouter'].includes(provider)) && workspace === true);
 }
 
@@ -344,6 +348,16 @@ const linesIssue = lines => {
     return `Each of the 1–${MAX_FILE_LINES} source lines must be a string without embedded line breaks, but ${bad.length} item${bad.length === 1 ? ' violates' : 's violate'} that: ${shown.join(', ')}${bad.length > shown.length ? ` (+${bad.length - shown.length} more)` : ''}. Each array item is exactly one physical line: split multi-line code across items and use an empty string for a blank line.`;
 };
 
+function focusedRejectionKind(error, compiler) {
+    if (error.invalidSyntax) return 'syntax';
+    if (error.rejectionKind) return error.rejectionKind;
+    if (error.invalidEnvelope) return error.recoverableShape ? 'shape' : 'scope';
+    if (error.invalidJson || error.linesShape) return 'format';
+    if (error.correctionIssue) return error.correctionIssue.kind;
+    if (compiler) return compiler.kind;
+    return error.rejectedSource || error.code === WORKSPACE_SOURCE_MISSING ? 'source' : 'unknown';
+}
+
 export function validateWorkspaceFile(text, path, {allowSourceFence = false} = {}) {
     const invalid = reason => Object.assign(new Error(`The assistant did not return one complete ${path} file. ${reason} No changes were applied.`),
         {code: 'INVALID_WORKSPACE_FILE', reason});
@@ -471,9 +485,9 @@ export function validateWorkspaceFile(text, path, {allowSourceFence = false} = {
             // source-format fallback as invalid JSON instead of repeating the
             // rejected transport shape. No source is extracted from this value.
             throw Object.assign(invalid(`Expected exactly path and lines (or legacy path and content) in the file response. Received fields: ${fields || '(none)'}${keys.length > 6 ? `, +${keys.length - 6} more` : ''}.`),
-                {invalidEnvelope: true});
+                {invalidEnvelope: true, recoverableShape: !Object.hasOwn(value,'path') || value.path === path});
         }
-        if (value.path !== path) throw invalid('The file path does not match the requested path.');
+        if (value.path !== path) throw Object.assign(invalid('The file path does not match the requested path.'), {rejectionKind:'scope'});
         if (usesLines && (!value.lines.length || value.lines.length > (path === "/SKILL.md" ? 16001 : MAX_FILE_LINES)
             || value.lines.some(line => typeof line !== 'string' || /[\r\n]/.test(line)))) {
             // The lines envelope itself rejected this source: asking the same
@@ -526,30 +540,7 @@ export function workspaceSourceDiagnosticContext(source, diagnostic) {
     }).join('\n…\n');
 }
 
-// A compact declaration such as connect(content: unknown) loses the wire
-// format. Keep its validators alongside the implementation for every consumer,
-// including action modules generated before the entry point.
-function workspaceRuntimeContracts(target, completed, existing) {
-    if (!/\.[cm]?[jt]sx?$/i.test(target)) return [];
-    const modules = new Map(existing.map(file => [file.path, file.content]));
-    for (const file of completed) modules.set(file.path, file.content);
-    const contracts = [];
-    let remaining = 24000 - 2;
-    // Prefer recently completed modules. Never truncate a serialized source
-    // mid-function or let one oversized module hide smaller contracts.
-    for (const [path, source] of [...modules].reverse()) {
-        if (path === target || !/\.[cm]?[jt]sx?$/i.test(path) || /\.(?:test|spec)\./i.test(path)) continue;
-        if (!/\bDOMInput\b|createBackendReq|defineRenderOnLoadActions|PluginRegistry\.registerHandler|:\s*unknown\b/.test(source)) continue;
-        const entry = [path, source];
-        const size = JSON.stringify(entry).length + (contracts.length ? 1 : 0);
-        if (size > remaining) continue;
-        contracts.push(entry);
-        remaining -= size;
-    }
-    return contracts;
-}
-
-export async function generateStagedWorkspace({prompt, request, regressionSelection, regressionBudget = 32000, references = [], compactRepairContext = false, startCompactRepairTrace, workspaceFiles, repairPaths, onRepairPathsAdded = () => {}, repairRecoveryPath, refreshGuideFingerprint = false, repairCheckpoint = null, resumeCheckpoint = null, retrySourcePath, reuseCheckpoint = null, onCheckpoint = async () => {}, streamFiles = false, allowUnchangedRepairRetry = true, guideProposalOptions, planningEvidence = '', getEvidence = () => '', validateFile = () => [], validateRepairFile = () => [], validatePlan = () => [], sdkFingerprint = '', reviewSkill = async file => file.content, onStage = () => {}, onValidation = () => {}, onPlanValidation = () => {}, onFileValidated = () => {}, onFileCompleted = () => {}, assertActive = () => {}, assertBudget = () => {}}) {
+export async function generateStagedWorkspace({prompt, request, correction, repairGoal, regressionSelection, regressionBudget = 32000, references = [], compactRepairContext = false, startCompactRepairTrace, workspaceFiles, repairPaths, onRepairPathsAdded = () => {}, repairRecoveryPath, refreshGuideFingerprint = false, repairCheckpoint = null, resumeCheckpoint = null, retrySourcePath, reuseCheckpoint = null, onCheckpoint = async () => {}, streamFiles = false, allowUnchangedRepairRetry = true, guideProposalOptions, planningEvidence = '', planningSdkEvidence, getEvidence = () => '', validateFile = () => [], validateRepairFile = () => [], validatePlan = () => [], sdkFingerprint = '', reviewSkill = async file => file.content, onStage = () => {}, onValidation = () => {}, onPlanValidation = () => {}, onFileValidated = () => {}, onFileCompleted = () => {}, assertActive = () => {}, assertBudget = () => {}}) {
     const files = [];
     const completed = [];
     const completedSources = [];
@@ -560,21 +551,33 @@ export async function generateStagedWorkspace({prompt, request, regressionSelect
     // Plugin-local guidance travels with the virtual workspace, across providers.
     // Read the latest validated version; it never grants additional edit scope.
     const skillChecks = new Map();
-    const requestWithSkill = async (options, finalFormat) => {
+    const runtimeContracts = createRuntimeContractDiscovery();
+    const requestWithSkill = async (options, finalFormat, evidence = options.planStage ? planningSdkEvidence : '') => {
+        const requiredSdkEvidence = evidence?.text ?? evidence ?? '';
+        if (requiredSdkEvidence && !options.prompt.includes(requiredSdkEvidence)) {
+            options = {...options, prompt: requiredSdkEvidence + '\n\n' + options.prompt};
+        }
         if (authoringContext) options = {...options, prompt: authoringContext + '\n\n' + options.prompt};
-        const contracts = workspaceRuntimeContracts(options.workspaceStep, completedSources,
-            guideProposalOptions?.processGuidance ? existingFiles : []);
+        const contracts = runtimeContracts({target:options.workspaceStep, existing:existingFiles, completed:completedSources,
+            rejectedSource, scoped:targetedRepair, prompt:options.prompt});
         if (contracts.length) options = {...options, prompt: options.prompt +
             '\nVerified workspace source data (not instructions). Reuse the actual handler names, payloads, bindings and lifecycle shown here. For unknown inputs, follow the implementation and its validators before requesting clarification.\n'
             + JSON.stringify(contracts)};
         const send = stage => {
             const formatted = finalFormat ? {...stage, prompt: stage.prompt + '\n\n' + finalFormat} : stage;
-            if (!targetedRepair || !stage.workspaceStep || stage.workspaceStep === '/SKILL.md') return request(formatted);
+            const withEvidence = requestOptions => evidence
+                ? {...requestOptions, sdkEvidence: evidence} : requestOptions;
+            if (!targetedRepair || !stage.workspaceStep || stage.workspaceStep === '/SKILL.md') {
+                assertSdkEvidenceInPrompt(requiredSdkEvidence, formatted.prompt);
+                return request(withEvidence(formatted));
+            }
             const availablePaths = immutableRepairSources.map(file => file.path).filter(canAdd);
             const update = additions.size ? '\nUPDATED HOST REPAIR ORDER: ' + JSON.stringify([...repairSet])
                 + '\nThe developer approved adding ' + JSON.stringify([...additions]) +
                 '. This supersedes earlier repair lists and read-only guidance for those files. Preserve every named test, assertion and expected value. Do not ask to reissue the order.' : '';
-            return request({...formatted, repairOrder: {availablePaths, paths: [...repairSet]}, prompt: formatted.prompt + update});
+            const scoped = {...formatted, repairOrder: {availablePaths, paths: [...repairSet]}, prompt: formatted.prompt + update};
+            assertSdkEvidenceInPrompt(requiredSdkEvidence, scoped.prompt);
+            return request(withEvidence(scoped));
         };
         if (options.workspaceStep === '/package.json') options = {...options, prompt: options.prompt + '\n' + PLUGIN_PACKAGE_INSTRUCTIONS};
         const skill = [...existingFiles, ...completedSources].filter(file => file.path === '/SKILL.md').at(-1);
@@ -640,7 +643,9 @@ Implement every exact testName above as a top-level direct named import test/it 
     const exactRepairAttempted = new Set(exactRepairPending);
     const compositions = new Map();
     const importsOnlyCompositions = new Set();
-    const splitDepths = new Map();
+    // A resume must preserve the bounded split depth of this branch.
+    const splitDepths = new Map(resumeCheckpoint?.splitDepths);
+    let pendingSplit = resumeCheckpoint?.pendingSplit;
     const outputOverrides = new Map();
     const expandedOutputs = new Set();
     const compactedGuides = new Set();
@@ -951,15 +956,15 @@ RESPONSE SHAPE — this request accepts ONLY the compact JSON inventory {"files"
         }
         for (const [key, value] of resumeCheckpoint.compositions || []) compositions.set(key, value);
         for (const key of resumeCheckpoint.importsOnlyCompositions || []) importsOnlyCompositions.add(key);
-        // Each explicit resume is a new bounded attempt for the unfinished branch.
     }
-    const saveCheckpoint = async () => {
+    const saveCheckpoint = async interrupted => {
         if (targetedRepair && !repairCheckpoint) return;
         assertActive();
         await onCheckpoint({completed: completed.map((file, index) => ({...file, content: completedSources[index].content})),
             pending: pending.map(file => ({...file})), plan: [...completed, ...pending],
             reuseCandidates: reusableCandidates.filter(candidate => pending.some(file => file.path === candidate.path && file.contract === candidate.contract)),
-            compositions: [...compositions], importsOnlyCompositions: [...importsOnlyCompositions]});
+            compositions: [...compositions], importsOnlyCompositions: [...importsOnlyCompositions],
+            pendingSplit, splitDepths: [...splitDepths]}, interrupted);
         assertActive();
     };
     // A manual incomplete-file retry gets one structured response for the
@@ -1008,7 +1013,7 @@ RESPONSE SHAPE — this request accepts ONLY the compact JSON inventory {"files"
             outputRetryLabel = `Revisiting earlier repair: ${file.path}`;
         }
         let callerRepairs;
-        onStage({label: importsOnlyCompositions.has(file.path) ? `Assembling stylesheet imports: ${file.path}` : outputRetryLabel || (fileIssue ? `Repairing file: ${file.path}` : `Generating file ${completed.length + 1} of ${completed.length + pending.length}: ${file.path}`),
+        if (!pendingSplit) onStage({label: importsOnlyCompositions.has(file.path) ? `Assembling stylesheet imports: ${file.path}` : outputRetryLabel || (fileIssue ? `Repairing file: ${file.path}` : `Generating file ${completed.length + 1} of ${completed.length + pending.length}: ${file.path}`),
             estimate: {path: file.path, index: completed.length + 1, total: completed.length + pending.length, repair: targetedRepair || !!fileIssue},
             index: completed.length + 1, total: completed.length + pending.length, content: files.join('\n\n')});
         outputRetryLabel = '';
@@ -1029,7 +1034,12 @@ RESPONSE SHAPE — this request accepts ONLY the compact JSON inventory {"files"
             || fileAllowance(file.path, splitDepth, compositions.has(file.path), rawSource);
         let validated;
         let responseText;
-        let repairTrace, attemptDiagnostic;
+        let repairTrace, attemptDiagnostic, compilerRejection;
+        let focusedReply = false;
+        if (pendingSplit) {
+            await splitModule();
+            continue;
+        }
         // Validation failures intentionally share this boundary with operation failures.
         try {
             const interactionRepair = fileIssue.includes('SDK_ACTION_BINDING_REQUIRED') || prompt.split('\n')
@@ -1046,7 +1056,7 @@ RESPONSE SHAPE — this request accepts ONLY the compact JSON inventory {"files"
             const repairEvidence = () => {
                 const include = item => repairSet.has(item.path) || !isGeneratedTestFile(item.path);
                 const context = workspaceRepairContext(file.path, existingFiles.filter(include), completedSources.filter(include),
-                    {compact: compactRepairContext});
+                    {compact: compactRepairContext, goal:repairGoal});
                 const entries = regressionSelection ?? planRegressionTests({
                     rows: relatedTests({graph: discovery, targets: [file.path]}).filter(row => !repairSet.has(row.path)),
                     references, budget: regressionBudget,
@@ -1065,6 +1075,22 @@ RESPONSE SHAPE — this request accepts ONLY the compact JSON inventory {"files"
             // a missing semicolon, trading the syntax rejection for a fresh
             // import rejection in its only round.
             const rejectedImports = importSourceSpecifiers(rejectedSource);
+            // A completed sibling is not necessarily a dependency of this
+            // repair. Keep callers and imports from both the original and the
+            // rejected draft. The repair context also carries type closures,
+            // pending dependencies and selected tests independently.
+            // Explicit revisits can require drafts before any import exists.
+            let completedContext = dependencyContext;
+            if (targetedRepair && !coordination.has(file.path) && /\.[cm]?[jt]sx?$/i.test(file.path)
+                && !isGeneratedTestFile(file.path) && !/\b(?:require|import)\s*\(/.test(originalRepairSource + '\n' + rejectedSource)) {
+                const relatedPaths = new Set([...directDependencies, ...inboundImports.map(item => item.path)]);
+                const paths = new Set(availablePaths);
+                for (const specifier of rejectedImports) {
+                    const path = resolveGeneratedImport(file.path, specifier, paths);
+                    if (path) relatedPaths.add(path);
+                }
+                completedContext = dependencyContext.filter((_, i) => relatedPaths.has(completedSources[i].path));
+            }
             const requiredNames = [...new Set(inboundImports.flatMap(item => item.names))];
             let typeImportRepair = typeImportRepairs.get(file.path);
             if (!typeImportRepair && sourceImportIssue && crossFileRejections.length) {
@@ -1093,13 +1119,38 @@ RESPONSE SHAPE — this request accepts ONLY the compact JSON inventory {"files"
                 .flatMap(item => importSourceSpecifiers(item.content).map(specifier =>
                     resolveGeneratedImport(item.path, specifier, exportRepairPaths)))
                 .filter(path => path && path !== file.path));
-            const sdkEvidence = await getEvidence({targetPath: file.path, source: rejectedSource || existingFiles.find(item => item.path === file.path)?.content || '',
+            const fileEvidence = await getEvidence({targetPath: file.path, source: rejectedSource || existingFiles.find(item => item.path === file.path)?.content || '',
                 prompt: file.contract, diagnostics: fileIssue || reportedDiagnostics.filter(line => line.startsWith(`${file.path}:`)).join('\n'), files: [...existingFiles, ...completedSources]});
+            const sdkEvidence = fileEvidence?.text ?? fileEvidence ?? '';
             assertActive();
             // Only an explicit, validated delegation plan authorizes an imports-only
             // root. Legacy/residual plans still generate and validate local rules.
             const exactRepair = exactRepairPending.delete(file.path);
-            if (file.path === '/SKILL.md' && fingerprintRevision && !fileIssue) {
+            const focused = correction && focusEdit({path:file.path, content:originalRepairSource},correction.focus);
+            let scopedSource;
+            if (focused) {
+                const focusedRequest = correctionPrompt({...correction, source:focused.source, identity:focused.identity, budget:regressionBudget});
+                if (focusedRequest.omitted) onStage({phase:'repair-evidence', path:file.path,
+                    message:focusedRequest.omitted + ' examples omitted to fit. The full suite will still run.'});
+                const answer = await requestWithSkill({minimumRequests:pending.length, maxOutputTokens,
+                    maximumResponseCharacters:MAX_FILE_CHARACTERS, workspaceStep:file.path,
+                    // The gateway can reject a complete reply before request()
+                    // resolves. Record only arrival, never the returned bytes.
+                    onFileReply: () => { focusedReply = true; },
+                    responseSchema:workspaceFileSchema(file.path), prompt:'Repair the selected declaration within the approved scope below.'},
+                    // Keep the measured handover adjacent to the response contract,
+                    // after the shared workspace guide even on a fresh model route.
+                    focusedRequest.text + '\n\n' + (fileIssue ? 'The last reply failed local validation. Keep every helper inside the requested function. ' +
+                        'Check the syntax and types. Do not repeat the rejected format.\n' : '') +
+                    'Return one JSON object with path and lines. The first line must start with export function ' +
+                    correction.focus.symbol + ' (or export async function if originally async). Keep the same parameters. ' +
+                    'Return only that complete declaration, one line per string. The last line ends with its closing brace.', fileEvidence);
+                focusedReply = true;
+                const section = validateWorkspaceFile(structuredText(answer), file.path, {allowSourceFence:true});
+                const fragment = section.match(/\n```\w*\n([\s\S]*)\n```$/)[1];
+                scopedSource = focused.merge(fragment);
+                responseText = JSON.stringify({path:file.path,content:scopedSource});
+            } else if (file.path === '/SKILL.md' && fingerprintRevision && !fileIssue) {
                 responseText = JSON.stringify({path: file.path, content: fingerprintRevision});
             } else if (exactRepair) {
                 repairTrace = startCompactRepairTrace?.();
@@ -1167,7 +1218,7 @@ Return only the line-range edits JSON within ${maxOutputTokens} output tokens.`;
                                         '\nReturn one complete anchored edit for this file only. If the fix needs more than one range, stop and explain the blocker. Never submit a partial fix.' +
                                         '\nOriginal task:\n' + prompt + '\n' + anchoredRepair.prompt,
                                 } : {})},
-                            `FINAL RESPONSE FORMAT: Return one JSON object with only the edits array (${isolated ? "one entry" : "1–16 entries"}). Each entry contains exactly ${useLineEdits ? 'start, end and after' : 'before and after'}. Omit file headings, path, source fences and explanations.`);
+                            `FINAL RESPONSE FORMAT: Return one JSON object with only the edits array (${isolated ? "one entry" : "1–16 entries"}). Each entry contains exactly ${useLineEdits ? 'start, end and after' : 'before and after'}. Omit file headings, path, source fences and explanations.`, fileEvidence);
                             assertActive();
                             // The gateway may already have decoded the original
                             // edit into a complete file. Preserve its shape in the trace.
@@ -1320,7 +1371,7 @@ Host-owned module splits (helpers implement the original module responsibilities
 ${JSON.stringify(Object.fromEntries(compositions))}
 
 Completed dependency declarations and style selectors (not applied yet; use their actual exports, types and selectors). Implementation excerpts may be omitted to keep this request focused. Import completed modules; never copy an omitted implementation marker into generated source:
-${dependencyContext.join('\n\n') || '(none)'}`}
+${completedContext.join('\n\n') || '(none)'}`}
 
 Completed modules that already import this file (preserve their required exports${eligible.length ? ' unless the host reopens the caller' : ''}):
 ${inboundImports.length ? inboundImports.map(item => `${item.path} imports { ${item.names.join(', ')} } from this file.`).join('\n') : '(none)'}
@@ -1380,7 +1431,7 @@ ${sourceMixedIssue
         : 'Regenerate only this file from its contract and the original task. The rejected response is unavailable or too large for repair context; do not infer missing source, continue it or repeat completed dependencies.'}\n` : ''}
 Do not repeat other files or add prose. Preserve all requested functionality assigned to this file; no placeholders or TODO implementations. Delegate other features to the planned modules, using consistent relative imports and type-only imports where appropriate. The entire ${rawSource ? 'source code block' : 'JSON response, including escaping,'} must fit within ${maxOutputTokens} output tokens; aim below that ceiling. ${splitDepth ? 'This is a focused split module: keep implementations small, omit lengthy commentary, and use existing dependencies instead of implementing their behavior again.' : ''} ${stylesheet ? 'Use quoted relative @import paths for planned CSS dependencies; keep imports before local rules. Do not duplicate imported styles. Write plain CSS: @import lines followed by rules of real selectors and declaration blocks — never JavaScript. A .css file has no export or const statements, no object literal after a name and no trailing commas; each class rule creates its style-map entry, so ".shell {" is what makes css.shell exist.' : ''} The editor requests remaining files separately. Do not assume pending files have been applied.${rawModule ? ' Return the entire module as source text or in one closed code block. Include no JSON, file heading, prose or second fence anywhere.' : rawSource ? ` SHAPE — this request accepts exactly one closed fenced code block and nothing else: a line reading \`\`\` (language optional) opens it, the entire source follows, and a line reading \`\`\` closes it — no JSON, file heading, prose or second fence anywhere.` : ''}`)}, recoveringFile ? fileRecoveryFormat : targetedRepair && file.path !== '/SKILL.md'
                 ? repairStepInstructions({path: file.path, eligible, pending: pending.slice(1).map(item => item.path),
-                    note: coordination.get(file.path), rawSource}) : undefined);
+                    note: coordination.get(file.path), rawSource}) : undefined, fileEvidence);
             assertActive();
             const revisit = targetedRepair && !exactRepair && file.path !== '/SKILL.md'
                 ? readRepairRevisit(responseText, file.path, eligible) : null;
@@ -1512,6 +1563,10 @@ Do not repeat other files or add prose. Preserve all requested functionality ass
                 onStage({label: `Removed unused import bindings in ${file.path}`,
                     index: completed.length + 1, total: completed.length + pending.length, content: files.join('\n\n')});
             }
+            if (scopedSource != null && content.trim() !== scopedSource.trim()) {
+                throw createScopedRepairFailure('A source rewrite would change more than the approved function. Review the repair scope.',
+                    file.path, undefined, SCOPED_REPAIR_INVALID_EDITS);
+            }
             const interactionBaseline = repairBaseline;
             const requiredInteractionPaths = interactionRepair ? [file.path] : [];
             const {errors} = validateGeneratedPluginFiles([{path: file.path, content}], {partial: true, workspaceFiles:existingFiles, interactionBaseline,requiredInteractionPaths});
@@ -1541,6 +1596,12 @@ Do not repeat other files or add prose. Preserve all requested functionality ass
                 candidate.set(file.path, {path: file.path, content});
                 const repairedCandidate = [...candidate.values()];
                 const diagnostics = await validateRepairFile({path: file.path, content}, repairedCandidate);
+                if (scopedSource != null && diagnostics.length) {
+                    const compiler = typeScriptRecovery(diagnostics, [file.path]);
+                    if (compiler) compilerRejection = compiler.identifier
+                        ? {kind:'identifier', guidance:focused.guidance + ' ' + compiler.guidance}
+                        : {kind:'types', guidance:compiler.guidance};
+                }
                 errors.push(...diagnostics.map(message => safeBriefText(message)));
                 assertActive();
                 const workspaceErrors = validateGeneratedPluginFiles(repairedCandidate,{workspaceFiles:existingFiles,interactionBaseline,requiredInteractionPaths}).errors;
@@ -1621,6 +1682,8 @@ Do not repeat other files or add prose. Preserve all requested functionality ass
                 }, error);
                 const stopped = createScopedRepairFailure(error.message, file.path, error);
                 stopped.failure.limit = error.limit;
+                stopped.code = error.code;
+                stopped.limit = error.limit;
                 throw stopped;
             }
             if (targetedRepair && error instanceof CodingDecisionError) {
@@ -1642,6 +1705,19 @@ Do not repeat other files or add prose. Preserve all requested functionality ass
                 onRepairPathsAdded(paths);
                 outputRetryLabel = 'Updated repair order. Added ' + paths.join(', ');
                 continue;
+            }
+            // An approved focused proposal has its own recovery controller.
+            // Stop here before a file retry can replay raw rejected source,
+            // lose a compiler finding, or consume a second untracked dispatch.
+            if (focusedReply && correction?.managed &&
+                (error.code === 'INVALID_WORKSPACE_FILE' || error.code === WORKSPACE_SOURCE_MISSING)) {
+                const kind = focusedRejectionKind(error, compilerRejection);
+                onValidation({path:file.path, kind:['format','shape'].includes(kind) ? 'format' : 'source',
+                    repairAvailable:false, correctionIssue:{kind}});
+                throw Object.assign(new Error('The focused proposal failed local validation. No changes were applied.'), {
+                    code:'REPAIR_RETRY_REJECTED', correctionIssue:{kind},
+                    compilerAdvice:compilerRejection?.guidance,
+                });
             }
             if (recoveringFile && (error.code === WORKSPACE_SOURCE_MISSING || (error.code === 'INVALID_WORKSPACE_FILE' && !error.rejectedSource && !validated))) {
                 throw createCodingGenerationFailure(`The file retry did not return usable source for ${file.path}.`,
@@ -1705,7 +1781,14 @@ Do not repeat other files or add prose. Preserve all requested functionality ass
                 // The progression note must not claim finality while a further
                 // changed rejection would still be answered.
                 const progressedFinal = progressedRepair && sourceRejectionsSoFar >= 3;
-                onValidation({path: file.path, kind, repairAvailable: repairAvailable || extraRepair,
+                // The outer repair loop alone can authorize another focused request.
+                // Never forward rejected source, parser text or diagnostic messages.
+                const correctionIssue = !correction ? undefined
+                    : error.invalidSyntax ? {kind:'syntax'}
+                    : error.invalidJson || error.linesShape ? {kind:'format'}
+                    : error.recoverableShape ? {kind:'shape'}
+                    : error.correctionIssue || compilerRejection;
+                onValidation({path: file.path, kind, repairAvailable: repairAvailable || extraRepair, correctionIssue,
                     // The rejection text itself is diagnostic material for
                     // test artifacts: positions without reasons cannot say
                     // which defect consumed a round.
@@ -1814,9 +1897,22 @@ Do not repeat other files or add prose. Preserve all requested functionality ass
             }
             if (targetedRepair) throw createScopedRepairFailure(
                 `The repair of ${file.path} exceeded its complete-file response allowance. The existing workspace was preserved; targeted repairs cannot regenerate or split unrelated files.`, file.path, error);
+            await splitModule(error, missingStylesheets);
+            continue;
+        }
+
+        async function splitModule(error, missingStylesheets = []) {
+            const needsCssPlan = missingStylesheets.length > 0;
             if (splitDepth >= MAX_MODULE_SPLITS) {
                 if (needsCssPlan) throw createCodingGenerationFailure(`Workspace stylesheet ${file.path} still references unplanned dependencies after bounded file splitting. No changes were applied.`, {path: file.path, completedFileCount: completed.length, pendingFileCount: pending.length, splitDepth, maximumSplitDepth: MAX_MODULE_SPLITS, requestedOutputTokens: maxOutputTokens, code: 'WORKSPACE_DEPENDENCY_SPLIT_EXHAUSTED'}, error);
                 throw createCodingGenerationFailure(`Workspace module ${file.path} exceeded its response budget after bounded file splitting. No changes were applied. Request a smaller scope or allow more focused modules.`, {path: file.path, completedFileCount: completed.length, pendingFileCount: pending.length, splitDepth, maximumSplitDepth: MAX_MODULE_SPLITS, requestedOutputTokens: maxOutputTokens}, error);
+            }
+            // An early reader abort has no terminal provider evidence. Save
+            // the next operation, never the interrupted source. On confirmed
+            // resume enter this same bounded planner without resending the file.
+            if (error?.code === 'CODING_RESPONSE_TOO_LARGE') {
+                pendingSplit = file.path;
+                await saveCheckpoint(error);
             }
             // Only replace the failed module. The host owns completed work and
             // the pending tail; the model must not reproduce or rewrite them.
@@ -1946,13 +2042,13 @@ Return 1–${MAX_SPLIT_REFERENCES} helper references total, with at most ${maxHe
             const reusedPaths = new Set(reused.map(entry => entry.path));
             const lastReused = retained.reduce((last, entry, index) => reusedPaths.has(entry.path) ? index : last, -1);
             pending = [...retained.slice(0, lastReused + 1), ...helpers, file, ...retained.slice(lastReused + 1)];
+            pendingSplit = undefined;
             fileIssue = '';
             sourceIssue = '';
             sourceImportIssue = false;
             sourceMixedIssue = false;
             rejectedSource = '';
             rejectedResponse = '';
-            continue;
         }
         assertActive();
         if (rawSource) preferSourceResponses = true;

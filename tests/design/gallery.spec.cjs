@@ -1,3 +1,4 @@
+const {calloutContrast}=require('../helpers/calloutContrast.cjs');
 const {test, expect} = require('@playwright/test');
 const {pathToFileURL} = require('node:url');
 const path = require('node:path');
@@ -13,6 +14,19 @@ for (const [width, scheme] of [[1120,'dark'], [1120,'light'], [360,'light'], [36
         const button = name => page.getByRole('button', {name, exact:true});
         await expect(surface).toHaveCSS('color-scheme', scheme);
         await page.screenshot({path:info.outputPath('gallery.png'),fullPage:true});
+        const samples = page.getByRole('region', {name:'Empty states'});
+        for (const variant of ['setup', 'select', 'list', 'block', 'search']) {
+            const state = samples.locator('[data-empty="' + variant + '"]');
+            await expect(state).toBeVisible();
+            expect(await state.evaluate(el => el.scrollWidth <= el.clientWidth + 1)).toBe(true);
+        }
+        await samples.screenshot({path:info.outputPath('empty-states.png'), animations:'disabled'});
+        await samples.getByRole('button', {name:'Clear search'}).press('Enter');
+        await expect(samples.getByRole('searchbox')).toBeFocused();
+        await expect(samples.getByText('Decimal precision')).toBeVisible();
+        await button('Simulate setup').press('Enter');
+        await expect(samples.getByText('Example assistant')).toBeVisible();
+        await button('Reset setup example').click();
         const nav = page.getByRole('navigation', {name:'Task sections'});
         const selected = button('Conversation');
         await selected.click();
@@ -42,12 +56,14 @@ for (const [width, scheme] of [[1120,'dark'], [1120,'light'], [360,'light'], [36
         await button('Show Live activity').press('Enter');
         await expect(page.getByRole('dialog', {name:'Live activity'})).toBeVisible();
         await expect(page.locator('.bp6-popover')).toHaveCSS('opacity', '1');
+        // Blueprint moves focus on the next frame, even with reduced motion.
+        await expect(page.locator('.bp6-overlay :focus')).toHaveCount(1);
         await page.keyboard.press('Escape');
         await expect(page.getByRole('dialog')).toHaveCount(0);
         await button('Stop').hover();
         await expect(button('Stop')).toHaveCSS('background-color', /rgb/);
         await button('Stop').click();
-        await expect(button('Resume')).toBeVisible();
+        await expect(page.locator('section.sample').filter({hasText:'FdoActivityTimer'}).getByRole('button',{name:'Resume',exact:true})).toBeVisible();
         const opposite = scheme === 'light' ? 'Dark' : 'Light';
         await button(opposite).click();
         await expect(surface).toHaveCSS('color-scheme', opposite.toLowerCase());
@@ -72,8 +88,15 @@ for (const [width, scheme] of [[1120,'dark'], [1120,'light'], [360,'light'], [36
         await expect(issues.getByRole('button', {name:/^Active/})).toBeVisible();
         await expect(issues.getByRole('button', {name:/0\.1 \+ 0\.2/})).toBeVisible();
         await issues.screenshot({path:info.outputPath('populated.png')});
+        const issueSearch = issues.getByLabel('Search issues');
+        await issueSearch.fill('nonexistent title');
+        await issues.getByRole('button', {name:'Clear search'}).press('Enter');
+        await expect(issueSearch).toBeFocused();
+        await expect(issueSearch).toHaveValue('');
         await button('Empty').press('Enter');
         await expect(issues.getByText('No issues yet')).toBeVisible();
+        await expect(issues.getByRole('button', {name:'New issue'})).toHaveCount(1);
+        await expect(issues.getByText('Select an issue')).toHaveCount(0);
         await issues.screenshot({path:info.outputPath('empty.png')});
         await button('Load error').press('Enter');
         await expect(issues.getByRole('alert')).toContainText('Plugin issues could not be loaded');
@@ -152,6 +175,8 @@ for (const [width, scheme] of [[1120,'dark'], [1120,'light'], [360,'light'], [36
         await paths.fill('src/history.js\nkey');
         const options = capture.getByRole('option', {name:/key/});
         await expect(options).toHaveCount(3);
+        await expect.poll(() => options.locator('img').evaluateAll(images =>
+            images.filter(image => image.complete && image.naturalWidth > 0).length)).toBe(3);
         await capture.screenshot({path:info.outputPath('capture.png')});
         await paths.press('ArrowDown');
         await expect(options.nth(1)).toHaveAttribute('aria-selected', 'true');
@@ -177,33 +202,114 @@ for (const scheme of ['light', 'dark']) {
         await page.locator('body').evaluate(body => body.classList.add('bp6-dark'));
         const examples = page.getByTestId('notification-examples');
         await examples.screenshot({path: info.outputPath('feedback-' + scheme + '.png')});
-        const ratios = await examples.locator('.bp6-callout').evaluateAll(nodes => {
-            const ctx = document.createElement('canvas').getContext('2d');
-            function luminance(color) {
-                ctx.clearRect(0, 0, 1, 1);
-                ctx.fillStyle = color;
-                ctx.fillRect(0, 0, 1, 1);
-                const [r, g, b] = Array.from(ctx.getImageData(0, 0, 1, 1).data, value => {
-                    const c = value / 255;
-                    return c <= 0.04045 ? c / 12.92 : ((c + 0.055) / 1.055) ** 2.4;
-                });
-                return 0.2126 * r + 0.7152 * g + 0.0722 * b;
-            }
-            return nodes.map(node => {
-                const surface = luminance(getComputedStyle(node).backgroundColor);
-                const ratio = element => {
-                    const ink = luminance(getComputedStyle(element).color);
-                    return (Math.max(ink, surface) + 0.05) / (Math.min(ink, surface) + 0.05);
-                };
-                const heading = node.querySelector('.bp6-heading');
-                return {text: ratio(node), icon: ratio(node.querySelector('.bp6-icon')), heading: heading && ratio(heading)};
-            });
-        });
+        const ratios = await examples.locator('.bp6-callout').evaluateAll(calloutContrast);
+        const guidance=page.getByTestId('guidance-examples');
+        const notes=guidance.getByRole('note');
+        await expect(notes).toHaveCount(2);
+        const readings=await notes.evaluateAll(calloutContrast);
+        for (const result of readings) {
+            expect(result.fields).toHaveLength(6);
+            expect(Math.min(result.heading,...result.fields)).toBeGreaterThanOrEqual(4.5);
+            expect(result.icon).toBeGreaterThanOrEqual(3);
+        }
+        await guidance.screenshot({path:info.outputPath('guidance-'+scheme+'.png')});
+        await page.setViewportSize({width:360,height:920});
+        await expect.poll(()=>notes.evaluateAll(elements=>elements.every(node=>node.scrollWidth<=node.clientWidth+1))).toBe(true);
+        await guidance.screenshot({path:info.outputPath('narrow-guidance-'+scheme+'.png')});
         expect(ratios).toHaveLength(5);
         expect(ratios[0].heading).toBeGreaterThanOrEqual(4.5);
         for (const ratio of ratios) {
             expect(ratio.text).toBeGreaterThanOrEqual(4.5);
             expect(ratio.icon).toBeGreaterThanOrEqual(3);
         }
+    });
+}
+
+for (const scheme of ['light', 'dark']) {
+    test('context menu at the viewport edge • ' + scheme, async ({page}, info) => {
+        await page.setViewportSize({width:360, height:400});
+        await page.emulateMedia({colorScheme:scheme});
+        await page.goto(pathToFileURL(path.resolve(__dirname,'../../test-results-design/gallery/index.html')).href);
+        const target = page.getByRole('button', {name:'Calculator.tsx', exact:true});
+        await target.scrollIntoViewIfNeeded();
+        await target.focus();
+        await target.dispatchEvent('contextmenu', {clientX:354, clientY:396, button:2});
+        const menu = page.locator('[data-fdo-menu]');
+        const command = name => menu.getByRole('menuitem', {name, exact:true});
+        await expect(command('New file')).toBeFocused();
+        await expect(menu).toHaveCSS('color-scheme',scheme);
+        await expect.poll(() => menu.evaluate(el => {
+            const r = el.getBoundingClientRect();
+            return r.x >= 0 && r.y >= 0 && r.right <= innerWidth && r.bottom <= innerHeight;
+        })).toBe(true);
+        const groups = menu.getByRole('group');
+        await expect(groups).toHaveCount(3);
+        // A visible break between purposes, never a border around each command.
+        const geometry = await groups.evaluateAll(lists => lists.map(list => {
+            const rule = getComputedStyle(list.parentElement, '::before');
+            const rows = Array.from(list.querySelectorAll('[role="menuitem"]'));
+            const first = rows[0].getBoundingClientRect();
+            const last = rows.at(-1).getBoundingClientRect();
+            return {rule: rule.height, color: rule.backgroundColor, top:first.top, bottom:last.bottom,
+                left:first.left, internalGap:rows.length > 1 ? rows[1].getBoundingClientRect().top - first.bottom : 0};
+        }));
+        for (const [index, group] of geometry.entries()) {
+            expect(group.left).toBe(geometry[0].left);
+            expect(group.internalGap).toBeLessThanOrEqual(1);
+            if (!index) continue;
+            expect(group.rule).toBe('1px');
+            expect(group.color).not.toBe('rgba(0, 0, 0, 0)');
+            expect(group.top - geometry[index-1].bottom).toBeGreaterThanOrEqual(12);
+        }
+        await expect(command('Move…')).toHaveAttribute('aria-disabled','true');
+        await page.keyboard.press('ArrowDown');
+        await page.keyboard.press('ArrowDown');
+        await page.keyboard.press('ArrowDown');
+        await expect(command('Duplicate…')).toBeFocused();
+        await menu.screenshot({path:info.outputPath('context-menu.png'), animations:'disabled'});
+        await page.keyboard.press('Escape');
+        await expect(target).toBeFocused();
+        await target.press('Shift+F10');
+        await expect(command('New file')).toBeFocused();
+        await page.keyboard.press('End');
+        await expect(command('Delete…')).toBeFocused();
+        await page.keyboard.press('Enter');
+        const dialog = page.getByRole('alertdialog');
+        await expect(dialog).toBeVisible();
+        await expect(dialog.getByRole('button',{name:'Cancel'})).toBeFocused();
+        await page.keyboard.press('Escape');
+        await expect(dialog).toHaveCount(0);
+        await expect(menu).toHaveCount(0);
+    });
+}
+
+for (const [width,scheme] of [[1080,'light'],[360,'dark']]) {
+    test('adaptive recovery with reduced motion · '+scheme,async({page},info)=>{
+        await page.setViewportSize({width,height:920});
+        await page.emulateMedia({colorScheme:scheme,reducedMotion:'reduce'});
+        await page.goto(pathToFileURL(path.resolve(__dirname,'../../test-results-design/gallery/index.html')).href);
+        const sample=page.getByRole('region',{name:'Adaptive recovery'});
+        const button=name=>sample.getByRole('button',{name,exact:true});
+        const bounded=async region=>expect(await region.evaluate(el=>
+            [el,...el.querySelectorAll('button')].every(item=>item.scrollWidth<=item.clientWidth+1))).toBe(true);
+        await bounded(sample);
+        const card=sample.getByRole('region',{name:'Linked repair'});
+        await expect(card.getByRole('status')).toContainText('7 of 9 tests passing');
+        await card.screenshot({path:info.outputPath('paused.png')});
+        await button('Resume').press('Enter');
+        await expect(card.getByRole('status')).toBeFocused();
+        await expect(card.getByRole('status')).toHaveAccessibleName(/Restoring the strongest draft.*7 of 9 tests passing/);
+        await expect(button('Pause')).toBeVisible();
+        await button('Pause').press('Enter');
+        await expect(card.getByRole('status')).toBeFocused();
+        await button('View execution').focus();
+        await page.keyboard.press('Enter');
+        await button('Verified strategy').click();
+        const execution=sample.getByRole('region',{name:'Agent execution'});
+        await expect(execution.getByText(/Completion range/).first()).toBeVisible();
+        await bounded(execution);
+        await execution.screenshot({path:info.outputPath('strategy.png')});
+        await button('Back to conversation').click();
+        await expect(card).toBeVisible();
     });
 }

@@ -1,5 +1,7 @@
 import React, { useState } from 'react';
-import { Icon, Menu, MenuItem, PopoverNext } from '@blueprintjs/core';
+import { Icon, PopoverNext } from '@blueprintjs/core';
+import { FdoMenuSurface } from '../common/FdoContextMenu';
+import { ProjectFileIcon } from './ProjectFileIcon';
 import * as styles from './SourceControl.module.css';
 import { getIconForFile } from './utils/fileIcons';
 
@@ -99,6 +101,7 @@ export default function GitChanges({ staged, conflicts, files, busy, onDiff, onA
                                 )}
                             </button>
                             <PopoverNext
+                                enforceFocus={false}
                                 shouldReturnFocusOnClose
                                 arrow={false}
                                 isOpen={context === name}
@@ -107,25 +110,25 @@ export default function GitChanges({ staged, conflicts, files, busy, onDiff, onA
                                 targetTagName="div"
                                 className={styles.pathTarget}
                                 content={
-                                    <Menu>
-                                        <MenuItem
-                                            text="Open in editor"
-                                            disabled={!onOpen(file)}
-                                            onClick={() => onOpen(file)?.()}
-                                        />
-                                        <MenuItem
-                                            text="View diff"
-                                            disabled={busy || conflict}
-                                            onClick={() => onDiff(file, staged)}
-                                        />
-                                        {!staged && (
-                                            <MenuItem
-                                                text="Discard disk changes…"
-                                                disabled={busy || conflict || !['M', 'D'].includes(mark)}
-                                                onClick={() => onAction('discard', { files: [name] })}
-                                            />
-                                        )}
-                                    </Menu>
+                                    <FdoMenuSurface
+                                        label={'Actions for ' + name}
+                                        title={name.slice(split + 1)}
+                                        detail={split >= 0 ? name.slice(0, split) : ''}
+                                        icon={<ProjectFileIcon path={name} size={20}/>}
+                                        scheme="dark"
+                                        onClose={() => setContext(null)}
+                                        groups={[
+                                            {name: 'Review', items: [
+                                                {text: 'Open in editor', icon: 'openFile', disabled: !onOpen(file), run: () => onOpen(file)?.()},
+                                                {text: 'View diff', icon: 'diff', disabled: busy || conflict, run: () => onDiff(file, staged)},
+                                            ]},
+                                            {name: 'Discard', items: staged ? [] : [
+                                                {text: 'Discard disk changes…', icon: 'undo', danger: true,
+                                                    disabled: busy || conflict || !['M', 'D'].includes(mark),
+                                                    run: () => onAction('discard', {files: [name]})},
+                                            ]},
+                                        ]}
+                                    />
                                 }
                             >
                                 <button

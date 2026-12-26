@@ -1,34 +1,41 @@
+import {effectiveRepairSettings} from './utils/pluginIssueRepairBrief';
+import {guardedRepair} from './utils/repairGuard';
+import {RepairChecks, repairFeedback} from './RepairChecks';
+import {FdoConfirmation} from '../common/FdoConfirmation';
+import {FdoIcon} from '../common/FdoIcon';
 import {FdoIconButton} from '../common/FdoIconButton';
 import {AssistantInput} from './AssistantInput';
 import {GuideReview} from './GuideReview';
-import {FdoDialog, FdoNotification, FdoProgress} from '../common/FdoFeedback';
+import {FdoDialog, FdoNotification, FdoProgress, FdoGuidance} from '../common/FdoFeedback';
 import {FdoButton} from '../common/FdoControls';
 import {FdoActionBar} from '../common/FdoActionBar';
 import {FdoDisclosure} from '../common/FdoDisclosure';
+import ContractDesigner from './ContractDesigner';
 import useAssistantPolicy from './useAssistantPolicy';
 import {AssistantSettings, RunApproval, SettingsTabs} from './AssistantSettings';
 import {ReviewedRegressionTests} from './RegressionTests';
 import ContextInspector from './ContextInspector';
-import {modes, previewContext, profileName} from './utils/assistantPolicy';
+import {modes, policyKeys, previewContext, profileName} from './utils/assistantPolicy';
 import CandidateReport from './CandidateReport';
 import FallbackRouting from './FallbackRouting';
 import {destination} from '../../utils/ai/gateway/providerProfile';
 import CodingMemory from './CodingMemory';
 import {DecisionCitations} from './DecisionMemory';
 import SavedRepair from './SavedRepair';
-import PluginIssueRepairTask from './PluginIssueRepairTask';
+import {RepairActivity, RepairExecution} from './RepairActivity';
 import {parseIssueQueueRequest} from './utils/pluginIssueQueue';
 import PluginIssueReview from './PluginIssueReview';
 import {fingerprintWorkspaceFiles, formatRepairProposal} from './utils/pluginIssueRepairTask';
 import {defaultPluginIssuesClient} from './utils/pluginIssuesWorkspace';
 import {
     createLocalVerificationStore,
+    hasRecordedChange,
     failedTestFeedback,
     createPluginIssueVerificationController,
 } from './utils/pluginIssueVerification';
 import {publishingIntent, publishingTarget, publishingContext, wantsPublishingRepair} from './utils/publishingIntent';
 import {validatePublishingChange, readPublishingReport, manifestFeatureFindings} from './utils/publishingValidation';
-import {answerPaths} from '../../utils/ai/generation/repairDecision';
+import {answerPaths, decisionPayload} from '../../utils/ai/generation/repairDecision';
 import {manifestRepair, providerPublishingFindings, stageManifestRepair} from '../../utils/ai/gateway/manifestRepair';
 import {validateAiPackageChanges} from '../../utils/sdk/pluginAuthoringContract';
 import CodexSetup from '../settings/panels/CodexSetup';
@@ -71,24 +78,22 @@ import {workspaceAuthoringContract} from '../../utils/sdk/pluginAuthoringContrac
 import {NewTask, Execution, Checks, ChangeReview, Handoff, SavedFileReply, VerificationAttempts} from './AssistantFlow';
 import {openPluginIssueCapture} from './utils/pluginIssueCapture';
 import {previewChanges} from './utils/assistantReview';
-import {RecoveryShortcut, AssistantComposer, AssistantMark, ConversationStart, ConversationThreadMarkers} from './AssistantConversation';
+import {RecoveryShortcut, AssistantComposer, AssistantMark, ConversationStart, ConversationTail, ConversationThreadMarkers} from './AssistantConversation';
 import {FdoOptionList, fdoOptionId} from '../common/FdoOptionList';
 import {FdoEmptyState} from '../common/FdoSections';
 import {FdoMessageBubble} from '../common/FdoMessageBubble';
 import {hasUnansweredRequest, initialTask, taskHistoryKey, rememberTask} from "./utils/assistantTasks";
-import {repairRequest, taskName, taskHintFromHistory, taskTitleFromHistory} from "./utils/assistantTaskTitle";
+import {repairRequest, conversationPreviews, taskHintFromHistory, taskTitleFromHistory} from "./utils/assistantTaskTitle";
 import {ProviderRecovery, InterruptedReply, ReplyModels, useProviderRetryWait} from './ProviderRecovery';
 import {replyModels, normalizeHistory, readHistory, writeHistory, buildHistoryContext} from "./utils/aiCodingAgentHistory";
 import {
     Button,
     Callout,
     Icon,
-    Alert,
     Dialog,
     FormGroup,
     HTMLSelect,
     KeyComboTag,
-    NonIdealState,
     Spinner,
     Tag,
     TextArea,
@@ -100,7 +105,9 @@ import {createVirtualFile} from "./utils/createVirtualFile";
 import {typeScriptRecovery} from '../../utils/ai/generation/typeScriptRecovery';
 import {validateAiWorkspaceCandidate} from './utils/validateAiWorkspaceCandidate';
 import {readWorkspaceRepairScope} from '../../utils/plugins/validation/workspaceRepairScope';
-import {recordTestSignals} from './utils/regressionSignals';
+import {testExecutionFingerprint} from './utils/aiTestRepairProgress';
+import {recordTestSignals, testOutcomes, workspaceTestBaseline} from './utils/regressionSignals';
+import {collectRepairObservations} from '../../utils/ai/gateway/repairObservations';
 import {observeRepair} from './utils/repairOutcome';
 import {applyAiWorkspaceFiles} from './utils/applyAiWorkspaceFiles';
 import {SDK_KNOWLEDGE_BASELINE_QUERY, formatSdkKnowledgeContext, shouldUseFdoSdkKnowledge} from "../../utils/sdk/fdoSdkKnowledge.js";
@@ -109,6 +116,7 @@ import {getAiCodingAgentIdleTimeoutMs} from "./utils/aiCodingAgentTimeouts.js";
 import {shouldIncludeProjectContext} from "./utils/aiCodingAgentContextPolicy.js";
 import {
     buildAiCodingFollowUpDraft,
+    suggestedNextMessage,
     buildAiCodingFollowUpPrompt,
     shouldTreatAsAiCodingFollowUp,
 } from "./utils/aiCodingAgentFollowup.js";
@@ -120,13 +128,13 @@ import {
     upsertAiCodingRequestStatus,
 } from "../../utils/ai/assistant/aiCodingAgentProgress.js";
 import {
-    isQuestionLikeAiCodingPrompt,
-    isDocumentationLookupPrompt,
     isNewPluginCreationRequest,
     mergeAiCodingRouteDecision,
     resolveAiCodingAgentAction,
     shouldUseAiRoutingJudge,
 } from "./utils/aiCodingAgentRouting.js";
+import {buildSelectionGuidance, buildSmartModeGuidance, isInformationalOnlyPrompt} from "./utils/aiCodingAgentGuidance.js";
+export {buildSelectionGuidance, buildSmartModeGuidance, isInformationalOnlyPrompt};
 import {buildProjectFilePlanPrompt, extractProjectFileTargets, shouldCreateProjectFiles} from "./utils/aiCodingAgentFileIntent.js";
 import {extractWorkspaceFileReferences, formatWorkspaceReferenceContext, resolveWorkspaceFileReferences} from "./utils/aiCodingAgentWorkspaceRefs.js";
 import {buildAiCodingAgentRequestContexts} from "./utils/aiCodingAgentRequestContext.js";
@@ -165,6 +173,10 @@ import {AppToaster} from "../AppToaster.jsx";
 import {isAiCodingOutputLimitError} from "../../utils/ai/assistant/aiCodingOutputRecovery";
 import {isNearConversationEnd} from "./utils/assistantScroll";
 import {getAiCodingAgentErrorGuidance, summarySource} from "./utils/aiCodingAgentErrorGuidance";
+
+function invalidateLessonSource() {
+    void window.electron?.aiCodingAgent?.memory?.({op:'lessonSourceChanged'})?.catch?.(()=>{});
+}
 
 function authoringContractForEditor() {
     const entry = virtualFS.files?.['/package.json'];
@@ -434,22 +446,6 @@ function buildPartialApplySummary({
     };
 }
 
-export function isInformationalOnlyPrompt(prompt = "") {
-    if (isDocumentationLookupPrompt(prompt)) return true;
-    const normalizedPrompt = String(prompt || "").trim().toLowerCase();
-    const hasExplicitChangeIntent = /\b(create|build|generate|implement|scaffold|add|edit|refactor|rewrite|update|fix|patch|replace|modify|apply|proceed|continue|make|change|rename|set|use|choose|pick)\b/.test(normalizedPrompt);
-    const hasScaffoldIntent = /\bplugin\s+like\b/.test(normalizedPrompt)
-        || /\bi\s+want\s+(?:a|an)\s+plugin\b/.test(normalizedPrompt);
-    const informationalVerificationIntent =
-        /\b(confirm|confirmation|verify|verification|check|checkout|check out|validate|explain|clarify|show|view|read)\b/.test(normalizedPrompt)
-        || /\b(is|does|can)\b.+\b(work|working|correct|correctly|logged|logging)\b/.test(normalizedPrompt)
-        || /\b(log|logs|stderr|stdout|trace)\b/.test(normalizedPrompt)
-        || /\bwhy\b/.test(normalizedPrompt)
-        || /\bwhat\b.+\bmean|means|difference\b/.test(normalizedPrompt);
-
-    return informationalVerificationIntent && !hasExplicitChangeIntent && !hasScaffoldIntent;
-}
-
 function extractQuotedPromptSnippets(prompt = "") {
     return [
         ...String(prompt || "").matchAll(/"([^"]+)"/g),
@@ -519,242 +515,13 @@ export function shouldAutoApplySingleFileResponse({
     return hasExplicitChangeIntent || hasScaffoldIntent || /хочу\s+(?:(?:такий|новий|цей)\s+)?плагін|створи|створити|зроби|додай|виправ|зміни|онови/iu.test(normalizedPrompt);
 }
 
-export function buildSelectionGuidance({
-    action = "",
-    effectiveAction = "",
-    prompt = "",
-    selectedCode = "",
-    currentFilePath = '',
-    createProjectFiles = false,
-    composerMode = null,
-    hasResponse = false,
-} = {}) {
-    const requestedAction = String(action || "").trim().toLowerCase();
-    const resolvedAction = String(effectiveAction || action || "").trim().toLowerCase();
-    const normalizedPrompt = String(prompt || "").trim();
-    const hasSelection = !!String(selectedCode || "").trim();
-    const questionLike = isQuestionLikeAiCodingPrompt(normalizedPrompt) || isInformationalOnlyPrompt(normalizedPrompt);
-    const followUpLike = composerMode === "refine" || (!!hasResponse && questionLike);
-    const newPluginCreation = isNewPluginCreationRequest(normalizedPrompt);
-
-    if (createProjectFiles || resolvedAction === "plan") {
-        return {
-            intent: hasSelection ? "primary" : "success",
-            icon: "flows",
-            title: "Selection not required",
-            message: hasSelection
-                ? "This request works from your prompt and workspace targets. The current selection is optional context, not the primary edit target."
-                : "Describe the plugin or workspace files to create. No code selection is required for planning or scaffold requests.",
-        };
-    }
-
-    if (newPluginCreation) {
-        return hasSelection
-            ? {
-                intent: "primary",
-                icon: "cube-add",
-                title: "Plugin workspace creation",
-                message: "Creating a new plugin starts from the plugin workspace. The current selection is optional context and will not limit the generated plugin.",
-            }
-            : {
-                intent: "success",
-                icon: "cube-add",
-                title: "Selection not required",
-                message: "Creating a new plugin starts from the plugin workspace. Describe the plugin you want; no code selection is needed.",
-            };
-    }
-
-    if (resolvedAction === "edit") {
-        if (!hasSelection && currentFilePath) return {intent: 'primary', icon: 'document', title: 'Open file is the edit target',
-            message: `The assistant will propose a patch for ${currentFilePath}. Select code to narrow the change.`};
-        return hasSelection
-            ? {
-                intent: "success",
-                icon: "selection",
-                title: "Selection ready",
-                message: "The current selection will be treated as the primary edit target.",
-            }
-            : {
-                intent: "warning",
-                icon: "select",
-                title: "Select code before editing",
-                message: "Edit Code works best with an explicit selection. Select the code you want changed, or switch to Smart Mode for broader guidance.",
-            };
-    }
-
-    if (resolvedAction === "fix" && requestedAction !== "smart") {
-        if (!hasSelection && currentFilePath) return {intent: 'primary', icon: 'document', title: 'Open file is the repair target',
-            message: `The assistant will repair ${currentFilePath} using your error and workspace diagnostics. Select code to narrow the change.`};
-        return hasSelection
-            ? {
-                intent: "success",
-                icon: "selection",
-                title: "Selection ready",
-                message: "The assistant will prioritize the selected code while diagnosing and fixing the issue.",
-            }
-            : {
-                intent: "warning",
-                icon: "select",
-                title: "Selection recommended",
-                message: "Select the broken code for a precise fix. Without a selection, the assistant may fall back to diagnostics, file context, or analysis-only guidance.",
-            };
-    }
-
-    if (resolvedAction === "explain" || questionLike) {
-        return hasSelection
-            ? {
-                intent: "primary",
-                icon: "citation",
-                title: "Selection optional",
-                message: "Your question can be answered without a selection. The current selection will be used as extra context for a more targeted explanation.",
-            }
-            : {
-                intent: "success",
-                icon: "help",
-                title: "Selection not required",
-                message: "Ask the question directly. Select code only if you want the explanation tied to a specific block.",
-            };
-    }
-
-    if (resolvedAction === "generate") {
-        return hasSelection
-            ? {
-                intent: "primary",
-                icon: "code",
-                title: "Selection optional",
-                message: "Generation can proceed without a selection. The current selection will be used only as shaping context for the generated result.",
-            }
-            : {
-                intent: "success",
-                icon: "code",
-                title: "Selection not required",
-                message: "Describe what to generate. Select code only if you want the output constrained by nearby implementation details.",
-            };
-    }
-
-    if (requestedAction === "smart" || resolvedAction === "smart" || followUpLike) {
-        return hasSelection
-            ? {
-                intent: "primary",
-                icon: "predictive-analysis",
-                title: "Selection optional",
-                message: questionLike
-                    ? "This reads like a question or verification request. The current selection will be treated as supporting context, not an automatic edit target."
-                    : "Smart Mode can work without a selection. Because code is selected, the assistant will treat it as primary context if you ask for targeted changes.",
-            }
-            : {
-                intent: "primary",
-                icon: "predictive-analysis",
-                title: "Selection optional",
-                message: questionLike
-                    ? "This reads like a question or verification request, so no code selection is required."
-                    : "Smart Mode can handle broad requests without a selection. Select code if you want the assistant to focus on a specific block before applying changes.",
-            };
-    }
-
-    return hasSelection
-        ? {
-            intent: "primary",
-            icon: "selection",
-            title: "Selection detected",
-            message: "The current selection will be available as context for this request.",
-        }
-        : {
-            intent: "primary",
-            icon: "help",
-            title: "Selection optional",
-            message: "You can submit this request without selecting code, or select a block first for more targeted assistance.",
-        };
-}
-
-export function buildSmartModeGuidance({
-    prompt = "",
-    effectiveAction = "",
-    selectedCode = "",
-    createProjectFiles = false,
-    hasResponse = false,
-    composerMode = null,
-} = {}) {
-    const normalizedPrompt = String(prompt || "").trim();
-    const resolvedAction = String(effectiveAction || "smart").trim().toLowerCase();
-    const hasSelection = !!String(selectedCode || "").trim();
-    if (isWorkspaceQualityReviewPrompt(normalizedPrompt) && /deployment requirements/i.test(normalizedPrompt)) {
-        return {
-            intent: "primary",
-            icon: "search",
-            title: "Deployment review preview",
-            predictedIntent: "Review workspace deployment requirements",
-            selectionMode: "The current selection is supporting evidence; the whole workspace is reviewed.",
-            expectedResult: "Expect a read-only report separating source findings from deployment setup.",
-        };
-    }
-    const questionLike = isQuestionLikeAiCodingPrompt(normalizedPrompt) || isInformationalOnlyPrompt(normalizedPrompt);
-    const followUpLike = composerMode === "refine" || (!!hasResponse && normalizedPrompt.length > 0);
-    const newPluginCreation = isNewPluginCreationRequest(normalizedPrompt);
-
-    const predictedIntent = newPluginCreation
-        ? "Create a plugin from the workspace"
-        : createProjectFiles || resolvedAction === "plan"
-        ? "Create or update workspace files"
-        : resolvedAction === "edit"
-        ? "Edit selected code"
-        : resolvedAction === "fix"
-        ? "Diagnose and fix code"
-        : resolvedAction === "generate"
-        ? "Generate new code"
-        : resolvedAction === "explain" || questionLike
-        ? "Answer or explain"
-        : "Analyze first, then choose the safest path";
-
-    const selectionMode = newPluginCreation
-        ? hasSelection
-            ? "The current selection is optional context; it will not limit the new plugin."
-            : "No selection is required. Smart Mode starts from the plugin workspace."
-        : createProjectFiles || resolvedAction === "plan"
-        ? "Selection is optional; workspace targets matter more."
-        : resolvedAction === "edit"
-        ? hasSelection
-            ? "Current selection will be treated as the edit target."
-            : "Select code if you want Smart Mode to perform a precise edit."
-        : questionLike
-        ? hasSelection
-            ? "Current selection will be used as supporting context, not an automatic edit target."
-            : "No selection is required for question or verification requests."
-        : hasSelection
-        ? "Current selection will be treated as high-priority context."
-        : "No selection is required, but selecting code narrows the result to a specific block.";
-
-    const expectedResult = newPluginCreation
-        ? "Expect complete plugin workspace files that can be reviewed or applied."
-        : createProjectFiles || resolvedAction === "plan"
-        ? "Expect a plan or workspace-file response rather than a direct single-file patch."
-        : resolvedAction === "edit"
-        ? "Expect a targeted code change if the selection is clear."
-        : resolvedAction === "fix"
-        ? "Expect diagnostics first, and then a fix only when the request is specific enough."
-        : resolvedAction === "generate"
-        ? "Expect new code or a suggested implementation shape."
-        : resolvedAction === "explain" || questionLike
-        ? "Expect an explanation, verification answer, or troubleshooting guidance."
-        : "Expect Smart Mode to stay conservative when the request is ambiguous.";
-
-    return {
-        intent: questionLike ? "success" : "primary",
-        icon: "predictive-analysis",
-        title: followUpLike ? "Smart Mode follow-up" : "Smart Mode preview",
-        predictedIntent,
-        selectionMode,
-        expectedResult,
-    };
-}
-
 const unfinishedSummary = {
     title: 'Unfinished',
     message: 'No reply was saved for your last request. Check the current files before sending a new request.',
 };
 
 export default function AiCodingAgentPanel({ taskId = initialTask, taskActive = true, taskVisible = true, taskSection = 'Conversation', knowledge, backToTask, knowledgeAttention, settingsTarget,
-    memoryDraft, writeGate, workspaceBusy = false, onNavigate, codeEditor, response, setResponse, onActivityChange, onShowTests, testRecoveryHost = null, eventDocument = document, selectionFocusRequest = 0, deploymentReviewRequest = null, gitDraft = null, repairBrief = null, onBackToIssue, onOpenPluginIssue, onQueuePreview, queueLabel, repairRun = null, repairController = null, onReviewRepairProposal }) {
+    memoryDraft, writeGate, workspaceBusy = false, onNavigate, codeEditor, response, setResponse, onActivityChange, onRepairObservations, onShowTests, testRecoveryHost = null, eventDocument = document, selectionFocusRequest = 0, deploymentReviewRequest = null, gitDraft = null, repairBrief = null, onBackToIssue, onOpenPluginIssue, onQueuePreview, queueLabel, repairRun = null, repairController = null, onReviewRepairProposal }) {
     const threadMapId = React.useId();
     const conversationThreadId = React.useCallback(index => `${threadMapId}-thread-${index}`, [threadMapId]);
     const scheduleUiFrame = callback => (eventDocument.defaultView || window).requestAnimationFrame(callback);
@@ -771,10 +538,10 @@ export default function AiCodingAgentPanel({ taskId = initialTask, taskActive = 
     const [checkStatus, setCheckStatus] = useState('');
     const [checkingProposal, setCheckingProposal] = useState(false);
     const assertSnapshotUnchanged = () => {
-        if (!panelMountedRef.current) throw new Error("The AI panel was closed. No further AI edits were applied.");
+        if (!panelMountedRef.current) throw Object.assign(new Error("The AI panel was closed. No further AI edits were applied."), {cancelled:true});
         const started = requestSnapshotRef.current;
         if (started && (started.revision !== (virtualFS.fs.snapshotSwitchRevision || 0) || started.workspace !== virtualFS.sandboxName)) {
-            throw new Error("Snapshot changed during this request. No further AI edits were applied. Send a new request using the restored files.");
+            throw Object.assign(new Error("Snapshot changed during this request. No further AI edits were applied. Send a new request using the restored files."), {code:"STALE_WORKSPACE"});
         }
     };
     const [historyWarning, setHistoryWarning] = useState("");
@@ -810,6 +577,7 @@ export default function AiCodingAgentPanel({ taskId = initialTask, taskActive = 
         setResponse(latest);
     }, [historyKey]);
     useEffect(() => virtualFS.notifications?.subscribe?.("snapshotSwitched", ({from, to}) => {
+        invalidateLessonSource();
         restorePointRef.current = null;
         appliedWorkspace.current = null;
         setResponseApplied(false);
@@ -898,6 +666,10 @@ export default function AiCodingAgentPanel({ taskId = initialTask, taskActive = 
         : savedAssistants, [savedAssistants, modelChoice]);
     const [legacyAssistant, setLegacyAssistant] = useState(null);
     const policy = useAssistantPolicy(virtualFS.sandboxName, assistants, !!writeGate, settingsTarget);
+    useEffect(() => {
+        if (!repairBrief?.attemptId || !repairController?.watchPolicy) return;
+        return repairController.watchPolicy(taskId, () => policy.repairPolicy?.()?.[0]);
+    }, [repairController, repairBrief?.attemptId, taskId, writeGate]);
     const selectedAssistant = writeGate ? policy.team.primary || assistants.find(a => a.default) || assistants[0] : legacyAssistant;
     const setSelectedAssistant = item => {
         if (!item) return;
@@ -914,6 +686,24 @@ export default function AiCodingAgentPanel({ taskId = initialTask, taskActive = 
     const failedDraft = useRef(null);
     const [handoff, setHandoff] = useState('');
     const workspace = virtualFS.sandboxName;
+    // An outgoing lesson needs a live, unchanged source. Invalidate even
+    // while the developer is outside Memory & Knowledge.
+    useEffect(()=>{
+        const keys=policyKeys(workspace);
+        const changed=event=>{
+            if (event?.type==='storage' && event.key && !keys.includes(event.key)) return;
+            invalidateLessonSource();
+        };
+        const stops=['fileContentChanged','fileCreated','fileRemoved','workspacePathsChanged']
+            .map(event=>virtualFS.notifications?.subscribe?.(event,changed));
+        window.addEventListener('fdo:assistant-policy-changed',changed);
+        window.addEventListener('storage',changed);
+        return ()=>{
+            stops.forEach(stop=>{if(typeof stop==='function') stop();});
+            window.removeEventListener('fdo:assistant-policy-changed',changed);
+            window.removeEventListener('storage',changed);
+        };
+    },[workspace]);
     const primary = selectedAssistant && destination(selectedAssistant);
     const currentRouting = routing?.primary === primary && routing?.workspace === workspace &&
         routing?.chain.every(id => assistants.some(item => destination(item) === id)) ? routing : null;
@@ -924,7 +714,16 @@ export default function AiCodingAgentPanel({ taskId = initialTask, taskActive = 
     const [reading, setReading] = useState(false);
     const [attachmentError, setAttachmentError] = useState('');
     const sendingReferences = useRef(null);
+    const observationContext = (request, sequence = 0) => ({
+        taskId: request?.repairToken?.id || historyKey,
+        attemptId: request?.requestId,
+        scope: request?.repairPaths,
+        record: onRepairObservations,
+        sequence,
+    });
     const invokeCoding = (method, payload) => {
+        if (payload.repairTask) payload = {...payload, repairPolicy:policy.repairPolicy?.(),
+            baselineTests:workspaceTestBaseline(payload.workspaceId, payload.workspaceFiles)};
         // Only carry context for this submission and its own automatic steps.
         // The routing judge never receives attached files.
         if (method !== 'routeJudge' && sendingReferences.current) {
@@ -935,9 +734,31 @@ export default function AiCodingAgentPanel({ taskId = initialTask, taskActive = 
         const invoke = async data => {
             const owner = currentRequestRef.current;
             const agent = window.electron.aiCodingAgent;
+            const dispatch = payload => {
+                const send = input => agent[method](input);
+                if (method === 'fixCode' && writeGate && (!payload.repairTask || !payload.repairPolicy ||
+                    !agent.gatewayTask || !agent.on?.streamDelta)) {
+                    return {success:false, error:'Start a fresh Fix with the current file and repair permissions.'};
+                }
+                if (!['planCode', 'fixCode'].includes(method) || !writeGate || !payload.repairTask) return send(payload);
+                const baseline = validationWorkspaceKey(payload.workspaceFiles);
+                const currentInputs = action => {
+                    const current = policy.repairPolicy?.();
+                    return currentRequestRef.current === owner && !cancelledRequestIdsRef.current.has(payload.requestId) &&
+                        (action !== 'retry' || current?.[0]?.retry === true) &&
+                        JSON.stringify(current) === JSON.stringify(payload.repairPolicy) &&
+                        payload.workspaceId === virtualFS.sandboxName && payload.snapshot === repairSnapshot() &&
+                        baseline === validationWorkspaceKey(getAllProjectFiles());
+                };
+                return guardedRepair(agent, payload, async (action, manifest) => {
+                    if (!currentInputs(action)) return false;
+                    if (action !== 'manifest') return true;
+                    return method === 'fixCode' && !!manifest && await approveManifestRepair(manifest) && currentInputs(action);
+                }, send);
+            };
             let result;
             if (!agent.memory || method === 'routeJudge' || data.investigation) {
-                result = await agent[method](data);
+                result = await dispatch(data);
             } else {
                 // Use current models, including unsaved edits. Detached retry drafts
                 // must never stand in for the developer's current workspace.
@@ -955,13 +776,30 @@ export default function AiCodingAgentPanel({ taskId = initialTask, taskActive = 
                     .map(name => virtualFS.notifications?.subscribe?.(name, changed));
                 if (owner) owner.contextBaseline = baseline;
                 try {
-                    result = await agent[method]({...data, editorContext: {files, attemptId: owner?.requestId || data.requestId,
+                    result = await dispatch({...data, editorContext: {files, attemptId: owner?.requestId || data.requestId,
                         resumed: !!data.repairTask?.resume, intent: owner?.userPrompt || data.userRequirements
                         || data.instruction || data.error || data.prompt || ''}});
                 } finally { dispose.forEach(fn => fn?.()); }
             }
             if (owner && currentRequestRef.current === owner && !data.investigation && method !== 'routeJudge') {
                 owner.gatewayTraceId = result?.gatewayTraceId;
+                if (result?.success && (owner.repairPaths || data.repairPaths || data.repairTask)) {
+                    owner.repairDispatch = data.requestId;
+                    owner.repairReceipt = result.repairReceipt;
+                    if (result.repairReport) {
+                        owner.repairReport = result.repairReport;
+                        owner.directFix = method === 'fixCode';
+                    }
+                }
+                if (result?.success === false && (owner.repairPaths || data.repairPaths)) {
+                    // Local to this dispatch. A provider failure is never a failed code check.
+                    const observations = collectRepairObservations({
+                        ...observationContext(owner), attemptId:data.requestId || owner.requestId,
+                        scope:data.repairPaths || owner.repairPaths, workspaceFiles:data.workspaceFiles,
+                    }, {dispatch:{cancelled:result.cancelled, interruption:result.interruption?.reason,
+                        code:result.repairFailureCode || result.failure?.code, limit:result.failure?.limit}});
+                    result = {...result, observations};
+                }
                 if (result?.interruption && !cancelledRequestIdsRef.current.has(data.requestId)) {
                     recordInterruption(result.interruption);
                 }
@@ -1035,6 +873,8 @@ export default function AiCodingAgentPanel({ taskId = initialTask, taskActive = 
     const [uploadedImage, setUploadedImage] = useState(null);
     const [memoryChoices, setMemoryChoices] = useState([]);
     const [contextReport, setContextReport] = useState(null);
+    const [liveRepair,setLiveRepair]=useState(null);
+    const repairReturn=useRef(false);
     const [contextRecovery, setContextRecovery] = useState(null);
     const [localContextOpen, setLocalContextOpen] = useState(false);
     const retryDraftRef = useRef(null);
@@ -1094,9 +934,9 @@ export default function AiCodingAgentPanel({ taskId = initialTask, taskActive = 
     const [activityEntries, setActivityEntries] = useState([]);
     const [runProfile, setRunProfile] = useState(null);
     const [fileProgress, setFileProgress] = useState(null);
-    function resetActivity() {
+    function resetActivity(keepInterruptedReply = false) {
         setInterruption(null);
-        setPartialReply('');
+        if (!keepInterruptedReply) setPartialReply('');
         answeredBy.current = [];
         failedDraft.current = null;
         setActivityEntries([]);
@@ -1168,10 +1008,15 @@ export default function AiCodingAgentPanel({ taskId = initialTask, taskActive = 
         previousSection.current = taskSection;
         if (!panel || !writeGate || previous === taskSection) return;
         const details = name => name === 'Activity' || name === 'Agent execution';
-        if (details(taskSection)) panel.scrollTop = 0;
+        if (details(taskSection)) {
+            panel.scrollTop = 0;
+            if (repairReturn.current) panel.querySelector('[data-execution-back]')?.focus({preventScroll:true});
+        }
         if (taskSection === 'Conversation' && details(previous)) {
             panel.scrollTop = followTranscript.current ? panel.scrollHeight : transcriptPosition.current;
-            panel.focus({preventScroll: true});
+            const source=repairReturn.current && panel.querySelector('[data-repair-execution]');
+            (source || panel).focus({preventScroll:true});
+            repairReturn.current=false;
         }
     }, [taskSection, !!writeGate]);
     const cancelledRequestIdsRef = useRef(new Set());
@@ -1650,6 +1495,10 @@ export default function AiCodingAgentPanel({ taskId = initialTask, taskActive = 
                 return;
             }
 
+            if (data.type==='repair-progress') {
+                if (data.requestId!==repairActiveRequestIdRef.current) setLiveRepair({id:data.requestId,report:data.report});
+                return;
+            }
             if (data.type === 'generation-checkpoint') {
                 if (data.checkpoint.workspaceId !== virtualFS.sandboxName) return;
                 setSavedGenerationCheckpoint(data.checkpoint);
@@ -1678,6 +1527,10 @@ export default function AiCodingAgentPanel({ taskId = initialTask, taskActive = 
                     message: question,
                     metadata: {phase: 'developer-question', requestId: data.requestId, decisionId: data.decisionId, index},
                 }))]);
+                // Linked questions belong to the repair controller in both
+                // surfaces. Never open a second, independently submittable dialog.
+                if (repairController?.answer && data.requestId === repairActiveRequestIdRef.current &&
+                    !data.memoryConsent && !data.comparison) return;
                 pendingDecision.current = data;
                 setDecision(data);
                 setWorkspaceStage('Waiting for your answer');
@@ -1970,11 +1823,15 @@ export default function AiCodingAgentPanel({ taskId = initialTask, taskActive = 
     const repairSnapshot = () => String(virtualFS.fs.version()?.version ?? '');
     const gatewayTask = async command => {
         const result = await window.electron.aiCodingAgent.gatewayTask({
-            workspaceId: virtualFS.sandboxName, workspaceFiles: getAllProjectFiles(), snapshot: repairSnapshot(), ...command,
+            workspaceId: virtualFS.sandboxName, workspaceFiles: getAllProjectFiles(), snapshot: repairSnapshot(),
+            repairPolicy:policy.repairPolicy?.(), ...command,
         });
         if (!result?.success) throw new Error(result?.error || 'The saved task is unavailable.');
         return result.value;
     };
+    // On reload the task may arrive before the assistant list. Inspect again
+    // when the effective destination and permissions become available.
+    const repairPolicyRevision = JSON.stringify(policy.repairPolicy?.());
     useEffect(() => {
         if (taskId !== initialTask || isLoading || !virtualFS.sandboxName || !window.electron.aiCodingAgent.gatewayTask) return;
         let active = true;
@@ -1986,7 +1843,7 @@ export default function AiCodingAgentPanel({ taskId = initialTask, taskActive = 
         refresh();
         const unsubscribe = virtualFS.notifications?.subscribe?.('snapshotSwitched', refresh);
         return () => { active = false; unsubscribe?.(); };
-    }, [historyKey, isLoading]);
+    }, [historyKey, isLoading, repairPolicyRevision]);
     const discardSavedRepair = async () => {
         try {
             await gatewayTask({op: 'discard', token: savedRepair && {id: savedRepair.id, sequence: savedRepair.sequence}});
@@ -2059,7 +1916,9 @@ export default function AiCodingAgentPanel({ taskId = initialTask, taskActive = 
         const attemptKey = String(repairBrief.attemptId || repairBrief.issueId || '');
         if (!attemptKey || seenRepairAttempt.current === attemptKey) return;
         seenRepairAttempt.current = attemptKey;
-        setPrompt(repairBrief.prompt);
+        // The controller already submitted the host envelope. Keep follow-ups
+        // separate so sending a message cannot replay the entire repair brief.
+        if (!repairBrief.hostPrepared) setPrompt(repairBrief.prompt);
         setAutoApply(false);
         // Restoring a linked repair never resends the saved prompt.
     }, [repairBrief]);
@@ -2146,7 +2005,7 @@ export default function AiCodingAgentPanel({ taskId = initialTask, taskActive = 
             if (session.proposalState === 'applied') setResponseApplied(true);
         });
         return () => { cancelled = true; };
-    }, [repairBrief, repairRun]);
+    }, [repairBrief,repairRun?.attemptId,repairRun?.status]);
     const seenRepairProposal = useRef(null);
     useEffect(() => {
         const files = repairBrief?.proposal || (repairRun?.status === 'needs_review' ? repairRun.proposal : null);
@@ -2842,6 +2701,22 @@ export default function AiCodingAgentPanel({ taskId = initialTask, taskActive = 
         }
     };
 
+    const stageCheckedRepair = (content, report) => {
+        pendingAutoFileCreateRef.current = false;
+        streamingRequestIdRef.current = null;
+        clearRequestTimeout();
+        currentRequestRef.current.requestAutoApply = false;
+        currentRequestRef.current.repairReport = report;
+        // The checked diff uses plan Apply. Keep the developer's chosen
+        // composer action for the next request, including Smart-routed Fix.
+        currentRequestRef.current.action = 'plan';
+        if (!currentRequestRef.current.directFix) setAction('plan');
+        setResponse(content);
+        responseRef.current = content;
+        setResponseApplied(false);
+        stagePendingFiles(content);
+        onNavigate?.('Review');
+    };
     const requestWorkspacePlan = async payload => {
         const workspace = virtualFS.sandboxName;
         const revision = virtualFS.fs.snapshotSwitchRevision || 0;
@@ -2895,6 +2770,9 @@ export default function AiCodingAgentPanel({ taskId = initialTask, taskActive = 
             updateValidationRecovery({...validation, needsGuideReview: true});
         }
         if (!failure) return result;
+        // The scoped stop is authoritative even if an earlier transport
+        // emitted an interruption before the handoff was denied.
+        setInterruption(null);
         if (validation?.paths.includes(failure.path)) updateValidationRecovery({...validation, repairRecoveryPath: failure.path});
         const previousSnapshot = repairSnapshot();
         const snapshot = createWorkspaceRestorePoint();
@@ -3357,6 +3235,7 @@ Rules:
 
             currentRequestRef.current = {
                 action: "fix",
+                requestId, repairPaths:[targetFilePath], repairBaseline:validationWorkspaceKey(refreshedProjectFiles),
                 prompt: effectivePrompt,
                 code: derivedFailingFile.content,
                 language,
@@ -3375,6 +3254,8 @@ Rules:
             );
 
             const result = await invokeCoding('fixCode', {
+                ...(writeGate && {workspaceId:virtualFS.sandboxName, snapshot:repairSnapshot(),
+                    workspaceFiles:refreshedProjectFiles, repairTask:{}}),
                 requestId,
                 code: derivedFailingFile.content,
                 error: effectivePrompt,
@@ -3397,6 +3278,22 @@ Rules:
                 setIsLoading(false);
                 streamingRequestIdRef.current = null;
                 clearRequestTimeout();
+                return true;
+            }
+
+            if (writeGate) {
+                // A test-driven Fix uses the same checked proposal as an explicit
+                // Fix. Never enter the legacy write-and-retry loop with a grant.
+                if (result.repairReport?.phase !== 'ready' || !result.repairToken) {
+                    setError('No verified Fix proposal was returned. The workspace is unchanged.');
+                    clearRequestTimeout();
+                    streamingRequestIdRef.current = null;
+                } else {
+                    assertSnapshotUnchanged();
+                    currentRequestRef.current.repairToken = result.repairToken;
+                    stageCheckedRepair(result.content, result.repairReport);
+                }
+                setIsLoading(false);
                 return true;
             }
 
@@ -3530,6 +3427,7 @@ Rules:
         }
 
         const direct = currentRequestRef.current;
+        if (writeGate && direct?.repairToken) throw new Error('Review and recheck the verified repair before applying.');
         const previousSnapshot = repairSnapshot();
         if (direct?.repairToken) await saveRepairStep(direct, {op: 'verify'});
         const snapshot = createWorkspaceRestorePoint();
@@ -3920,7 +3818,7 @@ Rules:
         if (decisionBaseline && decisionBaseline !== validationWorkspaceKey(getAllProjectFiles())) {
             throw new Error('Source changed while the question was open. Stop and start a fresh repair.');
         }
-        const result = await window.electron.aiCodingAgent.answerDecision({requestId, decisionId, answers});
+        const result = await window.electron.aiCodingAgent.answerDecision(decisionPayload(decision, answers));
         if (!decision.memoryConsent && result?.success && panelMountedRef.current && !cancelledRequestIdsRef.current.has(requestId)) {
             // Remember the accepted batch even if the next question arrived
             // before this IPC acknowledgement. Never attach it to a different task.
@@ -4025,11 +3923,13 @@ Rules:
     }) : run();
     const latestDraft = useRef(null);
     latestDraft.current = {prompt, action, autoApply, uploadedImage, response, mentionSkills, references, reading};
-    const authorize = (start, {title = 'Workspace task', text, readOnly, writes} = {}) => policy.request({
-        title, readOnly, writes, start, onError: setError,
-        describe: () => ({text: text ?? latestDraft.current.prompt, draft: text == null ? latestDraft.current : {
+    const authorize = (start, {title = 'Workspace task', text, readOnly, writes, localApply} = {}) => policy.request({
+        title, readOnly, writes, localApply, start, onError: setError,
+        describe: () => ({text: text ?? latestDraft.current.prompt,
+            ...(localApply && {reviewRevision:currentRequestRef.current?.repairReport?.presented?.revision}),
+            draft: text == null ? latestDraft.current : {
             response: latestDraft.current.response, skills: latestDraft.current.mentionSkills, references: latestDraft.current.references, reading: latestDraft.current.reading, image: latestDraft.current.uploadedImage},
-            files: validationWorkspaceKey(getAllProjectFiles()), messages: conversationRef.current, selection: getSelectedCode(), target: getCurrentFilePath(),
+            files: validationWorkspaceKey(getAllProjectFiles()), messages: conversationRef.current.map(({bookmarked, ...turn}) => turn), selection: getSelectedCode(), target: getCurrentFilePath(),
             revision: virtualFS.fs.snapshotSwitchRevision || 0}),
     });
     const applyCurrentProposal = run => authorize(() => withWriter(() => {
@@ -4038,7 +3938,8 @@ Rules:
             return;
         }
         return run();
-    }), {title: 'Validate and apply proposal', text: response, writes: true});
+    }), {title: 'Validate and apply proposal', text: response, writes: true,
+        localApply: currentRequestRef.current?.repairReport?.presented?.candidate});
     const handleExecutePlan = () => applyCurrentProposal(executeCurrentPlan);
     const applyReviewedIssueProposal = async () => {
         if (stale) return {ok: false, error: 'The workspace changed. Request a fresh proposal before applying.'};
@@ -4063,9 +3964,11 @@ Rules:
         setError(null);
         setCheckingProposal(true);
         try {
+            await repairController.validateForReview?.(run, true, latest.issue);
             const result = await executePlanResponse(formatRepairProposal(files), {
                 allowValidationRetry: false, allowTestRetry: false, allowProgressTestRetry: false,
                 allowProblemsRetry: false, protectTests: true, reviewedIssue: latest.issue,
+                issueCheckpoint:run.reviewToken, reviewedRun:run,
             });
             if (!result.successCount || result.errorCount) {
                 return {ok: false, failedChecks: result.failedChecks, error: result.errorDetails.join('\n') || 'The repair did not pass validation.'};
@@ -4118,11 +4021,13 @@ Rules:
                 const message = `Created ${execution.successCount} file(s) in the virtual workspace${execution.errorCount > 0 ? `, ${execution.errorCount} issue(s)` : ''}.`;
                 setOperationSummary({
                     intent: execution.errorCount > 0 ? "warning" : "success",
-                    title: "Plan Applied",
+                    title: currentRequestRef.current?.repairReport ? 'Repair complete' : 'Plan Applied',
+                    resumed: !!currentRequestRef.current?.resumedTask,
                     message: execution.errorDetails.length > 0
                         ? `${message} ${execution.errorDetails.join(' ; ')}`
                         : message,
                 });
+                if (currentRequestRef.current?.repairReport) setResponseApplied(true);
                 setError(execution.errorCount > 0 ? `Plan application failed: ${execution.errorDetails.join('; ')}` : null);
                 handleRemoveImage();
             } else {
@@ -4173,13 +4078,18 @@ Rules:
             requiredTestRuns = [],
             allowProgressTestRetry = true,
             allowProblemsRetry = true,
-            reviewedIssue,
+            reviewedIssue, issueCheckpoint, reviewedRun,
             onApplied = () => {},
         } = {},
     ) => {
         if (!planResponse) return { successCount: 0, errorCount: 0, errorDetails: ["Empty response"] };
 
+        const originalSnapshot = repairSnapshot();
         const savedRequest = currentRequestRef.current?.repairToken ? currentRequestRef.current : null;
+        if (savedRequest?.repairReport) {
+            allowValidationRetry = allowTestRetry = allowProgressTestRetry = allowProblemsRetry = false;
+            protectTests = true;
+        }
         if (createSnapshot) {
             const previousSnapshot = repairSnapshot();
             if (savedRequest) await saveRepairStep(savedRequest, {op: 'verify'});
@@ -4195,13 +4105,16 @@ Rules:
         const verificationAttempt = ++verificationSequence.current;
         const run = verificationRun.current;
         if (!writeGate && createSnapshot) setVerificationReports([]);
-        let outcomeChecks = [];
+        let outcomeChecks = [], measured = [], results = [];
         const publishVerification = report => {
             outcomeChecks = report.checks;
+            if (report.observations) measured = report.observations;
             verification.observe(report);
             setVerificationReports(previous => [...previous.filter(item => item.attempt !== verificationAttempt),
                 {...report, attempt: verificationAttempt, run}].slice(-10));
-            recordCodingLifecycle('workspace-verification', {attempt: verificationAttempt, ...report});
+            // Keep structured assertion data in local Review, outside lifecycle telemetry.
+            recordCodingLifecycle('workspace-verification', {attempt: verificationAttempt,
+                changedPaths:report.changedPaths, checks:report.checks});
         };
         const parsedPlan = parseAiWorkspacePlanResponse(planResponse);
         const existingWorkspaceFiles = getAllProjectFiles();
@@ -4233,7 +4146,12 @@ Rules:
         if (sdkDomPaths.length) pushRequestStatus(`Corrected SDK DOM usage in ${sdkDomPaths.join(', ')}.`, {phase: 'validation'});
         const {files: proposed, normalizedPaths} = normalizeReservedHostBindingMarkers(normalizedExports.map(({file, content}) => ({...file, content})));
         const {invalidPaths} = parsedPlan;
-        const repairScope = currentRequestRef.current?.repairPaths;
+        let repairScope = currentRequestRef.current?.repairPaths;
+        const manifest = proposed.find(file=>file.path==='/package.json');
+        if (manifest && savedRequest?.repairReport && repairScope && !repairScope.includes(manifest.path) &&
+            (await saveRepairStep(savedRequest,{op:'approved',file:manifest,proposal:proposed})).approved) {
+            repairScope = [...repairScope,manifest.path];
+        }
         if (repairScope && proposed.some(file => !repairScope.includes(file.path))) {
             throw new Error('Repair response changed files outside the requested scope. No generated files were applied.');
         }
@@ -4248,7 +4166,9 @@ Rules:
         }
         if (prepared.repair) stagePendingFiles(formatPlanFiles(files));
         const requiredInteractionPaths=currentRequestRef.current?.requiredInteractionPaths||[];
-        const candidate = {proposal: files.map(({path, content}) => ({path, content})), requirements: {requiredInteractionPaths, requiredTestRuns}};
+        const checkedDraft = reviewedRun?.repairReport || savedRequest?.repairReport;
+        const candidate = {proposal: files.map(({path, content}) => ({path, content})), requirements: {requiredInteractionPaths, requiredTestRuns},
+            reviewRevision:checkedDraft?.presented?.revision};
         const validation = savedRequest && await saveRepairStep(savedRequest, {op: 'validate', ...candidate});
         const pluginValidation = validateGeneratedPluginFiles(files, {workspaceFiles: existingWorkspaceFiles,requiredInteractionPaths});
         pluginValidation.errors.push(...getExplicitQuotedAssignmentViolations(originalPrompt, files, requestMeta.targetFilePath || ""));
@@ -4287,23 +4207,26 @@ Rules:
             pushRequestStatus('Compiling proposed workspace changes before applying them.', {phase: 'validation'});
             pluginValidation.errors.push(...await validateAiWorkspaceCandidate({
                 files, workspaceFiles: existingWorkspaceFiles, readWorkspace: getAllProjectFiles,
+                observation: {...observationContext(requestMeta, verificationAttempt),
+                    sourceChecks: [sourceCheck, ...(pluginValidation.sdkChecks || [])]},
                 publishingReport: prepared.report,
                 requiredInteractionPaths, requiredTestRuns,
                 checkpoint: validation && {completed: validation.passed,
                     passed: check => saveRepairStep(savedRequest, {op: 'passed', check, ...candidate})},
                 staticOnly: pluginValidation.errors.length > 0,
-                requireTestEvidence: !!reviewedIssue,
+                requireTestEvidence: !!reviewedIssue || !!savedRequest?.repairReport,
                 onTestResults: result => {
+                    results = testOutcomes(result);
                     testRuns = recordTestSignals(virtualFS.sandboxName, existingWorkspaceFiles, result);
                 },
-                onTypeFailure: diagnostics => {
-                    if (reviewedIssue) compilerFailure = typeScriptRecovery(diagnostics, files.map(file => file.path));
+                onTypeFailure: (diagnostics, compiler) => {
+                    if (reviewedIssue) compilerFailure = typeScriptRecovery(compiler || diagnostics, files.map(file => file.path));
                 },
                 checkPublishing: window.electron.plugin?.checkPublishing,
                 newPlugin: isNewPluginCreationRequest(requestMeta.userPrompt || ''),
                 build: window.electron.plugin?.build,
                 typecheck: window.electron.plugin?.typecheck,
-                runTests: window.electron.plugin?.runTests ? data => runCandidateTests(data, window.electron.plugin.runTests) : undefined,
+                runTests: window.electron.plugin?.runTests ? data => runCandidateTests(checkedDraft?.independent?.source ? {...data,restricted:true} : data, window.electron.plugin.runTests) : undefined,
                 onVerification: report => publishVerification({...report, checks: [sourceCheck, ...report.checks]}),
                 onUnavailable: check => outcome?.checked(outcomeChecks, true, check),
                 onTestFailure: (results, failure) => {
@@ -4320,14 +4243,38 @@ Rules:
                 assertActive: () => {
                     assertSnapshotUnchanged();
                     if (candidateRequestId && cancelledRequestIdsRef.current.has(candidateRequestId)) {
-                        throw new Error('AI request stopped during validation. No generated files were applied.');
+                        throw Object.assign(new Error('AI request stopped during validation. No generated files were applied.'), {cancelled:true});
                     }
                 },
             }));
         }
+        if (checkedDraft?.suite && !pluginValidation.errors.length && checkedDraft.suite !== testExecutionFingerprint(results)) {
+            pluginValidation.errors.push('The test cases changed since Review. Recheck the complete suite before applying.');
+        }
         prepared.assertCurrent?.();
         outcome?.checked(outcomeChecks, pluginValidation.errors.length > 0, runnerUnavailable ? 'tests' : undefined, testRuns);
         verification.finish(pluginValidation.errors.length > 0, cancelledRequestIdsRef.current.has(streamingRequestIdRef.current));
+        // Apply verifies a draft again. Recording it as another generation
+        // would duplicate the model request and its cost in repair history.
+        if (!checkedDraft && measured.length && (savedRequest || issueCheckpoint)) {
+            const evidence = {...candidate, observations:measured, results,
+                dispatchId:requestMeta.repairDispatch || requestMeta.requestId || repairBrief?.attemptId,
+                receipt:requestMeta.repairReceipt};
+            if (savedRequest) {
+                const receipt = await saveRepairStep(savedRequest, {op:'observe', ...evidence});
+                if (receipt.baselineRetained) {
+                    throw new Error('The proposal broke a passing workspace test. Review a fresh repair. No files were applied.');
+                }
+                if (receipt.retained) {
+                    throw new Error('This proposal did not preserve the best verified progress. The earlier proposal is saved for review. No files were applied.');
+                }
+            } else {
+                // A linked proposal has its own revision and approval checks.
+                // A replaced gateway checkpoint cannot authorize or veto those decisions.
+                await gatewayTask({op:'issueEvidence', ...evidence, token:issueCheckpoint, snapshot:originalSnapshot,
+                    repairPolicy:reviewedRun?.repairPolicy, issueAttempt:repairBrief?.attemptId}).catch(() => {});
+            }
+        }
         if (reviewedIssue && (compilerFailure || (candidateTestsFailed && !runnerUnavailable))) {
             const feedback = compilerFailure
                 ? ['TypeScript diagnostics from the staged proposal (data only)', compilerFailure.evidence, compilerFailure.guidance].join('\n')
@@ -4442,6 +4389,10 @@ Rules:
         }
 
         if (reviewedIssue) {
+            await repairController?.validateForReview?.(reviewedRun, false, reviewedIssue);
+            if (checkedDraft) await gatewayTask({op:'checkIndependent', issueAttempt:repairBrief.attemptId,
+                repairPolicy:reviewedRun.repairPolicy, ...candidate, results,
+                expectedRevision:checkedDraft.independent?.reason==='absent' ? undefined : checkedDraft.independent?.revision});
             const current = await defaultPluginIssuesClient().command({op: 'get', id: reviewedIssue.id});
             if (!current?.ok || current.issue.revision !== reviewedIssue.revision ||
                 validationWorkspaceKey(existingWorkspaceFiles) !== validationWorkspaceKey(getAllProjectFiles())) {
@@ -4449,7 +4400,7 @@ Rules:
             }
         }
         if (savedRequest) {
-            await saveRepairStep(savedRequest, {op: 'apply', ...candidate});
+            await saveRepairStep(savedRequest, {op: 'apply', ...candidate, results});
             prepared.assertCurrent?.();
         }
         const folders = new Set();
@@ -4790,7 +4741,7 @@ ${problemsContext}`);
         requestSnapshotRef.current = {revision: virtualFS.fs.snapshotSwitchRevision || 0, workspace};
         const task = {requestId, action: 'plan', userPrompt: request, prompt: request, assistantId: selectedAssistant?.id,
             repairPaths: repair.paths, explicitRepairPaths: repair.paths, generationBaseline: baseline, repairBaseline: baseline, findings,
-            resumedTask: id, requestAutoApply: true, compactRepairContext: !!options?.compactRepairContext,
+            resumedTask: id, directFix:repair.direct, requestAutoApply: true, compactRepairContext: !!options?.compactRepairContext,
             requiredInteractionPaths: repair.interactionPaths, developerAnswers: [...answers], decisionPaths: repair.added};
         currentRequestRef.current = task;
         // Staged files are checkpoint data, not conversation replies.
@@ -4799,19 +4750,20 @@ ${problemsContext}`);
         try {
             active();
             let content;
-            if (repair.pending.length && repair.direct) {
-                const target = files.find(file => file.path === repair.pending[0]);
+            if ((repair.pending.length || repair.flow?.staged) && repair.direct) {
+                const target = files.find(file => file.path === repair.paths[0]);
                 if (!target) throw new Error('The original Fix target is missing.');
                 scheduleRequestTimeout(selectedAssistant.provider);
                 const result = await invokeCoding('fixCode', {requestId, assistantId: selectedAssistant.id,
                     workspaceId: workspace, workspaceFiles: files, snapshot, repairTask: {resume: token}, error: request, context,
                     ...originalReferences,
-                    code: target.content, targetFilePath: target.path, language: target.path.split('.').pop()});
+                    code: repair.range ? target.content.slice(...repair.range) : target.content,
+                    selectionStart: repair.range?.[0], targetFilePath: target.path, language: target.path.split('.').pop()});
                 active();
                 if (!result?.success || !result.repairToken) throw new Error(result?.error || 'No changes proposed.');
                 task.repairToken = result.repairToken;
                 content = formatPlanFiles(result.proposedFiles);
-            } else if (repair.pending.length) {
+            } else if (repair.pending.length || repair.flow?.staged) {
                 scheduleRequestTimeout(selectedAssistant.provider);
                 const result = await requestWorkspacePlan({requestId, assistantId: selectedAssistant.id, workspaceFiles: files,
                     repairPaths: repair.paths, repairRecoveryPath: repair.recoveryPath, refreshGuideFingerprint: repair.migrateGuide,
@@ -4822,12 +4774,17 @@ ${problemsContext}`);
                 if (!result?.success || !result.repairToken) throw new Error(result?.error || 'Could not resume this task.');
                 content = result.content;
             } else {
-                task.repairToken = await gatewayTask({op: 'resume', token});
+                task.repairToken = await gatewayTask({op: 'resume', token, paths:repair.paths,
+                    requirements:{requiredInteractionPaths:repair.interactionPaths, requiredTestRuns:[]}});
                 content = formatPlanFiles(repair.completed);
             }
             active();
             if (snapshot !== repairSnapshot()) throw new Error('Snapshot changed before verification.');
             clearRequestTimeout();
+            if (writeGate && (task.repairReport || repair.flow)) {
+                stageCheckedRepair(content, task.repairReport || repair.flow);
+                return;
+            }
             const result = await executePlanResponse(content, {allowValidationRetry: false, allowTestRetry: false,
                 allowProgressTestRetry: false, allowProblemsRetry: false});
             if (!result.successCount || result.errorCount) throw new Error(result.errorDetails.join('\n') || 'No files applied.');
@@ -4843,8 +4800,10 @@ ${problemsContext}`);
         } finally {
             clearRequestTimeout(); streamingRequestIdRef.current = null;
             flushStreamContent();
-            responseRef.current = '';
-            setResponse('');
+            if (!task.repairReport) {
+                responseRef.current = '';
+                setResponse('');
+            }
             workspaceReviewInProgressRef.current = false;
             submitInFlightRef.current = false; setIsOperationActive(false); setIsLoading(false);
         }
@@ -4864,7 +4823,7 @@ ${problemsContext}`);
         }
         // An edited recovery replaces the unanswered prompt. Keeping both
         // would send the discarded instruction as history, even after a switch.
-        if (providerError && unansweredDraft && !options?.prompt && !options?.action) {
+        if ((providerError || retry?.expired) && unansweredDraft && !options?.prompt && !options?.action) {
             if (retryCurrent && interruption.until > Date.now()) return;
             options = {...options, retryTurn: retry.turn};
         }
@@ -4893,6 +4852,9 @@ ${problemsContext}`);
         const fileTarget = resolveFileActionTarget({action: explicitAction, selectedCode: getSelectedCode(),
             currentFilePath: getCurrentFilePath(), currentFileContent: getContext()});
         const originalSelection = fileTarget.hasSelection ? codeEditor?.getSelection?.() : null;
+        const selectionStart = originalSelection && codeEditor.getModel()?.getOffsetAt?.({
+            lineNumber: originalSelection.startLineNumber, column: originalSelection.startColumn,
+        });
         if (fileTarget.error && !retainedReview) {setError(fileTarget.error); return;}
         const requestPrompt = String(promptOverride ?? prompt).trim() || (fileTarget.code && explicitAction === 'explain'
             ? 'Explain this code.' : fileTarget.code && explicitAction === 'fix' ? 'Fix confirmed errors in this code. Preserve unrelated behavior.' : '');
@@ -4921,11 +4883,24 @@ ${problemsContext}`);
             return;
         }
 
+        // A retry replaces the unanswered turn. Never silently substitute a
+        // different editor target or revision when returning from the companion.
+        const replay = retryCurrent && retryTurn === retry.turn;
+        const projectFiles = getAllProjectFiles();
+        if (replay && writeGate && (retry.baseline !== validationWorkspaceKey(projectFiles) ||
+            retry.snapshot.workspace !== virtualFS.sandboxName ||
+            retry.snapshot.revision !== (virtualFS.fs.snapshotSwitchRevision || 0) ||
+            retry.path !== getCurrentFilePath() || retry.selection !== getSelectedCode())) {
+            retry.expired = true;
+            setInterruption(null);
+            setError('The workspace or selection changed. Review the current files and submit a new request. No retry was sent.');
+            return;
+        }
+
         setGuideRecovery(null);
         if (contextCompressionRequestRef.current) stopSummary();
         retryDraftRef.current = contextRecoveryOptions?.draft || null;
         setContextRecovery(null);
-        const projectFiles = getAllProjectFiles();
         if (writeGate) proposalBaseline.current = validationWorkspaceKey(projectFiles);
         const previousResponse = contextRecoveryOptions ? '' : isClassificationOnly(response) ? '' : response;
         const followUpMode = shouldTreatAsAiCodingFollowUp({
@@ -4978,12 +4953,17 @@ ${problemsContext}`);
         appliedWorkspace.current = null;
         setCheckStatus('');
         const userMessage = {role: "user", content: requestPrompt, snapshot: virtualFS.fs.version()?.version ?? ""};
+        if (retryTurn?.bookmarked && priorConversation !== conversationRef.current) userMessage.bookmarked = true;
         saveConversation([...priorConversation, userMessage]);
         setRequestStatusEntries([]);
-        resetActivity();
+        // Only the disclosure survives an exact retry. The reply buffer,
+        // history and responding models start clean on every attempt.
+        resetActivity(replay);
         if (!retainedReview && !contextRecoveryOptions && !preparedRecoveryRef.current && !reviewRequest &&
             !publishing && requestPrompt === prompt.trim() && requestAction === action) {
             failedDraft.current = {turn: conversationRef.current.at(-1), action, prompt, references, uploadedImage,
+                baseline: proposalBaseline.current, snapshot: requestSnapshotRef.current,
+                path: getCurrentFilePath(), selection: getSelectedCode(),
                 assistant: destination(selectedAssistant), autoApply: autoApplyRef.current};
         }
         pushRequestStatus("Preparing the coding request.", {phase: "launch"});
@@ -5535,8 +5515,9 @@ ${problemsContext}`);
                     currentRequestRef.current.repairBaseline = validationWorkspaceKey(refreshedProjectFiles);
                     result = await invokeCoding('fixCode', {
                         ...(window.electron.aiCodingAgent.gatewayTask &&
-                            refreshedProjectFiles.some(file => file.path === resolvedTargetFilePath && file.content === effectiveSelectedCode)
+                            (writeGate || refreshedProjectFiles.some(file => file.path === resolvedTargetFilePath && file.content === effectiveSelectedCode))
                             ? {workspaceId: virtualFS.sandboxName, snapshot: repairSnapshot(), workspaceFiles: refreshedProjectFiles,
+                                selectionStart,
                                 repairTask: {findings: localPublishing?.errors || []}} : {}),
                         requestId,
                         code: effectiveSelectedCode,
@@ -5635,6 +5616,11 @@ ${problemsContext}`);
                     console.warn('[AI Coding Agent] RequestId mismatch in result', { expected: requestId, received: result.requestId });
                 }
 
+                if (result.repairReport && writeGate) {
+                    assertSnapshotUnchanged();
+                    stageCheckedRepair(result.content, result.repairReport);
+                    return;
+                }
                 if (reviewRequest) {
                     assertSnapshotUnchanged();
                     const parsedReport=parseWorkspaceReviewReport(result.content || responseRef.current,getAllProjectFiles());
@@ -5722,6 +5708,10 @@ ${problemsContext}`);
                         const scopedRepair = !providerPaths.length ? repaired.content : mergeValidationRepairResponse(
                             getAllProjectFiles().filter(file => providerPaths.includes(file.path)), repaired.content,
                             repaired.effectiveRepairPaths || providerPaths);
+                        if (repaired.repairReport && writeGate) {
+                            stageCheckedRepair(scopedRepair, repaired.repairReport);
+                            return;
+                        }
                         const execution = await executePlanResponse(scopedRepair, {allowProblemsRetry: true,onApplied:()=>{reviewChangesApplied=true;}});
                         reviewChangesApplied = reviewChangesApplied || execution.successCount > 0;
                         if (reviewChangesApplied) {
@@ -6071,6 +6061,7 @@ ${problemsContext}`);
         if (isLoading || reading) return;
         const nextValue = event.target.value;
         const selectionStart = typeof event.target.selectionStart === "number" ? event.target.selectionStart : nextValue.length;
+        if (suggestion && nextValue) setSuggestionDismissed(true);
         setPrompt(nextValue);
         if (!event.nativeEvent?.isComposing) updateMentionSuggestions(nextValue, selectionStart);
     };
@@ -6166,6 +6157,7 @@ ${problemsContext}`);
                     };
                     const errors = await validateAiWorkspaceCandidate({
                         files: prepared.files, workspaceFiles: before, readWorkspace: getAllProjectFiles,
+                        observation: observationContext(requestMeta),
                         publishingReport: prepared.report, checkPublishing: window.electron.plugin?.checkPublishing,
                         build: window.electron.plugin?.build, typecheck: window.electron.plugin?.typecheck,
                         runTests: window.electron.plugin?.runTests ? data => runCandidateTests(data, window.electron.plugin.runTests) : undefined,
@@ -6210,7 +6202,9 @@ ${problemsContext}`);
                 return refuseCandidate('Workspace changed during registry validation. Please retry.', 'stale-workspace');
             }
             const checks = [{id: 'publishing', status: result.status}];
-            verification.observe({checks});
+            const observations = collectRepairObservations({...observationContext(requestMeta),
+                workspaceFiles:before, files:changes}, {checks});
+            verification.observe({checks, observations});
             outcome?.checked(checks, result.errors.length > 0);
             if (result.errors.length) return refuseCandidate(result.detail, 'publishing');
             verification.finish(false);
@@ -6511,13 +6505,33 @@ ${problemsContext}`);
         : uploadedImage && inputCapabilities.imageSupport === 'unsupported' ? 'Remove the image or choose an image-capable assistant.' : '';
     const retry = failedDraft.current;
     const unansweredDraft = retry && retry.turn === conversation.at(-1) && !savedRepair && !savedGenerationCheckpoint;
-    const retryCurrent = unansweredDraft && retry.action === action && retry.prompt === prompt &&
+    const retryCurrent = unansweredDraft && !retry.expired && retry.action === action && retry.prompt === prompt &&
         retry.references === references && retry.uploadedImage === uploadedImage && selectedAssistant &&
         retry.assistant === destination(selectedAssistant) && retry.autoApply === autoApply;
     const providerError = !!(error && interruption && !isLoading && !recoveryFailure &&
         !getAiCodingAgentErrorGuidance(error) && !isAiCodingOutputLimitError(error));
     const retryWait = useProviderRetryWait(providerError && retryCurrent ? interruption.until : undefined);
-    const canSend = !localFiles && !reading && !(writeGate && mentionState) && taskSection === 'Conversation' &&
+    const suggestionHint = React.useId();
+    const [suggestionDismissed, setSuggestionDismissed] = useState(false);
+    const latestTurn = conversation.at(-1);
+    useEffect(() => setSuggestionDismissed(false), [taskId, latestTurn]);
+    const suggestion = writeGate && taskVisible && taskSection === 'Conversation' && !prompt &&
+        !suggestionDismissed && !isLoading && selectedAssistant && !error && !blockIncompleteGeneration &&
+        !decision && !manifestApproval && !skillReview && !policy.pending && !composerMode &&
+        !mentionState && !previewDraft && !reviewModels && !references.length && !uploadedImage &&
+        !reading && !localFiles && !attachmentError && !savedRepair && !savedGenerationCheckpoint &&
+        !validationRecovery && !reviewRecovery && !repairRun && !repairBrief && !contextRecovery &&
+        operationSummary?.title !== 'AI Request Stopped'
+        ? suggestedNextMessage({conversation, action, verification: currentVerification,
+            applied: responseApplied, proposal, review: responseIsReviewReport}) : '';
+    const acceptSuggestion = () => {
+        if (!suggestion || promptInputRef.current?.value !== '') return;
+        setSuggestionDismissed(true);
+        setPrompt(suggestion);
+        focusPrompt(suggestion.length);
+    };
+    // Explain and Fix can otherwise send a file with an empty prompt.
+    const canSend = !suggestion && !localFiles && !reading && !(writeGate && mentionState) && taskSection === 'Conversation' &&
         !isLoading && canSubmitPrompt && (!!queueIntent ||
             (!retryWait && !attachmentError && !referenceBlocker && !liveFileTarget.error && !!selectedAssistant));
     const hotkeyConfigs = useMemo(() => ([
@@ -6919,6 +6933,7 @@ ${problemsContext}`);
             const plugin = window.electron.plugin;
             const errors = await validateAiWorkspaceCandidate({
                 files: changes.map(({path, content}) => ({path, content})), workspaceFiles: snapshot,
+                observation: observationContext(currentRequestRef.current, attempt),
                 readWorkspace: getAllProjectFiles, assertActive: assertSnapshotUnchanged,
                 requiredInteractionPaths: currentRequestRef.current?.requiredInteractionPaths || [],
                 checkPublishing: plugin.checkPublishing, typecheck: plugin.typecheck, build: plugin.build,
@@ -6934,16 +6949,16 @@ ${problemsContext}`);
     });
     const requestChanges = () => {
         go('Conversation');
-        if (!prompt.trim()) handleRefine();
+        if (prompt.trim()) return;
+        const report = currentRequestRef.current?.repairReport;
+        if (report && report.phase !== 'ready') setPrompt(repairFeedback(report));
+        else handleRefine();
     };
     const attachSelection = () => {
         const selected = getSelectedCode();
         if (selected) setPrompt(value => [value.trimEnd(), 'Selected code from ' + getCurrentFilePath() + ':\n' + selected].filter(Boolean).join('\n\n'));
     };
     const conversationView = taskSection === 'Conversation';
-    const conversationThreads = useMemo(() => conversation.flatMap((message, index) =>
-        message.role === 'user' && !message.taskOnly ? [{id: conversationThreadId(index), title: taskName(message.content)}] : []),
-    [conversation, conversationThreadId]);
     const reviewView = taskSection === 'Review';
     const reviewable = !!writeGate && (proposal || responseApplied);
     const showingDiff = reviewView && reviewable && changes.length > 0;
@@ -6953,6 +6968,25 @@ ${problemsContext}`);
     const savedFileReplies = useMemo(() => new Set(writeGate ? conversation.filter(message =>
         message.role === 'assistant' && !message.taskOnly && shouldApplyAiResponseToWorkspace(message.content)) : []),
     [conversation, writeGate]);
+    const conversationThreads = useMemo(() => conversationPreviews(conversation, conversationThreadId, savedFileReplies),
+        [conversation, conversationThreadId, savedFileReplies]);
+    const bookmarkThread = index => {
+        const message = conversation[index];
+        if (conversation !== conversationRef.current || message?.role !== 'user' || message.taskOnly) return;
+        const updated = {...message, bookmarked: !message.bookmarked};
+        const next = conversation.with(index, updated);
+        // Preserve retry identity and pending decisions. Saving a bookmark is
+        // not a conversation turn and must not restart a request or clear recovery.
+        if (failedDraft.current?.turn === message) failedDraft.current.turn = updated;
+        conversationRef.current = next;
+        setConversation(next);
+        try {
+            writeHistory(localStorage, historyKey, next);
+            setHistoryWarning('');
+        } catch {
+            setHistoryWarning('Bookmark changes are available only for this session.');
+        }
+    };
     // Keep the assistant's introduction. Structured file bodies belong in the diff.
     const payloadStart = reviewable && changes.length ?
         response?.search(/^[ \t]*(?:###\s+(?:File:\s+)?\/|\x60{3}|\/\/\s*(?:FILE:|SOLUTION\b)|<{7}\s*SEARCH)/im) : -1;
@@ -6970,17 +7004,17 @@ ${problemsContext}`);
         return (
             <div className={styles["ai-coding-agent-panel"]}>
                 <div className={styles["panel-content"]}>
-                    <NonIdealState
-                        icon={<Spinner size={40} />}
-                        title="Loading AI Assistants"
-                        description="Please wait..."
-                    />
+                    <div role="status">
+                        <FdoProgress label="Loading AI assistants"/>Loading AI assistants…
+                    </div>
                 </div>
             </div>
         );
     }
 
     const guidanceEditor = {
+        recoveryReports:repairController?.recoveryReports,
+        repairPolicy:[effectiveRepairSettings(workspace,[]).value],
         assistantId: selectedAssistant?.id,
         withWrite: writeGate && (write => writeGate(taskId, write, () => {
             throw new Error('Another task is changing this workspace. Review guidance again when it finishes.');
@@ -7013,31 +7047,36 @@ ${problemsContext}`);
             void window.electron.aiCodingAgent.memory({op: 'sourceChanged'});
         }}/>;
 
-    // Show message if no assistants available
+    const contracts=writeGate && taskSection==='Agent settings' && policy.page==='Contracts' &&
+        <ContractDesigner key={workspace} getFiles={getAllProjectFiles} workspace={virtualFS.pluginName || workspace}
+            busy={!!(workspaceBusy || isLoading || skillReview || decision)}/>;
+
+    // Private checks are local even before an assistant is configured.
     if (assistants.length === 0) {
+        const localChecks = writeGate && <FdoButton onClick={() => editPolicy('Contracts')}>Design local checks</FdoButton>;
+        const reload = <FdoButton primary loading={refreshingAssistants} onClick={() => reloadAssistants()}>
+            Reload AI assistants
+        </FdoButton>;
         return (
             <div className={styles["ai-coding-agent-panel"]}>
                 <div className={styles["panel-content"]}>
                     {!writeGate && <CodingMemory key={workspace} busy={workspaceBusy} guidance={guidanceEditor} getFiles={getAllProjectFiles}/>}
-                    <FdoEmptyState
-                        icon="warning-sign"
-                        heading="h2" title="Set up the AI Coding Assistant"
-                        description={
-                            <div>
-                                <p>Add an assistant for coding in Settings → AI Assistants, then reload the list here.</p>
-                                {assistantLoadError && <p>{assistantLoadError}</p>}
-                            </div>
-                        }
-                        action={<Button text="Reload AI assistants" icon="refresh" loading={refreshingAssistants}
-                            onClick={() => reloadAssistants()} />}
-                    />
+                    {writeGate && taskSection==='Agent settings' && <SettingsTabs policy={policy} contracts/>}
+                    {contracts || (assistantLoadError ? <>
+                        <FdoNotification intent="danger">{assistantLoadError}</FdoNotification>
+                        <div className={styles['action-buttons']}>{reload}{localChecks}</div>
+                    </> : <FdoEmptyState variant="setup" heading="h2" title="Set up the AI Coding Assistant"
+                        description={<>In <strong>Settings → AI Assistants</strong>, add an assistant for coding.
+                            {' '}Return here and reload the list.{writeGate && ' You can design local checks without a provider.'}</>}
+                        action={<>{reload}{localChecks}</>}
+                    />)}
                 </div>
             </div>
         );
     }
 
     const promptField = (
-                    <div className={classnames(styles["prompt-input-wrap"], !writeGate && isLoading && styles["prompt-running"])}
+                    <div className={classnames(styles["prompt-input-wrap"], suggestion && styles.suggesting, !writeGate && isLoading && styles["prompt-running"])}
                          hidden={!!writeGate && isLoading && (!prompt.trim() || conversation.findLast(message =>
                              message.role === 'user' && !message.taskOnly)?.content === prompt.trim())}>
                         <AssistantInput as={TextArea}
@@ -7056,16 +7095,22 @@ ${problemsContext}`);
                             }}
                             onFocus={writeGate ? undefined : handlePromptCursorActivity}
                             aria-label={writeGate ? promptLabel : undefined}
-                            aria-autocomplete="list"
+                            aria-autocomplete={suggestion ? 'inline' : 'list'}
                             aria-haspopup="listbox"
                             aria-controls={mentionMenuVisible && mentionState.suggestions.length ? mentionListId : undefined}
                             aria-activedescendant={mentionMenuVisible && mentionState.suggestions.length ? fdoOptionId(mentionListId, mentionState.selectedIndex) : undefined}
-                            placeholder={writeGate ? (conversation.length ? "Ask a follow-up or type @ for context…" : "Describe a task or type @ for context…") : promptPlaceholder}
+                            placeholder={suggestion || (writeGate ? (conversation.length ? "Ask a follow-up or type @ for context…" : "Describe a task or type @ for context…") : promptPlaceholder)}
                             fill
                             rows={writeGate ? 1 : 4}
                             readOnly={isLoading || reading}
-                            aria-describedby={mentionMenuVisible ? mentionListId + '-hint' : isLoading && !writeGate ? "prompt-running-hint" : undefined}
+                            aria-describedby={suggestion ? suggestionHint : mentionMenuVisible ? mentionListId + '-hint' : isLoading && !writeGate ? "prompt-running-hint" : undefined}
                         />
+                        {suggestion && <>
+                            <span id={suggestionHint} hidden>Suggestion “{suggestion}”. Press Right Arrow to insert or Escape to dismiss.</span>
+                            <FdoButton variant="quiet" aria-label="Insert suggested message"
+                                aria-keyshortcuts="ArrowRight" title="Insert suggestion (Right Arrow) · Dismiss (Esc)"
+                                onClick={acceptSuggestion}>Use <Icon icon="arrow-right" size={12} aria-hidden="true"/></FdoButton>
+                        </>}
                         {isLoading && !writeGate && <p id="prompt-running-hint" className={styles["prompt-running-hint"]}>
                             Your request is running. You can select and copy the text. Stop the run to edit it.
                         </p>}
@@ -7096,9 +7141,29 @@ ${problemsContext}`);
                         </div>}
                     </div>
     );
-    const emptyThread = !repairRun && !conversation.length && !response && !isLoading && !error;
+    const linked=repairRun || (repairBrief?.attemptId && repairBrief.repairReport ? {
+        title:repairBrief.title,issueNumber:repairBrief.issueNumber,status:'needs_review',repairReport:repairBrief.repairReport,
+    } : null);
+    const activeReport=linked ? linked.repairReport || linked.liveReport :
+        (isLoading && liveRepair?.id===streamingRequestIdRef.current ? liveRepair?.report : currentRequestRef.current?.repairReport);
+    const showRepair=!!writeGate && !!(linked || activeReport);
+    const repairProps=showRepair && {
+        run:linked,report:activeReport,title:issueReviewRecord?.title || linked?.title || repairBrief?.title || taskTitle,
+        running:linked ? linked.status==='running' : isLoading,elapsed:linked ? linked.elapsedMs || activeReport?.balance?.elapsed : requestElapsedMs,
+        applied:linked ? hasRecordedChange(issueReview) && (!linked.attemptId || linked.attemptId===issueReview.attemptId) : responseApplied,
+        closed:linked?.closedIssue || issueReviewRecord?.status==='closed',
+        historical:!!issueReview?.verificationHistorical,stale:linked ? !!linked.stale : stale,
+        onPause:repairRun ? ()=>repairController?.pause?.() : undefined,
+        onStop:repairRun ? ()=>repairController?.stop?.() : handleStopRequest,
+        onReview:(linked ? linked.status==='needs_review' || linked.closedIssue || issueReviewRecord?.status==='closed' : reviewable) ?
+            ()=>{
+                if (repairRun?.status==='needs_review' && !repairBrief?.proposal) onReviewRepairProposal?.(repairRun);
+                go('Review');
+            } : undefined,
+    };
+    const emptyThread = !showRepair && !repairRun && !conversation.length && !response && !isLoading && !error;
     const dialogsVisible = taskActive && taskVisible;
-    const showFloatingProgress = taskActive && (conversationView || reviewView) && isLoading && eventDocument !== document;
+    const showFloatingProgress = !showRepair && taskActive && (conversationView || reviewView) && isLoading && eventDocument !== document;
     const activityTimeline = hasActivity && <>
         <AiCodingActivity entries={operations} running={isLoading}
             highlightActive={!decision && !skillReview && !error && !!activityEntries.at(-1)?.metadata.operation}
@@ -7163,13 +7228,10 @@ ${problemsContext}`);
                             }
                         }}/>
                 <AiUsagePopover surface="coding" />
-                <Button
-                    size="small"
-                    disabled={isLoading}
-                    onClick={() => setIsResetConversationOpen(true)}
-                >
+                <FdoButton disabled={isLoading} onClick={() => setIsResetConversationOpen(true)}>
+                    <FdoIcon name="conversationReset" size={16}/>
                     {taskId === initialTask ? 'Reset workspace conversation' : 'Reset task conversation'}
-                </Button>
+                </FdoButton>
                 <div className={styles["panel-header-tags"]}>
                     <Tag minimal intent="success">
                         Plugin Scope Only
@@ -7181,33 +7243,27 @@ ${problemsContext}`);
             </div>}
 
             <div className={classnames(styles["panel-content"], writeGate && emptyThread && conversationView && styles.newConversation)}>
-            {repairBrief?.issueNumber && !reviewView && !repairRun && onBackToIssue && <div className={styles.returnBar}>
-                <FdoButton onClick={onBackToIssue}><Icon icon="arrow-left" size={13} aria-hidden="true"/>
-                    Back to issue #{repairBrief.issueNumber}
-                </FdoButton>
-            </div>}
-            {repairRun && (!reviewView || !issueReviewRecord) && <PluginIssueRepairTask
-                run={repairRun}
-                issue={{id: repairRun.issueId, number: repairRun.issueNumber}}
-                onPause={() => repairController?.pause?.()}
-                onStop={() => repairController?.stop?.()}
-                onResume={options => repairController?.resume?.(options)}
-                onFreshBrief={onBackToIssue} applied={issueReview?.proposalState === 'applied'}
-                onReviewContext={() => repairController?.reviewContext?.()}
-                onAnswer={text => repairController?.answer?.(text)}
-                onDiscard={() => repairController?.discardProposal?.()}
-                onReviewProposal={run => {
-                    onReviewRepairProposal?.(run);
-                    go('Review');
-                }}
-                onBackToIssue={onBackToIssue}/>}
+                {writeGate && conversationView && <ConversationThreadMarkers threads={conversationThreads} panelRef={panelContentRef}
+                    onBookmark={bookmarkThread} working={isLoading}
+                    onSelect={id => {
+                        const panel = panelContentRef.current;
+                        const target = panel?.ownerDocument.getElementById(id);
+                        if (!target || !panel.contains(target)) return;
+                        if (panel.clientHeight) panel.scrollTop += target.getBoundingClientRect().top - panel.getBoundingClientRect().top - 16;
+                        else target.scrollIntoView?.({block: 'start'});
+                    }}/>}
+            {repairBrief?.issueNumber && !reviewView && !executionView && !conversationView && onBackToIssue &&
+                <FdoButton onClick={onBackToIssue}>Back to issue #{repairBrief.issueNumber}</FdoButton>}
             {writeGate && (executionView || activityView) && <div className={styles.returnBar}>
-                <FdoButton onClick={() => go('Conversation')}><Icon icon="arrow-left" size={13} aria-hidden="true"/>
+                <FdoButton data-execution-back="" onClick={() => go('Conversation')}><Icon icon="arrow-left" size={13} aria-hidden="true"/>
                     Back to conversation
                 </FdoButton>
+                {executionView && repairBrief?.issueNumber && onBackToIssue &&
+                    <FdoButton onClick={onBackToIssue}>Back to issue #{repairBrief.issueNumber}</FdoButton>}
             </div>}
-            {writeGate && taskSection === 'Agent settings' && <SettingsTabs policy={policy}/>}
-            {writeGate && taskSection === 'Agent settings' && !settingsView && <AssistantSettings policy={policy}
+            {writeGate && taskSection === 'Agent settings' && <SettingsTabs policy={policy} contracts/>}
+            {contracts}
+            {writeGate && taskSection === 'Agent settings' && !settingsView && policy.page!=='Contracts' && <AssistantSettings policy={policy}
                 workspace={virtualFS.pluginName || workspace} task={taskTitle} readOnly={action === 'explain'} busy={isLoading}/>}
             {setupView && <NewTask queuePreview={!!queueIntent} goal={prompt} setGoal={setPrompt} action={action} setAction={setAction}
                 autoApply={autoApply} setAutoApply={setAutoApply} files={getAllProjectFiles()} path={getCurrentFilePath()}
@@ -7232,7 +7288,8 @@ ${problemsContext}`);
                         eventDocument,
                     })}>Save as issue</FdoButton>)}
             </>}
-            {executionView && <Execution entries={activityEntries} running={isLoading} approval={retryApproval}
+            {executionView && showRepair && <RepairExecution {...repairProps} onContext={()=>go('Context')}/>}
+            {executionView && !showRepair && <Execution entries={activityEntries} running={isLoading} approval={retryApproval}
                 stopped={operationSummary?.title === 'AI Request Stopped'} pending={!!(skillReview || decision || manifestApproval || policy.pending)}
                 stage={progressStage} status={streamStatus} elapsed={runProfile || isLoading ? requestElapsedMs : null} error={error}
                 summary={unfinished ? unfinishedSummary : restoredApplied ? {title: 'Changes applied', message: 'Saved in snapshot ' + conversation.at(-1).appliedSnapshot} : operationSummary}
@@ -7246,12 +7303,30 @@ ${problemsContext}`);
                 {candidateReport && <CandidateReport report={candidateReport}/>}
                 {repairNotice && <p>{repairNotice.message}</p>}
             </Execution>}
-            {reviewView && repairBrief?.issueNumber && issueReviewRecord && <PluginIssueReview
+            {reviewView && repairBrief?.issueNumber && !issueReviewRecord && <section aria-label="Staged proposal">
+                <p>Issue verification unavailable. Return to the issue to check the current attempt.</p>
+                {onBackToIssue && <FdoButton onClick={onBackToIssue}>Back to issue #{repairBrief.issueNumber}</FdoButton>}
+                {response && <SavedFileReply content={response}/>}
+            </section>}
+            {reviewView && repairBrief?.issueNumber && issueReviewRecord && <PluginIssueReview repairPolicy={guidanceEditor.repairPolicy}
                 getFiles={getAllProjectFiles}
                 issue={issueReviewRecord}
                 session={issueReview}
+                repairReport={repairRun?.attemptId === repairBrief.attemptId
+                    ? repairRun?.repairReport : repairBrief.repairReport}
                 controller={issueReviewController.current}
                 attempt={{id: repairBrief.attemptId, status: issueReviewRecord.attempts?.at(-1)?.status || 'completed'}}
+                verifyIndependent={async () => {
+                    const run=repairController?.lookup?.(repairBrief.attemptId);
+                    const evidence=run?.repairReport?.independent;
+                    if (run?.repairReport) await repairController.validateForReview(run,false);
+                    if (run?.repairReport || repairBrief.repairReport) {
+                        const reference=evidence || repairBrief.repairReport?.independent;
+                        await gatewayTask({op:'checkIndependent', issueAttempt:repairBrief.attemptId,repairPolicy:run?.repairPolicy,
+                            reviewRevision:(run?.repairReport || repairBrief.repairReport)?.presented?.revision,
+                            expectedRevision:reference?.reason==='absent' ? undefined : reference?.revision});
+                    }
+                }}
                 onBackToIssue={onBackToIssue}
                 queueLabel={queueLabel} onViewQueue={onQueuePreview}
                 nextIssue={nextReviewIssue}
@@ -7302,12 +7377,14 @@ ${problemsContext}`);
                 onDiscard={() => updatePendingFiles({files: [], activePath: '', status: 'stopped'})}
             />}
             {reviewView && reviewable && !repairBrief?.issueNumber && <ChangeReview changes={changes}
-                stale={stale} applied={responseApplied} ready={proposal && !checkingProposal} onRevise={requestChanges}
+                stale={stale} applied={responseApplied} ready={proposal && !checkingProposal &&
+                    (!currentRequestRef.current?.repairReport || currentRequestRef.current.repairReport.phase === 'ready')} onRevise={requestChanges}
                 onDiscard={() => {clearResponse(); go('Conversation');}}
                 onCheck={proposal && changes.length && !workspaceBusy && !validationRecovery ? checkProposal : null}
                 checkStatus={checkStatus} onApply={workspacePlan ? handleExecutePlan : handleApplyResponse}
                 onCopy={workspacePlan ? handleCopyPlan : null}
                 onRestore={responseApplied && restorePointRef.current && !workspaceBusy ? undo : null}>
+                {!responseApplied && !stale && <RepairChecks report={currentRequestRef.current?.repairReport}/>}
                 {response && !showingDiff && <FdoMarkdown content={response}/>}
                 {currentReports.length > 0 && <FdoDisclosure defaultOpen resetKey={reviewView} className={styles.reviewChecks}
                     data-testid="workspace-verification-report" summary={<>Verification · {currentReports.length} {currentReports.length === 1 ? 'attempt' : 'attempts'}</>}>
@@ -7321,7 +7398,7 @@ ${problemsContext}`);
             {writeGate && emptyThread && conversationView && !mentionMenuVisible && !previewDraft && <ConversationStart file={liveFileTarget.path}
                 onFocus={() => promptInputRef.current?.focus()} onReview={handleWorkspaceReview} disabled={!selectedAssistant || reading || !!attachmentError || !!referenceBlocker}/>}
             {activityView && isLoading && requestProgress}
-            {activityView && !hasActivity && !isLoading && <FdoEmptyState icon="timeline-events" title="No activity yet"
+            {activityView && !hasActivity && !isLoading && <FdoEmptyState variant="list" icon="timeline-events" title="No activity yet"
                 description="Run a request in Conversation to see its progress and verification results here."/>}
             {(!writeGate || activityView) && !showFloatingProgress && activityTimeline}
             {activityView && (repairRun?.status === 'running' || (isLoading && repairBrief)) && <Button text="Pause" icon="pause" onClick={handlePauseRequest}/>}
@@ -7329,14 +7406,6 @@ ${problemsContext}`);
             <div className={styles.taskSection} hidden={!conversationView}>
             {(!writeGate || conversation.length > 0 || historyWarning) && <section aria-label="Conversation history" data-testid="ai-conversation-history" className={styles["conversation-history"]}>
 
-                {writeGate && <ConversationThreadMarkers threads={conversationThreads} panelRef={panelContentRef}
-                    onSelect={id => {
-                        const panel = panelContentRef.current;
-                        const target = panel?.ownerDocument.getElementById(id);
-                        if (!target || !panel.contains(target)) return;
-                        if (panel.clientHeight) panel.scrollTop += target.getBoundingClientRect().top - panel.getBoundingClientRect().top - 16;
-                        else target.scrollIntoView?.({block: 'start'});
-                    }}/>}
                 <FdoDisclosure className={styles['request-help']} defaultOpen={!!writeGate || eventDocument === document} hideTrigger={!!writeGate} summary={<>Conversation history{conversation.length ? ` (${conversation.length})` : ''}</>}>
                 <p hidden={!!writeGate} className={styles["conversation-note"]}>FDO keeps this plugin’s chat on this computer so you can return to it later. Recent messages are sent to your selected AI assistant with follow-up requests.</p>
                 {historyWarning && <Callout intent="warning">{historyWarning}</Callout>}
@@ -7512,27 +7581,12 @@ ${problemsContext}`);
 
                 {smartModeGuidance && !mentionMenuVisible && (
                     <FdoDisclosure className={styles['request-help']} resetKey={smartModeGuidance.intent} defaultOpen={eventDocument === document || ['warning', 'danger'].includes(smartModeGuidance.intent)} summary={<>{writeGate ? 'Agent guidance' : 'Smart Mode guidance'}</>}>
-                    <Callout
-                        intent={smartModeGuidance.intent}
-                        icon={smartModeGuidance.icon}
-                        className={styles["smart-mode-guidance"]}
-                    >
-                        <strong>{smartModeGuidance.title}</strong>
-                        <div className={styles["smart-mode-guidance-grid"]}>
-                            <div className={styles["smart-mode-guidance-item"]}>
-                                <span className={styles["smart-mode-guidance-label"]}>Likely behavior</span>
-                                <span>{smartModeGuidance.predictedIntent}</span>
-                            </div>
-                            <div className={styles["smart-mode-guidance-item"]}>
-                                <span className={styles["smart-mode-guidance-label"]}>Selection</span>
-                                <span>{smartModeGuidance.selectionMode}</span>
-                            </div>
-                            <div className={styles["smart-mode-guidance-item"]}>
-                                <span className={styles["smart-mode-guidance-label"]}>Expected result</span>
-                                <span>{smartModeGuidance.expectedResult}</span>
-                            </div>
-                        </div>
-                    </Callout>
+                        <FdoGuidance title={smartModeGuidance.title} intent={smartModeGuidance.intent} icon={smartModeGuidance.icon}
+                            items={[
+                                ['Likely behavior',smartModeGuidance.predictedIntent],
+                                ['Selection',smartModeGuidance.selectionMode],
+                                ['Expected result',smartModeGuidance.expectedResult],
+                            ]}/>
                     </FdoDisclosure>
                 )}
 
@@ -7609,29 +7663,22 @@ ${problemsContext}`);
                 {writeGate && liveFileTarget.error && <Callout intent="warning">{liveFileTarget.error}</Callout>}
                 {selectionGuidance && (!writeGate || ['warning', 'danger'].includes(selectionGuidance.intent)) && !mentionMenuVisible && (
                     <FdoDisclosure className={styles['request-help']} resetKey={selectionGuidance.intent} defaultOpen={eventDocument === document || ['warning', 'danger'].includes(selectionGuidance.intent)} summary="Code selection guidance">
-                    <Callout
-                        intent={selectionGuidance.intent}
-                        icon={selectionGuidance.icon}
-                        className={styles["selection-guidance"]}
-                    >
-                        <strong>{selectionGuidance.title}</strong>
-                        <div className={styles["selection-guidance-text"]}>
+                        <FdoGuidance title={selectionGuidance.title} intent={selectionGuidance.intent} icon={selectionGuidance.icon}>
                             {selectionGuidance.message}
-                        </div>
-                    </Callout>
+                        </FdoGuidance>
                     </FdoDisclosure>
                 )}
 
                 {intentHint && !mentionMenuVisible && (
-                    <Callout intent={liveCreateProjectFiles ? "success" : "primary"} icon={liveCreateProjectFiles ? "document" : "predictive-analysis"} className={styles["intent-hint"]}>
+                    <FdoGuidance intent={liveCreateProjectFiles ? "success" : "primary"} icon={liveCreateProjectFiles ? "document" : "predictive-analysis"}>
                         {intentHint}
-                    </Callout>
+                    </FdoGuidance>
                 )}
 
                 {showLiveIssueDiagnosis && !mentionMenuVisible && (
-                    <Callout intent="warning" icon="diagnosis" className={styles["intent-hint"]}>
+                    <FdoGuidance intent="warning" icon="diagnosis">
                         {liveIssueScope.summary}
-                    </Callout>
+                    </FdoGuidance>
                 )}
 
             </div>
@@ -7675,7 +7722,7 @@ ${problemsContext}`);
 
                 <FdoDisclosure className={styles['request-help']} defaultOpen={eventDocument === document} summary="Keyboard shortcuts">
                 {!mentionMenuVisible && (
-                <Callout intent="primary" icon="key-command" className={styles["shortcut-hint"]}>
+                <FdoGuidance intent="primary" icon="key-command">
                     <div className={styles["shortcut-list"]}>
                         <span className={styles["shortcut-item"]}><KeyComboTag combo={shortcutCombos.submit} /> submit</span>
                         <span className={styles["shortcut-item"]}><KeyComboTag combo={shortcutCombos.stop} /> stop</span>
@@ -7685,7 +7732,7 @@ ${problemsContext}`);
                         <span className={styles["shortcut-item"]}><KeyComboTag combo={shortcutCombos.execute} /> {writeGate ? 'review plan' : 'execute plan'}</span>
                         <span className={styles["shortcut-item"]}><KeyComboTag combo={shortcutCombos.clear} /> clear</span>
                     </div>
-                </Callout>
+                </FdoGuidance>
                 )}
 
                 </FdoDisclosure>
@@ -7734,14 +7781,14 @@ ${problemsContext}`);
                         fill
                         title={shortcutCombos.submit}
                     />}
-                    {(repairRun?.status === 'running' || (isLoading && !checkingProposal && repairBrief)) && (
+                    {!showRepair && (repairRun?.status === 'running' || (isLoading && !checkingProposal && repairBrief)) && (
                         <Button
                             text="Pause"
                             icon="pause"
                             onClick={handlePauseRequest}
                         />
                     )}
-                    {(repairRun?.status === 'running' || (isLoading && !checkingProposal && (!writeGate || reviewView))) && (
+                    {!showRepair && (repairRun?.status === 'running' || (isLoading && !checkingProposal && (!writeGate || reviewView))) && (
                         <Button
                             intent="danger"
                             text="Stop"
@@ -7885,7 +7932,7 @@ ${problemsContext}`);
 
                 {writeGate && conversationView && operationSummary?.title === 'Explanation Ready' && !error ?
                     <div className={styles.readOnlyReply}><Icon icon="shield" size={13}/><span>Explanation Ready</span> · Read only</div> :
-                    operationSummary && !(providerError && operationSummary.message === error) && (!writeGate || error || operationSummary.intent === 'warning' ||
+                    !(showRepair && conversationView) && operationSummary && !(providerError && operationSummary.message === error) && (!writeGate || error || operationSummary.intent === 'warning' ||
                         operationSummary.intent === 'danger' || (!reviewable && operationSummary.title !== 'Answer Ready')) && (
                     <div className={styles["operation-summary"]}
                         data-testid={error && !recoveryFailure && operationSummary.message === error ? "ai-coding-error" : undefined}
@@ -7925,7 +7972,16 @@ ${problemsContext}`);
                     </Callout>
                 )}
 
-                {response && (!writeGate || conversationView) && (
+                {showRepair && <div hidden={!conversationView}>
+                    <RepairActivity key={linked?.attemptId || repairBrief?.attemptId || runId} {...repairProps}
+                        onExecution={()=>{repairReturn.current=true;go('Agent execution');}}
+                        onResume={options=>repairController?.resume?.(options)} onContext={()=>repairController?.reviewContext?.()}
+                        onBack={linked ? onBackToIssue : undefined} onFresh={onBackToIssue}
+                        onAnswer={!decision ? repairController?.answer : undefined}
+                        onDiscard={repairRun ? ()=>repairController?.discardProposal?.() : undefined}
+                        waiting={decision || skillReview ? 'Waiting for your review' : undefined}/>
+                </div>}
+                {!showRepair && response && (!writeGate || conversationView) && (
                     <div className={styles["response-container"]}>
                         {writeGate ? <div className={styles.agentLine}><AssistantMark size={19}/><strong>FDO</strong><small>Assistant</small></div> : <h4>Response:</h4>}
                         {!isLoading && <ReplyModels models={conversation.at(-1)?.role === 'assistant' &&
@@ -7945,17 +8001,17 @@ ${problemsContext}`);
                             </div>}
                     </div>
                 )}
-                {writeGate && conversationView && !showFloatingProgress && !contextLimited && !providerError && (isLoading || response || responseApplied || hasActivity) &&
+                {!showRepair && writeGate && conversationView && !showFloatingProgress && !contextLimited && !providerError && (isLoading || response || responseApplied || hasActivity) &&
                     <Handoff running={isLoading} stage={progressStage} changes={changes} ready={proposal} applied={responseApplied} stale={stale}
                         appliedLabel={operationSummary?.resumed ? operationSummary.title : undefined}
                         report={currentVerification} memory={contextReport?.items?.length || 0} go={go} hasActivity={hasActivity}/>}
-                {writeGate && conversationView && response && !isLoading && !proposal && !contextLimited &&
+                {!showRepair && writeGate && conversationView && response && !isLoading && !proposal && !contextLimited &&
                     <div className={styles.replyActions}>
                         {responseIsReviewReport && <FdoButton onClick={() => handleWorkspaceReview(false)}>Review again</FdoButton>}
                         <FdoButton title={shortcutCombos.refine} onClick={handleRefine}><Icon icon="chat" size={12}/>Refine Response</FdoButton>
                         <FdoButton title={shortcutCombos.clear} onClick={clearResponse}>Clear</FdoButton>
                     </div>}
-                {(!writeGate ? !response : reviewView && !reviewable) && !error && !isLoading && (
+                {(!writeGate ? !response : reviewView && !reviewable && !repairBrief?.issueNumber) && !error && !isLoading && (
                     <FdoEmptyState
                         icon="code"
                         title={reviewView ? 'Nothing to review yet' : 'AI Coding Assistant'}
@@ -7964,19 +8020,12 @@ ${problemsContext}`);
                 )}
             </div>
             </div>
-            {writeGate && conversationView && showLatest && <div className={styles.jumpLatest}>
-                <FdoButton onClick={() => { jumpToLatest(); panelContentRef.current?.focus({preventScroll: true}); }}>
-                    <Icon icon="arrow-down" size={13} aria-hidden="true"/> Jump to latest
-                </FdoButton>
-            </div>}
-            <Alert
-                isOpen={dialogsVisible && isResetConversationOpen}
-                intent="warning"
-                icon="trash"
-                cancelButtonText="Cancel"
-                confirmButtonText="Reset conversation"
-                canEscapeKeyCancel
-                canOutsideClickCancel
+            {writeGate && conversationView && <ConversationTail away={showLatest}
+                working={(isLoading || repairRun?.status==='running') && !decision && !skillReview && !manifestApproval && !policy.pending}
+                onJump={() => { jumpToLatest(); panelContentRef.current?.focus({preventScroll: true}); }}/>}
+            <FdoConfirmation isOpen={dialogsVisible && isResetConversationOpen} destructive outsideCancel
+                icon="conversationReset" confirm="Reset conversation"
+                title={taskId === initialTask ? 'Reset workspace conversation?' : 'Reset task conversation?'}
                 onCancel={() => setIsResetConversationOpen(false)}
                 onConfirm={() => {
                     resetActivity();
@@ -8002,23 +8051,22 @@ ${problemsContext}`);
                     setIsResetConversationOpen(false);
                 }}
             >
-                <p>
-                    {writeGate ? "This removes only this task’s saved conversation from this device." : "This removes the saved AI conversation for the current plugin workspace from this device."}
-                    It does not delete files, snapshots, or provider-side data.
-                </p>
-            </Alert>
+                <p>{writeGate ? 'This clears the saved messages and current draft for this task on this device.'
+                    : 'This removes the saved AI conversation for the current plugin workspace from this device.'}</p>
+                <small>Files, snapshots and provider history stay unchanged.</small>
+            </FdoConfirmation>
             <RunApproval policy={policy} active={dialogsVisible} onEdit={() => editPolicy(policy.value.mode === 'solo' ? 'Autonomy' : 'Collaboration')}/>
-            {dialogsVisible && manifestApproval && <Alert isOpen icon="document" intent="primary"
-                confirmButtonText="Include /package.json" cancelButtonText="Keep files unchanged"
-                canEscapeKeyCancel onConfirm={() => finishManifestApproval(true)} onCancel={() => finishManifestApproval(false)}>
-                <strong>Include /package.json in this repair?</strong>
+            {dialogsVisible && manifestApproval && <FdoConfirmation isOpen
+                title="Include /package.json in this repair?"
+                confirm="Include /package.json" cancel="Keep files unchanged"
+                onConfirm={() => finishManifestApproval(true)} onCancel={() => finishManifestApproval(false)}>
                 <p>The registry requires an update to <code>fdo.compatibility.features</code>. This may exclude older hosts.</p>
                 {manifestApproval.move && <p>Move the existing <code>fdo.features</code> requirements into the compatibility list.</p>}
                 {manifestApproval.additions.length > 0 && <p>Add <code>{manifestApproval.additions.join(', ')}</code>.</p>}
                 <ul>{manifestApproval.evidence.map(({feature, location}) =>
                     <li key={feature}><code>{feature}</code> used at <code>{location}</code></li>)}</ul>
                 <p>FDO will validate both changes together. This grants no permissions. Declining leaves all files unchanged.</p>
-            </Alert>}
+            </FdoConfirmation>}
             {decision && <AiCodingDecisionDialog visible={dialogsVisible} key={decision.decisionId} eventDocument={eventDocument} decision={decision} generation={fileProgress}
                 onAnswer={answerDecision} onStop={handleStopRequest}/>}
             <FdoDialog isOpen={dialogsVisible && !!skillReview} title={skillReview?.proposal ? "Fix plugin guide draft" : "Review plugin guide"} canEscapeKeyClose={false} canOutsideClickClose={false} isCloseButtonShown={false} className={styles["guide-review-dialog"]}>
@@ -8103,6 +8151,15 @@ ${problemsContext}`);
             selection={liveSelectedCode} attachSelection={attachSelection}
             onKeyDown={event => {
                 if (event.nativeEvent.isComposing || event.keyCode === 229) return;
+                if (suggestion && event.target === promptInputRef.current && !event.shiftKey &&
+                    !event.ctrlKey && !event.metaKey && !event.altKey && !event.repeat &&
+                    (event.key === 'ArrowRight' || event.key === 'Escape')) {
+                    event.preventDefault();
+                    event.stopPropagation();
+                    if (event.key === 'ArrowRight') acceptSuggestion();
+                    else setSuggestionDismissed(true);
+                    return;
+                }
                 if (event.target === promptInputRef.current && event.key === 'Enter' && !event.shiftKey &&
                     !event.ctrlKey && !event.metaKey && !event.altKey && !mentionMenuVisible) {
                     event.preventDefault();

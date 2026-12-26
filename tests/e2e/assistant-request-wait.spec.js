@@ -3,6 +3,7 @@ const {launchElectronApp, closeElectronApp} = require('./helpers/electronApp');
 const {waitForAssistantUiToSettle, createLiveAiTimeoutMonitor} = require('./helpers/assistantRequestWait.cjs');
 
 test('validated progress extends both the real Playwright deadline and assistant wait', async ({}, testInfo) => {
+  const originalTimeout = testInfo.timeout;
   const startedAt = Date.now();
   const app = await launchElectronApp(electron, {isolatedUserDataDir: true});
   try {
@@ -22,7 +23,12 @@ test('validated progress extends both the real Playwright deadline and assistant
       readBudget: async () => ({timeoutExtensionMs: 3000, validatedFiles: 1}),
     })});
     expect(testInfo.timeout).toBe(initialTimeout + 3000);
-  } finally { await closeElectronApp(app); }
+  } finally {
+    // The short deadline tests the request monitor. Electron shutdown uses
+    // the normal test timeout, including when the request assertion fails.
+    testInfo.setTimeout(originalTimeout);
+    await closeElectronApp(app);
+  }
 });
 
 test('assistant wait handles partial replies, fast results, errors, deadlines and closed pages', async () => {
@@ -79,12 +85,15 @@ test('assistant wait handles partial replies, fast results, errors, deadlines an
 test('cleanup terminates its Electron process when the automation close path is lost', async () => {
   const app = await launchElectronApp(electron, {isolatedUserDataDir: true});
   const child = app.process();
+  let closed = false;
+  child.once('close', () => {closed = true;});
   try {
     // Model the observed failure: no Playwright pages, but Electron is alive.
     await closeElectronApp({windows: () => [], process: () => child,
       close: async () => { throw new Error('Browser connection closed'); }});
     expect(child.exitCode !== null || child.signalCode !== null).toBe(true);
   } finally { await closeElectronApp(app); }
+  expect(closed).toBe(true);
 });
 
 test('live GUI power guard uses the native API and releases its assertion', async () => {

@@ -963,6 +963,9 @@ test('a new unstyled button can create its own named class and immediately enter
         await visual.getByLabel('Add component', {exact: true}).selectOption('button');
         await visual.getByRole('button', {name: 'Preview addition', exact: true}).click();
         await visual.getByRole('button', {name: 'button · New button', exact: true}).click();
+        const inserted = frame.getByRole('button', {name: 'New button', exact: true});
+        await expect(inserted).toHaveCSS('border-radius', '8px');
+        await expect(inserted).toHaveCSS('background-color', 'rgb(25, 37, 49)');
         await visual.getByText('Create a new class', {exact: true}).click();
         const disclosure = visual.locator('summary').filter({hasText: 'Create a new class'});
         await disclosure.focus();
@@ -1271,7 +1274,7 @@ test('minimum and range rules preview boundaries and preserve overlapping CSS th
         await minimum.press('Enter');
         const context = visual.getByLabel('Responsive rule', {exact: true});
         await expect(context).toHaveValue('min:768');
-        await expect.poll(() => frame.locator('body').evaluate(() => innerWidth)).toBe(768);
+        await expect(async () => expect(await frame.locator('body').evaluate(() => innerWidth)).toBe(768)).toPass({timeout:5000});
         await chooseCssProperty(visual, 'padding');
         await visual.getByLabel('CSS value', {exact: true}).fill('11px');
         await visual.getByLabel('CSS value', {exact: true}).press('Enter');
@@ -1293,7 +1296,7 @@ test('minimum and range rules preview boundaries and preserve overlapping CSS th
         const picker = visual.getByRole('combobox', {name: 'CSS property', exact: true});
         await expect(picker).toBeFocused();
         await expect(context).toHaveValue('range:600:900');
-        await expect.poll(() => frame.locator('body').evaluate(() => innerWidth)).toBe(750);
+        await expect(async () => expect(await frame.locator('body').evaluate(() => innerWidth)).toBe(750)).toPass({timeout:5000});
         await chooseCssProperty(visual, 'color');
         await visual.getByLabel('CSS value', {exact: true}).fill('#ff00ff');
         await visual.getByLabel('CSS value', {exact: true}).press('Enter');
@@ -1826,15 +1829,17 @@ test('CSS length controls preserve expressions until chosen, isolate responsive 
         await expect(visual.getByLabel('CSS value', {exact: true})).toHaveValue('1.5rem');
         await expect(frame.locator('[data-role="run"]')).toHaveCSS('padding-top', '16px');
         await length.press('Enter');
+        // Applying a draft replaces the entire iframe. Resolve the current frame on every attempt.
         const paddingInRem = () => frame.locator('[data-role="run"]').evaluate(node =>
             Number.parseFloat(getComputedStyle(node).paddingTop) / Number.parseFloat(getComputedStyle(document.documentElement).fontSize));
-        await expect.poll(paddingInRem).toBe(1.5);
+        const expectPadding = () => expect(async () => expect(await paddingInRem()).toBe(1.5)).toPass({timeout: 5000});
+        await expectPadding();
         await visual.getByRole('button', {name: 'Undo', exact: true}).click();
         await expect(frame.locator('[data-role="run"]')).toHaveCSS('padding-top', '16px');
         await expect(length).toHaveValue('16');
         await expect(visual.getByLabel('Unit', {exact: true})).toHaveValue('px');
         await visual.getByRole('button', {name: 'Redo', exact: true}).click();
-        await expect.poll(paddingInRem).toBe(1.5);
+        await expectPadding();
         await expect(visual.getByLabel('Draft changes')).toContainText('2 changed files');
         expect(await editor.evaluate(() => window.__editorTestApi.getFileContent('/styles.css'))).toBe(originalCss);
         await length.scrollIntoViewIfNeeded();
@@ -1860,7 +1865,7 @@ test('CSS length controls preserve expressions until chosen, isolate responsive 
         await chooseCssProperty(visual, 'padding');
         await expect(visual.getByLabel('Length', {exact: true})).toHaveValue('1.5');
         await expect(visual.getByLabel('Unit', {exact: true})).toHaveValue('rem');
-        await expect.poll(paddingInRem).toBe(1.5);
+        await expectPadding();
     } finally {await closeElectronApp(app);}
 });
 
@@ -2577,8 +2582,15 @@ test('Live UI assigns framework classes, adds single-line inputs and switches em
         await visual.locator('summary').filter({hasText:'Class names'}).click();
         await visual.getByLabel('Class names',{exact:true}).fill('pure-button pure-button-primary');
         await visual.getByRole('button',{name:'Preview class names',exact:true}).click();
-        await expect(frame.getByRole('button',{name:'New button',exact:true})).toHaveClass(/pure-button-primary/);
-        await expect.poll(()=>frame.getByRole('button',{name:'New button',exact:true}).evaluate(node=>getComputedStyle(node).backgroundColor)).toBe('rgb(0, 120, 231)');
+        const button=frame.getByRole('button',{name:'New button',exact:true});
+        await expect(button).toHaveClass(/pure-button-primary/);
+        await expect(button).toBeDisabled();
+        for (const colorScheme of ['light','dark']) {
+            await visual.emulateMedia({colorScheme});
+            await expect.poll(()=>button.evaluate(node=>node.ownerDocument.defaultView.matchMedia('(prefers-color-scheme: dark)').matches)).toBe(colorScheme==='dark');
+            await expect(button).toHaveCSS('background-color','rgb(0, 120, 231)');
+            await expect(frame.getByRole('button',{name:'Refresh status',exact:true})).toHaveCSS('background-color','rgb(0, 117, 104)');
+        }
         // Source remains unchanged until Apply.
         expect(await editor.evaluate(()=>window.__editorTestApi.getFileContent('/render.tsx'))).toBe(original);
         await frame.getByRole('textbox',{name:'New text input',exact:true}).click();
@@ -2592,6 +2604,9 @@ test('Live UI assigns framework classes, adds single-line inputs and switches em
         await expect(frame.locator('textarea[aria-label="New text input"]')).toHaveCount(1);
         await visual.getByRole('button',{name:'Redo',exact:true}).click();
         await expect(frame.locator('input[aria-label="New text input"]')).toHaveCount(1);
+        await expect(frame.locator('input[aria-label="New text input"]')).toHaveAttribute('type','text');
+        await expect(button).toHaveCSS('background-color','rgb(0, 120, 231)');
+        expect(await editor.evaluate(()=>window.__editorTestApi.getFileContent('/render.tsx'))).toBe(original);
         const screenshot=test.info().outputPath('element-basics.png');await visual.screenshot({path:screenshot,animations:'disabled'});
         await test.info().attach('Class names and input types',{path:screenshot,contentType:'image/png'});
         await visual.getByRole('button',{name:'Apply to workspace',exact:true}).click();

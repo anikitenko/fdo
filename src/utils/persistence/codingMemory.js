@@ -1,3 +1,4 @@
+import {lessonDecision,lessonReview} from '../ai/gateway/verifiedLessons';
 import {issueLearning} from './pluginIssueLearning';
 import {engineeringLibrary, libraryCommands, libraryView} from './engineeringLibrary';
 import {randomUUID} from 'node:crypto';
@@ -25,6 +26,9 @@ const version = {token: z.uuid().nullable()};
 const target = {...version, id: z.uuid()};
 const command = z.discriminatedUnion('op', [
     ...outcomeCommands,
+    z.strictObject({op:z.literal('reviewRepairLesson'),...target,files:outcomeFiles,
+        repairPolicy:z.array(z.unknown()).max(3).optional(),verification:z.string().length(64),
+        decision:lessonDecision,correction:z.string().trim().max(320)}),
     ...libraryCommands(target, outcomeFiles),
     ...capacityCommands(version),
     z.strictObject({op: z.literal('linkGuidance'), ...target}),
@@ -53,6 +57,7 @@ const revision = z.strictObject({
     restoredFrom: z.int().positive().optional(), updated: z.int().nonnegative(),
 });
 const envelope = z.strictObject({
+    lessonReview:lessonReview.optional(),
     reviews: z.array(z.strictObject({revision: z.int().positive(), updated: z.int().nonnegative(),
         action: z.enum(['private', 'reopened', 'applied', 'reversed'])})).max(16).optional(),
     guides: guideSchema.optional(),
@@ -142,18 +147,35 @@ export function createCodingMemory(client, services) {
             const state = await read(scope);
             const projection = issueLearning(state, {services, receipt, policy:registryPolicyRevision,
                 files:data.files, assistantId:data.assistantId});
-            if (op === 'issueLearning') return projection;
-            const verified = new Set(projection.lessons?.filter(item => item.verified).map(item => item.entryId));
+            if (op === 'issueLearning') {
+                library.observe(scope,state,projection,receipt,data.files);
+                return projection;
+            }
+            const verified = new Set(projection.lessons?.filter(item => item.verified && !['rejected','restricted'].includes(item.engineering?.decision)).map(item => item.entryId));
             return {hints:regressionHints(state, data, verified)};
         }
         if (op === 'captureState') return client.request(op, {scope});
         if (data.capture) return record(scope, data, receipt);
         if (op === 'read') return read(scope);
         let result;
-        if (['subscribe', 'lessonPreview', 'cancelLesson', 'publishLesson', 'withdrawLesson'].includes(op)) {
+        if (op==='reviewRepairLesson') {
+            const state=await read(scope);
+            if (!state.enabled || !state.capture || state.error || token!==state.token) return {error:conflict};
+            const entry=state.entries.find(item=>item.id===id);
+            const projection=issueLearning(state,{services,receipt,files:data.files,policy:registryPolicyRevision});
+            const proof=projection.lessons?.find(row=>row.entryId===id)?.engineering;
+            if (!entry || !proof || proof.verification!==data.verification) return {error:conflict};
+            if (maskPromptSecrets(data.correction)!==data.correction || (data.decision==='restricted' && !data.correction))
+                return {error:'Describe the correction without credentials.'};
+            entry.lessonReview={decision:data.decision,revision:entry.history.at(-1).revision,verification:proof.verification,
+                updated:Date.now(),correction:data.correction};
+            result=await client.request('revise',{scope,id,token,preserve:true,payload:encryptDiagnostic(envelope.parse(entry))});
+        } else if (['subscribe', 'lessonPreview', 'cancelLesson', 'publishLesson', 'withdrawLesson'].includes(op)) {
             const state = await read(scope);
             if (state.error || !state.enabled || state.token !== token) return {error: conflict};
-            result = await library.change(scope, state, data);
+            const projection=data.files && state.entries.some(e=>e.id===id && e.history.at(-1).outcome?.verifiedRepair) ?
+                issueLearning(state,{services,receipt,files:data.files,policy:registryPolicyRevision}) : undefined;
+            result = await library.change(scope, state, data, projection,receipt);
             if (typeof result === 'object') return result;
         } else if (['combine', 'separate', 'cleanup', 'retention'].includes(op)) {
             const state = await read(scope);
@@ -309,6 +331,7 @@ export function createCodingMemory(client, services) {
         return result;
     };
     access.library = library.lookup;
+    access.invalidate = library.drop;
     return access;
 }
 

@@ -179,3 +179,31 @@ test('a real boxed arithmetic rejection guides only the retry and the compiler a
     expect(result).toContain(fixed);
     expect(workspaceFiles[0].content).toBe('export const amount = 0n;');
 });
+
+test('the native snapshot isolates sibling host files and ignores the candidate compiler config', () => {
+    const result = typecheckPluginWorkspace({
+        '/tsconfig.json': '{"compilerOptions":{"noCheck":true}}',
+        '/view.ts': 'import host from "../package.json"; export const value: number = "wrong"; export {host};',
+    });
+    expect(result.compilerVersion).toBe(require('../../package.json').dependencies.typescript);
+    expect(result.diagnostics.map(item => item.code)).toEqual(expect.arrayContaining([2307, 2322]));
+    expect(typecheckPluginWorkspace({'/view.ts': 'export const value: number = 1;'}).success).toBe(true);
+});
+
+test('each proposed repair checks unchanged consumers against its own in-memory files', async () => {
+    const {validateAiWorkspaceCandidate} = require('../../src/components/editor/utils/validateAiWorkspaceCandidate');
+    const workspaceFiles = [
+        {path:'/logic.ts', content:'export const price = 1;'},
+        {path:'/render.ts', content:'import {price} from "./logic"; export const label = price.toFixed(2);'},
+    ];
+    const before = JSON.stringify(workspaceFiles);
+    const validate = content => validateAiWorkspaceCandidate({
+        files:[{path:'/logic.ts',content}], workspaceFiles, readWorkspace:()=>workspaceFiles,
+        assertActive:jest.fn(), checkPublishing:async()=>({valid:true, errors:[]}),
+        typecheck:({latestContent})=>typecheckPluginWorkspace(latestContent),
+        build:async()=>({success:true}),
+    });
+    expect((await validate('export const price = "3";')).join(' ')).toMatch(/\/render\.ts:.*TS(2339|2551):.*toFixed/);
+    expect(await validate('export const price = 3;')).toEqual([]);
+    expect(JSON.stringify(workspaceFiles)).toBe(before);
+});

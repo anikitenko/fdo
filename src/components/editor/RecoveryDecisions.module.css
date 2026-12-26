@@ -1,0 +1,47 @@
+.content {
+    composes: tokens from "../common/FdoTokens.module.css";
+    display: grid;
+    gap: var(--fdo-space-2);
+    min-width: 0;
+    padding-block: var(--fdo-space-2);
+    color: var(--fdo-ink);
+    font: var(--fdo-caption);
+    overflow-wrap: anywhere;
+    font-variant-numeric: tabular-nums;
+}
+.metrics {
+    display: grid;
+    grid-template-columns: repeat(auto-fit, minmax(min(100%, 132px), 1fr));
+    gap: var(--fdo-space-2);
+}
+.reference {
+    color: var(--fdo-muted);
+    border-top: 1px solid var(--fdo-line);
+    padding-top: var(--fdo-space-2);
+}
+.content ol { list-style: none; margin: 0; padding: 0; }
+.content ol > li {
+    display: grid;
+    gap: 4px;
+    border-top: 1px solid var(--fdo-line);
+    padding-block: var(--fdo-space-2);
+}
+.content ol > li > span { color: var(--fdo-muted); }
+
+.comparison, .comparison ul, .comparison li {
+    display: grid;
+    grid-template-columns: minmax(0, 1fr);
+    gap: var(--fdo-space-2);
+    min-width: 0;
+}
+.comparison {
+    padding: var(--fdo-space-2);
+    color: var(--fdo-muted);
+}
+.comparison strong { color: var(--fdo-ink); }
+.comparison ul { margin: 0; padding: 0; list-style: none; }
+.comparison li {
+    padding-block: var(--fdo-space-2);
+    border-top: 1px solid var(--fdo-line);
+}
+.comparison li strong { color: var(--fdo-violet); }

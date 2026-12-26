@@ -1,5 +1,6 @@
+const {repairCheckpoint, candidateId} = require('./helpers/repairCheckpoint');
 const {test, expect, _electron: electron} = require('@playwright/test');
-const {launchElectronApp, closeElectronApp, openEditorWithMockedIPC} = require('./helpers/electronApp');
+const {launchElectronApp, closeElectronApp} = require('./helpers/electronApp');
 
 // Compare computed foreground and opaque background in the rendered Blueprint portal.
 async function contrast(control) {
@@ -17,13 +18,15 @@ async function contrast(control) {
     });
 }
 
-for (const mode of ['reviewer', 'consensus']) {
-    test(mode + ' keeps candidates isolated until the developer chooses a checked proposal', async () => {
+for (const [mode, recover] of [['reviewer', false], ['consensus', false], ['reviewer', true]]) {
+    const title = recover ? 'decision gate respects retry denial before consulting the reviewer'
+        : mode + ' keeps candidates isolated until the developer chooses a checked proposal';
+    test(title, async () => {
         test.setTimeout(90000);
         const app = await launchElectronApp(electron, {isolatedUserDataDir: true});
         try {
-            const page = await app.firstWindow();
-            await app.evaluate((_, mode) => {
+            const home = await app.firstWindow();
+            await app.evaluate((_, {mode, recover}) => {
                 globalThis.attempts = [];
                 globalThis.fetch = async (url, init) => {
                     if (String(url).endsWith('/api/show')) return Response.json({capabilities: ['completion']});
@@ -34,7 +37,9 @@ for (const mode of ['reviewer', 'consensus']) {
                     const draft = model === 'first'
                         ? '// Primary draft\n' + globalThis.source.replace('if (!amount)', 'if (amount == null)')
                         : '// Second draft\n' + globalThis.source.replace('if (!amount)', 'if (typeof amount !== "number")');
-                    const content = globalThis.explainOnly ? 'A zero amount is still a valid AWS cost.' : JSON.stringify(model === 'first'
+                    const content = recover && globalThis.attempts.length === 1
+                        ? JSON.stringify({developerDecisions: [{question: 'Which helper algorithm should format the UI message?', options: []}]})
+                        : globalThis.explainOnly ? 'A zero amount is still a valid AWS cost.' : JSON.stringify(model === 'first'
                         ? {path: '/index.ts', content: draft}
                         : mode === 'reviewer' ? {findings: [{path: '/index.ts', severity: 'warning', message: 'Check the new comment.'}]}
                             : {files: [{path: '/index.ts', content: draft}]});
@@ -42,19 +47,25 @@ for (const mode of ['reviewer', 'consensus']) {
                     return stream ? new Response(JSON.stringify(body) + '\n', {headers: {'content-type': 'application/x-ndjson'}})
                         : Response.json(body);
                 };
-            }, mode);
-            await page.evaluate(async () => {
+            }, {mode, recover});
+            await home.evaluate(async () => {
                 for (const [name, model] of [['Primary', 'first'], ['Backup', 'second']]) {
                     await window.electron.settings.ai.addAssistant({name, model, provider: 'ollama', purpose: 'coding',
                         defaultThinkingMode: 'off', apiKey: '', baseUrl: 'http://127.0.0.1:11434', contextLength: 131072});
                 }
             });
-            await openEditorWithMockedIPC(app, {pluginDisplayName: 'AWS FinOps', pluginTemplate: 'blank', __useRealAssistants: true});
+            // A checkpoint must belong to an editor registered by the main process.
+            const opening = app.waitForEvent('window');
+            await home.evaluate(() => window.electron.system.openEditorWindow({name:'AWS FinOps', template:'blank'}));
+            const page = await opening;
             await page.waitForFunction(() => window.__editorTestApi?.getState().workspaceTreeIds.includes('/index.ts')
                 && window.__editorTestApi.getState().nodeModulesLoading === false);
             await page.getByRole('tab', {name: 'AI Coding Assistant', exact: true}).click({modifiers: ['Shift']});
             const source = await page.evaluate(() => {
                 const api = window.__editorTestApi;
+                // Seed the original backend-only fixture before taking its baseline.
+                // The real editor also creates a separate starter UI and guide.
+                for (const file of ['/SKILL.md','/render.tsx','/render.test.ts','/styles.css']) api.deleteFile(file);
                 // Missing author fails the registry metadata check, but is valid for a local build.
                 api.createFile('/package.json', JSON.stringify({name: 'review-fixture', version: '1.0.0',
                     description: 'Routing example', source: 'index.ts', main: 'dist/index.cjs',
@@ -63,6 +74,8 @@ for (const mode of ['reviewer', 'consensus']) {
                     'export function costLabel(amount?: number) { if (!amount) return "Missing"; return "$" + amount; }', 'typescript');
                 return api.getFileContent('/index.ts');
             });
+            const version = () => page.evaluate(() => window.__editorTestApi.getFileVersion('/index.ts'));
+            const initial = await version();
             await app.evaluate((_, source) => {globalThis.source = source;}, source);
             await page.getByLabel('AI Coding Assistant appearance').selectOption(mode === 'reviewer' ? 'light' : 'dark');
             await page.getByRole('button', {name: 'Agent settings', exact: true}).click();
@@ -88,6 +101,16 @@ for (const mode of ['reviewer', 'consensus']) {
             await expect(consent).not.toContainText('sensitive-fixture');
             expect(await app.evaluate(() => globalThis.attempts)).toEqual([]);
             await consent.getByRole('button', {name: 'Share once & run'}).click();
+            if (recover) {
+                await expect(page.getByText(/Automatic recovery stopped at the permission limit/).first()).toBeVisible({timeout: 20000});
+                expect(await app.evaluate(() => globalThis.attempts.map(a => a.model))).toEqual(['first']);
+                expect(await page.evaluate(() => window.__editorTestApi.getFileContent('/index.ts'))).toBe(source);
+                expect(await version()).toBe(initial);
+                expect(await repairCheckpoint(app)).toMatchObject({answers:[], repair:{completed:[],questions:[],
+                    applying:false,usage:{requests:1},flow:{phase:'paused',reason:'permission'}}});
+                await expect(page.getByRole('button',{name:'Agent settings',exact:true})).toBeEnabled();
+                return;
+            }
             const dialog = page.getByRole('dialog', {name: mode === 'reviewer' ? 'Reviewer feedback' : 'Compare candidates', exact: true});
             const report = page.getByRole('region', {name: 'Candidate checks'});
             await expect(dialog.or(report).first()).toBeVisible({timeout: 20000});
@@ -101,6 +124,11 @@ for (const mode of ['reviewer', 'consensus']) {
                 {model: 'first', draft: false, leaked: false},
                 {model: 'second', draft: mode === 'reviewer', leaked: false},
             ]);
+            const waiting = await repairCheckpoint(app);
+            expect(waiting).toMatchObject({answers:[],repair:{questions:[],completed:[],applying:false,
+                flow:{phase:mode==='reviewer'?'recover':'propose'}}});
+            expect(waiting.repair.flow.presented).toBeUndefined();
+            expect(waiting.repair.history?.best).toBeFalsy();
             const cards = dialog.getByRole('article');
             const conditions = mode === 'reviewer' ? ['amount == null'] : ['amount == null', 'typeof amount !== "number"'];
             await expect(cards).toHaveCount(conditions.length);
@@ -122,19 +150,51 @@ for (const mode of ['reviewer', 'consensus']) {
             expect(await contrast(confirm)).toBeGreaterThanOrEqual(4.5);
             expect(await contrast(dialog)).toBeGreaterThanOrEqual(4.5);
             await dialog.screenshot({path: test.info().outputPath(mode === 'reviewer' ? 'reviewer-feedback.png' : 'finops-compare.png'), scale:'css'});
+            expect(await version()).toBe(initial);
             await confirm.click();
+            const selected = mode === 'reviewer'
+                ? '// Primary draft\n' + source.replace('if (!amount)', 'if (amount == null)')
+                : '// Second draft\n' + source.replace('if (!amount)', 'if (typeof amount !== "number")');
+            const apply = page.getByRole('button', {name:'Apply proposed changes',exact:true});
+            await expect(apply).toBeEnabled({timeout:20000});
+            await expect(page.getByRole('region',{name:'Proposed line changes'})).toContainText(conditions.at(-1));
+            await expect(page.getByText('Ready for local review · existing registry issue',{exact:true}).first()).toBeVisible();
+            const staged = await repairCheckpoint(app);
+            expect(staged).toMatchObject({id:waiting.id, revision:waiting.revision,answers:[]});
+            const {repair} = staged;
+            const id = candidateId('/index.ts', selected);
+            expect(repair).toMatchObject({completed:[{path:'/index.ts',content:selected}],applying:false,questions:[],
+                usage:{requests:2},flow:{phase:'ready',measuredCandidate:id,presented:{candidate:id},rolledBack:false}});
+            expect(repair.flow.gates).toEqual(expect.arrayContaining([['publishing','failed'],['types','passed'],['build','passed'],['tests','not-run']]));
+            expect(repair.capturedDispatch).toBe(repair.usage.dispatch.id);
+            if (mode==='reviewer') expect(repair.flow.reviewer).toEqual({id:repair.capturedDispatch,revision:repair.flow.presented.revision});
+            else expect(repair.flow.presented.response.id).toBe(repair.capturedDispatch);
+            const approval = page.getByRole('dialog',{name:'Apply reviewed changes?'});
+            await apply.click();
+            await expect(approval).toContainText(id.slice(0,12));
+            await approval.getByRole('button',{name:'Cancel'}).click();
+            expect(await read()).toBe(source);
+            expect(await version()).toBe(initial);
+            expect(await app.evaluate(()=>globalThis.attempts)).toHaveLength(2);
+            await apply.click();
+            await approval.getByRole('button',{name:'Recheck and apply'}).click();
             await expect(page.locator('#code-editor').getByText(/^Applied as snapshot /)).toBeVisible({timeout: 30000});
+            const snapshot = await page.evaluate(()=>window.__editorTestApi.getState().currentVersion);
+            await expect(page.locator('#code-editor')).toContainText('Applied as snapshot '+snapshot);
+            const closeActivity = page.getByRole('button',{name:'Close AI Coding Assistant status'});
+            if (await closeActivity.isVisible()) await closeActivity.click();
             const heading = page.locator('h1[title="Keep zero-cost AWS services visible"]');
             await expect(heading).toHaveText(title);
+            await page.getByRole('button', {name:'Conversation',exact:true}).click();
             const history = page.getByTestId('ai-conversation-history');
             await expect(history).not.toContainText('WORKSPACE_REPAIR_PATHS');
             await history.getByRole('button', {name:'Repair scope · 1 file'}).click();
             await expect(history.getByText('/index.ts', {exact:true})).toBeVisible();
             if (await heading.isVisible()) await heading.locator('..').screenshot({
                 path:test.info().outputPath('scoped-task-title.png'), scale:'css'});
-            expect(await read()).toBe(mode === 'reviewer'
-                ? '// Primary draft\n' + source.replace('if (!amount)', 'if (amount == null)')
-                : '// Second draft\n' + source.replace('if (!amount)', 'if (typeof amount !== "number")'));
+            expect(await read()).toBe(selected);
+            expect(await version()).toBe(initial+1);
+            expect(await app.evaluate(()=>globalThis.attempts)).toHaveLength(2);
             if (mode === 'consensus') {
                 // The grant covered only that comparison. Decline the next handoff, then ask the primary alone.
                 const applied = await read();
@@ -153,6 +213,12 @@ for (const mode of ['reviewer', 'consensus']) {
                 expect(await app.evaluate(() => globalThis.attempts.map(a => a.model))).toEqual(['first','second','first']);
                 expect(await read()).toBe(applied);
             }
+            await page.evaluate(async version=>{
+                const api=window.__editorTestApi;
+                api.createFile('/index.ts','// unsaved probe');
+                await api.switchSnapshot(version);
+            },snapshot);
+            await expect.poll(read).toBe(selected);
         } finally { await closeElectronApp(app); }
     });
 }

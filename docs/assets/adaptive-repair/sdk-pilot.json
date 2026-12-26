@@ -1,0 +1,15 @@
+{
+  "sdk": "1.15.0",
+  "sdkDigest": "b9967ca4d2d855b0f67338049b9522aae53aa2211c70bfa482dd659917715a13",
+  "fingerprint": "163806d4e28faca240079e41eac6533965f9b6f1ca52e916f87852c0a962dd4c",
+  "numbered": 21,
+  "plugins": 16,
+  "verified": [
+    "02",
+    "03",
+    "11",
+    "13",
+    "19",
+    "20"
+  ]
+}

@@ -1,0 +1,57 @@
+{
+  "name": "@anikitenko/fdo-icons",
+  "version": "0.1.0",
+  "description": "File types, folders and interface icons for developer tools. Standalone SVGs, filename lookup and optional React controls.",
+  "license": "MIT",
+  "main": "./index.cjs",
+  "types": "./index.d.ts",
+  "sideEffects": false,
+  "exports": {
+    ".": {
+      "types": "./index.d.ts",
+      "default": "./index.cjs"
+    },
+    "./react": {
+      "types": "./react.d.ts",
+      "default": "./react.cjs"
+    },
+    "./svg/*": "./svg/*",
+    "./catalog.json": "./catalog.json",
+    "./package.json": "./package.json"
+  },
+  "files": [
+    "index.cjs",
+    "index.d.ts",
+    "paths.cjs",
+    "react.cjs",
+    "react.d.ts",
+    "catalog.json",
+    "svg/*.svg",
+    "LICENSE",
+    "README.md"
+  ],
+  "scripts": {
+    "build": "node build.cjs",
+    "gallery": "node gallery.cjs",
+    "test": "node --test test.cjs",
+    "prepack": "npm run build && npm test"
+  },
+  "peerDependencies": {
+    "react": ">=18"
+  },
+  "peerDependenciesMeta": {
+    "react": {
+      "optional": true
+    }
+  },
+  "publishConfig": {
+    "access": "public"
+  },
+  "keywords": [
+    "svg",
+    "icons",
+    "files",
+    "editor",
+    "fdo"
+  ]
+}

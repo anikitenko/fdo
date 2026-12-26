@@ -70,6 +70,47 @@ test('classifies overflow, provider errors, truncation and rate limits', () => {
     expect(classifyRepairFailure({error: 'socket hang up'}).requestSent).toBe(true);
 });
 
+test('progress is transient and cannot authorize review or overwrite a different dispatch', async () => {
+    const {controller,gateway,store,issue,attempt}=setup();
+    const send=gateway.send.bind(gateway);
+    const updates=[];
+    gateway.send=async request=>{
+        updates.push(request.onProgress);
+        const report={transition:updates.length,phase:'ready'};
+        request.onProgress(report);
+        expect(controller.snapshot().liveReport).toEqual(report);
+        expect(controller.snapshot().repairReport).toBeUndefined();
+        expect(controller.snapshot().writeAuthority).toBe(false);
+        if (updates.length===1) {
+            request.onDecision({requestId:request.requestId,questions:[{question:'Confirm scope?'}]});
+            expect(store.load(attempt.id).liveReport).toBeUndefined();
+        } else {
+            updates[0]({transition:33,phase:'stopped'});
+            expect(controller.snapshot().liveReport).toEqual(report);
+        }
+        return send(request);
+    };
+    await controller.start({issue,attempt,files,brief:{title:'Repair #1',brief:'Fix decimals'}});
+    expect(updates).toHaveLength(2);
+    updates[1]({transition:34,phase:'blocked'});
+    expect(store.load(attempt.id).liveReport).toBeUndefined();
+    expect(controller.snapshot().liveReport).toBeUndefined();
+});
+
+test('analytics requires both a retained issue reference and its own workspace checkpoint',()=>{
+    const {controller,store,issue,attempt}=setup();
+    const ref={issueId:issue.id,id:attempt.id,number:1,status:'completed'};
+    const run={attemptId:attempt.id,issueId:issue.id,workspace:'sandbox_rose',pluginKey:'rose',
+        startedAt:100,repairReport:{phase:'ready'},prompt:'private',proposal:files};
+    for (const override of [{workspace:'other'},{pluginKey:'other'},{issueId:'other'},{attemptId:'other'}]) {
+        store.save(attempt.id,{...run,...override});
+        expect(controller.recoveryReports([ref])).toEqual([]);
+    }
+    store.save(attempt.id,run);
+    expect(controller.recoveryReports([])).toEqual([]);
+    expect(controller.recoveryReports([ref])).toEqual([{...ref,startedAt:100,report:{phase:'ready'}}]);
+});
+
 test('runs one linked multi-file repair, stages the proposal and routes to Needs review', async () => {
     const {controller, gateway, clients, issue, attempt} = setup();
     const started = await controller.start({issue, attempt, files, brief: {title: 'Repair #1', brief: 'Fix decimals'}});
@@ -424,7 +465,7 @@ test('inspectable attempts prefer the active or latest linked repair', () => {
     expect(pluginIssueNeedsFreshBrief({...issue, status: 'needs_review'})).toBe(false);
 });
 
-test('a Gateway developer question during planCode stays visible until it is answered', async () => {
+test.each([false,true])('Gateway collects distinct answers before submission (batch: %s)', async batch => {
     const listeners = [];
     let finish;
     const planCode = jest.fn(({requestId}) => new Promise(resolve => {
@@ -437,7 +478,8 @@ test('a Gateway developer question during planCode stays visible until it is ans
             requestId,
             type: 'developer-decision',
             decisionId: 'q1',
-            questions: [{question: 'Keep whole-number sums unchanged?', options: ['Yes', 'No']}],
+            questions: [{question: 'Keep whole-number sums unchanged?', options: ['Yes', 'No']},
+                ...(batch ? [{question:'Show rounding warnings?',options:['Yes','No']}] : [])],
         }));
     }));
     const answerDecision = jest.fn(async () => {
@@ -464,12 +506,23 @@ test('a Gateway developer question during planCode stays visible until it is ans
     });
     const started = live.start({issue, attempt: issue.attempts[0], files, brief: {title: 'Repair #1', brief: 'Fix decimals'}});
     await waitForQuestion(live);
+    listeners.forEach(listener=>listener({requestId:planCode.mock.calls[0][0].requestId,
+        type:'developer-decision',decisionId:'private',memoryConsent:{library:true,excerpt:'Private preview'},
+        questions:[{question:'Share a lesson?',options:['Share this reference']}]}));
+    expect(live.snapshot().waitingDecision.decisionId).toBe('q1');
     expect(live.snapshot().pendingQuestion.question).toMatch(/whole-number/);
     expect(live.snapshot().progress).toBe('Waiting for your answer');
     const answered = await live.answer('Yes');
     expect(answered.ok).toBe(true);
-    expect(answerDecision).toHaveBeenCalledWith(expect.objectContaining({decisionId: 'q1', answers: ['Yes']}));
+    if (batch) {
+        expect(answerDecision).not.toHaveBeenCalled();
+        expect(live.snapshot().pendingQuestion.question).toBe('Show rounding warnings?');
+        expect((await live.answer('No')).ok).toBe(true);
+    }
+    const answers=batch ? ['Yes','No'] : ['Yes'];
+    expect(answerDecision).toHaveBeenCalledWith(expect.objectContaining({decisionId:'q1',answers}));
     await started;
+    expect(live.snapshot().answers.map(row=>row.answer)).toEqual(answers);
     expect(live.snapshot().status).toBe('needs_review');
     expect(live.snapshot().writes).toBe(0);
 });
@@ -616,4 +669,137 @@ test('pins test context to the reviewed workspace before dispatch and preserves 
     expect((await controller.start({issue,attempt,files,brief})).ok).toBe(true);
     expect(gateway.sends.map(send => send.regressionSelection)).toEqual([[],[]]);
     expect(controller.snapshot().regressionSelection).toEqual([]);
+});
+
+test('a task override revokes a queued review without changing its sibling', async () => {
+    const {controller} = setup();
+    const run = {taskId:'task',snapshotVersion:'',repairReport:{phase:'ready'},repairPolicy:[{retry:true}]};
+    const release = controller.watchPolicy(run.taskId, () => ({retry:false}));
+    await expect(controller.validateForReview(run)).rejects.toThrow(/permissions changed/);
+    await expect(controller.validateForReview({...run,taskId:'sibling'})).resolves.toBeUndefined();
+    release();
+    await expect(controller.validateForReview({...run,snapshotVersion:'old'})).rejects.toThrow(/Snapshot changed/);
+});
+
+test('review rechecks the linked issue criteria even when the editor has reloaded the changed issue',async()=>{
+    const {controller,issue,attempt}=setup();
+    await controller.start({issue,attempt,files});
+    const run={...controller.snapshot(),repairReport:{phase:'ready'}};
+    await expect(controller.validateForReview(run,false,issue)).resolves.toBeUndefined();
+    await expect(controller.validateForReview(run,false,{...issue,expected:'New acceptance criterion'}))
+        .rejects.toThrow(/acceptance criteria changed/i);
+});
+
+test.each([false,true])('a discarded attempt persists evidence without a proposal, paused=%s', async paused => {
+    const {controller,gateway,store,issue,attempt}=setup();
+    const repairReport={phase:'paused',reason:'diagnosis',rolledBack:true,rejected:{candidate:'discarded'}};
+    gateway.send=jest.fn(async request=>{
+        request.onProgress({transition:'old',phase:'validate'});
+        if (paused) await controller.pause();
+        return {ok:false,repairReport,checkpointToken:{id:'old'},requestSent:true};
+    });
+    await controller.start({issue,attempt,files,brief:{title:'Repair #1',brief:'Fix decimals'}});
+    expect(store.load(attempt.id)).toMatchObject({status:paused?'paused':'failed',repairReport,completed:[],pending:[],
+        checkpointToken:null,proposal:null,writeAuthority:false,writes:0});
+    expect(controller.snapshot().liveReport).toBeUndefined();
+    controller.restore(attempt.id);
+    expect(controller.needsYou()[0].action).toBe('View execution');
+    expect((await controller.resume()).ok).toBe(false);
+    expect(gateway.send).toHaveBeenCalledTimes(1);
+});
+
+test('partial decisions survive reload without sending, reject old answers and stop without widening scope', async () => {
+    const {controller, gateway, issue, clients, store, attempt} = setup();
+    const answerDecision = jest.fn().mockResolvedValue({success:false,error:'Stale approval'});
+    window.electron = {aiCodingAgent:{answerDecision}};
+    const questions = [
+        {question:'Which label should users see?',options:['Short','Full']},
+        {question:'Also change /extra.ts?',options:['Yes','No'],availablePaths:['/extra.ts'],repairPathsByOption:[['/extra.ts'],[]]},
+    ];
+    const sends = [];
+    gateway.send = request => new Promise(resolve => {
+        sends.push(resolve);
+        request.onDecision({requestId:request.requestId,decisionId:'batch-'+sends.length,
+            questions,questionIds:['label','scope']});
+    });
+    const start = controller.start({issue,attempt,files,brief:{title:'Repair #1',brief:'Fix'}});
+    await waitForQuestion(controller);
+    const choice = {decisionId:'batch-1',id:'label',paths:[]};
+    expect((await controller.answer('Full',choice)).ok).toBe(true);
+    expect(store.load(attempt.id).decisionDraft.answers).toEqual(['Full']);
+    expect(answerDecision).not.toHaveBeenCalled();
+    const restored = createPluginIssueRepairController({pluginKey:'rose',workspace:'sandbox_rose',
+        client:clients.client,store,gateway,files});
+    restored.restoreInterrupted({boot:true});
+    expect(restored.snapshot().waitingDecision).toBeNull();
+    expect(sends).toHaveLength(1);
+    const resume = restored.resume({files});
+    await waitForQuestion(restored);
+    expect(restored.snapshot().pendingQuestion.question).toBe(questions[1].question);
+    const scope = {decisionId:'batch-2',id:'scope',paths:['/extra.ts']};
+    for (const stale of [choice,{...scope,paths:[]},{...scope,id:'label'}])
+        expect((await restored.answer('Yes',stale)).ok).toBe(false);
+    expect(answerDecision).not.toHaveBeenCalled();
+    expect((await restored.answer('Yes',scope)).ok).toBe(false);
+    expect(answerDecision).toHaveBeenCalledWith(expect.objectContaining({answers:['Full','Yes']}));
+    expect(restored.snapshot().answers || []).toEqual([]);
+    expect(restored.snapshot().pendingQuestion.question).toBe(questions[1].question);
+    await restored.stop();
+    expect((await restored.answer('Yes',scope)).ok).toBe(false);
+    expect(answerDecision).toHaveBeenCalledTimes(1);
+    expect(restored.snapshot().scope).not.toContain('/extra.ts');
+    expect(restored.snapshot().writes).toBe(0);
+    for (const done of sends) done({cancelled:true});
+    await Promise.all([start,resume]);
+});
+
+test('retirement requires the saved revision and clears partial work only after host success',async()=>{
+    const {controller,gateway,store,clients,issue,attempt}=setup({failAt:2});
+    const send=gateway.send.bind(gateway);
+    const checkpointToken={id:'saved-task',sequence:7};
+    gateway.send=async request=>({...await send(request),checkpointToken});
+    gateway.retire=jest.fn().mockRejectedValueOnce(Error('Saved revision changed')).mockResolvedValueOnce({});
+    await controller.start({issue,attempt,files,prompt:'Repair'});
+    const latest=clients.client.snapshot().find(item=>item.id===issue.id);
+    const saved=store.load(attempt.id);
+    expect(saved.checkpointToken).toEqual(checkpointToken);
+    expect(saved.proposal.length).toBeGreaterThan(0);
+    expect((await controller.retire(latest)).ok).toBe(false);
+    expect(gateway.retire).toHaveBeenCalledWith('sandbox_rose',attempt.id,checkpointToken);
+    expect(store.load(attempt.id)).toEqual(saved);
+    expect((await controller.retire(latest)).ok).toBe(true);
+    expect(store.load(attempt.id)).toMatchObject({status:'revised',reviewToken:null,proposal:null,completed:[],writeAuthority:false});
+});
+
+test('a pending pause keeps its real failure and receipt until an eligible Resume',async()=>{
+    const {controller,issue,attempt,gateway}=setup();
+    const token={id:'paused-task',sequence:5};
+    let release;
+    const held=new Promise(resolve=>{release=resolve;});
+    const send=gateway.send.bind(gateway);
+    let current;
+    gateway.send=jest.fn(async request=>{
+        if (!current) {
+            current=request.current;
+            await held;
+            expect(await current('read')).toBe(true);
+            expect(await current('send')).toBe('pause');
+            return {ok:false,error:'Interrupted before headers',requestSent:true,checkpointToken:token,repairRequests:1};
+        }
+        expect(await request.current('send')).toBe(true);
+        return send(request);
+    });
+    const pending=controller.start({issue,attempt,files,prompt:'Repair'});
+    while(!current) await new Promise(resolve=>setTimeout(resolve,1));
+    await controller.pause();
+    release();
+    await pending;
+    expect(controller.snapshot()).toMatchObject({status:'paused',pauseRequested:true,checkpointToken:token,
+        sends:1,error:{requestSent:true},writes:0});
+    expect((await controller.resume({issue:{...issue,expected:'different'},files})).ok).toBe(false);
+    expect(controller.snapshot().pauseRequested).toBe(true);
+    expect(gateway.send).toHaveBeenCalledTimes(1);
+    await controller.resume({files});
+    expect(gateway.send.mock.calls[1][0].checkpointToken).toEqual(token);
+    expect(controller.snapshot()).toMatchObject({status:'needs_review',pauseRequested:false,writes:0});
 });

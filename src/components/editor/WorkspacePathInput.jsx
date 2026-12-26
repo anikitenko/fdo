@@ -1,5 +1,5 @@
 import React, {useId, useLayoutEffect, useMemo, useRef, useState} from 'react';
-import {Icon} from '@blueprintjs/core';
+import {ProjectFileIcon} from './ProjectFileIcon';
 import {FdoOptionList, fdoOptionId} from '../common/FdoOptionList';
 import {AssistantInput} from './AssistantInput';
 import {isPluginIssueRelativePath} from './utils/pluginIssuesWorkspace';
@@ -81,6 +81,6 @@ export default function WorkspacePathInput({files = [], value = '', onChange, mu
             onClick={event => suggest(event.target)} onBlur={() => setLine(null)} onKeyDown={keyDown}/>
         {open && <FdoOptionList compact id={id} label="Workspace files" items={matches} selectedIndex={active}
             getKey={path => path} getLabel={path => path} onSelect={commit}
-            renderOption={path => <><Icon icon="document" size={14} aria-hidden="true"/><span>{path}</span></>}/>}
+            renderOption={path => <><ProjectFileIcon path={path}/><span>{path}</span></>}/>}
     </>;
 }
