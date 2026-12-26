@@ -2,9 +2,41 @@
 
 **Pilot and roadmap** · Use the same SDK package as the FDO build. A package upgrade starts a new cohort. Keep these results separate from the [blinded convention study](ADAPTIVE_REPAIR_RETENTION.md). Public examples may already be familiar to a model.
 
-## Implemented pilot
+## Current offline cohort · SDK 1.16.1
 
-The [current offline record](assets/adaptive-repair/sdk-completion-offline.json) covers all 21 numbered entry points for compilation and six for behavioral checks. These are injected faults in memory. No installed plugin is modified. The [catalog](../benchmarks/sdk-examples/catalog.cjs) pins SDK 1.15.0 and its TypeScript and CSS examples. A separate dispatch fingerprint covers the catalog, grading and runner code, TypeScript version, provider adapters and live budget.
+On 26 December 2026, the [1.16.1 offline record](assets/adaptive-repair/sdk-1.16.1-offline.json) reproduced **21/21** numbered entry points with no diagnostics under registry TypeScript 6.0.3 (strict, no emit, existing `skipLibCheck`). The 16 plugins and five UI demos include two entries numbered 13. Six examples have two independent in-memory faults each. All 48 variants compiled. Across the 12 cases, 12 clean and 12 alternate valid implementations passed, while 12 seeded defects and 12 plausible wrong implementations failed the intended behavioral assertions (`behavior`). The fake host exercises selected methods. These controls establish fixture and grader behavior only. There were no live requests or model-quality measurements.
+
+| Input | Verified value |
+| --- | --- |
+| npm tarball integrity from the root lockfile | `sha512-ALXi4tkZMymbCc4As2ND1KWefM0iOuxBaOEkIvMMXbULNk3LeCyA4Vp00TxDSQpSbyo1yP+8D+aUH2KksXddbg==` |
+| 37 TypeScript/CSS example files | `b9967ca4d2d855b0f67338049b9522aae53aa2211c70bfa482dd659917715a13` |
+| 75 published declarations | `0350921aa8228d33cb9abf0536629bc298d59218906ba82628b3d5b744e22d30` |
+| Experiment fingerprint | `21ccccc5dcf5ede855af9944ef58cbe5d5f080299ad46c6d6c834f48a1e27af8` |
+
+The [cohort check](../benchmarks/sdk-examples/cohort.cjs) pins the host dependency, locked version and integrity, installed package identity, counts and both trees. Each tree digest is SHA-256 of compact JSON containing sorted `[path, SHA256(file bytes)]` pairs with slash separators and lowercase hex hashes. Example paths are relative to `examples/` and include `.ts` and `.css`. Declaration paths are package-relative `dist/**/*.d.ts`. The [catalog](../benchmarks/sdk-examples/catalog.cjs) fingerprints this provenance, TypeScript version and ordered source hashes covering the cohort check, catalog, grader, runner, reporter, adapters and frozen protocol. The 1.15.0 example digest matches. It cannot establish declaration or experiment equivalence. The reporter requires the current SDK, example digest and fingerprint on every record and exactly one record per route and case.
+
+### Reproduce package verification
+
+From the repository root with the locked dependencies installed, fetch the public archive separately from the offline run. Check its SHA-512 before extraction. All 163 published files matched the installed package byte for byte. An independent Python `hashlib` calculation on the tar members and installed files reproduced both tree digests.
+
+```sh
+set -e
+D=$(mktemp -d)
+curl -q --fail --silent --show-error --max-time 45 --proto '=https' \
+  https://registry.npmjs.org/@anikitenko/fdo-sdk/-/fdo-sdk-1.16.1.tgz -o "$D/fdo-sdk-1.16.1.tgz"
+node - "$D/fdo-sdk-1.16.1.tgz" <<'NODE'
+const assert = require('node:assert/strict');
+const fs = require('node:fs');
+const lock = require('./package-lock.json').packages['node_modules/@anikitenko/fdo-sdk'];
+const bytes = fs.readFileSync(process.argv[2]);
+assert.equal('sha512-' + require('node:crypto').createHash('sha512').update(bytes).digest('base64'), lock.integrity);
+NODE
+tar -xzf "$D/fdo-sdk-1.16.1.tgz" -C "$D"
+diff -qr "$D/package" node_modules/@anikitenko/fdo-sdk
+node -e "console.log(require('./benchmarks/sdk-examples/cohort.cjs').readCohort(process.argv[1]).provenance)" "$D/package"
+```
+
+### Behavioral cases
 
 | Example | Initial defect | Second defect (suffix `b`) |
 | --- | --- | --- |
@@ -15,22 +47,38 @@ The [current offline record](assets/adaptive-repair/sdk-completion-offline.json)
 | 19 | Provider ignores caller cancellation | Provider treats a failed HTTP response as available |
 | 20 | Consumer requests incompatible version | Consumer discards specific service error |
 
-Each of the six [original cases](assets/adaptive-repair/sdk-pilot.json) now has a second, independently selectable mutation. The clean inputs and dependencies are identical within a pair. Each mutation leaves the other statement intact.
+The clean inputs and dependencies are identical within a pair. Each mutation leaves the other statement intact.
 
-Run from the repository root with the same setup as the [hard benchmark](ADAPTIVE_REPAIR_HARD_BENCHMARK.md#run-from-the-repository-root). Both commands are offline.
+### Reproduce offline CI
+
+Run at the repository root after `npm ci` using Node 24 (local run on 24.22.3). CI compares the generated file byte for byte with the checked-in record before uploading `sdk-1.16.1-offline`. The 24 tests include synthetic complete and incomplete pairs, mixed versions, stale fingerprints, changed declarations and changed example bytes.
 
 ```sh
+set -e
+export CI=true FDO_E2E_LIVE_AI=0
 node --test benchmarks/sdk-examples/check.cjs
-node benchmarks/sdk-examples/run.cjs > sdk-offline.json
+mkdir -p artifacts
+node benchmarks/sdk-examples/run.cjs > artifacts/sdk-1.16.1-offline.json
+cmp docs/assets/adaptive-repair/sdk-1.16.1-offline.json artifacts/sdk-1.16.1-offline.json
 ```
 
-The second command checks four implementations per case. The pristine and alternate correct versions must pass. The seeded defect and a second wrong version must compile and fail the behavioral assertion. The runner extracts known methods and uses fake dependencies. It does not initialize a plugin or run model-supplied code.
+### Separate Userscript Studio check
+
+The example now pins the host's 1.16.1 dependency. The isolated Electron test passed with a loopback mock. It compiles the copied project through the FDO CLI, deploys `dist/index.cjs`, loads the plugin UI and exercises review, restoration and export. This example is outside the 21 SDK entry points.
+
+```sh
+npm run build:main && npm run build:preload && npm run build:renderer
+FDO_E2E_LIVE_AI=0 FDO_TEST_COMPARISON=0 npm run test:e2e -- tests/e2e/userscript-studio.spec.js \
+  --grep 'Userscript Studio generates' --workers=1 --retries=0 --output="$(mktemp -d)/studio-output"
+```
+
+### Live protocol · unexecuted for 1.16.1
 
 Live evaluation sends the selected public example and local dependencies in independent requests. Use a configured Codex CLI and the OpenRouter test credential as in the hard benchmark. CI runs only the offline tests. Save the outputs in a fresh directory so partial batches cannot be combined with older runs.
 
 ```sh
 set -e
-ID=$(node -p "require('./sdk-offline.json').fingerprint")
+ID=$(node -p "require('./artifacts/sdk-1.16.1-offline.json').fingerprint")
 OUT=$(mktemp -d)
 for seed in 02 03 11 13 19 20 02b 03b 11b 13b 19b 20b; do
   node benchmarks/sdk-examples/run.cjs --codex "$seed" "$ID" > "$OUT/$seed-codex.json"
@@ -43,9 +91,13 @@ For a smoke test use only `02 03b` and omit `--all`. The reporter checks coverag
 
 The runner asks for a clean review and a seeded review without the symptom. The first mutation presents the clean copy first and the second reverses the order. Both routes must check the evidence for a reachable contradiction and may return no finding. A localized finding needs the correct path, defect category and a unique excerpt covering the mutation. A flag on the pristine copy needs adjudication. Repair gets a fresh request with a standard symptom even when review misses. A separate linked repair gets only the model's own valid finding and the same defective files. End-to-end credit requires correct localization and a passing linked repair. Transport failures stay in the denominator. Inspect dispatch outcomes for length limits or invalid JSON.
 
-**Limits.** One seed per case reaches the solver. The second wrong version tests the grader. One unique replacement of up to 320 characters must produce a predeclared implementation before behavioral replay. Other edits are reported as `unsupported` and may be correct. This measures a bounded repair task. Full UI interaction, Apply and restoration, arbitrary patch evaluation, larger cohorts and the comparisons below are still planned. The offline record contains no provider accuracy results.
+**Limits.** One seed per case reaches the solver. The second wrong version tests the grader. A replacement is limited to one unique snippet of up to 320 characters. The grader checks known repairs directly and evaluates eligible alternatives in an isolated worker. Unsupported edits may be correct. Full UI interaction, Apply and restoration remain outside the SDK benchmark.
 
-## First live comparison · 22 December 2026
+## Historical SDK 1.15.0 evidence
+
+The [original six cases](assets/adaptive-repair/sdk-pilot.json), [two-seed controls](assets/adaptive-repair/sdk-two-seeds.json) and [completion controls](assets/adaptive-repair/sdk-completion-offline.json) retain their original fingerprints. The following live reports, including the interrupted batch, also belong exclusively to 1.15.0. Keep each protocol revision separate from the others and from 1.16.1.
+
+### First live comparison · 22 December 2026
 
 The [paired report](assets/adaptive-repair/sdk-live-pilot.json) covers the counter increment (02) and the lost false preference (03b). Each provider received the same clean and mutated source snapshots and the same repair symptom in separate sessions. No manual feedback or retries were supplied.
 
@@ -58,7 +110,7 @@ Codex localized both mutations and passed both repair paths. OpenRouter repaired
 
 Three clean reviews flagged an issue and one was invalid. The report excludes provider text. These flags cannot be adjudicated from the stored evidence, so the pilot cannot establish review precision or the absence of pre-existing defects. The subsequent cohort retains a validated public path, line range and category for inspection. Keep these public examples separate from blind transfer claims.
 
-## All 12 defects · 22–23 December 2026
+### All 12 defects · 22–23 December 2026
 
 An [interrupted batch](assets/adaptive-repair/sdk-completion-interrupted.json) recorded 12 Codex cases and four OpenRouter cases. The next OpenRouter case stopped without a complete record. A diagnostic request showed that the original stream reader rejected a repeated stop in an empty usage frame. After the [reader correction](ADAPTIVE_REPAIR_RETENTION.md#interrupted-comparison) we restarted both routes under a fresh fingerprint. No result from that batch enters the comparison below.
 
@@ -86,7 +138,7 @@ Each entry below counts successes out of two in the order **localized / standalo
 
 **Clean controls.** A unique citation identifies source, not intent. In an independent offline check of pristine 03, saving the literal name `Not set` produced an empty input at the location flagged by Codex. A false notification preference produced `defaultChecked={false}` at the location flagged by OpenRouter. In pristine 02 the increment handler updated the result message and a subsequent render displayed the new count. The isolated check does not establish automatic host rerendering. These checks used pinned methods with fake dependencies. The report retains no model explanation, so the observations cannot establish which claim the model intended. Neither the flag rate nor the seeded match rate establishes real-world review precision. Future comparisons should separately measure exact location and category agreement, adjudicate the reachable behavior and retain abstentions and unusable reviews.
 
-## Semantic repair and behavioral review verification · 23 December 2026
+### Semantic repair and behavioral review verification · 23 December 2026
 
 The [paired semantic report](assets/adaptive-repair/sdk-semantic.json) re-runs all 12 defects and 12 clean controls with two provider-independent additions:
 
@@ -112,7 +164,7 @@ For each seed, first verify that the pristine copy passes, the mutant fails for 
 
 ## Proposed coverage
 
-The installed `@anikitenko/fdo-sdk@1.15.0` package has 21 numbered examples, including two numbered 13. The 16 plugin entry points and five UI demonstrations type-checked together with TypeScript 6.0.3 against the published declarations. This check establishes a compilation baseline only. Each row below proposes a mutation and an independent check, without claiming the shipped example has the defect.
+The requalified `@anikitenko/fdo-sdk@1.16.1` package has 21 numbered examples, including two numbered 13. The 16 plugin entry points and five UI demonstrations type-checked together with TypeScript 6.0.3 against the published declarations. This check establishes a compilation baseline only. Each row below proposes a mutation and an independent check, without claiming the shipped example has the defect.
 
 | Example | Seeded change | Independent check |
 | --- | --- | --- |

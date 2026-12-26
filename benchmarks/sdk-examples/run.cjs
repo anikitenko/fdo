@@ -1,6 +1,6 @@
 'use strict';
 const assert = require('node:assert/strict');
-const { cases, entries, plugins, fingerprint, sdkDigest, sdk, typecheck } = require('./catalog.cjs');
+const { cases, entries, plugins, fingerprint, sdkDigest, sdk, provenance, typecheck } = require('./catalog.cjs');
 const { verify, verifyPatch, verifyReview, locateQuote } = require('./verify.cjs');
 const { openrouter, codex } = require('../hard/solvers.cjs');
 
@@ -209,15 +209,29 @@ async function evaluate(task, solver, audit) {
 }
 async function integrity(tasks = cases) {
     assert.deepEqual(typecheck(), []);
+    const controls = [];
+    const variants = [
+        ['clean', 'pass'],
+        ['alternateValid', 'pass'],
+        ['plausibleWrong', 'behavior'],
+        ['seededDefect', 'behavior'],
+    ];
     for (const t of tasks) {
-        for (const [i, status] of ['pass', 'pass', 'behavior', 'behavior'].entries()) {
-            assert.deepEqual(await verify(t.id, i), { status }, t.id + ' variant ' + i);
+        const row = { id: t.id };
+        for (const [i, [name, status]] of variants.entries()) {
+            const result = await verify(t.id, i);
+            assert.deepEqual(result, { status }, t.id + ' variant ' + i);
+            row[name] = result.status;
         }
+        controls.push(row);
     }
     return {
-        sdk,
-        sdkDigest,
+        mode: 'offline',
+        ...provenance,
+        typescript: require('registry-typescript').version,
         fingerprint,
+        compiled: entries,
+        controls,
         numbered: entries.length,
         plugins: plugins.length,
         verified: tasks.map((t) => t.id),

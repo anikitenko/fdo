@@ -1,18 +1,48 @@
 'use strict';
 const assert = require('node:assert/strict');
+const fs = require('node:fs');
+const os = require('node:os');
+const path = require('node:path');
 const test = require('node:test');
+const { readCohort } = require('./cohort.cjs');
+const historical = require('../../docs/assets/adaptive-repair/sdk-completion-offline.json');
+const current = require('../../docs/assets/adaptive-repair/sdk-1.16.1-offline.json');
 const { cases, plugins, entries, fingerprint, sdkDigest } = require('./catalog.cjs');
 const { evaluate, gradeEdit, gradeReview, integrity } = require('./run.cjs');
 
 const report = (t) => ({ findings: [{ path: t.file, quote: t.mutation, category: t.category }] });
 const edit = (t, after = t.original) => ({ path: t.file, before: t.mutation, after });
 
+test('matching examples cannot authorize another SDK, changed declarations or a changed tree', (t) => {
+    const root = fs.mkdtempSync(path.join(os.tmpdir(), 'sdk-cohort-'));
+    t.after(() => fs.rmSync(root, { recursive: true, force: true }));
+    fs.cpSync(path.dirname(require.resolve('@anikitenko/fdo-sdk/package.json')), root, { recursive: true });
+    assert.equal(readCohort(root).provenance.sdkDigest, historical.sdkDigest);
+    const manifest = path.join(root, 'package.json');
+    const pkg = JSON.parse(fs.readFileSync(manifest, 'utf8'));
+    for (const version of [historical.sdk, '1.16.2']) {
+        fs.writeFileSync(manifest, JSON.stringify({ ...pkg, version }));
+        assert.throws(() => readCohort(root), /Unsupported SDK benchmark cohort/);
+    }
+    fs.writeFileSync(manifest, JSON.stringify(pkg));
+    for (const file of ['dist/@types/version.d.ts', 'examples/02-interactive-plugin.ts']) {
+        const target = path.join(root, file);
+        const original = fs.readFileSync(target);
+        fs.appendFileSync(target, '\n');
+        assert.throws(() => readCohort(root), /SDK inputs changed/);
+        fs.writeFileSync(target, original);
+    }
+});
+
 test('pinned SDK type-checks and both passing and failing implementations execute on a fake host', async () => {
     assert.equal(entries.length, 21);
     assert.match(fingerprint, /^[a-f0-9]{64}$/);
     assert.notEqual(fingerprint, sdkDigest);
     assert.equal(plugins.length, 16);
-    assert.deepEqual((await integrity()).verified, [
+    const record = await integrity();
+    assert.deepEqual(record, current);
+    assert.notEqual(record.fingerprint, historical.fingerprint);
+    assert.deepEqual(record.verified, [
         '02',
         '03',
         '11',
@@ -120,8 +150,9 @@ test('paired SDK reports reject missing, duplicate, inconsistent and stale resul
     const { report } = require('./report.cjs');
     const { sdk } = require('./catalog.cjs');
     const { routes } = require('../../tests/longitudinal/adaptive/protocol.json').live;
-    const inputs = [routes['codex-cli'], routes.openrouter].flatMap((route) =>
-        ['02', '03b'].map((id) => ({
+    const ids = cases.map((t) => t.id);
+    const complete = [routes['codex-cli'], routes.openrouter].flatMap((route) =>
+        ids.map((id) => ({
             route,
             sdk,
             sdkDigest,
@@ -142,6 +173,10 @@ test('paired SDK reports reject missing, duplicate, inconsistent and stale resul
             ],
         })),
     );
+    assert.equal(report(complete, ids).results[1].repaired, 12);
+    assert.throws(() => report(complete.slice(0, -1), ids));
+    assert.throws(() => report(complete.with(-1, complete[0]), ids));
+    const inputs = complete.filter((row) => ['02', '03b'].includes(row.result.id));
     const view = report(inputs);
     assert.equal(view.results[0].repaired, 2);
     assert.equal(view.results[0].cleanClear, 0);
@@ -149,7 +184,13 @@ test('paired SDK reports reject missing, duplicate, inconsistent and stale resul
     assert.ok(!JSON.stringify(view).includes('PRIVATE'));
     assert.throws(() => report(inputs.slice(1)));
     assert.throws(() => report([inputs[1], ...inputs.slice(1)]));
+    assert.throws(() => report(inputs.map((row) => ({ ...row, sdk: historical.sdk }))));
+    assert.throws(() => report(inputs.map((row) => ({ ...row, fingerprint: historical.fingerprint }))));
     for (const change of [
+        { sdk: historical.sdk },
+        { sdk: '1.16.2' },
+        { sdkDigest: '0'.repeat(64) },
+        { fingerprint: historical.fingerprint },
         { fingerprint: 'stale' },
         { dispatches: [] },
         { result: { ...inputs[0].result, endToEnd: true } },

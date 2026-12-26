@@ -2,27 +2,15 @@
 const assert = require('node:assert/strict');
 const fs = require('node:fs');
 const path = require('node:path');
-const { createHash } = require('node:crypto');
 const ts = require('registry-typescript');
-const dir = path.join(path.dirname(require.resolve('@anikitenko/fdo-sdk/package.json')), 'examples');
-const sdk = require('@anikitenko/fdo-sdk/package.json').version;
-const digest = (text) => createHash('sha256').update(text).digest('hex');
-const paths = fs
-    .readdirSync(dir, { recursive: true })
-    .map((p) => p.split(path.sep).join('/'))
-    .filter((p) => /\.(ts|css)$/.test(p))
-    .sort();
-const sources = Object.fromEntries(paths.map((p) => [p, fs.readFileSync(path.join(dir, p), 'utf8')]));
-const sdkDigest = digest(JSON.stringify(paths.map((p) => [p, digest(sources[p])])));
-assert.equal(sdk, '1.15.0');
-assert.equal(
-    sdkDigest,
-    'b9967ca4d2d855b0f67338049b9522aae53aa2211c70bfa482dd659917715a13',
-    'SDK examples changed. Review the new cohort before executing or sharing.',
-);
+const { digest, readCohort } = require('./cohort.cjs');
+const { dir, sources, provenance } = readCohort(path.dirname(require.resolve('@anikitenko/fdo-sdk/package.json')));
+const { sdk, sdkDigest } = provenance;
+const paths = Object.keys(sources);
 // The dispatch token pins the protocol as well as the SDK examples.
 const sourcesOfStudy = [
     './catalog.cjs',
+    './cohort.cjs',
     './verify.cjs',
     './run.cjs',
     './report.cjs',
@@ -40,8 +28,7 @@ const sourcesOfStudy = [
 ];
 const fingerprint = digest(
     JSON.stringify([
-        sdk,
-        sdkDigest,
+        provenance,
         ts.version,
         ...sourcesOfStudy.map((file) => digest(fs.readFileSync(require.resolve(file)))),
     ]),
@@ -247,4 +234,4 @@ function typecheck(files = {}) {
     );
     return ts.getPreEmitDiagnostics(program).map((d) => d.code);
 }
-module.exports = { cases, entries, plugins, fingerprint, sdkDigest, sdk, typecheck };
+module.exports = { cases, entries, plugins, fingerprint, sdkDigest, sdk, provenance, typecheck };
