@@ -95,6 +95,7 @@ import {buildAiProviderInstructionBlock, getAiProviderInstructions} from "../uti
 import {settings} from "../utils/persistence/store.js";
 import {spawn} from "node:child_process";
 import { resolveCodexCliInvocation } from "../utils/ai/codex/codexCli.js";
+import {pendingDecisions} from '../utils/ai/generation/decisionAdmission';
 import {CodingDecisionError, DECISION_RETRY_SCHEMA, runWithDeveloperDecisions} from '../utils/ai/generation/codingDecision';
 import {createHash, randomUUID} from "node:crypto";
 import { extractCodexExecution, createCodexAnswerReader, extractCodexJsonProgress, extractCodexJsonToolActivity, extractCodexJsonReasoningActivity, extractCodexJsonFileRead, isCodexJsonTurnStarted, isLikelyCodexJsonEventStream } from "../utils/ai/codex/codexCliJson.js";
@@ -1107,7 +1108,9 @@ async function executeCodingPrompt(metrics, event, requestId, assistantInfo, pro
             },
         });
         const responseModels = new Set();
-        updateActiveCodingRequest(requestId, {gateway, recovery, route, metrics, onDispatch, mode, target, repairTask, routes, references, responseModels, holdCandidate: !!policy || !!repairGrant,
+        const decisionEvidence = {paths: repairPaths || (target ? [target] : []),
+            files: target && typeof source === 'string' ? [{path: target, content: source}] : workspaceFiles || []};
+        updateActiveCodingRequest(requestId, {decisionEvidence, gateway, recovery, route, metrics, onDispatch, mode, target, repairTask, routes, references, responseModels, holdCandidate: !!policy || !!repairGrant,
             explicitIntent: references ? editorContext?.intent ?? originalTask ?? userRequirements ?? smartRequest ?? prompt : undefined,
             inspection: assistantInfo.routing?.inspect ? {steps: new Set(), sequence: 0} : null});
         const assertReviewActive = () => {
@@ -1244,7 +1247,15 @@ async function executeCodingPrompt(metrics, event, requestId, assistantInfo, pro
             });
         }
         if (repairTask?.record.repair.questions.length) {
-            await waitForLiveAiDeveloperInput(() => waitForDeveloperAnswer(event, requestId, repairTask.record.repair.questions));
+            // Old checkpoints may predate the gate. Preserve the host's saved
+            // eligible paths, but never turn a rejected item into an answer.
+            const saved = repairTask.record.repair.questions;
+            const {pending} = pendingDecisions(saved, repairTask.record.answers, {
+                ...decisionEvidence, availablePaths: saved[0].availablePaths || [],
+            });
+            if (pending.length) {
+                await waitForLiveAiDeveloperInput(() => waitForDeveloperAnswer(event, requestId, pending));
+            } else repairTask.save({questions: []});
             developerAnswers.splice(0, developerAnswers.length, ...repairTask.record.answers);
             repairPaths = repairTask.record.repair.paths;
         }
@@ -1870,6 +1881,7 @@ async function runCodingPromptAttempt(event, requestId, assistantInfo, prompt, o
     const generateOnce = task => {
         const decisionFlow = {
         prompt: task,
+        evidence: {...active.decisionEvidence, sdkEvidence: options.sdkEvidence},
         answers: active.answers, repairOrder: options.repairOrder, approvedRecovery:options.approvedRecovery,
         ask: questions => waitForLiveAiDeveloperInput(() => waitForDeveloperAnswer(event, requestId, questions)),
         run: async (nextPrompt, decisionSchema) => {

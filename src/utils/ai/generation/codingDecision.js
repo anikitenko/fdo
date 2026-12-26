@@ -1,3 +1,4 @@
+import {pendingDecisions} from './decisionAdmission';
 import {answerPaths, RepairOrderChanged} from './repairDecision';
 // Keep the next numeric shortcut available for the custom answer.
 export const MAX_CHOICES = 8;
@@ -97,6 +98,9 @@ export function readCodingDecisions(content, {requireDecision = false} = {}) {
             if ((requireDecision && !direct) || (direct && Object.keys(value).length !== 1)) {
                 throw new CodingDecisionError('Expected only developer questions.');
             }
+            if (requireDecision && Array.isArray(value.developerDecision) && !value.developerDecision.length) {
+                throw new CodingDecisionError('Expected developerDecisions for an empty correction.');
+            }
             decision = findDecision(value);
         } catch {
             if (json.includes('FDO_ASK:') || /"developerDecisions?(?:"|$)/.test(json)) {
@@ -182,27 +186,8 @@ function unreadableQuestion() {
     return new CodingDecisionError('The assistant could not provide a readable question after retrying. No changes were applied. Clarify the remaining choice and retry the current step.');
 }
 
-function allowedDeveloperDecision(item) {
-    if (!item || typeof item !== 'object' || typeof item.question !== 'string' || !Array.isArray(item.options)) return false;
-    const {question, options} = item;
-    const text = [question, ...(Array.isArray(options) ? options : [])].join(' ').toLowerCase();
-    const scope = /\b(?:permission|permissions|capabilit(?:y|ies)|grant|authorization|access scope|scope change|new scope|outside the approved|additional file|another file|new file|extra file|additional path|another path|new path|expand (?:the )?(?:file )?scope|add (?:a )?(?:new )?file)\b/.test(text);
-    const visible = /\b(?:user[- ]visible|user[- ]facing|product behavior|customer[- ]visible|end[- ]user|visible behavior|user experience|\bui\b|\bux\b|screen|buttons?|clipboard|copying|editor|textarea|text editing|syntax highlighting|text selection|re[- ]enter|saved settings|label|notification|message|warning|confirmation|display|show|hide|color|colour|layout|wording)\b/.test(text);
-    const ambiguous = /\b(?:ambiguous|ambiguity|unclear|conflicting|conflict|requirement|requirements|specification|acceptance criteria|expected behavior|not specified|unspecified|what should happen|which outcome|whether to|which behavior)\b/.test(text);
-    const internal = /\b(?:algorithm|implementation|internal|function|method|signature|api|sdk|module|type|test|testing|refactor|helper|variable|library|dependency|architecture|class)\b/.test(text);
-    return scope || visible || (ambiguous && !internal);
-}
-
-function requireAllowedDecisionCategories(questions) {
-    if (!Array.isArray(questions) || questions.some(question => !allowedDeveloperDecision(question))) {
-        throw new CodingDecisionError('Developer questions must concern an ambiguous requirement, user-visible behavior, or a new permission/file scope.');
-    }
-    return questions;
-}
-
-const key = question => String(question || '').trim().replace(/\s+/g, ' ').replace(/[?.!]+$/, '').toLowerCase();
-
-export async function runWithDeveloperDecisions({prompt, answers, run, ask, repairOrder, approvedRecovery=false}) {
+export async function runWithDeveloperDecisions({prompt, answers, run, ask, repairOrder, evidence = {}, approvedRecovery=false}) {
+    const scope = {...evidence, ...repairOrder};
     let reminded = false;
     let retriedDecision = false;
     for (;;) {
@@ -218,9 +203,12 @@ export async function runWithDeveloperDecisions({prompt, answers, run, ask, repa
             result = await run(task);
             if (!result.success || typeof result.content !== 'string') return result;
             questions = Object.hasOwn(result, 'questions') ? result.questions : readCodingDecisions(result.content);
-            if (questions) requireAllowedDecisionCategories(questions);
+            if (!questions) return result;
         } catch (error) {
             if (!(error instanceof CodingDecisionError)) throw error;
+        }
+        let {pending, rejected} = pendingDecisions(questions || [], answers, scope);
+        if (!questions?.length || (!pending.length && rejected)) {
             if (retriedDecision) throw unreadableQuestion();
             retriedDecision = true;
             // Never send the rejected draft back or accept a file in lieu of an answer.
@@ -228,21 +216,18 @@ export async function runWithDeveloperDecisions({prompt, answers, run, ask, repa
                 const corrected = await run(task + '\n\n' + decisionRetry, DECISION_RETRY_SCHEMA);
                 if (!corrected.success) return corrected;
                 questions = corrected.questions || readCodingDecisions(corrected.content ?? '', {requireDecision: true});
-                requireAllowedDecisionCategories(questions);
+                ({pending, rejected} = pendingDecisions(questions, answers, scope));
             } catch (retryError) {
                 // A failed question-only turn must never fall through to a
                 // file/output/transport retry that could bypass the question.
                 if (retryError?.code === 'AI_RECOVERY_LIMIT') throw retryError;
                 throw unreadableQuestion();
             }
+            // An explicit empty correction consumes the sole retry. Resume
+            // with the original schema, without inventing an answer or reminder.
+            if (!questions.length) continue;
+            if (!pending.length && rejected) throw unreadableQuestion();
         }
-        if (!questions) return result;
-        const known = new Set(answers.map(item => key(item.question)));
-        const pending = questions.filter(({question}) => {
-            if (known.has(key(question))) return false;
-            known.add(key(question));
-            return true;
-        });
         if (!pending.length) {
             if (reminded) throw new Error('The assistant repeated an answered question after being reminded. Your answers are retained for this task.');
             reminded = true;

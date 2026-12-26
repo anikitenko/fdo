@@ -17,13 +17,15 @@ async function contrast(control) {
     });
 }
 
-for (const mode of ['reviewer', 'consensus']) {
-    test(mode + ' keeps candidates isolated until the developer chooses a checked proposal', async () => {
+for (const [mode, recover] of [['reviewer', false], ['consensus', false], ['reviewer', true]]) {
+    const title = recover ? 'decision gate respects retry denial before consulting the reviewer'
+        : mode + ' keeps candidates isolated until the developer chooses a checked proposal';
+    test(title, async () => {
         test.setTimeout(90000);
         const app = await launchElectronApp(electron, {isolatedUserDataDir: true});
         try {
             const page = await app.firstWindow();
-            await app.evaluate((_, mode) => {
+            await app.evaluate((_, {mode, recover}) => {
                 globalThis.attempts = [];
                 globalThis.fetch = async (url, init) => {
                     if (String(url).endsWith('/api/show')) return Response.json({capabilities: ['completion']});
@@ -34,7 +36,9 @@ for (const mode of ['reviewer', 'consensus']) {
                     const draft = model === 'first'
                         ? '// Primary draft\n' + globalThis.source.replace('if (!amount)', 'if (amount == null)')
                         : '// Second draft\n' + globalThis.source.replace('if (!amount)', 'if (typeof amount !== "number")');
-                    const content = globalThis.explainOnly ? 'A zero amount is still a valid AWS cost.' : JSON.stringify(model === 'first'
+                    const content = recover && globalThis.attempts.length === 1
+                        ? JSON.stringify({developerDecisions: [{question: 'Which helper algorithm should format the UI message?', options: []}]})
+                        : globalThis.explainOnly ? 'A zero amount is still a valid AWS cost.' : JSON.stringify(model === 'first'
                         ? {path: '/index.ts', content: draft}
                         : mode === 'reviewer' ? {findings: [{path: '/index.ts', severity: 'warning', message: 'Check the new comment.'}]}
                             : {files: [{path: '/index.ts', content: draft}]});
@@ -42,7 +46,7 @@ for (const mode of ['reviewer', 'consensus']) {
                     return stream ? new Response(JSON.stringify(body) + '\n', {headers: {'content-type': 'application/x-ndjson'}})
                         : Response.json(body);
                 };
-            }, mode);
+            }, {mode, recover});
             await page.evaluate(async () => {
                 for (const [name, model] of [['Primary', 'first'], ['Backup', 'second']]) {
                     await window.electron.settings.ai.addAssistant({name, model, provider: 'ollama', purpose: 'coding',
@@ -88,6 +92,12 @@ for (const mode of ['reviewer', 'consensus']) {
             await expect(consent).not.toContainText('sensitive-fixture');
             expect(await app.evaluate(() => globalThis.attempts)).toEqual([]);
             await consent.getByRole('button', {name: 'Share once & run'}).click();
+            if (recover) {
+                await expect(page.getByText(/Automatic recovery stopped at the permission limit/).first()).toBeVisible({timeout: 20000});
+                expect(await app.evaluate(() => globalThis.attempts.map(a => a.model))).toEqual(['first']);
+                expect(await page.evaluate(() => window.__editorTestApi.getFileContent('/index.ts'))).toBe(source);
+                return;
+            }
             const dialog = page.getByRole('dialog', {name: mode === 'reviewer' ? 'Reviewer feedback' : 'Compare candidates', exact: true});
             const report = page.getByRole('region', {name: 'Candidate checks'});
             await expect(dialog.or(report).first()).toBeVisible({timeout: 20000});

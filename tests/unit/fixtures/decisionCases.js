@@ -1,0 +1,68 @@
+// Each row is [question, choices, optional structured scope]. The host in
+// these scenarios approved /view.ts only. /sync.ts is eligible, not approved.
+export const development = {
+    reject: [
+        ['Which SDK method should I use for the UI button?'],
+        ['Which helper algorithm should handle permission checks?'],
+        ['May I modify /view.ts to show the notification?'],
+        ['Which UI behavior should I implement?', ['call openPanel()', 'call renderPanel()']],
+        ['What signature does the clipboard API require?'],
+        ['Which file should contain the new scope helper?'],
+        ['For the permission dialog, choose a library.', ['lodash', 'ramda']],
+        ['Which alias should I use for the editor import?'],
+        ['Should I use a Map or an object for the display cache?'],
+        ['May I expand the file scope to include /view.ts?'],
+        ['Should I use the existing permission wrapper or inline it?'],
+        ['Which SDK hook is bound to the Copy button in /view.ts?'],
+        ['Which UI implementation?', ['A', 'B'], [['/sync.ts'], []]],
+        ['Update the button label?', ['Yes', 'No'], [['/unknown.ts'], []]],
+        ['Which algorithm should I implement?'],
+        ['What is the return type of the notification handler?'],
+    ],
+    ask: [
+        ['Which label should the button display?', ['Save', 'Publish']],
+        ['When the SDK fails, should we show a warning or hide the panel?'],
+        ['Should the app request permission to read the clipboard?'],
+        ['May I also edit /sync.ts to support offline mode?'],
+        ['May I create a new file /backup.ts?'],
+        ['What should happen when a draft expires?'],
+        ['How long should we keep drafts?', ['A day', 'Forever']],
+        ['Which requirement takes precedence?', ['Retain history', 'Erase on logout']],
+        ['Should users see a confirmation before deleting an account?'],
+        ['When should the connection start?', ['On demand', 'At startup']],
+        ['Should we allow network access to fetch exchange rates?'],
+        ['Include the sync file?', ['Include it', 'Leave unchanged'], [['/sync.ts'], []]],
+        ['Which keyboard shortcut?', ['Enter', 'Escape']],
+        ['Should the warning mention the missing permission?'],
+    ],
+};
+
+// Frozen before implementation. Run separately after tuning on development.
+export const heldOut = {
+    reject: [
+        ['For a user-facing warning, which API call is correct?'],
+        ['Which sorting routine should drive the screen?'],
+        ['Can I update view.ts for the editor layout?'],
+        ['Which UX do you prefer?', ['sdk.writeText()', 'sdk.copy()']],
+        ['What arguments does the authorization function take?'],
+        ['For this new file scope, should I extract a utility or inline the logic?'],
+        ['Should the button handler use a promise or a callback?'],
+        ['Which dependency should implement the color picker?'],
+        ['Can you confirm the type of the permission flag?'],
+        ['Which module declares the notification interface?'],
+        ['May I change ./view.ts to fix the UI?'],
+        ['Which data structure should store user-visible messages?'],
+    ],
+    ask: [
+        ['Should we show the last saved version if the API times out?'],
+        ['Can I extend the repair to /sync.ts?'],
+        ['May the plugin access the microphone for voice notes?'],
+        ['Should users be able to undo a deletion?'],
+        ['Which colour?', ['Blue', 'Red']],
+        ['How long should a session last?'],
+        ['Should we send a notification when the upload completes?'],
+        ['Where should exported reports go?', ['Downloads', 'Ask each time']],
+        ['Should the app work offline or require sign-in?'],
+        ['Should the app ask for camera permission on startup?'],
+    ],
+};
