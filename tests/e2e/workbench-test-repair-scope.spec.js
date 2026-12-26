@@ -40,6 +40,8 @@ test('Workbench test repair uses seven scoped file requests within fourteen rema
                     || body.messages.at(-1).content.match(/Generate ONLY (\/[^\s]+)\. Its contract:/)?.[1];
                 if (!path || !files[path]) throw new Error('Unexpected workspace inventory or out-of-scope request');
                 globalThis.__scopedRequests.push(path);
+                if (path === '/render.tsx') globalThis.__renderRequest = {prompt: body.messages.at(-1).content,
+                    bytes: Buffer.byteLength(init.body), reserve: body.max_tokens};
                 if (body.stream) return new Response([
                     {choices: [{delta: {content: JSON.stringify({path, lines: files[path].split('\n')})}}]},
                     {choices: [{delta: {}, finish_reason: 'stop'}]},
@@ -55,6 +57,18 @@ test('Workbench test repair uses seven scoped file requests within fourteen rema
                 prompt, workspaceFiles: Object.entries(files).map(([path, content]) => ({path, content}))});
         }, {prompt: buildWorkbenchConvergencePrompt(recorded), files: recorded.files});
         expect(result.success, result.error).toBe(true);
+        const {prompt, bytes, reserve} = await app.evaluate(() => globalThis.__renderRequest);
+        expect(reserve).toBe(6144);
+        expect(Math.ceil(bytes / 3) + reserve).toBeLessThanOrEqual(32768);
+        expect(prompt).toContain(recorded.files['/features/dashboard/render.ts']);
+        expect(prompt).toContain('dashboard shows the workbench title and required interactive targets');
+        expect(prompt).not.toContain('Dependency: /features/tools/logic.ts');
+        expect(prompt).not.toContain('let parsed: unknown;');
+        const selection = await app.evaluate(() => globalThis.__FDO_E2E_CODING_LIFECYCLE__.find(event =>
+            event.event === 'sdk-evidence-selection' && event.step === '/render.tsx'));
+        expect(selection).toMatchObject({ok: true, contextTokens: 32768, responseTokens: 6144});
+        expect(selection.afterEstimatedTotalTokens).toBeLessThanOrEqual(32768);
+        console.log('Workbench render admission', {bytes, reserve, selection});
         const expected = workbenchTestRepairPaths(recorded);
         expect(await app.evaluate(() => globalThis.__scopedRequests)).toEqual(expected);
         expect([...result.content.matchAll(/^### File: (.+)$/gm)].map(match => match[1])).toEqual(expected);

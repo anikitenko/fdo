@@ -278,6 +278,24 @@ function sdkBindings(source) {
     return {bindings, namespaces, body};
 }
 
+// A public type may be re-exported by multiple entrypoints. Only collapse
+// unqualified references when the graph identifies the defining import and
+// every candidate describes the same declaration and complete API surface.
+function canonicalReexport(api, name, matches) {
+    const id = 'type:public:' + name;
+    const type = api.typeGraph[id];
+    if (type?.id !== id || type.name !== name || type.visibility !== 'public' || type.importable !== true ||
+        !type.declarationPath || new Set(matches.map(item => item.entrypoint)).size !== matches.length) return null;
+    const canonical = matches.find(item => item.entrypoint === type.importSpecifier);
+    if (!canonical || canonical.kind !== type.kind || canonical.declarationPath !== type.declarationPath) return null;
+    const surface = item => JSON.stringify([item.declarationPath, item.kind, item.importKind, item.environment,
+        item.signatures, item.members, item.relatedTypeIds, item.dependencies, item.semantics]);
+    const expected = surface(canonical);
+    return matches.every(item => surface(item) === expected && api.entrypoints.some(entry =>
+        entry.specifier === item.entrypoint && entry.exportKey === item.exportKey &&
+        entry.allowedEnvironments?.includes(item.environment))) ? canonical : null;
+}
+
 function contractRequirements(index, api, declarations, sources, task, diagnostics, metadata) {
     const modules = sources.map(sdkBindings);
     const bindings = modules.flatMap(item => item.bindings);
@@ -295,6 +313,13 @@ function contractRequirements(index, api, declarations, sources, task, diagnosti
     const symbols = api?.symbols || [];
     const resolve = (name, specifier, needed) => {
         const matches = symbols.filter(item => item.name === name && (!specifier || item.entrypoint === specifier));
+        if (needed && !specifier && matches.length > 1) {
+            const canonical = canonicalReexport(api, name, matches);
+            if (canonical) {
+                required.add(canonical.id);
+                return;
+            }
+        }
         if (needed && matches.length !== 1) metadata.missing.push(specifier ? specifier + '#' + name : name);
         for (const item of matches) (needed ? required : optional).add(item.id);
     };

@@ -109,3 +109,29 @@ test('Bedrock checks the complete tool specification before client.send', async 
         .rejects.toMatchObject({code: 'CONTEXT_LIMIT'});
     expect(bedrockRuntimeClient.send).not.toHaveBeenCalled();
 });
+
+test('unqualified equivalent re-exports resolve once by public import identity in either manifest order', () => {
+    const sdk = index.slice();
+    sdk.authoringApi = structuredClone(index.authoringApi);
+    for (const order of [sdk.authoringApi.symbols, [...sdk.authoringApi.symbols].reverse()]) {
+        sdk.authoringApi.symbols = order;
+        const evidence = buildSdkEvidence(sdk, {prompt: 'Repair DOM and DOMOptions.'});
+        expect(evidence.missing).toEqual([]);
+        expect([...evidence.requiredIds].sort()).toEqual(['sym:.:DOM', 'sym:.:DOMOptions']);
+        expect(evidence.blocks).toHaveLength(2);
+        const dom = evidence.blocks.find(block => block.name === 'DOM');
+        expect(dom.complete).toBe(true);
+        expect(dom.text).toContain('createClassFromStyle(styleObj: DOMStyleMap): string;');
+        expect(dom.text).toContain('export interface DOMStyleMap {');
+        expect(dom.text).toContain('export interface DOMOptions {');
+    }
+});
+
+test.each([
+    ['import { DOM as Builder } from "@anikitenko/fdo-sdk/ui";', 'Builder'],
+    ['import * as ui from "@anikitenko/fdo-sdk/ui";', 'ui.DOM'],
+])('an explicit UI import keeps its own identity: %s', (source, name) => {
+    const evidence = buildSdkEvidence(index, {source, diagnostics: 'Cannot construct ' + name});
+    expect(evidence.requiredIds).toEqual(['sym:./ui:DOM']);
+    expect(evidence.missing).toEqual([]);
+});

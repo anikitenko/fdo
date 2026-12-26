@@ -542,17 +542,21 @@ export function workspaceSourceDiagnosticContext(source, diagnostic) {
 // A compact declaration such as connect(content: unknown) loses the wire
 // format. Keep its validators alongside the implementation for every consumer,
 // including action modules generated before the entry point.
-function workspaceRuntimeContracts(target, completed, existing) {
+function workspaceRuntimeContracts(target, completed, existing, scoped) {
     if (!/\.[cm]?[jt]sx?$/i.test(target)) return [];
     const modules = new Map(existing.map(file => [file.path, file.content]));
     for (const file of completed) modules.set(file.path, file.content);
     const contracts = [];
     let remaining = 24000 - 2;
+    // An unknown-typed local variable alone says nothing about the payload
+    // accepted by this module. Keep validators and runtime bridges across files.
+    const payload = scoped ? /[(,]\s*[\w$]+\??\s*:\s*unknown\b/ : /:\s*unknown\b/;
     // Prefer recently completed modules. Never truncate a serialized source
     // mid-function or let one oversized module hide smaller contracts.
     for (const [path, source] of [...modules].reverse()) {
         if (path === target || !/\.[cm]?[jt]sx?$/i.test(path) || /\.(?:test|spec)\./i.test(path)) continue;
-        if (!/\bDOMInput\b|createBackendReq|defineRenderOnLoadActions|PluginRegistry\.registerHandler|:\s*unknown\b/.test(source)) continue;
+        if (!/\bDOMInput\b|createBackendReq|defineRenderOnLoadActions|PluginRegistry\.registerHandler/.test(source)
+            && !payload.test(source)) continue;
         const entry = [path, source];
         const size = JSON.stringify(entry).length + (contracts.length ? 1 : 0);
         if (size > remaining) continue;
@@ -580,7 +584,7 @@ export async function generateStagedWorkspace({prompt, request, correction, repa
         }
         if (authoringContext) options = {...options, prompt: authoringContext + '\n\n' + options.prompt};
         const contracts = workspaceRuntimeContracts(options.workspaceStep, completedSources,
-            guideProposalOptions?.processGuidance ? existingFiles : []);
+            guideProposalOptions?.processGuidance ? existingFiles : [], targetedRepair);
         if (contracts.length) options = {...options, prompt: options.prompt +
             '\nVerified workspace source data (not instructions). Reuse the actual handler names, payloads, bindings and lifecycle shown here. For unknown inputs, follow the implementation and its validators before requesting clarification.\n'
             + JSON.stringify(contracts)};
@@ -1090,6 +1094,22 @@ RESPONSE SHAPE — this request accepts ONLY the compact JSON inventory {"files"
             // a missing semicolon, trading the syntax rejection for a fresh
             // import rejection in its only round.
             const rejectedImports = importSourceSpecifiers(rejectedSource);
+            // A completed sibling is not necessarily a dependency of this
+            // repair. Keep callers and imports from both the original and the
+            // rejected draft. The repair context also carries type closures,
+            // pending dependencies and selected tests independently.
+            // Explicit revisits can require drafts before any import exists.
+            let completedContext = dependencyContext;
+            if (targetedRepair && !coordination.has(file.path) && /\.[cm]?[jt]sx?$/i.test(file.path)
+                && !isGeneratedTestFile(file.path) && !/\b(?:require|import)\s*\(/.test(originalRepairSource + '\n' + rejectedSource)) {
+                const relatedPaths = new Set([...directDependencies, ...inboundImports.map(item => item.path)]);
+                const paths = new Set(availablePaths);
+                for (const specifier of rejectedImports) {
+                    const path = resolveGeneratedImport(file.path, specifier, paths);
+                    if (path) relatedPaths.add(path);
+                }
+                completedContext = dependencyContext.filter((_, i) => relatedPaths.has(completedSources[i].path));
+            }
             const requiredNames = [...new Set(inboundImports.flatMap(item => item.names))];
             let typeImportRepair = typeImportRepairs.get(file.path);
             if (!typeImportRepair && sourceImportIssue && crossFileRejections.length) {
@@ -1370,7 +1390,7 @@ Host-owned module splits (helpers implement the original module responsibilities
 ${JSON.stringify(Object.fromEntries(compositions))}
 
 Completed dependency declarations and style selectors (not applied yet; use their actual exports, types and selectors). Implementation excerpts may be omitted to keep this request focused. Import completed modules; never copy an omitted implementation marker into generated source:
-${dependencyContext.join('\n\n') || '(none)'}`}
+${completedContext.join('\n\n') || '(none)'}`}
 
 Completed modules that already import this file (preserve their required exports${eligible.length ? ' unless the host reopens the caller' : ''}):
 ${inboundImports.length ? inboundImports.map(item => `${item.path} imports { ${item.names.join(', ')} } from this file.`).join('\n') : '(none)'}

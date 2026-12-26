@@ -4405,3 +4405,21 @@ test('scoped calculator repair includes the target once and can compact dependen
     expect(reduced.length).toBeLessThan(full.length);
     expect(workspaceFiles[1].content).toBe(dependency);
 });
+
+test('scoped repairs distinguish local unknown variables from runtime payload contracts', async () => {
+    const local = 'export function unrelated() { let parsed: unknown; return parsed; }';
+    const adapter = 'export function accept(value: unknown) { return typeof value === "string"; }';
+    const dependency = 'export const initial = "ready";';
+    const caller = 'import {initial} from "./model"; export const status = initial;';
+    const workspaceFiles = [local, adapter, dependency, caller].map((content, i) =>
+        ({path: ['/unrelated.ts', '/adapter.ts', '/model.ts', '/status.ts'][i], content}));
+    const request = jest.fn(async ({workspaceStep}) =>
+        file(workspaceStep, workspaceFiles.find(item => item.path === workspaceStep).content));
+    await generateStagedWorkspace({prompt: 'Preserve the public interfaces.', workspaceFiles,
+        repairPaths: workspaceFiles.map(item => item.path), request});
+    const prompt = request.mock.calls.at(-1)[0].prompt;
+    expect(prompt).toContain(dependency);
+    expect(prompt).toContain(JSON.stringify(['/adapter.ts', adapter]));
+    expect(prompt).not.toContain('function unrelated');
+    expect(request).toHaveBeenCalledTimes(4);
+});

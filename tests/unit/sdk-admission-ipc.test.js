@@ -201,3 +201,21 @@ test('a failed searchable index cannot downgrade mandatory evidence to an empty 
     expect(result.error).toContain('Required SDK evidence is missing');
     expect(requests).toHaveLength(0);
 });
+
+test.each([
+    ['conflicting declaration', (api, ui) => { ui.declarationPath = 'dist/@types/ui/other.d.ts'; }],
+    ['conflicting import kind', (api, ui) => { ui.importKind = 'type'; }],
+    ['conflicting signature', (api, ui) => { ui.signatures = ['class DOM<T>']; }],
+    ['conflicting dependency', (api, ui) => { ui.dependencies = []; }],
+    ['unknown canonical import', api => { api.typeGraph['type:public:DOM'].importSpecifier = 'elsewhere'; }],
+    ['missing nested contract', api => { delete api.typeGraph['type:public:DOMStyleMap']; }],
+])('unqualified DOM with %s blocks inference', async (_, mutate) => {
+    withIndex(index => {
+        const api = index.authoringApi;
+        mutate(api, api.symbols.find(item => item.id === 'sym:./ui:DOM'));
+    });
+    const result = await run({prompt: 'Correct the missing DOM import.',
+        workspaceFiles: [{path: '/index.ts', content: 'export const dom = new DOM();'}]});
+    expect(result.error).toMatch(/Required SDK evidence is missing/);
+    expect(requests).toHaveLength(0);
+}, 15000);
