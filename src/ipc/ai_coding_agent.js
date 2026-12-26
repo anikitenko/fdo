@@ -37,7 +37,7 @@ import {explicitCodexSkillNames, withCodexSkillDisclosure} from '../utils/ai/cod
 import {smallerScopeGenerationPrompt} from '../utils/ai/generation/codingGenerationRecoveryPrompt';
 import path from 'node:path';
 import {open, writeFile, unlink} from 'node:fs/promises';
-import {createGenerationCheckpointStore, generationCheckpointSummary, generationImageFingerprint} from '../utils/ai/generation/codingGenerationCheckpoint';
+import {createGenerationCheckpointStore, generationCheckpointSummary, generationImageFingerprint, generationInterruption} from '../utils/ai/generation/codingGenerationCheckpoint';
 import {codingFailureMetadata} from '../utils/ai/assistant/aiCodingFailure';
 import {createPluginGuideReview} from "../utils/plugins/authoring/pluginGuideReview";
 import {scopedReadinessIssues} from '../utils/plugins/validation/scopedProcessReadiness';
@@ -1298,14 +1298,26 @@ async function executeCodingPrompt(metrics, event, requestId, assistantInfo, pro
             } catch { return false; }
         };
         const confirm = async ({missingResult}) => {
+            const revision = savedCheckpoint && revisionOf(savedCheckpoint);
+            const next = generationCheckpoint?.mode === 'smaller-scope' ? 'Replan the workspace'
+                : savedCheckpoint?.pendingSplit ? `Plan helpers for ${savedCheckpoint.pendingSplit}`
+                    : savedCheckpoint?.pending[0] ? `Continue ${savedCheckpoint.pending[0].path}` : 'Continue generation';
             const options = {type: 'warning', buttons: ['Keep paused', 'Send a new request'], defaultId: 0, cancelId: 0,
                 message: missingResult ? 'The previous provider response was not saved.' :
                     'The previous provider request has an unknown outcome.',
-                detail: 'The provider may have charged for it. Its reservation is retained. Continuing may send the same work again and incur another charge within the remaining budget.'};
+                detail: (savedCheckpoint ? `${next} with ${provider} · ${model}. Validated files stay separate from your workspace.\n\n` : '') +
+                    'The provider may have charged for it. Its reservation is retained. Continuing may send the same work again and incur another charge within the remaining budget.'};
             const owner = BrowserWindow?.fromWebContents?.(event.sender);
             const answer = await dialog?.showMessageBox?.(...(owner ? [owner, options] : [options]));
             assertReviewActive();
-            return answer?.response === 1;
+            if (answer?.response !== 1) return false;
+            if (revision) {
+                const current = await generationCheckpoint.store.load(generationCheckpoint.workspaceId);
+                if (!current || revisionOf(current) !== revision)
+                    throw new Error('The saved checkpoint changed during confirmation. Refresh recovery before continuing.');
+                assertReviewActive();
+            }
+            return true;
         };
         if (grant) updateActiveCodingRequest(requestId, {authorizeRepair: authorize});
         if (repairTask) {
@@ -1555,7 +1567,7 @@ async function executeCodingPrompt(metrics, event, requestId, assistantInfo, pro
                 }
                 if (id) await recovery.reconcile({confirm});
                 if (mode === 'smaller-scope' && existing) {
-                    savedCheckpoint = {...existing, plan: [], completed: [], pending: [],
+                    savedCheckpoint = {...existing, plan: [], completed: [], pending: [], pendingSplit: undefined, splitDepths: [],
                         reuseCandidates: [...existing.completed, ...(existing.reuseCandidates || [])]};
                 }
                 savedCheckpoint = {...savedCheckpoint, prompt, requirements: userRequirements || prompt,
@@ -1593,7 +1605,7 @@ async function executeCodingPrompt(metrics, event, requestId, assistantInfo, pro
                     resumeCheckpoint: resumePlan ? savedCheckpoint : null,
                     retrySourcePath: generationCheckpoint?.mode === 'resume' ? generationCheckpoint.retrySourcePath : undefined,
                     reuseCheckpoint: !resumePlan && savedCheckpoint?.reuseCandidates ? savedCheckpoint : null,
-                    onCheckpoint: async progress => {
+                    onCheckpoint: async (progress, interrupted) => {
                         // The final result still has to pass batch and guide checks.
                         if (repairTask) {
                             if ((!feedback || initialRetry) && progress.pending.length) repairTask.checkpoint(progress);
@@ -1611,6 +1623,9 @@ async function executeCodingPrompt(metrics, event, requestId, assistantInfo, pro
                         assertActive();
                         generationCheckpoint.saved = savedCheckpoint;
                         sendCodingEvent(event, AiCodingAgentChannels.on_off.STREAM_DELTA, {requestId, type: 'generation-checkpoint', checkpoint: generationCheckpointSummary(savedCheckpoint, workspaceFiles, installedValidator.capabilities.fingerprint)});
+                        // Only the original reader abort carries a cause. A confirmed
+                        // resume restores the operation without replaying that failure.
+                        if (interrupted && sent?.status === 'uncertain') throw interrupted;
                     }, assertBudget: assertLiveAiTestRequestsAvailable,
                     getEvidence: request => getEvidence({...request, task: [request.prompt, requirements].join('\n')}),
                     validateFile: validateGuide, validateRepairFile: validatePluginTypeScriptRepair, validatePlan: installedValidator.plan, sdkFingerprint: installedValidator.capabilities.fingerprint,
@@ -1882,6 +1897,10 @@ async function executeCodingPrompt(metrics, event, requestId, assistantInfo, pro
         }
         return await finalizeResponse(await runCompletePrompt(prompt, {sdkEvidence: initialEvidence}));
     } catch (error) {
+        const interruption = generationInterruption(generationCheckpoint?.saved);
+        if (interruption && !error.pause && !isActiveCodingRequestCancelled(requestId)) {
+            error.message += ' ' + interruption;
+        }
         if (error.failure && validatedPaths.size) error.failure.completedFileCount ??= validatedPaths.size;
         if (error.failure || error.invalidJson || error instanceof CodingDecisionError || error instanceof RecoveryLimitError
             || error.code === 'INVALID_WORKSPACE_FILE' || error.code === 'INVALID_WORKSPACE_REPAIR_EDITS') {

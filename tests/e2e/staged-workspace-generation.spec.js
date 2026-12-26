@@ -1,4 +1,5 @@
 const {test, expect, _electron: electron} = require('@playwright/test');
+const {observeReservations, resumeInterrupted} = require('./helpers/stagedConfirmation.cjs');
 const {launchElectronApp, closeElectronApp} = require('./helpers/electronApp');
 const invalidManifest = require('node:fs').readFileSync(require('node:path').join(__dirname,
     '../fixtures/ai/workspace-manifest-unescaped-quotes.txt'), 'utf8');
@@ -189,7 +190,7 @@ for (const scenario of ['complete', 'incomplete final file', 'invalid plan recov
     const retryExhausted = scenario === 'budget retry exhausted';
     const success = !incomplete && invalidCount !== 2 && !budgetFailure;
     test(`Cloudflare workspace transaction: ${scenario}`, async () => {
-        const app = await launchElectronApp(electron, {reviewedWorkspaceFixture: true, isolatedUserDataDir: true, env: {FDO_E2E_LIVE_AI: budgeted ? '1' : '0', FDO_TEST_AI_MAX_REQUESTS: scenario === 'budget adaptive' ? 'auto' : scenario === 'budget insufficient' ? '2' : '3'}});
+        const app = await launchElectronApp(electron, {reviewedWorkspaceFixture: true, isolatedUserDataDir: true, env: {FDO_E2E_LIVE_AI: budgeted || incomplete ? '1' : '0', FDO_TEST_AI_MAX_REQUESTS: incomplete || scenario === 'budget adaptive' ? 'auto' : scenario === 'budget insufficient' ? '2' : '3'}});
         try {
             const page = await app.firstWindow();
             await expect.poll(() => page.evaluate(async () => {
@@ -201,7 +202,7 @@ for (const scenario of ['complete', 'incomplete final file', 'invalid plan recov
                     const base = `https://api.cloudflare.com/client/v4/accounts/${'a'.repeat(32)}/ai/`;
                     if (String(url).startsWith(`${base}models/search?`)) return Response.json({success: true,
                         result: [{name: '@cf/qwen/qwen3.8-27b', task: {name: 'Text Generation'}}]});
-                    if (String(url) !== `${base}run/@cf/qwen/qwen3.8-27b`) throw new Error('Unexpected endpoint');
+                    if (init.method !== 'POST' || String(url) !== `${base}run/@cf/qwen/qwen3.8-27b`) throw new Error('Unexpected endpoint');
                     const body = JSON.parse(init.body);
                     globalThis.__stageRequests.push(body);
                     const stage = globalThis.__stageRequests.length - invalidCount;
@@ -218,7 +219,8 @@ for (const scenario of ['complete', 'incomplete final file', 'invalid plan recov
                         {headers: {'content-type': 'text/event-stream'}});
                 };
             }, {incomplete, invalidCount, truncated, retryExhausted, invalidManifest: scenario === 'oversized contract recovery' ? oversizedManifest : scenario === 'missing contract key recovery' ? missingContractKey : invalidManifest});
-            const result = await page.evaluate(async () => {
+            if (incomplete) await observeReservations(app);
+            const result = await page.evaluate(async incomplete => {
                 await window.electron.settings.ai.addAssistant({name: 'Staged workspace', provider: 'cloudflare', purpose: 'coding',
                     model: '@cf/qwen/qwen3.8-27b', accountId: 'a'.repeat(32), apiKey: 'test-token', defaultThinkingMode: 'off'});
                 const assistant = (await window.electron.settings.ai.getAssistants()).find(item => item.name === 'Staged workspace');
@@ -226,10 +228,10 @@ for (const scenario of ['complete', 'incomplete final file', 'invalid plan recov
                 window.electron.aiCodingAgent.on.streamDone(event => done.push(event));
                 window.electron.aiCodingAgent.on.streamError(event => errors.push(event));
                 window.electron.aiCodingAgent.on.streamDelta(event => { if (event.type === 'stage') stages.push(event); });
-                const response = await window.electron.aiCodingAgent.planCode(window.__withReviewedWorkspace({requestId: 'stage-test', assistantId: assistant.id, prompt: 'Implement a greeting plugin.'}));
+                const response = await window.electron.aiCodingAgent.planCode(window.__withReviewedWorkspace({requestId: 'stage-test', ...(incomplete && {workspaceId: 'interrupted-plugin'}), assistantId: assistant.id, prompt: 'Implement a greeting plugin.'}));
                 window.__stageResult = {response, done, stages, errors};
                 return response;
-            });
+            }, incomplete);
             const requests = await app.evaluate(() => globalThis.__stageRequests);
             if (scenario === 'budget adaptive') {
                 const budget = await app.evaluate(() => globalThis.__FDO_E2E_LIVE_AI_BUDGET__);
@@ -240,17 +242,8 @@ for (const scenario of ['complete', 'incomplete final file', 'invalid plan recov
             // larger ceiling: repeating the budget that just cut the answer off
             // cannot produce a fitting plan. Non-limited retries (invalid JSON
             // or schema shape) keep the 2048-token plan budget.
-            // The time, cost and token budget determines the replay count.
-            // Every replay must target only the unfinished final file.
-            if (incomplete) {
-                expect(requests.length).toBeGreaterThan(3);
-                for (const replay of requests.slice(3)) {
-                    expect(replay.messages).toEqual(requests[2].messages);
-                    expect(replay.max_tokens).toBe(6144);
-                }
-            }
-            const initialRequests = incomplete ? requests.slice(0, 3) : requests;
-            expect(initialRequests.map(request => request.max_tokens)).toEqual(budgetFailure ? retryExhausted ? [2048, 6144] : [2048] : invalidCount === 2 ? (truncated ? [2048, 4096] : [2048, 2048])
+            if (incomplete) expect(requests).toHaveLength(3);
+            expect(requests.map(request => request.max_tokens)).toEqual(budgetFailure ? retryExhausted ? [2048, 6144] : [2048] : invalidCount === 2 ? (truncated ? [2048, 4096] : [2048, 2048])
                 : [...Array(invalidCount).fill(2048), truncated ? 4096 : 2048, 6144, 6144]);
             for (const request of requests) {
                 // Classify by schema shape, not token budget: the escalated
@@ -277,7 +270,11 @@ for (const scenario of ['complete', 'incomplete final file', 'invalid plan recov
                 expect(result.error).toContain('Temporarily unavailable');
                 expect(await app.evaluate(() => globalThis.__FDO_E2E_LIVE_AI_BUDGET__.used)).toBe(2);
             } else if (budgetFailure) expect(result.error).toContain('2 requests needed, 1 remaining');
-            if (incomplete) expect(result.error).toContain('stream ended before a completion event');
+            if (incomplete) {
+                expect(result.error).toContain('stream ended before a completion event');
+                expect(result.error).toMatch(/may have been charged.*confirm/i);
+                expect(result.content).toBeUndefined();
+            }
             if (invalidCount === 2) expect(result.error).toContain('file-plan validation failed after one retry');
             if (success) await expect.poll(() => page.evaluate(() => window.__stageResult.done.length)).toBe(1);
             const observed = await page.evaluate(() => window.__stageResult);
@@ -293,6 +290,7 @@ for (const scenario of ['complete', 'incomplete final file', 'invalid plan recov
             const usage = await page.evaluate(() => window.electron.aiUsage.get({surface: 'coding'}));
             expect(usage.entries).toHaveLength(requests.length);
             expect(usage.entries.filter(entry => entry.status === 'completed')).toHaveLength(incomplete ? 2 : requests.length - (retryExhausted ? 1 : 0) - (truncated ? invalidCount : 0));
+            if (incomplete) await resumeInterrupted(app, requests);
         } finally { await closeElectronApp(app); }
     });
 }
@@ -300,7 +298,7 @@ for (const scenario of ['complete', 'incomplete final file', 'invalid plan recov
 for (const {stylesheet, repairSplit, echoRoot, fullInventory, reuseCss, wrongFolder, duplicateHelper, unrelatedProposals, earlySize} of [{stylesheet: false}, {stylesheet: false, earlySize: true}, {stylesheet: true}, {stylesheet: true, repairSplit: true}, {stylesheet: true, echoRoot: true}, {stylesheet: true, fullInventory: true}, {stylesheet: true, reuseCss: 'pending'}, {stylesheet: true, reuseCss: 'completed'}, {stylesheet: true, wrongFolder: true}, {stylesheet: true, repairSplit: true, duplicateHelper: true}, {stylesheet: true, repairSplit: true, unrelatedProposals: true}]) {
 test(`oversized ${stylesheet ? 'CSS' : 'TypeScript'} file is split into helper modules through the native SDK${earlySize ? ' after early stream cancellation' : unrelatedProposals ? ' with unrelated conflicting source proposals in a CSS split' : duplicateHelper ? ' after a corrected plan repeats an identical helper' : wrongFolder ? ' with a wrong relative helper folder' : repairSplit ? ' after split validation repair' : echoRoot ? ' with misplaced original module' : fullInventory ? ' with a full initial inventory' : reuseCss ? ` reusing ${reuseCss} CSS` : ''}`, async () => {
     const app = await launchElectronApp(electron, {reviewedWorkspaceFixture: true, isolatedUserDataDir: true,
-        env: {FDO_E2E_LIVE_AI: fullInventory || reuseCss ? '1' : '0', FDO_TEST_AI_MAX_REQUESTS: reuseCss ? '6' : 'auto'}});
+        env: {FDO_E2E_LIVE_AI: earlySize || fullInventory || reuseCss ? '1' : '0', FDO_TEST_AI_MAX_REQUESTS: reuseCss ? '6' : 'auto'}});
     try {
         const page = await app.firstWindow();
         await expect.poll(() => page.evaluate(async () => {
@@ -351,7 +349,7 @@ test(`oversized ${stylesheet ? 'CSS' : 'TypeScript'} file is split into helper m
                 const base = `https://api.cloudflare.com/client/v4/accounts/${'a'.repeat(32)}/ai/`;
                 if (String(url).startsWith(`${base}models/search?`)) return Response.json({success: true,
                     result: [{name: '@cf/qwen/qwen3.8-27b', task: {name: 'Text Generation'}}]});
-                if (String(url) !== `${base}run/@cf/qwen/qwen3.8-27b`) throw new Error('Unexpected endpoint');
+                if (init.method !== 'POST' || String(url) !== `${base}run/@cf/qwen/qwen3.8-27b`) throw new Error('Unexpected endpoint');
                 const index = globalThis.__stageRequests.push(JSON.parse(init.body)) - 1;
                 if (index >= responses.length) throw new Error('Unexpected extra inference request');
                 if (earlySize && index === limitedIndex) {
@@ -369,7 +367,8 @@ test(`oversized ${stylesheet ? 'CSS' : 'TypeScript'} file is split into helper m
                 ].map(event => `data: ${JSON.stringify(event)}\n\n`).join(''), {headers: {'content-type': 'text/event-stream'}});
             };
         }, {stylesheet, repairSplit, echoRoot, fullInventory, reuseCss, wrongFolder, duplicateHelper, unrelatedProposals, earlySize});
-        const observed = await page.evaluate(async () => {
+        if (earlySize) await observeReservations(app);
+        let observed = await page.evaluate(async earlySize => {
             await window.electron.settings.ai.addAssistant({name: 'Split workspace', provider: 'cloudflare', purpose: 'coding',
                 model: '@cf/qwen/qwen3.8-27b', accountId: 'a'.repeat(32), apiKey: 'test-token', defaultThinkingMode: 'off'});
             const assistant = (await window.electron.settings.ai.getAssistants()).find(item => item.name === 'Split workspace');
@@ -379,18 +378,27 @@ test(`oversized ${stylesheet ? 'CSS' : 'TypeScript'} file is split into helper m
             window.electron.aiCodingAgent.on.streamDone(event => { done.push(event); resolveDone?.(); });
             window.electron.aiCodingAgent.on.streamError(event => errors.push(event));
             window.electron.aiCodingAgent.on.streamDelta(event => { if (event.type === 'stage') stages.push(event.label); });
-            const result = await window.electron.aiCodingAgent.planCode(window.__withReviewedWorkspace({requestId: 'split-test', assistantId: assistant.id, prompt: 'Build a greeting plugin using feature folders.'}));
-            if (!done.length) await Promise.race([donePromise, new Promise(resolve => setTimeout(resolve, 2000))]);
+            const result = await window.electron.aiCodingAgent.planCode(window.__withReviewedWorkspace({requestId: 'split-test', ...(earlySize && {workspaceId: 'interrupted-plugin'}), assistantId: assistant.id, prompt: 'Build a greeting plugin using feature folders.'}));
+            if (result.success && !done.length) await Promise.race([donePromise, new Promise(resolve => setTimeout(resolve, 2000))]);
             return {result, done, errors, stages};
-        });
+        }, earlySize);
+        let requests = await app.evaluate(() => globalThis.__stageRequests);
+        if (earlySize) {
+            expect(await app.evaluate(() => globalThis.__earlyResponseCancelled)).toBe(true);
+            expect(requests).toHaveLength(2);
+            expect(observed.result).toMatchObject({success: false, error: expect.stringMatching(/may have been charged.*confirm/i)});
+            expect(observed.result.content).toBeUndefined();
+            expect(observed.done).toEqual([]);
+            expect(observed.stages.some(label => label.startsWith('Splitting'))).toBe(false);
+            observed = await resumeInterrupted(app, requests, {split: true});
+            requests = observed.requests;
+        }
         expect(observed.result.success, observed.result.error).toBe(true);
         expect(observed.errors).toEqual([]);
         expect(observed.done).toHaveLength(1);
         expect(observed.result.content).toContain(stylesheet ? '### File: /features/greeting/styles.css' : '### File: /features/greeting.ts');
         expect(observed.result.content).not.toContain('TRUNCATED_SOURCE');
         expect(observed.stages).toContain(`Splitting oversized module: ${stylesheet ? '/styles.css' : '/render.ts'}`);
-        if (earlySize) expect(await app.evaluate(() => globalThis.__earlyResponseCancelled)).toBe(true);
-        const requests = await app.evaluate(() => globalThis.__stageRequests);
         expect(requests.map(request => request.max_tokens)).toEqual(reuseCss ? reuseCss === 'pending' ? [2048, 3072, 2048, 3072, 1536, 6144] : [2048, 3072, 3072, 2048, 1536, 6144] : stylesheet ? [2048, 3072, 2048, ...(repairSplit ? [2048] : []), 1536, 1536, 6144, ...(fullInventory ? Array(10).fill(6144) : [])] : [2048, 6144, 2048, 3072, 2048, 6144]);
         if (wrongFolder) {
             expect(observed.result.content).toContain('@import "./features/greeting/styles.css";\n.local { color: blue; }');
@@ -421,7 +429,7 @@ test(`oversized ${stylesheet ? 'CSS' : 'TypeScript'} file is split into helper m
             expect(await app.evaluate(() => globalThis.__FDO_E2E_LIVE_AI_BUDGET__.used)).toBe(6);
         }
         expect(requests.slice(reuseCss === 'completed' ? 3 : 2).some(request => JSON.stringify(request).includes('TRUNCATED_SOURCE'))).toBe(false);
-        const usage = await page.evaluate(() => window.electron.aiUsage.get({surface: 'coding'}));
+        const usage = observed.usage || await page.evaluate(() => window.electron.aiUsage.get({surface: 'coding'}));
         expect(usage.entries).toHaveLength(fullInventory ? 16 : repairSplit ? 7 : 6);
         expect(usage.entries.filter(entry => entry.status === 'completed')).toHaveLength(fullInventory ? 15 : repairSplit ? 6 : 5);
     } finally { await closeElectronApp(app); }

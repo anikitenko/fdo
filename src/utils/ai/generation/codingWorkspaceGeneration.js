@@ -643,7 +643,9 @@ Implement every exact testName above as a top-level direct named import test/it 
     const exactRepairAttempted = new Set(exactRepairPending);
     const compositions = new Map();
     const importsOnlyCompositions = new Set();
-    const splitDepths = new Map();
+    // A resume must preserve the bounded split depth of this branch.
+    const splitDepths = new Map(resumeCheckpoint?.splitDepths);
+    let pendingSplit = resumeCheckpoint?.pendingSplit;
     const outputOverrides = new Map();
     const expandedOutputs = new Set();
     const compactedGuides = new Set();
@@ -954,15 +956,15 @@ RESPONSE SHAPE — this request accepts ONLY the compact JSON inventory {"files"
         }
         for (const [key, value] of resumeCheckpoint.compositions || []) compositions.set(key, value);
         for (const key of resumeCheckpoint.importsOnlyCompositions || []) importsOnlyCompositions.add(key);
-        // Each explicit resume is a new bounded attempt for the unfinished branch.
     }
-    const saveCheckpoint = async () => {
+    const saveCheckpoint = async interrupted => {
         if (targetedRepair && !repairCheckpoint) return;
         assertActive();
         await onCheckpoint({completed: completed.map((file, index) => ({...file, content: completedSources[index].content})),
             pending: pending.map(file => ({...file})), plan: [...completed, ...pending],
             reuseCandidates: reusableCandidates.filter(candidate => pending.some(file => file.path === candidate.path && file.contract === candidate.contract)),
-            compositions: [...compositions], importsOnlyCompositions: [...importsOnlyCompositions]});
+            compositions: [...compositions], importsOnlyCompositions: [...importsOnlyCompositions],
+            pendingSplit, splitDepths: [...splitDepths]}, interrupted);
         assertActive();
     };
     // A manual incomplete-file retry gets one structured response for the
@@ -1011,7 +1013,7 @@ RESPONSE SHAPE — this request accepts ONLY the compact JSON inventory {"files"
             outputRetryLabel = `Revisiting earlier repair: ${file.path}`;
         }
         let callerRepairs;
-        onStage({label: importsOnlyCompositions.has(file.path) ? `Assembling stylesheet imports: ${file.path}` : outputRetryLabel || (fileIssue ? `Repairing file: ${file.path}` : `Generating file ${completed.length + 1} of ${completed.length + pending.length}: ${file.path}`),
+        if (!pendingSplit) onStage({label: importsOnlyCompositions.has(file.path) ? `Assembling stylesheet imports: ${file.path}` : outputRetryLabel || (fileIssue ? `Repairing file: ${file.path}` : `Generating file ${completed.length + 1} of ${completed.length + pending.length}: ${file.path}`),
             estimate: {path: file.path, index: completed.length + 1, total: completed.length + pending.length, repair: targetedRepair || !!fileIssue},
             index: completed.length + 1, total: completed.length + pending.length, content: files.join('\n\n')});
         outputRetryLabel = '';
@@ -1034,6 +1036,10 @@ RESPONSE SHAPE — this request accepts ONLY the compact JSON inventory {"files"
         let responseText;
         let repairTrace, attemptDiagnostic, compilerRejection;
         let focusedReply = false;
+        if (pendingSplit) {
+            await splitModule();
+            continue;
+        }
         // Validation failures intentionally share this boundary with operation failures.
         try {
             const interactionRepair = fileIssue.includes('SDK_ACTION_BINDING_REQUIRED') || prompt.split('\n')
@@ -1891,9 +1897,22 @@ Do not repeat other files or add prose. Preserve all requested functionality ass
             }
             if (targetedRepair) throw createScopedRepairFailure(
                 `The repair of ${file.path} exceeded its complete-file response allowance. The existing workspace was preserved; targeted repairs cannot regenerate or split unrelated files.`, file.path, error);
+            await splitModule(error, missingStylesheets);
+            continue;
+        }
+
+        async function splitModule(error, missingStylesheets = []) {
+            const needsCssPlan = missingStylesheets.length > 0;
             if (splitDepth >= MAX_MODULE_SPLITS) {
                 if (needsCssPlan) throw createCodingGenerationFailure(`Workspace stylesheet ${file.path} still references unplanned dependencies after bounded file splitting. No changes were applied.`, {path: file.path, completedFileCount: completed.length, pendingFileCount: pending.length, splitDepth, maximumSplitDepth: MAX_MODULE_SPLITS, requestedOutputTokens: maxOutputTokens, code: 'WORKSPACE_DEPENDENCY_SPLIT_EXHAUSTED'}, error);
                 throw createCodingGenerationFailure(`Workspace module ${file.path} exceeded its response budget after bounded file splitting. No changes were applied. Request a smaller scope or allow more focused modules.`, {path: file.path, completedFileCount: completed.length, pendingFileCount: pending.length, splitDepth, maximumSplitDepth: MAX_MODULE_SPLITS, requestedOutputTokens: maxOutputTokens}, error);
+            }
+            // An early reader abort has no terminal provider evidence. Save
+            // the next operation, never the interrupted source. On confirmed
+            // resume enter this same bounded planner without resending the file.
+            if (error?.code === 'CODING_RESPONSE_TOO_LARGE') {
+                pendingSplit = file.path;
+                await saveCheckpoint(error);
             }
             // Only replace the failed module. The host owns completed work and
             // the pending tail; the model must not reproduce or rewrite them.
@@ -2023,13 +2042,13 @@ Return 1–${MAX_SPLIT_REFERENCES} helper references total, with at most ${maxHe
             const reusedPaths = new Set(reused.map(entry => entry.path));
             const lastReused = retained.reduce((last, entry, index) => reusedPaths.has(entry.path) ? index : last, -1);
             pending = [...retained.slice(0, lastReused + 1), ...helpers, file, ...retained.slice(lastReused + 1)];
+            pendingSplit = undefined;
             fileIssue = '';
             sourceIssue = '';
             sourceImportIssue = false;
             sourceMixedIssue = false;
             rejectedSource = '';
             rejectedResponse = '';
-            continue;
         }
         assertActive();
         if (rawSource) preferSourceResponses = true;

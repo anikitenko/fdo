@@ -23,6 +23,12 @@ export function createGenerationCheckpointStore(directory) {
             || value.completed.length + value.pending.length > 36) throw new Error('Invalid generation checkpoint. Discard it and start a new attempt.');
         if (value.usage !== undefined && !recoveryUsage.safeParse(value.usage).success)
             throw new Error('Invalid generation recovery budget. Discard the checkpoint before retrying.');
+        if (value.pendingSplit !== undefined && (!value.pending.length || value.pendingSplit !== value.pending[0].path ||
+            value.pendingSplit === '/SKILL.md')) throw new Error('Invalid checkpoint split target.');
+        if (value.splitDepths !== undefined && (!Array.isArray(value.splitDepths) || value.splitDepths.length > 36 ||
+            value.splitDepths.some(pair => !Array.isArray(pair) || pair.length !== 2 ||
+                !value.plan.some(file => file.path === pair[0]) || !Number.isSafeInteger(pair[1]) || pair[1] < 1)))
+            throw new Error('Invalid checkpoint split depths.');
         const unique = new Set();
         for (const file of [...value.completed, ...value.pending]) {
             if (typeof file.path !== 'string' || sanitizeVirtualWorkspacePath(file.path) !== file.path || unique.has(file.path.toLowerCase())) throw new Error('Invalid checkpoint file plan.');
@@ -73,6 +79,12 @@ export function createGenerationCheckpointStore(directory) {
     };
 }
 
+export function generationInterruption(value) {
+    if (!['pending', 'uncertain'].includes(value?.usage?.dispatch?.status)) return '';
+    const action = value.pendingSplit ? `plan helpers for ${value.pendingSplit}` : 'continue the unfinished work';
+    return `The interrupted provider request may have been charged. Resume and confirm to ${action} within the remaining budget.`;
+}
+
 export function generationCheckpointSummary(value, workspaceFiles, sdkFingerprint) {
     if (!value) return null;
     const baselineMatches = value.baseline === workspaceGenerationFingerprint(workspaceFiles);
@@ -80,5 +92,5 @@ export function generationCheckpointSummary(value, workspaceFiles, sdkFingerprin
     return {id: value.id, workspaceId: value.workspaceId, requirements: value.requirements, completedFileCount: value.completed.length, pendingFileCount: value.pending.length,
         path: value.pending[0]?.path || value.completed[0]?.path || '/SKILL.md', requiresImage: !!value.imageFingerprint, updatedAt: value.updatedAt, canResume: baselineMatches && sdkMatches,
         reason: !baselineMatches ? 'The workspace has changed since this checkpoint. Discard it and start a new attempt to preserve your newer edits.'
-            : !sdkMatches ? 'The SDK contract changed. Start a new attempt with fresh guide approval.' : ''};
+            : !sdkMatches ? 'The SDK contract changed. Start a new attempt with fresh guide approval.' : generationInterruption(value)};
 }

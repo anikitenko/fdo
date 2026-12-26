@@ -4556,3 +4556,12 @@ test('a destructured registration alias selects the matching channel without gen
     expect(prompt).toContain(JSON.stringify(sources['/listen.ts']));
     expect(prompt).not.toContain('unrelated:');
 });
+
+test('resuming an interrupted split cannot replenish the branch depth allowance', async () => {
+    const request = jest.fn();
+    const pending = [{path: '/render.ts', contract: 'Render the plugin'}];
+    const resumeCheckpoint = {completed: [], pending, plan: pending, pendingSplit: '/render.ts', splitDepths: [['/render.ts', 2]]};
+    await expect(generateStagedWorkspace({prompt: 'Build a plugin', request, workspaceFiles: [], resumeCheckpoint}))
+        .rejects.toThrow('after bounded file splitting');
+    expect(request).not.toHaveBeenCalled();
+});
