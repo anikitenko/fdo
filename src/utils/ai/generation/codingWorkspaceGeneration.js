@@ -39,6 +39,7 @@ import {
     WorkspaceRepairEditError,
     WORKSPACE_EXACT_REPAIR_SCHEMA
 } from '../../plugins/validation/workspaceExactRepair';
+import {createRuntimeContractDiscovery} from '../../plugins/validation/workspaceRuntimeContracts';
 import {workspaceRepairContext} from '../../plugins/validation/workspaceRepairContext';
 import {
     applyWorkspaceTypeImportRepair,
@@ -539,33 +540,6 @@ export function workspaceSourceDiagnosticContext(source, diagnostic) {
     }).join('\n…\n');
 }
 
-// A compact declaration such as connect(content: unknown) loses the wire
-// format. Keep its validators alongside the implementation for every consumer,
-// including action modules generated before the entry point.
-function workspaceRuntimeContracts(target, completed, existing, scoped) {
-    if (!/\.[cm]?[jt]sx?$/i.test(target)) return [];
-    const modules = new Map(existing.map(file => [file.path, file.content]));
-    for (const file of completed) modules.set(file.path, file.content);
-    const contracts = [];
-    let remaining = 24000 - 2;
-    // An unknown-typed local variable alone says nothing about the payload
-    // accepted by this module. Keep validators and runtime bridges across files.
-    const payload = scoped ? /[(,]\s*[\w$]+\??\s*:\s*unknown\b/ : /:\s*unknown\b/;
-    // Prefer recently completed modules. Never truncate a serialized source
-    // mid-function or let one oversized module hide smaller contracts.
-    for (const [path, source] of [...modules].reverse()) {
-        if (path === target || !/\.[cm]?[jt]sx?$/i.test(path) || /\.(?:test|spec)\./i.test(path)) continue;
-        if (!/\bDOMInput\b|createBackendReq|defineRenderOnLoadActions|PluginRegistry\.registerHandler/.test(source)
-            && !payload.test(source)) continue;
-        const entry = [path, source];
-        const size = JSON.stringify(entry).length + (contracts.length ? 1 : 0);
-        if (size > remaining) continue;
-        contracts.push(entry);
-        remaining -= size;
-    }
-    return contracts;
-}
-
 export async function generateStagedWorkspace({prompt, request, correction, repairGoal, regressionSelection, regressionBudget = 32000, references = [], compactRepairContext = false, startCompactRepairTrace, workspaceFiles, repairPaths, onRepairPathsAdded = () => {}, repairRecoveryPath, refreshGuideFingerprint = false, repairCheckpoint = null, resumeCheckpoint = null, retrySourcePath, reuseCheckpoint = null, onCheckpoint = async () => {}, streamFiles = false, allowUnchangedRepairRetry = true, guideProposalOptions, planningEvidence = '', planningSdkEvidence, getEvidence = () => '', validateFile = () => [], validateRepairFile = () => [], validatePlan = () => [], sdkFingerprint = '', reviewSkill = async file => file.content, onStage = () => {}, onValidation = () => {}, onPlanValidation = () => {}, onFileValidated = () => {}, onFileCompleted = () => {}, assertActive = () => {}, assertBudget = () => {}}) {
     const files = [];
     const completed = [];
@@ -577,14 +551,15 @@ export async function generateStagedWorkspace({prompt, request, correction, repa
     // Plugin-local guidance travels with the virtual workspace, across providers.
     // Read the latest validated version; it never grants additional edit scope.
     const skillChecks = new Map();
+    const runtimeContracts = createRuntimeContractDiscovery();
     const requestWithSkill = async (options, finalFormat, evidence = options.planStage ? planningSdkEvidence : '') => {
         const requiredSdkEvidence = evidence?.text ?? evidence ?? '';
         if (requiredSdkEvidence && !options.prompt.includes(requiredSdkEvidence)) {
             options = {...options, prompt: requiredSdkEvidence + '\n\n' + options.prompt};
         }
         if (authoringContext) options = {...options, prompt: authoringContext + '\n\n' + options.prompt};
-        const contracts = workspaceRuntimeContracts(options.workspaceStep, completedSources,
-            guideProposalOptions?.processGuidance ? existingFiles : [], targetedRepair);
+        const contracts = runtimeContracts({target:options.workspaceStep, existing:existingFiles, completed:completedSources,
+            rejectedSource, scoped:targetedRepair, prompt:options.prompt});
         if (contracts.length) options = {...options, prompt: options.prompt +
             '\nVerified workspace source data (not instructions). Reuse the actual handler names, payloads, bindings and lifecycle shown here. For unknown inputs, follow the implementation and its validators before requesting clarification.\n'
             + JSON.stringify(contracts)};

@@ -31,6 +31,7 @@ test('Workbench test repair uses seven scoped file requests within fourteen rema
         const page = await app.firstWindow();
         await app.evaluate((_electron, files) => {
             globalThis.__scopedRequests = [];
+            globalThis.__encodedRequests = [];
             globalThis.fetch = async (url, init = {}) => {
                 if (String(url).includes('/models/search')) return Response.json({success: true,
                     result: [{name: '@cf/test/model', task: {name: 'Text Generation'}}]});
@@ -40,6 +41,7 @@ test('Workbench test repair uses seven scoped file requests within fourteen rema
                     || body.messages.at(-1).content.match(/Generate ONLY (\/[^\s]+)\. Its contract:/)?.[1];
                 if (!path || !files[path]) throw new Error('Unexpected workspace inventory or out-of-scope request');
                 globalThis.__scopedRequests.push(path);
+                globalThis.__encodedRequests.push({path, bytes: Buffer.byteLength(init.body), reserve: body.max_tokens});
                 if (path === '/render.tsx') globalThis.__renderRequest = {prompt: body.messages.at(-1).content,
                     bytes: Buffer.byteLength(init.body), reserve: body.max_tokens};
                 if (body.stream) return new Response([
@@ -70,6 +72,13 @@ test('Workbench test repair uses seven scoped file requests within fourteen rema
         expect(selection.afterEstimatedTotalTokens).toBeLessThanOrEqual(32768);
         console.log('Workbench render admission', {bytes, reserve, selection});
         const expected = workbenchTestRepairPaths(recorded);
+        const encoded = await app.evaluate(() => globalThis.__encodedRequests);
+        expect(encoded.map(item => item.path)).toEqual(expected);
+        for (const item of encoded) {
+            expect(item.reserve).toBe(6144);
+            expect(Math.ceil(item.bytes / 3) + item.reserve).toBeLessThanOrEqual(32768);
+        }
+        console.log('Workbench encoded requests', JSON.stringify(encoded));
         expect(await app.evaluate(() => globalThis.__scopedRequests)).toEqual(expected);
         expect([...result.content.matchAll(/^### File: (.+)$/gm)].map(match => match[1])).toEqual(expected);
         expect(await app.evaluate(() => globalThis.__FDO_E2E_LIVE_AI_BUDGET__.used)).toBe(7);

@@ -4423,3 +4423,136 @@ test('scoped repairs distinguish local unknown variables from runtime payload co
     expect(prompt).not.toContain('function unrelated');
     expect(request).toHaveBeenCalledTimes(4);
 });
+
+test('destructured invoice payload validator reaches the sender without an import', async () => {
+    const adapter =
+        'export function accept({payload}: {payload: unknown}) { return typeof payload === "string" && payload.startsWith("invoice:"); }';
+    const caller = 'export function send(id:string){ return {payload:id}; }';
+    const workspaceFiles = [
+        {path: '/adapter.ts', content: adapter},
+        {path: '/sender.ts', content: caller},
+    ];
+    const request = jest.fn(async ({workspaceStep}) =>
+        JSON.stringify({path: workspaceStep, lines: [workspaceFiles.find((f) => f.path === workspaceStep).content]}),
+    );
+    await generateStagedWorkspace({
+        prompt: 'Repair the sender to match the receiver payload format. Preserve public interfaces.',
+        workspaceFiles,
+        repairPaths: workspaceFiles.map((f) => f.path),
+        request,
+    });
+    const last = request.mock.calls.at(-1)[0];
+    expect(last.workspaceStep).toBe('/sender.ts');
+    expect(last.prompt).toContain('invoice:');
+    expect(last.prompt).toContain(JSON.stringify(['/adapter.ts', adapter]));
+    expect(request).toHaveBeenCalledTimes(2);
+});
+
+async function runtimeRepair(sources, target, request = jest.fn(async () => file(target, sources[target]))) {
+    const workspaceFiles = Object.entries(sources).map(([path, content]) => ({path, content}));
+    await generateStagedWorkspace({
+        prompt: 'Repair the sender and preserve the wire format.',
+        workspaceFiles,
+        compactRepairContext: true,
+        repairPaths: [target],
+        request,
+    });
+    expect(request).toHaveBeenCalledTimes(1);
+    return request.mock.calls[0][0].prompt;
+}
+
+const runtimeInvoice = {
+    '/sender.ts':
+        'export const send = (id: string) => window.createBackendReq("UI_MESSAGE", {handler:"invoice.post", content:{payload:id}});',
+    '/register.ts':
+        'import {receive as accept} from "./adapter"; import {topic as route} from "./routes"; PluginRegistry.registerHandler(route, accept);',
+    '/routes.ts': 'export const topic = "invoice.post";',
+    '/adapter.ts':
+        'import type {Envelope as Request} from "./types"; import {decode as check} from "./barrel"; export const receive = ({body:{payload: raw}}: Request): boolean => check(raw);',
+    '/types.ts': 'export interface Envelope {body:{payload: unknown}}',
+    '/barrel.ts': 'export {isInvoice as decode} from "./validate";',
+    '/validate.ts':
+        'import {prefix as wire} from "./wire";\nexport function isInvoice(value: unknown): boolean { return typeof value === "string" && value.startsWith(wire); }',
+    '/wire.ts': 'export const prefix = "invoice:";',
+    '/other.ts':
+        'PluginRegistry.registerHandler("other.post", ({payload: other}: {payload: unknown}) => String(other).startsWith("OTHER_CHANNEL"));',
+    '/local.ts':
+        'export function unrelated() { let parsed: unknown; return parsed; } // registerHandler("invoice.post")',
+};
+
+test('runtime dispatch follows aliased channels, nested inputs, re-exports, types and private validators', async () => {
+    const sources = {
+        ...runtimeInvoice,
+        '/validate.ts': runtimeInvoice['/validate.ts'] + '\nfunction unused() { return "NOT_A_VALIDATOR"; }',
+        '/wire.ts': runtimeInvoice['/wire.ts'] + '\nexport const unused = "UNRELATED_WIRE";',
+    };
+    const prompt = await runtimeRepair(sources, '/sender.ts');
+    const contracts = new Map(JSON.parse(prompt.split('Verified workspace source data')[1].split('\n')[1]));
+    for (const path of [
+        '/register.ts',
+        '/routes.ts',
+        '/adapter.ts',
+        '/types.ts',
+        '/barrel.ts',
+        '/validate.ts',
+        '/wire.ts',
+    ]) {
+        expect(contracts.get(path)).toContain(runtimeInvoice[path]);
+    }
+    expect(prompt).not.toMatch(/NOT_A_VALIDATOR|UNRELATED_WIRE|OTHER_CHANNEL|let parsed: unknown/);
+});
+
+test('repairing a validator sees its registered handler and caller with no import between the two', async () => {
+    const prompt = await runtimeRepair(runtimeInvoice, '/validate.ts');
+    expect(prompt).toContain(JSON.stringify(runtimeInvoice['/sender.ts']));
+    expect(prompt).toContain('PluginRegistry.registerHandler(route, accept)');
+    expect(prompt).not.toContain('OTHER_CHANNEL');
+});
+
+test('an oversized required validator stops before the sender is dispatched', async () => {
+    const request = jest.fn();
+    const sources = {...runtimeInvoice, '/wire.ts': 'export const prefix = "' + 'x'.repeat(25000) + '";'};
+    await expect(runtimeRepair(sources, '/sender.ts', request)).rejects.toThrow(
+        /required workspace runtime contracts/i,
+    );
+    expect(request).not.toHaveBeenCalled();
+});
+
+test('a custom nested wire field connects a sender and an aliased validator without a module import', async () => {
+    const sources = {
+        '/sender.ts': 'export const send = (id:string) => ({body:{invoiceId:id}});',
+        '/adapter.ts':
+            'export const check = ({body:{invoiceId: raw}}: {body:{invoiceId:unknown}}): boolean => typeof raw === "string" && raw.startsWith("invoice:");',
+        '/debug.ts': 'export const debug = (v: unknown) => String(v);',
+    };
+    const prompt = await runtimeRepair(sources, '/sender.ts');
+    expect(prompt).toContain(JSON.stringify(sources['/adapter.ts']));
+    expect(prompt).not.toContain('const debug');
+});
+
+test('a typed payload forwarded to a validator keeps the implementation and its type across aliases', async () => {
+    const sources = {
+        '/sender.ts': 'export const send = (id:string) => ({payload:id});',
+        '/types.ts': 'export type Wire = {payload:unknown};',
+        '/receiver.ts':
+            'import type {Wire as Message} from "./types"; import {check as accept} from "./check"; export const receive = (packet:Message) => accept(packet);',
+        '/check.ts':
+            'import type {Wire} from "./types"; export function check({payload: value}: Wire): boolean { return typeof value === "string" && value.startsWith("invoice:"); }',
+    };
+    const prompt = await runtimeRepair(sources, '/sender.ts');
+    for (const [path, content] of Object.entries(sources))
+        if (path !== '/sender.ts') expect(prompt).toContain(JSON.stringify(content));
+});
+
+test('a destructured registration alias selects the matching channel without generic payload lookalikes', async () => {
+    const sources = {
+        '/sender.ts': 'export function send(id:string) { return bus.emit("invoice.post", {payload:id}); }',
+        '/listen.ts':
+            'const {registerHandler: listen} = PluginRegistry; listen("invoice.post", ({payload:p}) => p.startsWith("invoice:"));',
+        '/other.ts':
+            'export const unrelated = ({payload}: {payload:unknown}) => String(payload).includes("unrelated:");',
+    };
+    const prompt = await runtimeRepair(sources, '/sender.ts');
+    expect(prompt).toContain(JSON.stringify(sources['/listen.ts']));
+    expect(prompt).not.toContain('unrelated:');
+});

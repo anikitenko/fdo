@@ -20,6 +20,7 @@ import {app, dialog, ipcMain} from 'electron';
 import {settings} from '../../src/utils/persistence/store';
 import {registerAiCodingAgentHandlers} from '../../src/ipc/ai_coding_agent';
 import {AiCodingAgentChannels} from '../../src/ipc/channels';
+import {buildSdkEvidence} from '../../src/utils/ai/generation/codingEvidence';
 import * as knowledge from '../../src/utils/sdk/installedSdkKnowledge';
 import fixture from '../fixtures/ai/workspace-unchanged-return-repair.json';
 
@@ -788,3 +789,96 @@ test.each([true,false])('protected repair distinguishes a measured independent p
     expect(task.sends).toHaveLength(1);
     expect(task.saved().repair.applying).toBe(false);
 },30000);
+
+test.each([false, true])(
+    'invoice sender receives the intact validator on the encoded Ollama request, staged=%s',
+    async (staged) => {
+        const adapter =
+            'export function accept({payload}: {payload: unknown}) { return typeof payload === "string" && payload.startsWith("invoice:"); }';
+        const sender = 'export function send(id:string){ return {payload:id}; }';
+        const updated = sender.replace('payload:id', 'payload:"invoice:" + id');
+        const repairPaths = staged ? ['/adapter.ts', '/sender.ts'] : ['/sender.ts'];
+        secondReply = JSON.stringify({path: '/sender.ts', lines: [updated]});
+        firstReply = staged ? JSON.stringify({path: '/adapter.ts', lines: [adapter]}) : secondReply;
+        const result = await run({
+            prompt: 'Repair the sender to match the receiver payload format. Preserve public interfaces.',
+            repairPaths,
+            workspaceFiles: [
+                {path: '/sender.ts', content: sender},
+                {path: '/adapter.ts', content: staged ? adapter.replace('invoice:', 'outdated:') : adapter},
+                {path: '/unrelated.ts', content: 'export function unrelated() { let parsed: unknown; return parsed; }'},
+            ],
+        });
+        expect(result.error).toBeUndefined();
+        expect(requests).toHaveLength(repairPaths.length);
+        const body = requests.at(-1);
+        const bytes = Buffer.byteLength(JSON.stringify(body));
+        expect(Math.ceil(bytes / 3) + 6144).toBeLessThanOrEqual(32768);
+        console.log('Invoice encoded', bytes, JSON.stringify(selections()));
+        expect(body.options).toMatchObject({num_ctx: 32768, num_predict: 6144});
+        expect(body.messages.at(-1).content).toContain(JSON.stringify(['/adapter.ts', adapter]));
+        expect(body.messages.at(-1).content).not.toContain('let parsed: unknown;');
+        expect(result.content).toContain(updated);
+        expect(body.messages.at(-1).content).not.toContain('outdated:');
+        expect([...result.content.matchAll(/^### File: (.+)$/gm)].map((match) => match[1])).toEqual(repairPaths);
+    },
+);
+
+test('an explicitly required DOM contract is complete on the wire or stops before transport', async () => {
+    const content = 'import {DOM} from "@anikitenko/fdo-sdk"; export const builder = new DOM();';
+    const input = {
+        prompt: 'Repair DOM and preserve createClassFromStyle.',
+        workspaceFiles: [{path: '/index.ts', content}],
+    };
+    firstReply = JSON.stringify({path: '/index.ts', lines: [content.replace('builder', 'renderer')]});
+    const result = await run(input);
+    expect(result.error).toBeUndefined();
+    expect(requests).toHaveLength(1);
+    const evidence = requests[0].messages.at(-1).content;
+    const dom = buildSdkEvidence(knowledge.getCachedFdoSdkKnowledgeIndex(), {
+        source: content,
+        prompt: input.prompt,
+    }).blocks.find((block) => block.id === 'sym:.:DOM');
+    expect(dom).toMatchObject({selection: 'required', complete: true});
+    expect(evidence).toContain(dom.text);
+    expect(selections()[0].selectedContracts).toContain('sym:.:DOM');
+    expect(evidence).toContain('createClassFromStyle(styleObj: DOMStyleMap): string;');
+    expect(evidence).toContain('export interface DOMOptions {');
+    expect(evidence).toContain('export interface DOMStyleMap {');
+    requests.length = 0;
+    const tooLarge = await run({
+        ...input,
+        workspaceFiles: [{path: '/index.ts', content: content + '/*' + 'x'.repeat(38000) + '*/'}],
+    });
+    console.log('Required DOM admission', JSON.stringify(selections()));
+    expect(tooLarge.error).toMatch(/cannot fit/);
+    expect(selections().at(-1)).toMatchObject({
+        ok: false,
+        reason: 'required-evidence-exceeds-context',
+        selectedContracts: ['sym:.:DOM'],
+        omittedContracts: [],
+        responseTokens: 6144,
+        contextTokens: 32768,
+    });
+    expect(requests).toHaveLength(0);
+}, 30000);
+
+test('an oversized runtime payload contract cannot be silently omitted before transport', async () => {
+    const result = await run({
+        prompt: 'Repair the sender to match the receiver payload format.',
+        repairPaths: ['/sender.ts'],
+        workspaceFiles: [
+            {path: '/sender.ts', content: 'export function send(id:string){ return {payload:id}; }'},
+            {
+                path: '/adapter.ts',
+                content:
+                    'export function receive({payload}: {payload:unknown}) { return payload === "' +
+                    'x'.repeat(25000) +
+                    '"; }',
+            },
+        ],
+    });
+    expect(result.success).toBe(false);
+    expect(result.error).toMatch(/Required workspace runtime contracts for \/sender.ts exceed the evidence limit/);
+    expect(requests).toHaveLength(0);
+});
