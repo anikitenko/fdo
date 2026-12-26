@@ -45,6 +45,9 @@ export function RunApproval({policy, active, onEdit}) {
                 {shared && <>
                     <strong><Icon icon="share" size={13}/>Shared for this run</strong>
                     <p>Shared steps may include filtered workspace code, SDK context, answers, diagnostics, proposed changes and any attached image. Provider charges may apply.</p>
+                    {value.mode === 'fallback' && !value.retry && input.draft?.action !== 'explain' && <FdoNotification intent="warning">
+                        Automatic repair handoff is off. To allow it, open Edit settings → Autonomy and set Retry a failed check to Automatic.
+                    </FdoNotification>}
                     <strong><Icon icon="lock" size={13}/>Private repair references stay local.</strong>
                 </>}
                 <p>{writes ? 'You selected applying checked edits. Protected actions still require approval.' : 'No permission to apply files is granted here.'}</p>

@@ -922,9 +922,9 @@ export default function AiCodingAgentPanel({ taskId = initialTask, taskActive = 
     const [activityEntries, setActivityEntries] = useState([]);
     const [runProfile, setRunProfile] = useState(null);
     const [fileProgress, setFileProgress] = useState(null);
-    function resetActivity() {
+    function resetActivity(keepInterruptedReply = false) {
         setInterruption(null);
-        setPartialReply('');
+        if (!keepInterruptedReply) setPartialReply('');
         answeredBy.current = [];
         failedDraft.current = null;
         setActivityEntries([]);
@@ -2752,6 +2752,9 @@ export default function AiCodingAgentPanel({ taskId = initialTask, taskActive = 
             updateValidationRecovery({...validation, needsGuideReview: true});
         }
         if (!failure) return result;
+        // The scoped stop is authoritative even if an earlier transport
+        // emitted an interruption before the handoff was denied.
+        setInterruption(null);
         if (validation?.paths.includes(failure.path)) updateValidationRecovery({...validation, repairRecoveryPath: failure.path});
         const previousSnapshot = repairSnapshot();
         const snapshot = createWorkspaceRestorePoint();
@@ -4776,7 +4779,7 @@ ${problemsContext}`);
         }
         // An edited recovery replaces the unanswered prompt. Keeping both
         // would send the discarded instruction as history, even after a switch.
-        if (providerError && unansweredDraft && !options?.prompt && !options?.action) {
+        if ((providerError || retry?.expired) && unansweredDraft && !options?.prompt && !options?.action) {
             if (retryCurrent && interruption.until > Date.now()) return;
             options = {...options, retryTurn: retry.turn};
         }
@@ -4833,11 +4836,24 @@ ${problemsContext}`);
             return;
         }
 
+        // A retry replaces the unanswered turn. Never silently substitute a
+        // different editor target or revision when returning from the companion.
+        const replay = retryCurrent && retryTurn === retry.turn;
+        const projectFiles = getAllProjectFiles();
+        if (replay && writeGate && (retry.baseline !== validationWorkspaceKey(projectFiles) ||
+            retry.snapshot.workspace !== virtualFS.sandboxName ||
+            retry.snapshot.revision !== (virtualFS.fs.snapshotSwitchRevision || 0) ||
+            retry.path !== getCurrentFilePath() || retry.selection !== getSelectedCode())) {
+            retry.expired = true;
+            setInterruption(null);
+            setError('The workspace or selection changed. Review the current files and submit a new request. No retry was sent.');
+            return;
+        }
+
         setGuideRecovery(null);
         if (contextCompressionRequestRef.current) stopSummary();
         retryDraftRef.current = contextRecoveryOptions?.draft || null;
         setContextRecovery(null);
-        const projectFiles = getAllProjectFiles();
         if (writeGate) proposalBaseline.current = validationWorkspaceKey(projectFiles);
         const previousResponse = contextRecoveryOptions ? '' : isClassificationOnly(response) ? '' : response;
         const followUpMode = shouldTreatAsAiCodingFollowUp({
@@ -4893,10 +4909,14 @@ ${problemsContext}`);
         if (retryTurn?.bookmarked && priorConversation !== conversationRef.current) userMessage.bookmarked = true;
         saveConversation([...priorConversation, userMessage]);
         setRequestStatusEntries([]);
-        resetActivity();
+        // Only the disclosure survives an exact retry. The reply buffer,
+        // history and responding models start clean on every attempt.
+        resetActivity(replay);
         if (!retainedReview && !contextRecoveryOptions && !preparedRecoveryRef.current && !reviewRequest &&
             !publishing && requestPrompt === prompt.trim() && requestAction === action) {
             failedDraft.current = {turn: conversationRef.current.at(-1), action, prompt, references, uploadedImage,
+                baseline: proposalBaseline.current, snapshot: requestSnapshotRef.current,
+                path: getCurrentFilePath(), selection: getSelectedCode(),
                 assistant: destination(selectedAssistant), autoApply: autoApplyRef.current};
         }
         pushRequestStatus("Preparing the coding request.", {phase: "launch"});
@@ -6437,7 +6457,7 @@ ${problemsContext}`);
         : uploadedImage && inputCapabilities.imageSupport === 'unsupported' ? 'Remove the image or choose an image-capable assistant.' : '';
     const retry = failedDraft.current;
     const unansweredDraft = retry && retry.turn === conversation.at(-1) && !savedRepair && !savedGenerationCheckpoint;
-    const retryCurrent = unansweredDraft && retry.action === action && retry.prompt === prompt &&
+    const retryCurrent = unansweredDraft && !retry.expired && retry.action === action && retry.prompt === prompt &&
         retry.references === references && retry.uploadedImage === uploadedImage && selectedAssistant &&
         retry.assistant === destination(selectedAssistant) && retry.autoApply === autoApply;
     const providerError = !!(error && interruption && !isLoading && !recoveryFailure &&

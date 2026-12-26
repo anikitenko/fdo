@@ -2249,7 +2249,7 @@ async function runProviderAttempt(event, requestId, assistantInfo, prompt, {diag
         // at the last transport boundary with the actual encoded payload.
         const owner = getActiveCodingRequestState(requestId);
         const pinned = providerDestination(assistantInfo);
-        let settled, systemCharacters = 0;
+        let settled, account, systemCharacters = 0;
         const authorize = scopedPrompt => async session => {
             if (denied) throw denied;
             try {
@@ -2282,6 +2282,9 @@ async function runProviderAttempt(event, requestId, assistantInfo, prompt, {diag
                         const fingerprint = createHash('sha256').update(body).digest('hex');
                         assertLiveAiTestRequestsAvailable(1);
                         settled = onProviderDispatch(size + (image?.length || 0), retry, {route: revisionOf(pinned), fingerprint});
+                        // Dispatch creates the attempt. Binding before admission would
+                        // charge a late reply or handoff to the preceding provider.
+                        account = active.metrics?.accounting();
                         sends++;
                         reserveLiveAiTestRequest();
                         context?.dispatched?.();
@@ -2447,8 +2450,6 @@ async function runProviderAttempt(event, requestId, assistantInfo, prompt, {diag
             {...fallbackStep, inputBytes: inputBytes - (image?.length || 0)})) {
             return finishExpectedFailure(new Error('The fallback cannot accept this complete step. No workspace content was sent to it.'));
         }
-        const metrics = getActiveCodingRequestState(requestId)?.metrics;
-        let account = metrics?.accounting();
         let responseModel;
         const modelId = id => typeof id === 'string' && /^[a-z0-9_@./:~+-]{1,160}$/i.test(id) &&
             (!assistantInfo.apiKey || !id.includes(assistantInfo.apiKey)) ? id : undefined;
@@ -2477,7 +2478,7 @@ async function runProviderAttempt(event, requestId, assistantInfo, prompt, {diag
                     if (isActiveCodingRequestCancelled(requestId)) throw new AiCodingRequestCancelledError();
                     if (singleAttempt) throw new Error('The summary could not finish in one request. Narrow the task manually.');
                     admission.prepared(scopedPrompt);
-                    account = metrics?.accounting();
+                    account = undefined;
                     recordE2ECodingLifecycle("provider-routing-retry", requestId, {reason, nativeSchemaFallback});
                     sendBackendStatus(event, requestId, reason === "mandatory-reasoning"
                         ? "This endpoint requires reasoning. Retrying with its default reasoning setting; the output token limit is unchanged."
