@@ -370,8 +370,14 @@ for (const [mode,title] of [
             expect(requests).toHaveLength(blocked ? 4 : peer ? 6 : 4);
             expect(await read()).toBe(original);
             if (blocked) {
-                await expect(editor.getByText(/assistants disagreed/)).toBeVisible();
+                await expect(editor.getByText(/assistants disagreed.*Clarify the expected behavior/)).toBeVisible();
+                await expect(button('Request changes')).toHaveCount(0);
                 await capture(editor.getByRole('region',{name:'Agent execution'}),'paused-retry');
+                await button('Back to issue #1').click();
+                await button('Start fresh brief').click();
+                await expect(button('Review brief')).toBeVisible();
+                expect(await version()).toBe(initial);
+                expect(await app.evaluate(()=>globalThis.calls.length)).toBe(4);
             } else {
                 expect(requests.find(r=>!r.review && r.advice)?.model).toBe('test-model');
                 if (peer) expect(requests.at(-1)).toMatchObject({review:true,model:'local-peer'});

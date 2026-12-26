@@ -1,5 +1,6 @@
 import React from 'react';
-import {fireEvent, render, screen} from '@testing-library/react';
+import {fireEvent, render, screen, within} from '@testing-library/react';
+import {RepairExecution} from '../../../src/components/editor/RepairActivity';
 import {RepairChecks} from '../../../src/components/editor/RepairChecks';
 
 test('Review separates the saved draft, recovery choices and the unpriced request allowance',()=>{
@@ -40,13 +41,21 @@ test('a disagreement expands the read-only receipt, with costs and a way to clar
             {role:'Primary',provider:'openrouter',model:'openrouter/free',returned:'route-a',request:3,cost:null},
             {role:'Reviewer',provider:'ollama',model:'local',request:4,cost:0}],
         observations:[{key:'E1',id:'11223344:8',stage:'tests',outcome:'failed'}]}};
-    render(<RepairChecks report={report}/>);
+    render(<RepairExecution report={report} run={{noProposal:true,issueNumber:1}}/>);
     expect(screen.getByRole('button',{name:'Targeted diagnosis'})).toHaveAttribute('aria-expanded','true');
-    expect(screen.getByText(/assistants disagreed.*Request changes/)).toBeVisible();
+    expect(screen.getByText('Attempt 2 · Read-only')).toBeVisible();
+    expect(screen.getByText('The assistants disagreed. Clarify the expected behavior before another attempt.')).toBeVisible();
+    expect(screen.getByText(/Return to issue #1 and choose Start fresh brief/)).toBeVisible();
+    expect(screen.queryByText(/Request changes/i)).not.toBeInTheDocument();
+    expect(screen.queryByRole('button',{name:/apply|resume|open review|review changes/i})).not.toBeInTheDocument();
     const receipt=screen.getByRole('list',{name:'Diagnostic requests'});
-    expect(receipt).toHaveTextContent('Responding model · route-a');
-    expect(receipt).toHaveTextContent('Request 3 · Price unknown');
-    expect(receipt).toHaveTextContent('Request 4 · $0.00');
+    const rows=within(receipt).getAllByRole('listitem');
+    expect(rows).toHaveLength(2);
+    expect(rows[0]).toHaveTextContent('Primary · openrouter · openrouter/free');
+    expect(rows[0]).toHaveTextContent('Responding model · route-a');
+    expect(rows[0]).toHaveTextContent('Request 3 · Price unknown');
+    expect(rows[1]).toHaveTextContent('Reviewer · ollama · local');
+    expect(rows[1]).toHaveTextContent('Request 4 · $0.00');
     fireEvent.click(screen.getByRole('button',{name:'Cited observations'}));
     expect(screen.getByText(/E1 · tests · failed/)).toBeVisible();
 });

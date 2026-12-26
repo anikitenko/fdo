@@ -2067,7 +2067,15 @@ async function runCodingPromptAttempt(event, requestId, assistantInfo, prompt, o
                 if (isActiveCodingRequestCancelled(requestId)) {
                     throw rejectAttempt(new AiCodingRequestCancelledError());
                 }
-                const normalized = attempt.finish(result.content);
+                let normalized;
+                try {
+                    normalized = attempt.finish(result.content);
+                } catch (error) {
+                    // finish already blocked the stream. Close this trace attempt
+                    // before question recovery can dispatch its correction.
+                    active.metrics?.rejected(error);
+                    throw error;
+                }
                 if (!normalized) throw rejectAttempt(new Error('The provider attempt was superseded.'));
                 // Attribute only complete accepted responses. Activity reports
                 // failed attempts independently, including router switches.

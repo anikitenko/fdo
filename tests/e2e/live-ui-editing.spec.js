@@ -2582,8 +2582,15 @@ test('Live UI assigns framework classes, adds single-line inputs and switches em
         await visual.locator('summary').filter({hasText:'Class names'}).click();
         await visual.getByLabel('Class names',{exact:true}).fill('pure-button pure-button-primary');
         await visual.getByRole('button',{name:'Preview class names',exact:true}).click();
-        await expect(frame.getByRole('button',{name:'New button',exact:true})).toHaveClass(/pure-button-primary/);
-        await expect.poll(()=>frame.getByRole('button',{name:'New button',exact:true}).evaluate(node=>getComputedStyle(node).backgroundColor)).toBe('rgb(0, 120, 231)');
+        const button=frame.getByRole('button',{name:'New button',exact:true});
+        await expect(button).toHaveClass(/pure-button-primary/);
+        await expect(button).toBeDisabled();
+        for (const colorScheme of ['light','dark']) {
+            await visual.emulateMedia({colorScheme});
+            await expect.poll(()=>button.evaluate(node=>node.ownerDocument.defaultView.matchMedia('(prefers-color-scheme: dark)').matches)).toBe(colorScheme==='dark');
+            await expect(button).toHaveCSS('background-color','rgb(0, 120, 231)');
+            await expect(frame.getByRole('button',{name:'Refresh status',exact:true})).toHaveCSS('background-color','rgb(0, 117, 104)');
+        }
         // Source remains unchanged until Apply.
         expect(await editor.evaluate(()=>window.__editorTestApi.getFileContent('/render.tsx'))).toBe(original);
         await frame.getByRole('textbox',{name:'New text input',exact:true}).click();
@@ -2597,6 +2604,9 @@ test('Live UI assigns framework classes, adds single-line inputs and switches em
         await expect(frame.locator('textarea[aria-label="New text input"]')).toHaveCount(1);
         await visual.getByRole('button',{name:'Redo',exact:true}).click();
         await expect(frame.locator('input[aria-label="New text input"]')).toHaveCount(1);
+        await expect(frame.locator('input[aria-label="New text input"]')).toHaveAttribute('type','text');
+        await expect(button).toHaveCSS('background-color','rgb(0, 120, 231)');
+        expect(await editor.evaluate(()=>window.__editorTestApi.getFileContent('/render.tsx'))).toBe(original);
         const screenshot=test.info().outputPath('element-basics.png');await visual.screenshot({path:screenshot,animations:'disabled'});
         await test.info().attach('Class names and input types',{path:screenshot,contentType:'image/png'});
         await visual.getByRole('button',{name:'Apply to workspace',exact:true}).click();
