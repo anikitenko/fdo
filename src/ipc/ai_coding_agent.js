@@ -84,7 +84,8 @@ import {assistantInputCapabilities, imageSupportLabel} from '../utils/ai/assista
 import {getCachedFdoSdkKnowledgeIndex} from '../utils/sdk/installedSdkKnowledge';
 import {workspaceIconIssues, workspaceMetadataContract} from '../utils/ai/generation/workspaceMetadata';
 import {getHostProcessScopePolicy} from '../utils/plugins/security/privilegedProcessScopeRegistry';
-import {buildCodingEvidence, scopedProcessGuidance, processDirectoryGuidance} from '../utils/ai/generation/codingEvidence';
+import {assertSdkEvidenceFits, assertSdkEvidenceInPrompt, buildCodingEvidence, selectSdkEvidenceForDispatch,
+    scopedProcessGuidance, processDirectoryGuidance} from '../utils/ai/generation/codingEvidence';
 import {AI_PROVIDER_EMPTY_RESPONSE, isAiCodingOutputLimitError, withCodingOutputRecovery} from "../utils/ai/assistant/aiCodingOutputRecovery";
 import {isAiCodingTransientError, isAiCodingProviderTimeoutError, withCodingTransientRecovery} from "../utils/ai/assistant/aiCodingTransientRecovery";
 import {isGeneratedTestFile} from '../utils/plugins/validation/generatedWorkspaceTestDiagnostics';
@@ -1520,7 +1521,7 @@ async function executeCodingPrompt(metrics, event, requestId, assistantInfo, pro
                         {requestId, type: 'estimate-complete', path}),
                     onStage: stage => sendCodingEvent(event, AiCodingAgentChannels.on_off.STREAM_DELTA,
                         {requestId, type: 'stage', ...stage}),
-                    request: async ({prompt: stagePrompt, repairOrder, maxOutputTokens, maximumResponseCharacters, minimumRequests, responseSchema, bufferedResponse, workspaceStep, planStage, onProviderDispatch, onFileReply, compactDiagnostic, includeImage = true}) => {
+                    request: async ({prompt: stagePrompt, repairOrder, maxOutputTokens, maximumResponseCharacters, minimumRequests, responseSchema, bufferedResponse, workspaceStep, planStage, onProviderDispatch, onFileReply, compactDiagnostic, sdkEvidence, includeImage = true}) => {
                         // The workspace orchestrator owns plan/file output-limit
                         // recovery. A generic complete-answer retry can repeat an
                         // oversized plan or module and leak a premature UI error.
@@ -1553,7 +1554,7 @@ async function executeCodingPrompt(metrics, event, requestId, assistantInfo, pro
                                     replay, pending:minimumRequests, peerForecast:repairGrant && peers ? peerForecast : undefined,
                                     compactFixture: compactRepairContext && repairTask?.record.repair.added?.includes(workspaceStep)
                                         && isGeneratedTestFile(workspaceStep),
-                                    cliSession, image: includeImage ? image : null, maxOutputTokens, maximumResponseCharacters, responseSchema, bufferedResponse, workspaceStep, planStage, deferCompletion: true, suppressOutputLimitError: true,
+                                    cliSession, image: includeImage ? image : null, maxOutputTokens, maximumResponseCharacters, responseSchema, bufferedResponse, workspaceStep, planStage, sdkEvidence, deferCompletion: true, suppressOutputLimitError: true,
                                     suppressProviderTimeoutError: true, suppressTransientError, onFileReply, compactDiagnostic,
                                     onProviderDispatch: () => {
                                         onProviderDispatch?.();
@@ -1983,7 +1984,7 @@ async function runCodingPromptAttempt(event, requestId, assistantInfo, prompt, o
     return result;
 }
 
-async function runProviderAttempt(event, requestId, assistantInfo, prompt, {diagnostic=false, image = null, suppressOutputLimitError = false, suppressProviderTimeoutError = false, suppressTransientError = false, maxOutputTokens, maximumResponseCharacters, responseSchema, bufferedResponse, workspaceStep, deferCompletion = false, cliSession, singleAttempt = false, contextCompression = false, compactFixture = false, onProviderDispatch, onAnswerProgress, attempt, fallbackStep} = {}) {
+async function runProviderAttempt(event, requestId, assistantInfo, prompt, {diagnostic=false, image = null, suppressOutputLimitError = false, suppressProviderTimeoutError = false, suppressTransientError = false, maxOutputTokens, maximumResponseCharacters, responseSchema, bufferedResponse, workspaceStep, sdkEvidence, deferCompletion = false, cliSession, singleAttempt = false, contextCompression = false, compactFixture = false, onProviderDispatch, onAnswerProgress, attempt, fallbackStep} = {}) {
     const attemptStartedAt = Date.now();
     const stepDetails = workspaceStep ? {workspaceStep} : {};
     // Planning and file generation both honor the saved thinking preference.
@@ -2090,21 +2091,50 @@ async function runProviderAttempt(event, requestId, assistantInfo, prompt, {diag
                     bytes, items, text: safe.slice(0, 48000), truncated: safe.length > 48000}});
         };
         const prepare = async (overhead = 0) => {
+            const skills = assistantInfo.provider === 'codex-cli'
+                ? cliSession?.skills || selectedCodexSkills(settings.get('ai.codexSkills', []), assistantInfo.id) : [];
+            const outputTokens = Math.min(maxOutputTokens || CODING_MAX_OUTPUT_TOKENS, CODING_MAX_OUTPUT_TOKENS);
+            const reservedInputBytes = Buffer.byteLength(format('')) + overhead + (skills.length ? 10000 : 0);
+            let preparedPrompt = maskPromptSecrets(prompt, {apiKey: assistantInfo.apiKey});
+            let evidenceSelection;
+            if (sdkEvidence) {
+                const profile = providerProfile(assistantInfo);
+                const candidateSelection = selectSdkEvidenceForDispatch({prompt: preparedPrompt, evidence: sdkEvidence,
+                    maxPromptBytes: (profile.context - outputTokens - (image ? IMAGE_ALLOWANCE : 0)) * 3 - reservedInputBytes,
+                    reservedInputBytes, responseTokens: outputTokens, imageTokens: image ? IMAGE_ALLOWANCE : 0});
+                if (!candidateSelection.ok) {
+                    recordE2ECodingLifecycle('sdk-evidence-selection', requestId, {step: workspaceStep || 'task', ok: false,
+                        reason: candidateSelection.reason, missingContracts: candidateSelection.missingContracts,
+                        beforeEstimatedInputTokens: candidateSelection.beforeEstimatedInputTokens,
+                        responseTokens: outputTokens, contextTokens: profile.context});
+                }
+                evidenceSelection = assertSdkEvidenceFits(candidateSelection);
+                preparedPrompt = evidenceSelection.prompt;
+                recordE2ECodingLifecycle('sdk-evidence-selection', requestId, {step: workspaceStep || 'task', ok: true,
+                    selectedContracts: evidenceSelection.selectedContracts, omittedContracts: evidenceSelection.omittedContracts,
+                    beforeEstimatedInputTokens: evidenceSelection.beforeEstimatedInputTokens,
+                    afterEstimatedInputTokens: evidenceSelection.afterEstimatedInputTokens,
+                    beforeEstimatedTotalTokens: evidenceSelection.beforeEstimatedTotalTokens,
+                    afterEstimatedTotalTokens: evidenceSelection.afterEstimatedTotalTokens,
+                    responseTokens: outputTokens, imageTokens: image ? IMAGE_ALLOWANCE : 0, contextTokens: profile.context});
+            }
             if (contextCompression) {
-                const body = format(prompt);
+                const body = format(preparedPrompt);
                 const limit = (providerProfile(assistantInfo).context - CONTEXT_COMPRESSION_OUTPUT_TOKENS) * 3;
                 if (Buffer.byteLength(body) + overhead > limit) {
                     throw new Error('The summary would exceed this assistant’s input limit. No request was sent. Narrow the task manually.');
                 }
+                if (evidenceSelection) assertSdkEvidenceInPrompt(evidenceSelection.requiredEvidence, body);
                 return body;
             }
-            if (!assemble) return format(prompt);
-            const skills = assistantInfo.provider === 'codex-cli'
-                ? cliSession?.skills || selectedCodexSkills(settings.get('ai.codexSkills', []), assistantInfo.id) : [];
-            const context = await assemble({assistant: assistantInfo, prompt: maskPromptSecrets(prompt, {apiKey: assistantInfo.apiKey}),
+            if (!assemble) {
+                const body = format(preparedPrompt);
+                if (evidenceSelection) assertSdkEvidenceInPrompt(evidenceSelection.requiredEvidence, body);
+                return body;
+            }
+            const context = await assemble({assistant: assistantInfo, prompt: preparedPrompt,
                 step: workspaceStep, routed: !!fallbackStep, image: !!image, skills,
-                reserve: Buffer.byteLength(format('')) + overhead + (skills.length ? 10000 : 0),
-                outputTokens: Math.min(maxOutputTokens || CODING_MAX_OUTPUT_TOKENS, CODING_MAX_OUTPUT_TOKENS)});
+                reserve: reservedInputBytes, outputTokens});
             sources = context.inspection;
             const admit = onProviderDispatch;
             onProviderDispatch = (size, retry) => {
@@ -2112,7 +2142,9 @@ async function runProviderAttempt(event, requestId, assistantInfo, prompt, {diag
                 admit?.(size, retry);
                 context.dispatched?.();
             };
-            return format(context.prompt);
+            const formatted = format(context.prompt);
+            if (evidenceSelection) assertSdkEvidenceInPrompt(evidenceSelection.requiredEvidence, formatted);
+            return formatted;
         };
         if (isCliProvider) {
             const scopedPrompt = await prepare();

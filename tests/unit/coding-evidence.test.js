@@ -1,4 +1,5 @@
-import {assertSdkEvidenceInPrompt, buildCodingEvidence} from '../../src/utils/ai/generation/codingEvidence';
+import {assertSdkEvidenceFits, assertSdkEvidenceInPrompt, buildCodingEvidence,
+    selectSdkEvidenceForDispatch} from '../../src/utils/ai/generation/codingEvidence';
 import {buildFdoSdkKnowledgeIndex} from '../../src/utils/sdk/fdoSdkKnowledge';
 import {getCachedFdoSdkKnowledgeIndex} from '../../src/utils/sdk/installedSdkKnowledge';
 
@@ -113,6 +114,64 @@ test('resolves SDK 1.16 authoring-api symbols from the installed manifest and de
     expect(evidence).toContain('export declare class DOMInput');
     for (const id of symbol.relatedTypeIds) expect(evidence).toContain(manifest.typeGraph[id].name);
     expect(assertSdkEvidenceInPrompt(evidence, `Model request:\n${evidence}`)).toBe(true);
+});
+
+test('dispatch selection keeps the return-type contract and omits unrelated complete SDK contracts', () => {
+    const index = getCachedFdoSdkKnowledgeIndex();
+    const fixture = require('../fixtures/ai/workspace-unchanged-return-repair.json');
+    const evidence = buildCodingEvidence(index, {targetPath: '/index.ts', source: fixture.files['/index.ts'],
+        prompt: 'Repair the reported return-type mismatch.', diagnostics: fixture.diagnostics});
+    const prompt = `Repair the reported return-type mismatch.\n${fixture.diagnostics}\n${evidence}`;
+    const unconstrained = selectSdkEvidenceForDispatch({prompt, evidence, maxPromptBytes: 1000000, reservedInputBytes: 9000,
+        responseTokens: 4096});
+    const constrained = selectSdkEvidenceForDispatch({prompt, evidence,
+        maxPromptBytes: Buffer.byteLength(unconstrained.requiredPrompt), reservedInputBytes: 9000, responseTokens: 4096});
+    const requiredContract = evidence.match(/^SDK CONTRACT BEGIN: sym:\.:RenderOnLoadModule\n[\s\S]*?^SDK CONTRACT END: sym:\.:RenderOnLoadModule/m)?.[0];
+
+    expect(evidence).toContain('SDK REQUIRED CONTRACTS: RenderOnLoadModule');
+    expect(constrained.ok).toBe(true);
+    expect(requiredContract).toBeTruthy();
+    expect(constrained.prompt).toContain(requiredContract);
+    expect(constrained.prompt.split(requiredContract)).toHaveLength(2);
+    expect(constrained.selectedContracts).toContain('sym:.:RenderOnLoadModule');
+    expect(constrained.omittedContracts).toEqual(expect.arrayContaining(['sym:.:FDO_SDK', 'sym:.:PluginRegistry']));
+    expect(constrained.prompt).not.toContain('SDK CONTRACT BEGIN: sym:.:FDO_SDK');
+    expect(constrained.prompt).not.toContain('SDK CONTRACT BEGIN: sym:.:PluginRegistry');
+    expect(constrained.afterEstimatedInputTokens).toBeLessThan(unconstrained.beforeEstimatedInputTokens);
+    expect(constrained.afterEstimatedTotalTokens).toBe(constrained.afterEstimatedInputTokens + 4096);
+});
+
+test('missing mandatory SDK evidence blocks the dispatch callback', () => {
+    const evidence = 'SDK REQUIRED CONTRACTS: NeededApi\nSDK API CONTRACT RESOLUTION';
+    const prompt = `Repair NeededApi.\n${evidence}`;
+    const dispatch = jest.fn();
+    const send = () => dispatch(assertSdkEvidenceFits(
+        selectSdkEvidenceForDispatch({prompt, evidence, maxPromptBytes: 10000})).prompt);
+
+    expect(send).toThrow('Required SDK evidence is missing NeededApi. No provider request was sent.');
+    expect(dispatch).not.toHaveBeenCalled();
+});
+
+test('oversized optional SDK contracts are omitted as whole blocks, never truncated', () => {
+    const required = ['SDK CONTRACT BEGIN: sym:test:RequiredApi', 'symbol: RequiredApi; entrypoint: test; kind: function; importKind: value; environment: shared',
+        'selection: required', 'export declare function requiredApi(): void;', 'SDK CONTRACT END: sym:test:RequiredApi'].join('\n');
+    const optional = ['SDK CONTRACT BEGIN: sym:test:OptionalApi', 'symbol: OptionalApi; entrypoint: test; kind: class; importKind: value; environment: shared',
+        'selection: optional', 'export declare class OptionalApi {', ...Array.from({length: 6000}, () => '    optionalMethod(): void;'), '}',
+        'SDK CONTRACT END: sym:test:OptionalApi'].join('\n');
+    const unknown = ['SDK CONTRACT BEGIN: sym:test:Unknown', 'selection: optional', 'Unclassified contract content.',
+        'SDK CONTRACT END: sym:test:Unknown'].join('\n');
+    const evidence = `SDK REQUIRED CONTRACTS: RequiredApi\n${required}\n${unknown}\n${optional}`;
+    const prompt = `Repair RequiredApi.\n${evidence}`;
+    const full = selectSdkEvidenceForDispatch({prompt, evidence, maxPromptBytes: 1000000});
+    const constrained = selectSdkEvidenceForDispatch({prompt, evidence, maxPromptBytes: Buffer.byteLength(full.requiredPrompt)});
+
+    expect(constrained.ok).toBe(true);
+    expect(constrained.prompt).toContain(required);
+    expect(constrained.prompt).toContain(unknown);
+    expect(constrained.prompt).not.toContain('SDK CONTRACT BEGIN: sym:test:OptionalApi');
+    expect(constrained.omittedContracts).toEqual(['sym:test:OptionalApi']);
+    expect(full.prompt).toContain(optional);
+    expect(full.prompt).not.toContain('[excerpt truncated]');
 });
 
 test('retrieves service contracts from backend source even while generating a separate UI file', () => {

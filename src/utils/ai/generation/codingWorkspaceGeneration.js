@@ -585,9 +585,11 @@ export async function generateStagedWorkspace({prompt, request, correction, repa
             + JSON.stringify(contracts)};
         const send = stage => {
             const formatted = finalFormat ? {...stage, prompt: stage.prompt + '\n\n' + finalFormat} : stage;
+            const withEvidence = requestOptions => requiredSdkEvidence
+                ? {...requestOptions, sdkEvidence: requiredSdkEvidence} : requestOptions;
             if (!targetedRepair || !stage.workspaceStep || stage.workspaceStep === '/SKILL.md') {
                 assertSdkEvidenceInPrompt(requiredSdkEvidence, formatted.prompt);
-                return request(formatted);
+                return request(withEvidence(formatted));
             }
             const availablePaths = immutableRepairSources.map(file => file.path).filter(canAdd);
             const update = additions.size ? '\nUPDATED HOST REPAIR ORDER: ' + JSON.stringify([...repairSet])
@@ -595,7 +597,7 @@ export async function generateStagedWorkspace({prompt, request, correction, repa
                 '. This supersedes earlier repair lists and read-only guidance for those files. Preserve every named test, assertion and expected value. Do not ask to reissue the order.' : '';
             const scoped = {...formatted, repairOrder: {availablePaths, paths: [...repairSet]}, prompt: formatted.prompt + update};
             assertSdkEvidenceInPrompt(requiredSdkEvidence, scoped.prompt);
-            return request(scoped);
+            return request(withEvidence(scoped));
         };
         if (options.workspaceStep === '/package.json') options = {...options, prompt: options.prompt + '\n' + PLUGIN_PACKAGE_INSTRUCTIONS};
         const skill = [...existingFiles, ...completedSources].filter(file => file.path === '/SKILL.md').at(-1);
