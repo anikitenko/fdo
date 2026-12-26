@@ -1,3 +1,4 @@
+import {writeAtomicJson} from '../../persistence/atomicJsonFile';
 import fs from 'node:fs';
 import path from 'node:path';
 import {createHash} from 'node:crypto';
@@ -145,20 +146,34 @@ export function assertIndependentCurrent(root,context,report,proposal) {
     }
 }
 
-// An issue queue can replace the active gateway task before Review. Keep a
-// separate host receipt for each ready attempt. It contains no test data.
-const receiptName = (root,workspace,attempt)=>path.join(root,'verification-receipts',digest([workspace,attempt])+'.json');
-const lifetime=7*86400000;
-const issueReceipt = z.strictObject({report:independentSchema, revision:hash, candidate:hash, execution:hash});
-function readReceipt(file) {
-    const value=JSON.parse(fs.readFileSync(file,'utf8'));
-    return value.report ? issueReceipt.parse(value) : {report:independentSchema.parse(value)};
+// An attempt label can recur in another editor generation. Never fall back
+// to the old [workspace, attempt] filename: a previously ready task can
+// reissue evidence through its bound, rechecked Review path on resume.
+function receiptKey({workspace,generation,taskId},attempt) {
+    if (![workspace,generation,taskId,attempt].every(value=>typeof value==='string' && value.length))
+        throw new Error('Review the saved proposal in its original workspace.');
+    return digest(['repair-v2',workspace,generation,taskId,attempt]);
 }
-export function saveIndependentReceipt(root,workspace,attempt,report,presented) {
+const receiptName = (root,key)=>path.join(root,'verification-receipts',key+'.json');
+const lifetime=7*86400000;
+const issueReceipt = z.strictObject({owner:hash,report:independentSchema,revision:hash,candidate:hash,execution:hash});
+function readReceipt(root,context,attempt) {
+    const owner=receiptKey(context,attempt);
+    const file=receiptName(root,owner);
+    if (!fs.existsSync(file) || Date.now()-fs.statSync(file).mtimeMs>=lifetime) return;
+    const receipt=issueReceipt.parse(JSON.parse(fs.readFileSync(file,'utf8')));
+    if (receipt.owner!==owner) return;
+    const {flow}=context;
+    if (flow?.phase!=='ready' || flow.presented?.revision!==receipt.revision || flow.presented.candidate!==receipt.candidate ||
+        flow.presented.execution!==receipt.execution || digest(independentSchema.parse(flow.independent))!==digest(receipt.report)) return;
+    return receipt;
+}
+export function saveIndependentReceipt(root,context,attempt,report,presented) {
     if (!attempt) return;
-    const target=receiptName(root,workspace,attempt);
+    const owner=receiptKey(context,attempt);
+    const target=receiptName(root,owner);
     // A stopped or failed recheck must never expose a previous pass.
-    if (!report || !allowsReview(report) || (report.reason==='absent' && !presented)) {
+    if (!report || !allowsReview(report) || !presented) {
         fs.rmSync(target,{force:true});
         return;
     }
@@ -170,19 +185,19 @@ export function saveIndependentReceipt(root,workspace,attempt,report,presented) 
         if (Date.now()-fs.statSync(file).mtimeMs>=lifetime) fs.unlinkSync(file);
     }
     // A manual-only review also needs a durable binding when the queue moves on.
-    const value=presented ? issueReceipt.parse({report,revision:presented.revision,
-        candidate:presented.candidate,execution:presented.execution}) : independentSchema.parse(report);
-    fs.writeFileSync(target,JSON.stringify(value),{mode:0o600});
+    writeAtomicJson(target,issueReceipt.parse({owner,report,revision:presented.revision,
+        candidate:presented.candidate,execution:presented.execution}));
 }
 
 // Recheck the same short-lived host receipt for each lesson lookup. No
 // retention of workspace bytes, private inputs or named checks is needed.
-export function currentLessonReceipt(root,workspace,outcome,policy) {
+export function currentLessonReceipt(root,context,outcome,policy) {
+    const {workspace}=context;
     const proof=outcome.verifiedRepair;
     if (!proof || policy!==proof.policy || readContract(root,workspace).revision!==proof.contract) return false;
-    const file=receiptName(root,workspace,outcome.issue.attempt);
-    if (!fs.existsSync(file) || Date.now()-fs.statSync(file).mtimeMs>=lifetime) return false;
-    const {report,revision,candidate}=readReceipt(file);
+    const receipt=readReceipt(root,context,outcome.issue.attempt);
+    if (!receipt) return false;
+    const {report,revision,candidate}=receipt;
     if (!proof.generation || proof.generation.review!==revision || proof.generation.candidate!==candidate) return false;
     return report.status==='passed' && report.reason==='measured' && report.revision===proof.contract &&
         report.baseline===proof.before && report.staged===outcome.candidate && report.staged===proof.after &&
@@ -192,11 +207,11 @@ export function currentLessonReceipt(root,workspace,outcome,policy) {
 }
 
 export function checkIssueReceipt(root,context,attempt,proposal,expectedRevision,review) {
-    const file=receiptName(root,context.workspace,attempt);
-    const receipt=fs.existsSync(file) && Date.now()-fs.statSync(file).mtimeMs<lifetime ? readReceipt(file) : undefined;
-    const report=receipt?.report;
-    if ((review || receipt?.revision) && (!review?.revision || receipt?.revision!==review.revision ||
-        (proposal && (receipt.candidate!==review.candidate || receipt.execution!==review.execution)))) {
+    const receipt=readReceipt(root,context,attempt);
+    if (!receipt) throw new Error('Independent verification expired. Review a fresh repair.');
+    const {report}=receipt;
+    if (receipt.revision!==review?.revision ||
+        (proposal && (receipt.candidate!==review.candidate || receipt.execution!==review.execution))) {
         throw new Error('The reviewed proposal or test evidence changed. Review a fresh repair.');
     }
     if (expectedRevision && report?.revision!==expectedRevision)

@@ -67,28 +67,37 @@ export async function runRepairFlow({task, workspace, destination, assertActive,
     const saved = task.record.repair;
     const pausedDraft = hasPausedDraft(saved);
     let flow = saved.flow || {round:0, destination, baseline:'pending', gates:[], ...zero};
+    // Failed publication must leave the last durable flow intact. In
+    // particular, do not overwrite staged bytes with a failed transition.
+    let publishing = false;
+    const commit = (next, repair) => {
+        publishing = true;
+        task.save({...repair, flow:next});
+        publishing = false;
+        flow = next;
+    };
     const transition = (phase, patch = {}, repair = {}) => {
         const transition = revisionOf([task.record.id, task.record.sequence + 1, phase]);
         const previous = flow;
-        flow = {...flow, phase, transition, reason:undefined, ...patch};
+        const next = {...flow, phase, transition, reason:undefined, ...patch};
         // Keep the evidence for the discarded round out of the presented
         // draft's suite and independent receipt. Strategy selection still
         // operates on the just-measured attempt.
         if (patch.rolledBack) {
-            flow.rejected = {candidate:patch.measuredCandidate, gates:patch.gates, suite:patch.suite, independent:patch.independent};
-            flow.gates = patch.presented && patch.presented.attempt===previous.presented?.attempt ? previous.gates : [];
-            flow.suite = patch.presented?.suite;
-            flow.independent = repair.history.attempts.find(row=>row.id===patch.presented?.attempt)?.independent;
-        } else if (patch.rolledBack === false) flow.rejected = undefined;
-        if (!flow.staged) {
-            flow.stagedRevision = undefined;
-            flow.response = undefined;
+            next.rejected = {candidate:patch.measuredCandidate, gates:patch.gates, suite:patch.suite, independent:patch.independent};
+            next.gates = patch.presented && patch.presented.attempt===previous.presented?.attempt ? previous.gates : [];
+            next.suite = patch.presented?.suite;
+            next.independent = repair.history.attempts.find(row=>row.id===patch.presented?.attempt)?.independent;
+        } else if (patch.rolledBack === false) next.rejected = undefined;
+        if (!next.staged) {
+            next.stagedRevision = undefined;
+            next.response = undefined;
         }
-        if (phase!=='recover' && flow.diagnosis?.status==='pending') {
-            Object.assign(flow,{diagnosis:{...flow.diagnosis,status:'interrupted'}},
-                decision({action:'pause',cause:'uncertain'},flow,task.record.repair.history));
+        if (phase!=='recover' && next.diagnosis?.status==='pending') {
+            Object.assign(next,{diagnosis:{...next.diagnosis,status:'interrupted'}},
+                decision({action:'pause',cause:'uncertain'},next,task.record.repair.history));
         }
-        task.save({...repair, flow});
+        commit(next, repair);
         publish(summary(flow));
     };
     const checked = run => budget ? budget.verify(run) : run();
@@ -171,8 +180,7 @@ export async function runRepairFlow({task, workspace, destination, assertActive,
                 }
             }
             const baseline = !baselineChecks ? 'unavailable' : baselineChecks.some(([,pass]) => !pass) ? 'failing' : 'passing';
-            flow = {...flow, baseline};
-            task.save({baselineChecks:baselineChecks || undefined, flow});
+            commit({...flow, baseline}, {baselineChecks:baselineChecks || undefined});
         }
         while (true) {
             const resumed = !!flow.staged;
@@ -190,8 +198,7 @@ export async function runRepairFlow({task, workspace, destination, assertActive,
                 const round = flow.round + 1;
                 const dispatch = revisionOf([task.record.id, round, task.record.sequence]);
                 if (feedback) {
-                    flow = {...flow, dispatch, round};
-                    task.save({flow});
+                    commit({...flow, dispatch, round});
                 } else transition('propose', {dispatch, round});
                 const base = new Map(workspace.map(file => [file.path, file]));
                 for (const file of task.record.repair.history?.best?.files || []) base.set(file.path, file);
@@ -550,6 +557,7 @@ export async function runRepairFlow({task, workspace, destination, assertActive,
             ].filter(Boolean).join('\n');
         }
     } catch (error) {
+        if (publishing) throw error;
         let stopped = false;
         try { assertActive(); } catch { stopped = true; }
         // A transport failure can end a step without another grant check.

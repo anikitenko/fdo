@@ -20,7 +20,7 @@ export function createRecoveryBudget({provider, model, rate, limits = {}, curren
     if (saved?.authority && saved.authority !== authority)
         throw new Error('The approved destination or permissions changed. Review a fresh request.');
     const {maxCostUsd} = limits;
-    const admissions = [...(saved?.admissions || [])];
+    let admissions = [...(saved?.admissions || [])];
     // Resuming or selecting another authorized route cannot replenish a pool.
     const stricter = (value, prior) => {
         if (!Number.isSafeInteger(value) || (prior!==undefined && !Number.isSafeInteger(prior))) return NaN;
@@ -57,10 +57,10 @@ export function createRecoveryBudget({provider, model, rate, limits = {}, curren
     // The active id also protects pools without a checkpoint writer.
     let outstanding;
     const locked = () => !!outstanding || needsConsent;
-    const persist = (inFlight, activity) => checkpoint?.({authority, started: [...started], requests, tokens, cost, elapsed, ceiling, inFlight,
+    const persist = (inFlight, activity, changes) => checkpoint?.({authority, started: [...started], requests, tokens, cost, elapsed, ceiling, inFlight,
         activity, dispatch: latest, legacyUncertain: legacyUncertain || undefined,
         maxRequests, maxTokens, maxDurationMs, requirePrice, unpriced, verificationMs, dispatchMs,
-        transports, collaborators, diagnostics, admissions, answerCount});
+        transports, collaborators, diagnostics, admissions, answerCount, ...changes});
 
     // Approval is deliberately process-local. A second crash before the next
     // reservation cannot turn an unanswered request into a reusable grant.
@@ -157,21 +157,12 @@ export function createRecoveryBudget({provider, model, rate, limits = {}, curren
         const estimate = price({input_tokens: inputTokens, output_tokens: outputTokens}, destination);
         // A switch from an unpriced CLI to a metered API must still install
         // the default ceiling. A switch must never raise an existing ceiling.
-        if (ceiling === undefined && Number.isFinite(estimate)) ceiling = 5;
+        const cap = ceiling ?? (Number.isFinite(estimate) ? 5 : undefined);
         if ((requirePrice && (!Number.isFinite(estimate) || unpriced)) ||
-            (ceiling !== undefined && (!Number.isFinite(estimate) || cost + estimate > ceiling))) {
+            (cap !== undefined && (!Number.isFinite(estimate) || cost + estimate > cap))) {
             throw new RecoveryLimitError('estimated cost');
         }
         return estimate;
-    }
-
-    function reserve(inputTokens, outputTokens, destination) {
-        const estimate = check(inputTokens, outputTokens, destination);
-        requests++;
-        tokens += inputTokens + outputTokens;
-        if (!Number.isFinite(estimate)) unpriced++;
-        else cost += estimate;
-        return {inputTokens, outputTokens, estimate};
     }
 
     // Use the last admitted payload to forecast the cost of replay. Reserve
@@ -260,7 +251,6 @@ export function createRecoveryBudget({provider, model, rate, limits = {}, curren
                 projection = forecast(proposed);
                 if (projection.limit) throw new RecoveryLimitError(projection.limit);
             }
-            if (!destination.diagnostic) previous = proposed;
             // A late callback can settle only its own reservation.
             const reservation = randomUUID();
             const settle = (outcome = 'rejected') => {
@@ -271,44 +261,51 @@ export function createRecoveryBudget({provider, model, rate, limits = {}, curren
                 }
                 outstanding = undefined;
             };
-            const record = estimate => {
-                admitted = outstanding = reservation;
-                legacyUncertain = false;
-                physical = latest = identity && {id:reservation, step, number:requests, route:identity.route,
-                    ...(identity.generation && {generation:identity.generation}),
-                    fingerprint:identity.fingerprint, input:promptBytes, output:outputTokens,
-                    cost:estimate ?? null, status:'pending'};
-            };
-            if (!adaptive && !chargeInitial && !started.has(step) && !destination.handoff) {
-                started.add(step);
-                record();
-                persist(Date.now(), 'transport');
-                return settle;
+            // Construct a complete pending ledger without consuming the previous
+            // receipt or allowance. Only a successful synchronous save admits I/O.
+            const charge = adaptive || chargeInitial || started.has(step) || destination.handoff;
+            const estimate = charge ? check(promptBytes, outputTokens, destination) : undefined;
+            const number = requests + Number(!!charge);
+            const pending = identity && {id:reservation, step, number, route:identity.route,
+                ...(identity.generation && {generation:identity.generation}),
+                fingerprint:identity.fingerprint, input:promptBytes, output:outputTokens,
+                cost:estimate ?? null, status:'pending'};
+            const next = {started:[...new Set([...started,step])], dispatch:pending, legacyUncertain:undefined};
+            if (charge) {
+                const priced = Number.isFinite(estimate);
+                Object.assign(next, {requests:number, tokens:tokens+promptBytes+outputTokens,
+                    cost:cost+(priced ? estimate : 0), unpriced:unpriced+Number(!priced),
+                    ceiling:ceiling ?? (priced ? 5 : undefined),
+                    transports:transports+Number(!!(transport || destination.handoff && !destination.collaborator)),
+                    collaborators:collaborators+Number(!!destination.collaborator),
+                    diagnostics:diagnostics+Number(!!destination.diagnostic)});
             }
-            // Reserve a conservative text estimate before sending any data.
-            // Never refund failed attempts or assume missing usage is free.
-            const kind = transport || destination.handoff && !destination.collaborator ? 'transport'
-                : destination.diagnostic ? 'diagnosis' : destination.collaborator ? 'collaborator'
-                : answered ? 'continuation' : started.has(step) ? 'correction' : 'initial';
-            last = reserve(promptBytes, outputTokens, destination);
-            record(last.estimate);
             if (adaptive) {
-                answerCount = Math.max(answerCount,destination.answerCount || 0);
-                admissions.push({kind,number:requests,input:promptBytes,output:outputTokens,
-                    cost:last.estimate ?? null,verifyMs:projection.verifyMs,ms:projection.ms,needed:projection.requests});
-                if (admissions.length>64) admissions.shift();
+                const kind = transport || destination.handoff && !destination.collaborator ? 'transport'
+                    : destination.diagnostic ? 'diagnosis' : destination.collaborator ? 'collaborator'
+                    : answered ? 'continuation' : started.has(step) ? 'correction' : 'initial';
+                next.answerCount = Math.max(answerCount,destination.answerCount || 0);
+                next.admissions = [...admissions,{kind,number,input:promptBytes,output:outputTokens,
+                    cost:estimate ?? null,verifyMs:projection.verifyMs,ms:projection.ms,needed:projection.requests}].slice(-64);
             }
+            const start = since ?? Date.now();
+            persist(start, 'transport', next);
             started.add(step);
-            if (transport || destination.handoff && !destination.collaborator) transports++;
-            if (destination.collaborator) collaborators++;
-            if (destination.diagnostic) diagnostics++;
+            admitted = outstanding = reservation;
+            legacyUncertain = false;
+            physical = latest = pending;
+            if (!destination.diagnostic) previous = proposed;
+            if (!charge) return settle;
+            ({requests,tokens,cost,unpriced,ceiling,transports,collaborators,diagnostics} = next);
+            if (adaptive) ({answerCount,admissions} = next);
+            last = {inputTokens:promptBytes,outputTokens,estimate};
             if (since === undefined) {
                 allowance = adaptive ? transportDeadline({
                     remainingMs:maxDurationMs-elapsed, verificationMs:projection.verifyMs,
                     pending:projection.requests, observedMs:dispatchMs, outputTokens,
                     baseMs:destination.firstResponseTimeoutMs,
                 }) : maxDurationMs-elapsed;
-                since = Date.now();
+                since = start;
                 if (adaptive) window=progressWindow({initialMs:allowance,remainingMs:maxDurationMs-elapsed,
                     verificationMs:projection.verifyMs,pending:projection.requests,observedMs:dispatchMs});
                 const check=()=>{
@@ -323,7 +320,6 @@ export function createRecoveryBudget({provider, model, rate, limits = {}, curren
                 };
                 timer=setTimeout(check,Math.min(allowance,2147483647));
             }
-            persist(since, 'transport');
             return settle;
         };
         try {

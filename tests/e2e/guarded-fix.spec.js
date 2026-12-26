@@ -47,7 +47,7 @@ async function openEditor(app, name, fresh) {
     return page;
 }
 
-async function fixture(run) {
+async function fixture(run,initialFiles={'/sum.ts':original,...protectedFiles}) {
     const initial=await launchElectronApp(electron,{isolatedUserDataDir:true});
     let app=initial;
     try {
@@ -69,7 +69,7 @@ async function fixture(run) {
             api.createSnapshot();
             return api.getState().workspaceTreeIds.map(path=>({path,content:api.getFileContent(path)}))
                 .filter(f=>typeof f.content==='string' && f.path.startsWith('/'));
-        },{'/sum.ts':original,...protectedFiles});
+        },initialFiles);
         const files=await seed();
         const send=async(path,content,plan=false,paths=[path],extra={},decision)=>{
             await app.evaluate((_,answer)=>{globalThis.answer=answer;},decision==='cancel' ? {developerDecisions:[{question:'Which warning should users see?',options:['Short','Detailed']}]} : {path,content});
@@ -92,7 +92,7 @@ async function fixture(run) {
                 try {
                     return await (plan ? agent.planCode({...data,prompt:'Fix the sum',repairPaths:paths,...extra}) :
                         agent.fixCode({...data,error:'Fix the sum',code:files.find(f=>f.path===path).content,
-                            language:'typescript',targetFilePath:path}));
+                            language:'typescript',targetFilePath:path,...extra}));
                 } finally { off?.(); }
             },{path,plan,files,assistantId,paths,extra,decision});
         };
@@ -109,7 +109,7 @@ async function fixture(run) {
             return page;
         };
         await run({page,app,send,posts,settings,files,home,assistantId,root,restart});
-        for(const [path,value] of Object.entries(protectedFiles))
+        for(const [path,value] of Object.entries(initialFiles).filter(([path])=>path!=='/sum.ts'))
             expect(await page.evaluate(p=>window.__editorTestApi.getFileContent(p),path)).toBe(value);
     } finally {
         if(app!==initial) await closeElectronApp(app);
@@ -187,9 +187,11 @@ test('guarded plans cannot repair the expected value or its re-export',async()=>
     });
 });
 
-for(const valid of [false,true]) test('direct Fix Review · '+(valid?'one approved edit':'failed behavior cannot apply'),async()=>{
+for(const mode of ['failed behavior cannot apply','one approved edit','before snapshot','applying','after snapshot'])
+test('direct Fix Review · '+mode,async()=>{
+    const valid=mode!=='failed behavior cannot apply';
     test.setTimeout(90000);
-    await fixture(async({app,page,posts})=>{
+    await fixture(async({app,page,posts,restart,files})=>{
         await app.evaluate((_,content)=>{globalThis.answer={path:'/sum.ts',content};},valid?correct:wrong);
         await expect.poll(()=>page.evaluate(()=>{
             const api=window.__editorTestApi;
@@ -221,8 +223,59 @@ for(const valid of [false,true]) test('direct Fix Review · '+(valid?'one approv
             await expect(page.getByRole('region',{name:'Proposed line changes'})).toContainText('a + b');
             // Solo mode binds this explicit Apply click to the presented revision.
             // The extra sharing dialog is only for routes that require it.
+            const snapshots=()=>page.evaluate(()=>window.__editorTestApi.getState().versions.length);
+            const count=await snapshots();
+            if (mode==='applying') await faultOnce(app,mode);
+            if (mode.endsWith('snapshot')) await page.evaluate(at=>{
+                const set=Storage.prototype.setItem;
+                let saves=0;
+                Storage.prototype.setItem=function(key,value){
+                    if(key==='sandbox_guarded-sum' && ++saves===at) {
+                        Storage.prototype.setItem=set;
+                        window.__snapshotFault=saves;
+                        throw new DOMException('Scripted storage full','QuotaExceededError');
+                    }
+                    return set.call(this,key,value);
+                };
+            },mode==='before snapshot'?1:2);
             await apply.click();
+            if(mode!=='one approved edit'){
+                const rollback=mode==='after snapshot';
+                await expect(error).toContainText(rollback ? /original file contents were restored/i :
+                    mode==='applying' ? /Storage full/ : /failed to create snapshot/i,{timeout:25000});
+                const saved=await repairCheckpoint(app);
+                if(mode==='applying') {
+                    const fault=await app.evaluate(()=>globalThis.failedCommit);
+                    expect(saved.sequence).toBe(fault.prior);
+                    expect(fault.next).toBe(fault.prior+1);
+                }else expect(await page.evaluate(()=>window.__snapshotFault)).toBe(rollback?2:1);
+                expect(await read()).toBe(original);
+                expect(await version()-before).toBe(rollback?2:0);
+                expect(await snapshots()-count).toBe(mode==='before snapshot'?0:1);
+                expect(saved.repair.applying).toBe(rollback);
+                expect(saved.repair.history).toEqual(history);
+                expect(saved.repair.usage).toEqual(usage);
+                expect(await posts()).toBe(1);
+                const evidence={mode,sequences:[checkpoint.sequence,saved.sequence],id:saved.id,
+                    revision:flow.presented.revision,candidate:history.best.candidate,requests:usage.requests,
+                    snapshots:await snapshots()-count,versionDelta:await version()-before,applying:saved.repair.applying};
+                if (rollback) {
+                    expect(saved.repair.approvedRevision).toBe(flow.presented.revision);
+                    const restored=await restart();
+                    expect(await restored.evaluate(()=>window.__editorTestApi.getFileContent('/sum.ts'))).toBe(original);
+                    const result=await restored.evaluate(data=>window.electron.aiCodingAgent.gatewayTask(data),{
+                        workspaceId:'sandbox_guarded-sum',workspaceFiles:files,snapshot:saved.repair.snapshot,
+                        op:'resume',token:{id:saved.id,sequence:saved.sequence}});
+                    expect(result.success).toBe(false);
+                    expect(result.error).toMatch(/Application already started/);
+                    expect(await posts()).toBe(0);
+                }
+                console.log('Apply boundary',JSON.stringify(evidence));
+                await recordEvidence(test.info(),evidence);
+                return;
+            }
             await expect.poll(read,{timeout:25000}).toBe(correct);
+            expect(await snapshots()-count).toBe(2);
             expect(await version()).toBe(before+1);
             await expect(apply).toHaveCount(0);
             expect(checkpoint.repair.flow.presented.candidate).toBe(candidateId('/sum.ts',correct));
@@ -394,5 +447,167 @@ test('uncertain last POST survives A to B to A and process restart without renew
         console.log('Uncertain recovery',JSON.stringify({A:first.id,B:other.id,dispatch:first.repair.usage.dispatch,
             Bcandidate:other.repair.history.best.candidate,requests:first.repair.usage.requests,limit:first.repair.usage.maxRequests}));
         expect(await page.evaluate(()=>window.__editorTestApi.getFileContent('/sum.ts'))).toBe(original);
+    });
+});
+
+// One failed rename in the isolated Electron main process, after fsync.
+// Restore the real primitive before the handler performs any error cleanup.
+async function faultOnce(app,boundary) {
+    await app.evaluate((_,boundary)=>{
+        const fs=process.getBuiltinModule('node:fs');
+        const rename=fs.renameSync;
+        fs.renameSync=(from,to)=>{
+            if (String(to).includes('core-gateway')) {
+                const next=JSON.parse(fs.readFileSync(from)).data;
+                const r=next.repair;
+                if (r && (r.usage?.dispatch?.status===boundary || r.flow?.phase===boundary ||
+                    (boundary==='applying' && r.applying))) {
+                    fs.renameSync=rename;
+                    const prior=JSON.parse(fs.readFileSync(to)).data;
+                    globalThis.failedCommit={prior:prior.sequence,next:next.sequence,
+                        candidate:r.history?.best?.candidate,dispatch:r.usage?.dispatch?.id};
+                    throw Object.assign(new Error('Storage full'),{code:'ENOSPC'});
+                }
+            }
+            return rename(from,to);
+        };
+    },boundary);
+}
+
+for(const [boundary,linked] of [['pending',false],['ready',false],['ready',true],['recover',true],['uncertain',true]])
+test('durable restart after '+boundary+' publication failure · '+(linked?'linked':'direct'),async()=>{
+    test.setTimeout(90000);
+    const partial=boundary==='recover';
+    const uncertain=boundary==='uncertain';
+    const reply=partial ? correct.replace('a + b','a <= 13 ? a+b : 0') : correct;
+    const source=partial ? reply.replace('13','9') : original;
+    const initialFiles=partial ? {'/sum.ts':source,...protectedFiles,
+        '/sum.test.ts':suite.split("test('sum'")[0]+Array.from({length:16},(_,i)=>
+            "test('case "+i+"',()=>assert.equal(sum("+(i+1)+",1),"+(i+2)+"));").join('\n')} : undefined;
+    await fixture(async({app,settings,root,posts,send,restart})=>{
+        settings.set('ai.codingRecoveryLimits',{maxRequests:partial?3:1});
+        if (uncertain) await app.evaluate(()=>{
+            const local=globalThis.fetch;
+            globalThis.fetch=(url,init)=>{
+                if (!String(url).endsWith('/api/chat')) return local(url,init);
+                globalThis.posts.push(init.method);
+                throw new TypeError('Scripted connection loss');
+            };
+        });
+        await faultOnce(app,boundary);
+        const submit=resume=>send('/sum.ts',reply,linked,['/sum.ts'],{
+            repairPolicy:[{retry:partial || uncertain}],
+            ...(linked ? {issueAttempt:'attempt-A'} : resume ? {repairTask:{resume}} : {}),
+        });
+        const failed=await submit();
+        const fault=await app.evaluate(()=>globalThis.failedCommit);
+        expect(fault).toBeTruthy();
+        expect(failed.success).toBe(false);
+        const first=await repairCheckpoint(app);
+        const usage=first.repair.usage;
+        const before=await posts();
+        const unsent=boundary==='pending';
+        expect(before).toBe(unsent?0:1);
+        expect(usage.requests).toBe(before);
+        expect(usage.admissions).toHaveLength(before);
+        if (unsent) {
+            expect(usage.dispatch).toBeUndefined();
+            expect(usage.tokens).toBe(0);
+        } else if (uncertain) {
+            expect(usage.dispatch).toMatchObject({id:fault.dispatch,status:'pending'});
+        } else {
+            expect(first.sequence).toBe(fault.prior);
+            expect(first.repair.flow).toMatchObject({phase:'validate',response:{id:fault.dispatch},
+                staged:[{path:'/sum.ts',content:reply}]});
+            expect(first.repair.capturedDispatch).toBe(fault.dispatch);
+        }
+        const page=await restart();
+        const resumed=await submit(failed.repairToken);
+        const after=savedTask(root,first.id);
+        expect(resumed.repairToken.id).toBe(first.id);
+        expect(await posts()).toBe(unsent?1:0);
+        expect(after.repair.usage.requests).toBe(1);
+        expect(after.repair.usage.admissions).toHaveLength(1);
+        const dispatch=after.repair.usage.dispatch;
+        expect(dispatch.number).toBe(1);
+        if(unsent) expect(dispatch.id).not.toBe(fault.dispatch);
+        else expect(dispatch.id).toBe(fault.dispatch);
+        if(uncertain) {
+            expect(resumed.error).toMatch(/no authorized retry budget/i);
+            expect(dispatch.status).toBe('uncertain');
+        } else {
+            expect(dispatch.status).toBe('completed');
+            expect(after.repair.history.total).toBe(1);
+            expect(after.repair.history.best.candidate).toBe(candidateId('/sum.ts',reply));
+            if (!unsent) expect(after.repair.history.best.candidate).toBe(fault.candidate);
+            if (partial) expect(after.repair.flow.phase).toBe('blocked');
+            else expect(resumed.repairReport.phase).toBe('ready');
+        }
+        expect(after.repair.applying).toBe(false);
+        expect(await page.evaluate(()=>window.__editorTestApi.getFileContent('/sum.ts'))).toBe(source);
+        const evidence={boundary,linked,fault,id:first.id,sequences:[first.sequence,after.sequence],posts:[before,await posts()],
+            dispatch:dispatch.id,status:dispatch.status,requests:after.repair.usage.requests,phase:after.repair.flow.phase,
+            reservations:[usage.admissions.length,after.repair.usage.admissions.length],
+            history:after.repair.history?.attempts.map(({id,parent,candidate,verdict,executed})=>
+                ({id,parent,candidate,verdict,passed:executed.filter(([,ok])=>ok).length,total:executed.length})) || [],
+            revision:after.repair.flow.presented?.revision,
+            attempts:after.repair.history?.total || 0,candidate:after.repair.history?.best?.candidate,writes:0};
+        console.log('Durability',JSON.stringify(evidence));
+        await recordEvidence(test.info(),evidence);
+    },initialFiles);
+});
+
+test('same-name generations validate their own receipts across restart and reject each other',async()=>{
+    test.setTimeout(120000);
+    await fixture(async({send,files,root,page,restart,posts})=>{
+        const fs=require('node:fs'), path=require('node:path');
+        const generations=path.join(root,'plugin-issues','draft-generations.json');
+        const generationA=fs.readFileSync(generations);
+        const issueAttempt='linked-repeat';
+        const create=async()=>{
+            const result=await send('/sum.ts',correct,true,['/sum.ts'],{issueAttempt});
+            expect(result.success).toBe(true);
+            expect(await posts()).toBe(1);
+            return savedTask(root,result.repairToken.id);
+        };
+        const valid=async task=>{
+            const data={op:'checkIndependent',workspaceId:'sandbox_guarded-sum',issueAttempt,repairPolicy:[{retry:false}],
+                workspaceFiles:files.map(f=>f.path==='/sum.ts'?{...f,content:correct}:f),
+                reviewRevision:task.repair.flow.presented.revision};
+            return (await page.evaluate(d=>window.electron.aiCodingAgent.gatewayTask(d),data)).success;
+        };
+        const a=await create();
+        expect(await valid(a)).toBe(true);
+        page=await restart(true);
+        expect(await valid(a)).toBe(false);
+        const b=await create();
+        expect(b.id).not.toBe(a.id);
+        expect(await valid(b)).toBe(true);
+        expect(await valid(a)).toBe(false);
+        const directory=path.join(root,'verification-receipts');
+        const receipts=()=>fs.readdirSync(directory).map(name=>JSON.parse(fs.readFileSync(path.join(directory,name))));
+        expect(new Set(receipts().map(r=>r.owner)).size).toBe(2);
+        expect(receipts().map(r=>r.revision).sort()).toEqual([a,b].map(t=>t.repair.flow.presented.revision).sort());
+        const receiptFile=task=>path.join(directory,receipts().find(r=>r.revision===task.repair.flow.presented.revision).owner+'.json');
+        const fileB=receiptFile(b);
+        const bytesB=fs.readFileSync(fileB);
+        fs.copyFileSync(receiptFile(a),fileB);
+        expect(await valid(b)).toBe(false);
+        fs.writeFileSync(fileB,bytesB);
+        page=await restart();
+        expect(await valid(b)).toBe(true);
+        // Restore only the isolated host generation registry, never either
+        // task or receipt. The renderer cannot select the generation.
+        fs.writeFileSync(generations,generationA);
+        page=await restart();
+        expect(await valid(a)).toBe(true);
+        expect(await valid(b)).toBe(false);
+        expect(savedTask(root,a.id)).toEqual(a);
+        expect(savedTask(root,b.id)).toEqual(b);
+        expect(await posts()).toBe(0);
+        const owners=[a,b].map(t=>({id:t.id,sequence:t.sequence,revision:t.repair.flow.presented.revision,
+            candidate:t.repair.history.best.candidate,dispatch:t.repair.usage.dispatch.id,requests:t.repair.usage.requests}));
+        console.log('Receipts',JSON.stringify(owners));
+        await recordEvidence(test.info(),{owners});
     });
 });

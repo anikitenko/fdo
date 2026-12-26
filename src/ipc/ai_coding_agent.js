@@ -1122,8 +1122,9 @@ async function executeCodingPrompt(metrics, event, requestId, assistantInfo, pro
         const existing = generationCheckpoint && await generationCheckpoint.store.load(generationCheckpoint.workspaceId);
         let savedCheckpoint;
         const checkpoint = repairTask ? usage => repairTask.save({usage}) : generationCheckpoint && (usage => {
-            savedCheckpoint = {...savedCheckpoint, usage};
-            generationCheckpoint.store.saveDispatch(savedCheckpoint);
+            const next = {...savedCheckpoint, usage};
+            generationCheckpoint.store.saveDispatch(next);
+            savedCheckpoint = next;
             generationCheckpoint.saved = savedCheckpoint;
         });
         const recovery = createRecoveryBudget({provider, model, chargeInitial: !!(policy || repairGrant),
@@ -1846,8 +1847,7 @@ async function executeCodingPrompt(metrics, event, requestId, assistantInfo, pro
                     diagnose:allowCorrection && (!policy || guardedReviewer) ? diagnose : undefined,
                     review:guardedReviewer ? (files,result)=>releaseCandidate(formatPlanFiles(files),files.map(f=>f.path),result) : undefined,
                     independent:options=>{
-                        const {workspace,repair}=repairTask.record;
-                        saveIndependentReceipt(app.getPath('userData'),workspace,repair.issueAttempt,undefined);
+                        saveIndependentReceipt(app.getPath('userData'),repairTask.receiptOwner,repairTask.record.repair.issueAttempt);
                         return verify(options);
                     },
                     focusBaseline:!!(allowCorrection && repairGrant.goal && !image && !messageContext?.length),
@@ -1924,7 +1924,7 @@ async function executeCodingPrompt(metrics, event, requestId, assistantInfo, pro
                     const root=app.getPath('userData');
                     assertIndependentCurrent(root,{workspace,files:workspaceFiles,sdk:repair.sdk,policy:repair.policy},
                         flow.report.independent,flow.files);
-                    saveIndependentReceipt(root,workspace,repair.issueAttempt,flow.report.independent,flow.report.presented);
+                    saveIndependentReceipt(root,repairTask.receiptOwner,repair.issueAttempt,flow.report.independent,flow.report.presented);
                     if (learningCapture && flow.report.independent?.status==='passed') {
                         try { await access.remember(repairTask.record,workspaceFiles,flow.files,assistantInfo.id,usedLesson,learningCapture); }
                         catch { /* A lesson cannot block a verified proposal. */ }
@@ -3552,13 +3552,14 @@ export function registerAiCodingAgentHandlers() {
                 ? identity : {...repairContext(data), ...binding};
             if (data.op==='checkIndependent') {
                 const saved = readRepair(store, context, data.issueAttempt);
-                if (!data.issueAttempt || saved?.repair?.flow?.presented?.revision !== data.reviewRevision || !data.reviewRevision)
+                if (!data.issueAttempt || saved?.repair?.flow?.phase !== 'ready' || saved.repair.flow.presented?.revision !== data.reviewRevision || !data.reviewRevision)
                     return {success:false, error:'Review the saved proposal in its original workspace.'};
-                checkIssueReceipt(app.getPath('userData'),context,data.issueAttempt,data.proposal,data.expectedRevision,{
-                    revision:data.reviewRevision,
-                    candidate:data.proposal && proposalRevision(data.proposal,data.requirements),
-                    execution:revisionOf(measuredTests(context.files,data.results)),
-                });
+                checkIssueReceipt(app.getPath('userData'),{...context,taskId:saved.id,flow:saved.repair.flow},
+                    data.issueAttempt,data.proposal,data.expectedRevision,{
+                        revision:data.reviewRevision,
+                        candidate:data.proposal && proposalRevision(data.proposal,data.requirements),
+                        execution:revisionOf(measuredTests(context.files,data.results)),
+                    });
                 return {success:true};
             }
             if (data.op==='validate' || data.op==='apply') {

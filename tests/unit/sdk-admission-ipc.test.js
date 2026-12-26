@@ -1,6 +1,6 @@
 /** @jest-environment node */
 import {EventEmitter} from 'node:events';
-import {mkdtempSync, readFileSync, rmSync, writeFileSync} from 'node:fs';
+import fs, {mkdtempSync, readFileSync, rmSync, writeFileSync} from 'node:fs';
 import {tmpdir} from 'node:os';
 import {join} from 'node:path';
 import {editorContextAccess} from '../../src/ipc/codingMemory';
@@ -611,6 +611,116 @@ function protectedRepair(replies, {retry=true, issueAttempt, routing, choose, di
             prompt,repairPaths:['/logic.ts'],guardedRepair:true,routing,issueAttempt,
             repairTask:resume ? {resume} : {request:prompt,findings:[]}})};
 }
+
+// Fail the rename, after validation and fsync but before the new envelope
+// becomes visible. Read both revisions from disk, independently of the IPC reply.
+function failPublication(matches) {
+    const rename=fs.renameSync;
+    const fault={};
+    jest.spyOn(fs,'renameSync').mockImplementation((from,to)=>{
+        if (!fault.next && to.includes('core-gateway')) {
+            const next=JSON.parse(readFileSync(from)).data;
+            if (matches(next.repair)) {
+                fault.next=next;
+                fault.previous=JSON.parse(readFileSync(to)).data;
+                throw Object.assign(new Error('Storage full'),{code:'ENOSPC'});
+            }
+        }
+        return rename(from,to);
+    });
+    return fault;
+}
+
+test.each([true,false])('an unsent reservation can be retried after reopening (direct: %s)',async direct=>{
+    settings.get.mockImplementation((key,fallback)=>key==='ai.coding' ? [assistant] :
+        key==='ai.codingRecoveryLimits' ? {maxRequests:1} : fallback);
+    const task=protectedRepair([logic(16)],{direct,issueAttempt:direct?undefined:'unsent'});
+    const fault=failPublication(r=>r.usage?.dispatch?.status==='pending');
+    const failed=await task.submit();
+    expect(failed.success).toBe(false);
+    expect(fault.next.repair.usage.requests).toBe(1);
+    expect(task.sends).toEqual([]);
+    expect(task.saved().repair.usage).toEqual(fault.previous.repair.usage);
+    expect(task.saved().repair.usage).toMatchObject({requests:0,tokens:0,admissions:[],started:[]});
+    const result=await task.submit(direct ? failed.repairToken : undefined);
+    expect(result.repairReport.phase).toBe('ready');
+    expect(task.sends).toHaveLength(1);
+    expect(task.saved().repair.usage.dispatch).toMatchObject({id:task.sends[0].id,status:'completed',number:1});
+    expect(task.sends[0].id).not.toBe(fault.next.repair.usage.dispatch.id);
+    expect(dialog.showMessageBox).not.toHaveBeenCalled();
+},30000);
+
+test.each([[true,'ready'],[false,'ready'],[false,'recover']])(
+    'direct=%s failed %s publication rechecks staged bytes without a second send',async(direct,phase)=>{
+    const proposed=logic(phase==='ready'?16:13);
+    const task=protectedRepair([proposed],{direct,issueAttempt:direct?undefined:'lost-publication'});
+    const fault=failPublication(r=>r.flow?.phase===phase);
+    const failed=await task.submit();
+    expect(failed.success).toBe(false);
+    const saved=task.saved();
+    expect(saved).toEqual(fault.previous);
+    expect(saved.sequence+1).toBe(fault.next.sequence);
+    const staged=[{path:'/logic.ts',content:proposed}];
+    expect(saved.repair).toMatchObject({paths:['/logic.ts'],pending:[],capturedDispatch:task.sends[0].id,
+        flow:{phase:'validate',staged,stagedRevision:workspaceRevision(staged),response:{id:task.sends[0].id}}});
+    const result=await task.submit(direct ? failed.repairToken : undefined);
+    const resumed=task.saved();
+    expect(resumed.id).toBe(saved.id);
+    expect(task.sends).toHaveLength(1);
+    expect(resumed.repair.usage.dispatch).toEqual(saved.repair.usage.dispatch);
+    expect(resumed.repair.usage.requests).toBe(1);
+    expect(resumed.repair.history.total).toBe(1);
+    expect(resumed.repair.history.best.candidate).toBe(fault.next.repair.history.best.candidate);
+    expect(resumed.repair.history.best.files).toEqual(staged);
+    expect(resumed.repair.applying).toBe(false);
+    if(phase==='ready') expect(result.repairReport.phase).toBe('ready');
+    else expect(resumed.repair.flow.phase).not.toBe('ready');
+},30000);
+
+test('failed ready publication preserves the earlier measured candidate and exact correction',async()=>{
+    const task=protectedRepair([logic(13),logic(16)],{issueAttempt:'two-rounds'});
+    const fault=failPublication(r=>r.flow?.phase==='ready');
+    expect((await task.submit()).success).toBe(false);
+    const prior=task.saved();
+    expect(prior).toEqual(fault.previous);
+    expect(prior.repair.history.total).toBe(1);
+    expect(prior.repair.history.best.files[0].content).toBe(logic(13));
+    expect(prior.repair.flow.staged[0].content).toBe(logic(16));
+    expect(prior.repair.capturedDispatch).toBe(task.sends[1].id);
+    expect((await task.submit()).repairReport.phase).toBe('ready');
+    const {usage,history}=task.saved().repair;
+    expect(usage.requests).toBe(2);
+    expect(task.sends).toHaveLength(2);
+    expect(history.total).toBe(2);
+    expect(history.attempts[0]).toEqual(prior.repair.history.attempts[0]);
+    expect(history.attempts.map(a=>a.response.id)).toEqual(task.sends.map(d=>d.id));
+    expect(history.best.candidate).toBe(fault.next.repair.history.best.candidate);
+    expect(history.best.files[0].content).toBe(logic(16));
+},30000);
+
+test('legacy receipts grant no authority until the owning saved review reissues its receipt',async()=>{
+    const issueAttempt='legacy-review';
+    const task=protectedRepair([logic(16)],{issueAttempt});
+    const result=await task.submit();
+    const {presented,independent}=result.repairReport;
+    const args={op:'checkIndependent',issueAttempt,proposal:task.saved().repair.completed,requirements,
+        results:protectedRows,reviewRevision:presented.revision};
+    const {workspaceId}=task.context;
+    const directory=join(temp,'verification-receipts');
+    const file=join(directory,revisionOf(['repair-v2',workspaceId,'unit-editor',result.repairToken.id,issueAttempt])+'.json');
+    const {owner,...old}=JSON.parse(readFileSync(file));
+    expect(old.report).toEqual(independent);
+    fs.unlinkSync(file);
+    writeFileSync(join(directory,revisionOf([workspaceId,issueAttempt])+'.json'),JSON.stringify(old));
+    expect(task.command(args).success).toBe(false);
+    const reopened=await task.submit();
+    expect(reopened.repairReport.presented.revision).toBe(presented.revision);
+    expect(JSON.parse(readFileSync(file)).owner).toEqual(owner);
+    expect(task.command(args).success).toBe(true);
+    expect(task.sends).toHaveLength(1);
+    expect(task.command({op:'retire',issueAttempt,token:reopened.repairToken}).success).toBe(true);
+    expect(task.command(args).success).toBe(false);
+},30000);
 
 test('protected repair retains the baseline after a first regression and a restart',async()=>{
     const task=protectedRepair([logic(6),logic(16)],{retry:false});

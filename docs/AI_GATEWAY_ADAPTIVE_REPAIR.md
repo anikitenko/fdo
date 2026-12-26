@@ -27,13 +27,15 @@ The last explicit workspace test run in this editor can supply a baseline when a
 
 ## Phase 3 · What happens before Apply
 
-The [host repair loop](../src/utils/ai/gateway/repairFlow.js) handles scoped workspace plans in the AI Coding Assistant and linked Plugin Factory repairs. A workspace has one active generation owner. The issue queue continues to own scheduling. Direct single-file Fix and new plugin creation keep their own workflows.
+The [host repair loop](../src/utils/ai/gateway/repairFlow.js) handles scoped workspace plans in the AI Coding Assistant and linked Plugin Factory repairs. A workspace has one active generation owner. The issue queue continues to own scheduling. Guarded single-file Fix reconstructs the selected replacement and uses the same validation and Review steps. New plugin creation keeps its own workflow.
 
 1. **Reproduce.** Use the last matching workspace test baseline or run the suite on the original files. A project with no tests shows an unavailable baseline. If tests exist and cannot be measured reliably, pause before sending the request.
 2. **Propose and validate.** Save the isolated draft separately from the strongest measured candidate. Check source rules, SDK and workspace contracts, registry publishing, TypeScript, build and applicable tests. Checkpoints carry a revision, a transition ID and an independent dispatch ID. Reloading a staged draft reruns local validation without sending it to a model.
 3. **Recover or stop.** The owning editor answers a request-specific challenge before each step. The host checks the destination. Changes to the workspace or grant invalidate the run. Automatic correction requires retry permission and remaining recovery budget. The correction uses the original scope and references, measured counts, compiler locations, approved numeric comparisons and failed stage names. Raw diagnostics and test names stay out of recovery feedback. Transport replay stays within the existing provider request. Independent review routes return failed candidates for manual review.
 4. **Review.** The diff and check summary distinguish fixed, retained and newly failing tests. When an earlier candidate survives, the summary identifies the discarded attempt. A blocked issue can add check results to editable feedback. Request changes remains a developer decision.
 5. **Apply.** Only explicit approval starts a fresh verification pass. It checks the workspace, proposal, current permissions and test identities. It does not consume another generation attempt. The developer retains control of Undo, manual criteria, Verify and close, and Reopen.
+
+If saving a measured result fails, reopen the last committed checkpoint. The host rechecks a staged response locally and retains earlier measured attempts. A partial result can remain blocked. If the restore point or Apply authorization fails, the editor leaves the source untouched. If saving the resulting snapshot fails, the editor attempts to restore each touched file in the same workspace. Inspect the source and pre-Apply snapshot before starting a fresh repair when the host reports that application already started.
 
 A stopped request cannot promote a late response. A saved answer, a successful test run or a completed repair never grants permission to write files or close an issue. The [offline linked scenario](../tests/e2e/ai-gateway-recovery.spec.js) substitutes an Ollama HTTP response in an isolated Electron profile. The [loop tests](../tests/unit/repair-flow.test.js) also use a scripted subprocess emitting Codex JSON events. Neither fixture requires provider credentials.
 
@@ -61,6 +63,8 @@ The [replay fixtures](../tests/unit/repair-examples.test.js) reduce a signed tab
 | Temporary transport failure | Honor the provider delay and retry only within permission and the shared budget. No new semantic result is recorded. |
 | Scope, permission, destination or evidence changed | Pause. Review the task again. |
 | No useful alternative or insufficient resources | Stop with the measured checks and saved draft available. |
+
+The host saves the pending reservation before releasing a guarded request to the transport. A failed save leaves the previous allowance, spending and dispatch record intact. Once a request may have started, a missing settlement leaves the reservation charged. Reopening requires reconciliation and remaining allowance before another send.
 
 In Review, open **Recovery decisions** for the saved attempt, decisions and spending changes. **Request estimates** separates transport, repair and review requests. It contains no prompts, raw failures or provider reasoning. The most recent 64 entries of each list travel with the local task. Cumulative counters persist independently of display history. When detailed test matrices are evicted, the policy retains the current checkpoint’s attempt fingerprints and methods so compaction cannot reopen a rejected approach. Existing task files may lack this information until their next measured attempt.
 
@@ -106,6 +110,8 @@ The [host](../src/utils/ai/gateway/independentVerification.js) selects the appro
 | Inconclusive | A timeout, unavailable dependency or missing export prevents automated verification. Inspect the module and request a fresh run. |
 | Skipped | No contract applies. Review the expected behavior manually. Ordinary review and issue confirmation remain required. |
 | Stale | Start a fresh repair after a change to the workspace, test set, contract, host, SDK or policy. |
+
+The host binds each issue receipt to the editor generation, workspace, linked attempt and exact saved task. Review and learning require the matching ready checkpoint. Older receipts keyed only by workspace and attempt cannot authorize either operation. Reopening an eligible saved Review in its original workspace can issue a bound receipt after the host rechecks the evidence. If that checkpoint is unavailable, request a fresh repair.
 
 Removing the local JSON file disables the feature for future repairs. Existing evidence cannot authorize a changed contract. Local issue receipts expire after seven days and are pruned when another receipt is written. Receipts contain only the report and revision digests. No private operands, implementations or diagnostics enter learned examples. See [the two test oracles](../tests/fixtures/plugin-issues/private-contracts.cjs) and [negative controls](../tests/unit/independent-verification.test.js). The calculator reference lives exclusively in the test fixtures.
 

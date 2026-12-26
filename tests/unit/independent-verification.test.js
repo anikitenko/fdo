@@ -10,6 +10,7 @@ import {readContract,currentLessonReceipt,assertIndependentCurrent,checkIssueRec
 import {install,roseContract,textContract,decimalSum} from '../fixtures/plugin-issues/private-contracts.cjs';
 
 const workspace='isolated', sdk='v1',policy='read-check';
+const owner={workspace,generation:'generation-a',taskId:'task-a'};
 const src=content=>({path:'/logic.ts',content});
 const adder=body=>src('export function add(a:number,b:number){'+body+'}');
 const native=adder('return a+b;');
@@ -40,16 +41,44 @@ test('seeded checks replay, bind the code and contract, and survive a new issue 
     expect(independentSchema.parse(report)).toEqual(await check(good));
     expect(report.status).toBe('passed');
     expect(report.criteria[0]).toMatchObject({baseline:'failed',status:'passed'});
-    const context={workspace,sdk,policy,files};
+    const context={...owner,sdk,policy,files};
     const validate=(ctx=context,draft=[good])=>assertIndependentCurrent(root,ctx,report,draft);
     validate();
     for (const change of [{workspace:'elsewhere'},{sdk:'other'},{policy:'new'},{files:[native,{...files[1],content:'different'}]}])
         expect(()=>validate({...context,...change})).toThrow(/stale/);
     expect(()=>validate(context,[native])).toThrow(/stale/);
-    saveIndependentReceipt(root,workspace,'one',report);
-    checkIssueReceipt(root,context,'one',[good],report.revision);
-    checkIssueReceipt(root,{...context,files:[good,files[1]]},'one',undefined,report.revision);
-    expect(()=>checkIssueReceipt(root,context,'another',[good],report.revision)).toThrow();
+    const review={revision:revisionOf('review'),candidate:revisionOf(good),execution:revisionOf('execution')};
+    context.flow={phase:'ready',presented:review,independent:report};
+    const verify=(ctx=context,proof=review)=>checkIssueReceipt(root,ctx,'one',[good],report.revision,proof);
+    const directory=path.join(root,'verification-receipts');
+    fs.mkdirSync(directory);
+    const legacy=path.join(directory,revisionOf([workspace,'one'])+'.json');
+    fs.writeFileSync(legacy,JSON.stringify({report,...review}));
+    expect(()=>verify()).toThrow(/expired/);
+    saveIndependentReceipt(root,owner,'one',report,review);
+    verify();
+    checkIssueReceipt(root,{...context,files:[good,files[1]]},'one',undefined,report.revision,review);
+    expect(()=>checkIssueReceipt(root,context,'another',[good],report.revision,review)).toThrow();
+    for(const change of [{taskId:'other'},{generation:'other'}]){
+        const peer={...context,...change};
+        expect(()=>verify(peer)).toThrow(/expired/);
+        saveIndependentReceipt(root,peer,'one',report,review);
+        verify(peer);
+        verify();
+        saveIndependentReceipt(root,peer,'one');
+        expect(()=>verify(peer)).toThrow(/expired/);
+        verify();
+    }
+    for(const key of ['revision','execution','candidate'])
+        expect(()=>verify(context,{...review,[key]:revisionOf('different')})).toThrow(/changed/);
+    const fault=jest.spyOn(fs,'renameSync').mockImplementationOnce(()=>{throw new Error('full');});
+    try {
+        expect(()=>saveIndependentReceipt(root,owner,'one',report,{...review,revision:revisionOf('new')})).toThrow('full');
+    } finally {fault.mockRestore();}
+    verify();
+    expect(fs.readdirSync(directory)).toHaveLength(2);
+    saveIndependentReceipt(root,owner,'one');
+    expect(()=>verify()).toThrow(/expired/);
     install(root,workspace,roseContract(27));
     expect(()=>validate()).toThrow(/stale/);
 });
@@ -106,18 +135,23 @@ test('a decimal lesson requires the current host receipt for the exact attempt, 
     expect(proof).toMatchObject({kind:'decimal',failures:[negative]});
     expect(JSON.stringify(proof)).not.toMatch(/public|logic|decimalSum|\/|\.ts|Signed decimal/);
     const outcome={host:'host',sdk:'sdk',candidate:proof.after,issue:{attempt:'one'},verifiedRepair:proof};
-    const current=()=>currentLessonReceipt(root,workspace,outcome,policy);
+    const context={...owner,flow:repair.flow};
+    const current=()=>currentLessonReceipt(root,context,outcome,policy);
     expect(current()).toBe(false);
-    saveIndependentReceipt(root,workspace,'one',independent);
+    saveIndependentReceipt(root,owner,'one',independent);
     expect(current()).toBe(false);
-    saveIndependentReceipt(root,workspace,'one',independent,{...presented,revision:revisionOf('different')});
+    saveIndependentReceipt(root,owner,'one',independent,{...presented,revision:revisionOf('different')});
     expect(current()).toBe(false);
-    saveIndependentReceipt(root,workspace,'one',independent,presented);
+    saveIndependentReceipt(root,owner,'one',independent,presented);
     expect(current()).toBe(true);
-    expect(currentLessonReceipt(root,workspace,outcome,revisionOf('changed'))).toBe(false);
-    saveIndependentReceipt(root,workspace,'one',await check(native,{files:before,sdk:'host/sdk',policy}));
+    for(const change of [{generation:'other'},{taskId:'other'},{flow:undefined},
+        {flow:{...repair.flow,phase:'failed'}},
+        {flow:{...repair.flow,presented:{...presented,execution:revisionOf('stale')}}}])
+        expect(currentLessonReceipt(root,{...context,...change},outcome,policy)).toBe(false);
+    expect(currentLessonReceipt(root,context,outcome,revisionOf('changed'))).toBe(false);
+    saveIndependentReceipt(root,owner,'one',await check(native,{files:before,sdk:'host/sdk',policy}));
     expect(current()).toBe(false);
-    saveIndependentReceipt(root,workspace,'one',independent,presented);
+    saveIndependentReceipt(root,owner,'one',independent,presented);
     install(root,workspace,roseContract(27));
     expect(current()).toBe(false);
 });

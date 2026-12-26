@@ -147,6 +147,7 @@ export function openRepair(store, context, options) {
     }
     return {
         get record() { return task; },
+        get receiptOwner() { return {workspace, generation:context.generation, taskId:task.id}; },
         get token() { return token(task); },
         save,
         accept(answers, presented = task.repair.questions) {

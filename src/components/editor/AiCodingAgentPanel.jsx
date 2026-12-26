@@ -2794,14 +2794,14 @@ export default function AiCodingAgentPanel({ taskId = initialTask, taskActive = 
         return {...result, error: message};
     };
 
-    const persistSnapshotAfterApply = (previousVersion = "") => {
+    const persistSnapshotAfterApply = (previousVersion = "", committed) => {
         assertSnapshotUnchanged();
         try {
             const tabs = virtualFS.tabs.get().filter((t) => t.id !== "Untitled").map((t) => ({ id: t.id, active: t.active }));
-            const created = virtualFS.fs.create(previousVersion, tabs, { quiet: true });
+            const created = committed || virtualFS.fs.create(previousVersion, tabs, { quiet: true });
             if (!created.error) {
                 appliedSnapshotRef.current = created.version;
-                restorePointRef.current = previousVersion;
+                restorePointRef.current = committed?.prev ?? previousVersion;
                 if (writeGate) {
                     appliedWorkspace.current = validationWorkspaceKey(getAllProjectFiles());
                     setCheckStatus('');
@@ -3388,7 +3388,7 @@ Rules:
                 }
                 const execution = await executePlanResponse(contentToApply, { createSnapshot: true });
                 if (execution.successCount > 0) {
-                    const persisted = persistSnapshotAfterApply(snapshot?.version || "");
+                    const persisted = persistSnapshotAfterApply(snapshot?.version || "", execution.committedSnapshot);
                     if (!persisted) {
                         setError("Applied workspace changes, but failed to persist the updated snapshot state.");
                         return {
@@ -3501,7 +3501,7 @@ Rules:
                     const execution = await executePlanResponse(retryResult.content || responseRef.current, {
                         createSnapshot: false,
                     });
-                    const persistedAfterMultiFile = persistSnapshotAfterApply(snapshot?.version || "");
+                    const persistedAfterMultiFile = persistSnapshotAfterApply(snapshot?.version || "", execution.committedSnapshot);
                     if (!persistedAfterMultiFile) {
                         setError("Applied the generated multi-file changes, but failed to persist the updated snapshot state.");
                         return {
@@ -3976,7 +3976,7 @@ Rules:
             const filesNow = getAllProjectFiles();
             if (fingerprintWorkspaceFiles(filesNow) !== result.appliedFingerprint)
                 return {ok: false, error: 'Files changed during validation. Check the latest workspace.'};
-            const saved = persistSnapshotAfterApply(virtualFS.fs.version()?.version);
+            const saved = persistSnapshotAfterApply(virtualFS.fs.version()?.version, result.committedSnapshot);
             if (!saved || saved.error) return {ok: false, error: 'The resulting snapshot could not be saved. Check the current workspace.'};
             const checks = result.checks.map(check => ({...check, issueId: latest.issue.id,
                 required: ['source', 'contracts', 'types', 'build'].includes(check.id) ||
@@ -4013,7 +4013,7 @@ Rules:
                 allowValidationRetry: true,
             });
             if (execution.successCount > 0) {
-                const persisted = persistSnapshotAfterApply(virtualFS.fs.version()?.version || "");
+                const persisted = persistSnapshotAfterApply(virtualFS.fs.version()?.version || "", execution.committedSnapshot);
                 if (!persisted || persisted.error) {
                     //noinspection ExceptionCaughtLocallyJS
                     throw new Error("Files changed, but the resulting snapshot could not be saved.");
@@ -4425,9 +4425,15 @@ Rules:
         let errorCount = 0;
         const errorDetails = [];
 
+        let committedSnapshot;
         const successCount = applyAiWorkspaceFiles({files, existingFiles: getAllProjectFiles(),
             write: createVirtualFile, remove: path => virtualFS.deleteFile(path, {exact: true}),
-            assertScope: assertSnapshotUnchanged});
+            assertScope: assertSnapshotUnchanged,
+            commit: checkedDraft ? () => {
+                committedSnapshot = createWorkspaceRestorePoint();
+                if (!committedSnapshot?.version || committedSnapshot.error)
+                    throw new Error('The resulting repair snapshot could not be saved');
+            } : undefined});
         const appliedFingerprint = reviewedIssue ? fingerprintWorkspaceFiles(getAllProjectFiles()) : null;
         if (successCount) outcome?.applied(getAllProjectFiles());
         if (successCount && savedRequest) {
@@ -4518,7 +4524,7 @@ ${problemsContext}`);
         }
 
         if (successCount > 0 && errorCount === 0) {setResponseApplied(true); updateValidationRecovery(null);}
-        return {successCount, errorCount, errorDetails, checks: outcomeChecks, appliedFingerprint};
+        return {successCount, errorCount, errorDetails, checks: outcomeChecks, appliedFingerprint, committedSnapshot};
     };
     
     const handleRepairFailedValidation = (...args) => authorize(() => withWriter(() => repairValidation(...args)),
@@ -4662,7 +4668,7 @@ ${problemsContext}`);
                 //noinspection ExceptionCaughtLocallyJS
                 throw new Error(execution.errorDetails.join('\n') || 'No validated files were applied.');
             }
-            const persisted = persistSnapshotAfterApply(virtualFS.fs.version()?.version || '');
+            const persisted = persistSnapshotAfterApply(virtualFS.fs.version()?.version || '', execution.committedSnapshot);
             if (!persisted || persisted.error) {
                 //noinspection ExceptionCaughtLocallyJS
                 throw new Error('Repair applied, but its snapshot could not be saved.');
@@ -4788,7 +4794,7 @@ ${problemsContext}`);
             const result = await executePlanResponse(content, {allowValidationRetry: false, allowTestRetry: false,
                 allowProgressTestRetry: false, allowProblemsRetry: false});
             if (!result.successCount || result.errorCount) throw new Error(result.errorDetails.join('\n') || 'No files applied.');
-            const persisted = persistSnapshotAfterApply(repairSnapshot());
+            const persisted = persistSnapshotAfterApply(repairSnapshot(), result.committedSnapshot);
             if (!persisted || persisted.error) throw new Error('Files applied, but the final snapshot could not be saved.');
             if (repair.pending.length && repair.contextFingerprint) setReferences([]);
             if (repair.pending.length && repair.imageFingerprint) handleRemoveImage();
@@ -5715,7 +5721,7 @@ ${problemsContext}`);
                         const execution = await executePlanResponse(scopedRepair, {allowProblemsRetry: true,onApplied:()=>{reviewChangesApplied=true;}});
                         reviewChangesApplied = reviewChangesApplied || execution.successCount > 0;
                         if (reviewChangesApplied) {
-                            const persisted = persistSnapshotAfterApply(virtualFS.fs.version()?.version || "");
+                            const persisted = persistSnapshotAfterApply(virtualFS.fs.version()?.version || "", execution.committedSnapshot);
                             if (!persisted || persisted.error) {
                                 //noinspection ExceptionCaughtLocallyJS
                                 throw new Error("Repairs were applied, but the resulting snapshot could not be saved.");
@@ -5914,7 +5920,7 @@ ${problemsContext}`);
                     try {
                         const execution = await executePlanResponse(result.content || responseRef.current);
                         if (execution.successCount > 0) {
-                            const persisted = persistSnapshotAfterApply(virtualFS.fs.version()?.version || "");
+                            const persisted = persistSnapshotAfterApply(virtualFS.fs.version()?.version || "", execution.committedSnapshot);
                             if (!persisted || persisted.error) {
                                 //noinspection ExceptionCaughtLocallyJS
                                 throw new Error("Files changed, but the resulting snapshot could not be saved.");

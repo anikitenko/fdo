@@ -663,3 +663,56 @@ test.each(['changed bytes','different dispatch'])('consensus rejects %s before s
     expect(inspect().completed).toEqual([]);
     expect(inspect().capturedDispatch).toBeUndefined();
 });
+
+test.each(['unsent','uncertain'])('restart keeps prior spend after %s reservation failure',async mode=>{
+    const limits={maxRequests:2,maxTokens:1000,maxCostUsd:1};
+    const identity={route:'a'.repeat(64),fingerprint:'b'.repeat(64)};
+    const budget=task=>createRecoveryBudget({adaptive:true,provider:'openai',model:'test',rate:{input:1,output:2},
+        limits,saved:task.record.repair.usage,checkpoint:usage=>task.save({usage})});
+    const sends=[];
+    const send=(pool,lose=false)=>pool.run('/logic.ts',100,async admit=>{
+        const settle=admit(50,false,identity);
+        const pending=inspect().usage.dispatch;
+        expect(pending.status).toBe('pending');
+        sends.push(pending.id);
+        if (lose) throw new Error('connection lost');
+        settle('rejected');
+        return {success:false};
+    });
+    const pool=budget(job);
+    await send(pool);
+    const first=inspect().usage;
+    expect(first).toMatchObject({requests:1,tokens:150,dispatch:{number:1,outcome:'rejected'}});
+    const rename=fs.renameSync;
+    let faults=0;
+    const fault=jest.spyOn(fs,'renameSync').mockImplementation((from,to)=>{
+        const {usage}=JSON.parse(fs.readFileSync(from,'utf8')).data.repair;
+        if (!faults && usage.dispatch?.status===(mode==='unsent'?'pending':'uncertain')) {
+            faults++;
+            throw new Error('storage full');
+        }
+        return rename(from,to);
+    });
+    try {await expect(send(pool,mode==='uncertain')).rejects.toThrow('storage full');}
+    finally {fault.mockRestore();}
+    expect(faults).toBe(1);
+    const restored=budget(openRepair(store(),ctx,{...options,resume:job.token}));
+    if(mode==='unsent'){
+        expect(inspect().usage).toEqual(first);
+        expect(pool.balance()).toEqual(restored.balance());
+        expect(pool.audit()).toEqual(first.admissions);
+        expect(sends).toEqual([first.dispatch.id]);
+        await restored.reconcile({});
+        await send(restored);
+        expect(inspect().usage.dispatch.outcome).toBe('rejected');
+    }else{
+        // An attempted send whose settlement did not commit reopens pending.
+        expect(inspect().usage.dispatch).toMatchObject({status:'pending',id:sends[1]});
+        await expect(restored.reconcile({})).rejects.toThrow(/No authorized retry/);
+        expect(inspect().usage.dispatch.status).toBe('uncertain');
+    }
+    expect(new Set(sends).size).toBe(2);
+    expect(inspect().usage).toMatchObject({requests:2,tokens:300,cost:2*first.cost,dispatch:{id:sends[1],number:2}});
+    await expect(send(restored)).rejects.toThrow();
+    expect(sends).toHaveLength(2);
+});

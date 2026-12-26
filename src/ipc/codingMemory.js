@@ -1,9 +1,11 @@
-import {currentLessonReceipt,readContract} from '../utils/ai/gateway/independentVerification';
+import {checkIssueReceipt,currentLessonReceipt,readContract} from '../utils/ai/gateway/independentVerification';
 import {verifiedRepair,targetEvidence} from '../utils/ai/gateway/verifiedLessons';
 import {revisionOf} from '../utils/ai/gateway/repairHistory';
 import {workspaceRevision} from '../utils/ai/gateway/coreTasks';
 import {skillRevisions} from '../utils/persistence/memoryDependencies';
-import {boundPluginIssues} from './pluginIssues';
+import {boundGatewayWorkspace,boundPluginIssues} from './pluginIssues';
+import {gatewayTasks} from '../utils/ai/gateway/aiGateway';
+import {repairOwner} from '../utils/ai/gateway/repairTasks';
 import {boundEvidenceRevision} from './pluginIssueEvidence';
 import {app, BrowserWindow, ipcMain} from 'electron';
 import {createHash} from 'node:crypto';
@@ -45,7 +47,7 @@ export function editorContextAccess(event) {
         const stamp=generation(assistantId,capture);
         if (!proof || !stamp || proof.generation.skills!==stamp.skills ||
             repair.flow.presented.response.generation.owner!==stamp.owner) return;
-        owner.proofs.set(repair.issueAttempt,{assistantId,capture,proof});
+        owner.proofs.set(task.id,{assistantId,capture,proof});
         if (owner.proofs.size>64) owner.proofs.delete(owner.proofs.keys().next().value);
     }, dispatch(key, capture, trace) {
         if (current()) owner.journal.dispatch(key, capture, trace);
@@ -172,14 +174,30 @@ export function registerCodingMemory(entry, directory) {
         const workspace='sandbox_'+owner.id;
         const generation=owner.sourceVersion;
         const policy=Array.isArray(command?.repairPolicy) ? revisionOf(command.repairPolicy) : undefined;
-        receipt.proof=data=>{
-            const record=owner.proofs.get(data.attemptId);
+        // Resolve the live source task at acceptance and on every later
+        // validity check. A replaced or retired task cannot lend its proof.
+        const withRepair=(attempt,check)=>{
+            if (!allowed() || generation!==owner.sourceVersion || !attempt) return false;
+            try {
+                const binding=boundGatewayWorkspace(event,workspace);
+                const context={workspace,generation:binding.generation};
+                const task=gatewayTasks().inspect(repairOwner(context,attempt));
+                if (task?.repair?.issueAttempt!==attempt || task.repair.flow?.phase!=='ready') return false;
+                return check({...context,taskId:task.id,flow:task.repair.flow},task.repair);
+            } catch { return false; } // Missing, expired or unreadable evidence revokes credit.
+        };
+        receipt.proof=data=>withRepair(data.attemptId,(context,repair)=>{
+            const record=owner.proofs.get(context.taskId);
             if (!record || record.capture!==data.capture || record.assistantId!==data.assistantId) return;
             const skills=assigned(data.assistantId);
-            if (skills && record.proof.generation.skills===revisionOf(skillRevisions(skills))) return record.proof;
-        };
-        receipt.independent=outcome=>allowed() && generation===owner.sourceVersion &&
-            currentLessonReceipt(app.getPath('userData'),workspace,outcome,policy);
+            if (!skills || record.proof.generation.skills!==revisionOf(skillRevisions(skills)) ||
+                record.proof.generation.review!==repair.flow.presented.revision) return;
+            checkIssueReceipt(app.getPath('userData'),{...context,files:data.before,sdk:repair.sdk,policy:repair.policy},
+                data.attemptId,data.changes,record.proof.contract,repair.flow.presented);
+            return record.proof;
+        });
+        receipt.independent=outcome=>withRepair(outcome.issue.attempt,context=>
+            currentLessonReceipt(app.getPath('userData'),context,outcome,policy));
         receipt.watch=outcome=>()=>receipt.independent(outcome);
         const result = await memory(scope, command, receipt);
         if (result.changed || (command?.op !== 'read' && result.token && result.token !== command?.token)) {
