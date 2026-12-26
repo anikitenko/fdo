@@ -297,6 +297,26 @@ test('declaration fallback resolves public imports through the installed SDK roo
     expect(dialogEvidence).toContain('export declare function mountDialog(');
 });
 
+test.each([
+    {description: 'specifier-level type-only', barrelExport: 'export { type SomeClass } from "./module";', expectedKind: 'type-only'},
+    {description: 'statement-level type-only', barrelExport: 'export type { SomeClass } from "./module";', expectedKind: 'type-only'},
+    {description: 'ordinary runtime', barrelExport: 'export { SomeClass } from "./module";', expectedKind: 'runtime'},
+])('declaration fallback preserves $description named reexports without authoring-api', ({barrelExport, expectedKind}) => {
+    const index = buildFdoSdkKnowledgeIndex([
+        {path: '@types/index.d.ts', content: barrelExport},
+        {path: '@types/module.d.ts', content: 'export declare class SomeClass {}'},
+    ]);
+    const evidence = buildCodingEvidence(index, {diagnostics: "TS2304: Cannot find name 'SomeClass'."});
+
+    if (expectedKind === 'type-only') {
+        expect(evidence).toContain('SomeClass is a type-only export');
+        expect(evidence).not.toContain('SomeClass is a runtime export');
+        expect(evidence).not.toContain('Import the named value from the established entrypoint');
+    } else {
+        expect(evidence).toContain('SomeClass is a runtime export from @anikitenko/fdo-sdk');
+    }
+});
+
 test.each(['absent', 'invalid'])('fallback missing-binding guidance requires an exported declaration when manifest is %s', manifestState => {
     const index = buildFdoSdkKnowledgeIndex([
         {path: '@types/index.d.ts', content: 'export * from "./runtime";'},

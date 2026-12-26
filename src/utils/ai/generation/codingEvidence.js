@@ -173,7 +173,7 @@ function declarationExportKind(files, filePath, name, visiting = new Set()) {
                 } else {
                     kind = localDeclarationKind(ast, localName);
                 }
-                if (kind) return statement.exportKind === 'type' ? 'type-only' : kind;
+                if (kind) return statement.exportKind === 'type' || specifier.exportKind === 'type' ? 'type-only' : kind;
             }
         }
     }
