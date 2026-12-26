@@ -1,5 +1,6 @@
+import {verificationPaths} from './protectedVerification';
 import {newTask, assertTask, workspaceRevision, sourceReferences, proposalRevision} from './coreTasks';
-import {appendRepairAttempt, historyBlocker, measuredTests, presentationFor, retainedProposal, revisionOf, testRevision} from './repairHistory';
+import {appendRepairAttempt, historyBlocker, preservesVerification, measuredTests, presentationFor, retainedProposal, revisionOf, testRevision} from './repairHistory';
 import {isGeneratedTestFile} from '../../plugins/validation/generatedWorkspaceTestDiagnostics';
 import {answerPaths} from '../generation/repairDecision';
 import {sanitizeVirtualWorkspacePath} from '../../../components/editor/utils/aiCodingAgentWorkspacePath';
@@ -25,6 +26,8 @@ function blocker(task, {workspace, files, snapshot, sdk, policy, contract}) {
     if (task.repair.contract !== contract) return 'Independent checks changed. Review a fresh repair.';
     if (task.repair.applying) return 'Application already started. Inspect the workspace and recovery snapshot before starting another repair.';
     if (task.workspace !== workspace || task.revision !== workspaceRevision(files)) return 'Workspace source changed. Start a fresh repair with the current files.';
+    if (task.repair.verification && task.repair.verification !== testRevision(files))
+        return 'Verification inputs changed. Review a fresh repair.';
     if (task.repair.snapshot !== snapshot) return 'Snapshot switched. Restore the original snapshot or start a fresh repair.';
     if (task.repair.sdk !== sdk) return 'SDK or host changed. Start a fresh request to revalidate the proposal.';
     if (task.repair.policy && task.repair.policy !== policy) return 'Permissions or routing changed. Review a fresh repair.';
@@ -50,6 +53,11 @@ export function openRepair(store, context, options) {
     const {workspace, files, sdk, snapshot} = context;
     const key = owner(workspace);
     let task = safeSnapshot(store.inspect(key));
+    const protectedPaths = context.guarded && verificationPaths(files);
+    const requireImplementation = paths => {
+        if (protectedPaths && paths.some(path=>protectedPaths.has(path)))
+            throw new Error('Protected verification inputs cannot be repaired. Review test maintenance separately.');
+    };
     const save = fields => {
         const state = {...task.repair, ...fields};
         // Re-saving a flow (including a stale staged draft) is not evidence
@@ -64,6 +72,9 @@ export function openRepair(store, context, options) {
         if (task.repair.issueAttempt !== options.issueAttempt) throw new Error('Return to the linked issue to resume this repair.');
         const reason = blocker(task, context) || historyBlocker(task, options.requirements, options.paths);
         if (reason) throw new Error(reason);
+        if (!!task.repair.verification !== !!context.guarded)
+            throw new Error('Repair permissions changed. Start a fresh repair.');
+        requireImplementation(task.repair.paths);
         const validationOnly = !!task.repair.flow?.staged;
         if (!validationOnly && (task.repair.imageFingerprint || '') !== (context.imageFingerprint || '')) {
             throw new Error('Reattach the original screenshot to resume this repair.');
@@ -76,8 +87,10 @@ export function openRepair(store, context, options) {
         const {paths, interactionPaths = [], answers, request, findings, recoveryPath, migrateGuide = false} = options;
         if (!paths.length || paths.length !== new Set(paths).size || paths.some(path =>
             sanitizeVirtualWorkspacePath(path) !== path || !files.some(file => file.path === path))) throw new Error('Invalid task scope.');
+        requireImplementation(paths);
         task = store.save(key, {...newTask({workspace, revision: workspaceRevision(files), request, answers, findings, pending: paths}),
             repair: {issueAttempt:options.issueAttempt, direct: options.direct === true, snapshot, sdk, policy:context.policy, contract:context.contract,
+                verification:protectedPaths ? testRevision(files,protectedPaths) : undefined, range:options.direct ? options.range : undefined,
                 baselineChecks:context.contract ? undefined : context.baselineChecks || undefined, imageFingerprint: context.imageFingerprint || undefined,
                 contextFingerprint: context.contextFingerprint || undefined, sources: sourceReferences(files), paths, added: [], interactionPaths,
                 recoveryPath, migrateGuide, completed: [], pending: paths, questions: [], checks: [], outstanding: checks, applying: false}}, task);
@@ -90,10 +103,14 @@ export function openRepair(store, context, options) {
             const {questions, paths, pending, added} = task.repair;
             if (!questions.length || questions.length !== answers.length) throw new Error('No matching saved decision.');
             const extra = unique(questions.flatMap((question, i) => answerPaths(question, answers[i]))).filter(path => !paths.includes(path));
+            requireImplementation(extra);
+            if (task.repair.direct && extra.length) throw new Error('A Fix cannot add files to its scope.');
             task = {...task, answers: [...task.answers, ...questions.map(({question}, i) => ({question, answer: answers[i]}))]};
             save({questions: [], paths: [...paths, ...extra], added: [...added, ...extra], pending: [...pending, ...extra]});
         },
         checkpoint({completed, pending}) {
+            if (task.repair.verification && !preservesVerification(files,completed,task.repair.verification))
+                throw new Error('Protected verification inputs changed. Review test maintenance separately.');
             const paths = [...completed, ...pending].map(file => file.path);
             if (paths.length !== task.repair.paths.length || new Set(paths).size !== paths.length ||
                 paths.some(path => !task.repair.paths.includes(path))) throw new Error('Saved repair order mismatch.');
@@ -121,6 +138,8 @@ export function repairCommand(store, context, command) {
     const reason = blocker(task, context) || historyBlocker(task, command.requirements, command.paths);
     if (reason) throw new Error(reason);
     const state = task.repair;
+    if (!state.flow && (state.verification || (state.direct && state.policy)))
+        throw new Error('This repair has no validation evidence. Start a fresh repair.');
     if (review && command.op === 'resume') throw new Error(review);
     const update = fields => token(store.save(key, {...task,
         steps:(fields.completed || state.completed).map(file=>file.path),
@@ -134,6 +153,8 @@ export function repairCommand(store, context, command) {
     if (state.pending.length || state.questions.length) throw new Error('Finish the pending repair steps first.');
     // The same manifest bytes can enable a different set of calls in a revised proposal.
     if (['manifest', 'approved'].includes(command.op) && command.file?.path === '/package.json') {
+        if (state.direct && state.flow && command.op === 'manifest')
+            throw new Error('Review a fresh Fix for a different manifest.');
         const changes = command.proposal || state.completed;
         const approval = workspaceRevision([...changes.filter(file => file.path !== '/package.json'), command.file]);
         return command.op === 'manifest' ? update({approvedManifest: approval}) : {approved: state.approvedManifest === approval};
@@ -145,6 +166,8 @@ export function repairCommand(store, context, command) {
         throw new Error('The proposal exceeds the authorized paths.');
     }
     if (new Set(proposal.map(file=>file.path)).size !== proposal.length) throw new Error('Duplicate proposal file.');
+    if (state.verification && !preservesVerification(context.files,proposal,state.verification))
+        throw new Error('Protected verification inputs changed. Review test maintenance separately.');
     const candidate = proposalRevision(proposal, requirements);
     const stale = historyBlocker(task, requirements ?? null);
     if (stale) throw new Error(stale);
@@ -161,7 +184,8 @@ export function repairCommand(store, context, command) {
                 state.capturedDispatch !== (flow.reviewer?.id ?? presented.response?.id))) ||
             current.tests !== testRevision(context.files) || flow.suite !== current.suite ||
             revisionOf(flow.independent ?? null) !== revisionOf(current.independent ?? null) ||
-            (command.reviewRevision && command.reviewRevision !== presented.revision)) {
+            (state.direct && (!presented.response || presented.response.revision !== workspaceRevision(proposal.filter(f=>state.paths.includes(f.path))))) ||
+            ((state.direct || command.reviewRevision) && command.reviewRevision !== presented.revision)) {
             throw new Error('The validated proposal changed. Review a fresh repair.');
         }
         if (command.op === 'observe' || command.op === 'issueEvidence')
@@ -212,7 +236,7 @@ export function repairCommand(store, context, command) {
         return update({checks: [...state.checks, command.check], outstanding: state.outstanding.filter(step => step !== command.check)});
     }
     if (command.op === 'apply' && !state.outstanding.length && state.completed.length) {
-        const scoped = proposal.filter(file=>state.paths.includes(file.path));
+        const scoped = state.flow ? proposal : proposal.filter(file=>state.paths.includes(file.path));
         if (workspaceRevision(scoped) !== workspaceRevision(state.completed))
             throw new Error('The retained proposal changed. Review a fresh repair.');
         return update({applying:true, approvedRevision:state.flow?.presented?.revision ?? candidate});

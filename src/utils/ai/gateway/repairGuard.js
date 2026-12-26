@@ -12,7 +12,7 @@ export function createRepairGuard() {
                 clearTimeout(timer);
                 resolve(valid);
             };
-            const timer = setTimeout(() => finish(false), 10000);
+            const timer = setTimeout(() => finish(false), action === 'manifest' ? 120000 : 10000);
             pending.set(nonce, {sender, requestId, finish});
             try { emit({type:'repair-guard', requestId, action, nonce}); }
             catch { finish(false); }

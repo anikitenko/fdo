@@ -245,7 +245,8 @@ test.each([
 }, 15000);
 
 // Capture the host's atomic checkpoint at fetch, before any provider reply.
-function guardedPlan(current = () => true, issueAttempt) {
+function guardedPlan(current = () => true, issueAttempt, direct = false) {
+    const fix = ipcMain.handle.mock.calls.find(([channel]) => channel === AiCodingAgentChannels.FIX_CODE)[1];
     const workspaceId = 'dispatch-' + ++sequence;
     const file = join(temp, 'core-gateway', 'tasks', revisionOf(['editor', workspaceId]) + '.json');
     const gateway = ipcMain.handle.mock.calls.find(([channel]) => channel === AiCodingAgentChannels.GATEWAY_TASK)[1];
@@ -256,18 +257,20 @@ function guardedPlan(current = () => true, issueAttempt) {
     const prompt = 'Repair reported compiler diagnostics:\n' + fixture.diagnostics;
     return {
         file, saved: () => JSON.parse(readFileSync(file)).data,
-        submit: resume => plan(event, {requestId: 'dispatch-' + ++sequence, assistantId: assistant.id,
+        submit: resume => (direct ? fix : plan)(event, {
+            ...(direct && {targetFilePath:'/index.ts', code:source, language:'typescript', error:prompt}),
+            requestId: 'dispatch-' + ++sequence, assistantId: assistant.id,
             workspaceId, snapshot: 'test', workspaceFiles: workspaceFiles.filter(f => !f.path.includes('test.')),
             repairPaths: ['/index.ts'], prompt, repairTask: resume ? {resume} : {request: prompt, findings: []},
             issueAttempt, guardedRepair: true, repairPolicy: [{retry: true}]}),
     };
 }
 
-test.each([false, true])('an interrupted Ollama POST cannot be replayed on restore (lost issue token: %s)', async lost => {
+test.each([[false,false],[true,false],[false,true]])('an interrupted Ollama POST cannot be replayed on restore (lost issue token: %s, direct: %s)', async (lost,direct) => {
     settings.get.mockImplementation((key, fallback) => key === 'ai.coding' ? [assistant] :
         key === 'ai.codingRecoveryLimits' ? {maxRequests: 2} : fallback);
     let allowRetry = false;
-    const task = guardedPlan(action => action !== 'retry' || allowRetry, lost ? 'linked-issue' : undefined);
+    const task = guardedPlan(action => action !== 'retry' || allowRetry, lost ? 'linked-issue' : undefined,direct);
     const mock = globalThis.fetch;
     let bytes;
     const sends = [];
@@ -294,7 +297,7 @@ test.each([false, true])('an interrupted Ollama POST cannot be replayed on resto
     expect(stopped.error).toMatch(/may have been charged/i);
     const pending = repair.usage.dispatch;
     expect(pending).toMatchObject({status: 'pending', step: '/index.ts', number: 1, input: Buffer.byteLength(original),
-        output: 6144, route: expect.stringMatching(/^[a-f0-9]{64}$/), fingerprint: expect.stringMatching(/^[a-f0-9]{64}$/)});
+        output: direct ? expect.any(Number) : 6144, route: expect.stringMatching(/^[a-f0-9]{64}$/), fingerprint: expect.stringMatching(/^[a-f0-9]{64}$/)});
     expect(task.saved().repair.usage).toMatchObject({requests: 1, tokens: repair.usage.tokens,
         dispatch: {...pending, status: 'uncertain'}});
     let token = stopped.repairToken;
@@ -407,8 +410,8 @@ test.each(['memory disabled', 'learning revoked', 'unchanged'])('native retries 
     if (revoked) expect(result.error).toMatch(/memory permission expired/i);
 }, 30000);
 
-test('resume during staged validation rechecks the same candidate without sending or asking to resend', async () => {
-    const task = guardedPlan();
+test.each([false,true])('staged validation resumes without a resend (direct: %s)', async direct => {
+    const task = guardedPlan(undefined,undefined,direct);
     const checked = [];
     let bytes;
     jest.spyOn(validation, 'candidateValidator').mockReturnValue(async files => {
@@ -416,7 +419,7 @@ test('resume during staged validation rechecks the same candidate without sendin
         checked.push(files);
         throw new Error('Interrupted local validator');
     });
-    firstReply = JSON.stringify({path: '/index.ts', lines: corrected.split('\n')});
+    firstReply = JSON.stringify({path: '/index.ts', ...(direct ? {content:corrected} : {lines:corrected.split('\n')})});
     await task.submit();
     expect(checked).toHaveLength(1);
     const {data: {id, sequence, repair}} = JSON.parse(bytes);
@@ -564,7 +567,8 @@ const proof = ["import test from 'node:test';import assert from 'node:assert/str
     ...protectedRows.map(({name},i)=>"test('"+name+"',()=>assert.equal(add("+(i+1)+",1),"+(i+2)+"));")].join('\n');
 const requirements = {requiredInteractionPaths:[], requiredTestRuns:[]};
 
-function protectedRepair(replies, {retry=true, issueAttempt, routing, choose}={}) {
+function protectedRepair(replies, {retry=true, issueAttempt, routing, choose, direct=false, selection}={}) {
+    const fix=ipcMain.handle.mock.calls.find(([channel])=>channel===AiCodingAgentChannels.FIX_CODE)[1];
     const workspaceId='protected-'+ ++sequence;
     const gateway=ipcMain.handle.mock.calls.find(([channel])=>channel===AiCodingAgentChannels.GATEWAY_TASK)[1];
     const sender=Object.assign(new EventEmitter(),{isDestroyed:()=>false});
@@ -593,7 +597,9 @@ function protectedRepair(replies, {retry=true, issueAttempt, routing, choose}={}
         return local(url,init);
     };
     return {saved,context,sends,command:args=>gateway(event,{...context,...args}),
-        submit:resume=>plan(event,{...context,requestId:'protected-'+ ++sequence,assistantId:assistant.id,
+        submit:resume=>(direct ? fix : plan)(event,{...context,
+            ...(direct && {targetFilePath:'/logic.ts',code:selection || logic(9),language:'typescript',error:prompt}),
+            requestId:'protected-'+ ++sequence,assistantId:assistant.id,
             prompt,repairPaths:['/logic.ts'],guardedRepair:true,routing,issueAttempt,
             repairTask:resume ? {resume} : {request:prompt,findings:[]}})};
 }
@@ -674,8 +680,8 @@ test.each([logic(6), logic(16).replace('i <= 16','i !== 1')])(
     expect(task.sends).toHaveLength(4);
 },45000);
 
-test('protected repair cannot substitute visible passes for a failed independent contract',async()=>{
-    const task=protectedRepair([logic(16)],{retry:false});
+test.each([false,true])('protected repair cannot substitute visible passes for a failed independent contract (direct: %s)',async direct=>{
+    const task=protectedRepair([logic(16)],{direct,retry:false});
     install(temp,task.context.workspaceId,roseContract());
     const result=await task.submit();
     const {repair}=task.saved();
@@ -738,11 +744,11 @@ test('protected repair binds a queued manual review to the exact attempt even wi
     expect(task.sends).toHaveLength(1);
 },30000);
 
-test('consensus binds the selected primary to the completed comparison and reopens without sending',async()=>{
+test.each([false,true])('consensus binds the selected primary to the completed comparison and reopens without sending (direct: %s)',async direct=>{
     const peer={...assistant,id:'peer',model:'second'};
     const routing={enabled:true,mode:'consensus',primary:destination(assistant),chain:[destination(peer)]};
     const choose=jest.fn(message=>message.questions[0].options[0]);
-    const task=protectedRepair([logic(16)],{routing,choose});
+    const task=protectedRepair([logic(16)],{direct,routing,choose});
     settings.get.mockImplementation((key,fallback)=>key==='ai.coding' ? [assistant,peer] : fallback);
     const local=globalThis.fetch;
     const comparisons=[];
@@ -774,10 +780,10 @@ test('consensus binds the selected primary to the completed comparison and reope
     expect(dialog.showMessageBox).not.toHaveBeenCalled();
 },30000);
 
-test('protected repair keeps reviewer and author dispatches distinct through restart',async()=>{
+test.each([false,true])('protected repair keeps reviewer and author dispatches distinct through restart (direct: %s)',async direct=>{
     const peer={...assistant,id:'review',model:'review-model'};
     const routing={enabled:true,mode:'reviewer',primary:destination(assistant),chain:[destination(peer)]};
-    const task=protectedRepair([logic(16)],{routing});
+    const task=protectedRepair([logic(16)],{direct,routing});
     settings.get.mockImplementation((key,fallback)=>key==='ai.coding' ? [assistant,peer] : fallback);
     const local=globalThis.fetch;
     const reviews=[];
@@ -946,3 +952,60 @@ test.each(registrations)('encoded Ollama POST includes the lexical invoice valid
     expect(prompt).not.toMatch(/wrong-route:|wrong-method:/);
     expect(result.content).toContain(updated);
 });
+
+
+test.each([[{maxRequests:0},0],[{maxTokens:1},0],[{maxCostUsd:0},0],[{maxRequests:1},1],[{maxRequests:2},2]])(
+    'guarded direct Fix physical OpenRouter admission %j sends %i POSTs', async (limits,count) => {
+        const router = {...freeRouter,id:assistant.id};
+        const task = guardedPlan(undefined,undefined,true);
+        settings.get.mockImplementation((key,fallback)=>key==='ai.coding' ? [router] :
+            key==='ai.codingRecoveryLimits' ? limits : fallback);
+        jest.replaceProperty(usageLedger,'rates',{[rateKey(router.provider,router.model)]:{input:1,output:1}});
+        const sends=[];
+        rejectRouter(body=>sends.push({size:Buffer.byteLength(body),usage:task.saved().repair.usage}));
+        expect((await task.submit()).success).toBe(false);
+        expect(sends).toHaveLength(count);
+        expect(new Set(sends.map(x=>x.usage.dispatch.id)).size).toBe(count);
+        sends.forEach(({usage,size},i)=>expect(usage).toMatchObject({requests:i+1,
+            dispatch:{number:i+1,step:'/index.ts',status:'pending',input:size}}));
+        if (count) expect(task.saved().repair.usage).toMatchObject({requests:count,
+            dispatch:{...sends.at(-1).usage.dispatch,status:'completed',outcome:'rejected'}});
+        else expect(task.saved().repair.usage?.requests || 0).toBe(0);
+    },30000);
+
+
+test('selected Fix stages only the replacement range and rechecks the exact revision on Apply',async()=>{
+    const task=protectedRepair(['16'],{direct:true,selection:'9',retry:false});
+    const result=await task.submit();
+    expect(result.error).toBeUndefined();
+    const {repair}=task.saved();
+    const proposal=[{path:'/logic.ts',content:logic(16)}];
+    expect(repair.completed).toEqual(proposal);
+    const {presented}=repair.flow;
+    expect(presented.response.id).toBe(task.sends[0].id);
+    expect(presented.candidate).toBe(proposalRevision(proposal,requirements));
+    expect(repair.verification).toBe(presented.tests);
+    const command={proposal,requirements,reviewRevision:presented.revision,token:result.repairToken};
+    for (const op of ['validate','apply']) {
+        for (const patch of [{reviewRevision:'0'.repeat(64)},{proposal:[{path:'/logic.ts',content:logic(17)}]},
+            {workspaceFiles:task.context.workspaceFiles.slice(0,-1)}]) {
+            expect(task.command({...command,op,results:protectedRows,...patch}).success).toBe(false);
+        }
+    }
+    const validated=task.command({...command,op:'validate'});
+    expect(validated.success).toBe(true);
+    command.token=validated.value;
+    for (const check of ['types','build','tests']) {
+        const step=task.command({...command,op:'passed',check});
+        expect(step.success).toBe(true);
+        command.token=step.value;
+    }
+    const apply={...command,op:'apply',results:protectedRows};
+    expect(task.command({...apply,reviewRevision:undefined}).success).toBe(false);
+    expect(task.command({...apply,results:protectedRows.slice(1)}).success).toBe(false);
+    expect(task.saved().repair.applying).toBe(false);
+    expect(task.command(apply).success).toBe(true);
+    expect(task.saved().repair.approvedRevision).toBe(presented.revision);
+    expect(task.command(apply).success).toBe(false);
+    expect(task.sends).toHaveLength(1);
+},30000);

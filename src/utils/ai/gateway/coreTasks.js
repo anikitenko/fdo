@@ -102,6 +102,7 @@ const repair = z.strictObject({
     flow: flow.optional(), contract:id.optional(), capturedDispatch: z.uuid().optional(),
     imageFingerprint: z.string().regex(/^[a-f0-9]{64}$/).optional(),
     contextFingerprint: z.string().regex(/^[a-f0-9]{64}$/).optional(),
+    verification:fingerprint.optional(), range:z.tuple([count,count]).optional(),
     direct: z.boolean(), snapshot: z.string(), sdk: z.string(), sources: z.array(z.strictObject({path: id, hash: id})),
     paths: z.array(id).min(1).max(36), added: z.array(id), interactionPaths: z.array(id),
     completed: z.array(proposal), pending: z.array(id), questions: z.array(question).max(20),

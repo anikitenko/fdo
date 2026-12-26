@@ -736,15 +736,24 @@ export default function AiCodingAgentPanel({ taskId = initialTask, taskActive = 
             const agent = window.electron.aiCodingAgent;
             const dispatch = payload => {
                 const send = input => agent[method](input);
+                if (method === 'fixCode' && writeGate && (!payload.repairTask || !payload.repairPolicy ||
+                    !agent.gatewayTask || !agent.on?.streamDelta)) {
+                    return {success:false, error:'Start a fresh Fix with the current file and repair permissions.'};
+                }
                 if (!['planCode', 'fixCode'].includes(method) || !writeGate || !payload.repairTask) return send(payload);
                 const baseline = validationWorkspaceKey(payload.workspaceFiles);
-                return guardedRepair(agent, payload, action => {
+                const currentInputs = action => {
                     const current = policy.repairPolicy?.();
                     return currentRequestRef.current === owner && !cancelledRequestIdsRef.current.has(payload.requestId) &&
                         (action !== 'retry' || current?.[0]?.retry === true) &&
                         JSON.stringify(current) === JSON.stringify(payload.repairPolicy) &&
                         payload.workspaceId === virtualFS.sandboxName && payload.snapshot === repairSnapshot() &&
                         baseline === validationWorkspaceKey(getAllProjectFiles());
+                };
+                return guardedRepair(agent, payload, async (action, manifest) => {
+                    if (!currentInputs(action)) return false;
+                    if (action !== 'manifest') return true;
+                    return method === 'fixCode' && !!manifest && await approveManifestRepair(manifest) && currentInputs(action);
                 }, send);
             };
             let result;
@@ -777,7 +786,10 @@ export default function AiCodingAgentPanel({ taskId = initialTask, taskActive = 
                 if (result?.success && (owner.repairPaths || data.repairPaths || data.repairTask)) {
                     owner.repairDispatch = data.requestId;
                     owner.repairReceipt = result.repairReceipt;
-                    if (result.repairReport) owner.repairReport = result.repairReport;
+                    if (result.repairReport) {
+                        owner.repairReport = result.repairReport;
+                        owner.directFix = method === 'fixCode';
+                    }
                 }
                 if (result?.success === false && (owner.repairPaths || data.repairPaths)) {
                     // Local to this dispatch. A provider failure is never a failed code check.
@@ -2691,8 +2703,10 @@ export default function AiCodingAgentPanel({ taskId = initialTask, taskActive = 
         clearRequestTimeout();
         currentRequestRef.current.requestAutoApply = false;
         currentRequestRef.current.repairReport = report;
+        // The checked diff uses plan Apply. Keep the developer's chosen
+        // composer action for the next request, including Smart-routed Fix.
         currentRequestRef.current.action = 'plan';
-        setAction('plan');
+        if (!currentRequestRef.current.directFix) setAction('plan');
         setResponse(content);
         responseRef.current = content;
         setResponseApplied(false);
@@ -3217,6 +3231,7 @@ Rules:
 
             currentRequestRef.current = {
                 action: "fix",
+                requestId, repairPaths:[targetFilePath], repairBaseline:validationWorkspaceKey(refreshedProjectFiles),
                 prompt: effectivePrompt,
                 code: derivedFailingFile.content,
                 language,
@@ -3235,6 +3250,8 @@ Rules:
             );
 
             const result = await invokeCoding('fixCode', {
+                ...(writeGate && {workspaceId:virtualFS.sandboxName, snapshot:repairSnapshot(),
+                    workspaceFiles:refreshedProjectFiles, repairTask:{}}),
                 requestId,
                 code: derivedFailingFile.content,
                 error: effectivePrompt,
@@ -3257,6 +3274,22 @@ Rules:
                 setIsLoading(false);
                 streamingRequestIdRef.current = null;
                 clearRequestTimeout();
+                return true;
+            }
+
+            if (writeGate) {
+                // A test-driven Fix uses the same checked proposal as an explicit
+                // Fix. Never enter the legacy write-and-retry loop with a grant.
+                if (result.repairReport?.phase !== 'ready' || !result.repairToken) {
+                    setError('No verified Fix proposal was returned. The workspace is unchanged.');
+                    clearRequestTimeout();
+                    streamingRequestIdRef.current = null;
+                } else {
+                    assertSnapshotUnchanged();
+                    currentRequestRef.current.repairToken = result.repairToken;
+                    stageCheckedRepair(result.content, result.repairReport);
+                }
+                setIsLoading(false);
                 return true;
             }
 
@@ -3390,6 +3423,7 @@ Rules:
         }
 
         const direct = currentRequestRef.current;
+        if (writeGate && direct?.repairToken) throw new Error('Review and recheck the verified repair before applying.');
         const previousSnapshot = repairSnapshot();
         if (direct?.repairToken) await saveRepairStep(direct, {op: 'verify'});
         const snapshot = createWorkspaceRestorePoint();
@@ -4108,7 +4142,12 @@ Rules:
         if (sdkDomPaths.length) pushRequestStatus(`Corrected SDK DOM usage in ${sdkDomPaths.join(', ')}.`, {phase: 'validation'});
         const {files: proposed, normalizedPaths} = normalizeReservedHostBindingMarkers(normalizedExports.map(({file, content}) => ({...file, content})));
         const {invalidPaths} = parsedPlan;
-        const repairScope = currentRequestRef.current?.repairPaths;
+        let repairScope = currentRequestRef.current?.repairPaths;
+        const manifest = proposed.find(file=>file.path==='/package.json');
+        if (manifest && savedRequest?.repairReport && repairScope && !repairScope.includes(manifest.path) &&
+            (await saveRepairStep(savedRequest,{op:'approved',file:manifest,proposal:proposed})).approved) {
+            repairScope = [...repairScope,manifest.path];
+        }
         if (repairScope && proposed.some(file => !repairScope.includes(file.path))) {
             throw new Error('Repair response changed files outside the requested scope. No generated files were applied.');
         }
@@ -4698,7 +4737,7 @@ ${problemsContext}`);
         requestSnapshotRef.current = {revision: virtualFS.fs.snapshotSwitchRevision || 0, workspace};
         const task = {requestId, action: 'plan', userPrompt: request, prompt: request, assistantId: selectedAssistant?.id,
             repairPaths: repair.paths, explicitRepairPaths: repair.paths, generationBaseline: baseline, repairBaseline: baseline, findings,
-            resumedTask: id, requestAutoApply: true, compactRepairContext: !!options?.compactRepairContext,
+            resumedTask: id, directFix:repair.direct, requestAutoApply: true, compactRepairContext: !!options?.compactRepairContext,
             requiredInteractionPaths: repair.interactionPaths, developerAnswers: [...answers], decisionPaths: repair.added};
         currentRequestRef.current = task;
         // Staged files are checkpoint data, not conversation replies.
@@ -4707,14 +4746,15 @@ ${problemsContext}`);
         try {
             active();
             let content;
-            if (repair.pending.length && repair.direct) {
-                const target = files.find(file => file.path === repair.pending[0]);
+            if ((repair.pending.length || repair.flow?.staged) && repair.direct) {
+                const target = files.find(file => file.path === repair.paths[0]);
                 if (!target) throw new Error('The original Fix target is missing.');
                 scheduleRequestTimeout(selectedAssistant.provider);
                 const result = await invokeCoding('fixCode', {requestId, assistantId: selectedAssistant.id,
                     workspaceId: workspace, workspaceFiles: files, snapshot, repairTask: {resume: token}, error: request, context,
                     ...originalReferences,
-                    code: target.content, targetFilePath: target.path, language: target.path.split('.').pop()});
+                    code: repair.range ? target.content.slice(...repair.range) : target.content,
+                    selectionStart: repair.range?.[0], targetFilePath: target.path, language: target.path.split('.').pop()});
                 active();
                 if (!result?.success || !result.repairToken) throw new Error(result?.error || 'No changes proposed.');
                 task.repairToken = result.repairToken;
@@ -4808,6 +4848,9 @@ ${problemsContext}`);
         const fileTarget = resolveFileActionTarget({action: explicitAction, selectedCode: getSelectedCode(),
             currentFilePath: getCurrentFilePath(), currentFileContent: getContext()});
         const originalSelection = fileTarget.hasSelection ? codeEditor?.getSelection?.() : null;
+        const selectionStart = originalSelection && codeEditor.getModel()?.getOffsetAt?.({
+            lineNumber: originalSelection.startLineNumber, column: originalSelection.startColumn,
+        });
         if (fileTarget.error && !retainedReview) {setError(fileTarget.error); return;}
         const requestPrompt = String(promptOverride ?? prompt).trim() || (fileTarget.code && explicitAction === 'explain'
             ? 'Explain this code.' : fileTarget.code && explicitAction === 'fix' ? 'Fix confirmed errors in this code. Preserve unrelated behavior.' : '');
@@ -5468,8 +5511,9 @@ ${problemsContext}`);
                     currentRequestRef.current.repairBaseline = validationWorkspaceKey(refreshedProjectFiles);
                     result = await invokeCoding('fixCode', {
                         ...(window.electron.aiCodingAgent.gatewayTask &&
-                            refreshedProjectFiles.some(file => file.path === resolvedTargetFilePath && file.content === effectiveSelectedCode)
+                            (writeGate || refreshedProjectFiles.some(file => file.path === resolvedTargetFilePath && file.content === effectiveSelectedCode))
                             ? {workspaceId: virtualFS.sandboxName, snapshot: repairSnapshot(), workspaceFiles: refreshedProjectFiles,
+                                selectionStart,
                                 repairTask: {findings: localPublishing?.errors || []}} : {}),
                         requestId,
                         code: effectiveSelectedCode,

@@ -540,3 +540,51 @@ test('a Codex process returning no answer leaves its wrapped failure locked on r
         expect((await store.load(input.workspaceId)).usage.dispatch).toEqual(saved.usage.dispatch);
     } finally { await fs.rm(directory, {recursive: true, force: true}); }
 });
+
+describe('guarded Fix CLI',()=>{
+    let directory;
+    beforeAll(async()=>{ directory=await fs.mkdtemp(path.join(os.tmpdir(),'fdo-direct-cli-')); });
+    afterAll(async()=>{ await fs.rm(directory,{recursive:true,force:true}); });
+    test.each([[{maxRequests:0},0],[{maxTokens:1},0],[{maxCostUsd:1},0],[{maxRequests:1},1]])(
+        'direct Fix admits each CLI spawn against %j', async (limits,count) => {
+            const assistant = {id:'cli-direct',provider:'codex-cli',model:'fixture'};
+            app.getPath.mockReturnValue(directory);
+            settings.get.mockImplementation((key,fallback)=>key==='ai.coding' ? [assistant] :
+                key==='ai.codingRecoveryLimits' ? limits : fallback);
+            resolveCodexCliInvocation.mockResolvedValue({command:'/fdo/codex',args:[],native:true,
+                execCapabilities:{supportsJson:true,supportsModel:true}});
+            const read = () => {
+                const dir=path.join(directory,'core-gateway','tasks');
+                return JSON.parse(readFileSync(path.join(dir,readdirSync(dir)[0]))).data.repair.usage;
+            };
+            const reservations=[];
+            spawn.mockReset().mockImplementation(()=>{
+                reservations.push(read());
+                const child=Object.assign(new EventEmitter(),{stdout:new EventEmitter(),stderr:new EventEmitter(),
+                    stdin:new EventEmitter(),kill:jest.fn()});
+                child.stdin.end=()=>queueMicrotask(()=>{
+                    child.stdout.emit('data',Buffer.from('{"type":"thread.started","thread_id":"fixture"}\n'));
+                    child.emit('close',0);
+                });
+                return child;
+            });
+            registerAiCodingAgentHandlers();
+            const handler = name=>ipcMain.handle.mock.calls.find(([key])=>key===name)[1];
+            const sender=Object.assign(new EventEmitter(),{isDestroyed:()=>false});
+            const event={sender,senderFrame:{isDestroyed:()=>false,detached:false,send(_,msg){
+                if (msg.type==='repair-guard') handler(AiCodingAgentChannels.GATEWAY_TASK)({sender},
+                    {...msg,op:'confirmRepairStep',valid:true});
+            }}};
+            const code='export const n = 5;';
+            const result=await handler(AiCodingAgentChannels.FIX_CODE)(event,{requestId:'direct-cli',assistantId:assistant.id,
+                workspaceId:'test',workspaceFiles:[{path:'/logic.ts',content:code}],snapshot:'s',targetFilePath:'/logic.ts',
+                error:'Correct n.',language:'typescript',code,repairTask:{},guardedRepair:true,repairPolicy:[{retry:true}]});
+            expect(result.success).toBe(false);
+            expect(spawn).toHaveBeenCalledTimes(count);
+            expect(read()?.requests ?? 0).toBe(count);
+            if (count) {
+                expect(reservations[0]).toMatchObject({requests:1,dispatch:{number:1,status:'pending',step:'/logic.ts'}});
+                expect(read().dispatch.id).toBe(reservations[0].dispatch.id);
+            }
+        },15000);
+});

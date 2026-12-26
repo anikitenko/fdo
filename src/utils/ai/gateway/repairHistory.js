@@ -1,3 +1,4 @@
+import {verificationPaths} from './protectedVerification';
 import {behaviorSchema, describeFailure} from './repairBehavior';
 import {independentSchema, allowsReview, matchesIndependent} from './independentVerification';
 import {stampSkillFingerprint} from '../../sdk/pluginGuideFingerprint';
@@ -52,8 +53,15 @@ export const repairHistorySchema = proposal => z.strictObject({
         method:repairMethod.optional(), behavior:behaviorSchema.optional(), family:key.optional(), executed:z.boolean()})).optional(),
 });
 
-export const testRevision = files => revisionOf(files.filter(file => isGeneratedTestFile(file.path))
+export const testRevision = (files, paths = verificationPaths(files)) => revisionOf(files.filter(file => paths.has(file.path))
     .map(({path,content}) => [path,content]).sort(([a],[b]) => a < b ? -1 : a > b ? 1 : 0));
+
+export function preservesVerification(files, proposal, baseline) {
+    const merged = new Map(files.map(file=>[file.path,file]));
+    for (const file of proposal) merged.set(file.path,file);
+    return baseline === testRevision([...merged.values()]);
+}
+
 // Review SKILL.md and resume authorizes only the installed SDK stamp and
 // the starter's own test mapping. An arbitrary model-authored guide, even
 // one with the right fingerprint, cannot redefine what counts as progress.
@@ -69,7 +77,8 @@ export function approvedMigration(state, files, proposal) {
     } catch { return false; }
 }
 
-const scopeRevision = state => revisionOf([[...state.paths].sort(), [...state.interactionPaths].sort()]);
+const scopeRevision = state => revisionOf([[...state.paths].sort(), [...state.interactionPaths].sort(),
+    ...(state.range ? [state.range] : [])]);
 export const testIdentity = row => revisionOf([row.file,row.name]);
 
 // Only the ordinary workspace test command can seed a baseline. Never infer
@@ -88,6 +97,8 @@ export function historyBlocker(task, requirements, paths) {
     if (!history) return '';
     if (paths && revisionOf([...paths].sort()) !== revisionOf([...task.repair.paths].sort()))
         return 'Approved repair scope changed. Review a fresh proposal.';
+    if (task.repair.verification && history.tests !== task.repair.verification)
+        return 'Verification inputs changed. Review a fresh repair.';
     if (history.baseline !== task.revision || history.scope !== scopeRevision(task.repair) ||
         history.sdk !== revisionOf(task.repair.sdk)) return 'Repair inputs changed. Review a fresh proposal.';
     if (requirements !== undefined && history.criteria !== revisionOf(requirements ?? null))
@@ -203,7 +214,7 @@ export function appendRepairAttempt(task, files, command, candidate, baselineChe
     const gates = validationGates(measured);
     const failures = [...new Set(measured.filter(item=>item.signature).map(item=>revisionOf(item.signature)))].sort();
     const feature = tests !== history.tests ? 'fixture' : changed.length > 1 ? 'multi-file' : changed.length ? 'single-file' : 'unchanged';
-    const comparable = tests===history.tests && !!executed && !!changed.length &&
+    const comparable = tests===history.tests && (!state.verification || tests===state.verification) && !!executed && !!changed.length &&
         !(changed.some(file=>file.path==='/SKILL.md') && !approvedMigration(state,files,proposal));
     const verified = comparable && passesRequiredGates(gates,executed,measured,results,files,merged,history.best || history.reference);
     // Pending private checks may retain partial public progress only while

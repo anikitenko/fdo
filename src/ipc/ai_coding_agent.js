@@ -1,3 +1,4 @@
+import {stageManifestRepair} from '../utils/ai/gateway/manifestRepair';
 import {withoutRepairReferences} from '../utils/ai/gateway/codingReferences';
 import {createCodingContext} from '../utils/ai/gateway/codingContext';
 import {checkPublishingWorkspace} from '../utils/plugins/publishing/publishingWorkspace';
@@ -122,7 +123,8 @@ const contractRevision = workspace => {
     const current=readContract(app.getPath('userData'),workspace);
     return current.contract || current.invalid ? current.revision : undefined;
 };
-const repairContext = ({workspaceId, workspaceFiles, snapshot, messageContext, regressionSelection, image, repairPolicy, baselineTests}) => ({
+const repairContext = ({workspaceId, workspaceFiles, snapshot, messageContext, regressionSelection, image, repairPolicy, baselineTests, guardedRepair}) => ({
+    guarded: guardedRepair === true,
     contract: contractRevision(workspaceId),
     policy: repairPolicy ? revisionOf(repairPolicy) : undefined,
     baselineChecks: baselineTests ? measuredTests(workspaceFiles, baselineTests) : undefined,
@@ -1071,7 +1073,7 @@ function recoveryProfile(assistant, image) {
     return {context, maxOutput:output, imageBytes:image?.length || 0, imageTokens:image ? IMAGE_ALLOWANCE : 0};
 }
 
-async function executeCodingPrompt(metrics, event, requestId, assistantInfo, prompt, { image = null, messageContext, workspace = false, workspaceFiles, repairPaths, repairRecoveryPath, regressionSelection, refreshGuideFingerprint, userRequirements, generationCheckpoint, repairTask, repairGrant, fixGrant, routes, investigationStep = false, maxOutputTokens, developerAnswers, smartRequest, pluginId, responseMode, target, source, reviewWorkspace, originalTask, newPlugin, editorContext, contextTarget, compactRepairContext = false, contextCompression = false, onDispatch } = {}) {
+async function executeCodingPrompt(metrics, event, requestId, assistantInfo, prompt, { image = null, messageContext, workspace = false, workspaceFiles, repairPaths, repairRecoveryPath, regressionSelection, refreshGuideFingerprint, userRequirements, generationCheckpoint, repairTask, repairGrant, routes, investigationStep = false, maxOutputTokens, developerAnswers, smartRequest, pluginId, responseMode, target, source, reviewWorkspace, originalTask, newPlugin, editorContext, contextTarget, compactRepairContext = false, contextCompression = false, onDispatch } = {}) {
     const abortController = new AbortController();
     registerActiveCodingRequest(requestId, {answers: developerAnswers, abortController});
     const validatedPaths = new Set();
@@ -1091,13 +1093,17 @@ async function executeCodingPrompt(metrics, event, requestId, assistantInfo, pro
     try {
         const mode = responseMode || (investigationStep ? 'investigation' : workspace || smartRequest ? 'workspace' : 'message');
         const policy = !investigationStep && mode !== 'message' && reviewPolicy(assistantInfo);
+        const guardedFix = !!repairGrant && repairTask.record.repair.direct;
+        // The physical budget applies to both protocols. Only a workspace
+        // repair may select a new implementation strategy after failed checks.
+        const allowCorrection = repairGrant?.retry && !guardedFix;
         let directCandidate;
         const gateway = createCodingGateway({
             taskId: requestId, mode, target,
             files: target && typeof source === 'string' ? [{path: target, content: source}] : workspaceFiles,
             onEvent: item => {
-                if (policy && target && (item.type === 'FILE_EDIT' || item.type === 'FILE_CREATE')) directCandidate = item;
-                if (!policy && repairTask?.record.repair.direct && item.type === 'FILE_EDIT') {
+                if (policy && !guardedFix && target && (item.type === 'FILE_EDIT' || item.type === 'FILE_CREATE')) directCandidate = item;
+                if (!policy && !guardedFix && repairTask?.record.repair.direct && item.type === 'FILE_EDIT') {
                     repairTask.checkpoint({completed: [item], pending: []});
                 }
                 if (item.type === 'PROGRESS') sendBackendStatus(event, requestId, item.text, {phase: 'provider-progress'});
@@ -1110,7 +1116,6 @@ async function executeCodingPrompt(metrics, event, requestId, assistantInfo, pro
         const windowTokens = provider === 'codex-cli' ? await codexWindow(model) : undefined;
         assistantInfo = withCodexWindow(assistantInfo, windowTokens);
         const destination = providerDestination(assistantInfo);
-        const grant = repairGrant || fixGrant;
         const existing = generationCheckpoint && await generationCheckpoint.store.load(generationCheckpoint.workspaceId);
         let savedCheckpoint;
         const checkpoint = repairTask ? usage => repairTask.save({usage}) : generationCheckpoint && (usage => {
@@ -1119,8 +1124,8 @@ async function executeCodingPrompt(metrics, event, requestId, assistantInfo, pro
             generationCheckpoint.saved = savedCheckpoint;
         });
         const recovery = createRecoveryBudget({provider, model, chargeInitial: !!(policy || repairGrant),
-            adaptive: !!repairGrant, retryAllowed: !grant || grant.retry, rate: usageLedger.rates?.[rateKey(provider, model)],
-            authority: revisionOf([destination, assistantInfo.routing, assistantInfo.executablePath, !!grant]),
+            adaptive: !!repairGrant, retryAllowed: !repairGrant || repairGrant.retry, rate: usageLedger.rates?.[rateKey(provider, model)],
+            authority: revisionOf([destination, assistantInfo.routing, assistantInfo.executablePath, !!repairGrant]),
             saved: repairTask?.record.repair.usage || (generationCheckpoint?.id ? existing?.usage : undefined),
             capturedDispatch: repairTask?.record.repair.capturedDispatch ?? existing?.capturedDispatch,
             checkpoint, limits: recoveryLimits(), currentLimits: recoveryLimits});
@@ -1164,15 +1169,17 @@ async function executeCodingPrompt(metrics, event, requestId, assistantInfo, pro
         });
         const guardedReviewer = repairGrant && policy?.mode==='reviewer';
         let consensusReceipt;
-        const releaseCandidate = async (content, paths, checkedResult) => {
-            if (!policy) return content;
+        const reviewCandidate = async (content, paths, {checkedResult, direct} = {}) => {
+            if (!policy) return {content};
             assertReviewActive();
             const active = getActiveCodingRequestState(requestId);
             const task = repairTask?.record.request || userRequirements || smartRequest || originalTask || prompt;
             sendBackendStatus(event, requestId, 'Checking the proposal against the captured workspace.', {phase: 'candidate-review'});
             const reviewEvidence = getEvidence({prompt: task, files: workspaceSnapshot});
             const reviewed = await reviewResponse({
-                primary: assistantInfo, policy, mode, source, target, direct: directCandidate,
+                primary: assistantInfo, policy, mode: checkedResult && guardedFix ? 'workspace' : mode,
+                source, target: checkedResult && guardedFix ? undefined : target,
+                direct: checkedResult ? undefined : direct,
                 workspace: workspaceSnapshot, scope: paths, content, peers, task, answers: active.answers,
                 evidence: repairTask?.record.findings || [],
                 assertActive: assertReviewActive,
@@ -1231,13 +1238,15 @@ async function executeCodingPrompt(metrics, event, requestId, assistantInfo, pro
             if (repairGrant && policy.mode === 'consensus' && reviewed.files) {
                 consensusReceipt = {id:repairTask.record.repair.usage?.dispatch?.id, revision:workspaceRevision(reviewed.files)};
             }
-            if (repairTask?.record.repair.direct && reviewed.files) repairTask.checkpoint({completed: reviewed.files, pending: []});
+            if (!guardedFix && repairTask?.record.repair.direct && reviewed.files) repairTask.checkpoint({completed: reviewed.files, pending: []});
             if (!repairGrant) {
                 updateActiveCodingRequest(requestId, {holdCandidate: false});
                 sendCodingEvent(event, AiCodingAgentChannels.on_off.STREAM_DONE, {requestId, fullContent: reviewed.content, reviewed: true});
             }
-            return reviewed.content;
+            return reviewed;
         };
+        const releaseCandidate = async (content, paths, checkedResult) =>
+            (await reviewCandidate(content, paths, {checkedResult, direct: directCandidate})).content;
         let metadata;
         const finalizeResponse = async result => {
             if (!result?.success || typeof result.content !== 'string') return result;
@@ -1291,11 +1300,11 @@ async function executeCodingPrompt(metrics, event, requestId, assistantInfo, pro
                 cliSession,
             });
         }
-        const authorize = async action => {
+        const authorize = async (action, manifest) => {
             assertReviewActive();
-            if (action === 'retry' && !grant.retry) return false;
+            if (action === 'retry' && !repairGrant.retry) return false;
             const valid = await repairGuards.ask(event.sender, requestId, action,
-                message => sendCodingEvent(event, AiCodingAgentChannels.on_off.STREAM_DELTA, message));
+                message => sendCodingEvent(event, AiCodingAgentChannels.on_off.STREAM_DELTA, manifest ? {...message,manifest} : message));
             assertReviewActive();
             if (!valid) return false;
             try {
@@ -1325,7 +1334,7 @@ async function executeCodingPrompt(metrics, event, requestId, assistantInfo, pro
             }
             return true;
         };
-        if (grant) updateActiveCodingRequest(requestId, {authorizeRepair: authorize});
+        if (repairGrant) updateActiveCodingRequest(requestId, {authorizeRepair: authorize});
         if (repairTask) {
             const saved = repairTask.record.repair;
             if (saved.flow && (!repairGrant || saved.flow.destination !== revisionOf([providerDestination(assistantInfo), assistantInfo.routing]))) {
@@ -1426,12 +1435,12 @@ async function executeCodingPrompt(metrics, event, requestId, assistantInfo, pro
         prompt += '\n\n' + pluginAuthoringInstructions(Object.fromEntries((workspaceFiles || []).map(file => [file.path, file.content])));
         prompt += '\n\n' + sharedLogicAuthoringInstructions(getSharedLogicAuthoringCatalog());
         prompt += '\n\n' + registrationDecoratorInstructions(installedRegistrationDecorators());
-        const staged = useStagedWorkspaceGeneration(assistantInfo.provider, workspace, repairPaths, !!generationCheckpoint);
+        const staged = guardedFix || useStagedWorkspaceGeneration(assistantInfo.provider, workspace, repairPaths, !!generationCheckpoint);
         if (workspace && !staged) {
             metadata = workspaceMetadataContract(workspaceFiles || [], userRequirements || prompt);
             prompt += [metadata?.guidance, processGuidance].filter(Boolean).map(context => '\n\n' + context).join('');
         }
-        if (initialEvidence?.text && !staged) prompt = `${prompt}\n\n${initialEvidence.text}`;
+        if (initialEvidence?.text && (!staged || guardedFix)) prompt = `${prompt}\n\n${initialEvidence.text}`;
         if (!staged && assistantInfo.provider === "codex-cli") {
             const result = await runCodingPromptAttempt(event, requestId, assistantInfo, prompt, {image, processWorkspace, sdkEvidence: initialEvidence});
             return await finalizeResponse(result);
@@ -1827,18 +1836,44 @@ async function executeCodingPrompt(metrics, event, requestId, assistantInfo, pro
                             } catch { return false; }
                         }};
                     },
-                    diagnose:repairGrant.retry && (!policy || guardedReviewer) ? diagnose : undefined,
+                    diagnose:allowCorrection && (!policy || guardedReviewer) ? diagnose : undefined,
                     review:guardedReviewer ? (files,result)=>releaseCandidate(formatPlanFiles(files),files.map(f=>f.path),result) : undefined,
                     independent:options=>{
                         const {workspace,repair}=repairTask.record;
                         saveIndependentReceipt(app.getPath('userData'),workspace,repair.issueAttempt,undefined);
                         return verify(options);
                     },
-                    focusBaseline:!!(repairGrant.retry && repairGrant.goal && !image && !messageContext?.length),
+                    focusBaseline:!!(allowCorrection && repairGrant.goal && !image && !messageContext?.length),
                     assertActive, authorize, budget:recovery, selection:regressionSelection, references:messageContext || [],
                     probeDomain: files => runPluginWorkspaceTests(files,{restricted:true,timeoutMs:10000}),
                     reproduce: files => runPluginWorkspaceTests(Object.fromEntries(files.map(file => [file.path, file.content])),testOptions),
                     propose: async options => {
+                        if (guardedFix) {
+                            // Keep the scoped Fix protocol. Only its exact, reconstructed
+                            // file may cross into the shared validation and Review flow.
+                            const result = await runCompletePrompt(prompt, {cliSession, sdkEvidence:initialEvidence, peerForecast, includeDirectEdit:true});
+                            const edit = result.directEdit;
+                            if (!result.success || edit?.type !== 'FILE_EDIT' || edit.path !== target)
+                                throw new Error(result.error || 'No matching Fix replacement was returned.');
+                            let file;
+                            if (policy?.mode === 'consensus') {
+                                const reviewed = await reviewCandidate(result.content, repairPaths, {direct: edit});
+                                [file] = reviewed.files;
+                            } else {
+                                const original = workspaceFiles.find(file => file.path === target).content;
+                                const [start,end] = repairTask.record.repair.range;
+                                file = {path:target, content:original.slice(0,start) + edit.content + original.slice(end)};
+                            }
+                            if (target === '/package.json') return [file];
+                            // Only the host can propose the companion manifest. Approval
+                            // is local to this exact pair and never changes provider scope.
+                            await options.guard('checks');
+                            const prepared = await stageManifestRepair({workspace:workspaceFiles, files:[file],
+                                scope:repairPaths, check:checkPublishingWorkspace, assertCurrent:assertActive,
+                                approve:({move,additions,evidence})=>authorize('manifest',{move,additions,evidence})});
+                            if (prepared.repair) repairTask.save({approvedManifest:workspaceRevision(prepared.files)});
+                            return prepared.files;
+                        }
                         dispatchedLesson=undefined;
                         updateActiveCodingRequest(requestId,{rankingValid:options.rankingValid});
                         let parsed;
@@ -1850,7 +1885,8 @@ async function executeCodingPrompt(metrics, event, requestId, assistantInfo, pro
                     validate: (files, beforeCheck, dispatch) => candidateValidator({
                         workspace:workspaceFiles, task:repairTask.record.request, newPlugin, assertActive, beforeCheck,
                         testOptions, requireTestEvidence:true, requiredInteractionPaths:repairTask.record.repair.interactionPaths,
-                        observation:{taskId:repairTask.record.id, attemptId:dispatch, scope:repairTask.record.repair.paths},
+                        observation:{taskId:repairTask.record.id, attemptId:dispatch,
+                            scope:guardedFix ? files.map(file=>file.path) : repairTask.record.repair.paths},
                         build: async latest => (await import('./plugin')).buildUsingEsbuild(latest),
                     })(files),
                     receipt: () => {
@@ -1865,7 +1901,7 @@ async function executeCodingPrompt(metrics, event, requestId, assistantInfo, pro
                         repairModels.clear(); omitted=undefined; transports=currentTransports; usage = next; started = Date.now(); routes.clear();
                         return record;
                     },
-                    canRecover: () => !repairGrant.retry || (policy && !guardedReviewer) ? 'checks' : null,
+                    canRecover: () => !allowCorrection || (policy && !guardedReviewer) ? 'checks' : null,
                     publish: report => {
                         recordE2ECodingLifecycle('repair-phase', requestId, {phase:report.phase, reason:report.reason,
                             round:report.round, rejections:report.rejections, gate:(report.rejected?.gates || report.gates)?.find(([,status])=>status==='failed')?.[0]});
@@ -1886,7 +1922,7 @@ async function executeCodingPrompt(metrics, event, requestId, assistantInfo, pro
                         catch { /* A lesson cannot block a verified proposal. */ }
                     }
                 }
-                if (!flow.files.length) {
+                if (!flow.files.length || (guardedFix && flow.report.phase !== 'ready')) {
                     sendCodingEvent(event, AiCodingAgentChannels.on_off.STREAM_DELTA, {requestId, type:'reset'});
                     return {success:false, requestId, repairReport:flow.report,
                         error:'No safe draft was retained. The original workspace is unchanged. Review the checks and start a fresh repair.'};
@@ -1997,13 +2033,15 @@ async function runCodingPromptAttempt(event, requestId, assistantInfo, prompt, o
             const {workspaceStep, planStage, responseSchema} = options;
             const guide = workspaceStep === '/SKILL.md' && responseSchema && !responseSchema.properties?.path;
             const outputTokens = Math.min(options.maxOutputTokens || CODING_MAX_OUTPUT_TOKENS, CODING_MAX_OUTPUT_TOKENS);
-            const step = planStage ? 'plan' : workspaceStep || active.mode;
+            const step = planStage ? 'plan' : workspaceStep ||
+                (active.repairTask?.record.repair.direct ? active.target : active.mode);
             const requirements = {outputTokens, inputBytes: Buffer.byteLength(nextPrompt) + Buffer.byteLength(active.references?.text || ''), image: !!options.image,
                 schema: !!(decisionSchema || responseSchema), streaming: !options.bufferedResponse,
                 tools: !!(options.cliSession?.hooks?.length || options.cliSession?.mcpServers?.length || options.cliSession?.skills?.length)};
             return active.route(step, requirements, async (destination, handoff) => {
                 const attempt = active.gateway.begin({
                     requireDecision: !!decisionSchema,
+                    includeDirectEdit: options.includeDirectEdit,
                     ...(workspaceStep ? {stepId: workspaceStep, target: workspaceStep,
                         mode: planStage || !workspaceStep.startsWith('/') ? 'plan' : guide ? 'guide' : 'file',
                         compact: !!responseSchema?.properties?.edits, recovery: !!responseSchema?.properties?.outcome,
@@ -2928,25 +2966,38 @@ async function handleFixCode(event, data) {
 
     console.log('[AI Coding Agent Backend] Fix code request', { requestId, language, codeLength: code?.length, assistantId });
 
+    let repairTask;
     const failureResult = error => {
         const failure = codingFailureMetadata(error);
         const guideRecovery = pluginGuideRecoveryMetadata(error);
         sendCodingEvent(event, AiCodingAgentChannels.on_off.STREAM_ERROR, {requestId, error: error.message, failure, guideRecovery});
-        return {success: false, requestId, error: error.message, failure, ...interruptionResult(error), guideRecovery};
+        return {success: false, requestId, error: error.message, failure, ...interruptionResult(error), guideRecovery,
+            ...(repairTask && {repairToken:repairTask.token})};
     };
     try {
         const assistantInfo = selectCodingAssistant(assistantId, data.routing);
 
-        let repairTask;
-        if (data.workspaceId && data.repairTask && data.workspaceFiles?.some(file =>
-            file.path === targetFilePath && file.content === code)) {
+        const guarded = data.guardedRepair === true;
+        const targets = data.workspaceFiles?.filter(file => file.path === targetFilePath);
+        const original = targets?.[0]?.content;
+        const start = data.selectionStart ?? original?.indexOf(code);
+        const range = [start, start + code?.length];
+        if (guarded && (!data.workspaceId || !data.repairTask || !data.repairPolicy?.[0] ||
+            targets?.length !== 1 || typeof original !== 'string' || typeof code !== 'string' ||
+            !code || !Number.isSafeInteger(start) || start < 0 || original.slice(...range) !== code ||
+            (data.selectionStart == null && original.lastIndexOf(code) !== start))) {
+            return failureResult(new Error('Review the current Fix target and permissions before continuing.'));
+        }
+        if (data.workspaceId && data.repairTask && (guarded || original === code)) {
             if (generationWorkspaceLocks.has(data.workspaceId)) {
                 return failureResult(new Error('Another operation is active in this workspace.'));
             }
             generationWorkspaceLocks.set(data.workspaceId, requestId);
             repairTask = openRepair(gatewayTasks(), repairContext(data), {request: error, paths: [targetFilePath],
-                resume: data.repairTask.resume, direct: true, findings: data.repairTask.findings});
-            if (!repairTask.record.repair.direct || repairTask.record.pending[0] !== targetFilePath) {
+                resume: data.repairTask.resume, direct: true, range:guarded ? range : undefined, findings: data.repairTask.findings});
+            const saved = repairTask.record.repair;
+            if (!saved.direct || saved.paths.length !== 1 || saved.paths[0] !== targetFilePath ||
+                (guarded && revisionOf(saved.range ?? null) !== revisionOf(range))) {
                 return failureResult(new Error('Invalid saved Fix target.'));
             }
         }
@@ -2954,9 +3005,12 @@ async function handleFixCode(event, data) {
         const result = await runCodingPrompt(event, requestId, assistantInfo, prompt, {
             responseMode: targetFilePath ? 'selection' : 'message', target: targetFilePath, source: code,
             editorContext: data.editorContext, image: data.image, messageContext: data.messageContext, reviewWorkspace: data.reviewWorkspace, newPlugin: data.newPlugin, originalTask: error,
-            fixGrant: repairTask && data.guardedRepair && data.repairPolicy?.[0],
+            ...(guarded && {workspaceFiles:data.workspaceFiles, reviewWorkspace:data.workspaceFiles,
+                repairPaths:[targetFilePath], repairGrant:{retry:data.repairPolicy[0].retry === true,
+                    mode:data.repairPolicy[0].mode,secondary:data.repairPolicy[0].secondary}}),
             repairTask, developerAnswers: repairTask && [...repairTask.record.answers],
         });
+        if (guarded) result.repairToken = repairTask.token;
         if (repairTask && result.success) {
             if (repairTask.record.pending.length) gatewayTasks().discard(['editor', data.workspaceId], repairTask.token);
             else {
@@ -3217,6 +3271,9 @@ async function handlePlanCode(event, data) {
     // Validation failures intentionally share this boundary with operation failures.
     try {
         let repairPaths = explicitRepairPaths ?? readWorkspaceRepairScope(prompt, workspaceFiles);
+        if (data.guardedRepair === true && (!data.repairTask || !data.repairPolicy?.[0])) {
+            return failureResult(new Error('Review the current repair scope and permissions before continuing.'));
+        }
         if (data.repairTask && (!workspaceId || checkpointId || !repairPaths)) {
             return failureResult(new Error('Invalid saved repair request.'));
         }

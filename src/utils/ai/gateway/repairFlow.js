@@ -10,7 +10,7 @@ import {exploreRepair} from './repairCandidates';
 import {behaviorFeedback} from './repairBehavior';
 import {focusedFailure, focusEdit, publicControls} from './repairExamples';
 import {proposalRevision, workspaceRevision} from './coreTasks';
-import {appendRepairAttempt, approvedMigration, measuredTests, retainedProposal, revisionOf, testIdentity} from './repairHistory';
+import {appendRepairAttempt, approvedMigration, measuredTests, retainedProposal, revisionOf, testIdentity, testRevision, preservesVerification} from './repairHistory';
 import {isGeneratedTestFile} from '../../plugins/validation/generatedWorkspaceTestDiagnostics';
 
 // Only the host owns the checkpoint. Neither the renderer nor the provider
@@ -117,6 +117,13 @@ export async function runRepairFlow({task, workspace, destination, assertActive,
         assertActive();
     };
     const finish = () => ({files:task.record.repair.completed, report:summary(flow)});
+    const baselineVerification = saved.verification || testRevision(workspace);
+    const requireVerification = files => {
+        if (!preservesVerification(workspace, files, baselineVerification)) {
+            transition('blocked', {reason:'scope', staged:undefined});
+            throw new Error('Protected verification inputs changed. Review test maintenance separately.');
+        }
+    };
     const hasTests = workspace.some(file => isGeneratedTestFile(file.path));
     if (flow.destination !== destination) throw new Error('The approved destination changed. Review a fresh repair.');
     if (saved.flow && !flow.staged && !saved.pending.length && (saved.completed.length || saved.history)) {
@@ -235,26 +242,38 @@ export async function runRepairFlow({task, workspace, destination, assertActive,
                 }
                 assertActive();
                 await guard('read');
-                const scope = task.record.repair.paths;
+                const {paths, direct, approvedManifest} = task.record.repair;
+                const stagedRevision = workspaceRevision(files);
+                const supplemental = direct && approvedManifest === stagedRevision;
+                const scope = supplemental ? [...paths,'/package.json'] : paths;
                 if (files.length !== scope.length || new Set(files.map(file => file.path)).size !== scope.length ||
                     files.some(file => !scope.includes(file.path))) {
                     transition('blocked', {reason:'scope'});
                     throw new Error('The proposed scope changed. Review the approved files.');
                 }
+                requireVerification(files);
                 rejectedKinds.clear();
                 // A crash here resumes validation of these exact bytes.
                 const sent = task.record.repair.usage?.dispatch;
-                const stagedRevision = workspaceRevision(files);
+                const responseRevision = supplemental ? workspaceRevision(files.filter(f=>paths.includes(f.path))) : stagedRevision;
                 const comparison = consensus?.();
                 const response = sent?.status === 'completed' && sent.outcome === 'response' &&
                     sent.id !== previousSend && (consensus
-                        ? comparison?.id === sent.id && comparison.revision === stagedRevision
-                        : scope.includes(sent.step)) ? {id:sent.id, revision:stagedRevision} : undefined;
+                        ? comparison?.id === sent.id && comparison.revision === responseRevision
+                        : paths.includes(sent.step)) ? {id:sent.id, revision:responseRevision} : undefined;
                 if (consensus && !response) throw new Error('The selected comparison changed. Review a fresh proposal.');
+                if (saved.direct && !response) throw new Error('The Fix response is no longer current. Start a fresh repair.');
                 transition('validate', {staged:files, stagedRevision, response}, {
                     pending:[], receipt:receipt(), ...(response && {capturedDispatch:response.id}),
                 });
-            } else transition('validate');
+            } else {
+                if (saved.direct && (!flow.response || flow.response.revision !== workspaceRevision(files.filter(f=>saved.paths.includes(f.path))) ||
+                    (files.length !== 1 && saved.approvedManifest !== workspaceRevision(files)) ||
+                    flow.response.id !== saved.capturedDispatch || saved.capturedDispatch !== saved.usage?.dispatch?.id))
+                    throw new Error('The staged Fix response changed. Start a fresh repair.');
+                requireVerification(files);
+                transition('validate');
+            }
             await guard('checks');
             let result = await checked(()=>validate(cleanFiles(files), guard, flow.dispatch));
             await guard('read');
@@ -274,7 +293,10 @@ export async function runRepairFlow({task, workspace, destination, assertActive,
                     return report;
                 };
                 const options = {workspace,files,result,budget,state:task.record.repair,seen:explored,
-                    validate:proposal=>runChecked(()=>validate(cleanFiles(proposal),guard,flow.dispatch))};
+                    validate:proposal=>{
+                        requireVerification(proposal);
+                        return runChecked(()=>validate(cleanFiles(proposal),guard,flow.dispatch));
+                    }};
                 if (domain) {
                     search = await exploreDomain({...options,domain,probe:contents=>runChecked(()=>probeDomain(contents))});
                 } else {
@@ -315,9 +337,7 @@ export async function runRepairFlow({task, workspace, destination, assertActive,
             const suitePassed = !!state.baselineChecks?.length && visible?.length===state.baselineChecks.length &&
                 visible.every(([key,ok],i)=>ok && state.baselineChecks[i][0]===key) &&
                 !result.errors.length && !gates.some(([,status])=>status==='failed') && result.observations.length>0 && !result.observations.some(unavailable) &&
-                ['source','contracts','publishing','types','build','tests'].every(id=>gates.some(([name,status])=>name===id && status==='passed')) &&
-                !files.some(file=>isGeneratedTestFile(file.path) &&
-                    file.content!==workspace.find(before=>before.path===file.path)?.content);
+                ['source','contracts','publishing','types','build','tests'].every(id=>gates.some(([name,status])=>name===id && status==='passed'));
             const evidence = independent && await checked(()=>independent({
                 files:workspace,proposal:files,sdk:state.sdk,policy:state.policy,suitePassed,guard,
                 remainingMs:budget?.balance().remainingMs,
@@ -347,8 +367,6 @@ export async function runRepairFlow({task, workspace, destination, assertActive,
                 attempt.executed.some(([key],i)=>key!==state.baselineChecks[i][0]) ||
                 (suitePassed && evidence?.status==='failed' && attempt.strategy!=='unchanged' && !attempt.behavior));
             const missing = invalidEvidence || !result.observations.length || result.observations.some(unavailable) || (hasTests && !attempt.executed && !result.errors.length);
-            const changedTest = files.some(file => isGeneratedTestFile(file.path) &&
-                file.content !== workspace.find(before => before.path === file.path)?.content);
             const guide = files.find(file => file.path === '/SKILL.md');
             const migrated = guide && approvedMigration(state, workspace, files);
             const changedGuide = guide && !migrated && guide.content !== workspace.find(file => file.path === guide.path)?.content;
@@ -360,7 +378,7 @@ export async function runRepairFlow({task, workspace, destination, assertActive,
             // relax a protected suite or infer a pass from a missing gate.
             const baselineOnly = !hasTests && result.baselinePublishingFailure === true &&
                 gates.some(([id,status]) => id === 'publishing' && status === 'failed');
-            const ready = reviewable && (!hasTests || suitePassed) && !timedOut && !missing && !changedGuide && !changedTest && !result.errors.length && comparable &&
+            const ready = reviewable && (!hasTests || suitePassed) && !timedOut && !missing && !changedGuide && !result.errors.length && comparable &&
                 !gates.some(([id,status]) => status === 'failed' && !(baselineOnly && id === 'publishing')) &&
                 ['source','contracts','types','build', ...(hasTests ? ['tests'] : []), ...(baselineOnly ? [] : ['publishing'])]
                     .every(id => gates.some(([name,status]) => name === id && status === 'passed'));
@@ -407,7 +425,7 @@ export async function runRepairFlow({task, workspace, destination, assertActive,
                 focus.baselineControls = baselineFocus.examples;
             }
             measurements.evidence = evidenceReport(focus);
-            const restricted = state.questions.length || changedTest || state.paths.some(path =>
+            const restricted = state.questions.length || state.paths.some(path =>
                 isGeneratedTestFile(path) || path === '/package.json' || (path === '/SKILL.md' && !migrated));
             // Only verified, comparable public executions can influence the
             // next repair. Never promote a regression or regrade a private case.
@@ -493,7 +511,7 @@ export async function runRepairFlow({task, workspace, destination, assertActive,
             if (focus.operations?.length) failedOperations.add(focus.operations.join(' '));
             // Preserve partial progress as evidence only. Never promote a
             // regressing draft or let it displace the base used by the host.
-            if (focus.symbol && focus.discarded && (focus.controlsOnly || attempt.behavior?.lost || (measurements.fixed && measurements.broken)) && !changedTest && !changedGuide) {
+            if (focus.symbol && focus.discarded && (focus.controlsOnly || attempt.behavior?.lost || (measurements.fixed && measurements.broken)) && !changedGuide) {
                 const rejectedFile = files.find(file=>file.path===focus.path);
                 const excerpt = rejectedFile && focusEdit(rejectedFile,focus)?.source;
                 if (excerpt && Buffer.byteLength(excerpt)<=4096) focus.rejectedSource=excerpt;

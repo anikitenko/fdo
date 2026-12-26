@@ -152,6 +152,15 @@ async function publishingRepair(info, scenario) {
         expect(await app.evaluate(() => globalThis.requests.length)).toBe(3);
         expect(await revisions()).toEqual(before);
         await approve.click();
+        // Manifest consent authorizes staging only. Review the checked pair
+        // before applying, even when the original submission requested Apply.
+        const apply = page.getByRole('button', {name:'Apply proposed changes',exact:true});
+        const pairReview = page.getByRole('button', {name:'Review 2 files'});
+        await expect(pairReview.or(apply).or(error).first()).toBeVisible({timeout:30000});
+        expect(await error.allTextContents()).toEqual([]);
+        if (await pairReview.isVisible()) await pairReview.click();
+        expect(await revisions()).toEqual(before);
+        await apply.click();
         await expect(page.getByRole('button', {name: 'Registry source check passed'}).or(error)).toBeVisible({timeout: 45000});
         expect(await error.allTextContents()).toEqual([]);
         expect(await read()).toEqual({view: corrected, features: ['pluginDoctorReport', 'renderOnLoadDeclarativeActions']});
@@ -181,8 +190,11 @@ async function publishingRepair(info, scenario) {
         expect(JSON.stringify(await trace())).not.toContain('DANGEROUS_RUNTIME_API');
 
         // The detached surface reads the same protected record through the editor.
+        const detach = page.getByRole('button', {name:'Open assistant window'});
+        if (!await detach.isVisible()) await page.getByRole('tab',{name:/AI Coding Assistant/}).click({modifiers:['Shift']});
+        await expect(detach).toBeVisible();
         const openingAssistant = app.waitForEvent('window');
-        await page.getByRole('button', {name: 'Open assistant window'}).click();
+        await detach.click();
         const assistant = await openingAssistant;
         const resize = width => app.evaluate(({BrowserWindow}, width) =>
             BrowserWindow.getAllWindows().find(w => w.webContents.getURL() === 'about:blank').setContentSize(width, 870), width);
@@ -303,6 +315,8 @@ async function publishingRepair(info, scenario) {
         await loadFixture();
         await expect(page.getByRole('button', {name: 'Registry publishing check failed'})).toContainText('18');
         await page.getByRole('tab', {name: /AI Coding Assistant/}).click({modifiers: ['Shift']});
+        await openTaskSection(page,'Conversation');
+        await expect(page.locator('#action-select')).toHaveValue('smart');
         await page.locator('#ai-change-mode').selectOption('review');
         await page.locator('#prompt-input').fill(prompt);
         await page.getByRole('button', {name: 'Submit', exact: true}).click();
@@ -315,6 +329,9 @@ async function publishingRepair(info, scenario) {
         await consent.getByRole('button', {name: /Share this reference/}).click();
         await expect.poll(() => app.evaluate(() => globalThis.requests[3])).toContain('18 findings to zero');
         expect(await app.evaluate(() => globalThis.requests[3])).not.toMatch(/Which shortcut label should I use|User[^\n]*: Ctrl \/ Cmd/);
+        await expect(approve).toBeVisible({timeout:20000});
+        await approve.click();
+        await expect(pairReview.or(apply).or(error).first()).toBeVisible({timeout:30000});
         await expect(page.getByRole('button', {name: 'Processing...', exact: true})).toHaveCount(0, {timeout: 20000});
         expect(await error.allTextContents()).toEqual([]);
         expect(await read()).toEqual({view: original, features: ['pluginDoctorReport']});

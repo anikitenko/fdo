@@ -6,7 +6,7 @@ export async function guardedRepair(agent, data, current, run) {
     const answer = async message => {
         if (message?.type !== 'repair-guard' || message.requestId !== data.requestId) return;
         let valid = false;
-        try { valid = await current(message.action) === true; } catch { /* changed or no longer available */ }
+        try { valid = await current(message.action, message.manifest) === true; } catch { /* changed or no longer available */ }
         try {
             await agent.gatewayTask({op:'confirmRepairStep', requestId:data.requestId, nonce:message.nonce, valid});
         } catch { /* The host expires unanswered challenges. */ }

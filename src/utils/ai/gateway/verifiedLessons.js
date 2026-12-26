@@ -5,7 +5,7 @@ import {traverseFast} from '@babel/types';
 import {z} from 'zod';
 import {assertionSite} from './repairExamples';
 import {behaviorSchema} from './repairBehavior';
-import {revisionOf, testIdentity} from './repairHistory';
+import {revisionOf, testIdentity, testRevision} from './repairHistory';
 import {workspaceRevision} from './coreTasks';
 import {isGeneratedTestFile} from '../../plugins/validation/generatedWorkspaceTestDiagnostics';
 import {lessonText} from '../../persistence/lessonText';
@@ -127,7 +127,7 @@ export function verifiedRepair({repair,before,proposal,config,assisted=false}) {
     const baseline=workspaceRevision(before);
     const after=workspaceRevision([...new Map([...before,...proposal].map(f=>[f.path,f])).values()]);
     if (report.baseline!==baseline || report.staged!==after) return;
-    const tests=workspaceRevision(before.filter(f=>isGeneratedTestFile(f.path)));
+    const tests=testRevision(before);
     const scope=workspaceRevision([original]);
     return verifiedProof.parse({version:1,kind,contract:revision,policy,scope,tests,evidence,
         ranking:strategyHistory(history,flow),
@@ -144,7 +144,7 @@ export function targetEvidence(files,targets,config,policy) {
     const file=files.find(f=>f.path===path);
     if (!file) return;
     return {contract:config.revision,policy,scope:workspaceRevision([file]),
-        tests:workspaceRevision(files.filter(f=>isGeneratedTestFile(f.path)))};
+        tests:testRevision(files)};
 }
 
 export function lessonMatches(proof,target) {

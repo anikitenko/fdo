@@ -218,7 +218,11 @@ export function createCodingGateway({taskId, files = [], mode = 'message', targe
                 closed = true;
                 for (const action of actions) onEvent(action);
                 onEvent(final);
-                return {content, questions: cleared ? [] : decision?.questions || null};
+                const result = {content, questions: cleared ? [] : decision?.questions || null};
+                if (context.includeDirectEdit && target && changes.length === 1 && changes[0].type === 'FILE_EDIT') {
+                    return {...result, directEdit: changes[0]};
+                }
+                return result;
             } catch (error) {
                 block(error.code || 'Invalid response');
                 throw error;
