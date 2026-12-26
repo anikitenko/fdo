@@ -21,7 +21,7 @@ import {buildConversationCompressionPrompt, CONTEXT_COMPRESSION_MAX_RESPONSE_CHA
     CONTEXT_COMPRESSION_OUTPUT_TOKENS} from '../utils/ai/gateway/contextCompression';
 import {gatewayTasks} from '../utils/ai/gateway/aiGateway';
 import {proposalRevision, workspaceRevision} from '../utils/ai/gateway/coreTasks';
-import {hasPausedDraft, measuredTests, revisionOf} from '../utils/ai/gateway/repairHistory';
+import {hasPausedDraft, measuredTests, revisionOf, preservesVerification} from '../utils/ai/gateway/repairHistory';
 import {decisionPayload} from '../utils/ai/generation/repairDecision';
 import {boundGatewayWorkspace} from './pluginIssues';
 import {openRepair, readRepair, repairCommand, repairOwner, resumedRepairPrompt} from '../utils/ai/gateway/repairTasks';
@@ -3554,6 +3554,8 @@ export function registerAiCodingAgentHandlers() {
                 const saved = readRepair(store, context, data.issueAttempt);
                 if (!data.issueAttempt || saved?.repair?.flow?.phase !== 'ready' || saved.repair.flow.presented?.revision !== data.reviewRevision || !data.reviewRevision)
                     return {success:false, error:'Review the saved proposal in its original workspace.'};
+                if (!preservesVerification(context.files,data.proposal || [],saved.repair.verification))
+                    return {success:false,error:'Verification inputs changed. Review a fresh repair.'};
                 checkIssueReceipt(app.getPath('userData'),{...context,taskId:saved.id,flow:saved.repair.flow},
                     data.issueAttempt,data.proposal,data.expectedRevision,{
                         revision:data.reviewRevision,

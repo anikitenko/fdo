@@ -25,6 +25,25 @@ The last explicit workspace test run in this editor can supply a baseline when a
 - The checkpoint stores digests for parent, candidate, route, test identities and failure signatures. It records observed edit scope, gate results, elapsed time, request count and the turn cost estimate when available. Unknown prices stay unknown. Cumulative recovery reservations are separate. Repeated failures can match across providers. No private model reasoning is collected.
 - Rejection summaries rotate at 512 KiB, retaining the latest observation and compact dispatch identifiers for replay protection within the task limit. A rejected retry cannot replace a better saved draft. Resuming local validation does not send another model request. A linked Plugin Factory attempt can attach evidence only to its own matching checkpoint and still follows the issue's independent Review and Verify flow.
 
+### Which files can a guarded repair change?
+
+Before dispatch, the [host](../src/utils/ai/gateway/protectedVerification.js) starts with the original workspace tests and conventional fixtures, mocks, snapshots, setup and test helpers. It resolves local verification dependencies in the virtual workspace, follows protected modules transitively and records the evidence for each path. Files outside this graph still need normal scope approval.
+
+| Role | Evidence and treatment |
+| --- | --- |
+| Test or helper | Test entry points, conventional supporting files, side effects and supporting re-exports stay protected. |
+| Oracle | Assertion data, arguments, file inputs, zero-argument producers and data feeding arrays, returns, yields or iteration stay protected. |
+| Subject | A single identifiable imported callable with arguments supplies the measured result. Either assertion operand can carry that result. An ordinary repair may change the implementation within scope. |
+| Ambiguous | Competing calls, mixed uses in one file, unknown exports and unresolved uses stay protected. A protected use overrides a subject use, including through forwarding modules. |
+
+For example, in `check(add(16,1), n)`, a local `check(a,b)` forwarding its parameters to `assert.equal(a,b)` makes `add` the subject and `n` immutable data. Reversing the operands or iterating over `[n]` from a factory preserves this distinction. For a comparison, the host also checks that the opposite operand supplies independent data. Competing calls or an opaque operation on the other side prevent promotion.
+
+The bounded analysis follows lexical bindings, constant aliases, positional local wrappers, awaited results, simple member reads, equality predicates and Node assert comparisons. It recognizes direct named or default function exports, exported constant functions and single named re-exports. Literal local module loads and file reads can introduce protected inputs without granting edit rights. Unknown dynamic loads, missing local dependencies, parse failures and exhausted traversal budgets stop guarded repair. Complex destructuring, mutable aliases, wildcard forwarding and indirect calls cannot establish a subject on their own. The analysis does not execute factories, interpret arbitrary loaders, resolve runtime-generated code or prove what a function means. Implementation internals and external packages are outside this static verification graph.
+
+The versioned verification digest covers protected paths, roles and bytes plus subject identities and binding evidence. Separate workspace and proposal revisions bind implementation bytes. Admission, local search, stored ranking, revalidation, Apply and verified lessons check the same inventory. Editing a test, moving an input or adding a higher-priority resolution target invalidates earlier evidence. A new scope answer or model response cannot waive these checks. Older checkpoints with a different digest need a fresh repair.
+
+For test maintenance, review the tests separately and rerun the baseline. The [explicit fixture correction path](../src/components/editor/utils/aiGeneratedTestRetry.js) in scoped generation checks named cases, options and assertions. It grants no exception to a guarded task. See the [role controls](../tests/unit/protected-verification.test.js) and [mocked desktop checks](../tests/e2e/guarded-fix.spec.js).
+
 ## Phase 3 · What happens before Apply
 
 The [host repair loop](../src/utils/ai/gateway/repairFlow.js) handles scoped workspace plans in the AI Coding Assistant and linked Plugin Factory repairs. A workspace has one active generation owner. The issue queue continues to own scheduling. Guarded single-file Fix reconstructs the selected replacement and uses the same validation and Review steps. New plugin creation keeps its own workflow.

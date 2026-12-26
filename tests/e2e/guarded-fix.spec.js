@@ -611,3 +611,63 @@ test('same-name generations validate their own receipts across restart and rejec
         await recordEvidence(test.info(),{owners});
     });
 });
+
+test('neutral input stays immutable across assertion forms and explicit repair scope',async()=>{
+    test.setTimeout(120000);
+    await fixture(async({send,posts,files,page,root})=>{
+        const prefix="import test from 'node:test'; import assert from 'node:assert/strict'; "+
+            "import {add as sum} from './other'; import {n} from './values'; ";
+        const value={path:'/values.ts',content:'export const n=5;'};
+        const spec={path:'/other.test.ts',content:''};
+        const other={path:'/other.ts',content:'export function add(a:number,b:number){return a-b;}'};
+        const fixed=other.content.replace('a-b','a+b');
+        files.push(value,spec,other);
+        const seed=()=>page.evaluate(items=>{
+            for(const f of items) window.__editorTestApi.createFile(f.path,f.content);
+        },[other,value,spec]);
+        const versions=()=>page.evaluate(paths=>paths.map(path=>window.__editorTestApi.getFileVersion(path)),[other.path,value.path,spec.path]);
+        const evidence=[];
+        for (const [mode,body] of Object.entries({
+            normal:"test('case',()=>assert.equal(sum(2,3),n));",
+            wrapper:"function check(a:number,b:number){assert.equal(a,b)} test('case',()=>check(sum(2,3),n));",
+            reversed:"test('case',()=>assert.equal(n,sum(2,3)));",
+            factory:"function values(){return [n]} test('case',()=>{for(const v of values()) assert.equal(sum(2,3),v)});",
+        })) {
+            spec.content=prefix+body;
+            await seed();
+            const before=await versions();
+            const start=await posts();
+            for (const plan of [false,true]) {
+                const denied=await send(value.path,'export const n=-1;',plan,plan?[other.path,value.path]:[value.path]);
+                expect(denied.error).toMatch(/Protected verification inputs.*values\.ts/);
+                expect(denied.repairToken).toBeUndefined();
+                expect(denied.content).toBeUndefined();
+                expect(await posts()).toBe(start);
+            }
+            const result=await send(other.path,fixed);
+            expect(result.repairReport?.phase,result.error).toBe('ready');
+            const {repair,sequence}=savedTask(root,result.repairToken.id);
+            expect(repair.history.best.files).toEqual([{path:other.path,content:fixed}]);
+            expect(repair.history.attempts).toMatchObject([{verdict:'improved',tests:repair.verification}]);
+            expect(repair.flow.presented.tests).toBe(repair.verification);
+            expect(repair.flow.presented.candidate).toBe(candidateId(other.path,fixed));
+            expect(await posts()).toBe(start+1);
+            expect(repair.usage.requests).toBe(1);
+            expect(await versions()).toEqual(before);
+            expect(await page.evaluate(()=>window.__editorTestApi.getFileContent('/values.ts'))).toBe(value.content);
+            evidence.push({mode,sequence,verification:repair.verification,candidate:repair.history.best.candidate,
+                dispatch:repair.usage.dispatch.id,posts:1,requests:repair.usage.requests,oraclePosts:0,writes:0});
+        }
+        expect(new Set(evidence.map(row=>row.verification)).size).toBe(4);
+        const start=await posts();
+        spec.content=prefix+"test('case',async()=>assert.equal(sum(2,3),(await import(String(n))).n));";
+        await seed();
+        const before=await versions();
+        const stopped=await send(other.path,fixed);
+        expect(stopped.error).toMatch(/dynamic verification dependency.*maintenance separately/);
+        expect(stopped.content).toBeUndefined();
+        expect(await versions()).toEqual(before);
+        expect(await posts()).toBe(start);
+        await recordEvidence(test.info(),{evidence,dynamic:{posts:0,writes:0,error:stopped.error}});
+    },{'/sum.ts':correct,...protectedFiles});
+});

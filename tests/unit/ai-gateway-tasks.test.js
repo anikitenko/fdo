@@ -225,3 +225,30 @@ test('saved repairs bind the original image without saving pixels or claiming a 
     expect(() => openRepair(restart(), {...context, imageFingerprint: 'd'.repeat(64)}, resume)).toThrow('original screenshot');
     expect(openRepair(restart(), original, resume).record.request).toBe(options.request);
 });
+
+test('ordinary scope expansion after restart cannot turn verification data into an implementation',()=>{
+    const input={...context,guarded:true,files:[
+        {path:'/view.ts',content:'export const run=(x)=>x-1;'},
+        {path:'/x.ts',content:'export const x=1;'},
+        {path:'/check.test.ts',content:"import {run} from './view';import {x} from './x';assert.equal(x,run(1));"},
+    ]};
+    const task=openRepair(store,input,options);
+    task.save({questions:[{question:'Change data?',options:['Yes'],availablePaths:['/x.ts'],repairPathsByOption:[['/x.ts']]}]});
+    const resumed=openRepair(restart(),input,{resume:task.token});
+    const saved=restart().inspect(owner);
+    expect(()=>resumed.accept(['Yes'])).toThrow(/Protected verification inputs.*maintenance separately/);
+    expect(()=>resumed.checkpoint({completed:[{path:'/check.test.ts',content:'// replaced'}],pending:[]}))
+        .toThrow(/Protected verification inputs/);
+    expect(restart().inspect(owner)).toEqual(saved);
+    resumed.save({verification:'0'.repeat(64)});
+    expect(()=>openRepair(restart(),input,{resume:resumed.token})).toThrow(/Verification inputs changed/);
+});
+
+test.each(["import(where)","require('./missing')","const load=require; load(where)",
+    "import {readFileSync as read} from 'node:fs';read(where)",
+    "import * as fs from 'node:fs';const read=fs.readFileSync;read(where)"])(
+    'no durable task for unresolved verification data · %s',content=>{
+        expect(()=>openRepair(store,{...context,guarded:true,files:[...files,{path:'/check.test.ts',content}]},options))
+            .toThrow(/verification dependency.*maintenance separately/);
+        expect(store.inspect(owner)).toBeFalsy();
+    });

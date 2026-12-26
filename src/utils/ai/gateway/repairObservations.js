@@ -1,3 +1,4 @@
+import {verificationInputs,verificationRoles} from './protectedVerification';
 import {z} from 'zod';
 import {fingerprintText, fingerprintWorkspaceFiles} from '../../../components/editor/utils/workspaceFingerprint';
 import {isGeneratedTestFile} from '../../plugins/validation/generatedWorkspaceTestDiagnostics';
@@ -74,8 +75,11 @@ export function mergeRepairObservations(...batches) {
     return [...records.values()].sort((a, b) => a.sequence - b.sequence || a.id.localeCompare(b.id));
 }
 
-function revision(files, tests) {
-    return files && fingerprintWorkspaceFiles(files.filter(file => isGeneratedTestFile(file.path) === tests));
+// Diagnostic collection may also run on incomplete, unparseable drafts.
+// Unknown evidence never qualifies for a measured improvement.
+export function verificationFingerprint(files) {
+    try { return files && digest(verificationInputs(files,verificationRoles(files))); }
+    catch { return null; }
 }
 
 function context(options) {
@@ -87,8 +91,8 @@ function context(options) {
         task: identity(taskId), attempt: identity(attemptId), sequence,
         baseline: baseline && fingerprintWorkspaceFiles(baseline),
         candidate: candidate && fingerprintWorkspaceFiles(candidate),
-        sourceRevision: revision(candidate ?? baseline, false),
-        testRevision: revision(candidate ?? baseline, true),
+        sourceRevision: baseline && fingerprintWorkspaceFiles((candidate ?? baseline).filter(file=>!isGeneratedTestFile(file.path))),
+        testRevision: verificationFingerprint(candidate ?? baseline),
         scope: Array.isArray(scope) ? digest([...new Set(scope)].sort()) : null,
         sdk: identity(sdk),
     };

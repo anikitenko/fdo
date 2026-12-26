@@ -575,7 +575,7 @@ const proof = ["import test from 'node:test';import assert from 'node:assert/str
     ...protectedRows.map(({name},i)=>"test('"+name+"',()=>assert.equal(add("+(i+1)+",1),"+(i+2)+"));")].join('\n');
 const requirements = {requiredInteractionPaths:[], requiredTestRuns:[]};
 
-function protectedRepair(replies, {retry=true, issueAttempt, routing, choose, direct=false, selection}={}) {
+function protectedRepair(replies, {retry=true, issueAttempt, routing, choose, direct=false, selection, target='/logic.ts'}={}) {
     const fix=ipcMain.handle.mock.calls.find(([channel])=>channel===AiCodingAgentChannels.FIX_CODE)[1];
     const workspaceId='protected-'+ ++sequence;
     const gateway=ipcMain.handle.mock.calls.find(([channel])=>channel===AiCodingAgentChannels.GATEWAY_TASK)[1];
@@ -601,14 +601,14 @@ function protectedRepair(replies, {retry=true, issueAttempt, routing, choose, di
         sends.push(saved().repair.usage.dispatch);
         const content=replies.shift();
         if (!content) throw new Error('Unexpected provider request');
-        firstReply=secondReply=JSON.stringify({path:'/logic.ts',lines:[content]});
+        firstReply=secondReply=JSON.stringify({path:target,lines:[content]});
         return local(url,init);
     };
     return {saved,context,sends,command:args=>gateway(event,{...context,...args}),
         submit:resume=>(direct ? fix : plan)(event,{...context,
-            ...(direct && {targetFilePath:'/logic.ts',code:selection || logic(9),language:'typescript',error:prompt}),
+            ...(direct && {targetFilePath:target,code:selection || logic(9),language:'typescript',error:prompt}),
             requestId:'protected-'+ ++sequence,assistantId:assistant.id,
-            prompt,repairPaths:['/logic.ts'],guardedRepair:true,routing,issueAttempt,
+            prompt,repairPaths:[target],guardedRepair:true,routing,issueAttempt,
             repairTask:resume ? {resume} : {request:prompt,findings:[]}})};
 }
 
@@ -1126,4 +1126,56 @@ test('selected Fix stages only the replacement range and rechecks the exact revi
     expect(task.saved().repair.approvedRevision).toBe(presented.revision);
     expect(task.command(apply).success).toBe(false);
     expect(task.sends).toHaveLength(1);
+},30000);
+
+// The counterfactual workspace really passes the public suite. Its result
+// cannot grant permission to dispatch, stage, validate or apply that edit.
+test.each(Object.entries({
+    normal:'assert.equal(add(16,1),n)',
+    wrapper:'function check(a:number,b:number){assert.equal(a,b)} check(add(16,1),n)',
+    reversed:'assert.equal(n,add(16,1))',
+    factory:'function values(){return [n]} for (const v of values()) assert.equal(add(16,1),v)',
+}))('neutral dependency · %s · public pass alone cannot authorize Fix',async(_,body)=>{
+    const value={path:'/values.ts',content:'export const n = 17;'};
+    const bad={...value,content:'export const n = 0;'};
+    const prepare=task=>{
+        const files=task.context.workspaceFiles;
+        files.push(value);
+        files.find(f=>f.path==='/proof.test.ts').content=proof.split('\n')[0]+
+            "import {n} from './values'; test('sum',()=>{"+body+"});";
+        return files;
+    };
+    const transport=globalThis.fetch;
+    const blocked=protectedRepair([bad.content],{direct:true,retry:false,target:value.path,selection:value.content});
+    const files=prepare(blocked);
+    const run=async changes=>(await runPluginWorkspaceTests(Object.fromEntries([...files,...changes].map(f=>[f.path,f.content])))).results;
+    expect(await run([])).toMatchObject([{passed:false,name:'sum'}]);
+    expect(await run([bad])).toMatchObject([{passed:true,name:'sum'}]);
+    expect(await blocked.submit()).toMatchObject({success:false,error:expect.stringMatching(/Protected verification inputs/)});
+    expect(blocked.sends).toEqual([]);
+    expect(blocked.saved).toThrow(/ENOENT/);
+    globalThis.fetch=transport;
+    const good=protectedRepair([logic(16)],{direct:true,retry:false});
+    prepare(good);
+    const result=await good.submit();
+    expect(result.error).toBeUndefined();
+    expect(result.repairReport?.phase).toBe('ready');
+    const {repair}=good.saved();
+    expect(repair.history.attempts).toMatchObject([{verdict:'improved',tests:repair.verification}]);
+    expect(repair.history.best.files).toEqual([{path:'/logic.ts',content:logic(16)}]);
+    const results=await run(repair.completed);
+    expect(results).toMatchObject([{passed:true,name:'sum'}]);
+    const cmd={proposal:repair.completed,requirements,reviewRevision:repair.flow.presented.revision,token:result.repairToken,results};
+    for (const op of ['validate','types','build','tests','apply']) {
+        if (op==='validate' || op==='apply') {
+            expect(good.command({...cmd,op,proposal:[bad]}).success).toBe(false);
+            expect(good.command({...cmd,op,workspaceFiles:files.map(f=>f===value?bad:f)}).success).toBe(false);
+            expect(good.saved().repair.applying).toBe(false);
+        }
+        const reply=good.command({...cmd,op:['validate','apply'].includes(op)?op:'passed',check:op});
+        expect(reply.error).toBeUndefined();
+        cmd.token=reply.value;
+    }
+    expect(good.sends).toHaveLength(1);
+    expect(good.saved().repair).toMatchObject({applying:true,usage:{requests:1}});
 },30000);

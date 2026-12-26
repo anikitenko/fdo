@@ -2,7 +2,7 @@
 import {rankStrategies} from '../../src/utils/ai/gateway/repairRanking';
 import {scenario} from '../evaluation/repairRankingReplay';
 import {checkApplication, verifiedRepair, targetEvidence} from '../../src/utils/ai/gateway/verifiedLessons';
-import {revisionOf,testIdentity} from '../../src/utils/ai/gateway/repairHistory';
+import {revisionOf,testIdentity,testRevision} from '../../src/utils/ai/gateway/repairHistory';
 import {workspaceRevision} from '../../src/utils/ai/gateway/coreTasks';
 import {skillRevisions} from '../../src/utils/persistence/memoryDependencies';
 import {randomUUID} from 'node:crypto';
@@ -189,12 +189,13 @@ function experiment(id=randomUUID()) {
     const candidate=revisionOf(changed);
     const response={id:randomUUID(),revision:workspaceRevision([changed]),
         generation:{skills:revisionOf(skillRevisions(skills)),owner:revisionOf(['coder',capture])}};
-    const presented={attempt:id,candidate,response,revision:revisionOf(response)};
-    const history={baselineChecks:[[check,false]],best:{id,candidate,files:[changed],executed:[[check,true]]},
-        attempts:[{id,candidate,response}]};
+    const tests=testRevision(before);
+    const presented={tests,attempt:id,candidate,response,revision:revisionOf(response)};
+    const history={tests,baselineChecks:[[check,false]],best:{id,candidate,files:[changed],executed:[[check,true]]},
+        attempts:[{id,candidate,response,tests}]};
     const independent={status:'passed',reason:'measured',revision:config.revision,baseline:workspaceRevision(before),
         staged:workspaceRevision(files),criteria:[{baseline:'failed',status:'passed'}]};
-    return {before,proposal:[changed],config,repair:{history,policy,flow:{phase:'ready',independent,presented,measuredCandidate:candidate}}};
+    return {before,proposal:[changed],config,repair:{verification:tests,history,policy,flow:{phase:'ready',independent,presented,measuredCandidate:candidate}}};
 }
 
 test('the host requires a current attributable improvement, even with green type and build checks',()=>{
@@ -204,6 +205,10 @@ test('the host requires a current attributable improvement, even with green type
     expect(verifiedRepair(e).assisted).toBe(true);
     for (const mutate of [
         x=>x.repair.flow.phase='stopped',
+        x=>delete x.repair.verification,
+        x=>x.repair.history.tests=revisionOf('other suite'),
+        x=>x.repair.history.attempts[0].tests=revisionOf('other suite'),
+        x=>x.repair.flow.presented.tests=revisionOf('other suite'),
         x=>delete x.repair.history.attempts[0].response.generation,
         x=>x.repair.flow.measuredCandidate=revisionOf('different'),
         x=>x.repair.flow.presented.response={...x.repair.flow.presented.response,id:randomUUID()},
@@ -229,7 +234,7 @@ async function verifiedCase(experimentId,assisted=false,family,priorSkills=skill
         const response=flow.presented.response;
         history.attempts=[{response:{...response,id:randomUUID()},family:revisionOf('category'),behavior:{technique:'unknown',repeated:false,probes:0,
             lost:0,unresolved:1,gained:0,protected:1,independentOnly:false,replayed:true}},
-            {...history.best,response,method:'correct',cost:null}];
+            {...history.best,tests:history.tests,response,method:'correct',cost:null}];
         history.attempts[0].response.generation={...response.generation,skills:revisionOf(skillRevisions(priorSkills))};
         flow.decisions=[{action:'correct',round:1},{action:'review',round:2,delta:{requests:1,elapsed:300}}];
         if (family) {
@@ -455,4 +460,15 @@ test('a measured correction cannot use another assignment set as strategy eviden
     expect(proof.generation.skills).toBe(revisionOf(skillRevisions(skills)));
     expect(proof.ranking).toBeUndefined();
     expect(proof.failures).toEqual([]);
+});
+
+test('lesson matching requires the same neutral dependencies and an unambiguous target',()=>{
+    const data={path:'/values.ts',content:'export const n=1;'};
+    const target=content=>targetEvidence([...before.slice(0,-1),{...testFile,content},data],[source.path],config,policy);
+    const suite=testFile.content+"\nimport {n} from './values'; assert.equal(n,1);";
+    const evidence=target(suite);
+    expect(evidence.tests).toBe(testRevision([...before.slice(0,-1),{...testFile,content:suite},data]));
+    data.content='export const n=2;';
+    expect(target(suite).tests).not.toBe(evidence.tests);
+    expect(target(suite+'const inputs=[x];')).toBeUndefined();
 });

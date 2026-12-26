@@ -1,3 +1,4 @@
+import {verificationRoles} from './protectedVerification';
 import {assessApplication} from './knowledgeApplication.cjs';
 import {strategyHistory,strategyRecord} from './repairRanking';
 import {parse} from '@babel/parser';
@@ -5,7 +6,7 @@ import {traverseFast} from '@babel/types';
 import {z} from 'zod';
 import {assertionSite} from './repairExamples';
 import {behaviorSchema} from './repairBehavior';
-import {revisionOf, testIdentity, testRevision} from './repairHistory';
+import {revisionOf, testIdentity, testRevision, preservesVerification} from './repairHistory';
 import {workspaceRevision} from './coreTasks';
 import {isGeneratedTestFile} from '../../plugins/validation/generatedWorkspaceTestDiagnostics';
 import {lessonText} from '../../persistence/lessonText';
@@ -137,7 +138,10 @@ export function verifiedRepair({repair,before,proposal,config,assisted=false}) {
     const baseline=workspaceRevision(before);
     const after=workspaceRevision([...new Map([...before,...proposal].map(f=>[f.path,f])).values()]);
     if (report.baseline!==baseline || report.staged!==after) return;
-    const tests=testRevision(before);
+    const roles=verificationRoles(before);
+    const tests=testRevision(before,roles);
+    if (roles.get(contract.path)?.role!=='subject' || repair.verification!==tests || history.tests!==tests ||
+        measured.tests!==tests || flow.presented.tests!==tests || !preservesVerification(before,proposal,tests)) return;
     const scope=workspaceRevision([original]);
     const generation={skills:stamp.skills,dispatch:response.id,candidate:measured.candidate,review:flow.presented.revision};
     const comparable=!history.retired?.length && history.attempts.every(row=>
@@ -155,9 +159,10 @@ export function targetEvidence(files,targets,config,policy) {
     const path=config?.contract?.path;
     if (!path || !policy || targets.length!==1 || targets[0]!==path) return;
     const file=files.find(f=>f.path===path);
-    if (!file) return;
+    const roles=verificationRoles(files);
+    if (!file || roles.get(path)?.role!=='subject') return;
     return {contract:config.revision,policy,scope:workspaceRevision([file]),
-        tests:testRevision(files)};
+        tests:testRevision(files,roles)};
 }
 
 export function lessonMatches(proof,target) {

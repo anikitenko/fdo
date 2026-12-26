@@ -299,11 +299,15 @@ test.each(['reviewed','unapproved','modified'])('starter SDK guide migration · 
     const guide = {path:'/SKILL.md',content:content + (kind==='modified' ? '\nDo not run tests.' : '')};
     const paths = [guide.path,'/logic.ts'];
     const outcomes = passed => [{file:'/starter.test.ts',name:'example',passed}];
+    // Repair the starter's actual callable. Replacing it with an unrelated
+    // constant would invalidate the subject binding before guide review.
+    const logic=source['/logic.ts'];
+    workspace.find(file=>file.path==='/logic.ts').content=logic.replace('valid: true','valid: false');
     driver.workspace = workspace;
-    driver.task = openRepair(store(),{...ctx,files:workspace,sdk:'1/'+digest},
+    driver.task = openRepair(store(),{...ctx,guarded:true,files:workspace,sdk:'1/'+digest},
         {...options,paths,migrateGuide:kind!=='unapproved'});
     driver.reproduce = async () => ({results:outcomes(false)});
-    driver.propose = async () => [guide,...proposal(16)];
+    driver.propose = async () => [guide,{path:'/logic.ts',content:logic}];
     driver.validate = async (draft,guard,attemptId) => {
         const results = outcomes(true);
         const checks = ['source','publishing','types','contracts','build','tests'].map(id=>({id,status:'passed'}));
@@ -715,4 +719,43 @@ test.each(['unsent','uncertain'])('restart keeps prior spend after %s reservatio
     expect(inspect().usage).toMatchObject({requests:2,tokens:300,cost:2*first.cost,dispatch:{id:sends[1],number:2}});
     await expect(send(restored)).rejects.toThrow();
     expect(sends).toHaveLength(2);
+});
+
+test('original independent reproduction blocks an oracle-only pass before staging, even on the legacy flow',async()=>{
+    const expected={path:'/tests/fixtures/expected.ts',content:'export const expected = 3;'};
+    const proof={path:'/proof.test.ts',content:'assert.equal(n, expected);'};
+    const workspace=[...proposal(0),expected,proof];
+    const bad=[{...expected,content:'export const expected = 0;'}];
+    const good=proposal(3);
+    // This original snippet has no imports. Evaluate only its two numeric
+    // constants and supply the result through the real observation collector.
+    const measure=changes=>{
+        const input=new Map([...workspace,...changes].map(f=>[f.path,f.content]));
+        const number=path=>Number(input.get(path).match(/= (\d+);/)[1]);
+        return [{file:proof.path,name:'equal',passed:number('/logic.ts')===number(expected.path)}];
+    };
+    expect(measure([])[0].passed).toBe(false);
+    expect(measure(bad)[0].passed).toBe(true);
+    const current={...ctx,files:workspace};
+    const target={...options,paths:[expected.path]};
+    expect(()=>openRepair(store(),{...current,guarded:true},target)).toThrow(/Protected verification inputs/);
+    driver.workspace=workspace;
+    driver.reproduce=async()=>({results:measure([])});
+    driver.task=openRepair(store(),current,target);
+    driver.propose.mockResolvedValueOnce(bad).mockResolvedValueOnce(good);
+    await expect(runRepairFlow(driver)).rejects.toThrow(/Protected verification inputs/);
+    expect(driver.validate).not.toHaveBeenCalled();
+    expect(inspect()).toMatchObject({applying:false,completed:[],flow:{phase:'blocked',reason:'scope'}});
+    expect(inspect().history).toBeUndefined();
+    driver.task=openRepair(store(),{...current,guarded:true},options);
+    driver.validate=async(draft,guard,attemptId)=>{
+        const results=measure(draft);
+        const checks=['source','publishing','types','contracts','build','tests'].map(id=>({id,status:'passed'}));
+        const observations=collectRepairObservations({workspaceFiles:workspace,files:draft,scope:options.paths,
+            taskId:driver.task.record.id,attemptId},{checks,tests:{results}});
+        return {checks,observations,results,errors:[]};
+    };
+    expect((await runRepairFlow(driver)).report.phase).toBe('ready');
+    expect(inspect().history.best.files).toEqual(good);
+    expect(measure([])[0].passed).toBe(false);
 });

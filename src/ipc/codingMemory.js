@@ -190,14 +190,14 @@ export function registerCodingMemory(entry, directory) {
             const record=owner.proofs.get(context.taskId);
             if (!record || record.capture!==data.capture || record.assistantId!==data.assistantId) return;
             const skills=assigned(data.assistantId);
-            if (!skills || record.proof.generation.skills!==revisionOf(skillRevisions(skills)) ||
+            if (record.proof.tests!==repair.verification || !skills || record.proof.generation.skills!==revisionOf(skillRevisions(skills)) ||
                 record.proof.generation.review!==repair.flow.presented.revision) return;
             checkIssueReceipt(app.getPath('userData'),{...context,files:data.before,sdk:repair.sdk,policy:repair.policy},
                 data.attemptId,data.changes,record.proof.contract,repair.flow.presented);
             return record.proof;
         });
-        receipt.independent=outcome=>withRepair(outcome.issue.attempt,context=>
-            currentLessonReceipt(app.getPath('userData'),context,outcome,policy));
+        receipt.independent=outcome=>withRepair(outcome.issue.attempt,(context,repair)=>
+            repair.verification===outcome.verifiedRepair?.tests && currentLessonReceipt(app.getPath('userData'),context,outcome,policy));
         receipt.watch=outcome=>()=>receipt.independent(outcome);
         const result = await memory(scope, command, receipt);
         if (result.changed || (command?.op !== 'read' && result.token && result.token !== command?.token)) {

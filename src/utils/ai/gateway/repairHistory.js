@@ -1,4 +1,4 @@
-import {verificationPaths} from './protectedVerification';
+import {verificationInputs} from './protectedVerification';
 import {behaviorSchema, describeFailure} from './repairBehavior';
 import {independentSchema, allowsReview, matchesIndependent} from './independentVerification';
 import {stampSkillFingerprint} from '../../sdk/pluginGuideFingerprint';
@@ -11,7 +11,7 @@ import {z} from 'zod';
 import {compareTestExecutions, indexTestExecutions, testExecutionFingerprint} from '../../../components/editor/utils/aiTestRepairProgress';
 import {isGeneratedTestFile} from '../../plugins/validation/generatedWorkspaceTestDiagnostics';
 import {fingerprintWorkspaceFiles} from '../../../components/editor/utils/workspaceFingerprint';
-import {collectRepairObservations, RepairObservation} from './repairObservations';
+import {collectRepairObservations, RepairObservation, verificationFingerprint} from './repairObservations';
 
 export const revisionOf = value => createHash('sha256').update(JSON.stringify(value)).digest('hex');
 // Only the deliberately paused, durably captured response can continue
@@ -66,10 +66,10 @@ export const repairHistorySchema = proposal => z.strictObject({
         method:repairMethod.optional(), behavior:behaviorSchema.optional(), family:key.optional(), executed:z.boolean()})).optional(),
 });
 
-export const testRevision = (files, paths = verificationPaths(files)) => revisionOf(files.filter(file => paths.has(file.path))
-    .map(({path,content}) => [path,content]).sort(([a],[b]) => a < b ? -1 : a > b ? 1 : 0));
+export const testRevision = (files, roles) => revisionOf(verificationInputs(files,roles));
 
 export function preservesVerification(files, proposal, baseline) {
+    if (baseline !== testRevision(files)) return false;
     const merged = new Map(files.map(file=>[file.path,file]));
     for (const file of proposal) merged.set(file.path,file);
     return baseline === testRevision([...merged.values()]);
@@ -155,7 +155,8 @@ function passesRequiredGates(gates, executed, measured, results, files, merged, 
         !(result === 'never-run' && ['security','deployment','acceptance'].includes(id)))) return false;
     const failures = executed?.some(([,passed])=>!passed);
     const baseline = fingerprintWorkspaceFiles(files), candidate = fingerprintWorkspaceFiles(merged);
-    if (measured.some(item=>item.baseline !== baseline || item.candidate !== candidate ||
+    const tests = verificationFingerprint(merged);
+    if (!tests || measured.some(item=>item.testRevision !== tests || item.baseline !== baseline || item.candidate !== candidate ||
         item.reason === 'missing-evidence' || ['stale','cancelled','unavailable','skipped'].includes(item.outcome))) return false;
     // Match every individual result to the same validation batch. Equal
     // totals do not establish that the same checks actually passed.
@@ -206,9 +207,12 @@ export function appendRepairAttempt(task, files, command, candidate, baselineChe
     const {proposal, requirements, dispatchId, observations, results, receipt} = command;
     if (typeof dispatchId !== 'string' || !dispatchId) throw new Error('A repair dispatch identifier is required.');
     const state = task.repair;
+    const currentTests = testRevision(files);
+    if (state.history && state.history.tests!==currentTests)
+        throw new Error('Verification inputs changed. Review a fresh repair.');
     const history = state.history || {
         version:1, baseline:task.revision, scope:scopeRevision(state), criteria:revisionOf(requirements ?? null),
-        sdk:revisionOf(state.sdk), tests:testRevision(files), baselineChecks:baselineChecks ?? null,
+        sdk:revisionOf(state.sdk), tests:currentTests, baselineChecks:baselineChecks ?? null,
         reference:null, best:null, attempts:[], retired:[], total:0,
     };
     const id = revisionOf([task.id,dispatchId]);

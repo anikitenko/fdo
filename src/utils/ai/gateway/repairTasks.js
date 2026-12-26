@@ -1,4 +1,4 @@
-import {verificationPaths} from './protectedVerification';
+import {verificationRoles} from './protectedVerification';
 import {newTask, assertTask, workspaceRevision, sourceReferences, proposalRevision} from './coreTasks';
 import {hasPausedDraft, appendRepairAttempt, historyBlocker, preservesVerification, measuredTests, presentationFor, retainedProposal, revisionOf, testRevision} from './repairHistory';
 import {isGeneratedTestFile} from '../../plugins/validation/generatedWorkspaceTestDiagnostics';
@@ -102,10 +102,11 @@ export function openRepair(store, context, options) {
         }
         options = {...options, paths:task.repair.paths, resume:token(task)};
     }
-    const protectedPaths = context.guarded && verificationPaths(files);
+    const roles = context.guarded && verificationRoles(files);
     const requireImplementation = paths => {
-        if (protectedPaths && paths.some(path=>protectedPaths.has(path)))
-            throw new Error('Protected verification inputs cannot be repaired. Review test maintenance separately.');
+        if (!roles) return;
+        const path = paths.find(path=>roles.has(path) && roles.get(path).role!=='subject');
+        if (path) throw new Error('Protected verification inputs cannot be repaired ('+path+', '+roles.get(path).role+'). Review test maintenance separately.');
     };
     const save = (fields, answers = task.answers) => {
         const state = {...task.repair, ...fields};
@@ -140,7 +141,7 @@ export function openRepair(store, context, options) {
         requireImplementation(paths);
         task = store.save(key, {...newTask({workspace, revision: workspaceRevision(files), request, answers, findings, pending: paths}),
             repair: {issueAttempt:options.issueAttempt, direct: options.direct === true, snapshot, sdk, policy:context.policy, contract:context.contract,
-                verification:protectedPaths ? testRevision(files,protectedPaths) : undefined, range:options.direct ? options.range : undefined,
+                verification:roles ? testRevision(files,roles) : undefined, range:options.direct ? options.range : undefined,
                 baselineChecks:context.contract ? undefined : context.baselineChecks || undefined, imageFingerprint: context.imageFingerprint || undefined,
                 contextFingerprint: context.contextFingerprint || undefined, sources: sourceReferences(files), paths, added: [], interactionPaths,
                 recoveryPath, migrateGuide, completed: [], pending: paths, questions: [], checks: [], outstanding: checks, applying: false}}, task);
