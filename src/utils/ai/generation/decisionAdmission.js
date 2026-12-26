@@ -10,24 +10,48 @@ function mentionedFiles(text) {
         .map(([, path]) => '/' + path.replace(/^(?:\.\/|\/)/, ''));
 }
 
+// Conditions explain when the behavior matters. Keep coordinated requests
+// separate so a second implementation choice cannot hide in the condition.
+function requestedActions(text) {
+    const clauses = text.split(/\?\s*|\s+(?:and|or)\s+(?=(?:should|could|may|can|which|what|use|choose|implement)\b)/i);
+    return clauses.map(clause => clause.trim()
+        .replace(/^(?:if|when|after|before|once) [^,]+,\s*(?=should|what|how|which|may|can|could|would)/i, '')
+        .replace(/\s+(?:if|when|after|before|once)\s+.+$/i, '')
+        .replace(/\s+(?:on|for|following) (?:a |an |the )?(?:failed|unsuccessful|timed[- ]out)\b.*$/i, ''));
+}
+
+function mechanismChoice(text, bareOption = false) {
+    // Only treat state vocabulary as technical when selecting a mechanism.
+    // Displaying the connection state is a product question.
+    const design = /\b(?:react context|(?:local|component|shared|global|react) state|(?:shared|central|global) store|props|reducers?|redux|useState|useContext)\b/i;
+    const alternatives = /\b(?:context|state|props|stores?|reducers?)\s+(?:or|vs\.?|versus)\s+(?:context|state|props|stores?|reducers?)\b/i;
+    // An outcome such as restoring local state is distinct from selecting
+    // local state as the means of implementing a screen.
+    const mechanism = design.exec(text);
+    if (!mechanism) return alternatives.test(text);
+    if (bareOption && mechanism[0] === text.trim()) return true;
+    return /\b(?:use|choose|select|prefer|pick|pass|via|using|with|instead of|vs)\b/i.test(text);
+}
+
 function implementationChoice(question, options, {files = [], sdkEvidence}) {
-    // Ignore trailing rationale such as "The SDK method currently ...".
-    // Inspect alternatives separately so a product heading cannot launder code.
-    const parts = question.split('?');
-    const request = parts.length > 1 ? parts.slice(0, -1).join(' ') : question;
-    // In "If the method fails, should we show ...", the condition
-    // supplies context. The choice is the consequence of that failure.
-    const choice = request.replace(filePattern, ' ')
-        .replace(/^(?:if|when) [^,?]+,\s*(?=should|what|how|which|may|can)/i, '');
+    // Ignore explanatory prose following the last question mark.
+    const end = question.lastIndexOf('?');
+    const actions = requestedActions(end < 0 ? question : question.slice(0, end));
     const implementation = /\b(?:algorithm|implementation|sdk method|helper|signature|function|library|dependency|framework|selector|predicate|module|alias|wrapper|routine|utility|hook|callback|promise|refactor|parameters?|arguments?|return type|data structure|architecture|variable|interface|class|inline it|api call|sdk api)\b/i;
     const subject = /\b(?:which|what|choose|select|pick|use) (?:an? |the )?(?:[\w-]+ ){0,3}(?:api|sdk|handler|method|function|signature)\b/i;
     const selection = /\b(?:which|what|choose|select|confirm|use|pick|prefer)\b[^?]*\b(?:type|api|sdk|handler|method|import|file|path|permission flag)\b/i;
     const lookup = /\b(?:look up|transcribe|(?:(?:can|could|would|will) you (?:provide|paste|find)|where is|what is)\b.*\b(?:sdk|api|handler|type|source|code)|how (?:do|can|should) (?:i|we) (?:implement|wire|code))\b/i;
     const code = /\b\w+(?:\.\w+)*\([^)]*\)|\b(?:map or (?:an? )?object|array or (?:a )?set)\b/i;
-    if (code.test(request) || subject.test(choice) || implementation.test(choice) || lookup.test(choice)) return true;
-    if (selection.test(choice) && !/\b(?:show|display|hide|label|wording|see)\b/i.test(choice)) return true;
-    if (options.some(option => code.test(option) ||
-        implementation.test(option.split(/[.!?]\s/)[0].replace(filePattern, ' ')))) return true;
+    for (const action of actions) {
+        const choice = action.replace(filePattern, ' ');
+        if (code.test(action) || mechanismChoice(choice) || subject.test(choice) ||
+            implementation.test(choice) || lookup.test(choice)) return true;
+        if (selection.test(choice) && !/\b(?:show|display|hide|label|wording|see)\b/i.test(choice)) return true;
+    }
+    const alternatives = options.flatMap(option => requestedActions(option.split(/[.!?]\s/)[0]));
+    if (alternatives.some(option => code.test(option) || mechanismChoice(option, true) ||
+        implementation.test(option.replace(filePattern, ' ')))) return true;
+    if (alternatives.length > 1 && mechanismChoice(alternatives.join(' or '))) return true;
 
     // Bare symbols can be arbitrary aliases. Resolve them against the actual
     // workspace and contract inventory, never a provider's category label.
@@ -93,7 +117,7 @@ function needsAuthority(item, evidence) {
     if (change.test(ask) && /\b(?:already approved|current file|this file|approved file|target file)\b/i.test(ask)) return false;
     if (scope.test(ask) && change.test(ask)) return /\b(?:additional|new|another|extra|outside|beyond)\b/i.test(ask);
 
-    return authorityQuestion(ask);
+    return requestedActions(ask).some(authorityQuestion);
 }
 
 function authorityQuestion(ask) {
@@ -102,7 +126,10 @@ function authorityQuestion(ask) {
     if (/\b(?:allow|grant|authorize|enable|request|require|add|obtain|give|need|ask for)\b.*\b(?:access|permissions?|capability|capabilities|privileges?)\b/i.test(ask) ||
         /\b(?:may|can|should|could)\b.*\b(?:access|read from|write to|connect to|upload to|send data to)\b/i.test(ask)) return true;
     if (/\b(?:what should happen|which (?:outcome|behavior|requirement|acceptance criteria)|how long|when should|where should|who (?:can|should)|how often)\b/i.test(ask)) return true;
-    const outcome = /\b(?:(?:user[- ]visible|user[- ]facing|product|visible) behavior|end[- ]user|users?|buttons?|clipboard|copying|editor|textarea|syntax highlighting|text selection|re[- ]enter|saved settings|labels?|notifications?|message|warning|confirmation|display|show|hide|colou?r|layout|wording|shortcut|hotkey|bindings|offline|sign[- ]in|undo|comment|screen|theme|defaults?|export|save|delete|retain|discard)\b/i;
+    // A confirmation, warning or prompt is itself observable even if
+    // neither the affected object nor the triggering event is a UI noun.
+    if (/\b(?:should|could|would|must|may)\s+(?:(?:the|our) )?(?:app(?:lication)?|ui|system|plugin|editor|we|it)\s+(?:always |also )?(?:confirm|prompt|warn|notify|ask|remember|preserve)\b/i.test(ask)) return true;
+    const outcome = /\b(?:(?:user[- ]visible|user[- ]facing|product|visible) behavior|end[- ]user|users?|buttons?|clipboard|copying|editor|textarea|syntax highlighting|text selection|re[- ]enter|saved settings|labels?|notifications?|message|warning|confirmation|modal|inline error|display|show|hide|colou?r|layout|wording|shortcut|hotkey|bindings|offline|sign[- ]in|undo|comment|screen|theme|defaults?|export|save|delete|retain|discard)\b/i;
     return outcome.test(ask) && /\b(?:should|which|what|how|where|when|would|do you|choose|select|prefer|keep|remove|use|show|hide)\b/i.test(ask);
 }
 

@@ -312,3 +312,41 @@ test('decision gate resolves bare workspace symbols even under a product heading
     expect(result.requests).toHaveLength(3);
     expect(result.response.content).toContain(normal);
 });
+
+const stateChoice = {question: 'Should I use React context or state for the screen?', options: []};
+for (const question of ['Should the UI confirm before deleting an account?',
+    'Should the application show an error if the clipboard API call fails?']) {
+    test('decision focus keeps the product question in a mixed IPC batch: ' + question, async () => {
+        const result = await runScopeChange({answer: 'Yes, always', replies: [
+            batch(stateChoice, {question, options: ['Yes', 'No']}), normal,
+        ]});
+        expect(result.batches.map(items => items.map(item => item.question))).toEqual([[question]]);
+        expect(result.requests).toHaveLength(2);
+        const prompt = result.requests[1].messages.at(-1).content;
+        expect(prompt).toContain(question);
+        expect(prompt).toContain('Yes, always');
+        expect(prompt).not.toContain(stateChoice.question);
+        expect(result.response.success, result.response.error).toBe(true);
+        expect(result.response.content).toContain(normal);
+        expect(result.response.addedRepairPaths || []).toEqual([]);
+    });
+}
+
+test('decision focus uses one correction for delegated screen state and resumes normal output', async () => {
+    const result = await runScopeChange({replies: [batch(stateChoice), batch(), normal]});
+    expect(result.batches).toEqual([]);
+    expect(result.requests).toHaveLength(3);
+    expect(result.requests[1].format.properties.developerDecisions).toBeDefined();
+    expect(result.requests[2].format).toEqual(result.requests[0].format);
+    expect(result.response.success, result.response.error).toBe(true);
+    expect(result.response.content).toContain(normal);
+});
+
+test('decision focus stops after a second mechanism choice without accepting the draft', async () => {
+    const repeated = {question: 'Should the screen use a shared store or component state?', options: []};
+    const result = await runScopeChange({replies: [batch(stateChoice), batch(repeated)]});
+    expect(result.batches).toEqual([]);
+    expect(result.requests).toHaveLength(2);
+    expect(result.response.failure).toMatchObject({code: 'SCOPED_REPAIR_INVALID_DECISION', workspaceChanged: false});
+    expect(result.response.content).toBeUndefined();
+});
