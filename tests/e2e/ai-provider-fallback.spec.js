@@ -1,6 +1,6 @@
 const {openTaskSection} = require('./helpers/assistantNavigation');
 const {test, expect, _electron: electron} = require('@playwright/test');
-const {launchElectronApp, closeElectronApp, openEditorWithMockedIPC} = require('./helpers/electronApp');
+const {launchElectronApp, closeElectronApp} = require('./helpers/electronApp');
 
 const {repairCheckpoint, candidateId} = require('./helpers/repairCheckpoint');
 const {bytes, recordEvidence, sourceState} = require('./helpers/providerEvidence');
@@ -14,7 +14,7 @@ async function repair(mode) {
     test.setTimeout(90000);
     const app = await launchElectronApp(electron, {isolatedUserDataDir: true});
     try {
-        const page = await app.firstWindow();
+        const home = await app.firstWindow();
         await app.evaluate(() => {
             globalThis.attempts = [];
             globalThis.fetch = async (url, init) => {
@@ -36,7 +36,7 @@ async function repair(mode) {
                     : Response.json(body);
             };
         });
-        await page.evaluate(async () => {
+        await home.evaluate(async () => {
             const api = window.electron.settings.observability;
             await api.save({...await api.get(), localTracing: true});
             for (const [name, model] of [['Primary', 'first'], ['Backup', 'second']]) {
@@ -44,12 +44,16 @@ async function repair(mode) {
                     defaultThinkingMode: 'off', apiKey: '', baseUrl: model === 'first' ? 'http://127.0.0.1:11434' : 'http://127.0.0.1:11435', contextLength: 131072});
             }
         });
-        await openEditorWithMockedIPC(app, {pluginTemplate: 'blank', __useRealAssistants: true});
+        const opening = app.waitForEvent('window');
+        await home.evaluate(() => window.electron.system.openEditorWindow({name: 'Fallback fixture', template: 'blank'}));
+        const page = await opening;
         await page.waitForFunction(() => window.__editorTestApi?.getState().workspaceTreeIds.includes('/index.ts')
             && window.__editorTestApi.getState().nodeModulesLoading === false);
         await page.getByRole('tab', {name: 'AI Coding Assistant', exact: true}).click({modifiers: ['Shift']});
         const source = await page.evaluate(() => {
             const api = window.__editorTestApi;
+            // Keep the original backend-only workspace and unrelated privacy probe.
+            for (const file of ['/SKILL.md', '/render.tsx', '/render.test.ts', '/styles.css']) api.deleteFile(file);
             api.createFile('/package.json', JSON.stringify({name: 'fallback-fixture', version: '1.0.0', author: 'FDO',
                 description: 'Routing example', source: 'index.ts', main: 'dist/index.cjs',
                 fdo: {compatibility: {fdo: '*', sdk: '*', api: '*', features: []}}}), 'json');
@@ -152,6 +156,7 @@ async function repair(mode) {
             const stopped = await repairCheckpoint(app);
             await evidence(stopped);
             expect(await count()).toBe(2);
+            expect(posts.map(p => p.model)).toEqual(['first','first']);
             // A scoped stop may save an unchanged recovery point.
             expect(await sourceState(page)).toMatchObject({content:source, version:original.version});
             const outcome = mode === 'uncertain' ? {status:'uncertain'} : {status:'completed', outcome:'rejected'};
