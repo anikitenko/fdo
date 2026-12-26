@@ -4,18 +4,31 @@ const fs = require('node:fs');
 const path = require('node:path');
 const {launchElectronApp, closeElectronApp} = require('./electronApp');
 
+async function checkpointEditor(app, fresh = true) {
+    const home = await app.firstWindow();
+    const opened = app.waitForEvent('window');
+    await home.evaluate(create => window.electron.system.openEditorWindow({
+        name:'Interrupted Plugin', ...(create && {template:'blank'}),
+    }), fresh);
+    const page = await opened;
+    await page.waitForFunction(() => window.__editorTestApi?.getState().sandboxName === 'sandbox_interrupted-plugin');
+    await require('./reviewedWorkspace.cjs').installReviewedWorkspaceFixture(page);
+    return page;
+}
+
 // Read the atomic checkpoint at the mock HTTP boundary, before returning
 // headers, a rejection, any stream bytes or a completion signal.
 async function observeReservations(instance) {
     await instance.evaluate(({app}) => {
         const fs = process.getBuiltinModule('node:fs');
         const path = process.getBuiltinModule('node:path');
-        const hash = process.getBuiltinModule('node:crypto').createHash('sha256').update('interrupted-plugin').digest('hex');
-        const file = path.join(app.getPath('userData'), 'ai-generation-checkpoints', hash + '.json');
+        const hash = process.getBuiltinModule('node:crypto').createHash('sha256').update('sandbox_interrupted-plugin').digest('hex');
+        const root = path.join(app.getPath('userData'), 'ai-generation-checkpoints');
         const transport = globalThis.fetch;
         globalThis.__reservations = [];
         globalThis.fetch = (url, init) => {
             if (init?.method === 'POST') {
+                const file = path.join(root, fs.readdirSync(root)[0], hash + '.json');
                 const saved = fs.existsSync(file) && JSON.parse(fs.readFileSync(file, 'utf8'));
                 globalThis.__reservations.push(saved?.usage?.dispatch);
             }
@@ -39,8 +52,9 @@ async function reservations(instance, posts) {
 // finally block owns removal of that profile after both processes have exited.
 async function resumeInterrupted(app, initial, {split = false, afterRejection = false} = {}) {
     const profile = await app.evaluate(({app}) => app.getPath('userData'));
-    const workspaceId = 'interrupted-plugin';
-    const filename = path.join(profile, 'ai-generation-checkpoints', createHash('sha256').update(workspaceId).digest('hex') + '.json');
+    const workspaceId = 'sandbox_interrupted-plugin';
+    const directory = path.join(profile, 'ai-generation-checkpoints');
+    const filename = path.join(directory, fs.readdirSync(directory)[0], createHash('sha256').update(workspaceId).digest('hex') + '.json');
     const read = () => JSON.parse(fs.readFileSync(filename, 'utf8'));
     const saved = read();
     const step = split ? '/render.ts' : '/index.ts';
@@ -63,11 +77,15 @@ async function resumeInterrupted(app, initial, {split = false, afterRejection = 
         requests: priorRequests, tokens: priorTokens, maxRequests: 12});
     expect(initial).toHaveLength(split ? 2 : 3 + priorRequests);
     expect(await app.evaluate(() => globalThis.__FDO_E2E_LIVE_AI_BUDGET__.used)).toBe(initial.length);
+    // End the disposable editor without waiting for its unsaved-draft dialog.
+    await app.evaluate(({BrowserWindow}) => {
+        for (const win of BrowserWindow.getAllWindows()) if (win.__fdoEditorWindow) win.destroy();
+    });
     await app.close();
     const restarted = await launchElectronApp(electron, {isolatedUserDataDir: true, reviewedWorkspaceFixture: true,
         env: {FDO_E2E_USER_DATA_DIR: profile, FDO_E2E_LIVE_AI: '1', FDO_TEST_AI_MAX_REQUESTS: 'auto'}});
     try {
-        const page = await restarted.firstWindow();
+        const page = await checkpointEditor(restarted, false);
         await restarted.evaluate(({dialog}, split) => {
             globalThis.__posts = [];
             globalThis.__questions = [];
@@ -206,4 +224,4 @@ async function resumeInterrupted(app, initial, {split = false, afterRejection = 
         return {result, ...events, errors: events.errors.filter(event => event.requestId === 'confirmed'), requests: [...initial, ...sent], usage};
     } finally { await closeElectronApp(restarted); }
 }
-module.exports = {observeReservations, resumeInterrupted};
+module.exports = {checkpointEditor, observeReservations, resumeInterrupted};

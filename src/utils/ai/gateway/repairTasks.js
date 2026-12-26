@@ -5,7 +5,36 @@ import {isGeneratedTestFile} from '../../plugins/validation/generatedWorkspaceTe
 import {answerPaths} from '../generation/repairDecision';
 import {sanitizeVirtualWorkspacePath} from '../../../components/editor/utils/aiCodingAgentWorkspacePath';
 
-const owner = workspace => ['editor', workspace];
+// The workspace slot is for standalone work. Switching the active issue
+// never moves a ledger, draft or token into another attempt's record.
+export function repairOwner({workspace, generation}, attempt) {
+    const key = ['editor', workspace];
+    if (generation) key.push(generation);
+    if (attempt === undefined) return key;
+    if (typeof attempt !== 'string' || !attempt || attempt.trim() !== attempt || attempt.length > 500)
+        throw new Error('Invalid linked issue attempt.');
+    return [...key, 'attempt', attempt];
+}
+
+export function readRepair(store, context, attempt) {
+    const key = repairOwner(context, attempt);
+    let task = store.inspect(key);
+    if (!task && attempt) {
+        const legacy = ['editor', context.workspace];
+        // The old name alone does not identify a generation. Only adopt an
+        // attempt attested by the editor's bound issue store.
+        const previous = store.inspect(legacy, attempt);
+        if (previous?.repair?.issueAttempt === attempt) {
+            if (context.generation && !context.ownsAttempt?.(attempt))
+                throw new Error('The saved repair belongs to a different workspace generation.');
+            task = store.migrate(legacy, key, previous);
+        }
+    }
+    if (task?.retired) throw new Error('This linked repair was retired. Start a fresh brief.');
+    if (task && (task.workspace !== context.workspace || task.repair?.issueAttempt !== attempt))
+        throw new Error('Return to the linked issue to review this repair.');
+    return safeSnapshot(task);
+}
 const unique = values => [...new Set(values)];
 const checks = ['types', 'build', 'tests'];
 const filesOnly = files => files.map(({path, content}) => ({path, content}));
@@ -51,20 +80,40 @@ export function resumedRepairPrompt(record, summarized = false) {
 
 export function openRepair(store, context, options) {
     const {workspace, files, sdk, snapshot} = context;
-    const key = owner(workspace);
-    let task = safeSnapshot(store.inspect(key));
+    const key = repairOwner(context, options.issueAttempt);
+    let task = readRepair(store, context, options.issueAttempt);
+    let guideScope;
+    // A lost IPC response loses the renderer token, never the host ledger.
+    // Explicit stale tokens still go through compare-and-swap unchanged.
+    if (task && options.issueAttempt && !options.resume) {
+        const state = task.repair;
+        const original = state.paths.filter(path => !state.added.includes(path));
+        // Guide review can add just the guide after a host-observed SDK
+        // preflight failure. Keep the same claim, policy and ledger.
+        if (state.guidePreflight && options.migrateGuide && !state.usage?.requests && !state.direct &&
+            !state.history && !state.completed.length && !state.questions.length && !state.added.length &&
+            !state.flow?.staged && files.some(file => file.path === '/SKILL.md') &&
+            revisionOf(options.paths) === revisionOf(unique(['/SKILL.md', ...original]))) {
+            guideScope = options.paths;
+        }
+        if (task.request !== options.request || !guideScope && ![original, state.paths].some(paths =>
+            revisionOf(paths) === revisionOf(options.paths))) {
+            throw new Error('The linked repair scope or request changed. Review the saved task before continuing.');
+        }
+        options = {...options, paths:task.repair.paths, resume:token(task)};
+    }
     const protectedPaths = context.guarded && verificationPaths(files);
     const requireImplementation = paths => {
         if (protectedPaths && paths.some(path=>protectedPaths.has(path)))
             throw new Error('Protected verification inputs cannot be repaired. Review test maintenance separately.');
     };
-    const save = fields => {
+    const save = (fields, answers = task.answers) => {
         const state = {...task.repair, ...fields};
         // Re-saving a flow (including a stale staged draft) is not evidence
         // that the latest provider response was consumed.
         const sent = state.usage?.dispatch;
         if (sent?.outcome === 'response' && fields.questions?.length) state.capturedDispatch = sent.id;
-        task = store.save(key, {...task, repair: state, steps: state.completed.map(file => file.path),
+        task = store.save(key, {...task, answers, repair: state, steps: state.completed.map(file => file.path),
             pending: state.pending}, task);
     };
     if (options.resume) {
@@ -74,7 +123,7 @@ export function openRepair(store, context, options) {
         if (reason) throw new Error(reason);
         if (!!task.repair.verification !== !!context.guarded)
             throw new Error('Repair permissions changed. Start a fresh repair.');
-        requireImplementation(task.repair.paths);
+        requireImplementation(guideScope || task.repair.paths);
         const validationOnly = !!task.repair.flow?.staged;
         if (!validationOnly && (task.repair.imageFingerprint || '') !== (context.imageFingerprint || '')) {
             throw new Error('Reattach the original screenshot to resume this repair.');
@@ -82,7 +131,8 @@ export function openRepair(store, context, options) {
         if (!validationOnly && (task.repair.contextFingerprint || '') !== (context.contextFingerprint || '')) {
             throw new Error('Reattach the same message references in the original order to resume this repair.');
         }
-        save({}); // Claim this exact revision before restoring a decision or dispatching.
+        // Claim this exact revision before restoring a decision or dispatching.
+        save(guideScope ? {paths:guideScope, pending:guideScope, migrateGuide:true, guidePreflight:undefined, flow:undefined} : {});
     } else {
         const {paths, interactionPaths = [], answers, request, findings, recoveryPath, migrateGuide = false} = options;
         if (!paths.length || paths.length !== new Set(paths).size || paths.some(path =>
@@ -99,14 +149,17 @@ export function openRepair(store, context, options) {
         get record() { return task; },
         get token() { return token(task); },
         save,
-        accept(answers) {
+        accept(answers, presented = task.repair.questions) {
             const {questions, paths, pending, added} = task.repair;
-            if (!questions.length || questions.length !== answers.length) throw new Error('No matching saved decision.');
+            if (!questions.length || questions.length !== answers.length || revisionOf(questions) !== revisionOf(presented))
+                throw new Error('No matching saved decision.');
             const extra = unique(questions.flatMap((question, i) => answerPaths(question, answers[i]))).filter(path => !paths.includes(path));
+            if (extra.some(path => !files.some(file => file.path === path) || sanitizeVirtualWorkspacePath(path) !== path))
+                throw new Error('The approved files changed. Review the repair scope again.');
             requireImplementation(extra);
             if (task.repair.direct && extra.length) throw new Error('A Fix cannot add files to its scope.');
-            task = {...task, answers: [...task.answers, ...questions.map(({question}, i) => ({question, answer: answers[i]}))]};
-            save({questions: [], paths: [...paths, ...extra], added: [...added, ...extra], pending: [...pending, ...extra]});
+            const accepted = [...task.answers, ...questions.map(({question}, i) => ({question, answer: answers[i]}))];
+            save({questions: [], paths: [...paths, ...extra], added: [...added, ...extra], pending: [...pending, ...extra]}, accepted);
         },
         checkpoint({completed, pending}) {
             if (task.repair.verification && !preservesVerification(files,completed,task.repair.verification))
@@ -125,9 +178,16 @@ export function openRepair(store, context, options) {
 }
 
 export function repairCommand(store, context, command) {
-    const key = owner(context.workspace);
-    if (command.op === 'discard') return store.discard(key, command.token);
-    const task = safeSnapshot(store.inspect(key));
+    const key = repairOwner(context, command.issueAttempt);
+    if (command.op === 'discard' && !command.issueAttempt) return store.discard(key, command.token);
+    const task = readRepair(store, context, command.issueAttempt);
+    if (command.issueAttempt && command.op === 'retire') {
+        if (command.token) assertTask(task, command.token);
+        else if (!context.ownsAttempt?.(command.issueAttempt)) throw new Error('Review the linked issue before retirement.');
+        const retired = newTask({workspace:context.workspace, revision:task?.revision || 'retired', request:'Retired repair'});
+        return token(store.save(key, {...retired, id:task?.id || retired.id, retired:true}, task));
+    }
+    if (command.issueAttempt && !task) throw new Error('Return to the linked issue to review this repair.');
     if (command.op === 'inspect' && task?.repair?.issueAttempt) return null;
     const lostBaseline = task?.repair?.history && !task.repair.flow?.staged && !task.repair.completed.length && !task.repair.pending.length;
     const review = !lostBaseline ? '' : task.repair.history.attempts.at(-1)?.verdict === 'regressed'

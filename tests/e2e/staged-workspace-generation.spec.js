@@ -1,5 +1,5 @@
 const {test, expect, _electron: electron} = require('@playwright/test');
-const {observeReservations, resumeInterrupted} = require('./helpers/stagedConfirmation.cjs');
+const {checkpointEditor, observeReservations, resumeInterrupted} = require('./helpers/stagedConfirmation.cjs');
 const {launchElectronApp, closeElectronApp} = require('./helpers/electronApp');
 const invalidManifest = require('node:fs').readFileSync(require('node:path').join(__dirname,
     '../fixtures/ai/workspace-manifest-unescaped-quotes.txt'), 'utf8');
@@ -192,7 +192,7 @@ for (const scenario of ['complete', 'incomplete final file', 'invalid plan recov
     test(`Cloudflare workspace transaction: ${scenario}`, async () => {
         const app = await launchElectronApp(electron, {reviewedWorkspaceFixture: true, isolatedUserDataDir: true, env: {FDO_E2E_LIVE_AI: budgeted || incomplete ? '1' : '0', FDO_TEST_AI_MAX_REQUESTS: incomplete || scenario === 'budget adaptive' ? 'auto' : scenario === 'budget insufficient' ? '2' : '3'}});
         try {
-            const page = await app.firstWindow();
+            const page = incomplete ? await checkpointEditor(app) : await app.firstWindow();
             await expect.poll(() => page.evaluate(async () => {
                 try { return Array.isArray(await window.electron.settings.ai.getAssistants()); } catch { return false; }
             })).toBe(true);
@@ -228,7 +228,7 @@ for (const scenario of ['complete', 'incomplete final file', 'invalid plan recov
                 window.electron.aiCodingAgent.on.streamDone(event => done.push(event));
                 window.electron.aiCodingAgent.on.streamError(event => errors.push(event));
                 window.electron.aiCodingAgent.on.streamDelta(event => { if (event.type === 'stage') stages.push(event); });
-                const response = await window.electron.aiCodingAgent.planCode(window.__withReviewedWorkspace({requestId: 'stage-test', ...(incomplete && {workspaceId: 'interrupted-plugin'}), assistantId: assistant.id, prompt: 'Implement a greeting plugin.'}));
+                const response = await window.electron.aiCodingAgent.planCode(window.__withReviewedWorkspace({requestId: 'stage-test', ...(incomplete && {workspaceId: 'sandbox_interrupted-plugin'}), assistantId: assistant.id, prompt: 'Implement a greeting plugin.'}));
                 window.__stageResult = {response, done, stages, errors};
                 return response;
             }, incomplete);
@@ -300,7 +300,7 @@ test(`oversized ${stylesheet ? 'CSS' : 'TypeScript'} file is split into helper m
     const app = await launchElectronApp(electron, {reviewedWorkspaceFixture: true, isolatedUserDataDir: true,
         env: {FDO_E2E_LIVE_AI: earlySize || fullInventory || reuseCss ? '1' : '0', FDO_TEST_AI_MAX_REQUESTS: reuseCss ? '6' : 'auto'}});
     try {
-        const page = await app.firstWindow();
+        const page = earlySize ? await checkpointEditor(app) : await app.firstWindow();
         await expect.poll(() => page.evaluate(async () => {
             try { return Array.isArray(await window.electron.settings.ai.getAssistants()); } catch { return false; }
         })).toBe(true);
@@ -378,7 +378,7 @@ test(`oversized ${stylesheet ? 'CSS' : 'TypeScript'} file is split into helper m
             window.electron.aiCodingAgent.on.streamDone(event => { done.push(event); resolveDone?.(); });
             window.electron.aiCodingAgent.on.streamError(event => errors.push(event));
             window.electron.aiCodingAgent.on.streamDelta(event => { if (event.type === 'stage') stages.push(event.label); });
-            const result = await window.electron.aiCodingAgent.planCode(window.__withReviewedWorkspace({requestId: 'split-test', ...(earlySize && {workspaceId: 'interrupted-plugin'}), assistantId: assistant.id, prompt: 'Build a greeting plugin using feature folders.'}));
+            const result = await window.electron.aiCodingAgent.planCode(window.__withReviewedWorkspace({requestId: 'split-test', ...(earlySize && {workspaceId: 'sandbox_interrupted-plugin'}), assistantId: assistant.id, prompt: 'Build a greeting plugin using feature folders.'}));
             if (result.success && !done.length) await Promise.race([donePromise, new Promise(resolve => setTimeout(resolve, 2000))]);
             return {result, done, errors, stages};
         }, earlySize);

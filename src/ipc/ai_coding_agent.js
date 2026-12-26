@@ -22,7 +22,9 @@ import {buildConversationCompressionPrompt, CONTEXT_COMPRESSION_MAX_RESPONSE_CHA
 import {gatewayTasks} from '../utils/ai/gateway/aiGateway';
 import {proposalRevision, workspaceRevision} from '../utils/ai/gateway/coreTasks';
 import {measuredTests, revisionOf} from '../utils/ai/gateway/repairHistory';
-import {openRepair, repairCommand, resumedRepairPrompt} from '../utils/ai/gateway/repairTasks';
+import {decisionPayload} from '../utils/ai/generation/repairDecision';
+import {boundGatewayWorkspace} from './pluginIssues';
+import {openRepair, readRepair, repairCommand, repairOwner, resumedRepairPrompt} from '../utils/ai/gateway/repairTasks';
 import {startCompactRepairTrace, withGatewayTrace} from './ai/observability';
 import {buildPublishingAgentContext} from '../utils/plugins/publishing/publishingAgentContext';
 import {INVESTIGATION_CONTRACT} from '../components/editor/utils/aiCodingAgentInvestigation';
@@ -134,7 +136,8 @@ const repairContext = ({workspaceId, workspaceFiles, snapshot, messageContext, r
     workspace: workspaceId, files: workspaceFiles, snapshot,
     sdk: [app.getVersion(), createInstalledSdkValidator(workspaceFiles).capabilities.fingerprint].join('/'),
 });
-const checkpointStore = () => createGenerationCheckpointStore(path.join(app.getPath('userData'), 'ai-generation-checkpoints'));
+const checkpointStore = binding => createGenerationCheckpointStore(
+    path.join(app.getPath('userData'), 'ai-generation-checkpoints', binding.generation));
 
 // Plugin workspaces commonly need several complete files in one response.
 // Keep this high enough for a compact implementation, its stylesheet, and tests.
@@ -1968,16 +1971,22 @@ async function executeCodingPrompt(metrics, event, requestId, assistantInfo, pro
 }
 
 function waitForDeveloperAnswer(event, requestId, questions, comparison, memoryConsent) {
-    if (!comparison && !memoryConsent) getActiveCodingRequestState(requestId)?.repairTask?.save({questions});
+    const task = getActiveCodingRequestState(requestId)?.repairTask;
+    if (task && !comparison && !memoryConsent) {
+        task.save({questions});
+        questions = task.record.repair.questions;
+    }
     const decisionId = randomUUID();
+    const questionIds = comparison || memoryConsent ? undefined :
+        questions.map((_, index) => revisionOf([questions, index]));
     return new Promise((resolve, reject) => {
         updateActiveCodingRequest(requestId, {
-            decision: {sender: event.sender, frame: event.senderFrame, decisionId, questions, comparison, memoryConsent, resolve},
+            decision: {sender: event.sender, frame: event.senderFrame, decisionId, questions, questionIds, comparison, memoryConsent, resolve},
             cancel: () => reject(new AiCodingRequestCancelledError()),
         });
         if (isActiveCodingRequestCancelled(requestId)) return;
         sendCodingEvent(event, AiCodingAgentChannels.on_off.STREAM_DELTA,
-            {requestId, type: 'developer-decision', decisionId, questions, ...(memoryConsent && {memoryConsent}), ...(comparison ? {comparison} : {})});
+            {requestId, type: 'developer-decision', decisionId, questions, questionIds, ...(memoryConsent && {memoryConsent}), ...(comparison ? {comparison} : {})});
     });
 }
 
@@ -1993,15 +2002,25 @@ function handleDeveloperAnswer(event, data) {
             !data.answers[index].trim() || data.answers[index].length > 4000)) {
         return {success: false, error: 'Choose an option or enter an answer of up to 4,000 characters.'};
     }
+    if (pending.questionIds) {
+        const {selections} = decisionPayload(pending, data.answers);
+        if (!Array.isArray(data.selections) || data.selections.length !== selections.length ||
+            selections.some(({id, option, answer, paths}, index) => {
+                const selection = data.selections[index];
+                return selection?.id !== id || selection.option !== option || selection.answer !== answer ||
+                    JSON.stringify(selection.paths) !== JSON.stringify(paths);
+            })) return {success:false, error:'The questions, answers or approved files changed. Review each choice again.'};
+    }
     const answers = data.answers.map(answer => maskPromptSecrets(answer.trim()));
     if ((pending.comparison || pending.memoryConsent) && !pending.questions[0].options.includes(answers[0])) {
         return {success: false, error: 'Choose one of the checked proposals or keep the workspace unchanged.'};
     }
-    try { if (!pending.comparison && !pending.memoryConsent) active.repairTask?.accept(answers); }
+    try { if (!pending.comparison && !pending.memoryConsent) active.repairTask?.accept(answers, pending.questions); }
     catch (error) { return {success: false, error: error.message}; }
     updateActiveCodingRequest(data.requestId, {decision: null, cancel: () => {}});
     pending.resolve(answers);
-    return {success: true};
+    const saved = active.repairTask?.record;
+    return saved?.repair.issueAttempt ? {success:true, answers:saved.answers, added:saved.repair.added} : {success:true};
 }
 
 function scopedDraftDiagnostics(content, existing, requirements) {
@@ -2966,7 +2985,7 @@ async function handleFixCode(event, data) {
 
     console.log('[AI Coding Agent Backend] Fix code request', { requestId, language, codeLength: code?.length, assistantId });
 
-    let repairTask;
+    let repairTask, lock;
     const failureResult = error => {
         const failure = codingFailureMetadata(error);
         const guideRecovery = pluginGuideRecoveryMetadata(error);
@@ -2989,11 +3008,13 @@ async function handleFixCode(event, data) {
             return failureResult(new Error('Review the current Fix target and permissions before continuing.'));
         }
         if (data.workspaceId && data.repairTask && (guarded || original === code)) {
-            if (generationWorkspaceLocks.has(data.workspaceId)) {
+            const binding = boundGatewayWorkspace(event, data.workspaceId);
+            if (generationWorkspaceLocks.has(binding.generation)) {
                 return failureResult(new Error('Another operation is active in this workspace.'));
             }
-            generationWorkspaceLocks.set(data.workspaceId, requestId);
-            repairTask = openRepair(gatewayTasks(), repairContext(data), {request: error, paths: [targetFilePath],
+            lock = binding.generation;
+            generationWorkspaceLocks.set(lock, requestId);
+            repairTask = openRepair(gatewayTasks(), {...repairContext(data), ...binding}, {request: error, paths: [targetFilePath],
                 resume: data.repairTask.resume, direct: true, range:guarded ? range : undefined, findings: data.repairTask.findings});
             const saved = repairTask.record.repair;
             if (!saved.direct || saved.paths.length !== 1 || saved.paths[0] !== targetFilePath ||
@@ -3012,7 +3033,7 @@ async function handleFixCode(event, data) {
         });
         if (guarded) result.repairToken = repairTask.token;
         if (repairTask && result.success) {
-            if (repairTask.record.pending.length) gatewayTasks().discard(['editor', data.workspaceId], repairTask.token);
+            if (repairTask.record.pending.length) gatewayTasks().discard(repairOwner({workspace:data.workspaceId, generation:lock}), repairTask.token);
             else {
                 result.repairToken = repairTask.token;
                 result.proposedFiles = repairTask.record.repair.completed;
@@ -3022,7 +3043,7 @@ async function handleFixCode(event, data) {
     } catch (error) {
         return failureResult(error);
     } finally {
-        if (data.workspaceId && generationWorkspaceLocks.get(data.workspaceId) === requestId) generationWorkspaceLocks.delete(data.workspaceId);
+        if (lock && generationWorkspaceLocks.get(lock) === requestId) generationWorkspaceLocks.delete(lock);
     }
 }
 
@@ -3255,7 +3276,7 @@ async function handlePlanCode(event, data) {
     const { requestId, prompt, image, context, assistantId, workspaceFiles, repairPaths: explicitRepairPaths, repairRecoveryPath, userRequirements, workspaceId, checkpointId, recoveryMode, recoveryPath } = data;
     let generationCheckpoint, repairTask;
     let requestSent = false;
-    let ownsLock = false;
+    let lock;
 
     console.log('[AI Coding Agent Backend] Plan code request', { requestId, promptLength: prompt?.length, hasImage: !!image, assistantId });
 
@@ -3266,10 +3287,11 @@ async function handlePlanCode(event, data) {
             requestId, error: error.message, failure, guideRecovery,
         });
         return {success: false, requestId, error: error.message, failure, ...interruptionResult(error),
-            requestSent, ...(repairTask ? {repairToken: repairTask.token} : {}), guideRecovery};
+            requestSent, ...(repairTask ? {repairToken: repairTask.token, repairRequests:repairTask.record.repair.usage?.requests} : {}), guideRecovery};
     };
     // Validation failures intentionally share this boundary with operation failures.
     try {
+        const binding = workspaceId && boundGatewayWorkspace(event, workspaceId, data.newPlugin === true && !data.repairTask);
         let repairPaths = explicitRepairPaths ?? readWorkspaceRepairScope(prompt, workspaceFiles);
         if (data.guardedRepair === true && (!data.repairTask || !data.repairPolicy?.[0])) {
             return failureResult(new Error('Review the current repair scope and permissions before continuing.'));
@@ -3278,29 +3300,13 @@ async function handlePlanCode(event, data) {
             return failureResult(new Error('Invalid saved repair request.'));
         }
         if (data.repairTask) {
-            if (generationWorkspaceLocks.has(workspaceId)) {
+            if (generationWorkspaceLocks.has(binding.generation)) {
                 return failureResult(new Error('Another operation is active in this workspace.'));
             }
-            generationWorkspaceLocks.set(workspaceId, requestId);
-            ownsLock = true;
+            lock = binding.generation;
+            generationWorkspaceLocks.set(lock, requestId);
             const store = gatewayTasks();
-            // A renderer crash can lose the first IPC reply, including its token.
-            // Recover only the same linked attempt. Explicit tokens still use CAS.
-            if (data.issueAttempt && !data.repairTask.resume) {
-                const previous = store.inspect(['editor', workspaceId]);
-                const saved = previous?.repair;
-                if (saved?.issueAttempt === data.issueAttempt && (saved.usage || saved.flow)) {
-                    const sameScope = previous.request === data.repairTask.request &&
-                        revisionOf(saved.paths) === revisionOf(repairPaths);
-                    if (sameScope) {
-                        data = {...data, repairTask: {resume: {id: previous.id, sequence: previous.sequence}}};
-                    } else if (saved.usage?.inFlight != null || saved.usage?.legacyUncertain || saved.flow?.staged ||
-                        ['pending', 'uncertain'].includes(saved.usage?.dispatch?.status)) {
-                        throw new Error('The linked repair scope changed. Review the saved task before continuing.');
-                    }
-                }
-            }
-            repairTask = openRepair(store, repairContext(data), {
+            repairTask = openRepair(store, {...repairContext(data), ...binding}, {
                 ...data.repairTask, issueAttempt:data.issueAttempt, paths: repairPaths, answers: data.developerAnswers,
                 recoveryPath: repairRecoveryPath, migrateGuide: data.refreshGuideFingerprint === true,
             });
@@ -3314,14 +3320,15 @@ async function handlePlanCode(event, data) {
         const executionMode = focusedEdit || /EXECUTION MODE:\s*WORKSPACE TASK IMPLEMENTATION/i.test(prompt || "")
             || isExistingPluginFeatureRequest({prompt: userRequirements || prompt, workspaceFiles});
         if (workspaceId && repairPaths === undefined) {
-            if (generationWorkspaceLocks.has(workspaceId)) {
+            if (generationWorkspaceLocks.has(binding.generation)) {
                 return failureResult(new Error('Another generation is running for this workspace. Stop it before starting another attempt.'));
             }
-            generationWorkspaceLocks.set(workspaceId, requestId); ownsLock = true;
+            lock = binding.generation;
+            generationWorkspaceLocks.set(lock, requestId);
             if (checkpointId && !['resume', 'smaller-scope'].includes(recoveryMode)) {
                 return failureResult(new Error('Choose a checkpoint recovery mode.'));
             }
-            if (!focusedEdit) generationCheckpoint = {store: checkpointStore(), workspaceId, id: checkpointId, mode: recoveryMode, retrySourcePath: recoveryPath};
+            if (!focusedEdit) generationCheckpoint = {store: checkpointStore(binding), workspaceId, id: checkpointId, mode: recoveryMode, retrySourcePath: recoveryPath};
         } else if (checkpointId) {
             return failureResult(new Error('Checkpoint recovery requires workspace generation and cannot be used for a scoped repair.'));
         }
@@ -3370,7 +3377,13 @@ async function handlePlanCode(event, data) {
                 ? {retry:data.repairPolicy[0]?.retry === true, goal:data.repairGoal,
                     mode:data.repairPolicy[0]?.mode,secondary:data.repairPolicy[0]?.secondary} : undefined,
             repairTask, generationCheckpoint, newPlugin: data.newPlugin, userRequirements: typeof userRequirements === 'string' && userRequirements.trim() ? userRequirements : prompt });
+        if (repairTask?.record.repair.issueAttempt && result.guideRecovery && !requestSent)
+            repairTask.save({guidePreflight:true});
         if (repairTask) Object.assign(result, {repairToken: repairTask.token, requestSent});
+        if (repairTask?.record.repair.issueAttempt) Object.assign(result, {
+            repairAnswers:repairTask.record.answers, addedRepairPaths:repairTask.record.repair.added,
+            repairRequests:repairTask.record.repair.usage?.requests,
+        });
         // A checked proposal is immutable. Guide recovery must never silently
         // amend the diff or start a second request after the host verdict.
         if (result.repairReport) return result;
@@ -3396,12 +3409,16 @@ async function handlePlanCode(event, data) {
         return result;
     } catch (error) {
         console.error('[AI Coding Agent Backend] Error in handlePlanCode', error);
+        if (repairTask?.record.repair.issueAttempt && !requestSent && pluginGuideRecoveryMetadata(error)) {
+            try { repairTask.save({guidePreflight:true}); }
+            catch (storageError) { return failureResult(storageError); }
+        }
         if (error instanceof AiCodingRequestCancelledError) {
             sendCodingEvent(event, AiCodingAgentChannels.on_off.STREAM_CANCELLED, {requestId, message: 'AI request stopped by user.'});
             return {success: false, requestId, cancelled: true, error: error.message};
         }
         return failureResult(error);
-    } finally { if (ownsLock && generationWorkspaceLocks.get(workspaceId) === requestId) generationWorkspaceLocks.delete(workspaceId); }
+    } finally { if (lock && generationWorkspaceLocks.get(lock) === requestId) generationWorkspaceLocks.delete(lock); }
 }
 
 async function handleCancelRequest(_event, data) {
@@ -3492,18 +3509,24 @@ export function registerAiCodingAgentHandlers() {
         const owner=BrowserWindow.fromWebContents(event.sender);
         const companion=assistantCompanionWindow(owner);
         return suites({...access,root:app.getPath('userData'),dialog,
-            window:companion?.isFocused() ? companion : owner,locked:key=>generationWorkspaceLocks.has(key)},command);
+            window:companion?.isFocused() ? companion : owner,locked:key=>generationWorkspaceLocks.has(boundGatewayWorkspace(event,key).generation)},command);
     });
     ipcMain.handle(AiCodingAgentChannels.GATEWAY_TASK, (_event, data) => {
         try {
             if (data.op === 'confirmRepairStep') return {success:repairGuards.answer(_event.sender, data)};
-            if (generationWorkspaceLocks.has(data.workspaceId) && data.op !== 'inspect') {
+            const binding = boundGatewayWorkspace(_event, data.workspaceId);
+            if (generationWorkspaceLocks.has(binding.generation) && data.op !== 'inspect') {
                 return {success: false, error: 'Stop the active repair first.'};
             }
             const store = gatewayTasks();
-            const context = data.op === 'discard' || (data.op === 'inspect' && !store.inspect(['editor', data.workspaceId]))
-                ? {workspace: data.workspaceId} : repairContext(data);
+            const identity = {workspace: data.workspaceId, ...binding};
+            const key = repairOwner(identity, data.issueAttempt);
+            const context = ['discard','retire'].includes(data.op) || (data.op === 'inspect' && !store.inspect(key))
+                ? identity : {...repairContext(data), ...binding};
             if (data.op==='checkIndependent') {
+                const saved = readRepair(store, context, data.issueAttempt);
+                if (!data.issueAttempt || saved?.repair?.flow?.presented?.revision !== data.reviewRevision || !data.reviewRevision)
+                    return {success:false, error:'Review the saved proposal in its original workspace.'};
                 checkIssueReceipt(app.getPath('userData'),context,data.issueAttempt,data.proposal,data.expectedRevision,{
                     revision:data.reviewRevision,
                     candidate:data.proposal && proposalRevision(data.proposal,data.requirements),
@@ -3512,24 +3535,28 @@ export function registerAiCodingAgentHandlers() {
                 return {success:true};
             }
             if (data.op==='validate' || data.op==='apply') {
-                const saved=store.inspect(['editor',data.workspaceId]);
+                const saved=store.inspect(key);
                 if (saved?.repair?.flow) assertIndependentCurrent(app.getPath('userData'),context,saved.repair.flow.independent,data.proposal);
             }
             return {success: true, value: repairCommand(store, context, data)};
         } catch (error) { return {success: false, error: error.message}; }
     });
     ipcMain.handle(AiCodingAgentChannels.GET_GENERATION_CHECKPOINT, async (_event, data) => {
-        try { const saved = await checkpointStore().load(data.workspaceId);
+        try {
+            const binding = boundGatewayWorkspace(_event, data.workspaceId, data.newPlugin === true);
+            const saved = await checkpointStore(binding).load(data.workspaceId);
             if (!saved) return {success: true, checkpoint: null};
             return {success: true, checkpoint: generationCheckpointSummary(saved, data.workspaceFiles, createInstalledSdkValidator().capabilities.fingerprint)};
         } catch (error) {return {success: false, error: error.message};}
     });
     ipcMain.handle(AiCodingAgentChannels.DISCARD_GENERATION_CHECKPOINT, async (_event, data) => {
         // Validation failures intentionally share this boundary with operation failures.
-        try { if (generationWorkspaceLocks.has(data.workspaceId)) {
-            return {success: false, error: 'Stop generation before discarding its checkpoint.'};
-        }
-            await checkpointStore().discard(data.workspaceId, data.id); return {success: true};
+        try {
+            const binding = boundGatewayWorkspace(_event, data.workspaceId, data.newPlugin === true);
+            if (generationWorkspaceLocks.has(binding.generation)) {
+                return {success: false, error: 'Stop generation before discarding its checkpoint.'};
+            }
+            await checkpointStore(binding).discard(data.workspaceId, data.id); return {success: true};
         } catch (error) {return {success: false, error: error.message};}
     });
     ipcMain.handle(AiCodingAgentChannels.ANSWER_DECISION, handleDeveloperAnswer);

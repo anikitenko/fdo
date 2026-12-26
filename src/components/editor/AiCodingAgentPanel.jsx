@@ -35,7 +35,7 @@ import {
 } from './utils/pluginIssueVerification';
 import {publishingIntent, publishingTarget, publishingContext, wantsPublishingRepair} from './utils/publishingIntent';
 import {validatePublishingChange, readPublishingReport, manifestFeatureFindings} from './utils/publishingValidation';
-import {answerPaths} from '../../utils/ai/generation/repairDecision';
+import {answerPaths, decisionPayload} from '../../utils/ai/generation/repairDecision';
 import {manifestRepair, providerPublishingFindings, stageManifestRepair} from '../../utils/ai/gateway/manifestRepair';
 import {validateAiPackageChanges} from '../../utils/sdk/pluginAuthoringContract';
 import CodexSetup from '../settings/panels/CodexSetup';
@@ -1527,6 +1527,10 @@ export default function AiCodingAgentPanel({ taskId = initialTask, taskActive = 
                     message: question,
                     metadata: {phase: 'developer-question', requestId: data.requestId, decisionId: data.decisionId, index},
                 }))]);
+                // Linked questions belong to the repair controller in both
+                // surfaces. Never open a second, independently submittable dialog.
+                if (repairController?.answer && data.requestId === repairActiveRequestIdRef.current &&
+                    !data.memoryConsent && !data.comparison) return;
                 pendingDecision.current = data;
                 setDecision(data);
                 setWorkspaceStage('Waiting for your answer');
@@ -3814,7 +3818,7 @@ Rules:
         if (decisionBaseline && decisionBaseline !== validationWorkspaceKey(getAllProjectFiles())) {
             throw new Error('Source changed while the question was open. Stop and start a fresh repair.');
         }
-        const result = await window.electron.aiCodingAgent.answerDecision({requestId, decisionId, answers});
+        const result = await window.electron.aiCodingAgent.answerDecision(decisionPayload(decision, answers));
         if (!decision.memoryConsent && result?.success && panelMountedRef.current && !cancelledRequestIdsRef.current.has(requestId)) {
             // Remember the accepted batch even if the next question arrived
             // before this IPC acknowledgement. Never attach it to a different task.
@@ -7973,7 +7977,7 @@ ${problemsContext}`);
                         onExecution={()=>{repairReturn.current=true;go('Agent execution');}}
                         onResume={options=>repairController?.resume?.(options)} onContext={()=>repairController?.reviewContext?.()}
                         onBack={linked ? onBackToIssue : undefined} onFresh={onBackToIssue}
-                        onAnswer={!decision ? text=>repairController?.answer?.(text) : undefined}
+                        onAnswer={!decision ? repairController?.answer : undefined}
                         onDiscard={repairRun ? ()=>repairController?.discardProposal?.() : undefined}
                         waiting={decision || skillReview ? 'Waiting for your review' : undefined}/>
                 </div>}

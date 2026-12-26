@@ -1,4 +1,5 @@
 /** @jest-environment node */
+import {decisionPayload} from '../../src/utils/ai/generation/repairDecision';
 import {destination} from '../../src/utils/ai/gateway/providerProfile';
 import {exportQuestions, preamble} from './fixtures/exportQuestions';
 import {EventEmitter} from 'node:events';
@@ -12,6 +13,7 @@ import {registerAiCodingAgentHandlers} from '../../src/ipc/ai_coding_agent';
 import {sendCodingLlmRequest} from '../../src/utils/ai/generation/codingLlmRequest';
 import {readCodingDecisions, runWithDeveloperDecisions} from '../../src/utils/ai/generation/codingDecision';
 
+jest.mock('../../src/ipc/pluginIssues', () => ({boundGatewayWorkspace: () => ({generation:'unit-editor'})}));
 jest.mock('electron', () => ({ipcMain: {handle: jest.fn()}, app: {isPackaged: false, getAppPath: () => process.cwd()}}));
 // CI runs Jest before building Electron. Resolve the same installed SDK
 // and TypeScript declarations directly from the clean install.
@@ -203,7 +205,7 @@ test.each([
     expect(batch.questions).toEqual(exportQuestions);
     expect(sent.some(([id]) => id === channels.on_off.STREAM_DONE)).toBe(false);
     const answers = exportQuestions.map(item => item.options[0]);
-    expect(handler(channels.ANSWER_DECISION)(event, {requestId, decisionId: batch.decisionId, answers}).success).toBe(true);
+    expect(handler(channels.ANSWER_DECISION)(event, decisionPayload(batch, answers)).success).toBe(true);
     expect((await result).content).toBe(reply);
     for (const answer of answers) expect(sendCodingLlmRequest.mock.calls[1][1]).toContain(answer);
     expect(sent.filter(([id]) => id === channels.on_off.STREAM_DONE).map(([,data]) => data.fullContent)).toEqual([reply]);
@@ -225,7 +227,11 @@ test.each(['answer','cancel'])('IPC suspends completion until an authorized %s',
     if (!question) throw new Error(JSON.stringify(await result));
     expect(sent.some(([id]) => id === channels.on_off.STREAM_DONE)).toBe(false);
     const answer = data => handler(channels.ANSWER_DECISION)(event,data);
-    const payload = {requestId,decisionId:question.decisionId,answers:['Use local storage only','Tomorrow']};
+    const payload = decisionPayload(question,['Use local storage only','Tomorrow']);
+    expect(answer({...payload,selections:payload.selections.slice().reverse()}).success).toBe(false);
+    expect(answer({...payload,answers:['Use local storage only','Now']}).success).toBe(false);
+    expect(answer({...payload,selections:payload.selections.map(row=>({...row,paths:['/new.ts']}))}).success).toBe(false);
+    expect(answer({...payload,selections:payload.selections.map(row=>({...row,option:7}))}).success).toBe(false);
     expect(handler(channels.ANSWER_DECISION)({...event,sender:{}},payload).success).toBe(false);
     expect(answer({...payload,decisionId:'stale'}).success).toBe(false);
     expect(answer({...payload,answers:[' ']}).success).toBe(false);
@@ -418,7 +424,7 @@ test('cancel at a decision, reopen from disk, accept once and resume only the pe
         const again = start('again', paused);
         const restored = await question(again, 'again');
         expect(sendCodingLlmRequest).toHaveBeenCalledTimes(2);
-        expect(handler(channels.ANSWER_DECISION)(event, {...restored, answers: ['Local password=hidden-answer']}).success).toBe(true);
+        expect(handler(channels.ANSWER_DECISION)(event, decisionPayload(restored, ['Local password=hidden-answer'])).success).toBe(true);
         const result = await again;
         expect(result.error).toBeUndefined();
         expect(result.content).toContain('export const a = 1;');
@@ -503,4 +509,12 @@ test('approved recovery delegates algorithms but still pauses for actual product
     expect(ask).toHaveBeenCalledTimes(1);
     await runWithDeveloperDecisions({prompt:'Repair',repairOrder,answers:[],run,ask});
     expect(run.mock.calls.at(-1)[0]).not.toContain('choose implementation details');
+});
+
+test('a product reference to a path grants no edit and a custom edit carries its exact file approval', () => {
+    const questions=[{question:'Which label?',options:['Show /logic.ts'],availablePaths:['/logic.ts','/other.ts']}];
+    const select=answer=>decisionPayload({questions,questionIds:['label']},[answer]).selections[0];
+    expect(select('Show /logic.ts').paths).toEqual([]);
+    expect(select('See /other.ts for reference').paths).toEqual([]);
+    expect(select('Edit /logic.ts too')).toEqual({id:'label',option:-1,answer:'Edit /logic.ts too',paths:['/logic.ts']});
 });

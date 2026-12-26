@@ -19,6 +19,7 @@ import {AiCodingAgentChannels} from '../../src/ipc/channels';
 import {generateStagedWorkspace} from '../../src/utils/ai/generation/codingWorkspaceGeneration';
 import {createGenerationCheckpointStore} from '../../src/utils/ai/generation/codingGenerationCheckpoint';
 
+jest.mock('../../src/ipc/pluginIssues', () => ({boundGatewayWorkspace: () => ({generation:'unit-editor'})}));
 jest.mock('../../src/ipc/codingMemory', () => ({editorContextAccess: jest.fn()}));
 jest.mock('electron-log/main', () => ({warn: jest.fn()}));
 jest.mock('electron', () => ({app: {getVersion: () => '1.0', getPath: jest.fn(), getAppPath: () => '/fdo', isPackaged: true}, ipcMain: {handle: jest.fn()}}));
@@ -80,7 +81,7 @@ test.each([undefined, 'smaller-scope'])('Codex stages generation with recovery %
         ? [{content: skillContent, enabled: true, assistantIds: ['cli']}, {content: skillContent.replace('team-review', 'unassigned-review'), enabled: true, assistantIds: ['other']}] : fallback);
     const prompts = [];
     let launchCount = 0;
-    const checkpointDir = path.join(directory, 'ai-generation-checkpoints');
+    const checkpointDir = path.join(directory, 'ai-generation-checkpoints', 'unit-editor');
     const store = createGenerationCheckpointStore(checkpointDir);
     const launches = [];
     spawn.mockImplementation(() => {
@@ -145,7 +146,7 @@ test('resuming a saved generation refuses changed Codex skill assignments before
     const assistant = {id: 'cli', purpose: 'coding', provider: 'codex-cli', model: 'test-model'};
     settings.get.mockImplementation((key, fallback) => key === 'ai.coding' ? [assistant] : key === 'ai.codexSkills'
         ? [{enabled: true, assistantIds: ['cli'], content: '---\nname: new-skill\ndescription: New conventions\n---\nUse clear names.'}] : fallback);
-    const store = createGenerationCheckpointStore(path.join(directory, 'ai-generation-checkpoints'));
+    const store = createGenerationCheckpointStore(path.join(directory, 'ai-generation-checkpoints', 'unit-editor'));
     const saved = store.create({workspaceId: 'skills-resume', workspaceFiles: [], prompt: 'Build helpers', requirements: 'Build helpers', sdkFingerprint: 'test'});
     await store.save({...saved, codexSkillFingerprint: 'old-selection'});
     registerAiCodingAgentHandlers();
@@ -510,7 +511,7 @@ test.each([false, true])('Codex rechecks local-only before a JSON fallback spawn
 test('a Codex process returning no answer leaves its wrapped failure locked on restart', async () => {
     const directory = await fs.mkdtemp(path.join(os.tmpdir(), 'fdo-cli-outcome-'));
     app.getPath.mockReturnValue(directory);
-    const store = createGenerationCheckpointStore(path.join(directory, 'ai-generation-checkpoints'));
+    const store = createGenerationCheckpointStore(path.join(directory, 'ai-generation-checkpoints', 'unit-editor'));
     const assistant = {id: 'cli-empty', provider: 'codex-cli', model: 'fixture'};
     settings.get.mockImplementation((key, fallback) => key === 'ai.coding' ? [assistant] : fallback);
     resolveCodexCliInvocation.mockResolvedValue({command: '/fdo/codex', args: [], native: true,

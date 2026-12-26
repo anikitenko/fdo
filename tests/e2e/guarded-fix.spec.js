@@ -14,11 +14,15 @@ const suite="import test from 'node:test';\nimport assert from 'node:assert/stri
     "import {sum} from './sum';\nimport {expected} from './helper';\ntest('sum',()=>assert.equal(sum(2,3),expected));";
 const protectedFiles={'/sum.test.ts':suite,'/helper.ts':helper,'/fixtures/expected.ts':expected};
 
-async function fixture(run) {
-    const app=await launchElectronApp(electron,{isolatedUserDataDir:true});
-    try {
-        const home=await app.firstWindow();
-        const root=await app.evaluate(({app})=>{
+function savedTask(root,id) {
+    const fs=require('node:fs'), path=require('node:path');
+    const directory=path.join(root,'core-gateway','tasks');
+    return fs.readdirSync(directory).filter(name=>name.endsWith('.json'))
+        .map(name=>JSON.parse(fs.readFileSync(path.join(directory,name))).data).find(row=>row?.id===id);
+}
+
+async function scriptedProvider(app) {
+    return app.evaluate(({app})=>{
             globalThis.posts=[];
             globalThis.fetch=async(url,init)=>{
                 if(String(url).endsWith('/api/show')) return Response.json({capabilities:['completion']});
@@ -31,6 +35,24 @@ async function fixture(run) {
             };
             return app.getPath('userData');
         });
+}
+
+async function openEditor(app, name, fresh) {
+    const home=await app.firstWindow();
+    const opening=app.waitForEvent('window');
+    await home.evaluate(({name,fresh})=>window.electron.system.openEditorWindow({name,...(fresh && {template:'blank'})}),{name,fresh});
+    const page=await opening;
+    await page.waitForFunction(()=>window.__editorTestApi?.getState().nodeModulesLoading===false &&
+        window.__editorTestApi.getState().workspaceTreeIds.includes('/index.ts'));
+    return page;
+}
+
+async function fixture(run) {
+    const initial=await launchElectronApp(electron,{isolatedUserDataDir:true});
+    let app=initial;
+    try {
+        const home=await app.firstWindow();
+        const root=await scriptedProvider(app);
         const settings=new Conf({cwd:root,configName:'settings',encryptionKey:'FDO-APPLICATION'});
         const assistantId=await home.evaluate(async()=>{
             const ai=window.electron.settings.ai;
@@ -38,12 +60,8 @@ async function fixture(run) {
                 defaultThinkingMode:'off',apiKey:'',baseUrl:'http://127.0.0.1:11434',contextLength:65536});
             return (await ai.getAssistants()).find(a=>a.name==='Offline').id;
         });
-        const opening=app.waitForEvent('window');
-        await home.evaluate(()=>window.electron.system.openEditorWindow({name:'Guarded sum',template:'blank'}));
-        const page=await opening;
-        await page.waitForFunction(()=>window.__editorTestApi?.getState().nodeModulesLoading===false &&
-            window.__editorTestApi.getState().workspaceTreeIds.includes('/index.ts'));
-        const files=await page.evaluate(input=>{
+        let page=await openEditor(app,'Guarded sum',true);
+        const seed=()=>page.evaluate(input=>{
             const api=window.__editorTestApi;
             api.deleteFile('/SKILL.md');
             for(const [path,content] of Object.entries(input)) api.createFile(path,content);
@@ -52,29 +70,51 @@ async function fixture(run) {
             return api.getState().workspaceTreeIds.map(path=>({path,content:api.getFileContent(path)}))
                 .filter(f=>typeof f.content==='string' && f.path.startsWith('/'));
         },{'/sum.ts':original,...protectedFiles});
-        const send=async(path,content,plan=false,paths=[path])=>{
-            await app.evaluate((_,answer)=>{globalThis.answer=answer;},{path,content});
-            return page.evaluate(async({path,plan,files,assistantId,paths})=>{
+        const files=await seed();
+        const send=async(path,content,plan=false,paths=[path],extra={},decision)=>{
+            await app.evaluate((_,answer)=>{globalThis.answer=answer;},decision==='cancel' ? {developerDecisions:[{question:'Which warning should users see?',options:['Short','Detailed']}]} : {path,content});
+            return page.evaluate(async({path,plan,files,assistantId,paths,extra,decision})=>{
                 const agent=window.electron.aiCodingAgent;
                 const requestId=crypto.randomUUID();
                 const off=agent.on.streamDelta(msg=>{
+                    if (msg.requestId===requestId && msg.type==='developer-decision' && decision==='cancel')
+                        agent.cancelRequest({requestId});
+                    if(msg.requestId===requestId && msg.type==='developer-decision' && decision==='answer') {
+                        const answer='Detailed';
+                        agent.answerDecision({requestId,decisionId:msg.decisionId,answers:[answer],
+                            selections:[{id:msg.questionIds[0],option:1,answer,paths:[]}]});
+                    }
                     if(msg.type==='repair-guard' && msg.requestId===requestId)
                         agent.gatewayTask({op:'confirmRepairStep',requestId,nonce:msg.nonce,valid:true});
                 });
-                const data={requestId,assistantId,workspaceId:'sandbox_guarded',snapshot:'s',workspaceFiles:files,
+                const data={requestId,assistantId,workspaceId:'sandbox_guarded-sum',snapshot:'s',workspaceFiles:files,
                     repairTask:{request:'Fix the sum'},guardedRepair:true,repairPolicy:[{retry:false}]};
                 try {
-                    return await (plan ? agent.planCode({...data,prompt:'Fix the sum',repairPaths:paths}) :
+                    return await (plan ? agent.planCode({...data,prompt:'Fix the sum',repairPaths:paths,...extra}) :
                         agent.fixCode({...data,error:'Fix the sum',code:files.find(f=>f.path===path).content,
                             language:'typescript',targetFilePath:path}));
                 } finally { off?.(); }
-            },{path,plan,files,assistantId,paths});
+            },{path,plan,files,assistantId,paths,extra,decision});
         };
         const posts=()=>app.evaluate(()=>globalThis.posts.length);
-        await run({page,app,send,posts,settings,files});
+        const restart=async(fresh=false)=>{
+            await app.evaluate(({BrowserWindow})=>{
+                for(const win of BrowserWindow.getAllWindows()) if(win.__fdoEditorWindow) win.destroy();
+            });
+            await app.close();
+            app=await launchElectronApp(electron,{isolatedUserDataDir:true,env:{FDO_E2E_USER_DATA_DIR:root,FDO_E2E_LIVE_AI:'0'}});
+            await scriptedProvider(app);
+            page=await openEditor(app,'Guarded sum',fresh);
+            if(fresh) await seed();
+            return page;
+        };
+        await run({page,app,send,posts,settings,files,home,assistantId,root,restart});
         for(const [path,value] of Object.entries(protectedFiles))
             expect(await page.evaluate(p=>window.__editorTestApi.getFileContent(p),path)).toBe(value);
-    } finally {await closeElectronApp(app);}
+    } finally {
+        if(app!==initial) await closeElectronApp(app);
+        await closeElectronApp(initial);
+    }
 }
 
 test('guarded Fix charges the initial POST and requires comparable evidence',async()=>{
@@ -111,7 +151,7 @@ test('guarded Fix charges the initial POST and requires comparable evidence',asy
         expect(repair.usage).toMatchObject({requests:1,dispatch:{number:1,status:'completed',outcome:'response',id:repair.capturedDispatch}});
         expect(repair.completed).toEqual([{path:'/sum.ts',content:correct}]);
         expect(await posts()-before).toBe(2);
-        const command={op:'validate',token:good.repairToken,workspaceId:'sandbox_guarded',snapshot:'s',
+        const command={op:'validate',token:good.repairToken,workspaceId:'sandbox_guarded-sum',snapshot:'s',
             workspaceFiles:files,repairPolicy:[{retry:false}],proposal:repair.completed,
             requirements:{requiredInteractionPaths:[],requiredTestRuns:[]},reviewRevision:repair.flow.presented.revision};
         for(const patch of [{reviewRevision:'stale'},{proposal:[{path:'/sum.ts',content:wrong}]},
@@ -197,5 +237,121 @@ for(const valid of [false,true]) test('direct Fix Review · '+(valid?'one approv
         const evidence={posts:await posts(),writes:(await version())-before,verification,dispatch:usage.dispatch,
             presented:flow.presented,rejected:flow.rejected,execution:history.attempts[0].executed};
         await recordEvidence(test.info(),evidence);
+    });
+});
+
+test('linked checkpoint survives another task and a lost token',async()=>{
+    test.setTimeout(90000);
+    await fixture(async({send,posts,page,settings,app,root})=>{
+        settings.set('ai.codingRecoveryLimits',{maxRequests:2});
+        const submit=(issueAttempt,extra={})=>send('/sum.ts',correct,true,['/sum.ts'],{issueAttempt,...extra});
+        const first=await submit('attempt-A');
+        expect(first.error).toBeUndefined();
+        const before=await repairCheckpoint(app);
+        const second=await submit('attempt-B');
+        expect(second.error).toBeUndefined();
+        const again=await submit('attempt-A');
+        console.log('Linked recovery',JSON.stringify({A:first.repairToken,B:second.repairToken,reopened:again.repairToken,
+            posts:await posts(),dispatch:before.repair.usage.dispatch.id,candidate:before.repair.history.best.candidate}));
+        expect(again.repairToken.id).toBe(first.repairToken.id);
+        const after=savedTask(root,first.repairToken.id);
+        expect(after.repair.history).toEqual(before.repair.history);
+        expect(after.repair.usage).toEqual(before.repair.usage);
+        expect(after.repair.usage).toMatchObject({requests:1,maxRequests:2});
+        expect(again.repairReport.presented).toEqual(first.repairReport.presented);
+        expect((await submit('attempt-A',{repairTask:{resume:first.repairToken}})).success).toBe(false);
+        const retire=token=>page.evaluate(token=>window.electron.aiCodingAgent.gatewayTask({
+            op:'retire',workspaceId:'sandbox_guarded-sum',issueAttempt:'attempt-A',token,
+        }),token);
+        const other=savedTask(root,second.repairToken.id);
+        expect((await retire(first.repairToken)).success).toBe(false);
+        expect((await retire(again.repairToken)).success).toBe(true);
+        expect((await submit('attempt-A')).error).toMatch(/retired/);
+        expect(savedTask(root,first.repairToken.id)).toMatchObject({retired:true,id:first.repairToken.id});
+        expect(savedTask(root,second.repairToken.id)).toEqual(other);
+        expect(await posts()).toBe(2);
+        expect(await page.evaluate(()=>window.__editorTestApi.getFileContent('/sum.ts'))).toBe(original);
+    });
+});
+
+test('gateway checkpoint operations require the owning editor generation',async()=>{
+    await fixture(async({page,send,files,home,posts})=>{
+        const result=await send('/sum.ts',correct);
+        expect(result.error).toBeUndefined();
+        const input={workspaceId:'sandbox_guarded-sum',workspaceFiles:files,snapshot:'s',repairPolicy:[{retry:false}]};
+        const inspect=(window,data)=>window.evaluate(input=>window.electron.aiCodingAgent.gatewayTask({...input,op:'inspect'}),data);
+        expect((await inspect(page,input)).value.id).toBe(result.repairToken.id);
+        expect((await inspect(home,input)).success).toBe(false);
+        const foreign={...input,workspaceId:'sandbox_other'};
+        expect((await inspect(page,foreign)).success).toBe(false);
+        const blocked=await page.evaluate(async data=>{
+            const agent=window.electron.aiCodingAgent;
+            return Promise.all([agent.gatewayTask({...data,op:'discard'}),agent.getGenerationCheckpoint(data),
+                agent.discardGenerationCheckpoint({...data,id:null}),agent.planCode({...data,requestId:crypto.randomUUID(),
+                    checkpointId:'lost',recoveryMode:'resume',prompt:'Resume generation'})]);
+        },{...foreign,token:result.repairToken});
+        expect(blocked.every(r=>r.success===false)).toBe(true);
+        expect((await inspect(page,input)).value.id).toBe(result.repairToken.id);
+        expect(await posts()).toBe(1);
+    });
+});
+
+test('a fresh same-name workspace cannot recover or discard the preceding generation',async()=>{
+    test.setTimeout(90000);
+    await fixture(async({send,posts,files,restart,app,root})=>{
+        const first=await send('/sum.ts',correct);
+        const before=await repairCheckpoint(app);
+        const page=await restart(true);
+        const input={workspaceId:'sandbox_guarded-sum',workspaceFiles:files,snapshot:'s',repairPolicy:[{retry:false}]};
+        const command=(op)=>page.evaluate(data=>window.electron.aiCodingAgent.gatewayTask(data),
+            {...input,op,token:first.repairToken});
+        expect(await command('inspect')).toMatchObject({success:true,value:null});
+        expect((await command('resume')).success).toBe(false);
+        await command('discard');
+        expect(savedTask(root,before.id)).toEqual(before);
+        expect(await posts()).toBe(0);
+        const second=await send('/sum.ts',correct);
+        expect(second.success).toBe(true);
+        expect(second.repairToken.id).not.toBe(before.id);
+        expect((await command('inspect')).value.id).toBe(second.repairToken.id);
+        expect((await command('discard')).success).toBe(false);
+        expect(savedTask(root,before.id)).toEqual(before);
+        expect(await posts()).toBe(1);
+        expect(await page.evaluate(()=>window.__editorTestApi.getFileContent('/sum.ts'))).toBe(original);
+    });
+});
+
+test('a cancelled linked question survives B and a process restart without a new allowance',async()=>{
+    test.setTimeout(90000);
+    await fixture(async({send,posts,settings,root,restart,app})=>{
+        settings.set('ai.codingRecoveryLimits',{maxRequests:2});
+        const submit=(issueAttempt,decision)=>send('/sum.ts',correct,true,['/sum.ts'],{issueAttempt},decision);
+        await submit('cancelled-A','cancel');
+        const before=await repairCheckpoint(app);
+        expect(before.repair.questions).toHaveLength(1);
+        expect(before.repair.usage.requests).toBe(1);
+        expect(before.answers).toEqual([]);
+        const second=await submit('independent-B');
+        expect(second.success).toBe(true);
+        expect(await posts()).toBe(2);
+        const page=await restart();
+        expect(await posts()).toBe(0);
+        const read=id=>savedTask(root,id);
+        expect(read(before.id)).toEqual(before);
+        const other=read(second.repairToken.id);
+        const result=await submit('cancelled-A','answer');
+        const after=read(before.id);
+        console.log('Restart',JSON.stringify({attempt:after.repair.issueAttempt,id:after.id,B:other.id,
+            first:before.repair.usage.dispatch.id,second:after.repair.usage.dispatch.id,
+            requests:after.repair.usage.requests,limit:after.repair.usage.maxRequests,
+            candidate:after.repair.history?.best?.candidate,attempts:after.repair.history?.total,error:result.error}));
+        expect(result.error).toBeUndefined();
+        expect(result.repairToken.id).toBe(before.id);
+        expect(read(other.id)).toEqual(other);
+        expect(after.answers).toEqual([{question:before.repair.questions[0].question,answer:'Detailed'}]);
+        expect(after.repair.history.total).toBe(1);
+        expect(after.repair.usage).toMatchObject({requests:2,maxRequests:2,dispatch:{number:2}});
+        expect(await posts()).toBe(1);
+        expect(await page.evaluate(()=>window.__editorTestApi.getFileContent('/sum.ts'))).toBe(original);
     });
 });

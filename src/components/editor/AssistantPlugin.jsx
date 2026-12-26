@@ -1,3 +1,4 @@
+import {decisionPayload} from '../../utils/ai/generation/repairDecision';
 import {AssistantInput} from './AssistantInput';
 import {FdoField} from '../common/FdoField';
 import {FdoCodeBlock} from '../common/FdoCodeBlock';
@@ -143,7 +144,7 @@ export default function AssistantPlugin({workspace, taskSection, taskActive, tas
         setWorking(true);
         try {
             const target = await checkName();
-            const saved = await agent.getGenerationCheckpoint({workspaceId: target.workspaceId, workspaceFiles: []});
+            const saved = await agent.getGenerationCheckpoint({newPlugin: true, workspaceId: target.workspaceId, workspaceFiles: []});
             if (!saved?.success) throw new Error(saved?.error || 'Cannot check saved progress.');
             setCheckpoint(saved.checkpoint);
             setRun({phase: 'preview', entries: [], target, recipient, request: pluginRequest(form, target.id)});
@@ -211,7 +212,7 @@ export default function AssistantPlugin({workspace, taskSection, taskActive, tas
                 await verify();
             }
             assertActive();
-            const saved = await agent.getGenerationCheckpoint({workspaceId: target.workspaceId, workspaceFiles: []});
+            const saved = await agent.getGenerationCheckpoint({newPlugin: true, workspaceId: target.workspaceId, workspaceFiles: []});
             assertActive();
             if (!saved.success) throw new Error('Could not verify the generation checkpoint.');
             setCheckpoint(saved.checkpoint);
@@ -261,7 +262,7 @@ export default function AssistantPlugin({workspace, taskSection, taskActive, tas
             });
             setRun(prev => ({...prev, phase: 'created', stage: 'Workspace created'}));
             if (checkpoint?.id) {
-                const result = await agent.discardGenerationCheckpoint({workspaceId: candidate.target.workspaceId, id: checkpoint.id});
+                const result = await agent.discardGenerationCheckpoint({newPlugin: true, workspaceId: candidate.target.workspaceId, id: checkpoint.id});
                 if (!result?.success) setError('Workspace saved. Its generation checkpoint could not be cleared.');
             }
         } catch (failure) {setError(failure.message);}
@@ -331,7 +332,7 @@ export default function AssistantPlugin({workspace, taskSection, taskActive, tas
             {checkpoint && <FdoButton disabled={working} onClick={async () => {
                 setWorking(true);
                 try {
-                    const result = await agent.discardGenerationCheckpoint({workspaceId: run.target.workspaceId, id: checkpoint.id});
+                    const result = await agent.discardGenerationCheckpoint({newPlugin: true, workspaceId: run.target.workspaceId, id: checkpoint.id});
                     if (!result.success) throw new Error(result.error);
                     setCheckpoint(null);
                 } catch (failure) {setError(failure.message);}
@@ -414,7 +415,7 @@ export default function AssistantPlugin({workspace, taskSection, taskActive, tas
         <RunApproval policy={policy} active={taskActive && taskVisible && !reviewRequired} onEdit={() => editPolicy(policy.value.mode === 'solo' ? 'Autonomy' : 'Collaboration')}/>
         {decision && <AiCodingDecisionDialog visible={taskVisible && taskActive} key={decision.decisionId} eventDocument={eventDocument} decision={decision}
             onAnswer={async answers => {
-                const result = await agent.answerDecision({requestId: decision.requestId, decisionId: decision.decisionId, answers});
+                const result = await agent.answerDecision(decisionPayload(decision, answers));
                 if (!result?.success) throw new Error(result?.error || 'Answer could not be submitted.');
                 setDecision(current => current === decision ? null : current);
             }} onStop={stop}/>}

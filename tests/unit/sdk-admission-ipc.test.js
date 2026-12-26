@@ -25,6 +25,7 @@ import {buildSdkEvidence} from '../../src/utils/ai/generation/codingEvidence';
 import * as knowledge from '../../src/utils/sdk/installedSdkKnowledge';
 import fixture from '../fixtures/ai/workspace-unchanged-return-repair.json';
 
+jest.mock('../../src/ipc/pluginIssues', () => ({boundGatewayWorkspace: () => ({generation:'unit-editor'})}));
 jest.mock('../../src/ipc/codingMemory', () => ({editorContextAccess: jest.fn()}));
 jest.mock('electron', () => ({dialog: {showMessageBox: jest.fn()}, ipcMain: {handle: jest.fn()}, app: {isPackaged: false, getAppPath: () => process.cwd()}}));
 // CI runs unit tests before packaging the desktop app.
@@ -248,7 +249,7 @@ test.each([
 function guardedPlan(current = () => true, issueAttempt, direct = false) {
     const fix = ipcMain.handle.mock.calls.find(([channel]) => channel === AiCodingAgentChannels.FIX_CODE)[1];
     const workspaceId = 'dispatch-' + ++sequence;
-    const file = join(temp, 'core-gateway', 'tasks', revisionOf(['editor', workspaceId]) + '.json');
+    const file = join(temp, 'core-gateway', 'tasks', revisionOf(['editor',workspaceId,'unit-editor',...(issueAttempt ? ['attempt',issueAttempt] : [])]) + '.json');
     const gateway = ipcMain.handle.mock.calls.find(([channel]) => channel === AiCodingAgentChannels.GATEWAY_TASK)[1];
     const sender = Object.assign(new EventEmitter(), {isDestroyed: () => false});
     const event = {sender, senderFrame: {isDestroyed: () => false, detached: false, send(channel, message) {
@@ -257,12 +258,12 @@ function guardedPlan(current = () => true, issueAttempt, direct = false) {
     const prompt = 'Repair reported compiler diagnostics:\n' + fixture.diagnostics;
     return {
         file, saved: () => JSON.parse(readFileSync(file)).data,
-        submit: resume => (direct ? fix : plan)(event, {
+        submit: (resume, attempt = issueAttempt) => (direct ? fix : plan)(event, {
             ...(direct && {targetFilePath:'/index.ts', code:source, language:'typescript', error:prompt}),
             requestId: 'dispatch-' + ++sequence, assistantId: assistant.id,
             workspaceId, snapshot: 'test', workspaceFiles: workspaceFiles.filter(f => !f.path.includes('test.')),
             repairPaths: ['/index.ts'], prompt, repairTask: resume ? {resume} : {request: prompt, findings: []},
-            issueAttempt, guardedRepair: true, repairPolicy: [{retry: true}]}),
+            issueAttempt:attempt, guardedRepair: true, repairPolicy: [{retry: true}]}),
     };
 }
 
@@ -289,6 +290,13 @@ test.each([[false,false],[true,false],[false,true]])('an interrupted Ollama POST
     writeFileSync(task.file, bytes);
     const original = sends[0];
     sends.length = 0;
+    if (lost) {
+        const other = await task.submit(undefined,'another-attempt');
+        expect(other.repairToken.id).not.toBe(id);
+        expect(sends).toHaveLength(1);
+        expect(readFileSync(task.file)).toEqual(bytes);
+        sends.length = 0;
+    }
     dialog.showMessageBox.mockResolvedValueOnce({response: 0});
     const stopped = await task.submit(lost ? undefined : {id, sequence});
     expect(sends.length).toBe(0);
@@ -584,7 +592,7 @@ function protectedRepair(replies, {retry=true, issueAttempt, routing, choose, di
         .map(([name,content])=>({path:'/'+name,content}));
     const context={workspaceId,workspaceFiles:files,snapshot:'before',repairPolicy:[{retry,
         ...(routing && {mode:routing.mode,secondary:freeRouter.id})}]};
-    const file=join(temp,'core-gateway','tasks',revisionOf(['editor',workspaceId])+'.json');
+    const file=join(temp,'core-gateway','tasks',revisionOf(['editor',workspaceId,'unit-editor',...(issueAttempt ? ['attempt',issueAttempt] : [])])+'.json');
     const saved=()=>JSON.parse(readFileSync(file)).data;
     const sends=[];
     const local=globalThis.fetch;

@@ -4,7 +4,7 @@ import os from 'node:os';
 import path from 'node:path';
 import {BrowserWindow, ipcMain} from 'electron';
 import {PLUGIN_ISSUE_ERROR, PLUGIN_ISSUE_IPC, pluginIssueEditorIdentity} from '../../src/utils/persistence/pluginIssueContract';
-import {bindPluginIssues, registerPluginIssues} from '../../src/ipc/pluginIssues';
+import {bindPluginIssues, boundGatewayWorkspace, registerPluginIssues} from '../../src/ipc/pluginIssues';
 import {resolvePluginIssueDraftGeneration} from '../../src/utils/persistence/pluginIssueDraftGeneration';
 
 jest.mock('electron', () => ({
@@ -222,4 +222,30 @@ test('reopening a bound plugin restores issues and never implies a provider requ
     const issues = listed.issues || listed;
     expect(issues).toEqual(expect.arrayContaining([expect.objectContaining({id: created.id, title: issueTitle})]));
     expect(JSON.stringify(listed)).not.toMatch(/provider|dispatch|openai|codex/i);
+});
+
+test('gateway scopes follow the editor frame and installed or fresh draft generation', () => {
+    const a = bindWindow('/installed/first');
+    const b = bindWindow('/installed/second');
+    const other = bindWindow('/installed/cost','cost');
+    const draft = bindWindow(null);
+    const select = (event, workspace='sandbox_rose', preview=false) => {
+        BrowserWindow.fromWebContents.mockReturnValue(event.win);
+        return boundGatewayWorkspace(event,workspace,preview).generation;
+    };
+    const generation = select(a);
+    expect(select(a,'sandbox_rose',true)).toBe(generation);
+    expect(select(b)).not.toBe(generation);
+    expect(select(bindWindow('/installed/first'))).toBe(generation);
+    expect(()=>select(other)).toThrow(/desktop editor/);
+    expect(()=>select({...a,senderFrame:{...a.senderFrame}})).toThrow(/desktop editor/);
+    expect(select(other,'sandbox_rose',true)).not.toBe(generation);
+    const bindDraft = key => {
+        bindPluginIssues(draft.win, draft.senderFrame.url, null, 'Rose', key);
+        return select(draft);
+    };
+    const original = bindDraft('first');
+    expect(bindDraft('first')).toBe(original);
+    expect(bindDraft('second')).not.toBe(original);
+    expect(original).not.toBe(generation);
 });

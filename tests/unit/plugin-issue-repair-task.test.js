@@ -465,7 +465,7 @@ test('inspectable attempts prefer the active or latest linked repair', () => {
     expect(pluginIssueNeedsFreshBrief({...issue, status: 'needs_review'})).toBe(false);
 });
 
-test('a Gateway developer question during planCode stays visible until it is answered', async () => {
+test.each([false,true])('Gateway collects distinct answers before submission (batch: %s)', async batch => {
     const listeners = [];
     let finish;
     const planCode = jest.fn(({requestId}) => new Promise(resolve => {
@@ -478,7 +478,8 @@ test('a Gateway developer question during planCode stays visible until it is ans
             requestId,
             type: 'developer-decision',
             decisionId: 'q1',
-            questions: [{question: 'Keep whole-number sums unchanged?', options: ['Yes', 'No']}],
+            questions: [{question: 'Keep whole-number sums unchanged?', options: ['Yes', 'No']},
+                ...(batch ? [{question:'Show rounding warnings?',options:['Yes','No']}] : [])],
         }));
     }));
     const answerDecision = jest.fn(async () => {
@@ -513,8 +514,15 @@ test('a Gateway developer question during planCode stays visible until it is ans
     expect(live.snapshot().progress).toBe('Waiting for your answer');
     const answered = await live.answer('Yes');
     expect(answered.ok).toBe(true);
-    expect(answerDecision).toHaveBeenCalledWith(expect.objectContaining({decisionId: 'q1', answers: ['Yes']}));
+    if (batch) {
+        expect(answerDecision).not.toHaveBeenCalled();
+        expect(live.snapshot().pendingQuestion.question).toBe('Show rounding warnings?');
+        expect((await live.answer('No')).ok).toBe(true);
+    }
+    const answers=batch ? ['Yes','No'] : ['Yes'];
+    expect(answerDecision).toHaveBeenCalledWith(expect.objectContaining({decisionId:'q1',answers}));
     await started;
+    expect(live.snapshot().answers.map(row=>row.answer)).toEqual(answers);
     expect(live.snapshot().status).toBe('needs_review');
     expect(live.snapshot().writes).toBe(0);
 });
@@ -697,4 +705,67 @@ test('a discarded final attempt persists evidence without a resumable proposal',
     expect(controller.needsYou()[0].action).toBe('View execution');
     expect((await controller.resume()).ok).toBe(false);
     expect(gateway.send).toHaveBeenCalledTimes(1);
+});
+
+test('partial decisions survive reload without sending, reject old answers and stop without widening scope', async () => {
+    const {controller, gateway, issue, clients, store, attempt} = setup();
+    const answerDecision = jest.fn().mockResolvedValue({success:false,error:'Stale approval'});
+    window.electron = {aiCodingAgent:{answerDecision}};
+    const questions = [
+        {question:'Which label should users see?',options:['Short','Full']},
+        {question:'Also change /extra.ts?',options:['Yes','No'],availablePaths:['/extra.ts'],repairPathsByOption:[['/extra.ts'],[]]},
+    ];
+    const sends = [];
+    gateway.send = request => new Promise(resolve => {
+        sends.push(resolve);
+        request.onDecision({requestId:request.requestId,decisionId:'batch-'+sends.length,
+            questions,questionIds:['label','scope']});
+    });
+    const start = controller.start({issue,attempt,files,brief:{title:'Repair #1',brief:'Fix'}});
+    await waitForQuestion(controller);
+    const choice = {decisionId:'batch-1',id:'label',paths:[]};
+    expect((await controller.answer('Full',choice)).ok).toBe(true);
+    expect(store.load(attempt.id).decisionDraft.answers).toEqual(['Full']);
+    expect(answerDecision).not.toHaveBeenCalled();
+    const restored = createPluginIssueRepairController({pluginKey:'rose',workspace:'sandbox_rose',
+        client:clients.client,store,gateway,files});
+    restored.restoreInterrupted({boot:true});
+    expect(restored.snapshot().waitingDecision).toBeNull();
+    expect(sends).toHaveLength(1);
+    const resume = restored.resume({files});
+    await waitForQuestion(restored);
+    expect(restored.snapshot().pendingQuestion.question).toBe(questions[1].question);
+    const scope = {decisionId:'batch-2',id:'scope',paths:['/extra.ts']};
+    for (const stale of [choice,{...scope,paths:[]},{...scope,id:'label'}])
+        expect((await restored.answer('Yes',stale)).ok).toBe(false);
+    expect(answerDecision).not.toHaveBeenCalled();
+    expect((await restored.answer('Yes',scope)).ok).toBe(false);
+    expect(answerDecision).toHaveBeenCalledWith(expect.objectContaining({answers:['Full','Yes']}));
+    expect(restored.snapshot().answers || []).toEqual([]);
+    expect(restored.snapshot().pendingQuestion.question).toBe(questions[1].question);
+    await restored.stop();
+    expect((await restored.answer('Yes',scope)).ok).toBe(false);
+    expect(answerDecision).toHaveBeenCalledTimes(1);
+    expect(restored.snapshot().scope).not.toContain('/extra.ts');
+    expect(restored.snapshot().writes).toBe(0);
+    for (const done of sends) done({cancelled:true});
+    await Promise.all([start,resume]);
+});
+
+test('retirement requires the saved revision and clears partial work only after host success',async()=>{
+    const {controller,gateway,store,clients,issue,attempt}=setup({failAt:2});
+    const send=gateway.send.bind(gateway);
+    const checkpointToken={id:'saved-task',sequence:7};
+    gateway.send=async request=>({...await send(request),checkpointToken});
+    gateway.retire=jest.fn().mockRejectedValueOnce(Error('Saved revision changed')).mockResolvedValueOnce({});
+    await controller.start({issue,attempt,files,prompt:'Repair'});
+    const latest=clients.client.snapshot().find(item=>item.id===issue.id);
+    const saved=store.load(attempt.id);
+    expect(saved.checkpointToken).toEqual(checkpointToken);
+    expect(saved.proposal.length).toBeGreaterThan(0);
+    expect((await controller.retire(latest)).ok).toBe(false);
+    expect(gateway.retire).toHaveBeenCalledWith('sandbox_rose',attempt.id,checkpointToken);
+    expect(store.load(attempt.id)).toEqual(saved);
+    expect((await controller.retire(latest)).ok).toBe(true);
+    expect(store.load(attempt.id)).toMatchObject({status:'revised',reviewToken:null,proposal:null,completed:[],writeAuthority:false});
 });

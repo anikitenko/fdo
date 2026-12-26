@@ -1,4 +1,5 @@
-import React, {useState} from 'react';
+import React from 'react';
+import LinkedRepairQuestion from './LinkedRepairQuestion';
 import {FdoDisclosure} from '../common/FdoDisclosure';
 import {FdoActionBar} from '../common/FdoActionBar';
 import {FdoButton} from '../common/FdoControls';
@@ -23,7 +24,6 @@ export default function PluginIssueRepairTask({
     onReviewProposal,
     blocked,
 }) {
-    const [answer, setAnswer] = useState('');
     const history = run?.history || [];
 
     if (blocked) {
@@ -84,16 +84,7 @@ export default function PluginIssueRepairTask({
             <p>{run.error.nextStep}</p>
             {run.error.kind !== 'guide' && <p>Workspace writes: {run.writes || 0}.</p>}
         </FdoNotification>}
-        {run.pendingQuestion && <div className={styles.question}>
-            <p>{run.pendingQuestion.question}</p>
-            <label>
-                Your answer
-                <input value={answer} onChange={event => setAnswer(event.target.value)}/>
-            </label>
-            <FdoButton primary disabled={!answer.trim()} onClick={() => {onAnswer?.(answer.trim()); setAnswer('');}}>
-                Submit answer
-            </FdoButton>
-        </div>}
+        {run.pendingQuestion && onAnswer && <LinkedRepairQuestion run={run} onAnswer={onAnswer}/>}
         {!applied && run.status === 'needs_review' && <FdoNotification intent="warning">
             The proposal is staged for Needs review. A provider response or passed build cannot close this issue.
         </FdoNotification>}

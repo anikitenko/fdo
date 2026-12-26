@@ -14,6 +14,7 @@ export function answerPaths(question, answer) {
         const tail = answer.slice(position + path.length);
         if (/^[\w/-]|^\.\w/.test(tail)) return false;
         const clause = answer.slice(0, position).split(/[.!?]\s|\n/).pop() + tail.split(/[.!?]\s|\n/)[0];
+        if (!/\b(?:edit|modify|update|change|add|include|included|extend|touch|patch|reissue|wire|fix|repair|write to)\b/i.test(clause)) return false;
         return !/\b(?:not|never|without|exclude|omit|read.only|unchanged|except|skip|only read|reference only|don[’']t|mustn[’']t|shouldn[’']t)\b/i.test(clause);
     });
 }
@@ -23,4 +24,16 @@ export class RepairOrderChanged extends Error {
         super('Developer updated the repair order');
         this.paths = paths;
     }
+}
+
+// Echo each host-issued identity with the selected option (or custom text)
+// and its visible scope. The host recomputes these from its pending batch.
+export function decisionPayload({requestId, decisionId, questionIds, questions}, answers) {
+    const payload = {requestId, decisionId, answers};
+    if (questionIds) payload.selections = questions.map((question, index) => {
+        const answer = answers[index].trim();
+        return {id: questionIds[index], option: question.options.indexOf(answer), answer,
+            paths: answerPaths(question, answer)};
+    });
+    return payload;
 }

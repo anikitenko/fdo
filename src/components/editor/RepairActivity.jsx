@@ -5,8 +5,7 @@ import {FdoElapsedTime} from '../common/FdoActivityTimer';
 import {FdoActionBar} from '../common/FdoActionBar';
 import {FdoDisclosure} from '../common/FdoDisclosure';
 import {FdoNotification} from '../common/FdoFeedback';
-import {FdoField} from '../common/FdoField';
-import {AssistantInput} from './AssistantInput';
+import LinkedRepairQuestion from './LinkedRepairQuestion';
 import {RepairChecks} from './RepairChecks';
 import {lastMeasurement,repairAction,workspaceState} from './utils/repairPresentation';
 import * as s from './RepairActivity.module.css';
@@ -24,7 +23,6 @@ function Clock({elapsed,started}) {
 
 export function RepairActivity({run,report,title,running,elapsed,applied,closed,historical,stale,
     onExecution,onReview,onPause,onStop,onResume,onBack,onContext,onAnswer,onDiscard,onFresh,waiting}) {
-    const [answer,setAnswer]=useState('');
     const lastFocus=React.useRef(null);
     const status=React.useRef(null);
     // Resume and Pause can disappear while focused. Announce the new state
@@ -46,9 +44,7 @@ export function RepairActivity({run,report,title,running,elapsed,applied,closed,
     const state=workspaceState({report,closed,applied,historical,stale:stale || run?.stale});
     const inspect=!running && !question && !!onReview && !run?.stale;
     const primary=run?.noProposal ? <FdoButton primary data-repair-execution="" onClick={onExecution}>View execution</FdoButton> :
-        question && onAnswer ? <FdoButton primary disabled={!answer.trim()} onClick={()=>{
-        onAnswer(answer.trim()); setAnswer('');
-    }}>Submit answer</FdoButton> : run?.stale ? <FdoButton primary onClick={onFresh}>Start fresh brief</FdoButton> :
+        run?.stale ? <FdoButton primary onClick={onFresh}>Start fresh brief</FdoButton> :
         resume && onResume ? <FdoButton primary onClick={()=>onResume({reviewGuide:run.error?.kind==='guide'})}>
             {run.error?.kind==='guide' ? 'Review SKILL.md and resume' : 'Resume'}</FdoButton> :
         inspect ? <FdoButton primary onClick={onReview}>{applied || closed ? 'Open review' : 'Review changes'}</FdoButton> : null;
@@ -74,9 +70,7 @@ export function RepairActivity({run,report,title,running,elapsed,applied,closed,
         {run?.noProposal && <FdoNotification intent="warning">
             Inspect the failed checks, then return to issue #{issue} to start a fresh brief.
         </FdoNotification>}
-        {question && onAnswer && <FdoField label={question.question}>
-            <AssistantInput as="textarea" rows={2} value={answer} placeholder="Your answer" onChange={e=>setAnswer(e.target.value)}/>
-        </FdoField>}
+        {question && onAnswer && <LinkedRepairQuestion run={run} onAnswer={onAnswer}/>}
         <FdoActionBar label="Repair actions" primary={primary}>
             {!run?.noProposal && <FdoButton data-repair-execution="" onClick={onExecution}>View execution</FdoButton>}
             {running && onPause && <FdoButton disabled={run?.pauseRequested} onClick={onPause}>Pause</FdoButton>}

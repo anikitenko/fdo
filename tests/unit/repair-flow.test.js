@@ -73,8 +73,9 @@ test.each([false,true])('checks and corrects on isolated bytes before Review, li
     expect(result.report.decisions.map(row=>row.observation)).toMatchObject([
         {passed:13,total:16,discarded:false},{passed:16,total:16,discarded:false},
     ]);
-    expect(inspect().history.total).toBe(2);
-    expect(inspect().applying).toBe(false);
+    const saved = linked ? store().inspect(['editor','rose','attempt','a1']).repair : inspect();
+    expect(saved.history.total).toBe(2);
+    expect(saved.applying).toBe(false);
     expect(JSON.stringify(files)).toBe(original);
     if (!linked) {
         expect(()=>repairCommand(store(),{...ctx,files:[...files,...proposal(1)]},{op:'validate',token:job.token,

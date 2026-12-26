@@ -140,6 +140,7 @@ test('a first observation is only a reference, then a weaker candidate cannot di
 
 test('a linked attempt only accepts the exact approved issue and proposal, without apply authority',()=>{
     const issueAttempt='linked-1';
+    store().discard(owner, token);
     const job=openRepair(store(),context,{...options,issueAttempt});
     job.checkpoint({completed:proposalFor(13),pending:[]});
     token=job.token;
@@ -147,7 +148,7 @@ test('a linked attempt only accepts the exact approved issue and proposal, witho
     expect(()=>call('issueEvidence',{...prepare(13),issueAttempt:'older'})).toThrow(/linked issue/);
     expect(()=>call('issueEvidence',{...prepare(15),issueAttempt})).toThrow(/proposal changed/);
     call('issueEvidence',{...prepare(13),issueAttempt});
-    expect(inspect().repair.history.best.files).toEqual(proposalFor(13));
+    expect(store().inspect([...owner,'attempt',issueAttempt]).repair.history.best.files).toEqual(proposalFor(13));
     expect(()=>call('apply',{...prepare(13),issueAttempt})).toThrow(/linked issue/);
 });
 
@@ -249,4 +250,93 @@ test('a first regression retains the workspace baseline and cannot become a resu
     expect(()=>call('resume')).toThrow(/fresh repair/);
     expect(()=>call('apply',prepare(6))).toThrow(/candidate changed/);
     expect(observe(13).verdict).toBe('improved');
+});
+
+test('linked A survives B, token loss and a store restart without replacing the standalone task', () => {
+    const ctx = {...context, generation:'generation-a'};
+    const open = (issueAttempt, fields = {}) => openRepair(store(), ctx, {...options, issueAttempt, ...fields});
+    const standalone = open();
+    const a = open('attempt-a');
+    const stale = a.token;
+    a.checkpoint({completed:proposalFor(13), pending:[]});
+    a.save({usage:{started:['step'], requests:2, maxRequests:3, tokens:1800, cost:0.12, elapsed:750}});
+    const evidence = repairCommand(store(),ctx,{op:'issueEvidence',token:a.token,issueAttempt:'attempt-a',...prepare(13)});
+    const b = open('attempt-b');
+    const resumed = open('attempt-a');
+    expect(resumed.token.id).toBe(a.token.id);
+    expect(resumed.token.sequence).toBe(evidence.sequence+1);
+    expect(resumed.record.repair.history.best.files).toEqual(proposalFor(13));
+    expect(resumed.record.repair.usage).toMatchObject({requests:2,maxRequests:3,tokens:1800});
+    expect(()=>open('attempt-a',{resume:stale})).toThrow(/changed/);
+    expect(()=>open('attempt-a',{request:'Something else'})).toThrow(/changed/);
+    expect(()=>open('attempt-b',{resume:resumed.token})).toThrow(/changed/);
+    expect(()=>openRepair(store(),{...ctx,generation:'generation-b'},{...options,issueAttempt:'attempt-a',resume:resumed.token})).toThrow();
+    expect(()=>repairCommand(store(),ctx,{op:'retire',issueAttempt:'attempt-a',token:stale})).toThrow();
+    repairCommand(store(),ctx,{op:'retire',issueAttempt:'attempt-a',token:resumed.token});
+    expect(()=>open('attempt-a')).toThrow(/retired/);
+    expect(open('attempt-b',{resume:b.token}).token.id).toBe(b.token.id);
+    expect(repairCommand(store(),ctx,{op:'inspect'}).id).toBe(standalone.token.id);
+});
+
+test('migrate the old workspace slot only with a matching generation and keep its CAS token', () => {
+    const issueAttempt='legacy-link';
+    const original=inspect();
+    const legacy=store().save(owner,{...original,repair:{...original.repair,issueAttempt}},original);
+    const ctx={...context,generation:'bound',ownsAttempt:id=>id===issueAttempt};
+    const resume={...options,issueAttempt,resume:{id:legacy.id,sequence:legacy.sequence}};
+    expect(()=>openRepair(store(),{...ctx,ownsAttempt:()=>false},resume)).toThrow(/generation/);
+    expect(inspect()).toEqual(legacy);
+    const migrated=openRepair(store(),ctx,resume);
+    expect(migrated.record.id).toBe(legacy.id);
+    expect(migrated.record.sequence).toBe(legacy.sequence+1);
+    expect(migrated.record.repair).toEqual(legacy.repair);
+    expect(inspect()).toBeNull();
+    expect(()=>openRepair(store(),ctx,resume)).toThrow(/changed/);
+});
+
+test('a failed migration or answer save does not replace the authoritative revision', () => {
+    const issueAttempt='legacy-save';
+    const previous=inspect();
+    const questions=[{question:'Which output?',options:['Short','Detailed']}];
+    const original=store().save(owner,{...previous,repair:{...previous.repair,issueAttempt,questions}},previous);
+    const ctx={...context,generation:'bound',ownsAttempt:()=>true};
+    const resume=()=>openRepair(store(),ctx,{...options,issueAttempt});
+    const deny=()=>jest.spyOn(fs,'renameSync').mockImplementationOnce(()=>{throw Error('Full disk');});
+    const failMigration=deny();
+    try { expect(resume).toThrow(/Full disk/); } finally { failMigration.mockRestore(); }
+    expect(inspect()).toEqual(original);
+    const job=resume();
+    const before=job.record;
+    const failAnswer=deny();
+    try { expect(()=>job.accept(['Short'])).toThrow(/Full disk/); } finally { failAnswer.mockRestore(); }
+    expect(job.record).toEqual(before);
+    job.accept(['Detailed']);
+    expect(resume().record.answers).toEqual([{question:'Which output?',answer:'Detailed'}]);
+});
+
+test('expiry erases the draft without renewing that attempt or blocking other tasks', () => {
+    const ctx={...context,generation:'bound'};
+    const attempt={...options,issueAttempt:'expired-a'};
+    const job=openRepair(store(),ctx,attempt);
+    job.checkpoint({completed:proposalFor(13),pending:[]});
+    const later=createCoreTaskStore(directory,()=>Date.now()+8*86400000);
+    later.prune();
+    expect(()=>openRepair(later,ctx,attempt)).toThrow();
+    expect(fs.readdirSync(directory).map(file=>fs.readFileSync(path.join(directory,file),'utf8')).join('')).not.toContain('n = 13');
+    expect(openRepair(later,ctx,{...options,issueAttempt:'new-b'}).token.id).not.toBe(job.token.id);
+    expect(()=>openRepair(later,ctx,attempt)).toThrow();
+});
+
+test('only a failed guide preflight can add SKILL.md to a linked attempt before dispatch',()=>{
+    const ctx={...context,files:[...files,{path:'/SKILL.md',content:'Guide'}],generation:'bound'};
+    const linked={...options,issueAttempt:'guide'};
+    const job=openRepair(store(),ctx,linked);
+    const add=paths=>openRepair(store(),ctx,{...linked,migrateGuide:true,paths});
+    const scope=['/SKILL.md',...options.paths];
+    expect(()=>add(scope)).toThrow(/scope/);
+    job.save({guidePreflight:true});
+    expect(()=>add([...scope,'/proof.test.ts'])).toThrow(/scope/);
+    const reviewed=add(scope);
+    expect(reviewed.token.id).toBe(job.token.id);
+    expect(reviewed.record.repair).toMatchObject({paths:scope,pending:scope,migrateGuide:true});
 });

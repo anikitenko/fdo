@@ -1,3 +1,4 @@
+import {answerPaths, decisionPayload} from '../../../utils/ai/generation/repairDecision';
 import {guardedRepair} from './repairGuard';
 import {workspaceTestBaseline} from './regressionSignals';
 import {fingerprintWorkspaceFiles} from './workspaceFingerprint';
@@ -297,6 +298,10 @@ function repairGatewayUnavailable(request) {
 export function defaultPluginIssueRepairGateway() {
     const agent = typeof window !== 'undefined' ? window.electron?.aiCodingAgent : null;
     return {
+        async retire(workspaceId, issueAttempt, token) {
+            const result = await agent.gatewayTask({op:'retire', workspaceId, issueAttempt, token});
+            if (!result?.success) throw new Error(result?.error || 'Could not retire the saved repair.');
+        },
         async validateRouting(workspace, routing, policy) {
             const assistants = await window.electron.settings.ai.getAssistants();
             const {value, team} = effectiveRepairSettings(workspace, assistants.filter(a => !a.purpose || a.purpose === 'coding'));
@@ -325,7 +330,7 @@ export function defaultPluginIssueRepairGateway() {
                 if (!data || data.requestId !== request.requestId) return;
                 // The consent dialog shows the exact destination and excerpt.
                 // A free-form repair answer cannot stand in for that decision.
-                if (data.type === 'developer-decision' && !data.memoryConsent) request.onDecision?.(data);
+                if (data.type === 'developer-decision' && !data.memoryConsent && !data.comparison) request.onDecision?.(data);
                 if (data.type === 'repair-progress') request.onProgress?.(data.report);
                 if (data.type === 'skill-review') request.onSkillReview?.(data);
             };
@@ -356,6 +361,7 @@ export function defaultPluginIssueRepairGateway() {
                     return {
                         ok: false,
                         requestSent: result?.requestSent ?? !(result?.preflight || result?.guideRecovery),
+                        repairRequests: result?.repairRequests,
                         guideRecovery: result?.guideRecovery,
                         repairReport: result?.repairReport,
                         requestId: request.requestId,
@@ -384,7 +390,8 @@ export function defaultPluginIssueRepairGateway() {
                 if (!proposed) {
                     return {
                         ok: false,
-                        requestSent: true,
+                        requestSent: result.requestSent,
+                        repairRequests: result.repairRequests,
                         requestId: request.requestId,
                         sequence: request.sequence,
                         attemptId: request.attemptId,
@@ -402,7 +409,12 @@ export function defaultPluginIssueRepairGateway() {
                     path: proposed.path,
                     content: proposed.content,
                     repairReport:result.repairReport,
-                    batch: repairPaths.map(path => parseRepairGatewayFile(result, path)).filter(Boolean),
+                    requestSent:result.requestSent,
+                    repairRequests:result.repairRequests,
+                    added: result.addedRepairPaths,
+                    answers: result.repairAnswers,
+                    batch: [...new Set([...repairPaths, ...(result.addedRepairPaths || [])])]
+                        .map(path => parseRepairGatewayFile(result, path)).filter(Boolean),
                     checkpointToken: result.repairToken,
                 };
             } catch (error) {
@@ -448,7 +460,6 @@ function emptyRun(seed) {
         pendingQuestion: null,
         waitingDecision: null,
         proposal: null,
-        checkpointId: seed.checkpointId || uuid(),
         checkpointToken: null,
         sends: 0,
         writes: 0,
@@ -568,6 +579,7 @@ export function createPluginIssueRepairController({
         }
         const paths = (issue?.relativePaths || []).map(path => path.startsWith('/') ? path : workspaceFilePath(path));
         if (run.refreshGuideFingerprint && !paths.includes('/SKILL.md')) paths.push('/SKILL.md');
+        for (const path of run.decisionPaths || []) if (!paths.includes(path)) paths.push(path);
         if (issue && JSON.stringify([...paths].sort()) !== JSON.stringify([...run.scope].sort())) {
             return 'The approved file scope changed. Start a fresh brief.';
         }
@@ -616,6 +628,25 @@ export function createPluginIssueRepairController({
         if (run.seenEvents.includes(token)) return true;
         if (Number.isFinite(event.sequence) && event.sequence < run.lastEventSequence) return true;
         return false;
+    }
+
+    function extendScope(run, paths = []) {
+        const extra = paths.filter(path => !run.scope.includes(path));
+        if (!extra.length) return;
+        run.decisionPaths = [...(run.decisionPaths || []), ...extra];
+        run.scope.push(...extra);
+        run.pending.push(...extra);
+    }
+
+    function interruptDecision(run) {
+        if (run.waitingDecision) {
+            // A new request will re-present the durable questions. Neither a
+            // stale decision ID nor a saved draft can submit answers on boot.
+            run.pendingQuestion = null;
+            run.waitingDecision = null;
+        }
+        run.activeRequestId = null;
+        run.checkpointToken = null;
     }
 
     async function dispatchNext(run, {resume = false} = {}) {
@@ -728,17 +759,20 @@ export function createPluginIssueRepairController({
                 emit();
             },
             onDecision: data => {
-                if (!active || active.attemptId !== run.attemptId || active.activeRequestId !== requestId) return;
-                const question = data.questions?.[0];
-                if (!question?.question) return;
-                active.pendingQuestion = {question: question.question, options: question.options || []};
-                active.waitingDecision = {
-                    requestId: data.requestId,
-                    decisionId: data.decisionId,
-                    questions: data.questions,
-                };
-                active.progress = 'Waiting for your answer';
-                persist(active);
+                if (active !== run || run.cancelled || run.pluginSwitched || run.activeRequestId !== requestId ||
+                    data.requestId !== requestId || !data.questions?.length || run.waitingDecision?.decisionId === data.decisionId) return;
+                const {questions, questionIds, decisionId} = data;
+                const batch = JSON.stringify(questionIds || questions);
+                const draft = run.decisionDraft;
+                // Product answers can be reviewed after reload. File approvals
+                // must be collected again in the new live decision.
+                const collected = draft?.batch === batch && draft.answers.length < questions.length &&
+                    draft.answers.every((answer,i) => !answerPaths(questions[i], answer).length) ? draft.answers : [];
+                run.decisionDraft = {batch, answers:collected};
+                run.waitingDecision = {requestId, decisionId, questions, questionIds};
+                run.pendingQuestion = questions[collected.length];
+                run.progress = 'Waiting for your answer';
+                persist(run);
             },
         });
         if (store.load(run.attemptId)?.status === 'interrupted') return snapshot();
@@ -750,7 +784,11 @@ export function createPluginIssueRepairController({
         run.dispatchStartedAt = null;
 
         run.requestSent = result?.requestSent !== false && result?.preflight !== true && result?.code !== 'unavailable';
-        if (run.requestSent) {
+        if (Number.isSafeInteger(result?.repairRequests)) {
+            // A restored proposal may take zero sends, a correction may take
+            // several. Mirror the cumulative host ledger across handoffs.
+            run.sends = run.budget.requests = result.repairRequests;
+        } else if (run.requestSent) {
             run.sends += 1;
             run.budget.requests += 1;
         }
@@ -820,6 +858,8 @@ export function createPluginIssueRepairController({
             return persist(run);
         }
         if (event.type === 'file' && event.path === run.pending[0]) {
+            extendScope(run, event.added);
+            if (event.answers) run.answers = event.answers;
             delete run.liveReport;
             if (event.repairReport) run.repairReport = event.repairReport;
             const batch = event.batch || [event];
@@ -943,8 +983,7 @@ export function createPluginIssueRepairController({
                 saved.providerRequest = false;
                 saved.writeAuthority = false;
                 // Inspecting a repair must not rewrite another window's checkpoint.
-                saved.waitingDecision = null;
-                saved.activeRequestId = null;
+                interruptDecision(saved);
             }
             active = saved;
             emit();
@@ -964,8 +1003,7 @@ export function createPluginIssueRepairController({
                     run.progress = 'Repair interrupted';
                     run.providerRequest = false;
                     run.writeAuthority = false;
-                    run.waitingDecision = null;
-                    run.activeRequestId = null;
+                    interruptDecision(run);
                 }
                 return run;
             });
@@ -1078,12 +1116,15 @@ export function createPluginIssueRepairController({
             }
             // The Web Lock excludes a live dispatch, even if a failed first
             // save left the host attempt without a local checkpoint.
+            const previous = store.load(attempt.id);
+            await gateway.retire?.(workspace, attempt.id, previous?.checkpointToken || previous?.reviewToken);
             const updated = await updateAttempt(latest, attempt.id, 'stopped');
             store.release?.(currentPluginKey, attempt.id);
-            const previous = store.load(attempt.id);
             if (previous) {
                 Object.assign(previous, {status: 'revised', noProposal:false, progress: 'Attempt retired',
-                    interrupted: false, waitingDecision: null, pendingQuestion: null, error: null});
+                    completed: [], pending: [], proposal: null, checkpointToken: null, reviewToken: null,
+                    decisionDraft: null, writeAuthority: false, interrupted: false,
+                    waitingDecision: null, pendingQuestion: null, error: null});
                 store.save(attempt.id, previous);
                 if (active?.attemptId === attempt.id) active = previous;
                 emit();
@@ -1111,6 +1152,9 @@ export function createPluginIssueRepairController({
         async stop() {
             if (!active) return {ok: false, error: 'No repair is active.'};
             active.cancelled = true;
+            active.pendingQuestion = null;
+            active.decisionDraft = null;
+            active.checkpointToken = null;
             if (active.activeRequestId) gateway.cancel?.(active.activeRequestId);
             active.status = 'stopped';
             active.progress = 'Repair stopped';
@@ -1173,33 +1217,49 @@ export function createPluginIssueRepairController({
                 pendingQuestion: clone(active.pendingQuestion),
             };
         },
-        async answer(text) {
-            if (!active?.pendingQuestion) return {ok: false, error: 'No pending question.'};
-            const answerText = String(text || '');
-            active.answers = [...(active.answers || []), {question: active.pendingQuestion.question, answer: answerText}];
-            const pendingIssue = await loadIssue(active.issueId);
-            const changed = staleReason(active, {issue: pendingIssue, files: getFiles?.() || currentFiles, pluginKey: currentPluginKey});
-            if (changed) throw new Error(changed);
-            await validateContext?.(active, pendingIssue);
-            if (active.routing) await gateway.validateRouting?.(workspace, active.routing, active.repairPolicy);
-            if (active.waitingDecision) {
-                const pending = active.waitingDecision;
-                const answers = (pending.questions || []).map((_, index) => index === 0 ? answerText : answerText);
-                const agent = typeof window !== 'undefined' ? window.electron?.aiCodingAgent : null;
-                const result = await agent?.answerDecision?.({
-                    requestId: pending.requestId,
-                    decisionId: pending.decisionId,
-                    answers,
-                });
-                if (result && result.success === false) {
-                    return {ok: false, error: result.error || 'The answer could not be submitted.', run: snapshot()};
-                }
-                active.pendingQuestion = null;
-                active.waitingDecision = null;
-                active.progress = active.pending?.[0] ? 'Repairing ' + active.pending[0] : 'Repairing';
-                persist(active);
-                return {ok: true, run: snapshot()};
+        async answer(text, identity) {
+            const run = active;
+            const question = run?.pendingQuestion;
+            const pending = run?.waitingDecision;
+            const answer = String(text || '').trim();
+            const index = run?.decisionDraft?.answers.length || 0;
+            const paths = question ? answerPaths(question, answer) : [];
+            if (!question || run.cancelled || run.stale || !answer || answer.length > 4000 ||
+                (pending?.questionIds && (identity?.decisionId !== pending.decisionId ||
+                    identity?.id !== pending.questionIds[index] || JSON.stringify(identity.paths) !== JSON.stringify(paths)))) {
+                return {ok:false, error:'Review the current question and its file scope.'};
             }
+            const pendingIssue = await loadIssue(run.issueId);
+            const changed = staleReason(run, {issue: pendingIssue, files: getFiles?.() || currentFiles, pluginKey: currentPluginKey});
+            if (changed) throw new Error(changed);
+            await validateContext?.(run, pendingIssue);
+            if (run.routing) await gateway.validateRouting?.(workspace, run.routing, run.repairPolicy);
+            const current = () => active === run && !run.cancelled && !run.pluginSwitched &&
+                run.waitingDecision === pending && run.pendingQuestion === question;
+            if (!current() || !samePolicy(run) || (pending && run.snapshotVersion !== getSnapshot())) return {ok:false,error:'This question is no longer active.'};
+            if (pending) {
+                const answers = [...run.decisionDraft.answers, answer];
+                if (answers.length < pending.questions.length) {
+                    run.decisionDraft.answers = answers;
+                    run.pendingQuestion = pending.questions[answers.length];
+                    persist(run);
+                    return {ok:true, run:snapshot()};
+                }
+                const agent = window.electron?.aiCodingAgent;
+                const result = await agent?.answerDecision?.(decisionPayload(pending, answers));
+                if (!result?.success) return {ok:false,error:result?.error || 'The answers could not be submitted.'};
+                if (!current()) return {ok:true,run:snapshot()};
+                run.answers = result.answers || [...(run.answers || []),
+                    ...pending.questions.map(({question}, i) => ({question,answer:answers[i]}))];
+                extendScope(run, result.added);
+                run.decisionDraft = null;
+                run.pendingQuestion = null;
+                run.waitingDecision = null;
+                run.progress = run.pending?.[0] ? 'Repairing ' + run.pending[0] : 'Repairing';
+                persist(run);
+                return {ok:true, run:snapshot()};
+            }
+            active.answers = [...(active.answers || []), {question:question.question, answer}];
             active.pendingQuestion = null;
             persist(active);
             const latest = await loadIssue(active.issueId);
@@ -1277,7 +1337,7 @@ export function createPluginIssueRepairController({
         retire: issue => runExclusive(() => controller.retire(issue)),
         start: args => runExclusive(() => controller.start(args)),
         resume: args => runExclusive(() => controller.resume(args)),
-        answer: text => active?.waitingDecision ? guarded(() => controller.answer(text)) : runExclusive(() => controller.answer(text)),
+        answer: (text, identity) => active?.waitingDecision ? guarded(() => controller.answer(text, identity)) : runExclusive(() => controller.answer(text)),
         stop: () => guarded(() => controller.stop()),
         pause: () => guarded(() => controller.pause()),
     };

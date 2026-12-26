@@ -5,6 +5,8 @@ const {launchElectronApp, closeElectronApp} = require('./helpers/electronApp');
 // Stub the network boundary only. Exercise the real plan handler, workspace
 // owner, policy challenges, compiler, test runner, staging and issue controller.
 for (const [mode,title] of [
+    ['questions','two linked decisions survive detaching before a single submission'],
+    ['questions-reload','a partial linked decision waits for explicit resume after renderer reload'],
     ['solo-diagnosis','solo diagnosis uses measured evidence and still requires Apply'],
     ['peer-diagnosis','independent diagnosis agrees and reviews the checked repair'],
     ['disagree-diagnosis','conflicting diagnosis pauses without editing the workspace'],
@@ -57,7 +59,11 @@ for (const [mode,title] of [
                     scenario==='private' && globalThis.calls.length===1 ? 'a === 2 && b === 3 ? 5 : 0' :
                     scenario==='cycle' || (scenario.endsWith('diagnosis') && !advice) ? 'a * b + '+globalThis.calls.length : globalThis.calls.length === 1 ? 'a * b' : 'a + b') +
                     (scenario==='reject' && globalThis.calls.length > 1 ? '\nexport const outOfScope = true;' : '')});
-                const reply=scenario==='first-shape' && globalThis.calls.length===1
+                const reply=scenario.startsWith('questions') && globalThis.calls.length===1 ?
+                    JSON.stringify({developerDecisions:[
+                        {question:'Which warning should the user see?',options:['Short','Detailed']},
+                        {question:'Should we also update /render.tsx?',options:['Yes','No'],repairPathsByOption:[['/render.tsx'],[]]},
+                    ]}) : scenario==='first-shape' && globalThis.calls.length===1
                     ? JSON.stringify({path:'/logic.ts',unexpected:'never-replay-this-rejected-value'})
                     : diagnostic && scenario==='solo-diagnosis' ? '\x60\x60\x60json\n'+content+'\n\x60\x60\x60' : content;
                 const result = {model:'observed-local',message:{role:'assistant',content:reply},done:true,done_reason:'stop',prompt_eval_count:100,eval_count:40};
@@ -127,7 +133,7 @@ for (const [mode,title] of [
         const read = () => editor.evaluate(() => window.__editorTestApi.getFileContent('/logic.ts'));
         const button = name => editor.getByRole('button',{name,exact:true}).first();
         await editor.getByRole('tab',{name:/^AI Coding Assistant/}).click({modifiers:['Shift']});
-        if (mode==='cycle' || mode==='restore') {
+        if (mode==='cycle' || mode==='restore' || mode==='questions-reload') {
             await editor.getByLabel('AI Coding Assistant appearance').selectOption(mode==='cycle'?'dark':'light');
         }
         await button('Issues').click();
@@ -142,7 +148,12 @@ for (const [mode,title] of [
         await button('Ask AI to fix').click();
         await button('Review brief').click();
         const version=()=>editor.evaluate(()=>window.__editorTestApi.getFileVersion('/logic.ts'));
-        const initial=await version();
+        let initial=await version();
+        if (mode.startsWith('questions')) await editor.evaluate(()=>{
+            window.electron.aiCodingAgent.on.streamDelta(message=>{
+                if (message.type==='developer-decision') window.__questionBatch=message;
+            });
+        });
         await button('Confirm linked task').click();
         if (mode==='correct') {
             // Hold the first response so the running repair cannot disappear
@@ -168,6 +179,78 @@ for (const [mode,title] of [
             }
         }
         const issue = () => editor.evaluate(async () => (await window.electron.aiCodingAgent.pluginIssues({op:'list'})).issues[0]);
+        if (mode.startsWith('questions')) {
+            const first=editor.getByRole('group',{name:'Repair decision'});
+            await expect(first).toContainText('Question 1 of 2');
+            await first.getByRole('button',{name:'Detailed'}).click();
+            await first.getByRole('button',{name:'Next question'}).click();
+            await expect(first).toContainText('Question 2 of 2');
+            const rejected=await editor.evaluate(async()=>{
+                const {requestId,decisionId,questionIds}=window.__questionBatch;
+                const product={id:questionIds[0],option:1,answer:'Detailed',paths:[]};
+                const permission={id:questionIds[1],option:0,answer:'Yes',paths:['/render.tsx']};
+                const submit=selections=>window.electron.aiCodingAgent.answerDecision({
+                    requestId,decisionId,answers:selections.map(item=>item.answer),selections});
+                return Promise.all([submit([product]),submit([permission,product]),
+                    submit([product,{...permission,paths:[]}]),submit([product,{...permission,option:1}])]);
+            });
+            expect(rejected.every(result=>!result.success)).toBe(true);
+            const saved=await repairCheckpoint(app);
+            expect(saved.answers).toEqual([]);
+            expect(saved.repair.questions).toHaveLength(2);
+            expect(saved.repair.usage.requests).toBe(1);
+            if (mode==='questions-reload') {
+                await editor.reload();
+                await editor.waitForFunction(()=>window.__editorTestApi?.getState().nodeModulesLoading===false);
+                await editor.getByRole('tab',{name:/^AI Coding Assistant/}).click({modifiers:['Shift']});
+                await editor.getByRole('button',{name:/Repair #1/}).first().click();
+                expect(await read()).toBe(original);
+                initial=await version();
+                expect(await app.evaluate(()=>globalThis.calls.length)).toBe(1);
+                await button('Resume').click();
+                await expect(first).toContainText('Question 2 of 2',{timeout:12000});
+                await expect(first).toContainText('Detailed');
+            }
+            const opened=app.waitForEvent('window');
+            await button('Open assistant window').click();
+            const companion=await opened;
+            const second=companion.getByRole('group',{name:'Repair decision'});
+            await expect(second).toContainText('Question 2 of 2');
+            if (mode==='questions-reload') {
+                const win=await app.browserWindow(companion);
+                await win.evaluate(window=>{
+                    window.setContentSize(720,800);
+                    window.webContents.setZoomFactor(2);
+                });
+                await expect.poll(()=>companion.evaluate(()=>window.innerWidth)).toBe(360);
+            }
+            await second.getByRole('button',{name:'Yes',exact:true}).press('Enter');
+            await expect(second.getByRole('checkbox')).toHaveAccessibleName('Also allow repairs to /render.tsx');
+            await expect(second.getByRole('button',{name:'Submit answers'})).toBeDisabled();
+            expect(await second.evaluate(node=>{
+                const bounds=node.getBoundingClientRect();
+                return bounds.left>=0 && bounds.right<=innerWidth+1 && node.scrollWidth<=node.clientWidth+1;
+            })).toBe(true);
+            await companion.screenshot({path:test.info().outputPath('pending-scope.png')});
+            await second.getByRole('button',{name:'No',exact:true}).press('Space');
+            expect(await app.evaluate(()=>globalThis.calls.length)).toBe(1);
+            await second.getByRole('button',{name:'Submit answers'}).press('Enter');
+            await expect.poll(async () => (await issue()).status,{timeout:30000}).toBe('needs_review');
+            const completed=await repairCheckpoint(app);
+            const linked=(await issue()).attempts.at(-1);
+            expect(linked.id).toBe(completed.repair.issueAttempt);
+            console.log('Linked decisions',JSON.stringify({task:linked.taskId,attempt:completed.repair.issueAttempt,id:completed.id,
+                answers:completed.answers.map(entry=>entry.answer),candidate:completed.repair.history.best.candidate,
+                requests:completed.repair.usage.requests,paths:completed.repair.paths}));
+            expect(completed.id).toBe(saved.id);
+            expect(completed.answers).toEqual([{question:saved.repair.questions[0].question,answer:'Detailed'},
+                {question:saved.repair.questions[1].question,answer:'No'}]);
+            expect(completed.repair.paths).toEqual(['/logic.ts']);
+            expect(completed.repair.usage.requests).toBe(2);
+            expect(await app.evaluate(()=>globalThis.calls.length)).toBe(2);
+            expect(await version()).toBe(initial);
+            return;
+        }
         const noDraft = {'disagree-diagnosis':'diagnosis',denied:'checks',reject:'rejected',cycle:'repeat'}[mode];
         await expect.poll(async () => (await issue()).status,{timeout:40000}).toBe(noDraft ? 'paused' : 'needs_review');
         if (noDraft) {

@@ -124,11 +124,14 @@ async function runScopeChange({source = '{}', answer, replies, extraPath = '/pac
             const batches = [], failures = [];
             let reply;
             api.on.streamError(data => { if (data.requestId === 'extend-scope') failures.push(data); });
-            api.on.streamDelta(({type,requestId,decisionId,questions}) => {
+            api.on.streamDelta(({type,requestId,decisionId,questions,questionIds}) => {
                 if (type !== 'developer-decision') return;
                 batches.push(questions);
                 reply = (async () => {
-                    const payload = {requestId, decisionId, answers: [answer || 'Custom choice']};
+                    const value = answer || 'Custom choice';
+                    const option = questions[0].options.indexOf(value);
+                    const paths = questions[0].repairPathsByOption?.[option] || (extraPath && value.includes(extraPath) ? [extraPath] : []);
+                    const payload = {requestId, decisionId, answers: [value],selections:[{id:questionIds[0],option,answer:value,paths}]};
                     const stale = await api.answerDecision({...payload, decisionId: 'stale'});
                     const accepted = cancel || !answer ? await api.cancelRequest({requestId}) : await api.answerDecision(payload);
                     const replay = await api.answerDecision(payload);

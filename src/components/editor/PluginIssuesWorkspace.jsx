@@ -951,7 +951,7 @@ export default function PluginIssuesWorkspace({
                 onStop={() => repairController?.stop?.()}
                 onResume={options => repairController?.resume?.({issue: selected, files, ...options})}
                 onReviewContext={() => repairController?.reviewContext?.()}
-                onAnswer={text => repairController?.answer?.(text)}
+                onAnswer={repairController?.answer}
                 onDiscard={() => repairController?.discardProposal?.()}
                 onReviewProposal={run => {
                     const attempt = inspectablePluginIssueAttempt(selected);

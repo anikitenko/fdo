@@ -1,5 +1,5 @@
 const {test, expect, _electron: electron} = require('@playwright/test');
-const {observeReservations, resumeInterrupted} = require('./helpers/stagedConfirmation.cjs');
+const {checkpointEditor, observeReservations, resumeInterrupted} = require('./helpers/stagedConfirmation.cjs');
 const {launchElectronApp, closeElectronApp} = require('./helpers/electronApp');
 
 // Electron delivers the invoke reply and stream events on different channels.
@@ -102,7 +102,7 @@ for (const scenario of ['recovers', 'persists', 'incomplete stream', 'incomplete
             FDO_E2E_LIVE_AI: '1', FDO_TEST_AI_MAX_REQUESTS: scenario === 'budget exhausted' ? '3' : 'auto',
         }});
         try {
-            const page = await app.firstWindow();
+            const page = incomplete ? await checkpointEditor(app) : await app.firstWindow();
             await expect.poll(() => page.evaluate(async () => {
                 try { return Array.isArray(await window.electron.settings.ai.getAssistants()); } catch { return false; }
             })).toBe(true);
@@ -156,7 +156,7 @@ for (const scenario of ['recovers', 'persists', 'incomplete stream', 'incomplete
                 window.electron.aiCodingAgent.on.streamError(event => errors.push(event));
                 window.electron.aiCodingAgent.on.streamDelta(event => { if (event.type === 'stage') stages.push(event); });
                 window.__planEvents = {done, errors, stages};
-                window.__timeoutResult = window.electron.aiCodingAgent.planCode(window.__withReviewedWorkspace({requestId: 'timeout-test', ...(incomplete && {workspaceId: 'interrupted-plugin'}), assistantId: assistant.id,
+                window.__timeoutResult = window.electron.aiCodingAgent.planCode(window.__withReviewedWorkspace({requestId: 'timeout-test', ...(incomplete && {workspaceId: 'sandbox_interrupted-plugin'}), assistantId: assistant.id,
                     prompt: 'Build a greeting plugin.'}));
             }, incomplete);
             if (scenario === 'cancelled') {
