@@ -70,6 +70,8 @@ jobs:
         run: |
           node scripts/build-workspace-cli.cjs
           node scripts/build-web-export-assets.cjs
+      - name: Run TypeScript evaluation tests
+        run: npm run test:evals
       - name: Run every Jest suite
         run: |
           mkdir -p artifacts

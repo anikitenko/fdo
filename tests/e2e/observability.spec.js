@@ -115,11 +115,11 @@ test('a rejected compact repair can be diagnosed from local history with content
         const page = await app.firstWindow();
         await app.evaluate(() => {
             globalThis.__compactRepairResponses = 0;
-            globalThis.fetch = async url => {
+            globalThis.fetch = async (url, options = {}) => {
                 const address = String(url);
                 if (address.includes('/models/search')) return Response.json({success: true,
                     result: [{name: '@cf/test/model', task: {name: 'Text Generation'}}]});
-                if (!address.endsWith('/run/@cf/test/model')) throw new Error('Unexpected fixture request');
+                if (!address.endsWith('/run/@cf/test/model') || options.method !== 'POST') throw new Error('Unexpected fixture request');
                 globalThis.__compactRepairResponses++;
                 return Response.json({result: {choices: [{message: {content: '{"edits":[]}'}, finish_reason: 'stop'}]}});
             };
@@ -150,11 +150,18 @@ test('a rejected compact repair can be diagnosed from local history with content
         await dashboard.getByLabel('Dashboard time window').selectOption('1');
         await dashboard.getByRole('button', {name: /cloudflare/}).click();
         await dashboard.locator('summary').click();
-        await expect(dashboard).toContainText('Normalization rejected');
+        // Empty edits fail workspace validation before normalization completes.
+        const attempt = dashboard.getByRole('listitem');
+        await expect(attempt).toContainText('Normalization not run');
+        await expect(attempt).toContainText('Validation failed');
         const history = await page.evaluate(() => window.electron.settings.observability.gateway(1));
         expect(history.until - history.since).toBe(86400000);
         expect(history.tasks).toHaveLength(1);
-        for (const value of ['private-fixture', 'private-source', '/logic.ts', 'fixture-only-token', 'local-trace-fixture']) {
+        expect(history.tasks[0].attempts).toMatchObject([
+            {format: 'JSON', normalization: 'not run', validation: 'failed', outcome: 'workspace'},
+        ]);
+        const privateMarkers = ['private-fixture', 'private-source', '/logic.ts', 'fixture-only-token', 'local-trace-fixture'];
+        for (const value of privateMarkers) {
             expect(JSON.stringify(history)).not.toContain(value);
         }
         await dashboard.screenshot({path: testInfo.outputPath('gateway-dashboard.png')});
@@ -170,6 +177,6 @@ test('a rejected compact repair can be diagnosed from local history with content
         expect(trace).toMatchObject({status: 'failed', captureContent: false, attempts: [
             {requestedFormat: 'line ranges', replyShape: 'object', knownFields: ['edits'], editCount: 0, providerDispatches: 1},
         ]});
-        for (const value of ['private-fixture', 'private-source', '/logic.ts', 'fixture-only-token']) expect(JSON.stringify(trace)).not.toContain(value);
+        for (const value of privateMarkers) expect(JSON.stringify(trace)).not.toContain(value);
     } finally {await closeElectronApp(app);}
 });
