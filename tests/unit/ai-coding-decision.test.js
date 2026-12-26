@@ -28,6 +28,13 @@ jest.mock('../../src/utils/ai/providers/aiProviderClient', () => ({
 
 const decision = {question: 'Which user-visible behavior should occur when saved settings are unavailable?',
     options: ['Show an inline warning', 'Use defaults without a warning']};
+// A mocked SDK must exercise the same last-mile reservation as fetch.
+const mockTransport = send => async (llm, prompt, image, options) => {
+    const body = JSON.stringify({prompt});
+    const commit = await options.authorizeDispatch();
+    commit(options.verifyBody(body), body);
+    return send(llm, prompt);
+};
 const response = content => ({stream:[{type:'content',content}],complete:async()=>({})});
 
 test('decisions inside constrained file responses pause before returning a draft', async () => {
@@ -357,11 +364,12 @@ test('a disabled recovery pool stops before another provider dispatch and report
         const handler = ipcMain.handle.mock.calls.find(([key]) => key === channels.SMART_MODE)[1];
         const event = {sender: Object.assign(new EventEmitter(), {isDestroyed: () => false}),
             senderFrame: {isDestroyed: () => false, detached: false, send: jest.fn()}};
-        sendCodingLlmRequest.mockReset().mockResolvedValueOnce(response('FDO_ASK:{"question":"private-reply'));
+        const wire = jest.fn(() => response('FDO_ASK:{"question":"private-reply'));
+        sendCodingLlmRequest.mockReset().mockImplementation(mockTransport(wire));
         const result = await handler(event, {requestId: 'limit', assistantId: 'test', prompt: 'Repair the editor'});
         expect(result.success).toBe(false);
         expect(result.error).toContain('request limit');
-        expect(sendCodingLlmRequest).toHaveBeenCalledTimes(1);
+        expect(wire).toHaveBeenCalledTimes(1);
         const errors = event.senderFrame.send.mock.calls.filter(([id]) => id === channels.on_off.STREAM_ERROR);
         expect(errors).toHaveLength(1);
         expect(JSON.stringify([result, errors])).not.toContain('private-reply');
@@ -456,13 +464,13 @@ test.each([0, 1])('a Smart timeout hands off masked context only within the rema
         const handler = ipcMain.handle.mock.calls.find(([key]) => key === channels.SMART_MODE)[1];
         const event = {sender: Object.assign(new EventEmitter(), {isDestroyed: () => false}),
             senderFrame: {isDestroyed: () => false, detached: false, send: jest.fn()}};
-        sendCodingLlmRequest.mockReset()
-            .mockRejectedValueOnce(Object.assign(new Error('Timed out'), {status: 408}))
+        const wire = jest.fn().mockRejectedValueOnce(Object.assign(new Error('Timed out'), {status: 408}))
             .mockResolvedValueOnce(response('The workspace is ready.'));
+        sendCodingLlmRequest.mockReset().mockImplementation(mockTransport(wire));
         const result = await handler(event, {requestId: 'route-' + maxRequests, assistantId: 'one',
             prompt: 'Review my changes apiKey=hidden-fixture',
             routing: {enabled: true, primary: destination(primary), chain: [destination(other)]}});
-        const providers = sendCodingLlmRequest.mock.calls.map(([llm]) => llm.service);
+        const providers = wire.mock.calls.map(([llm]) => llm.service);
         const updates = event.senderFrame.send.mock.calls.map(([, data]) => data)
             .filter(data => data.metadata?.phase === 'provider-handoff');
         if (maxRequests) {

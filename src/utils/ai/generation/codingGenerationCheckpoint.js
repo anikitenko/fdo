@@ -1,5 +1,7 @@
 import {createHash, randomUUID} from 'node:crypto';
 import fs from 'node:fs/promises';
+import {mkdirSync, writeFileSync, renameSync, rmSync} from 'node:fs';
+import {recoveryUsage} from '../gateway/coreTasks';
 import path from 'node:path';
 import {sanitizeVirtualWorkspacePath} from '../../../components/editor/utils/aiCodingAgentWorkspacePath';
 
@@ -19,6 +21,8 @@ export function createGenerationCheckpointStore(directory) {
             || typeof value.baseline !== 'string' || typeof value.sdkFingerprint !== 'string'
             || !Array.isArray(value.completed) || !Array.isArray(value.pending) || !Array.isArray(value.plan)
             || value.completed.length + value.pending.length > 36) throw new Error('Invalid generation checkpoint. Discard it and start a new attempt.');
+        if (value.usage !== undefined && !recoveryUsage.safeParse(value.usage).success)
+            throw new Error('Invalid generation recovery budget. Discard the checkpoint before retrying.');
         const unique = new Set();
         for (const file of [...value.completed, ...value.pending]) {
             if (typeof file.path !== 'string' || sanitizeVirtualWorkspacePath(file.path) !== file.path || unique.has(file.path.toLowerCase())) throw new Error('Invalid checkpoint file plan.');
@@ -29,17 +33,25 @@ export function createGenerationCheckpointStore(directory) {
         if (value.completed.some(file => typeof file.content !== 'string' || file.content.length > 120000)) throw new Error('Invalid checkpoint source.');
         return value;
     };
+    // Same atomic file for file progress and transport reservations. A send
+    // cannot yield between its last permissions check and the durable write.
+    function saveDispatch(value) {
+        validate(value);
+        const serialized = JSON.stringify(value);
+        if (Buffer.byteLength(serialized) > 8 * 1024 * 1024) throw new Error('Checkpoint exceeds its storage limit.');
+        const file = filename(value.workspaceId);
+        mkdirSync(directory, {recursive: true, mode: 0o700});
+        const temporary = file + '.' + randomUUID() + '.tmp';
+        try {
+            writeFileSync(temporary, serialized, {flag: 'wx', mode: 0o600, flush: true});
+            renameSync(temporary, file);
+        } finally { rmSync(temporary, {force: true}); }
+    }
     return {
         create: ({workspaceId, workspaceFiles, prompt, requirements, sdkFingerprint, image}) => ({schemaVersion: '1.0.0', id: randomUUID(), workspaceId,
             baseline: workspaceGenerationFingerprint(workspaceFiles), imageFingerprint: generationImageFingerprint(image), prompt, requirements, sdkFingerprint, completed: [], pending: [], plan: [], updatedAt: new Date().toISOString()}),
-        async save(value) {
-            validate(value);
-            const file = filename(value.workspaceId);
-            await fs.mkdir(directory, {recursive: true, mode: 0o700});
-            const temporary = `${file}.${randomUUID()}.tmp`;
-            try { const serialized = JSON.stringify(value); if (Buffer.byteLength(serialized) > 8 * 1024 * 1024) throw new Error('Checkpoint exceeds its storage limit.'); const handle = await fs.open(temporary, 'wx', 0o600); try {await handle.writeFile(serialized); await handle.sync();} finally {await handle.close();} await fs.rename(temporary, file); }
-            finally { await fs.unlink(temporary).catch(() => {}); }
-        },
+        saveDispatch,
+        async save(value) { saveDispatch(value); },
         async load(workspaceId) {
             try {
                 const file = filename(workspaceId);

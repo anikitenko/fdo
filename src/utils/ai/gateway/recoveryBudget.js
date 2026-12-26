@@ -1,6 +1,7 @@
 import {progressWindow} from './completionPolicy.cjs';
 import {transportDeadline} from './transportDeadline.cjs';
 import {estimateCost} from '../billing/pricing';
+import {randomUUID} from 'node:crypto';
 
 export class RecoveryLimitError extends Error {
     constructor(limit) {
@@ -13,7 +14,9 @@ export class RecoveryLimitError extends Error {
 // One pool per task, shared across paths, schema retries and transports.
 // Guarded repairs charge every call, including initial work, peer review
 // and failed sends. Legacy generation charges only additional dispatches.
-export function createRecoveryBudget({provider, model, rate, limits = {}, saved, checkpoint, chargeInitial = false, adaptive = false, retryAllowed = true}) {
+export function createRecoveryBudget({provider, model, rate, limits = {}, currentLimits, saved, authority, checkpoint, chargeInitial = false, adaptive = false, retryAllowed = true}) {
+    if (saved?.authority && saved.authority !== authority)
+        throw new Error('The approved destination or permissions changed. Review a fresh request.');
     const {maxCostUsd} = limits;
     const admissions = [...(saved?.admissions || [])];
     // Resuming or selecting another authorized route cannot replenish a pool.
@@ -21,10 +24,10 @@ export function createRecoveryBudget({provider, model, rate, limits = {}, saved,
         if (!Number.isSafeInteger(value) || (prior!==undefined && !Number.isSafeInteger(prior))) return NaN;
         return Math.min(value, prior ?? Infinity);
     };
-    const maxRequests = stricter(limits.maxRequests === undefined ? 12 : limits.maxRequests, saved?.maxRequests);
-    const maxTokens = stricter(limits.maxTokens === undefined ? 1000000 : limits.maxTokens, saved?.maxTokens);
-    const maxDurationMs = stricter(limits.maxDurationMs === undefined ? 600000 : limits.maxDurationMs, saved?.maxDurationMs);
-    const requirePrice = saved?.requirePrice || limits.requirePrice === true || maxCostUsd !== undefined;
+    let maxRequests = stricter(limits.maxRequests === undefined ? 12 : limits.maxRequests, saved?.maxRequests);
+    let maxTokens = stricter(limits.maxTokens === undefined ? 1000000 : limits.maxTokens, saved?.maxTokens);
+    let maxDurationMs = stricter(limits.maxDurationMs === undefined ? 600000 : limits.maxDurationMs, saved?.maxDurationMs);
+    let requirePrice = saved?.requirePrice || limits.requirePrice === true || maxCostUsd !== undefined;
     let {answerCount=0, unpriced=0, verificationMs=0, dispatchMs=0, transports=0, collaborators=0, diagnostics=0} = saved || {};
     if (![maxRequests, maxTokens, maxDurationMs].every(n => Number.isSafeInteger(n) && n >= 0)
         || (maxCostUsd !== undefined && (!Number.isFinite(maxCostUsd) || maxCostUsd < 0))) {
@@ -40,9 +43,50 @@ export function createRecoveryBudget({provider, model, rate, limits = {}, saved,
     const configured = maxCostUsd ?? (Number.isFinite(price({input_tokens: 0, output_tokens: 0})) ? 5 : undefined);
 
     let ceiling = saved?.ceiling === undefined ? configured : Math.min(saved.ceiling, configured ?? Infinity);
-    const persist = inFlight => checkpoint?.({started: [...started], requests, tokens, cost, elapsed, ceiling, inFlight,
+    // Time spent waiting or validating is not an outstanding provider call.
+    // Older stores used the same timestamp for all three. Fail closed when ambiguous.
+    let latest = saved?.dispatch;
+    let legacyUncertain = saved?.legacyUncertain || (saved?.inFlight != null && saved.activity !== 'local' && !latest);
+    let needsConsent = legacyUncertain || latest?.status === 'pending' || latest?.status === 'uncertain';
+    const persist = (inFlight, activity) => checkpoint?.({authority, started: [...started], requests, tokens, cost, elapsed, ceiling, inFlight,
+        activity, dispatch: latest, legacyUncertain: legacyUncertain || undefined,
         maxRequests, maxTokens, maxDurationMs, requirePrice, unpriced, verificationMs, dispatchMs,
         transports, collaborators, diagnostics, admissions, answerCount});
+
+    // Approval is deliberately process-local. A second crash before the next
+    // reservation cannot turn an unanswered request into a reusable grant.
+    async function reconcile({staged, reviewOnly, confirm}) {
+        if (!needsConsent) return;
+        if (latest?.status === 'pending') latest = {...latest, status:'uncertain'};
+        if (staged && legacyUncertain) legacyUncertain = needsConsent = false;
+        persist();
+        if (!needsConsent) return;
+        // An interrupted reviewer can only reopen the retained draft. Keep
+        // run() locked, and let the caller show the uncertain outcome.
+        if (reviewOnly) return uncertain(' No request was repeated.').message;
+        if (requests >= maxRequests || tokens >= maxTokens || elapsed >= maxDurationMs || !retryAllowed)
+            throw uncertain(' No authorized retry budget remains.');
+        if (await confirm() !== true) throw uncertain();
+        needsConsent = false;
+    }
+    const uncertain = (next = ' Resume and confirm before sending another request.') =>
+        Object.assign(new Error('The interrupted provider request may have been charged.' + next), {pause:true});
+
+    function refreshLimits() {
+        if (!currentLimits) return;
+        const live = currentLimits();
+        if (!live || [live.maxRequests, live.maxTokens, live.maxDurationMs].includes(null))
+            throw new RecoveryLimitError('policy');
+        const next = [stricter(live.maxRequests ?? 12, maxRequests), stricter(live.maxTokens ?? 1000000, maxTokens),
+            stricter(live.maxDurationMs ?? 600000, maxDurationMs)];
+        if (!next.every(n => Number.isSafeInteger(n) && n >= 0) ||
+            (live.maxCostUsd !== undefined && (!Number.isFinite(live.maxCostUsd) || live.maxCostUsd < 0))) {
+            throw new RecoveryLimitError('policy');
+        }
+        [maxRequests, maxTokens, maxDurationMs] = next;
+        requirePrice ||= live.requirePrice === true || live.maxCostUsd !== undefined;
+        if (live.maxCostUsd !== undefined) ceiling = Math.min(ceiling ?? Infinity, live.maxCostUsd);
+    }
     const audit = () => admissions.slice();
     const balance = () => ({requests, tokens, elapsed, cost, unpriced, verificationMs, transports, collaborators, diagnostics,
         remainingRequests:Math.max(0,maxRequests-requests), remainingTokens:Math.max(0,maxTokens-tokens),
@@ -79,7 +123,7 @@ export function createRecoveryBudget({provider, model, rate, limits = {}, saved,
     async function verify(run) {
         const start = Date.now();
         if (elapsed>=maxDurationMs) throw new RecoveryLimitError('time');
-        persist(start);
+        persist(start, 'local');
         try { return await run(); }
         finally {
             const duration = Math.max(0,Date.now()-start);
@@ -144,7 +188,7 @@ export function createRecoveryBudget({provider, model, rate, limits = {}, saved,
             async wait(pause) {
                 failures++;
                 const start = Date.now();
-                persist(start);
+                persist(start, 'local');
                 try { await pause(); }
                 finally {
                     elapsed += Math.max(0, Date.now() - start);
@@ -156,6 +200,7 @@ export function createRecoveryBudget({provider, model, rate, limits = {}, saved,
     }
 
     async function run(step, outputTokens, dispatch, cancel, destination = initial) {
+        if (needsConsent) throw uncertain();
         // Do not even probe a fallback endpoint when no retry is left.
         // Recheck and reserve the complete request at the transport boundary.
         if (destination.handoff) check(destination.minimumBytes ?? 0, outputTokens, destination);
@@ -171,8 +216,13 @@ export function createRecoveryBudget({provider, model, rate, limits = {}, saved,
             ? Object.assign(new Error('The provider exceeded its transport deadline. No response was accepted.'), {code:'ETIMEDOUT'})
             : new RecoveryLimitError('time');
         const deadline = new Promise((_, reject) => { timeout = reject; });
-        const admit = (promptBytes, transport=false) => {
+        let physical, completed = false, closed = false;
+        const admit = (promptBytes, transport=false, identity) => {
+            if (closed) throw new RecoveryLimitError('time');
             if (expired) throw expired;
+            refreshLimits();
+            if (checkpoint && authority && !identity) throw new Error('Missing provider dispatch identity.');
+            if (since !== undefined && Date.now()-since >= Math.min(allowance,maxDurationMs-elapsed)) throw deadlineError();
             if (!Number.isSafeInteger(promptBytes) || promptBytes<0 || !Number.isSafeInteger(outputTokens) || outputTokens<0)
                 throw new RecoveryLimitError('token');
             const proposed = {input:promptBytes, output:outputTokens, target:destination,
@@ -188,10 +238,26 @@ export function createRecoveryBudget({provider, model, rate, limits = {}, saved,
                 if (projection.limit) throw new RecoveryLimitError(projection.limit);
             }
             if (!destination.diagnostic) previous = proposed;
+            // A late callback can settle only its own reservation.
+            let reservation;
+            const settle = () => {
+                if (closed || !physical || reservation !== physical.id || physical.status !== 'pending') return;
+                physical = latest = {...physical, status: 'completed'};
+                persist(since, since === undefined ? undefined : 'local');
+            };
+            const record = estimate => {
+                if (!identity || !checkpoint) return;
+                legacyUncertain = false;
+                reservation = randomUUID();
+                physical = latest = {id:reservation, step, number:requests, route:identity.route,
+                    fingerprint:identity.fingerprint, input:promptBytes, output:outputTokens,
+                    cost:estimate ?? null, status:'pending'};
+            };
             if (!adaptive && !chargeInitial && !started.has(step) && !destination.handoff) {
                 started.add(step);
-                persist();
-                return;
+                record();
+                persist(physical ? Date.now() : undefined, physical ? 'transport' : undefined);
+                return settle;
             }
             // Reserve a conservative text estimate before sending any data.
             // Never refund failed attempts or assume missing usage is free.
@@ -199,6 +265,7 @@ export function createRecoveryBudget({provider, model, rate, limits = {}, saved,
                 : destination.diagnostic ? 'diagnosis' : destination.collaborator ? 'collaborator'
                 : answered ? 'continuation' : started.has(step) ? 'correction' : 'initial';
             last = reserve(promptBytes, outputTokens, destination);
+            record(last.estimate);
             if (adaptive) {
                 answerCount = Math.max(answerCount,destination.answerCount || 0);
                 admissions.push({kind,number:requests,input:promptBytes,output:outputTokens,
@@ -230,10 +297,12 @@ export function createRecoveryBudget({provider, model, rate, limits = {}, saved,
                 };
                 timer=setTimeout(check,Math.min(allowance,2147483647));
             }
-            persist(since);
+            persist(since, 'transport');
+            return settle;
         };
         try {
             const result = await Promise.race([dispatch(admit,progress), deadline]);
+            completed = !result?.cancelled;
             if (!last) return result;
             if (Date.now() - since >= allowance) throw deadlineError();
             const usage = result?.usage;
@@ -248,7 +317,12 @@ export function createRecoveryBudget({provider, model, rate, limits = {}, saved,
                 if (cost > ceiling) throw new RecoveryLimitError('estimated cost');
             }
             return result;
+        } catch (error) {
+            if (error.status >= 400 || error.$metadata?.httpStatusCode >= 400) completed = true;
+            throw error;
         } finally {
+            closed = true;
+            if (physical?.status === 'pending') latest = {...physical, status: completed ? 'completed' : 'uncertain'};
             window=undefined;
             clearTimeout(timer);
             if (since !== undefined) {
@@ -256,11 +330,12 @@ export function createRecoveryBudget({provider, model, rate, limits = {}, saved,
                 elapsed += duration;
                 dispatchMs = Math.max(dispatchMs,duration);
                 persist();
-            }
+            } else if (physical) persist();
         }
     }
     // Check the additional instruction bytes against the same limits and
     // destination as the replay forecast. Dispatch still checks actual bytes.
     const forecastExtra=bytes=>previous ? forecast({...previous,input:previous.input+bytes}) : forecast();
-    return {run, retryWindow, forecast, forecastExtra, diagnosisPlan, balance, verify, audit, usage: () => ({requests, tokens, cost})};
+    const isRetry = (step, answers = 0) => started.has(step) && answers <= answerCount;
+    return {run, reconcile, isRetry, retryWindow, forecast, forecastExtra, diagnosisPlan, balance, verify, audit, usage: () => ({requests, tokens, cost})};
 }

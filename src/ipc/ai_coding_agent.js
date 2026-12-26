@@ -362,6 +362,22 @@ function selectCodingAssistant(assistantId, routing) {
     return {...taskDestination(assistantCredentials(settings, 'coding', selected), routing), routing: {...routing, localOnly}};
 }
 
+const recoveryLimits = () => settings.get('ai.codingRecoveryLimits', {});
+
+function checkDispatchDestination(assistant, pinned, size, output, {image, window, localOnly} = {}) {
+    const fresh = selectCodingAssistant(assistant.id, assistant.routing);
+    if (fresh.disabled || fresh.enabled === false || providerDestination(fresh) !== pinned ||
+        fresh.apiKey !== assistant.apiKey || fresh.executablePath !== assistant.executablePath ||
+        (fresh.purpose && fresh.purpose !== 'coding')) {
+        throw new Error('The approved assistant changed. Review the destination again.');
+    }
+    assertLocal(assistant, fresh.routing.localOnly || localOnly);
+    const live = providerProfile(withCodexWindow(fresh, window));
+    if (Math.ceil(size / 3) + (image ? IMAGE_ALLOWANCE : 0) + output > live.context || output > live.output)
+        throw new RecoveryLimitError('context');
+    return fresh;
+}
+
 function hasAssignedExtensions(assistant) {
     return assistant.provider === 'codex-cli' && !!(
         selectedCodexSkills(settings.get('ai.codexSkills', []), assistant.id).length ||
@@ -532,7 +548,7 @@ const toolCatalog = servers => servers.map(({name, enabledTools, tools = []}) =>
     name, tools: enabledTools.map(id => ({name: id, description: tools.find(tool => tool.name === id)?.description})),
 }));
 
-async function runCodexCliTransport(event, requestId, assistantInfo, prompt, {image, deferCompletion = false, maximumResponseCharacters, cliSession, suppressContent = false, admission, activeInstructions, recoverySchema, allowSkillRequests = false, singleAttempt = false, onProviderDispatch, onAnswerProgress, attempt} = {}) {
+async function runCodexCliTransport(event, requestId, assistantInfo, prompt, {image, deferCompletion = false, maximumResponseCharacters, cliSession, suppressContent = false, admission, activeInstructions, recoverySchema, allowSkillRequests = false, singleAttempt = false, authorizeDispatch, onAnswerProgress, attempt} = {}) {
     const invocation = cliSession?.invocation || await resolveCodexExecutable(assistantInfo);
     if (image && !await codexImages(invocation, assistantInfo.model)) {
         throw new Error('The current Codex CLI or model cannot confirm image support. Remove the screenshot or choose an image-capable assistant.');
@@ -589,7 +605,6 @@ async function runCodexCliTransport(event, requestId, assistantInfo, prompt, {im
     };
 
     const runAttempt = async ({ jsonMode = false, retrying = false } = {}) => {
-        reserveLiveAiTestRequest();
         const isolation = cliSession?.isolation || await createPluginAssistantIsolation(invocation, "codex-cli", [app.getAppPath(), app.getPath("userData"), process.resourcesPath, process.execPath],
             {codexSkills: selectedCodexSkills(settings.get('ai.codexSkills', []), assistantInfo.id), codexMcpServers: mcpServers, codexHooks: hooks});
         const schemaPath = recoverySchema && !allowSkillRequests && invocation.execCapabilities?.supportsOutputSchema
@@ -602,13 +617,15 @@ async function runCodexCliTransport(event, requestId, assistantInfo, prompt, {im
         if (image) imagePath = await writeCodexImage(isolation.options.cwd, image);
         if (finalPath) finalFile = await open(finalPath, 'wx+', 0o600);
         if (schemaPath) await writeFile(schemaPath, JSON.stringify(recoverySchema), {mode: 0o600, flag: 'wx'});
+        await isolation.assertAuthentication?.();
+        const commit = await authorizeDispatch(cliSession);
         const result = await new Promise((resolve, reject) => {
             const execArgs = buildExecArgs(jsonMode, schemaPath, finalPath, imagePath);
             const heartbeatIntervalMs = 10000;
             const startedAt = Date.now();
             let firstContentAt = null;
             const inputSize = admission.cli(stdin, schemaPath ? recoverySchema : undefined, toolCatalog(mcpServers), activeInstructions);
-            onProviderDispatch?.(inputSize + (image?.length || 0));
+            commit(inputSize, JSON.stringify([stdin, schemaPath ? recoverySchema : null, toolCatalog(mcpServers), activeInstructions, image, jsonMode]));
             child = spawn(isolation.command, [...isolation.args, ...execArgs], isolation.options);
             if (cliSession) cliSession.child = child;
             child.stdout.setEncoding?.('utf8'); child.stderr.setEncoding?.('utf8');
@@ -1004,7 +1021,7 @@ async function runCodexCliTransport(event, requestId, assistantInfo, prompt, {im
             });
             return { success: false, requestId, cancelled: true, error: "AI request stopped by user." };
         }
-        if (error instanceof RecoveryLimitError) throw error;
+        if (error instanceof RecoveryLimitError || error.pause) throw error;
         const message = error?.message || "Codex request failed.";
         updateCodexAssistantState(assistantInfo, {
             codexAuth: {
@@ -1047,7 +1064,7 @@ function recoveryProfile(assistant, image) {
     return {context, maxOutput:output, imageBytes:image?.length || 0, imageTokens:image ? IMAGE_ALLOWANCE : 0};
 }
 
-async function executeCodingPrompt(metrics, event, requestId, assistantInfo, prompt, { image = null, messageContext, workspace = false, workspaceFiles, repairPaths, repairRecoveryPath, regressionSelection, refreshGuideFingerprint, userRequirements, generationCheckpoint, repairTask, repairGrant, routes, investigationStep = false, maxOutputTokens, developerAnswers, smartRequest, pluginId, responseMode, target, source, reviewWorkspace, originalTask, newPlugin, editorContext, contextTarget, compactRepairContext = false, contextCompression = false, onDispatch } = {}) {
+async function executeCodingPrompt(metrics, event, requestId, assistantInfo, prompt, { image = null, messageContext, workspace = false, workspaceFiles, repairPaths, repairRecoveryPath, regressionSelection, refreshGuideFingerprint, userRequirements, generationCheckpoint, repairTask, repairGrant, fixGrant, routes, investigationStep = false, maxOutputTokens, developerAnswers, smartRequest, pluginId, responseMode, target, source, reviewWorkspace, originalTask, newPlugin, editorContext, contextTarget, compactRepairContext = false, contextCompression = false, onDispatch } = {}) {
     const abortController = new AbortController();
     registerActiveCodingRequest(requestId, {answers: developerAnswers, abortController});
     const validatedPaths = new Set();
@@ -1085,11 +1102,20 @@ async function executeCodingPrompt(metrics, event, requestId, assistantInfo, pro
         const contextFingerprint = generationImageFingerprint(references);
         const windowTokens = provider === 'codex-cli' ? await codexWindow(model) : undefined;
         assistantInfo = withCodexWindow(assistantInfo, windowTokens);
+        const destination = providerDestination(assistantInfo);
+        const grant = repairGrant || fixGrant;
+        const existing = generationCheckpoint && await generationCheckpoint.store.load(generationCheckpoint.workspaceId);
+        let savedCheckpoint;
+        const checkpoint = repairTask ? usage => repairTask.save({usage}) : generationCheckpoint && (usage => {
+            savedCheckpoint = {...savedCheckpoint, usage};
+            generationCheckpoint.store.saveDispatch(savedCheckpoint);
+            generationCheckpoint.saved = savedCheckpoint;
+        });
         const recovery = createRecoveryBudget({provider, model, chargeInitial: !!(policy || repairGrant),
-            adaptive:!!repairGrant, retryAllowed:!repairGrant || repairGrant.retry, rate: usageLedger.rates?.[rateKey(provider, model)],
-            saved: repairTask?.record.repair.usage,
-            checkpoint: repairTask ? usage => repairTask.save({usage}) : undefined,
-            limits: settings.get('ai.codingRecoveryLimits', {})});
+            adaptive: !!repairGrant, retryAllowed: !grant || grant.retry, rate: usageLedger.rates?.[rateKey(provider, model)],
+            authority: revisionOf([destination, assistantInfo.routing, assistantInfo.executablePath, !!grant]),
+            saved: repairTask?.record.repair.usage || (generationCheckpoint?.id ? existing?.usage : undefined),
+            checkpoint, limits: recoveryLimits(), currentLimits: recoveryLimits});
         const route = createProviderRoute({
             primary: assistantInfo, policy: !assistantInfo.routing?.mode || assistantInfo.routing.mode === 'fallback'
                 ? assistantInfo.routing : null,
@@ -1167,11 +1193,12 @@ async function executeCodingPrompt(metrics, event, requestId, assistantInfo, pro
                     const result = await recovery.run(peer.name, outputTokens, admit =>
                         runProviderAttempt(event, requestId, assistant, text, {image, attempt, sdkEvidence: reviewEvidence, deferCompletion: true,
                             maxOutputTokens: outputTokens, maximumResponseCharacters: 96000, fallbackStep: requirements,
-                            onProviderDispatch: (bytes, retry) => {
+                            onProviderDispatch: (bytes, retry, identity) => {
                                 peer.verify(requirements);
-                                admit(bytes,retry);
+                                const settled = admit(bytes,retry,identity);
                                 onDispatch?.();
                                 metrics?.dispatch(peer.name, policy.mode, assistant, null, retry);
+                                return settled;
                             }}),
                     () => getActiveCodingRequestState(requestId)?.cancel?.(), {
                         provider: assistant.provider, model: assistant.model, handoff: true, minimumBytes: requirements.inputBytes,
@@ -1245,6 +1272,40 @@ async function executeCodingPrompt(metrics, event, requestId, assistantInfo, pro
                 singleAttempt: true, contextCompression: true,
                 cliSession,
             });
+        }
+        const authorize = async action => {
+            assertReviewActive();
+            if (action === 'retry' && !grant.retry) return false;
+            const valid = await repairGuards.ask(event.sender, requestId, action,
+                message => sendCodingEvent(event, AiCodingAgentChannels.on_off.STREAM_DELTA, message));
+            assertReviewActive();
+            if (!valid) return false;
+            try {
+                const fresh = selectCodingAssistant(assistantInfo.id, assistantInfo.routing);
+                return providerDestination(fresh) === destination && fresh.routing.localOnly === assistantInfo.routing.localOnly;
+            } catch { return false; }
+        };
+        const confirm = async () => {
+            const options = {type: 'warning', buttons: ['Keep paused', 'Send a new request'], defaultId: 0, cancelId: 0,
+                message: 'The previous provider request has an unknown outcome.',
+                detail: 'The provider may have charged for it. Its reservation is retained. Continuing may send the same work again and incur another charge within the remaining budget.'};
+            const owner = BrowserWindow?.fromWebContents?.(event.sender);
+            const answer = await dialog?.showMessageBox?.(...(owner ? [owner, options] : [options]));
+            assertReviewActive();
+            return answer?.response === 1;
+        };
+        if (grant) updateActiveCodingRequest(requestId, {authorizeRepair: authorize});
+        if (repairTask) {
+            const saved = repairTask.record.repair;
+            if (saved.flow && (!repairGrant || saved.flow.destination !== revisionOf([providerDestination(assistantInfo), assistantInfo.routing]))) {
+                throw new Error('The approved destination or repair permissions changed. Review a fresh repair.');
+            }
+            const notice = await recovery.reconcile({
+                staged: !!saved.flow?.staged,
+                reviewOnly: !!saved.flow && !saved.pending.length && !!saved.completed.length,
+                confirm,
+            });
+            if (notice) sendBackendStatus(event, requestId, notice, {phase: 'repair-paused'});
         }
         if (repairTask?.record.repair.questions.length) {
             // Old checkpoints may predate the gate. Preserve the host's saved
@@ -1447,10 +1508,8 @@ async function executeCodingPrompt(metrics, event, requestId, assistantInfo, pro
                 },
             });
             let approvedGuideContent = repairTask?.record.repair.guideApproved ? repairTask.record.repair.guide : undefined;
-            let savedCheckpoint = null;
             if (generationCheckpoint) {
                 const {store, workspaceId, mode, id} = generationCheckpoint;
-                const existing = await store.load(workspaceId);
                 if (id) {
                     if (!existing || existing.id !== id) {
                         return failValidation('The generation checkpoint is no longer available. Refresh recovery before retrying.');
@@ -1481,7 +1540,15 @@ async function executeCodingPrompt(metrics, event, requestId, assistantInfo, pro
                     }
                     savedCheckpoint = store.create({workspaceId, workspaceFiles, prompt, requirements: userRequirements || prompt, sdkFingerprint: installedValidator.capabilities.fingerprint, image});
                 }
+                if (id) await recovery.reconcile({confirm});
+                if (mode === 'smaller-scope' && existing) {
+                    savedCheckpoint = {...existing, plan: [], completed: [], pending: [],
+                        reuseCandidates: [...existing.completed, ...(existing.reuseCandidates || [])]};
+                }
+                savedCheckpoint = {...savedCheckpoint, prompt, requirements: userRequirements || prompt,
+                    codexSkillFingerprint, contextFingerprint, imageFingerprint: generationImageFingerprint(image)};
             }
+            const resumePlan = generationCheckpoint?.mode === 'resume' && savedCheckpoint.plan.length > 0;
             const addedRepairPaths = [...(repairTask?.record.repair.added || [])];
             const generate = async ({workspace = workspaceFiles, feedback, focus, baselinePasses, initialRetry} = {}) => {
                 const logicalSteps = new Set();
@@ -1509,9 +1576,10 @@ async function executeCodingPrompt(metrics, event, requestId, assistantInfo, pro
                         Math.min(providerProfile(assistantInfo).output, DEFAULT_REPLY_TOKENS)) * 3 -
                         Buffer.byteLength(prompt) - Buffer.byteLength(references?.text || '')) / 3)),
                     compactRepairContext, repairCheckpoint,
-                    resumeCheckpoint: generationCheckpoint?.mode === 'resume' ? savedCheckpoint : null,
+                    // A crash during inventory has a reservation but no file plan yet.
+                    resumeCheckpoint: resumePlan ? savedCheckpoint : null,
                     retrySourcePath: generationCheckpoint?.mode === 'resume' ? generationCheckpoint.retrySourcePath : undefined,
-                    reuseCheckpoint: generationCheckpoint?.mode === 'smaller-scope' ? savedCheckpoint : null,
+                    reuseCheckpoint: !resumePlan && savedCheckpoint?.reuseCandidates ? savedCheckpoint : null,
                     onCheckpoint: async progress => {
                         // The final result still has to pass batch and guide checks.
                         if (repairTask) {
@@ -1520,7 +1588,7 @@ async function executeCodingPrompt(metrics, event, requestId, assistantInfo, pro
                         }
                         if (!generationCheckpoint) return;
                         assertActive();
-                        savedCheckpoint = {...savedCheckpoint, ...progress, codexSkillFingerprint, contextFingerprint, imageFingerprint: generationImageFingerprint(image), prompt, requirements: userRequirements || prompt, updatedAt: new Date().toISOString()};
+                        savedCheckpoint = {...savedCheckpoint, ...progress, updatedAt: new Date().toISOString()};
                         await generationCheckpoint.store.save(savedCheckpoint);
                         assertActive();
                         generationCheckpoint.saved = savedCheckpoint;
@@ -1618,20 +1686,6 @@ async function executeCodingPrompt(metrics, event, requestId, assistantInfo, pro
             };
             let content, repairReport;
             if (repairGrant) {
-                const destination = providerDestination(assistantInfo);
-                const authorize = async action => {
-                    assertActive();
-                    if (action === 'retry' && !repairGrant.retry) return false;
-                    const valid = await repairGuards.ask(event.sender, requestId, action,
-                        message => sendCodingEvent(event, AiCodingAgentChannels.on_off.STREAM_DELTA, message));
-                    assertActive();
-                    if (!valid) return false;
-                    try {
-                        const fresh = selectCodingAssistant(assistantInfo.id, assistantInfo.routing);
-                        return providerDestination(fresh) === destination && fresh.routing.localOnly === assistantInfo.routing.localOnly;
-                    } catch { return false; }
-                };
-                updateActiveCodingRequest(requestId, {authorizeRepair:authorize});
                 const labels = {reproduce:'Checking the original workspace', propose:'Preparing a repair',
                     validate:'Validating the isolated proposal', recover:'Correcting measured failures',
                     ready:'Checks passed. Review the proposed changes', blocked:'Review the failed checks',
@@ -1679,8 +1733,8 @@ async function executeCodingPrompt(metrics, event, requestId, assistantInfo, pro
                                 diagnostic:true,cliSession:isolated,singleAttempt:true,deferCompletion:true,
                                 maxOutputTokens:output,maximumResponseCharacters:4096,
                                 attempt:createCodingGateway({taskId:requestId}).begin(),
-                                onProviderDispatch:(bytes,retry)=>{
-                                    onAdmit(bytes,retry);
+                                onProviderDispatch:(bytes,retry,identity)=>{
+                                    onAdmit(bytes,retry,identity);
                                     onDispatch?.();
                                     metrics?.dispatch('diagnosis','diagnosis',target,null,false);
                                 },
@@ -1920,8 +1974,9 @@ async function runCodingPromptAttempt(event, requestId, assistantInfo, prompt, o
                 try {
                     result = await active.recovery.run(step, outputTokens, (admit,onAnswerProgress) =>
                         runProviderAttempt(event, requestId, destination, input, {...options, attempt, onAnswerProgress, deferCompletion: true,
+                            retryDispatch: !!(handoff || options.replay || active.recovery.isRetry(step, active.repairTask?.record.answers.length)),
                             ...(handoff ? {cliSession: undefined, fallbackStep: {...requirements, localOnly: handoff.localOnly}} : {}),
-                            onProviderDispatch: (bytes, retry) => {
+                            onProviderDispatch: (bytes, retry, identity) => {
                                 if (isActiveCodingRequestCancelled(requestId)) throw new AiCodingRequestCancelledError();
                                 if (handoff) {
                                     handoff.verify();
@@ -1929,7 +1984,7 @@ async function runCodingPromptAttempt(event, requestId, assistantInfo, prompt, o
                                 }
                                 if (active.rankingValid && !active.rankingValid())
                                     throw Object.assign(new Error('Repair evidence changed. Review the saved task before retrying.'),{pause:true});
-                                admit(bytes,retry || options.replay);
+                                const settled = admit(bytes,retry || options.replay,identity);
                                 active.onDispatch?.();
                                 active.metrics?.dispatch(step, planStage ? 'plan' : workspaceStep ? 'file' : active.mode, destination, handoff?.reason, retry);
                                 options.onProviderDispatch?.();
@@ -1937,6 +1992,7 @@ async function runCodingPromptAttempt(event, requestId, assistantInfo, prompt, o
                                     sendCodingEvent(event, AiCodingAgentChannels.on_off.STREAM_DELTA, {requestId, type: 'reset'});
                                     handoff.report(active.recovery.usage());
                                 }
+                                return settled;
                             },
                             ...(decisionSchema ? {responseSchema: decisionSchema,
                                 maximumResponseCharacters: Math.min(options.maximumResponseCharacters ?? 48000, 48000)} : {})}),
@@ -2022,7 +2078,15 @@ async function runCodingPromptAttempt(event, requestId, assistantInfo, prompt, o
     return result;
 }
 
-async function runProviderAttempt(event, requestId, assistantInfo, prompt, {diagnostic=false, image = null, suppressOutputLimitError = false, suppressProviderTimeoutError = false, suppressTransientError = false, maxOutputTokens, maximumResponseCharacters, responseSchema, bufferedResponse, workspaceStep, sdkEvidence, deferCompletion = false, cliSession, singleAttempt = false, contextCompression = false, compactFixture = false, onProviderDispatch, onAnswerProgress, attempt, fallbackStep} = {}) {
+async function runProviderAttempt(event, requestId, assistantInfo, prompt, {diagnostic=false, retryDispatch=false, image = null, suppressOutputLimitError = false, suppressProviderTimeoutError = false, suppressTransientError = false, maxOutputTokens, maximumResponseCharacters, responseSchema, bufferedResponse, workspaceStep, sdkEvidence, deferCompletion = false, cliSession, singleAttempt = false, contextCompression = false, compactFixture = false, onProviderDispatch, onAnswerProgress, attempt, fallbackStep} = {}) {
+    // Some provider SDKs wrap fetch errors as retryable connection failures.
+    // Preserve the original denial so routing cannot turn it into a handoff.
+    let denied;
+    const deny = error => {
+        denied = Object.assign(error, {retryable: false});
+        if (!(error instanceof RecoveryLimitError)) denied.pause = true;
+        return denied;
+    };
     const attemptStartedAt = Date.now();
     const stepDetails = workspaceStep ? {workspaceStep} : {};
     // Planning and file generation both honor the saved thinking preference.
@@ -2128,7 +2192,57 @@ async function runProviderAttempt(event, requestId, assistantInfo, prompt, {diag
                 receipt: {id: randomUUID(), kind, destination: [assistantInfo.name, assistantInfo.provider, assistantInfo.model].filter(Boolean).join(' · '),
                     bytes, items, text: safe.slice(0, 48000), truncated: safe.length > 48000}});
         };
-        let admission;
+        let admission, context;
+        let sends = 0;
+        // The logical route can span multiple native HTTP attempts or CLI
+        // launches. Recheck the editor asynchronously, then commit synchronously
+        // at the last transport boundary with the actual encoded payload.
+        const owner = getActiveCodingRequestState(requestId);
+        const pinned = providerDestination(assistantInfo);
+        let settled, systemCharacters = 0;
+        const authorize = scopedPrompt => async session => {
+            if (denied) throw denied;
+            try {
+                const retry = sends > 0;
+                if (retry && singleAttempt) throw new Error('This request permits only one attempt.');
+                const window = isCliProvider ? await codexWindow(assistantInfo.model) : undefined;
+                const guard = owner.authorizeRepair;
+                const needsRetry = retry || retryDispatch;
+                if (guard && ((needsRetry && !await guard('retry')) || !await guard('send'))) {
+                    throw new Error('Repair permissions or destination changed. No further request was sent.');
+                }
+                await context?.revalidate?.();
+                return (size, body) => {
+                    try {
+                        const active = getActiveCodingRequestState(requestId);
+                        if (denied) throw denied;
+                        if (!active || active.cancelled || active.recovery !== owner.recovery) throw new AiCodingRequestCancelledError();
+                        const output = Math.min(maxOutputTokens || CODING_MAX_OUTPUT_TOKENS, CODING_MAX_OUTPUT_TOKENS);
+                        const fresh = checkDispatchDestination(assistantInfo, pinned, size, output,
+                            {image, window, localOnly: fallbackStep?.localOnly});
+                        if (isCliProvider && !diagnostic && !contextCompression) {
+                            const assigned = [selectedCodexSkills(settings.get('ai.codexSkills', []), fresh.id),
+                                selectedCodexMcpServers(settings.get('ai.codexMcpServers', []), fresh.id),
+                                selectedCodexHooks(settings.get('ai.codexHooks', []), fresh.id)];
+                            if (revisionOf(assigned) !== revisionOf([session?.skills || [], session?.mcpServers || [], session?.hooks || []]))
+                                throw new Error('Codex extension permissions changed. Review the assistant again.');
+                        }
+                        context?.verify(size);
+                        const fingerprint = createHash('sha256').update(body).digest('hex');
+                        assertLiveAiTestRequestsAvailable(1);
+                        settled = onProviderDispatch(size + (image?.length || 0), retry, {route: revisionOf(pinned), fingerprint});
+                        sends++;
+                        reserveLiveAiTestRequest();
+                        context?.dispatched?.();
+                        receipt(scopedPrompt, retry);
+                        if (!isCliProvider) recordE2ECodingLifecycle('provider-request-dispatched', requestId, {...stepDetails,
+                            promptCharacters: scopedPrompt.length, systemCharacters, hasImage: !!image,
+                            structured: !!responseSchema, maxOutputTokens: output});
+                        return settled;
+                    } catch (error) { throw deny(error); }
+                };
+            } catch (error) { throw deny(error); }
+        };
         const prepare = async (messages = []) => {
             const skills = isCliProvider
                 ? cliSession?.skills || selectedCodexSkills(settings.get('ai.codexSkills', []), assistantInfo.id) : [];
@@ -2152,23 +2266,17 @@ async function runProviderAttempt(event, requestId, assistantInfo, prompt, {diag
                         responseTokens: outputTokens, imageTokens, contextTokens: providerProfile(assistantInfo).context});
                 });
             if (contextCompression || !assemble) return format(preparedPrompt);
-            const context = await assemble({assistant: assistantInfo, prompt: preparedPrompt,
+            context = await assemble({assistant: assistantInfo, prompt: preparedPrompt,
                 step: workspaceStep, routed: !!fallbackStep, image: !!image, skills,
                 measure: admission.measure, outputTokens});
             sources = context.inspection;
-            const admit = onProviderDispatch;
-            onProviderDispatch = (size, retry) => {
-                context.verify(size - (image?.length || 0));
-                admit?.(size, retry);
-                context.dispatched?.();
-            };
             return format(context.prompt);
         };
         if (isCliProvider) {
             const scopedPrompt = await prepare();
             usageEntry = usageLedger.begin(assistantInfo.provider, assistantInfo.model);
             const options = {image, admission, deferCompletion, maximumResponseCharacters, cliSession, singleAttempt, attempt, onAnswerProgress,
-                onProviderDispatch: (size, retry) => {onProviderDispatch?.(size, retry); receipt(scopedPrompt, retry);}};
+                authorizeDispatch: authorize(scopedPrompt)};
             const result = await runCodexCliStream(event, requestId, assistantInfo, scopedPrompt, {...options,
                 recoverySchema: responseSchema === DECISION_RETRY_SCHEMA || responseSchema?.properties?.outcome?.enum?.includes('missing-sdk-api')
                     ? responseSchema : undefined});
@@ -2208,7 +2316,6 @@ async function runProviderAttempt(event, requestId, assistantInfo, prompt, {diag
         const llm = await createCodingLlm(assistantInfo, true, reviewReport, contextCompression, diagnostic);
         const scopedPrompt = await prepare(llm.messages);
         const inputBytes = admission.prepared(scopedPrompt) + (image?.length || 0);
-        reserveLiveAiTestRequest();
         recordE2ECodingLifecycle("provider-created", requestId, {provider: assistantInfo?.provider || ""});
         // API-backed assistants expose AbortController cancellation through
         // the LLM instance. Without this, the Editor's Stop action could only
@@ -2283,21 +2390,12 @@ async function runProviderAttempt(event, requestId, assistantInfo, prompt, {diag
             );
         }, 10000);
 
-        // Establishing a streaming connection may itself take a while. Start
-        // the heartbeat before awaiting it so the Editor keeps the request
-        // alive and gives the author honest waiting feedback during that gap.
-        recordE2ECodingLifecycle("provider-request-dispatched", requestId, {...stepDetails,
-            promptCharacters: scopedPrompt.length,
-            systemCharacters: llm.messages?.filter(message => message.role === 'system')
-                .reduce((total, message) => total + String(message.content || '').length, 0) || 0,
-            hasImage: !!image, structured: !!responseSchema,
-            maxOutputTokens: Math.min(maxOutputTokens || CODING_MAX_OUTPUT_TOKENS, CODING_MAX_OUTPUT_TOKENS)});
+        systemCharacters = llm.messages?.filter(message => message.role === 'system')
+            .reduce((total, message) => total + String(message.content || '').length, 0) || 0;
         if (fallbackStep && !fitsStep(providerProfile(assistantInfo),
             {...fallbackStep, inputBytes: inputBytes - (image?.length || 0)})) {
             return finishExpectedFailure(new Error('The fallback cannot accept this complete step. No workspace content was sent to it.'));
         }
-        onProviderDispatch?.(inputBytes);
-        receipt(scopedPrompt);
         const metrics = getActiveCodingRequestState(requestId)?.metrics;
         let account = metrics?.accounting();
         let responseModel;
@@ -2305,7 +2403,11 @@ async function runProviderAttempt(event, requestId, assistantInfo, prompt, {diag
             (!assistantInfo.apiKey || !id.includes(assistantInfo.apiKey)) ? id : undefined;
         const resp = await Promise.race([
             sendCodingLlmRequest(llm, scopedPrompt, image, {
-                verifyBody: admission.wire,
+                authorizeDispatch: authorize(scopedPrompt),
+                verifyBody: body => {
+                    try { return admission.wire(body); }
+                    catch (error) { throw deny(error); }
+                },
                 ...(assistantInfo.provider === "ollama" ? {options: ollamaLlmOptions(assistantInfo).options} : {}),
                 ...(maxOutputTokens ? {max_tokens: Math.min(maxOutputTokens, CODING_MAX_OUTPUT_TOKENS)} : {}),
                 ...(responseSchema ? {responseSchema} : {}),
@@ -2317,12 +2419,12 @@ async function runProviderAttempt(event, requestId, assistantInfo, prompt, {diag
                     sendBackendStatus(event, requestId, 'Responding model · ' + model, {phase: 'provider-model'});
                 },
                 onProviderRetry: ({reason, nativeSchemaFallback}) => {
+                    // A recognized routing rejection resolves the previous send,
+                    // even if the next authorization fails before transport.
+                    settled?.();
                     if (isActiveCodingRequestCancelled(requestId)) throw new AiCodingRequestCancelledError();
                     if (singleAttempt) throw new Error('The summary could not finish in one request. Narrow the task manually.');
-                    reserveLiveAiTestRequest();
                     admission.prepared(scopedPrompt);
-                    onProviderDispatch?.(inputBytes, true);
-                    receipt(scopedPrompt, true);
                     account = metrics?.accounting();
                     recordE2ECodingLifecycle("provider-routing-retry", requestId, {reason, nativeSchemaFallback});
                     sendBackendStatus(event, requestId, reason === "mandatory-reasoning"
@@ -2439,6 +2541,7 @@ async function runProviderAttempt(event, requestId, assistantInfo, prompt, {diag
         }
         return finishExpectedFailure(new Error(diagnostic ? 'Diagnosis unavailable.' : "Invalid response from assistant backend"));
     } catch (error) {
+        if (denied) error = denied;
         usageEntry?.finish('failed');
         if (diagnostic) {
             clearFirstContentDeadline();
@@ -2790,6 +2893,7 @@ async function handleFixCode(event, data) {
         const result = await runCodingPrompt(event, requestId, assistantInfo, prompt, {
             responseMode: targetFilePath ? 'selection' : 'message', target: targetFilePath, source: code,
             editorContext: data.editorContext, image: data.image, messageContext: data.messageContext, reviewWorkspace: data.reviewWorkspace, newPlugin: data.newPlugin, originalTask: error,
+            fixGrant: repairTask && data.guardedRepair && data.repairPolicy?.[0],
             repairTask, developerAnswers: repairTask && [...repairTask.record.answers],
         });
         if (repairTask && result.success) {
@@ -2932,9 +3036,26 @@ async function handleRouteJudge(_event, data = {}) {
             temperature: 0,
         });
 
-        reserveLiveAiTestRequest();
-        const resp = await routerLlm.chat(maskPromptSecrets(routerPrompt, {apiKey: assistantInfo.apiKey}), assistantInfo.provider === "ollama"
-            ? {options: ollamaLlmOptions(assistantInfo).options} : {});
+        // A classifier has no workspace checkpoint or learning payload. Its
+        // adapter retries still use the ordinary additional-request allowance.
+        const target = ollamaMetadata ? {...assistantInfo, modelMetadata: ollamaMetadata} : assistantInfo;
+        const pinned = providerDestination(target);
+        const admission = codingAdmission({assistant: target, outputTokens: 260});
+        const budget = createRecoveryBudget({provider: target.provider, model: target.model,
+            rate: usageLedger.rates?.[rateKey(target.provider, target.model)], limits: recoveryLimits(), currentLimits: recoveryLimits});
+        let sent = false;
+        const resp = await budget.run('route', 260, admit =>
+            routerLlm.chat(maskPromptSecrets(routerPrompt, {apiKey: target.apiKey}), {
+                ...(target.provider === 'ollama' ? {options: ollamaLlmOptions(target).options} : {}),
+                verifyBody: admission.wire,
+                authorizeDispatch: () => size => {
+                    checkDispatchDestination(target, pinned, size, 260);
+                    assertLiveAiTestRequestsAvailable(1);
+                    admit(size, sent);
+                    sent = true;
+                    reserveLiveAiTestRequest();
+                },
+            }), () => routerLlm.abort());
         const raw = typeof resp === "string" ? resp : (resp?.content || "");
         const jsonText = extractJsonObject(raw);
         if (!jsonText) {
@@ -3043,7 +3164,24 @@ async function handlePlanCode(event, data) {
             }
             generationWorkspaceLocks.set(workspaceId, requestId);
             ownsLock = true;
-            repairTask = openRepair(gatewayTasks(), repairContext(data), {
+            const store = gatewayTasks();
+            // A renderer crash can lose the first IPC reply, including its token.
+            // Recover only the same linked attempt. Explicit tokens still use CAS.
+            if (data.issueAttempt && !data.repairTask.resume) {
+                const previous = store.inspect(['editor', workspaceId]);
+                const saved = previous?.repair;
+                if (saved?.issueAttempt === data.issueAttempt && (saved.usage || saved.flow)) {
+                    const sameScope = previous.request === data.repairTask.request &&
+                        revisionOf(saved.paths) === revisionOf(repairPaths);
+                    if (sameScope) {
+                        data = {...data, repairTask: {resume: {id: previous.id, sequence: previous.sequence}}};
+                    } else if (saved.usage?.inFlight != null || saved.usage?.legacyUncertain || saved.flow?.staged ||
+                        ['pending', 'uncertain'].includes(saved.usage?.dispatch?.status)) {
+                        throw new Error('The linked repair scope changed. Review the saved task before continuing.');
+                    }
+                }
+            }
+            repairTask = openRepair(store, repairContext(data), {
                 ...data.repairTask, issueAttempt:data.issueAttempt, paths: repairPaths, answers: data.developerAnswers,
                 recoveryPath: repairRecoveryPath, migrateGuide: data.refreshGuideFingerprint === true,
             });

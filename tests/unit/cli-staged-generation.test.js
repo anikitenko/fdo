@@ -8,6 +8,7 @@ const mockIsolationCleanup = jest.fn(async () => {});
 import {EventEmitter} from 'node:events';
 import {setImmediate} from 'node:timers/promises';
 import fs from 'node:fs/promises';
+import {readFileSync, readdirSync} from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
 import {spawn} from 'node:child_process';
@@ -79,7 +80,11 @@ test.each([undefined, 'smaller-scope'])('Codex stages generation with recovery %
         ? [{content: skillContent, enabled: true, assistantIds: ['cli']}, {content: skillContent.replace('team-review', 'unassigned-review'), enabled: true, assistantIds: ['other']}] : fallback);
     const prompts = [];
     let launchCount = 0;
+    const checkpointDir = path.join(directory, 'ai-generation-checkpoints');
+    const store = createGenerationCheckpointStore(checkpointDir);
+    const launches = [];
     spawn.mockImplementation(() => {
+        launches.push(JSON.parse(readFileSync(path.join(checkpointDir, readdirSync(checkpointDir)[0]))));
         const child = new EventEmitter(); child.stdout = new EventEmitter(); child.stderr = new EventEmitter(); child.stdin = new EventEmitter();
         child.kill = jest.fn(); child.stdin.end = prompt => {prompts.push(prompt); const answer = launchCount++ % 2 === 0 ? '{"files":[{"path":"/a.ts"}]}' : '```typescript\nexport const a = 1;\n```';
             Promise.resolve().then(() => {child.stdout.emit('data', Buffer.from(answer)); child.emit('close', 0);});};
@@ -115,8 +120,21 @@ test.each([undefined, 'smaller-scope'])('Codex stages generation with recovery %
             expect(prompts.some(prompt => prompt.includes('$unassigned-review'))).toBe(false);
         } else expect(prompts.some(prompt => prompt.includes('$team-review'))).toBe(false);
         expect(event.senderFrame.send.mock.calls.filter(([channel]) => channel === AiCodingAgentChannels.on_off.STREAM_DONE)).toHaveLength(1);
-        expect((await createGenerationCheckpointStore(path.join(directory, 'ai-generation-checkpoints')).load(provider)).completed[0].path).toBe('/a.ts');
-        expect((await createGenerationCheckpointStore(path.join(directory, 'ai-generation-checkpoints')).load(provider)).requirements).toBe('Build helpers');
+        const final = await store.load(provider);
+        expect(final.completed[0].path).toBe('/a.ts');
+        expect(final.requirements).toBe('Build helpers');
+        expect(final.usage.dispatch.status).toBe('completed');
+        expect(launches.map(value => value.usage.dispatch.status)).toEqual(['pending', 'pending']);
+        for (const interrupted of launches) {
+            await store.save(interrupted);
+            const resumed = await handler(event, {requestId: 'resume-' + interrupted.usage.dispatch.id,
+                assistantId: 'cli', workspaceId: provider, workspaceFiles: [], prompt: final.requirements,
+                userRequirements: final.requirements, recoveryMode: 'resume', checkpointId: interrupted.id});
+            expect(resumed.error).toMatch(/may have been charged/i);
+            expect(prompts).toHaveLength(2);
+            const restored = await store.load(provider);
+            expect(restored.usage.dispatch).toEqual({...interrupted.usage.dispatch, status: 'uncertain'});
+        }
     } finally {await fs.rm(directory, {recursive: true, force: true});}
 });
 
@@ -459,4 +477,31 @@ test('Codex receives selected skill, reference data and a private temporary imag
         else process.env.CODEX_HOME = home;
         await fs.rm(directory, {recursive: true, force: true});
     }
+});
+
+test.each([false, true])('Codex rechecks local-only before a JSON fallback spawn, revoked=%s', async revoked => {
+    const assistant = {id: 'cli-retry', provider: 'codex-cli', model: 'fixture'};
+    let localOnly = false;
+    settings.get.mockImplementation((key, fallback) => key === 'ai.coding' ? [assistant] :
+        key === 'ai.localOnly' ? localOnly : fallback);
+    resolveCodexCliInvocation.mockResolvedValue({command: '/fdo/codex', args: [], native: true,
+        execCapabilities: {supportsJson: true, supportsModel: true}});
+    spawn.mockReset().mockImplementation((_command, args) => {
+        const child = Object.assign(new EventEmitter(), {stdout: new EventEmitter(), stderr: new EventEmitter(),
+            stdin: new EventEmitter(), kill: jest.fn()});
+        child.stdin.end = () => queueMicrotask(() => {
+            localOnly = revoked;
+            child.stdout.emit('data', Buffer.from(args.includes('--json') ?
+                '{"type":"thread.started","thread_id":"fixture"}\n{"type":"progress"}\n' : 'Fallback answer.'));
+            child.emit('close', 0);
+        });
+        return child;
+    });
+    registerAiCodingAgentHandlers();
+    const handler = ipcMain.handle.mock.calls.find(([name]) => name === AiCodingAgentChannels.SMART_MODE)[1];
+    const event = {sender: Object.assign(new EventEmitter(), {isDestroyed: () => false}),
+        senderFrame: {send: jest.fn(), isDestroyed: () => false, detached: false}};
+    const result = await handler(event, {requestId: 'cli-retry-' + revoked, assistantId: assistant.id, prompt: 'Explain the view.'});
+    expect(spawn).toHaveBeenCalledTimes(revoked ? 1 : 2);
+    expect(result.success).toBe(!revoked);
 });

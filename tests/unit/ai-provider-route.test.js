@@ -151,13 +151,14 @@ test('handoffs charge destination rates and cannot reset or evade the shared bud
         {...second, handoff: true})).rejects.toThrow('request limit');
 });
 
-test('revoking a destination during model preflight stops the dispatch', async () => {
+test.each([[primary], [{...primary, disabled: true}, second], [{...primary, baseUrl: 'https://changed.invalid'}, second]])(
+    'revoking a destination during model preflight stops the dispatch %#', async (...latest) => {
     let current = [primary, second];
     const send = jest.fn();
     const route = create({configured: () => current});
     await expect(route('step', needs, async (a, handoff) => {
         if (a === primary) throw fault();
-        current = [primary];
+        current = latest;
         handoff.verify();
         send();
     })).rejects.toThrow('approval');

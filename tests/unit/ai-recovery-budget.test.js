@@ -96,3 +96,34 @@ test('provider waits survive checkpoint restore and a long Retry-After never get
         expect(restored.retryWindow().canWait(15000)).toBe(false);
     } finally {jest.useRealTimers();}
 });
+
+test('legacy in-flight accounting stays blocked across restarts unless a staged candidate resolves it', async () => {
+    const original = {requests: 1, cost: 0.001, tokens: 120, elapsed: 2, started: ['fix'], inFlight: Date.now()};
+    const confirm = jest.fn(async () => false);
+    let saved = original;
+    const restore = () => createRecoveryBudget({provider: 'ollama', saved, checkpoint: usage => {saved = usage;}});
+    await expect(restore().reconcile({confirm})).rejects.toThrow(/may have been charged/);
+    expect(saved).toMatchObject({requests: 1, tokens: 120, cost: 0.001, legacyUncertain: true});
+    const dispatch = jest.fn();
+    await expect(restore().run('fix', 100, dispatch)).rejects.toThrow(/may have been charged/);
+    expect(dispatch).not.toHaveBeenCalled();
+    saved = original;
+    await restore().reconcile({staged: true, confirm});
+    expect(saved.legacyUncertain).toBeUndefined();
+    expect(confirm).toHaveBeenCalledTimes(1);
+});
+
+test('a crash with the last reservation retained cannot be retried even with confirmation', async () => {
+    let saved;
+    const pool = createRecoveryBudget({provider: 'ollama', adaptive: true, limits: {maxRequests: 1},
+        checkpoint: usage => { if (usage.activity === 'transport') saved = structuredClone(usage); }});
+    await pool.run('fix', 100, async admit => {
+        admit(20, false, {route: 'a'.repeat(64), fingerprint: 'b'.repeat(64)});
+        return {content: 'answer'};
+    });
+    const confirm = jest.fn(async () => true);
+    const restored = createRecoveryBudget({provider: 'ollama', adaptive: true, saved, limits: {maxRequests: 12}});
+    await expect(restored.reconcile({confirm})).rejects.toThrow(/No authorized retry budget/);
+    expect(restored.balance()).toMatchObject({requests: 1, tokens: 120, remainingRequests: 0});
+    expect(confirm).not.toHaveBeenCalled();
+});

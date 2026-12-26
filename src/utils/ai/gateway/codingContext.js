@@ -264,9 +264,17 @@ export function createCodingContext({files, intent, targets, primary, read, libr
             record(candidate, 'included', candidate.relevance || 'applies to current target');
         }
         report();
+        const token = state?.token, capture = state?.capture;
         return {
             prompt: prompt + block,
             inspection: records,
+            async revalidate() {
+                if (!shared) return;
+                const live = current() && await read().catch(() => null);
+                if (!live?.enabled || live.error || live.token !== token || live.capture !== capture) {
+                    throw Object.assign(new Error('Memory permission expired. Start a new request.'), {pause:true});
+                }
+            },
             dispatched() {
                 try {
                     if (!dispatch || !state?.enabled || !state.capture || !current()) return;
@@ -291,7 +299,7 @@ export function createCodingContext({files, intent, targets, primary, read, libr
                     report(actualBytes);
                     throw overflow();
                 }
-                if (block && !current()) throw new Error('Coding context changed. Start a new request with the current workspace.');
+                if (!current()) throw new Error('Coding context changed. Start a new request with the current workspace.');
                 if (shared) {
                     if (includeLesson) {
                         if (sent || !lesson.valid() || revision(JSON.stringify(files)) !== revisionOfFiles)

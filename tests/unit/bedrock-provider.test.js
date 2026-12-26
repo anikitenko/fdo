@@ -2,6 +2,7 @@
 import {ConverseCommand, ConverseStreamCommand} from '@aws-sdk/client-bedrock-runtime';
 import {ListFoundationModelsCommand, ListInferenceProfilesCommand} from '@aws-sdk/client-bedrock';
 import AiProviderClient from '../../src/utils/ai/providers/aiProviderClient';
+import {createRecoveryBudget} from '../../src/utils/ai/gateway/recoveryBudget';
 import {configureUsageLedger} from '../../src/utils/ai/billing/ledger';
 import {listBedrockModels} from '../../src/utils/ai/providers/bedrock';
 import {destination, modelKey, providerProfile} from '../../src/utils/ai/gateway/providerProfile';
@@ -182,4 +183,38 @@ test('Bedrock coding destinations are available without keys and pin region/prof
     expect(profile).toMatchObject({available: true, streaming: true, tools: true, images: true});
     expect(destination({...assistant, awsProfile: 'other'})).not.toBe(destination(assistant));
     expect(modelKey({...assistant, awsRegion: 'us-east-1'})).not.toBe(modelKey(assistant));
+});
+
+test.each(['allowed', 'revoked', 'exhausted'])('Bedrock SDK retries authorize each serialized attempt, %s', async mode => {
+    const {BedrockRuntimeClient} = await import('@aws-sdk/client-bedrock-runtime');
+    const {Readable} = await import('node:stream');
+    const sends = [];
+    let saved;
+    const pool = createRecoveryBudget({provider: 'bedrock', model, adaptive: true,
+        limits: {maxRequests: mode === 'exhausted' ? 1 : 2}, checkpoint: usage => {saved = usage;}});
+    // Real Smithy retry stack, isolated signer and request handler. No AWS lookup or network.
+    const runtime = new BedrockRuntimeClient({region: 'us-east-1', maxAttempts: 2,
+        signer: {sign: async request => request}, credentials: {accessKeyId: 'fixture', secretAccessKey: 'fixture'},
+        requestHandler: {handle: async request => {
+            sends.push({size: Buffer.byteLength(request.body), reservation: saved.dispatch});
+            return {response: {statusCode: 503, headers: {'content-type': 'application/json'},
+                body: Readable.from([Buffer.from('{"message":"Unavailable"}')])}};
+        }}});
+    const client = new AiProviderClient({service: 'bedrock', model, bedrockRuntimeClient: runtime, max_tokens: 512});
+    const authorizeDispatch = jest.fn();
+    try {
+        await expect(pool.run('review', 512, admit => {
+            authorizeDispatch.mockImplementation(async () => {
+                if (mode === 'revoked' && sends.length) throw new Error('Permission revoked');
+                return size => admit(size, !!sends.length, {route: 'a'.repeat(64), fingerprint: 'b'.repeat(64)});
+            });
+            return client.chat('Review the view', {authorizeDispatch, verifyBody: body => Buffer.byteLength(body)});
+        })).rejects.toThrow();
+        expect(authorizeDispatch).toHaveBeenCalledTimes(2);
+        expect(sends).toHaveLength(mode === 'allowed' ? 2 : 1);
+        sends.forEach(({size, reservation}, index) =>
+            expect(reservation).toMatchObject({number: index + 1, input: size, output: 512, status: 'pending'}));
+        expect(saved.requests).toBe(sends.length);
+        expect(saved.dispatch.status).toBe('completed');
+    } finally { runtime.destroy(); }
 });

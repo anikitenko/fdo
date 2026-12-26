@@ -202,10 +202,17 @@ export async function* bedrockRequest(_config, conversation, options, signal) {
     const {client, commands, owned} = await runtimeClient(options);
     const send = Command => {
         const command = new Command(input);
-        if (options.verifyBody) command.middlewareStack.addRelativeTo(next => args => {
-            options.verifyBody(args.request.body);
-            return next(args);
-        }, {name: 'codingAdmission', relation: 'after', toMiddleware: 'retryMiddleware'});
+        // Run inside SDK retries, after serialization and signing. The input
+        // preflight above is not a send and must never consume a reservation.
+        if (options.verifyBody || options.authorizeDispatch) command.middlewareStack.add(next => async args => {
+            const commit = await options.authorizeDispatch?.();
+            signal?.throwIfAborted();
+            const size = options.verifyBody?.(args.request.body);
+            const settle = commit?.(size, args.request.body);
+            const result = await next(args);
+            if (result.response?.statusCode >= 400) settle?.();
+            return result;
+        }, {name: 'codingAdmission', step: 'deserialize', priority: 'low'});
         return client.send(command, {abortSignal: signal});
     };
     const canStream = !!options.stream && options.modelMetadata?.responseStreamingSupported !== false;

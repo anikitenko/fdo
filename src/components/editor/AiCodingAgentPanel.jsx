@@ -736,7 +736,7 @@ export default function AiCodingAgentPanel({ taskId = initialTask, taskActive = 
             const agent = window.electron.aiCodingAgent;
             const dispatch = payload => {
                 const send = input => agent[method](input);
-                if (method !== 'planCode' || !writeGate || !payload.repairTask) return send(payload);
+                if (!['planCode', 'fixCode'].includes(method) || !writeGate || !payload.repairTask) return send(payload);
                 const baseline = validationWorkspaceKey(payload.workspaceFiles);
                 return guardedRepair(agent, payload, action => {
                     const current = policy.repairPolicy?.();

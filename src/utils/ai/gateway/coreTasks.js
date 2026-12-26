@@ -26,7 +26,15 @@ const admissions = z.array(z.strictObject({
     kind:z.enum(['transport','diagnosis','collaborator','correction','initial','continuation']), number:count, input:count,
     output:count, cost:z.number().nonnegative().nullable(), verifyMs:count, ms:count, needed:count,
 })).max(64).optional();
-const usage = z.strictObject({started: z.array(id), requests: count, tokens: count, elapsed: count,
+const fingerprint = z.string().regex(/^[a-f0-9]{64}$/);
+const dispatch = z.strictObject({
+    id: z.uuid(), step: id, number: count, route: fingerprint, fingerprint,
+    input: count, output: count, cost: z.number().nonnegative().nullable(),
+    status: z.enum(['pending', 'completed', 'uncertain']),
+});
+export const recoveryUsage = z.strictObject({authority: fingerprint.optional(), started: z.array(id), requests: count, tokens: count, elapsed: count,
+    dispatch: dispatch.optional(), activity: z.enum(['transport','local']).optional(),
+    legacyUncertain: z.boolean().optional(),
     admissions, answerCount:count.optional(), maxRequests:count.optional(), maxTokens:count.optional(), maxDurationMs:count.optional(), requirePrice:z.boolean().optional(),
     unpriced:count.optional(), verificationMs:count.optional(), dispatchMs:count.optional(), transports:count.optional(),
     collaborators:count.optional(), diagnostics:count.optional(),
@@ -97,7 +105,7 @@ const repair = z.strictObject({
     issueAttempt:id.optional(), policy:id.optional(), baselineChecks:z.array(z.tuple([id,z.boolean()])).optional(), receipt:repairReceipt.optional(),
     history: repairHistorySchema(proposal).optional(),
     candidate: id.optional(), checks: z.array(id), outstanding: z.array(id),
-    usage: usage.optional(), applying: z.boolean(), recoveryPath: id.optional(), migrateGuide: z.boolean(),
+    usage: recoveryUsage.optional(), applying: z.boolean(), recoveryPath: id.optional(), migrateGuide: z.boolean(),
 });
 const taskSchema = z.strictObject({
     version: z.literal(1), id: z.uuid(), sequence: count, updatedAt: count,

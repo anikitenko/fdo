@@ -119,11 +119,11 @@ export async function diagnoseRepair({report,prompt,participants,budget,guard,sa
             const start=budget.balance();
             let reply, admitted=false;
             try {
-                reply=await budget.run('diagnosis-'+i,target.output,admit=>send(person,prompt,target.output,(bytes,retry)=>{
+                reply=await budget.run('diagnosis-'+i,target.output,admit=>send(person,prompt,target.output,(bytes,retry,identity)=>{
                     if (retry || admitted) throw Error();
                     admitted=true;
                     participants.forEach(peer=>peer.verify());
-                    admit(bytes);
+                    admit(bytes,false,identity);
                 }),person.cancel,{...target,diagnostic:true,collaborator:i>0,peers:[...targets.slice(i+1),...reservation.required]});
             } finally {
                 const end=budget.balance();
