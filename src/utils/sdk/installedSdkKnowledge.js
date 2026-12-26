@@ -64,6 +64,17 @@ function getFilesTreeSafe(basePath, targetPath, filter = null) {
     }
 }
 
+// Recover public identities independently of the searchable index. No
+// declarations are supplied here, so required contracts cannot pass selection.
+export function installedSdkIdentityIndex() {
+    const index = [];
+    try {
+        const {authoringApi} = readInstalledAuthoringContracts(resolveFdoSdkPackagePath());
+        if (authoringApi.status === 'supported') index.authoringApi = authoringApi.data;
+    } catch { /* Named imports still identify explicit SDK requirements. */ }
+    return index;
+}
+
 export function getCachedFdoSdkKnowledgeIndex() {
     const packagePath = resolveFdoSdkPackagePath();
     const distPath = resolveFdoSdkDistPath();

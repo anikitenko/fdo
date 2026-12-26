@@ -193,13 +193,26 @@ export async function* bedrockRequest(_config, conversation, options, signal) {
         throw new Error('Amazon Nova Sonic is a speech-to-speech model and does not support Bedrock Converse. '
             + 'FDO currently uses Converse for Bedrock chat; choose a Converse-compatible text model.');
     }
-    const {client, commands, owned} = await runtimeClient(options);
     const input = requestFor(conversation, options);
+    // Verify even injected clients. The SDK's retry middleware can issue
+    // additional HTTP attempts, so guard the serialized body inside it too.
+    options.verifyBody?.(JSON.stringify(input, function (key, value) {
+        return key === 'bytes' && ArrayBuffer.isView(this[key]) ? '' : value;
+    }));
+    const {client, commands, owned} = await runtimeClient(options);
+    const send = Command => {
+        const command = new Command(input);
+        if (options.verifyBody) command.middlewareStack.addRelativeTo(next => args => {
+            options.verifyBody(args.request.body);
+            return next(args);
+        }, {name: 'codingAdmission', relation: 'after', toMiddleware: 'retryMiddleware'});
+        return client.send(command, {abortSignal: signal});
+    };
     const canStream = !!options.stream && options.modelMetadata?.responseStreamingSupported !== false;
     try {
         if (!canStream) {
             if (options.stream) yield {type: 'response-mode', mode: 'buffered'};
-            const response = await client.send(new commands.ConverseCommand(input), {abortSignal: signal});
+            const response = await send(commands.ConverseCommand);
             options.onResponseModel?.(options.model);
             const message = response.output?.message;
             const blocks = message?.content || [];
@@ -208,7 +221,7 @@ export async function* bedrockRequest(_config, conversation, options, signal) {
             return;
         }
 
-        const response = await client.send(new commands.ConverseStreamCommand(input), {abortSignal: signal});
+        const response = await send(commands.ConverseStreamCommand);
         if (!response.stream) throw incompleteStream('Amazon Bedrock ended without a response stream.');
         let text = '', reason, reportedUsage;
         const blocks = new Map();

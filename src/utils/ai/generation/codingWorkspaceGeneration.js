@@ -562,7 +562,7 @@ function workspaceRuntimeContracts(target, completed, existing) {
     return contracts;
 }
 
-export async function generateStagedWorkspace({prompt, request, correction, repairGoal, regressionSelection, regressionBudget = 32000, references = [], compactRepairContext = false, startCompactRepairTrace, workspaceFiles, repairPaths, onRepairPathsAdded = () => {}, repairRecoveryPath, refreshGuideFingerprint = false, repairCheckpoint = null, resumeCheckpoint = null, retrySourcePath, reuseCheckpoint = null, onCheckpoint = async () => {}, streamFiles = false, allowUnchangedRepairRetry = true, guideProposalOptions, planningEvidence = '', getEvidence = () => '', validateFile = () => [], validateRepairFile = () => [], validatePlan = () => [], sdkFingerprint = '', reviewSkill = async file => file.content, onStage = () => {}, onValidation = () => {}, onPlanValidation = () => {}, onFileValidated = () => {}, onFileCompleted = () => {}, assertActive = () => {}, assertBudget = () => {}}) {
+export async function generateStagedWorkspace({prompt, request, correction, repairGoal, regressionSelection, regressionBudget = 32000, references = [], compactRepairContext = false, startCompactRepairTrace, workspaceFiles, repairPaths, onRepairPathsAdded = () => {}, repairRecoveryPath, refreshGuideFingerprint = false, repairCheckpoint = null, resumeCheckpoint = null, retrySourcePath, reuseCheckpoint = null, onCheckpoint = async () => {}, streamFiles = false, allowUnchangedRepairRetry = true, guideProposalOptions, planningEvidence = '', planningSdkEvidence, getEvidence = () => '', validateFile = () => [], validateRepairFile = () => [], validatePlan = () => [], sdkFingerprint = '', reviewSkill = async file => file.content, onStage = () => {}, onValidation = () => {}, onPlanValidation = () => {}, onFileValidated = () => {}, onFileCompleted = () => {}, assertActive = () => {}, assertBudget = () => {}}) {
     const files = [];
     const completed = [];
     const completedSources = [];
@@ -573,7 +573,8 @@ export async function generateStagedWorkspace({prompt, request, correction, repa
     // Plugin-local guidance travels with the virtual workspace, across providers.
     // Read the latest validated version; it never grants additional edit scope.
     const skillChecks = new Map();
-    const requestWithSkill = async (options, finalFormat, requiredSdkEvidence = '') => {
+    const requestWithSkill = async (options, finalFormat, evidence = options.planStage ? planningSdkEvidence : '') => {
+        const requiredSdkEvidence = evidence?.text ?? evidence ?? '';
         if (requiredSdkEvidence && !options.prompt.includes(requiredSdkEvidence)) {
             options = {...options, prompt: requiredSdkEvidence + '\n\n' + options.prompt};
         }
@@ -585,8 +586,8 @@ export async function generateStagedWorkspace({prompt, request, correction, repa
             + JSON.stringify(contracts)};
         const send = stage => {
             const formatted = finalFormat ? {...stage, prompt: stage.prompt + '\n\n' + finalFormat} : stage;
-            const withEvidence = requestOptions => requiredSdkEvidence
-                ? {...requestOptions, sdkEvidence: requiredSdkEvidence} : requestOptions;
+            const withEvidence = requestOptions => evidence
+                ? {...requestOptions, sdkEvidence: evidence} : requestOptions;
             if (!targetedRepair || !stage.workspaceStep || stage.workspaceStep === '/SKILL.md') {
                 assertSdkEvidenceInPrompt(requiredSdkEvidence, formatted.prompt);
                 return request(withEvidence(formatted));
@@ -1117,8 +1118,9 @@ RESPONSE SHAPE — this request accepts ONLY the compact JSON inventory {"files"
                 .flatMap(item => importSourceSpecifiers(item.content).map(specifier =>
                     resolveGeneratedImport(item.path, specifier, exportRepairPaths)))
                 .filter(path => path && path !== file.path));
-            const sdkEvidence = await getEvidence({targetPath: file.path, source: rejectedSource || existingFiles.find(item => item.path === file.path)?.content || '',
+            const fileEvidence = await getEvidence({targetPath: file.path, source: rejectedSource || existingFiles.find(item => item.path === file.path)?.content || '',
                 prompt: file.contract, diagnostics: fileIssue || reportedDiagnostics.filter(line => line.startsWith(`${file.path}:`)).join('\n'), files: [...existingFiles, ...completedSources]});
+            const sdkEvidence = fileEvidence?.text ?? fileEvidence ?? '';
             assertActive();
             // Only an explicit, validated delegation plan authorizes an imports-only
             // root. Legacy/residual plans still generate and validate local rules.
@@ -1141,7 +1143,7 @@ RESPONSE SHAPE — this request accepts ONLY the compact JSON inventory {"files"
                         'Check the syntax and types. Do not repeat the rejected format.\n' : '') +
                     'Return one JSON object with path and lines. The first line must start with export function ' +
                     correction.focus.symbol + ' (or export async function if originally async). Keep the same parameters. ' +
-                    'Return only that complete declaration, one line per string. The last line ends with its closing brace.', sdkEvidence);
+                    'Return only that complete declaration, one line per string. The last line ends with its closing brace.', fileEvidence);
                 focusedReply = true;
                 const section = validateWorkspaceFile(structuredText(answer), file.path, {allowSourceFence:true});
                 const fragment = section.match(/\n```\w*\n([\s\S]*)\n```$/)[1];
@@ -1215,7 +1217,7 @@ Return only the line-range edits JSON within ${maxOutputTokens} output tokens.`;
                                         '\nReturn one complete anchored edit for this file only. If the fix needs more than one range, stop and explain the blocker. Never submit a partial fix.' +
                                         '\nOriginal task:\n' + prompt + '\n' + anchoredRepair.prompt,
                                 } : {})},
-                            `FINAL RESPONSE FORMAT: Return one JSON object with only the edits array (${isolated ? "one entry" : "1–16 entries"}). Each entry contains exactly ${useLineEdits ? 'start, end and after' : 'before and after'}. Omit file headings, path, source fences and explanations.`, sdkEvidence);
+                            `FINAL RESPONSE FORMAT: Return one JSON object with only the edits array (${isolated ? "one entry" : "1–16 entries"}). Each entry contains exactly ${useLineEdits ? 'start, end and after' : 'before and after'}. Omit file headings, path, source fences and explanations.`, fileEvidence);
                             assertActive();
                             // The gateway may already have decoded the original
                             // edit into a complete file. Preserve its shape in the trace.
@@ -1428,7 +1430,7 @@ ${sourceMixedIssue
         : 'Regenerate only this file from its contract and the original task. The rejected response is unavailable or too large for repair context; do not infer missing source, continue it or repeat completed dependencies.'}\n` : ''}
 Do not repeat other files or add prose. Preserve all requested functionality assigned to this file; no placeholders or TODO implementations. Delegate other features to the planned modules, using consistent relative imports and type-only imports where appropriate. The entire ${rawSource ? 'source code block' : 'JSON response, including escaping,'} must fit within ${maxOutputTokens} output tokens; aim below that ceiling. ${splitDepth ? 'This is a focused split module: keep implementations small, omit lengthy commentary, and use existing dependencies instead of implementing their behavior again.' : ''} ${stylesheet ? 'Use quoted relative @import paths for planned CSS dependencies; keep imports before local rules. Do not duplicate imported styles. Write plain CSS: @import lines followed by rules of real selectors and declaration blocks — never JavaScript. A .css file has no export or const statements, no object literal after a name and no trailing commas; each class rule creates its style-map entry, so ".shell {" is what makes css.shell exist.' : ''} The editor requests remaining files separately. Do not assume pending files have been applied.${rawModule ? ' Return the entire module as source text or in one closed code block. Include no JSON, file heading, prose or second fence anywhere.' : rawSource ? ` SHAPE — this request accepts exactly one closed fenced code block and nothing else: a line reading \`\`\` (language optional) opens it, the entire source follows, and a line reading \`\`\` closes it — no JSON, file heading, prose or second fence anywhere.` : ''}`)}, recoveringFile ? fileRecoveryFormat : targetedRepair && file.path !== '/SKILL.md'
                 ? repairStepInstructions({path: file.path, eligible, pending: pending.slice(1).map(item => item.path),
-                    note: coordination.get(file.path), rawSource}) : undefined, sdkEvidence);
+                    note: coordination.get(file.path), rawSource}) : undefined, fileEvidence);
             assertActive();
             const revisit = targetedRepair && !exactRepair && file.path !== '/SKILL.md'
                 ? readRepairRevisit(responseText, file.path, eligible) : null;

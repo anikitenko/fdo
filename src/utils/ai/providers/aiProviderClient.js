@@ -92,7 +92,7 @@ export default class AiProviderClient {
             ? `Receiving the response from ${name}; ${this.transport.events} response events received.`
             : `Waiting for a response from ${name}.`;
     }
-    clientConfig() {
+    clientConfig(verifyBody) {
         return {apiKey: this.apiKey, onRequestStarted: () => {this.transport.requestStarted = true;}, onResponseStarted: () => {this.transport.headersReceived = true;}, maxRetries: 0, timeout: 30 * 60 * 1000, fetch: async (url, init = {}) => {
             const headers = new Headers(init.headers);
             // Ollama's library can inherit OLLAMA_API_KEY. Send only the token
@@ -102,6 +102,10 @@ export default class AiProviderClient {
                 if (this.apiKey) headers.set('authorization', `Bearer ${this.apiKey}`);
             }
             const signal = init.signal ? AbortSignal.any([init.signal, this.controller.signal]) : this.controller.signal;
+            if (verifyBody && !['GET', 'HEAD'].includes(init.method || 'POST') &&
+                !(this.service === 'ollama' && String(url).endsWith('/api/show'))) {
+                verifyBody(init.body ?? (url instanceof Request ? await url.clone().text() : undefined));
+            }
             this.transport.requestStarted = true;
             const response = await (this.options.fetchImpl || globalThis.fetch)(url, {...init, headers, signal, redirect: 'error'});
             this.transport.headersReceived = true;
@@ -117,7 +121,7 @@ export default class AiProviderClient {
             reasoningCharacters: 0, responseMode: options.stream ? 'streaming' : 'buffered'};
         const attachments = [...(request.attachments || [])];
         if (request.image) attachments.push(Attachment.fromDataUrl(request.image));
-        const events = providers[this.service](this.clientConfig(), conversation(this.messages, prompt, attachments, this.apiKey), options, this.controller.signal);
+        const events = providers[this.service](this.clientConfig(options.verifyBody), conversation(this.messages, prompt, attachments, this.apiKey), options, this.controller.signal);
         let complete, finished = false;
         const self = this;
         const stream = (async function* () {
@@ -176,6 +180,10 @@ export default class AiProviderClient {
         } finally { clearTimeout(timer); }
     }
     normalizeError(error) {
+        // An SDK can wrap an admission rejection as a connection failure.
+        for (let cause = error, depth = 0; cause && depth < 8; cause = cause.cause, depth++) {
+            if (cause.code === 'CONTEXT_LIMIT') { error = cause; break; }
+        }
         const diagnostic = findProviderResponseError(error);
         if (diagnostic) error = diagnostic;
         const safe = new Error(String(error?.message || error).split(this.apiKey || '[unused-secret]').join('[REDACTED]'));

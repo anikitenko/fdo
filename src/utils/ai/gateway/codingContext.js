@@ -75,7 +75,7 @@ export function createCodingContext({files, intent, targets, primary, read, libr
     const pinned = destination(primary);
     const revisionOfFiles = revision(JSON.stringify(files));
     const project = new Map();
-    return async function assemble({assistant, prompt, step, reserve = 0, outputTokens, image, routed, skills = []}) {
+    return async function assemble({assistant, prompt, step, reserve = 0, measure = text => bytes(text) + reserve, outputTokens, image, routed, skills = []}) {
         prompt = withoutRepairReferences(prompt);
         const profile = providerProfile(assistant);
         const budget = (profile.context - outputTokens - (image ? IMAGE_ALLOWANCE : 0)) * 3;
@@ -92,7 +92,7 @@ export function createCodingContext({files, intent, targets, primary, read, libr
         const report = (requiredBytes = required) => inspect({destination: label(assistant), step, items: records, checks, ...(failures.length && {failures}),
             budget: {contextTokens: profile.context, responseTokens: outputTokens, requiredBytes, maxInputBytes: Math.max(0, budget)},
             citations: citations.map(({id, revision, changes}) => ({id, revision, changes}))});
-        const required = bytes(prompt) + reserve;
+        const required = measure(prompt);
         if (required > budget) {
             record(task, 'blocked', 'required context exceeds limit');
             report();
@@ -222,7 +222,8 @@ export function createCodingContext({files, intent, targets, primary, read, libr
                 const instruction='\n'+applicationInstruction(priorApplication?.(lesson.kind));
                 if (bytes(block+part+instruction)<=Math.min(12000,budget-required)) part+=instruction;
             }
-            if (bytes(part) + bytes(block) > Math.min(12000, budget - required) || bytes(text) > (memory ? 640 : 8000)) {
+            if (bytes(part) + bytes(block) > Math.min(12000, budget - required) || bytes(text) > (memory ? 640 : 8000)
+                || measure(prompt + block + part) > budget) {
                 record(candidate, 'withheld', 'context limit');
                 continue;
             }

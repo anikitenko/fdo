@@ -7,6 +7,10 @@ const optionsFixture = {label: 'incomplete options', expectedDiagnostic: 'requir
     replies: [{content: JSON.stringify({path: '/index.ts', lines: corrected.split('\n')})}]};
 
 const recorded = require('../fixtures/ai/workspace-unchanged-return-repair.json');
+const installedTypes = require('node:fs').readFileSync(require('node:path').join(__dirname,
+    '../../node_modules/@anikitenko/fdo-sdk/dist/@types/types.d.ts'), 'utf8');
+const returnDeclaration = installedTypes.match(/export type RenderOnLoadModule = \{[^}]+};/)[0];
+const nestedDeclaration = installedTypes.match(/export type RenderOnLoadHint = \{[^}]+};/)[0];
 const recordedSource = recorded.files['/index.ts'];
 const recordedCorrected = recordedSource.replace('renderOnLoad(): string', 'renderOnLoad()');
 const returnFixture = {label: 'unchanged return-type repair', expectedDiagnostic: "Type 'RenderOnLoadModule' is not assignable to type 'string'",
@@ -133,13 +137,18 @@ for (const provider of ['openai', 'anthropic', 'cloudflare', 'ollama', 'gemini',
                 if (fixture === returnFixture) {
                     expect(JSON.stringify(call)).toContain('SDK CONTRACT BEGIN: sym:.:RenderOnLoadModule');
                     expect(JSON.stringify(call)).toContain('symbol: RenderOnLoadModule;');
+                    expect(JSON.stringify(call)).toContain(JSON.stringify(returnDeclaration).slice(1, -1));
+                    expect(JSON.stringify(call)).toContain(JSON.stringify(nestedDeclaration).slice(1, -1));
                     if (provider === 'ollama') {
+                        expect(call.options).toMatchObject({num_ctx: 32768, num_predict: 6144});
+                        expect(Math.ceil(Buffer.byteLength(JSON.stringify(call)) / 3) + 6144).toBeLessThanOrEqual(32768);
                         expect(JSON.stringify(call)).not.toContain('SDK CONTRACT BEGIN: sym:.:FDO_SDK');
                         expect(JSON.stringify(call)).not.toContain('SDK CONTRACT BEGIN: sym:.:PluginRegistry');
                     }
                 }
             }
             if (fixture === returnFixture && provider === 'ollama') {
+                expect(await app.evaluate(() => globalThis.__nativeProviderRequests.filter(url => url.endsWith('/api/chat')))).toHaveLength(2);
                 console.log('SDK evidence selection observed', JSON.stringify(evidenceSelections.map(({step, selectedContracts,
                     omittedContracts, beforeEstimatedInputTokens, afterEstimatedInputTokens, responseTokens, contextTokens}) => ({step,
                     selectedContracts, omittedContracts, beforeEstimatedInputTokens, afterEstimatedInputTokens, responseTokens, contextTokens}))));
