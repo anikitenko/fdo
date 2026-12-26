@@ -130,6 +130,8 @@ This covers scoped workspace repairs, including the provider repair step in Revi
 
 Open a linked repair from its issue. Each attempt keeps its own checkpoint, dispatch accounting and candidate history when you switch tasks. The desktop identifies the workspace from the editor window. Its detached assistant shares that binding. Opening a fresh draft with the same name starts a separate workspace generation.
 
+**Pause** lets the current linked repair step settle. A returned draft stays in its checkpoint for validation. **Resume** checks the workspace and permissions again. A correction uses the remaining allowance. An uncertain request keeps its reservation and requires explicit confirmation before another send. Switching issues, detaching the assistant or reloading the editor does not restore the allowance.
+
 Answer each linked question in turn. **Next question** saves the partial answers locally. Confirm any additional files separately. **Submit answers** sends the complete set to the desktop for acceptance. After an interruption, reopen the issue to review matching partial answers and reconfirm any file additions.
 
 ## Local record
@@ -364,6 +366,8 @@ Phase 24 adds two versioned read contracts to the same **Engineering library** c
 | In-flight read sharing v1 | Replace account-only memoization with a per-client map of in-flight GETs. Use the full tuple of tenant, account, region, window start and end, and canonical filter string. Return an immutable scalar. Evict successes and failures. Each caller can cancel its own wait. | Persistent caching, mutable results, missing or additional identity fields, ambiguous ownership or different freshness rules. Cancelling one caller must leave other waiters intact. |
 
 **Required evidence.** The [supported TypeScript modules and named tests](../src/utils/persistence/readExamples.js) specify the exact code shapes. The host compares parsed syntax for one changed module and its existing sibling test. The exported function can have another name if the test imports that same function. Register the test in the current SDK-stamped `/SKILL.md` acceptance criteria. Both the pre-existing test and its assertions must remain intact. The applied snapshot needs passing types, suite and named acceptance checks. Its validation must match both the approved claim and the callback digest. A name match, generic test pass or model explanation cannot establish that link.
+
+For verified linked repairs the host records the assigned skill revisions at dispatch and binds them to the measured candidate and Review revision. Assignment order does not matter. A changed, added or removed assignment excludes the lesson from transfer and strategy ranking. Reopening the issue also revokes eligibility. Local history follows the existing retention settings. Older records without generation evidence cannot supply verified lessons. Sharing still requires review, subscription and explicit permission.
 
 The receiver needs the corresponding faulty operation, matching test contract and compatible guides, dependencies, host, SDK, API, policy and assigned skills. The matcher parses unsaved files without evaluating them. It does not infer retry semantics from a provider name or try to recognize arbitrary SDK clients. Unsupported implementations stay private. The two new patterns use v2 grants that pin the contract and reviewed wording. Existing v1 timer and pagination approvals keep their original meaning.
 

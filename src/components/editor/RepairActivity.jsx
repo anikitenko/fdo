@@ -64,7 +64,7 @@ export function RepairActivity({run,report,title,running,elapsed,applied,closed,
             <span>{state}</span>
         </div>
         {run?.stale ? <FdoNotification intent="warning">{run.stale}</FdoNotification> :
-            run?.error ? <FdoNotification intent={run.error.kind==='guide' ? 'warning' : 'danger'}>
+            run?.error ? <FdoNotification intent={run.status === 'paused' || run.error.kind==='guide' ? 'warning' : 'danger'}>
                 {run.error.explanation} {run.error.nextStep}
             </FdoNotification> : run?.interrupted && <span>Check the saved context before resuming. Previous consent has expired.</span>}
         {run?.noProposal && <FdoNotification intent="warning">

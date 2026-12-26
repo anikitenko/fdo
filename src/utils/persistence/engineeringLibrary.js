@@ -141,7 +141,7 @@ export function engineeringLibrary(client, services) {
                 prior.valid() && valid()) group.set(entry.id,prior);
             else if (valid()) group.set(entry.id,{verification:e.verification,valid,proof:o.verifiedRepair,host:o.host,sdk:o.sdk,
                 task:hash(o.issue.id),at:o.appliedAt,
-                revision:last(entry).revision,stamp,skills:hash(o.dependencies.skills),
+                revision:last(entry).revision,stamp,skills:o.verifiedRepair.generation.skills,
                 expires:state.capacity.records.find(r=>r.id===entry.id).expires});
         }
         if (group.size) sources.set(scope,group);

@@ -232,3 +232,23 @@ test('a staged checkpoint acknowledges only the response it actually captured', 
     expect(confirm).toHaveBeenCalledWith({missingResult: true});
     expect(state()).toMatchObject({requests: 1, tokens: 120, dispatch});
 });
+
+test('an intentional resume restores a forecast only for the captured dispatch and still admits actual bytes',async()=>{
+    const {pool,state}=ledger();
+    const generation={skills:'a'.repeat(64),owner:'b'.repeat(64)};
+    await pool.run('file',100,async admit=>{
+        admit(20,false,{...identity,generation});
+        expect(state().dispatch).toMatchObject({generation,status:'pending'});
+        return {success:true,content:'saved'};
+    });
+    const saved=state();
+    const resume=(capturedDispatch,resumeDraft=true)=>createRecoveryBudget({provider:'openai',model:'fixture',
+        rate:{input:1,output:2},adaptive:true,limits:{maxTokens:240},saved,capturedDispatch,resumeDraft});
+    expect(resume('other').forecast().limit).toBe('request');
+    expect(resume(saved.dispatch.id,false).forecast().limit).toBe('request');
+    const next=resume(saved.dispatch.id);
+    expect(next.forecast().limit).toBeUndefined();
+    await expect(next.run('file',100,async admit=>admit(21,false,identity))).rejects.toMatchObject({limit:'token'});
+    expect(next.usage()).toMatchObject({requests:1,tokens:120});
+    expect(state().dispatch).toMatchObject({generation,status:'completed',outcome:'response'});
+});

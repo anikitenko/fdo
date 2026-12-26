@@ -31,15 +31,21 @@ export function editorContextAccess(event) {
         && editorSender(event, win, editorEntry) && event.senderFrame.url === owner.url;
     if (!current()) return;
     const workspace='sandbox_'+owner?.id;
-    return {owner, current, async remember(task,before,proposal,assistantId,assisted,capture) {
+    function generation(assistantId, capture) {
+        if (!assistantId || !capture || !current()) return;
+        const skills = assigned(assistantId);
+        if (skills) return {skills:revisionOf(skillRevisions(skills)), owner:revisionOf([assistantId,capture])};
+    }
+    return {owner, current, generation, async remember(task,before,proposal,assistantId,assisted,capture) {
         if (!capture || !current() || task.workspace!==workspace || !assistantId) return;
         const {repair}=task;
         const scope=await owner.scope;
         if (!scope || (await memory(scope,{op:'captureState'}))?.capture!==capture || !current()) return;
         const proof=verifiedRepair({repair,before,proposal,assisted,config:readContract(app.getPath('userData'),workspace)});
-        const skills=assigned(assistantId);
-        if (!proof || !skills) return;
-        owner.proofs.set(repair.issueAttempt,{assistantId,capture,proof,skills:revisionOf(skillRevisions(skills))});
+        const stamp=generation(assistantId,capture);
+        if (!proof || !stamp || proof.generation.skills!==stamp.skills ||
+            repair.flow.presented.response.generation.owner!==stamp.owner) return;
+        owner.proofs.set(repair.issueAttempt,{assistantId,capture,proof});
         if (owner.proofs.size>64) owner.proofs.delete(owner.proofs.keys().next().value);
     }, dispatch(key, capture, trace) {
         if (current()) owner.journal.dispatch(key, capture, trace);
@@ -49,9 +55,13 @@ export function editorContextAccess(event) {
         if (lookup.verifiedOnly) {
             const config=()=>readContract(app.getPath('userData'),workspace);
             const target=targetEvidence(lookup.files,lookup.targets,config(),lookup.verifiedOnly);
-            if (!target) return;
-            lookup={...lookup,verifiedTarget:{...target,current:workspaceRevision(lookup.files)},
-                currentTarget:()=>current() && owner.sourceVersion===sourceVersion && config().revision===target.contract};
+            const {assistantId,state}=lookup;
+            const skills=assistantId && assigned(assistantId);
+            if (!target || !skills) return;
+            const stamp=revisionOf(skillRevisions(skills));
+            lookup={...lookup,skills,verifiedTarget:{...target,current:workspaceRevision(lookup.files)},
+                currentTarget:()=>current() && owner.sourceVersion===sourceVersion && config().revision===target.contract &&
+                    generation(assistantId,state.capture)?.skills===stamp};
         }
         const result = await memory.library(scope, token, lookup);
         if (current()) return result;
@@ -166,7 +176,7 @@ export function registerCodingMemory(entry, directory) {
             const record=owner.proofs.get(data.attemptId);
             if (!record || record.capture!==data.capture || record.assistantId!==data.assistantId) return;
             const skills=assigned(data.assistantId);
-            if (skills && record.skills===revisionOf(skillRevisions(skills))) return record.proof;
+            if (skills && record.proof.generation.skills===revisionOf(skillRevisions(skills))) return record.proof;
         };
         receipt.independent=outcome=>allowed() && generation===owner.sourceVersion &&
             currentLessonReceipt(app.getPath('userData'),workspace,outcome,policy);

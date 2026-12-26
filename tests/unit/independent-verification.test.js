@@ -2,6 +2,8 @@
 import os from 'node:os';
 import path from 'node:path';
 import fs from 'node:fs';
+import {randomUUID} from 'node:crypto';
+import {workspaceRevision} from '../../src/utils/ai/gateway/coreTasks';
 import {verifiedRepair} from '../../src/utils/ai/gateway/verifiedLessons';
 import {revisionOf,testIdentity} from '../../src/utils/ai/gateway/repairHistory';
 import {readContract,currentLessonReceipt,assertIndependentCurrent,checkIssueReceipt,independentVerifier,independentSchema,saveIndependentReceipt} from '../../src/utils/ai/gateway/independentVerification';
@@ -94,8 +96,12 @@ test('a decimal lesson requires the current host receipt for the exact attempt, 
     const independent=await check(good,{files:before,sdk:'host/sdk',policy});
     const negative={technique:'rounding',repeated:true,probes:1,lost:1,unresolved:0,gained:1,protected:1,
         independentOnly:false,replayed:true};
-    const repair={policy,history:{baselineChecks:[[key,false]],best:{id:'b',files:[good],executed:[[key,true]]},
-        attempts:[{id:'a',behavior:negative},{id:'b'}]},flow:{phase:'ready',independent}};
+    const candidate=revisionOf(good);
+    const response={id:randomUUID(),revision:workspaceRevision([good]),generation:{skills:revisionOf([]),owner:revisionOf('assistant')}};
+    const presented={attempt:'b',candidate,response,revision:revisionOf(response),execution:revisionOf(key)};
+    const repair={policy,history:{baselineChecks:[[key,false]],best:{id:'b',candidate,files:[good],executed:[[key,true]]},
+        attempts:[{id:'a',behavior:negative,response:{...response,id:randomUUID(),revision:workspaceRevision([before[0]])}},
+            {id:'b',candidate,response}]},flow:{phase:'ready',independent,presented,measuredCandidate:candidate}};
     const proof=verifiedRepair({repair,before,proposal:[good],config:readContract(root,workspace)});
     expect(proof).toMatchObject({kind:'decimal',failures:[negative]});
     expect(JSON.stringify(proof)).not.toMatch(/public|logic|decimalSum|\/|\.ts|Signed decimal/);
@@ -103,11 +109,15 @@ test('a decimal lesson requires the current host receipt for the exact attempt, 
     const current=()=>currentLessonReceipt(root,workspace,outcome,policy);
     expect(current()).toBe(false);
     saveIndependentReceipt(root,workspace,'one',independent);
+    expect(current()).toBe(false);
+    saveIndependentReceipt(root,workspace,'one',independent,{...presented,revision:revisionOf('different')});
+    expect(current()).toBe(false);
+    saveIndependentReceipt(root,workspace,'one',independent,presented);
     expect(current()).toBe(true);
     expect(currentLessonReceipt(root,workspace,outcome,revisionOf('changed'))).toBe(false);
     saveIndependentReceipt(root,workspace,'one',await check(native,{files:before,sdk:'host/sdk',policy}));
     expect(current()).toBe(false);
-    saveIndependentReceipt(root,workspace,'one',independent);
+    saveIndependentReceipt(root,workspace,'one',independent,presented);
     install(root,workspace,roseContract(27));
     expect(current()).toBe(false);
 });

@@ -95,3 +95,17 @@ test('analytics counts a retry once and ignores unavailable, stopped and incompa
     fireEvent.click(screen.getByRole('button',{name:'Open workspace memory'}));
     expect(go).toHaveBeenCalledWith('memory');
 });
+
+test('a paused staged response is distinct from an earlier discarded draft',()=>{
+    const progress='Repair paused. Draft saved for validation on Resume.';
+    const onResume=jest.fn();
+    const staged={...report,phase:'paused',reason:'intentional',stagedRevision:'draft-2',rolledBack:true,
+        rejected:{candidate:'old'},decisions:[{...decision(1,'correct',3),observation:{passed:3,total:4,discarded:true}}]};
+    render(<RepairActivity run={{...run,status:'paused',pauseRequested:true,progress}} report={staged} onResume={onResume}/>);
+    const status=screen.getByRole('status');
+    expect(status).toHaveTextContent(progress);
+    expect(status).toHaveTextContent('Attempt 1 · 3 of 4 tests passing · discarded draft');
+    expect(status).not.toHaveTextContent('no safe draft');
+    fireEvent.click(screen.getByRole('button',{name:'Resume'}));
+    expect(onResume).toHaveBeenCalledTimes(1);
+});

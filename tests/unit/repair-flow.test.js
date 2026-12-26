@@ -144,6 +144,26 @@ test('a stop during the provider request discards the response',async ()=>{
     expect(driver.validate).not.toHaveBeenCalled();
 });
 
+test('pausing after measurement retains the checked candidate without authorizing a retry',async()=>{
+    const issueAttempt='paused-checks';
+    driver.task=openRepair(store(),ctx,{...options,issueAttempt});
+    driver.authorize=async action=>{
+        if (action==='retry') throw Object.assign(new Error('Paused'),{intentionalPause:true,pause:true});
+        return true;
+    };
+    const paused=await runRepairFlow(driver);
+    expect(paused).toMatchObject({paused:true,files:[],report:{phase:'paused',reason:'intentional'}});
+    const {history,completed}=driver.task.record.repair;
+    expect(history.total).toBe(1);
+    expect(completed).toEqual(proposal(13));
+    driver.task=openRepair(store(),ctx,{resume:driver.task.token,issueAttempt});
+    const resumed=await runRepairFlow(driver);
+    expect(resumed.files).toEqual(completed);
+    expect(resumed.report.presented.candidate).toBe(history.best.candidate);
+    expect(driver.task.record.repair.history).toEqual(history);
+    expect(driver.propose).toHaveBeenCalledTimes(1);
+});
+
 test('revoked retry permission pauses with measured results intact', async ()=>{
     driver.authorize = action => action !== 'retry';
     await expect(runRepairFlow(driver)).rejects.toThrow(/permissions/);
@@ -157,7 +177,7 @@ test('only the owning window can confirm a step, and cancellation expires the ch
     let receive;
     const off = jest.fn();
     const agent = {on:{streamDelta:fn=>{receive=fn;return off;}},gatewayTask:reply=>host.answer(owner,reply)};
-    await guardedRepair(agent,{requestId:'r',repairTask:{},repairPolicy:[{}]},action=>action==='read',async input=>{
+    await guardedRepair(agent,{requestId:'r',repairTask:{},repairPolicy:[{}]},action=>action==='checks' ? 'pause' : action==='read',async input=>{
         expect(input.guardedRepair).toBe(true);
         const ask = action=>host.ask(owner,'r',action,msg=>{
             expect(host.answer(other,{...msg,valid:true})).toBe(false);
@@ -165,6 +185,7 @@ test('only the owning window can confirm a step, and cancellation expires the ch
         });
         expect(await ask('read')).toBe(true);
         expect(await ask('send')).toBe(false);
+        expect(await ask('checks')).toBe('pause');
         const pending = host.ask(owner,'r','checks',()=>{});
         host.cancel('r');
         expect(await pending).toBe(false);

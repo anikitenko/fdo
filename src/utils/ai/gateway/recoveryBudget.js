@@ -16,7 +16,7 @@ export class RecoveryLimitError extends Error {
 // One pool per task, shared across paths, schema retries and transports.
 // Guarded repairs charge every call, including initial work, peer review
 // and failed sends. Legacy generation charges only additional dispatches.
-export function createRecoveryBudget({provider, model, rate, limits = {}, currentLimits, saved, capturedDispatch, authority, checkpoint, chargeInitial = false, adaptive = false, retryAllowed = true}) {
+export function createRecoveryBudget({provider, model, rate, limits = {}, currentLimits, saved, capturedDispatch, resumeDraft = false, authority, checkpoint, chargeInitial = false, adaptive = false, retryAllowed = true}) {
     if (saved?.authority && saved.authority !== authority)
         throw new Error('The approved destination or permissions changed. Review a fresh request.');
     const {maxCostUsd} = limits;
@@ -86,7 +86,7 @@ export function createRecoveryBudget({provider, model, rate, limits = {}, curren
         const message = missingResult()
             ? 'The previous provider response was not saved. The request may have been charged.'
             : 'The interrupted provider request may have been charged.';
-        return Object.assign(new Error(message + next), {pause: true, retryable: false});
+        return Object.assign(new Error(message + next), {pause: true, retryable: false, reconciliation:true});
     };
 
     function refreshLimits() {
@@ -178,7 +178,10 @@ export function createRecoveryBudget({provider, model, rate, limits = {}, curren
     // headroom for other pending files. Each consecutive failure doubles
     // the headroom required to justify another attempt. Dispatch still checks
     // the actual bytes and destination, even if the forecast was optimistic.
-    let previous;
+    // Restore only the forecast. Admission still checks the full new
+    // payload, current route, grant and limits at the transport boundary.
+    let previous = resumeDraft && !locked() && latest?.id === capturedDispatch && latest?.outcome === 'response'
+        ? {input:latest.input, output:latest.output, target:initial} : undefined;
     // Leave room for the next complete repair and any mandatory review.
     // Diagnostics must not displace the last repair as the cost baseline.
     function diagnosisPlan(targets) {
@@ -272,6 +275,7 @@ export function createRecoveryBudget({provider, model, rate, limits = {}, curren
                 admitted = outstanding = reservation;
                 legacyUncertain = false;
                 physical = latest = identity && {id:reservation, step, number:requests, route:identity.route,
+                    ...(identity.generation && {generation:identity.generation}),
                     fingerprint:identity.fingerprint, input:promptBytes, output:outputTokens,
                     cost:estimate ?? null, status:'pending'};
             };

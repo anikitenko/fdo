@@ -1,6 +1,6 @@
 import {verificationPaths} from './protectedVerification';
 import {newTask, assertTask, workspaceRevision, sourceReferences, proposalRevision} from './coreTasks';
-import {appendRepairAttempt, historyBlocker, preservesVerification, measuredTests, presentationFor, retainedProposal, revisionOf, testRevision} from './repairHistory';
+import {hasPausedDraft, appendRepairAttempt, historyBlocker, preservesVerification, measuredTests, presentationFor, retainedProposal, revisionOf, testRevision} from './repairHistory';
 import {isGeneratedTestFile} from '../../plugins/validation/generatedWorkspaceTestDiagnostics';
 import {answerPaths} from '../generation/repairDecision';
 import {sanitizeVirtualWorkspacePath} from '../../../components/editor/utils/aiCodingAgentWorkspacePath';
@@ -124,7 +124,7 @@ export function openRepair(store, context, options) {
         if (!!task.repair.verification !== !!context.guarded)
             throw new Error('Repair permissions changed. Start a fresh repair.');
         requireImplementation(guideScope || task.repair.paths);
-        const validationOnly = !!task.repair.flow?.staged;
+        const validationOnly = !!task.repair.flow?.staged && !hasPausedDraft(task.repair);
         if (!validationOnly && (task.repair.imageFingerprint || '') !== (context.imageFingerprint || '')) {
             throw new Error('Reattach the original screenshot to resume this repair.');
         }

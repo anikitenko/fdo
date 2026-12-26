@@ -182,7 +182,8 @@ export function currentLessonReceipt(root,workspace,outcome,policy) {
     if (!proof || policy!==proof.policy || readContract(root,workspace).revision!==proof.contract) return false;
     const file=receiptName(root,workspace,outcome.issue.attempt);
     if (!fs.existsSync(file) || Date.now()-fs.statSync(file).mtimeMs>=lifetime) return false;
-    const {report}=readReceipt(file);
+    const {report,revision,candidate}=readReceipt(file);
+    if (!proof.generation || proof.generation.review!==revision || proof.generation.candidate!==candidate) return false;
     return report.status==='passed' && report.reason==='measured' && report.revision===proof.contract &&
         report.baseline===proof.before && report.staged===outcome.candidate && report.staged===proof.after &&
         report.environment===environment(workspace,outcome.host+'/'+outcome.sdk,policy) &&

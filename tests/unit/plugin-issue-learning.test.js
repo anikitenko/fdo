@@ -4,6 +4,7 @@ import {scenario} from '../evaluation/repairRankingReplay';
 import {checkApplication, verifiedRepair, targetEvidence} from '../../src/utils/ai/gateway/verifiedLessons';
 import {revisionOf,testIdentity} from '../../src/utils/ai/gateway/repairHistory';
 import {workspaceRevision} from '../../src/utils/ai/gateway/coreTasks';
+import {skillRevisions} from '../../src/utils/persistence/memoryDependencies';
 import {randomUUID} from 'node:crypto';
 import fs from 'node:fs';
 import path from 'node:path';
@@ -185,10 +186,15 @@ const policy=revisionOf('policy');
 const config={contract:{path:source.path,symbol:'x'},revision:revisionOf('suite')};
 function experiment(id=randomUUID()) {
     const check=testIdentity({file:testFile.path,name:'SECRET CASE'});
-    const history={baselineChecks:[[check,false]],best:{id,files:[changed],executed:[[check,true]]},attempts:[{id}]};
+    const candidate=revisionOf(changed);
+    const response={id:randomUUID(),revision:workspaceRevision([changed]),
+        generation:{skills:revisionOf(skillRevisions(skills)),owner:revisionOf(['coder',capture])}};
+    const presented={attempt:id,candidate,response,revision:revisionOf(response)};
+    const history={baselineChecks:[[check,false]],best:{id,candidate,files:[changed],executed:[[check,true]]},
+        attempts:[{id,candidate,response}]};
     const independent={status:'passed',reason:'measured',revision:config.revision,baseline:workspaceRevision(before),
         staged:workspaceRevision(files),criteria:[{baseline:'failed',status:'passed'}]};
-    return {before,proposal:[changed],config,repair:{history,policy,flow:{phase:'ready',independent}}};
+    return {before,proposal:[changed],config,repair:{history,policy,flow:{phase:'ready',independent,presented,measuredCandidate:candidate}}};
 }
 
 test('the host requires a current attributable improvement, even with green type and build checks',()=>{
@@ -198,6 +204,9 @@ test('the host requires a current attributable improvement, even with green type
     expect(verifiedRepair(e).assisted).toBe(true);
     for (const mutate of [
         x=>x.repair.flow.phase='stopped',
+        x=>delete x.repair.history.attempts[0].response.generation,
+        x=>x.repair.flow.measuredCandidate=revisionOf('different'),
+        x=>x.repair.flow.presented.response={...x.repair.flow.presented.response,id:randomUUID()},
         x=>x.repair.flow.independent.criteria[0].baseline='passed',
         x=>x.repair.flow.independent.revision=revisionOf('new'),
         x=>x.repair.history.baselineChecks[0][1]=true,
@@ -212,19 +221,21 @@ test('the host requires a current attributable improvement, even with green type
     }
 });
 
-async function verifiedCase(experimentId,assisted=false,family) {
+async function verifiedCase(experimentId,assisted=false,family,priorSkills=skills) {
     receipt.proof=()=>{
         const example=experiment(experimentId);
         const {history,flow}=example.repair;
         history.total=2;
-        history.attempts=[{family:revisionOf('category'),behavior:{technique:'unknown',repeated:false,probes:0,
+        const response=flow.presented.response;
+        history.attempts=[{response:{...response,id:randomUUID()},family:revisionOf('category'),behavior:{technique:'unknown',repeated:false,probes:0,
             lost:0,unresolved:1,gained:0,protected:1,independentOnly:false,replayed:true}},
-            {...history.best,method:'correct',cost:null}];
+            {...history.best,response,method:'correct',cost:null}];
+        history.attempts[0].response.generation={...response.generation,skills:revisionOf(skillRevisions(priorSkills))};
         flow.decisions=[{action:'correct',round:1},{action:'review',round:2,delta:{requests:1,elapsed:300}}];
         if (family) {
             history.total=3;
             history.attempts[0].family=revisionOf(family);
-            history.attempts.splice(1,0,{...history.attempts[0],method:'correct',executed:history.baselineChecks});
+            history.attempts.splice(1,0,{...history.attempts[0],response:{...response,id:randomUUID()},method:'correct',executed:history.baselineChecks});
             history.attempts[2].method='change';
             flow.decisions[1].action='change';
             flow.decisions.push({action:'review',round:3,delta:{requests:1,elapsed:400}});
@@ -382,4 +393,66 @@ test('a reviewed technique is checked against exact current bytes, independently
         {lesson:{...input.lesson,kind:'untrusted'}},{config:{...config,revision:'other'}},{evidence:undefined}]){
         expect(checkApplication({...input,...stale})).toBeUndefined();
     }
+});
+
+test('only the generating assignment set transfers and contributes to ranking', async()=>{
+    const a={name:'normalize',content:'---\nname: normalize\ndescription: Synthetic guidance\n---\nRevision A'};
+    const b={...a,content:a.content.replace('Revision A','Revision B')};
+    const other={name:'format',content:'Synthetic format'};
+    skills=[a,other];
+    const stamp=list=>revisionOf(skillRevisions(list));
+    const lookup=await subscribe();
+    const {item}=await share();
+    const saved=await read();
+    const proof=saved.entries.at(-1).history.at(-1).outcome.verifiedRepair;
+    expect(proof.generation.skills).toBe(stamp(skills));
+    const sample=()=>lookup({ranking:true,skills});
+    const initial=await sample();
+    expect(initial.rows).toHaveLength(1);
+    expect((await lookup({skills})).text).toContain('String normalization');
+    skills=[other,a];
+    expect(initial.valid()).toBe(true);
+    expect((await sample()).rows).toHaveLength(1);
+    for(const change of [[b,other],[a,other,{name:'extra',content:'Extra'}],[a]]) {
+        // Change the receiver alone, then the source alone, then both.
+        expect(await lookup({skills:change})).toBeUndefined();
+        expect((await lookup({ranking:true,skills:change})).rows).toHaveLength(0);
+        skills=change;
+        expect(initial.valid()).toBe(false);
+        expect(await lookup({skills:[a,other]})).toBeUndefined();
+        expect((await lookup({ranking:true,skills:[a,other]})).rows).toHaveLength(0);
+        expect(await lookup({skills})).toBeUndefined();
+        expect((await sample()).rows).toHaveLength(0);
+        skills=[a,other];
+    }
+    skills=[a,other];
+    expect((await sample()).rows).toHaveLength(1);
+    reopen(item);
+    expect(initial.valid()).toBe(false);
+    expect(await lookup({skills})).toBeUndefined();
+    expect((await sample()).rows).toHaveLength(0);
+    expect((await read()).entries).toEqual(saved.entries);
+});
+
+test('an acceptance with changed skills keeps the local record without a transferable proof',async()=>{
+    skills=[{name:'normalize',content:'A'}];
+    const proof=verifiedRepair(experiment());
+    receipt.proof=()=>proof;
+    skills=[{name:'normalize',content:'B'}];
+    const item=issue();
+    await record(item);
+    close(item);
+    const outcome=(await read()).entries[0].history.at(-1).outcome;
+    expect(outcome.issue.id).toBe(item.id);
+    expect(outcome.verifiedRepair).toBeUndefined();
+    expect((await view()).lessons[0].engineering).toBeUndefined();
+});
+
+test('a measured correction cannot use another assignment set as strategy evidence',async()=>{
+    skills=[{name:'normalize',content:'B'}];
+    await verifiedCase(undefined,false,undefined,[{name:'normalize',content:'A'}]);
+    const proof=(await read()).entries[0].history.at(-1).outcome.verifiedRepair;
+    expect(proof.generation.skills).toBe(revisionOf(skillRevisions(skills)));
+    expect(proof.ranking).toBeUndefined();
+    expect(proof.failures).toEqual([]);
 });

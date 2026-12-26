@@ -78,7 +78,7 @@ export default function PluginIssueRepairTask({
         {run.stale && <FdoNotification intent="warning">
             {run.stale} The saved checkpoint will not be reused.
         </FdoNotification>}
-        {run.error && <FdoNotification intent={run.error.kind === 'guide' ? 'warning' : 'danger'}>
+        {run.error && <FdoNotification intent={run.status === 'paused' || run.error.kind === 'guide' ? 'warning' : 'danger'}>
             <strong>{run.error.title}</strong>
             <p>{run.error.explanation}</p>
             <p>{run.error.nextStep}</p>
@@ -102,7 +102,7 @@ export default function PluginIssueRepairTask({
             <ol className={styles.history} aria-label="Repair history, latest first">
                 {history.slice().reverse().map((entry, index) => <li key={history.length - index}>
                     <strong>{entry.label || ({
-                        file: 'File staged', question: 'Question', error: 'Repair paused', cancelled: 'Repair stopped',
+                        file: 'File staged', question: 'Question', paused: 'Repair paused', error: 'Repair paused', cancelled: 'Repair stopped',
                     })[entry.type] || 'Repair update'}</strong>
                     {entry.path ? ' · ' + entry.path : ''}
                     {entry.question ? ' · ' + entry.question : ''}
@@ -113,7 +113,7 @@ export default function PluginIssueRepairTask({
             canResume ? <FdoButton primary onClick={() => onResume?.({reviewGuide: run.error?.kind === 'guide'})}>
                 {run.error?.kind === 'guide' ? 'Review SKILL.md and resume' : 'Resume'}
             </FdoButton> :
-            run.status === 'running' ? <FdoButton primary onClick={onPause}>Pause</FdoButton> :
+            run.status === 'running' ? <FdoButton primary disabled={run.pauseRequested} onClick={onPause}>Pause</FdoButton> :
             run.stale || run.noProposal ? <FdoButton primary onClick={onFreshBrief}>Start fresh brief</FdoButton> :
             run.status === 'needs_review' ? <FdoButton primary onClick={() => onReviewProposal?.(run)}>Review changes</FdoButton> :
             <FdoButton primary onClick={onReviewContext}>Review context</FdoButton>

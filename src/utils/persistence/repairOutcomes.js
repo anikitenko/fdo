@@ -128,7 +128,8 @@ function accepted(data, entries, services, trace, receipt) {
         targets:changes.map(file => file.path)}).map(row => row.file) : [];
     const lesson=issue && data.protectedTests && data.scoped && receipt?.proof?.(data);
     const outcome = {
-        ...(lesson && lesson.before===baseline && lesson.after===candidate && {verifiedRepair:lesson}),
+        ...(lesson && lesson.before===baseline && lesson.after===candidate && dependencies.complete &&
+            lesson.generation?.skills===hash(dependencies.skills) && {verifiedRepair:lesson}),
         ...(issue && {issue}),
         ...(testFiles.length && {regression: {owners:changes.map(file => hash(file.path)),
             tests:testFiles.map(file => ({file:hash(file.path), version:testKey(file)}))}}),

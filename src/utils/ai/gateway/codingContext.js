@@ -127,7 +127,7 @@ export function createCodingContext({files, intent, targets, primary, read, libr
             try {
                 state=await read();
                 if (state?.enabled && state.capture && !state.error && library) {
-                    lesson=await library(state.token,{state,files,intent,targets:scope,host,skills,verifiedOnly,
+                    lesson=await library(state.token,{state,files,intent,targets:scope,host,skills,verifiedOnly,assistantId:assistant.id,
                         sdk:validator?.capabilities.fingerprint});
                     if (lesson && current() && lesson.valid()) {
                         items.push({...item('library',lesson.scope,'historical evidence',9,lesson.text),

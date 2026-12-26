@@ -15,6 +15,8 @@ export const verifiedKind = z.enum(['decimal','normalization']);
 export const verifiedProof = z.strictObject({
     version:z.literal(1), kind:verifiedKind, contract:digest, policy:digest, scope:digest,
     before:digest, after:digest, tests:digest, lineage:digest, evidence:digest, wording:digest,
+    // Optional on read for local history created before dispatch attribution.
+    generation:z.strictObject({skills:digest,dispatch:z.uuid(),candidate:digest,review:digest}).optional(),
     criteria:z.int().positive(), repaired:z.int().positive(),
     ranking:strategyRecord.optional(),
     failures:z.array(behaviorSchema).max(8), assisted:z.boolean(),
@@ -107,6 +109,14 @@ export function verifiedRepair({repair,before,proposal,config,assisted=false}) {
     const report=flow?.independent;
     const {contract,revision}=config;
     const best=history?.best;
+    const measured=history?.attempts.at(-1);
+    const response=measured?.response;
+    const stamp=response?.generation;
+    if (!stamp || response.revision!==workspaceRevision(proposal) ||
+        !measured.candidate || measured.candidate!==best?.candidate ||
+        measured.candidate!==flow?.measuredCandidate || measured.candidate!==flow.presented?.candidate ||
+        !flow.presented.revision || measured.id!==flow.presented.attempt ||
+        revisionOf(response)!==revisionOf(flow.presented.response ?? null)) return;
     if (!contract || !policy || flow?.phase!=='ready' || report?.status!=='passed' ||
         report.reason!=='measured' || report.revision!==revision || !best ||
         best.id!==history.attempts.at(-1)?.id || !best.executed.every(([,ok])=>ok) ||
@@ -129,13 +139,16 @@ export function verifiedRepair({repair,before,proposal,config,assisted=false}) {
     if (report.baseline!==baseline || report.staged!==after) return;
     const tests=testRevision(before);
     const scope=workspaceRevision([original]);
-    return verifiedProof.parse({version:1,kind,contract:revision,policy,scope,tests,evidence,
-        ranking:strategyHistory(history,flow),
+    const generation={skills:stamp.skills,dispatch:response.id,candidate:measured.candidate,review:flow.presented.revision};
+    const comparable=!history.retired?.length && history.attempts.every(row=>
+        row.response?.generation?.skills===stamp.skills && row.response.generation.owner===stamp.owner);
+    return verifiedProof.parse({version:1,kind,contract:revision,policy,scope,tests,evidence,generation,
+        ranking:comparable ? strategyHistory(history,flow) : undefined,
         before:baseline,after,assisted:assisted || !!flow.decisions?.some(d=>d.ranking?.reason==='verified'),
         wording:revisionOf(lessonText(kind,true)),
         lineage:revisionOf([best.id,scope,tests,revision]),
         criteria:report.criteria.length,repaired:report.criteria.filter(c=>c.baseline==='failed').length,
-        failures:history.attempts.slice(0,-1).flatMap(row=>row.behavior ? [row.behavior] : []).slice(-8)});
+        failures:comparable ? history.attempts.slice(0,-1).flatMap(row=>row.behavior ? [row.behavior] : []).slice(-8) : []});
 }
 
 export function targetEvidence(files,targets,config,policy) {

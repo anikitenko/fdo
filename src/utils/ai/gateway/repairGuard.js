@@ -18,10 +18,10 @@ export function createRepairGuard() {
             catch { finish(false); }
         });
     }
-    function answer(sender, {requestId, nonce, valid}) {
+    function answer(sender, {requestId, nonce, valid, paused}) {
         const step = pending.get(nonce);
         if (!step || sender !== step.sender || requestId !== step.requestId) return false;
-        step.finish(valid === true);
+        step.finish(paused === true ? 'pause' : valid === true);
         return true;
     }
     function cancel(requestId) {

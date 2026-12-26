@@ -10,7 +10,7 @@ import {exploreRepair} from './repairCandidates';
 import {behaviorFeedback} from './repairBehavior';
 import {focusedFailure, focusEdit, publicControls} from './repairExamples';
 import {proposalRevision, workspaceRevision} from './coreTasks';
-import {appendRepairAttempt, approvedMigration, measuredTests, retainedProposal, revisionOf, testIdentity, testRevision, preservesVerification} from './repairHistory';
+import {hasPausedDraft, appendRepairAttempt, approvedMigration, measuredTests, retainedProposal, revisionOf, testIdentity, testRevision, preservesVerification} from './repairHistory';
 import {isGeneratedTestFile} from '../../plugins/validation/generatedWorkspaceTestDiagnostics';
 
 // Only the host owns the checkpoint. Neither the renderer nor the provider
@@ -65,6 +65,7 @@ export function recoveryFacts(flow, observations) {
 export async function runRepairFlow({task, workspace, destination, assertActive, authorize,
     selection, references, budget, rankingEvidence, checkKnowledge, fieldFeedback, independent, diagnose, review, consensus, focusBaseline=false, probeDomain, reproduce, propose, validate, canRecover, publish = () => {}, receipt = () => undefined}) {
     const saved = task.record.repair;
+    const pausedDraft = hasPausedDraft(saved);
     let flow = saved.flow || {round:0, destination, baseline:'pending', gates:[], ...zero};
     const transition = (phase, patch = {}, repair = {}) => {
         const transition = revisionOf([task.record.id, task.record.sequence + 1, phase]);
@@ -260,7 +261,8 @@ export async function runRepairFlow({task, workspace, destination, assertActive,
                 const response = sent?.status === 'completed' && sent.outcome === 'response' &&
                     sent.id !== previousSend && (consensus
                         ? comparison?.id === sent.id && comparison.revision === responseRevision
-                        : paths.includes(sent.step)) ? {id:sent.id, revision:responseRevision} : undefined;
+                        : paths.includes(sent.step)) ? {id:sent.id, revision:responseRevision,
+                            ...(sent.generation && {generation:sent.generation})} : undefined;
                 if (consensus && !response) throw new Error('The selected comparison changed. Review a fresh proposal.');
                 if (saved.direct && !response) throw new Error('The Fix response is no longer current. Start a fresh repair.');
                 transition('validate', {staged:files, stagedRevision, response}, {
@@ -435,7 +437,7 @@ export async function runRepairFlow({task, workspace, destination, assertActive,
             const forecast = budget?.forecast();
             const unsupported = !reviewable && !['suite','measured'].includes(evidence?.reason);
             const {baseline,alternatives}=repairOptions({history,focus,missing,restricted,forecast,
-                restored:!!saved.flow?.staged,denied:timedOut ? 'budget' : unsupported ? 'unavailable' : canRecover()});
+                restored:!!saved.flow?.staged && !pausedDraft,denied:timedOut ? 'budget' : unsupported ? 'unavailable' : canRecover()});
             const plan={...baseline};
             rankingValid=undefined;
             // Never add or skip a diagnostic, change the checkpoint, or use
@@ -550,7 +552,24 @@ export async function runRepairFlow({task, workspace, destination, assertActive,
     } catch (error) {
         let stopped = false;
         try { assertActive(); } catch { stopped = true; }
+        // A transport failure can end a step without another grant check.
+        // Observe Pause here too, without masking the provider outcome or
+        // consuming reconciliation consent.
+        if (!stopped && saved.issueAttempt && !error.pause && flow.phase !== 'blocked') {
+            try { await authorize('settle'); }
+            catch (signal) {
+                if (signal.intentionalPause) {
+                    transition('paused',{reason:'intentional'});
+                    throw error;
+                }
+                assertActive();
+            }
+        }
         if (stopped) transition('stopped', {reason:'cancelled'});
+        else if (error.intentionalPause) {
+            transition('paused',{reason:'intentional'});
+            return {files:[],report:summary(flow),paused:true};
+        }
         else if (error.code === 'AI_RECOVERY_LIMIT') {
             const reason = ['context','permission'].includes(error.limit) ? error.limit : 'budget';
             transition('paused', {reason,...decision({action:'pause',cause:reason},flow,task.record.repair.history,{limit:error.limit})});

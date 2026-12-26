@@ -21,7 +21,7 @@ import {buildConversationCompressionPrompt, CONTEXT_COMPRESSION_MAX_RESPONSE_CHA
     CONTEXT_COMPRESSION_OUTPUT_TOKENS} from '../utils/ai/gateway/contextCompression';
 import {gatewayTasks} from '../utils/ai/gateway/aiGateway';
 import {proposalRevision, workspaceRevision} from '../utils/ai/gateway/coreTasks';
-import {measuredTests, revisionOf} from '../utils/ai/gateway/repairHistory';
+import {hasPausedDraft, measuredTests, revisionOf} from '../utils/ai/gateway/repairHistory';
 import {decisionPayload} from '../utils/ai/generation/repairDecision';
 import {boundGatewayWorkspace} from './pluginIssues';
 import {openRepair, readRepair, repairCommand, repairOwner, resumedRepairPrompt} from '../utils/ai/gateway/repairTasks';
@@ -1130,6 +1130,7 @@ async function executeCodingPrompt(metrics, event, requestId, assistantInfo, pro
             adaptive: !!repairGrant, retryAllowed: !repairGrant || repairGrant.retry, rate: usageLedger.rates?.[rateKey(provider, model)],
             authority: revisionOf([destination, assistantInfo.routing, assistantInfo.executablePath, !!repairGrant]),
             saved: repairTask?.record.repair.usage || (generationCheckpoint?.id ? existing?.usage : undefined),
+            resumeDraft: hasPausedDraft(repairTask?.record.repair),
             capturedDispatch: repairTask?.record.repair.capturedDispatch ?? existing?.capturedDispatch,
             checkpoint, limits: recoveryLimits(), currentLimits: recoveryLimits});
         const route = createProviderRoute({
@@ -1309,6 +1310,10 @@ async function executeCodingPrompt(metrics, event, requestId, assistantInfo, pro
             const valid = await repairGuards.ask(event.sender, requestId, action,
                 message => sendCodingEvent(event, AiCodingAgentChannels.on_off.STREAM_DELTA, manifest ? {...message,manifest} : message));
             assertReviewActive();
+            if (valid === 'pause') {
+                if (!repairTask?.record.repair.issueAttempt) return false;
+                throw repairPause();
+            }
             if (!valid) return false;
             try {
                 const fresh = selectCodingAssistant(assistantInfo.id, assistantInfo.routing);
@@ -1378,6 +1383,9 @@ async function executeCodingPrompt(metrics, event, requestId, assistantInfo, pro
         if (repairGrant) updateActiveCodingRequest(requestId,{repairModels});
         if (access && verifiedOnly) {
             try { learningCapture=(await access.read())?.capture; } catch { /* Optional memory. */ }
+            if (learningCapture) updateActiveCodingRequest(requestId,{
+                generationStamp:id=>access.generation(id, learningCapture),
+            });
         }
         if (access && Array.isArray(editorContext?.files) && typeof editorContext.intent === 'string') {
             const {files, intent} = editorContext;
@@ -1823,19 +1831,15 @@ async function executeCodingPrompt(metrics, event, requestId, assistantInfo, pro
                         const state=await access.read();
                         if (!state || state.error) return {reason:'unavailable'};
                         if (!state.enabled || !state.capture) return {reason:'disabled'};
-                        const getSkills=()=>assistantInfo.provider==='codex-cli' ?
-                            selectedCodexSkills(settings.get('ai.codexSkills',[]),assistantInfo.id) : [];
-                        const skills=getSkills();
                         const fingerprint=()=>createInstalledSdkValidator(workspaceFiles).capabilities.fingerprint;
                         const sdk=fingerprint();
                         const samples=await access.library(state.token,{state,files:workspaceFiles,ranking:true,
                             verifiedOnly:checkedPolicy,targets:migrateGuide ? paths.filter(path=>path!=='/SKILL.md') : paths,
-                            host:app.getVersion(),skills,sdk});
+                            host:app.getVersion(),assistantId:assistantInfo.id,sdk});
                         if (!samples) return {reason:'unavailable'};
                         return {rows:samples.rows,valid:()=>{
                             try {
-                                return !declinedMemory && access.current() && samples.valid() && fingerprint()===sdk &&
-                                    revisionOf(getSkills())===revisionOf(skills);
+                                return !declinedMemory && access.current() && samples.valid() && fingerprint()===sdk;
                             } catch { return false; }
                         }};
                     },
@@ -1914,6 +1918,7 @@ async function executeCodingPrompt(metrics, event, requestId, assistantInfo, pro
                         sendBackendStatus(event, requestId, labels[report.phase], {phase:'repair-' + report.phase});
                     },
                 });
+                if (flow.paused) return {success:false, requestId, paused:true, repairReport:flow.report};
                 if (flow.report.phase==='ready') {
                     const {workspace,repair}=repairTask.record;
                     const root=app.getPath('userData');
@@ -1970,6 +1975,10 @@ async function executeCodingPrompt(metrics, event, requestId, assistantInfo, pro
     }
 }
 
+function repairPause() {
+    return Object.assign(new Error('Repair paused by developer.'), {pause:true, intentionalPause:true});
+}
+
 function waitForDeveloperAnswer(event, requestId, questions, comparison, memoryConsent) {
     const task = getActiveCodingRequestState(requestId)?.repairTask;
     if (task && !comparison && !memoryConsent) {
@@ -1981,7 +1990,7 @@ function waitForDeveloperAnswer(event, requestId, questions, comparison, memoryC
         questions.map((_, index) => revisionOf([questions, index]));
     return new Promise((resolve, reject) => {
         updateActiveCodingRequest(requestId, {
-            decision: {sender: event.sender, frame: event.senderFrame, decisionId, questions, questionIds, comparison, memoryConsent, resolve},
+            decision: {sender: event.sender, frame: event.senderFrame, decisionId, questions, questionIds, comparison, memoryConsent, resolve, reject},
             cancel: () => reject(new AiCodingRequestCancelledError()),
         });
         if (isActiveCodingRequestCancelled(requestId)) return;
@@ -1996,6 +2005,12 @@ function handleDeveloperAnswer(event, data) {
     if (!pending || active.cancelled || pending.sender !== event.sender || pending.frame !== event.senderFrame ||
         pending.decisionId !== data.decisionId) {
         return {success: false, error: 'This question is no longer active.'};
+    }
+    if (data.pause === true && pending.questionIds && active.repairTask?.record.repair.issueAttempt) {
+        // Release only this live wait. The host keeps the unanswered batch.
+        updateActiveCodingRequest(data.requestId, {decision:null, cancel:()=>{}});
+        pending.reject(repairPause());
+        return {success:true, paused:true};
     }
     if (!Array.isArray(data.answers) || data.answers.length !== pending.questions.length ||
         pending.questions.some((_, index) => typeof data.answers[index] !== 'string' ||
@@ -2091,6 +2106,10 @@ async function runCodingPromptAttempt(event, requestId, assistantInfo, prompt, o
                                 }
                                 if (active.rankingValid && !active.rankingValid())
                                     throw Object.assign(new Error('Repair evidence changed. Review the saved task before retrying.'),{pause:true});
+                                // Pin the actual destination's assigned catalog synchronously
+                                // in the same durable reservation as this physical send.
+                                const generation=active.generationStamp?.(destination.id);
+                                if (generation) identity={...identity,generation};
                                 const settled = admit(bytes,retry || options.replay,identity);
                                 active.onDispatch?.();
                                 active.metrics?.dispatch(step, planStage ? 'plan' : workspaceStep ? 'file' : active.mode, destination, handoff?.reason, retry);
@@ -3281,12 +3300,20 @@ async function handlePlanCode(event, data) {
     console.log('[AI Coding Agent Backend] Plan code request', { requestId, promptLength: prompt?.length, hasImage: !!image, assistantId });
 
     const failureResult = error => {
+        if (error.intentionalPause && repairTask?.record.repair.issueAttempt) {
+            return {success:false,paused:true,requestId,requestSent,repairToken:repairTask.token,
+                repairRequests:repairTask.record.repair.usage?.requests};
+        }
         const failure = codingFailureMetadata(error);
         const guideRecovery = pluginGuideRecoveryMetadata(error);
         sendCodingEvent(event, AiCodingAgentChannels.on_off.STREAM_ERROR, {
             requestId, error: error.message, failure, guideRecovery,
         });
         return {success: false, requestId, error: error.message, failure, ...interruptionResult(error),
+            ...(repairTask?.record.repair.issueAttempt && {
+                reconciliation:error.reconciliation === true,
+                uncertain:repairTask.record.repair.usage?.dispatch?.status === 'uncertain',
+            }),
             requestSent, ...(repairTask ? {repairToken: repairTask.token, repairRequests:repairTask.record.repair.usage?.requests} : {}), guideRecovery};
     };
     // Validation failures intentionally share this boundary with operation failures.

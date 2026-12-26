@@ -69,6 +69,11 @@ export function activePluginRepair(issues = []) {
 export function classifyRepairFailure(value) {
     const message = String(value?.error || value?.message || value || '').trim();
     const code = String(value?.code || '').toLowerCase();
+    if (value?.uncertain || value?.reconciliation) return {
+        kind: 'uncertain', title: 'Provider outcome unknown', requestSent:value.requestSent === true,
+        explanation: value.reconciliation ? message : 'The interrupted provider request may have been charged.',
+        nextStep: value.reconciliation ? 'Review the saved work before continuing.' : 'Resume to check the remaining allowance before any retry.',
+    };
     if (value?.guideRecovery || value?.requestSent === false && !value.preflight && code !== 'preflight_overflow') {
         const sent = value.requestSent === true;
         return {
@@ -362,6 +367,9 @@ export function defaultPluginIssueRepairGateway() {
                         ok: false,
                         requestSent: result?.requestSent ?? !(result?.preflight || result?.guideRecovery),
                         repairRequests: result?.repairRequests,
+                        paused: result?.paused,
+                        uncertain: result?.uncertain,
+                        reconciliation: result?.reconciliation,
                         guideRecovery: result?.guideRecovery,
                         repairReport: result?.repairReport,
                         requestId: request.requestId,
@@ -430,6 +438,9 @@ export function defaultPluginIssueRepairGateway() {
                 if (typeof unsubscribe === 'function') unsubscribe();
                 else agent.off?.streamDelta?.(onDelta);
             }
+        },
+        pauseDecision({requestId,decisionId}) {
+            return agent.answerDecision({requestId,decisionId,pause:true});
         },
         cancel(requestId) {
             return agent?.cancelRequest?.({requestId});
@@ -658,6 +669,7 @@ export function createPluginIssueRepairController({
         }
         if (!run.pending.length) {
             if (!run.completed.length || run.completed.length !== run.scope.length) throw new Error('Review the required files before repairing.');
+            if (resume) run.pauseRequested = false;
             run.proposal = clone(run.completed);
             run.status = 'needs_review';
             run.progress = 'Proposal ready for review';
@@ -702,6 +714,8 @@ export function createPluginIssueRepairController({
             await recordTerminal(run, 'failed', 'paused');
             return persist(run);
         }
+        const resumingPause = resume && run.pauseRequested;
+        if (resume) run.pauseRequested = false;
         run.sequence += 1;
         run.status = 'running';
         run.interrupted = false;
@@ -729,14 +743,17 @@ export function createPluginIssueRepairController({
             routing: run.routing,
             repairPolicy:run.repairPolicy,
             current: async action => {
-                if (!samePolicy(run) || getSnapshot() !== snapshotVersion || active !== run || run.pauseRequested || run.cancelled || run.pluginSwitched ||
+                if (!samePolicy(run) || getSnapshot() !== snapshotVersion || active !== run || run.cancelled || run.pluginSwitched ||
                     run.activeRequestId !== requestId || (action === 'retry' && !run.repairPolicy?.[0]?.retry)) return false;
                 if (run.routing) await gateway.validateRouting?.(workspace, run.routing, run.repairPolicy);
                 const issue = await loadIssue(run.issueId);
                 if (!issue || issue.revision !== confirmed.revision || staleReason(run, {issue, files:getFiles?.() || currentFiles})) return false;
                 await validateContext?.(run, issue);
-                return active === run && !run.cancelled && !run.pauseRequested && !run.pluginSwitched &&
-                    samePolicy(run) && getSnapshot() === snapshotVersion;
+                if (active !== run || run.activeRequestId !== requestId || run.cancelled || run.pluginSwitched ||
+                    !samePolicy(run) || getSnapshot() !== snapshotVersion) return false;
+                // Finish reading and checkpointing an already paid response.
+                // A pause grants no further validation, retry or dispatch.
+                return run.pauseRequested && action !== 'read' ? 'pause' : true;
             },
             image: run.image,
             messageContext: run.messageContext,
@@ -761,6 +778,7 @@ export function createPluginIssueRepairController({
             onDecision: data => {
                 if (active !== run || run.cancelled || run.pluginSwitched || run.activeRequestId !== requestId ||
                     data.requestId !== requestId || !data.questions?.length || run.waitingDecision?.decisionId === data.decisionId) return;
+                if (run.pauseRequested) return gateway.pauseDecision?.(data);
                 const {questions, questionIds, decisionId} = data;
                 const batch = JSON.stringify(questionIds || questions);
                 const draft = run.decisionDraft;
@@ -795,20 +813,40 @@ export function createPluginIssueRepairController({
         run.providerRequest = run.requestSent;
         run.lastRequestFingerprint = fingerprint;
         if (result?.checkpointToken) run.checkpointToken = result.checkpointToken;
-        return applyEvent(run, {requestId, sequence: run.sequence, attemptId: run.attemptId, ...result});
+        return applyEvent(run, {requestId, sequence: run.sequence, attemptId: run.attemptId, ...result}, resumingPause);
     }
 
-    async function applyEvent(run, event) {
+    async function settlePause(run, event) {
+        run.status = 'paused';
+        run.activeRequestId = null;
+        run.writeAuthority = false;
+        run.progress = event.repairReport?.stagedRevision
+            ? 'Repair paused. Draft saved for validation on Resume.' : 'Repair paused';
+        delete run.liveReport;
+        if (event.repairReport) run.repairReport = event.repairReport;
+        // Preserve an actual transport error or required guide approval.
+        // The pause itself is neither a rejection nor a failed attempt.
+        if (!event.paused && !event.cancelled && event.ok === false) {
+            run.error = classifyRepairFailure(event);
+            run.history.at(-1).label = run.error.title;
+        }
+        await recordTerminal(run, 'paused', 'paused');
+        return persist(run);
+    }
+
+    async function applyEvent(run, event, resumingPause = false) {
         if (ignoreEvent(run, event)) return persist(run);
         const token = [event.requestId, event.sequence, event.type || event.path || event.question || ''].join(':');
         run.seenEvents = [...run.seenEvents, token].slice(-64);
         if (Number.isFinite(event.sequence)) run.lastEventSequence = Math.max(run.lastEventSequence, event.sequence);
         run.history = [...run.history, {
             at: now(),
-            type: event.cancelled ? 'cancelled' : event.ok === false ? 'error' : event.type || 'event',
+            type: event.paused ? 'paused' : event.cancelled ? 'cancelled' : event.ok === false ? 'error' : event.type || 'event',
             path: event.path,
             question: event.question,
         }];
+        if (event.paused || event.reconciliation || (run.pauseRequested && event.cancelled))
+            return settlePause(run,event);
         if (event.cancelled || run.cancelled) {
             run.status = 'stopped';
             run.progress = 'Repair stopped';
@@ -818,6 +856,7 @@ export function createPluginIssueRepairController({
         }
         if (event.ok === false) {
             const report = event.repairReport;
+            const held = run.pauseRequested || (resumingPause && event.requestSent === false);
             if (report?.rolledBack && !report.presented && ['paused', 'blocked'].includes(report.phase)) {
                 // The gateway retained only the baseline. Keep the final evidence
                 // for inspection, never a resumable file or a Review token.
@@ -828,12 +867,13 @@ export function createPluginIssueRepairController({
                 run.completed = [];
                 run.proposal = null;
                 run.checkpointToken = null;
-                run.status = 'failed';
+                run.status = held ? 'paused' : 'failed';
                 run.progress = 'No safe draft retained';
                 run.history.at(-1).label = run.progress;
-                await recordTerminal(run, 'failed', 'paused');
+                await recordTerminal(run, run.status, 'paused');
                 return persist(run);
             }
+            if (held) return settlePause(run,event);
             const failure = classifyRepairFailure(event);
             run.history.at(-1).label = failure.kind === 'guide' ? 'SDK review requested' : failure.title;
             run.error = failure;
@@ -871,21 +911,11 @@ export function createPluginIssueRepairController({
             run.proposal = clone(run.completed);
             run.progress = run.pending.length ? 'Saved ' + event.path : 'Proposal ready for review';
             persist(run);
-            if (run.pauseRequested) {
-                run.pauseRequested = false;
-                run.status = 'paused';
-                run.progress = 'Repair paused';
-                let issue = await loadIssue(run.issueId);
-                if (issue) {
-                    issue = await updateAttempt(issue, run.attemptId, 'paused');
-                    await transitionIssue(issue, 'paused');
-                }
-                return persist(run);
-            }
             // A successful batch consumed its Gateway checkpoint. A partial
             // response starts a new scoped request for only the remaining files.
             if (!run.pending.length) run.reviewToken = run.checkpointToken;
             run.checkpointToken = null;
+            if (run.pauseRequested) return settlePause(run,event);
             return dispatchNext(run);
         }
         return persist(run);
@@ -1137,6 +1167,7 @@ export function createPluginIssueRepairController({
                 active.pauseRequested = true;
                 active.progress = 'Pausing after the current step';
                 persist(active);
+                if (active.waitingDecision) await gateway.pauseDecision?.(active.waitingDecision);
                 return {ok: true, run: snapshot()};
             }
             active.status = 'paused';
@@ -1234,7 +1265,7 @@ export function createPluginIssueRepairController({
             if (changed) throw new Error(changed);
             await validateContext?.(run, pendingIssue);
             if (run.routing) await gateway.validateRouting?.(workspace, run.routing, run.repairPolicy);
-            const current = () => active === run && !run.cancelled && !run.pluginSwitched &&
+            const current = () => active === run && !run.pauseRequested && !run.cancelled && !run.pluginSwitched &&
                 run.waitingDecision === pending && run.pendingQuestion === question;
             if (!current() || !samePolicy(run) || (pending && run.snapshotVersion !== getSnapshot())) return {ok:false,error:'This question is no longer active.'};
             if (pending) {

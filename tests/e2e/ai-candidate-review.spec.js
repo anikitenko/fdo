@@ -1,6 +1,6 @@
 const {repairCheckpoint, candidateId} = require('./helpers/repairCheckpoint');
 const {test, expect, _electron: electron} = require('@playwright/test');
-const {launchElectronApp, closeElectronApp, openEditorWithMockedIPC} = require('./helpers/electronApp');
+const {launchElectronApp, closeElectronApp} = require('./helpers/electronApp');
 
 // Compare computed foreground and opaque background in the rendered Blueprint portal.
 async function contrast(control) {
@@ -25,7 +25,7 @@ for (const [mode, recover] of [['reviewer', false], ['consensus', false], ['revi
         test.setTimeout(90000);
         const app = await launchElectronApp(electron, {isolatedUserDataDir: true});
         try {
-            const page = await app.firstWindow();
+            const home = await app.firstWindow();
             await app.evaluate((_, {mode, recover}) => {
                 globalThis.attempts = [];
                 globalThis.fetch = async (url, init) => {
@@ -48,18 +48,24 @@ for (const [mode, recover] of [['reviewer', false], ['consensus', false], ['revi
                         : Response.json(body);
                 };
             }, {mode, recover});
-            await page.evaluate(async () => {
+            await home.evaluate(async () => {
                 for (const [name, model] of [['Primary', 'first'], ['Backup', 'second']]) {
                     await window.electron.settings.ai.addAssistant({name, model, provider: 'ollama', purpose: 'coding',
                         defaultThinkingMode: 'off', apiKey: '', baseUrl: 'http://127.0.0.1:11434', contextLength: 131072});
                 }
             });
-            await openEditorWithMockedIPC(app, {pluginDisplayName: 'AWS FinOps', pluginTemplate: 'blank', __useRealAssistants: true});
+            // A checkpoint must belong to an editor registered by the main process.
+            const opening = app.waitForEvent('window');
+            await home.evaluate(() => window.electron.system.openEditorWindow({name:'AWS FinOps', template:'blank'}));
+            const page = await opening;
             await page.waitForFunction(() => window.__editorTestApi?.getState().workspaceTreeIds.includes('/index.ts')
                 && window.__editorTestApi.getState().nodeModulesLoading === false);
             await page.getByRole('tab', {name: 'AI Coding Assistant', exact: true}).click({modifiers: ['Shift']});
             const source = await page.evaluate(() => {
                 const api = window.__editorTestApi;
+                // Seed the original backend-only fixture before taking its baseline.
+                // The real editor also creates a separate starter UI and guide.
+                for (const file of ['/SKILL.md','/render.tsx','/render.test.ts','/styles.css']) api.deleteFile(file);
                 // Missing author fails the registry metadata check, but is valid for a local build.
                 api.createFile('/package.json', JSON.stringify({name: 'review-fixture', version: '1.0.0',
                     description: 'Routing example', source: 'index.ts', main: 'dist/index.cjs',

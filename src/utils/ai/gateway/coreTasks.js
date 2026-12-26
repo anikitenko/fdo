@@ -8,7 +8,7 @@ import {createHash, randomUUID} from 'node:crypto';
 import {z} from 'zod';
 import {diagnosisSchema} from './repairDiagnosis';
 import {independentSchema} from './independentVerification';
-import {repairHistorySchema, repairReceipt, presentation, capturedResponse} from './repairHistory';
+import {repairHistorySchema, repairReceipt, presentation, capturedResponse, generationStamp} from './repairHistory';
 
 const day = 86400000;
 const lifetime = 7 * day;
@@ -29,6 +29,7 @@ const admissions = z.array(z.strictObject({
 const fingerprint = z.string().regex(/^[a-f0-9]{64}$/);
 const dispatch = z.strictObject({
     id: z.uuid(), step: id, number: count, route: fingerprint, fingerprint,
+    generation: generationStamp.optional(),
     input: count, output: count, cost: z.number().nonnegative().nullable(),
     status: z.enum(['pending', 'completed', 'uncertain']),
     outcome: z.enum(['response', 'rejected']).optional(),
@@ -48,7 +49,7 @@ const spend = {
 const allowance = z.strictObject({...spend, verificationMs:count, remainingRequests:count, remainingTokens:count,
     remainingMs:count, remainingUsd:z.number().nonnegative().nullable()});
 const recoveryReason = z.enum(['context','permission','unavailable','scope','budget','stale','question','checks',
-    'repeat','cancelled','interrupted','rejected','diagnosis']);
+    'repeat','cancelled','interrupted','rejected','diagnosis','intentional']);
 const forecast = z.strictObject({
     input:count.optional(),output:count.optional(),requests:count.optional(),tokens:count.optional(),
     ms:count.optional(),verifyMs:count.optional(),cost:z.number().nonnegative().nullable().optional(),

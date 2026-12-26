@@ -14,6 +14,16 @@ import {fingerprintWorkspaceFiles} from '../../../components/editor/utils/worksp
 import {collectRepairObservations, RepairObservation} from './repairObservations';
 
 export const revisionOf = value => createHash('sha256').update(JSON.stringify(value)).digest('hex');
+// Only the deliberately paused, durably captured response can continue
+// into a correction. Ordinary staged crash recovery stays validation-only.
+export function hasPausedDraft(state) {
+    const sent = state?.usage?.dispatch;
+    return !!state?.issueAttempt && state.flow?.phase === 'paused' && state.flow.reason === 'intentional' &&
+        !!state.flow.stagedRevision && state.flow.stagedRevision === state.flow.response?.revision && !!state.flow.staged &&
+        sent?.status === 'completed' && sent.outcome === 'response' &&
+        sent.id === state.capturedDispatch && sent.id === state.flow.response?.id;
+}
+
 const key = z.string().regex(/^[a-f0-9]{64}$/);
 const count = z.int().nonnegative();
 const checks = z.array(z.tuple([key, z.boolean()]));
@@ -24,7 +34,10 @@ export const repairReceipt = z.strictObject({
     respondent:key.nullable().optional(), unstable:z.boolean().optional(), localEdit:z.boolean().optional(),
     route:key.nullable(), cost:z.number().nonnegative().nullable(), elapsed:count.nullable(), requests:count.nullable(),
 });
-export const capturedResponse = z.strictObject({id:z.uuid(), revision:key});
+// Only hashes cross the dispatch boundary. Keep the stamp on the response
+// even when a subsequent reviewer or correction replaces the latest receipt.
+export const generationStamp = z.strictObject({skills:key, owner:key});
+export const capturedResponse = z.strictObject({id:z.uuid(), revision:key, generation:generationStamp.optional()});
 export const presentation = z.strictObject({
     attempt:key, candidate:key, revision:key, tests:key, execution:key, suite:z.string().optional(),
     response:capturedResponse.optional(),

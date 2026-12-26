@@ -690,15 +690,16 @@ test('review rechecks the linked issue criteria even when the editor has reloade
         .rejects.toThrow(/acceptance criteria changed/i);
 });
 
-test('a discarded final attempt persists evidence without a resumable proposal', async () => {
+test.each([false,true])('a discarded attempt persists evidence without a proposal, paused=%s', async paused => {
     const {controller,gateway,store,issue,attempt}=setup();
     const repairReport={phase:'paused',reason:'diagnosis',rolledBack:true,rejected:{candidate:'discarded'}};
     gateway.send=jest.fn(async request=>{
         request.onProgress({transition:'old',phase:'validate'});
+        if (paused) await controller.pause();
         return {ok:false,repairReport,checkpointToken:{id:'old'},requestSent:true};
     });
     await controller.start({issue,attempt,files,brief:{title:'Repair #1',brief:'Fix decimals'}});
-    expect(store.load(attempt.id)).toMatchObject({status:'failed',repairReport,completed:[],pending:[],
+    expect(store.load(attempt.id)).toMatchObject({status:paused?'paused':'failed',repairReport,completed:[],pending:[],
         checkpointToken:null,proposal:null,writeAuthority:false,writes:0});
     expect(controller.snapshot().liveReport).toBeUndefined();
     controller.restore(attempt.id);
@@ -768,4 +769,37 @@ test('retirement requires the saved revision and clears partial work only after 
     expect(store.load(attempt.id)).toEqual(saved);
     expect((await controller.retire(latest)).ok).toBe(true);
     expect(store.load(attempt.id)).toMatchObject({status:'revised',reviewToken:null,proposal:null,completed:[],writeAuthority:false});
+});
+
+test('a pending pause keeps its real failure and receipt until an eligible Resume',async()=>{
+    const {controller,issue,attempt,gateway}=setup();
+    const token={id:'paused-task',sequence:5};
+    let release;
+    const held=new Promise(resolve=>{release=resolve;});
+    const send=gateway.send.bind(gateway);
+    let current;
+    gateway.send=jest.fn(async request=>{
+        if (!current) {
+            current=request.current;
+            await held;
+            expect(await current('read')).toBe(true);
+            expect(await current('send')).toBe('pause');
+            return {ok:false,error:'Interrupted before headers',requestSent:true,checkpointToken:token,repairRequests:1};
+        }
+        expect(await request.current('send')).toBe(true);
+        return send(request);
+    });
+    const pending=controller.start({issue,attempt,files,prompt:'Repair'});
+    while(!current) await new Promise(resolve=>setTimeout(resolve,1));
+    await controller.pause();
+    release();
+    await pending;
+    expect(controller.snapshot()).toMatchObject({status:'paused',pauseRequested:true,checkpointToken:token,
+        sends:1,error:{requestSent:true},writes:0});
+    expect((await controller.resume({issue:{...issue,expected:'different'},files})).ok).toBe(false);
+    expect(controller.snapshot().pauseRequested).toBe(true);
+    expect(gateway.send).toHaveBeenCalledTimes(1);
+    await controller.resume({files});
+    expect(gateway.send.mock.calls[1][0].checkpointToken).toEqual(token);
+    expect(controller.snapshot()).toMatchObject({status:'needs_review',pauseRequested:false,writes:0});
 });

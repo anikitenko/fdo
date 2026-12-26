@@ -70,6 +70,8 @@ function unavailable(issue, outcome, entry, context) {
     const index = lookup.skills(ref.assistant);
     if (!index || !outcome.dependencies?.complete) return 'Dependencies unavailable';
     if (!index.sameSkills(outcome.dependencies.skills)) return 'Assigned skills changed';
+    if (outcome.verifiedRepair && outcome.verifiedRepair.generation?.skills!==digest(outcome.dependencies.skills))
+        return 'Generation skill evidence unavailable or changed';
     if (outcome.verifiedRepair && (!outcome.protectedTests || !outcome.scoped ||
         !outcome.regression?.tests.some(test=>test.passed) || !context.receipt?.independent?.(outcome,files) ||
         outcome.verifiedRepair.wording!==digest(lessonText(outcome.verifiedRepair.kind,true))))
@@ -82,12 +84,12 @@ function unavailable(issue, outcome, entry, context) {
 // hashes and revisions only. An edit, lost receipt or closed window revokes it.
 export function verificationKey(issue, outcome) {
     return digest([issue?.id,issue?.revision,issue?.verifiedRevision,outcome.issue.attempt,
-        outcome.verifiedRepair.contract,outcome.verifiedRepair.evidence]);
+        outcome.verifiedRepair.contract,outcome.verifiedRepair.evidence,outcome.verifiedRepair.generation]);
 }
 
 export function watchVerification(services,receipt,outcome,verification) {
     const ref=outcome.issue;
-    const skills=digest(outcome.dependencies.skills);
+    const skills=outcome.verifiedRepair.generation?.skills;
     const sdk=outcome.sdk;
     const host=outcome.host;
     const current=receipt.watch?.(outcome);

@@ -355,3 +355,44 @@ test('a cancelled linked question survives B and a process restart without a new
         expect(await page.evaluate(()=>window.__editorTestApi.getFileContent('/sum.ts'))).toBe(original);
     });
 });
+
+test('uncertain last POST survives A to B to A and process restart without renewing admission',async()=>{
+    test.setTimeout(90000);
+    await fixture(async({app,posts,send,root,settings,restart})=>{
+        settings.set('ai.codingRecoveryLimits',{maxRequests:1});
+        await app.evaluate(()=>{
+            const transport=globalThis.fetch;
+            globalThis.fetch=async(url,init)=>{
+                if(String(url).endsWith('/api/chat') && !globalThis.posts.length) {
+                    globalThis.posts.push(init.method);
+                    throw new TypeError('Scripted connection lost before response headers');
+                }
+                return transport(url,init);
+            };
+        });
+        const submit=issueAttempt=>send('/sum.ts',correct,true,['/sum.ts'],{issueAttempt,repairPolicy:[{retry:true}]});
+        const failed=await submit('uncertain-A');
+        expect(failed.success).toBe(false);
+        expect(await posts()).toBe(1);
+        const first=await repairCheckpoint(app);
+        expect(first.repair.usage).toMatchObject({requests:1,maxRequests:1,dispatch:{status:'uncertain'}});
+        const b=await submit('independent-B');
+        expect(b.success).toBe(true);
+        expect(await posts()).toBe(2);
+        const other=savedTask(root,b.repairToken.id);
+        const page=await restart();
+        for (let i=0;i<2;i++) {
+            const result=await submit('uncertain-A');
+            expect(result.repairToken.id).toBe(first.id);
+            expect(result.error).toMatch(/may have been charged.*no authorized retry budget/i);
+            const after=savedTask(root,first.id);
+            expect(after.repair.usage).toEqual(first.repair.usage);
+            expect(after.repair.history).toEqual(first.repair.history);
+            expect(savedTask(root,other.id)).toEqual(other);
+            expect(await posts()).toBe(0);
+        }
+        console.log('Uncertain recovery',JSON.stringify({A:first.id,B:other.id,dispatch:first.repair.usage.dispatch,
+            Bcandidate:other.repair.history.best.candidate,requests:first.repair.usage.requests,limit:first.repair.usage.maxRequests}));
+        expect(await page.evaluate(()=>window.__editorTestApi.getFileContent('/sum.ts'))).toBe(original);
+    });
+});

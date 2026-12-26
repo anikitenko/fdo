@@ -5,7 +5,14 @@ const {launchElectronApp, closeElectronApp} = require('./helpers/electronApp');
 // Stub the network boundary only. Exercise the real plan handler, workspace
 // owner, policy challenges, compiler, test runner, staging and issue controller.
 for (const [mode,title] of [
+    ['pause-confirm','intentional Pause requires fresh confirmation to retry an uncertain POST'],
+    ['pause-lost','intentional Pause preserves an uncertain POST and shows the exhausted allowance on Resume'],
+    ['pause','intentional Pause retains each settled draft across detached Resume and editor reload'],
+    ['lesson-drift','skill revision changed during generation cannot receive credit for a verified lesson'],
+    ['lesson-steady','unchanged skill revision binds the dispatched response to the measured lesson'],
+    ['lesson-accept','skill revision changed before acceptance cannot receive credit for a verified lesson'],
     ['questions','two linked decisions survive detaching before a single submission'],
+    ['questions-pause','intentional Pause during a decision requires the outstanding scope answer on Resume'],
     ['questions-reload','a partial linked decision waits for explicit resume after renderer reload'],
     ['solo-diagnosis','solo diagnosis uses measured evidence and still requires Apply'],
     ['peer-diagnosis','independent diagnosis agrees and reviews the checked repair'],
@@ -46,10 +53,11 @@ for (const [mode,title] of [
                     retry:init.body.includes('Local verification data for attempt'),
                     alternate:init.body.includes('materially different algorithm'),
                     input:init.body.includes('[2,3]')});
-                if (scenario==='correct' && globalThis.calls.length===1) {
+                if (scenario==='pause' || (['correct','lesson-drift','pause-confirm','pause-lost'].includes(scenario) && globalThis.calls.length===1)) {
                     await new Promise(resolve=>{globalThis.releaseFirstDraft=resolve;});
                 }
-                const content = scenario==='lesson' ? JSON.stringify({path:'/logic.ts',
+                if (['pause-confirm','pause-lost'].includes(scenario) && globalThis.calls.length===1) throw new TypeError('Connection ended before headers');
+                const content = scenario.startsWith('lesson') ? JSON.stringify({path:'/logic.ts',
                     content:(focused ? globalThis.fixtureSource.split('\n')[0] : globalThis.fixtureSource).replace('return value;', 'return value.trim().toLowerCase();')}) : diagnostic ? JSON.stringify({
                     causes:[{cause:'wrong operation',supports:['E1'],contradicts:[]}],uncertainty:'medium',
                     alternative:scenario==='disagree-diagnosis' && model==='local-peer' ? 'preserve inputs' : 'correct branch',
@@ -90,7 +98,19 @@ for (const [mode,title] of [
         const editor = await opening;
         await editor.waitForFunction(() => window.__editorTestApi?.getState().workspaceTreeIds.includes('/logic.ts')
             && window.__editorTestApi.getState().nodeModulesLoading === false);
-        const lesson=mode==='lesson';
+        const lesson=mode.startsWith('lesson');
+        let assign;
+        if (mode.startsWith('lesson-') || ['pause-lost','pause-confirm'].includes(mode)) {
+            const Conf=require('node:module').createRequire(require.resolve('electron-store'))('conf').default;
+            const settings=new Conf({cwd:await app.evaluate(({app})=>app.getPath('userData')),
+                configName:'settings',encryptionKey:'FDO-APPLICATION'});
+            const id=await home.evaluate(async()=>(await window.electron.settings.ai.getAssistants()).find(a=>a.name==='Scripted API').id);
+            assign=revision=>settings.set('ai.codexSkills',[{id:'fixture',name:'normalize',
+                description:'Synthetic guidance',enabled:true,assistantIds:[id],
+                content:'---\nname: normalize\ndescription: Synthetic guidance\n---\nRevision '+revision}]);
+            if (lesson) assign('A');
+            else settings.set('ai.codingRecoveryLimits',{maxRequests:mode==='pause-confirm' ? 2 : 1});
+        }
         if (mode==='denied') policy.retry=false;
         const original = await editor.evaluate(({policy,diagnosis,lesson,restore}) => {
             localStorage.setItem('fdo:assistant-policy:v1',JSON.stringify({retry:true,...policy}));
@@ -179,6 +199,112 @@ for (const [mode,title] of [
             }
         }
         const issue = () => editor.evaluate(async () => (await window.electron.aiCodingAgent.pluginIssues({op:'list'})).issues[0]);
+        if (mode==='lesson-drift') {
+            await expect.poll(()=>app.evaluate(()=>typeof globalThis.releaseFirstDraft),{timeout:20000}).toBe('function');
+            assign('B');
+            await app.evaluate(()=>globalThis.releaseFirstDraft());
+        }
+        if (mode.startsWith('pause')) {
+            const card=page=>page.getByRole('region',{name:'Linked repair'});
+            const pause=async (page,number)=>{
+                await expect.poll(()=>app.evaluate(()=>typeof globalThis.releaseFirstDraft),{timeout:20000}).toBe('function');
+                try { await card(page).getByRole('button',{name:'Pause',exact:true}).click(); }
+                finally { await app.evaluate(()=>{globalThis.releaseFirstDraft();delete globalThis.releaseFirstDraft;}); }
+                await expect.poll(async()=>(await issue()).status,{timeout:15000}).toBe('paused');
+                const saved=await repairCheckpoint(app);
+                const {repair}=saved;
+                console.log('Settled pause',JSON.stringify({id:saved.id,attempt:repair.issueAttempt,
+                    status:(await issue()).attempts.at(-1).status,requests:repair.usage.requests,
+                    limit:repair.usage.maxRequests,dispatch:repair.usage.dispatch.id,outcome:repair.usage.dispatch.outcome,
+                    staged:repair.flow.stagedRevision,history:repair.history?.total || 0,reason:repair.flow.reason}));
+                expect((await issue()).attempts.at(-1).status).toBe('paused');
+                if (mode!=='pause') {
+                    expect(repair.flow).toMatchObject({phase:'paused',reason:'intentional'});
+                    expect(repair.usage.dispatch).toMatchObject({number:1,status:'uncertain'});
+                    return saved;
+                }
+                expect(repair.usage.dispatch).toMatchObject({status:'completed',outcome:'response',number});
+                expect(repair.flow.response.id).toBe(repair.usage.dispatch.id);
+                expect(repair.flow.staged).toHaveLength(1);
+                expect(await app.evaluate(()=>globalThis.calls.length)).toBe(number);
+                expect(await read()).toBe(original);
+                await expect(card(page)).toContainText('Draft saved for validation');
+                await card(page).getByRole('button',{name:'Resume'}).click({trial:true});
+                const expand=page.locator('[data-assistant-layout]').first().getByRole('button',{name:'Expand',exact:true});
+                if (page===editor && await expand.isVisible()) await expand.click();
+                await expect(card(page)).toBeInViewport({ratio:0.99});
+                await card(page).screenshot({path:test.info().outputPath('paused-'+number+'.png'),scale:'css',animations:'disabled'});
+                return saved;
+            };
+            const first=await pause(editor,1);
+            if (mode!=='pause') {
+                await app.evaluate(({dialog})=>{
+                    globalThis.confirmations=[];
+                    dialog.showMessageBox=async (...args)=>{
+                        globalThis.confirmations.push(args.at(-1).buttons);
+                        return {response:globalThis.confirmations.length===1 ? 0 : 1};
+                    };
+                });
+                const resume=()=>card(editor).getByRole('button',{name:'Resume'}).click();
+                await resume();
+                await expect(card(editor)).toContainText(mode==='pause-lost' ?
+                    'No authorized retry budget remains' : 'Resume and confirm before sending another request');
+                await expect.poll(async()=>(await issue()).attempts.at(-1).status).toBe('paused');
+                const saved=await repairCheckpoint(app);
+                expect(saved.id).toBe(first.id);
+                expect(saved.repair.usage.dispatch).toEqual(first.repair.usage.dispatch);
+                expect(saved.repair.usage.requests).toBe(1);
+                expect(await app.evaluate(()=>globalThis.calls.length)).toBe(1);
+                const buttons=['Keep paused','Send a new request'];
+                expect(await app.evaluate(()=>globalThis.confirmations)).toEqual(mode==='pause-lost' ? [] : [buttons]);
+                if (mode==='pause-confirm') {
+                    await resume();
+                    await expect.poll(async()=>(await issue()).status,{timeout:20000}).toBe('needs_review');
+                    const final=await repairCheckpoint(app);
+                    expect(final.id).toBe(first.id);
+                    expect(final.repair.usage).toMatchObject({requests:2,maxRequests:2,dispatch:{number:2,outcome:'response'}});
+                    expect(final.repair.usage.dispatch.id).not.toBe(first.repair.usage.dispatch.id);
+                    expect(final.repair.history.total).toBe(1);
+                    expect(await app.evaluate(()=>globalThis.calls.length)).toBe(2);
+                    expect(await app.evaluate(()=>globalThis.confirmations)).toEqual([buttons,buttons]);
+                    console.log('Confirmed retry',JSON.stringify({id:final.id,dispatch:final.repair.usage.dispatch.id,
+                        candidate:final.repair.history.best.candidate,requests:final.repair.usage.requests}));
+                }
+                expect(await version()).toBe(initial);
+                expect(await read()).toBe(original);
+                return;
+            }
+            const opening=app.waitForEvent('window');
+            await button('Open assistant window').click();
+            const companion=await opening;
+            await card(companion).getByRole('button',{name:'Resume'}).press('Enter');
+            const second=await pause(companion,2);
+            expect(second.id).toBe(first.id);
+            expect(second.repair.history.total).toBe(1);
+            expect(await version()).toBe(initial);
+            await companion.getByRole('button',{name:'Return to editor'}).click();
+            await editor.reload();
+            await editor.waitForFunction(()=>window.__editorTestApi?.getState().nodeModulesLoading===false);
+            await editor.getByRole('tab',{name:/^AI Coding Assistant/}).click({modifiers:['Shift']});
+            await editor.getByRole('button',{name:/Repair #1/}).first().click();
+            await expect(card(editor)).toContainText('Repair paused');
+            expect(await repairCheckpoint(app)).toEqual(second);
+            initial=await version();
+            await card(editor).getByRole('button',{name:'Resume'}).click();
+            await expect.poll(async()=>(await issue()).status,{timeout:25000}).toBe('needs_review');
+            const final=await repairCheckpoint(app);
+            expect(final.id).toBe(first.id);
+            expect(final.repair.history.total).toBe(2);
+            expect(final.repair.history.attempts.map(row=>row.response.id)).toEqual(
+                [first,second].map(row=>row.repair.usage.dispatch.id));
+            expect(final.repair.usage.requests).toBe(2);
+            expect(await app.evaluate(()=>globalThis.calls.length)).toBe(2);
+            expect(await version()).toBe(initial);
+            expect(await read()).toBe(original);
+            console.log('Resumed review',JSON.stringify({task:(await issue()).attempts.at(-1).taskId,
+                candidate:final.repair.history.best.candidate,revision:final.repair.flow.presented.revision}));
+            return;
+        }
         if (mode.startsWith('questions')) {
             const first=editor.getByRole('group',{name:'Repair decision'});
             await expect(first).toContainText('Question 1 of 2');
@@ -199,6 +325,18 @@ for (const [mode,title] of [
             expect(saved.answers).toEqual([]);
             expect(saved.repair.questions).toHaveLength(2);
             expect(saved.repair.usage.requests).toBe(1);
+            if (mode==='questions-pause') {
+                await editor.getByRole('region',{name:'Linked repair'}).getByRole('button',{name:'Pause',exact:true}).click();
+                await expect.poll(async()=>(await issue()).attempts.at(-1).status).toBe('paused');
+                const paused=await repairCheckpoint(app);
+                expect(paused.id).toBe(saved.id);
+                expect(paused.repair.flow).toMatchObject({phase:'paused',reason:'intentional'});
+                expect(paused.repair.questions).toEqual(saved.repair.questions);
+                expect(paused.repair.usage.dispatch).toEqual(saved.repair.usage.dispatch);
+                await button('Resume').click();
+                await expect(first).toContainText('Question 2 of 2');
+                await expect(first).toContainText('Detailed');
+            }
             if (mode==='questions-reload') {
                 await editor.reload();
                 await editor.waitForFunction(()=>window.__editorTestApi?.getState().nodeModulesLoading===false);
@@ -342,6 +480,9 @@ for (const [mode,title] of [
             return;
         }
         if (lesson) {
+            const generated=await repairCheckpoint(app);
+            if (mode==='lesson-accept') assign('B');
+            expect(await version()).toBe(initial);
             await expect(button('Apply proposed changes')).toBeEnabled();
             await button('Apply proposed changes').click();
             await expect.poll(read,{timeout:20000}).toBe(original.replace('return value;', 'return value.trim().toLowerCase();'));
@@ -355,6 +496,29 @@ for (const [mode,title] of [
             await expect(button('Verify and close')).toBeEnabled();
             await button('Verify and close').click();
             await expect(button('Reopen issue')).toBeVisible();
+            if (assign) {
+                const entries=await editor.evaluate(async()=>(await window.electron.aiCodingAgent.memory({op:'read'})).entries);
+                const outcome=entries.map(item=>item.history.at(-1).outcome).find(o=>o?.issue);
+                expect(outcome.issue.attempt).toBe((await issue()).attempts.at(-1).id);
+                const {history,usage,flow}=generated.repair;
+                const digest=value=>require('node:crypto').createHash('sha256').update(JSON.stringify(value)).digest('hex');
+                const skills=usage.dispatch.generation.skills;
+                console.log('Generated lesson',JSON.stringify({mode,id:generated.id,attempt:outcome.issue.attempt,
+                    dispatch:usage.dispatch.id,candidate:history.best.candidate,skills,accepted:digest(outcome.dependencies.skills),
+                    proof:!!outcome.verifiedRepair,writes:(await version())-initial,requests:usage.requests}));
+                expect(await version()).toBe(initial+1);
+                expect(flow.presented.response.generation.skills).toBe(skills);
+                if (mode==='lesson-steady') {
+                    expect(outcome.verifiedRepair.generation).toEqual({skills,dispatch:usage.dispatch.id,
+                        candidate:history.best.candidate,review:flow.presented.revision});
+                    expect(digest(outcome.dependencies.skills)).toBe(skills);
+                } else {
+                    expect(digest(outcome.dependencies.skills)).not.toBe(skills);
+                    expect(outcome.verifiedRepair).toBeUndefined();
+                }
+                expect(await app.evaluate(()=>globalThis.calls.length)).toBe(1);
+                return;
+            }
             await button('Memory & Knowledge').click();
             const section=editor.getByLabel('Knowledge section',{exact:true});
             if (await section.isVisible()) await section.selectOption('inbox');
