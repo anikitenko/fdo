@@ -1,3 +1,4 @@
+import {repairObserver} from './repairAttribution';
 import {verificationRoles} from './protectedVerification';
 import {newTask, assertTask, workspaceRevision, sourceReferences, proposalRevision} from './coreTasks';
 import {hasPausedDraft, appendRepairAttempt, historyBlocker, preservesVerification, measuredTests, presentationFor, retainedProposal, revisionOf, testRevision} from './repairHistory';
@@ -183,11 +184,14 @@ export function openRepair(store, context, options) {
             save({questions: [], paths: [...paths, ...extra], added: [...added, ...extra], pending: [...pending, ...extra]}, accepted);
         },
         checkpoint({completed, pending}) {
-            if (task.repair.verification && !preservesVerification(files,completed,task.repair.verification))
+            if (task.repair.verification && !preservesVerification(files,completed,task.repair.verification,repairObserver(this)?.verification))
                 throw new Error('Protected verification inputs changed. Review test maintenance separately.');
             const paths = [...completed, ...pending].map(file => file.path);
             if (paths.length !== task.repair.paths.length || new Set(paths).size !== paths.length ||
-                paths.some(path => !task.repair.paths.includes(path))) throw new Error('Saved repair order mismatch.');
+                paths.some(path => !task.repair.paths.includes(path))) {
+                repairObserver(this)?.paths([...completed,...pending],task.repair.paths);
+                throw new Error('Saved repair order mismatch.');
+            }
             const {usage, direct, pending:previous} = task.repair;
             const sent = usage?.dispatch;
             const captured = sent?.outcome === 'response' && completed.some(file =>

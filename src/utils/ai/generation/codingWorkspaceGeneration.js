@@ -540,7 +540,7 @@ export function workspaceSourceDiagnosticContext(source, diagnostic) {
     }).join('\n…\n');
 }
 
-export async function generateStagedWorkspace({prompt, request, correction, repairGoal, regressionSelection, regressionBudget = 32000, references = [], compactRepairContext = false, startCompactRepairTrace, workspaceFiles, repairPaths, onRepairPathsAdded = () => {}, repairRecoveryPath, refreshGuideFingerprint = false, repairCheckpoint = null, resumeCheckpoint = null, retrySourcePath, reuseCheckpoint = null, onCheckpoint = async () => {}, streamFiles = false, allowUnchangedRepairRetry = true, guideProposalOptions, planningEvidence = '', planningSdkEvidence, getEvidence = () => '', validateFile = () => [], validateRepairFile = () => [], validatePlan = () => [], sdkFingerprint = '', reviewSkill = async file => file.content, onStage = () => {}, onValidation = () => {}, onPlanValidation = () => {}, onFileValidated = () => {}, onFileCompleted = () => {}, assertActive = () => {}, assertBudget = () => {}}) {
+export async function generateStagedWorkspace({attribution, prompt, request, correction, repairGoal, regressionSelection, regressionBudget = 32000, references = [], compactRepairContext = false, startCompactRepairTrace, workspaceFiles, repairPaths, onRepairPathsAdded = () => {}, repairRecoveryPath, refreshGuideFingerprint = false, repairCheckpoint = null, resumeCheckpoint = null, retrySourcePath, reuseCheckpoint = null, onCheckpoint = async () => {}, streamFiles = false, allowUnchangedRepairRetry = true, guideProposalOptions, planningEvidence = '', planningSdkEvidence, getEvidence = () => '', validateFile = () => [], validateRepairFile = () => [], validatePlan = () => [], sdkFingerprint = '', reviewSkill = async file => file.content, onStage = () => {}, onValidation = () => {}, onPlanValidation = () => {}, onFileValidated = () => {}, onFileCompleted = () => {}, assertActive = () => {}, assertBudget = () => {}}) {
     const files = [];
     const completed = [];
     const completedSources = [];
@@ -921,6 +921,7 @@ RESPONSE SHAPE — this request accepts ONLY the compact JSON inventory {"files"
                 }
             }
             const section = validateWorkspaceFile(JSON.stringify(file), file.path);
+            attribution?.restored(file.path,file.content,section.match(/\n```\w*\n([\s\S]*)\n```$/)?.[1]);
             completed.push({path: file.path, contract: 'Preserve the validated repair.', visualReference: false});
             completedSources.push({...file});
             files.push(section);
@@ -1032,7 +1033,7 @@ RESPONSE SHAPE — this request accepts ONLY the compact JSON inventory {"files"
         const rawModule = rawSource && /\.[cm]?[jt]sx?$/.test(file.path);
         const maxOutputTokens = outputOverrides.get(file.path)
             || fileAllowance(file.path, splitDepth, compositions.has(file.path), rawSource);
-        let validated;
+        let validated, hostMigration=false;
         let responseText;
         let repairTrace, attemptDiagnostic, compilerRejection;
         let focusedReply = false;
@@ -1148,9 +1149,11 @@ RESPONSE SHAPE — this request accepts ONLY the compact JSON inventory {"files"
                 focusedReply = true;
                 const section = validateWorkspaceFile(structuredText(answer), file.path, {allowSourceFence:true});
                 const fragment = section.match(/\n```\w*\n([\s\S]*)\n```$/)[1];
+                attribution?.fragment(file.path,fragment);
                 scopedSource = focused.merge(fragment);
                 responseText = JSON.stringify({path:file.path,content:scopedSource});
             } else if (file.path === '/SKILL.md' && fingerprintRevision && !fileIssue) {
+                hostMigration=true;
                 responseText = JSON.stringify({path: file.path, content: fingerprintRevision});
             } else if (exactRepair) {
                 repairTrace = startCompactRepairTrace?.();
@@ -1463,6 +1466,7 @@ Do not repeat other files or add prose. Preserve all requested functionality ass
                 throw error;
             }
             let content = validated.match(/\n```\w*\n([\s\S]*)\n```$/)[1];
+            attribution?.decoded(file.path,content,hostMigration);
             if (exactRepair && content === originalRepairSource) {
                 if (attemptDiagnostic) attemptDiagnostic.reason = 'unchanged file';
                 throw createScopedRepairFailure(`The assistant returned ${file.path} unchanged. No edits were applied.`, file.path, undefined, SCOPED_REPAIR_INVALID_EDITS);
@@ -1563,7 +1567,9 @@ Do not repeat other files or add prose. Preserve all requested functionality ass
                 onStage({label: `Removed unused import bindings in ${file.path}`,
                     index: completed.length + 1, total: completed.length + pending.length, content: files.join('\n\n')});
             }
+            attribution?.normalized(file.path,content);
             if (scopedSource != null && content.trim() !== scopedSource.trim()) {
+                attribution?.reject('normalization','rewrite-outside-selection',file.path,'mechanical-normalization');
                 throw createScopedRepairFailure('A source rewrite would change more than the approved function. Review the repair scope.',
                     file.path, undefined, SCOPED_REPAIR_INVALID_EDITS);
             }
@@ -1671,6 +1677,8 @@ Do not repeat other files or add prose. Preserve all requested functionality ass
                 await repairTrace.finish('completed');
             }
         } catch (error) {
+            if (error.rejectionKind==='scope') attribution?.reject('path-set',
+                focusedReply ? 'invalid-declaration':'wrong-target',file.path,'provider');
             if (repairTrace) {
                 if (attemptDiagnostic && !attemptDiagnostic.reason) attemptDiagnostic.reason = 'file validation did not complete';
                 await repairTrace.finish('failed');
@@ -2067,6 +2075,7 @@ Return 1–${MAX_SPLIT_REFERENCES} helper references total, with at most ${maxHe
         if (file.path === '/SKILL.md' && (needsGuideReview || source !== existingFiles.find(entry => entry.path === file.path)?.content)) {
             if (sdkFingerprint && !readPluginAcceptanceCriteria(source).length) throw new Error('/SKILL.md: Add machine-readable acceptance criteria before approval.');
             source = await reviewSkill({path: file.path, content: source});
+            attribution?.approval(source);
             assertActive();
             if (typeof source !== 'string' || !source.trim() || source.length > 16000 || /^[ \t]*```/m.test(source)) throw new Error('Plugin guide review returned invalid Markdown. Use tilde fences and at most 16000 characters.');
             const guideErrors = await validateFile({path: file.path, content: source});
@@ -2126,7 +2135,7 @@ Return 1–${MAX_SPLIT_REFERENCES} helper references total, with at most ${maxHe
         completedSources.forEach(file => merged.set(file.path, file));
         const corrected = await generateStagedWorkspace({
             prompt: `${prompt}\n\n${reason}\n${retry}`,
-            request, regressionSelection, regressionBudget, references, startCompactRepairTrace, reviewSkill, validatePlan, sdkFingerprint, guideProposalOptions, workspaceFiles: [...merged.values()], repairPaths: unchangedOwners, allowUnchangedRepairRetry: false,
+            request, attribution, regressionSelection, regressionBudget, references, startCompactRepairTrace, reviewSkill, validatePlan, sdkFingerprint, guideProposalOptions, workspaceFiles: [...merged.values()], repairPaths: unchangedOwners, allowUnchangedRepairRetry: false,
             streamFiles, getEvidence, validateFile, validateRepairFile, onRepairPathsAdded, onStage, onValidation, onPlanValidation, onFileValidated, onFileCompleted, assertActive, assertBudget,
         });
         assertActive();

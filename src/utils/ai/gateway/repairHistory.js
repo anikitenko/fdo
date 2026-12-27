@@ -86,11 +86,18 @@ export const repairHistorySchema = proposal => z.strictObject({
 
 export const testRevision = (files, roles) => revisionOf(verificationInputs(files,roles));
 
-export function preservesVerification(files, proposal, baseline) {
-    if (baseline !== testRevision(files)) return false;
+export function preservesVerification(files, proposal, baseline, rejected) {
+    const before = verificationInputs(files);
+    if (baseline !== revisionOf(before)) {
+        rejected?.();
+        return false;
+    }
     const merged = new Map(files.map(file=>[file.path,file]));
     for (const file of proposal) merged.set(file.path,file);
-    return baseline === testRevision([...merged.values()]);
+    const after = verificationInputs([...merged.values()]);
+    const matches = baseline === revisionOf(after);
+    if (!matches) rejected?.(before,after);
+    return matches;
 }
 
 // Review SKILL.md and resume authorizes only the installed SDK stamp and

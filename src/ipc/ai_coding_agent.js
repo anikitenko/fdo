@@ -9,6 +9,7 @@ import {fieldRetryAdvice} from '../utils/plugins/validation/workspaceFieldRoles'
 import {checkApplication} from '../utils/ai/gateway/verifiedLessons';
 import {assertIndependentCurrent, checkIssueReceipt, independentVerifier, readContract, saveIndependentReceipt} from '../utils/ai/gateway/independentVerification';
 import {diagnoseRepair} from '../utils/ai/gateway/repairDiagnosis';
+import {repairObserver, responseUsage} from '../utils/ai/gateway/repairAttribution';
 import {runRepairFlow} from '../utils/ai/gateway/repairFlow';
 import {runPluginWorkspaceTests} from '../utils/plugins/runtime/pluginTestRunner';
 import {formatPlanFiles} from '../components/editor/utils/aiCodingAgentPlanRepair';
@@ -1615,6 +1616,7 @@ async function executeCodingPrompt(metrics, event, requestId, assistantInfo, pro
                     added:savedRepair.added,
                 } : null;
                 const content = await generateStagedWorkspace({
+                    attribution: repairObserver(repairTask),
                     repairGoal: repairGrant?.goal,
                     onRepairPathsAdded: paths => addedRepairPaths.push(...paths),
                     prompt: feedback ? [prompt, feedback].join('\n\n') : prompt,
@@ -1810,6 +1812,7 @@ async function executeCodingPrompt(metrics, event, requestId, assistantInfo, pro
                     repairTask.record.repair.paths,repairTask.record.repair.contract ?? null);
                 let transports=recovery.balance().transports;
                 const flow = await runRepairFlow({
+                    onAttribution:(diagnostic,replay)=>recordE2ECodingLifecycle('repair-attribution',requestId,{diagnostic,replay}),
                     consensus:policy?.mode === 'consensus' ? () => consensusReceipt : undefined,
                     task:repairTask, workspace:workspaceFiles, destination:revisionOf([destination, assistantInfo.routing]),
                     fieldFeedback: !compactRepairContext && repairGrant.goal
@@ -1871,6 +1874,7 @@ async function executeCodingPrompt(metrics, event, requestId, assistantInfo, pro
                                 const [start,end] = repairTask.record.repair.range;
                                 file = {path:target, content:original.slice(0,start) + edit.content + original.slice(end)};
                             }
+                            repairObserver(repairTask)?.decoded(file.path,file.content);
                             if (target === '/package.json') return [file];
                             // Only the host can propose the companion manifest. Approval
                             // is local to this exact pair and never changes provider scope.
@@ -1886,7 +1890,10 @@ async function executeCodingPrompt(metrics, event, requestId, assistantInfo, pro
                         let parsed;
                         try { parsed=parseAiWorkspacePlanResponse(await generate(options)); }
                         finally { updateActiveCodingRequest(requestId,{rankingValid:undefined}); }
-                        if (parsed.invalidPaths?.length) throw new Error('The repair contains an unsupported path.');
+                        if (parsed.invalidPaths?.length) {
+                            repairObserver(repairTask)?.reject('normalization','invalid-path',parsed.invalidPaths[0],'mechanical-normalization');
+                            throw new Error('The repair contains an unsupported path.');
+                        }
                         return parsed.files;
                     },
                     validate: (files, beforeCheck, dispatch) => candidateValidator({
@@ -2668,7 +2675,9 @@ async function runProviderAttempt(event, requestId, assistantInfo, prompt, {diag
                 buildAiCodingDoneStatus(Date.now() - startedAt),
                 {phase: "done", elapsedMs: Date.now() - startedAt},
             );
+            repairObserver(getActiveCodingRequestState(requestId)?.repairTask)?.completed(completedResponse?.usage);
             recordE2ECodingLifecycle("request-completed", requestId, {...stepDetails, responseModel,
+                usage:responseUsage(completedResponse?.usage),
                 elapsedMs: Date.now() - startedAt, contentLength: fullContent.length,
                 ...(Number.isFinite(completedResponse?.usage?.input_tokens) ? {inputTokens: completedResponse.usage.input_tokens} : {}),
                 ...(Number.isFinite(completedResponse?.usage?.output_tokens) ? {outputTokens: completedResponse.usage.output_tokens} : {})});

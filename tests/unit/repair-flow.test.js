@@ -1,4 +1,5 @@
 /** @jest-environment node */
+import {repairObserver} from '../../src/utils/ai/gateway/repairAttribution';
 import {training} from '../evaluation/repairRankingReplay';
 import {correctionPrompt} from '../../src/utils/ai/gateway/repairExamples';
 import fs from 'node:fs';
@@ -348,7 +349,10 @@ test.each(['reviewed','unapproved','modified'])('starter SDK guide migration · 
     driver.task = openRepair(store(),{...ctx,guarded:true,files:workspace,sdk:'1/'+digest},
         {...options,paths,migrateGuide:kind!=='unapproved'});
     driver.reproduce = async () => ({results:outcomes(false)});
-    driver.propose = async () => [guide,{path:'/logic.ts',content:logic}];
+    driver.propose = async () => {
+        repairObserver(driver.task).decoded(guide.path,guide.content,kind==='reviewed');
+        return [guide,{path:'/logic.ts',content:logic}];
+    };
     driver.validate = async (draft,guard,attemptId) => {
         const results = outcomes(true);
         const checks = ['source','publishing','types','contracts','build','tests'].map(id=>({id,status:'passed'}));
@@ -358,6 +362,14 @@ test.each(['reviewed','unapproved','modified'])('starter SDK guide migration · 
     };
     const result = await runRepairFlow(driver);
     expect(result.report.phase).toBe(kind==='reviewed' ? 'ready' : 'paused');
+    const diagnostic=inspect().attribution;
+    expect(diagnostic.guide.match).toBe(kind==='reviewed');
+    if (kind!=='reviewed') {
+        expect(diagnostic.rejection).toMatchObject({boundary:'guide-migration',
+            category:kind==='modified'?'guide-mismatch':'guide-unapproved',origin:'provider'});
+        expect(inspect().applying).toBe(false);
+    }
+    expect(JSON.stringify(diagnostic)).not.toContain(digest);
     expect(inspect().history.attempts[0].verdict).toBe(kind==='reviewed' ? 'improved' : 'incomparable');
 });
 

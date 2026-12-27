@@ -1,3 +1,4 @@
+import {repairAttributionSchema} from './repairAttribution';
 import {kinds as rejectionKinds} from './proposalFailure.cjs';
 import {rankDecision} from './repairRanking';
 import {behaviorSchema} from './repairBehavior';
@@ -101,6 +102,7 @@ const flow = z.strictObject({
     rejected:z.strictObject({candidate:fingerprint, gates:validationGates, suite:id.optional(), independent:independentSchema.optional()}).optional(),
 });
 const repair = z.strictObject({
+    attribution:repairAttributionSchema.optional().catch(undefined),
     flow: flow.optional(), contract:id.optional(), capturedDispatch: z.uuid().optional(),
     imageFingerprint: z.string().regex(/^[a-f0-9]{64}$/).optional(),
     contextFingerprint: z.string().regex(/^[a-f0-9]{64}$/).optional(),
@@ -134,7 +136,12 @@ export const proposalRevision = (files, requirements) => digest([workspaceRevisi
 function validate(record) {
     const parsed = taskSchema.safeParse(record);
     if (!parsed.success) throw new Error(invalid);
-    const serialized = JSON.stringify(parsed.data);
+    let serialized = JSON.stringify(parsed.data);
+    // Optional evidence cannot consume the last bytes of an otherwise valid checkpoint.
+    if (parsed.data.repair?.attribution && Buffer.byteLength(serialized)>limit) {
+        delete parsed.data.repair.attribution;
+        serialized=JSON.stringify(parsed.data);
+    }
     if (Buffer.byteLength(serialized) > limit) throw new Error('Task is too large to save. Reduce the repair scope.');
     JSON.parse(serialized, function (key, value) {
         const source = key === 'content' && /\.[cm]?[jt]sx?$/i.test(this.path);

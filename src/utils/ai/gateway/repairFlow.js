@@ -1,3 +1,4 @@
+import {startAttribution} from './repairAttribution';
 import {classifyProposal} from './proposalFailure.cjs';
 import {diagnosisFeedback, diagnosisInput, shouldDiagnose} from './repairDiagnosis';
 import {collectRepairObservations} from './repairObservations';
@@ -63,9 +64,10 @@ export function recoveryFacts(flow, observations) {
     ].join('\n').slice(0, 2048);
 }
 
-export async function runRepairFlow({task, workspace, destination, assertActive, authorize,
+export async function runRepairFlow({task, onAttribution, workspace, destination, assertActive, authorize,
     selection, references, budget, rankingEvidence, checkKnowledge, fieldFeedback, independent, diagnose, review, consensus, focusBaseline=false, probeDomain, reproduce, propose, validate, canRecover, publish = () => {}, receipt = () => undefined}) {
     const saved = task.record.repair;
+    const attribution = startAttribution(task,onAttribution);
     const pausedDraft = hasPausedDraft(saved);
     const pausedCorrection = hasPausedCorrection(saved);
     let waitingForRetry = false;
@@ -75,7 +77,8 @@ export async function runRepairFlow({task, workspace, destination, assertActive,
     let publishing = false;
     const commit = (next, repair) => {
         publishing = true;
-        task.save({...repair, flow:next});
+        const diagnostic=attribution?.snapshot();
+        task.save({...repair, flow:next, ...(diagnostic && {attribution:diagnostic})});
         publishing = false;
         flow = next;
     };
@@ -101,6 +104,8 @@ export async function runRepairFlow({task, workspace, destination, assertActive,
                 decision({action:'pause',cause:'uncertain'},next,task.record.repair.history));
         }
         commit(next, repair);
+        if (['validate','paused','failed','blocked','ready'].includes(phase) && task.record.repair.attribution)
+            attribution?.emit(task.record.repair.attribution);
         publish(summary(flow));
     };
     const checked = run => budget ? budget.verify(run) : run();
@@ -134,11 +139,13 @@ export async function runRepairFlow({task, workspace, destination, assertActive,
         return {files:partial ? [] : task.record.repair.completed, report:summary(flow)};
     };
     const baselineVerification = saved.verification || testRevision(workspace);
-    const requireVerification = files => {
-        if (!preservesVerification(workspace, files, baselineVerification)) {
+    const requireVerification = (files, local=false) => {
+        if (!preservesVerification(workspace, files, baselineVerification,
+            (before,after)=>attribution?.verification(before,after,local && files))) {
             transition('blocked', {reason:'scope', staged:undefined});
             throw new Error('Protected verification inputs changed. Review test maintenance separately.');
         }
+        if (!local) attribution?.verified();
     };
     const hasTests = workspace.some(file => isGeneratedTestFile(file.path));
     if (flow.destination !== destination) throw new Error('The approved destination changed. Review a fresh repair.');
@@ -245,6 +252,7 @@ export async function runRepairFlow({task, workspace, destination, assertActive,
                 }
                 const measuredFlow = flow;
                 const round = flow.round + 1;
+                attribution?.begin(round);
                 const dispatch = revisionOf([task.record.id, round, task.record.sequence]);
                 if (feedback) {
                     if (flow.pendingCorrection) transition('recover',{dispatch,round});
@@ -304,8 +312,10 @@ export async function runRepairFlow({task, workspace, destination, assertActive,
                 const stagedRevision = workspaceRevision(files);
                 const supplemental = direct && approvedManifest === stagedRevision;
                 const scope = supplemental ? [...paths,'/package.json'] : paths;
+                attribution?.staged(files,scope);
                 if (files.length !== scope.length || new Set(files.map(file => file.path)).size !== scope.length ||
                     files.some(file => !scope.includes(file.path))) {
+                    attribution?.paths(files,scope);
                     transition('blocked', {reason:'scope'});
                     throw new Error('The proposed scope changed. Review the approved files.');
                 }
@@ -353,7 +363,7 @@ export async function runRepairFlow({task, workspace, destination, assertActive,
                 };
                 const options = {workspace,files,result,budget,state:task.record.repair,seen:explored,
                     validate:proposal=>{
-                        requireVerification(proposal);
+                        requireVerification(proposal,true);
                         return runChecked(()=>validate(cleanFiles(proposal),guard,flow.dispatch));
                     }};
                 if (domain) {
@@ -378,7 +388,10 @@ export async function runRepairFlow({task, workspace, destination, assertActive,
                             counterexamples:(flow.search?.counterexamples || 0)+(search.counterexamples || 0),
                         } : {}),
                         lastAlgorithm:search.best?.algorithm ?? flow.search?.lastAlgorithm};
-                    if (search.best) ({files,result}=search.best);
+                    if (search.best) {
+                        ({files,result}=search.best);
+                        attribution?.local(files);
+                    }
                     // A local transformation is not evidence for ranking a model's
                     // response. Persist the exact bytes before independent review.
                     const receipt = task.record.repair.receipt;
@@ -429,6 +442,7 @@ export async function runRepairFlow({task, workspace, destination, assertActive,
             const guide = files.find(file => file.path === '/SKILL.md');
             const migrated = guide && approvedMigration(state, workspace, files);
             const changedGuide = guide && !migrated && guide.content !== workspace.find(file => file.path === guide.path)?.content;
+            if (guide) attribution?.guide(migrated,changedGuide);
             const comparable = !hasTests || ['unchanged','improved'].includes(attempt.verdict);
             const timedOut = budget?.balance().remainingMs===0;
             const reviewable = allowsReview(evidence,state.contract);
