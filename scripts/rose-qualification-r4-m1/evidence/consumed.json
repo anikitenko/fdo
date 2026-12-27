@@ -1,0 +1,43 @@
+{
+  "luna": {
+    "hashes": {
+      "claim": "6562f099e3f9645fbfeabfe52020f84f725e6c19ceb2b6126220d72fd06f4357",
+      "entered": "f8cc64e312eb68a410fccec8f4e82f7d9150098388a0ed12d1edc42645f74ba8",
+      "report": "432e59648c24707f223978d81b53ca4555ca6f0f39816a98c7ccb54afc0687d4",
+      "result": "5ddf763b2419dd9c71972ab0d422d1bdfd32afe53750f4f2561519e56dfcc15c",
+      "refused": "be45646dcd50944f89b9542b30bb462e112fd1ecba0f0257a12fd0ec0a770636",
+      "cleanup": "7afa9cd135f2ea45e7b57614bda97cfec71b07beb17bd68c6c52134336757f25"
+    },
+    "bound": true,
+    "status": "interrupted",
+    "elapsed": 12956,
+    "clean": true,
+    "denied": "interrupted",
+    "refused": "interrupted",
+    "reportMatch": true,
+    "stop": "interrupted",
+    "setup": "addAssistant",
+    "location": "editor.cjs:659",
+    "phase": "configuration",
+    "meterDenied": "interrupted",
+    "gets": 0,
+    "posts": 0,
+    "host": 1,
+    "dispatches": 0,
+    "closed": true
+  },
+  "astra": {
+    "hashes": {
+      "claim": "534d252c39fbd1b09ad64df2433a69a4e5d8fa1fd2fe3c090e3a75df6f601036",
+      "entered": "ccc3b2894ab5f352d722b092f23fb5d0298e694597629abdc2d9b2e770c4066d",
+      "result": "7172bd380517e523a8e5ab90c62163bcbec6ee60c86e5834829d9d32f88ac08c",
+      "cleanup": "e4a4d5b8882da8264f6c741e1d97d8b69ad4daaa78967a658b2ac3e6fce29977"
+    },
+    "bound": true,
+    "status": "interrupted",
+    "elapsed": 685,
+    "clean": true,
+    "denied": null,
+    "refused": null
+  }
+}
