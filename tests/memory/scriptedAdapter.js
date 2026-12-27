@@ -1,5 +1,6 @@
 import {EventEmitter} from 'node:events';
 import {randomUUID} from 'node:crypto';
+import {expectCodexModel} from '../helpers/expectCodexModel';
 import {decisionPayload} from '../../src/utils/ai/generation/repairDecision';
 
 // The scripted endpoint sees the request and current input. It has no access
@@ -90,11 +91,14 @@ export function session(provider, state, directory, task, observed, chat, reply 
             });
         }}};
     return async diagnostics => {
+        spawn.mockClear();
         const result = await handler(channels.SMART_MODE)(event, {requestId: randomUUID(), assistantId: assistant.id,
             prompt: task.intent + '\n' + diagnostics.join('\n'), code, language: 'typescript', targetFilePath: task.target,
             workspaceFiles: task.files, editorContext: {files: task.files, intent: task.intent}});
         if (decisionFailure) throw decisionFailure;
         if (!result.success) throw new Error(result.error || 'Gateway failed');
+        if (provider === 'codex-cli') expectCodexModel(spawn, 'scripted-v1');
+        else expect(spawn).not.toHaveBeenCalled();
         return result.content;
     };
 }

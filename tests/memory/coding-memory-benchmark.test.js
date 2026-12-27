@@ -20,11 +20,11 @@ jest.mock('../../src/utils/plugins/runtime/pluginRuntimeBundle', () => ({
 }));
 jest.mock('node:child_process', () => ({spawn: jest.fn(), execFile: jest.fn()}));
 jest.mock('../../src/utils/ai/codex/codexCli', () => ({resolveCodexCliInvocation: async () => ({
-    command: '/fixture/codex', args: [], native: true, execCapabilities: {supportsJson: true},
+    command: '/fixture/codex', args: [], native: true, execCapabilities: {supportsJson: true, supportsModel: true},
 })}));
 jest.mock('../../src/utils/plugins/security/pluginAssistantIsolation', () => ({
     CODEX_PROPOSAL_FEATURES: [], createPluginAssistantIsolation: async invocation => ({
-        command: invocation.command, args: [], options: {shell: false}, cleanup: async () => {},
+        command: invocation.command, args: invocation.args, options: {shell: false}, cleanup: async () => {},
     }),
 }));
 jest.mock('../../src/utils/ai/providers/aiProviderClient', () => ({

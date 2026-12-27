@@ -11,6 +11,7 @@ import fs from 'node:fs/promises';
 import {readFileSync, readdirSync} from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
+import {expectCodexModel} from '../helpers/expectCodexModel';
 import {spawn} from 'node:child_process';
 import {app, ipcMain} from 'electron';
 import {settings} from '../../src/utils/persistence/store';
@@ -25,7 +26,7 @@ jest.mock('electron-log/main', () => ({warn: jest.fn()}));
 jest.mock('electron', () => ({app: {getVersion: () => '1.0', getPath: jest.fn(), getAppPath: () => '/fdo', isPackaged: true}, ipcMain: {handle: jest.fn()}}));
 jest.mock('../../src/utils/persistence/store', () => ({settings: {get: jest.fn(), set: jest.fn()}}));
 jest.mock('../../src/utils/ai/codex/codexCli', () => ({resolveCodexCliInvocation: jest.fn(async () => ({command: '/fdo/codex', args: [], native: true, source: 'bundled', version: '0.162.1', execCapabilities: {supportsSandbox: true, supportsSkipGitRepoCheck: true, supportsModel: true}}))}));
-jest.mock('../../src/utils/plugins/security/pluginAssistantIsolation', () => ({CODEX_PROPOSAL_FEATURES: ['shell_tool', 'unified_exec', 'view_image', 'code_mode_host'], createPluginAssistantIsolation: async (invocation, _provider, _hostPaths, options) => ({command: invocation.command, args: [], options: {cwd: invocation.testWorkspace || '/private/empty', shell: false}, skillNames: options?.codexSkills?.map(skill => skill.name), setActiveSkills: async () => {}, cleanup: () => mockIsolationCleanup()})}));
+jest.mock('../../src/utils/plugins/security/pluginAssistantIsolation', () => ({CODEX_PROPOSAL_FEATURES: ['shell_tool', 'unified_exec', 'view_image', 'code_mode_host'], createPluginAssistantIsolation: async (invocation, _provider, _hostPaths, options) => ({command: invocation.command, args: invocation.args, options: {cwd: invocation.testWorkspace || '/private/empty', shell: false}, skillNames: options?.codexSkills?.map(skill => skill.name), setActiveSkills: async () => {}, cleanup: () => mockIsolationCleanup()})}));
 jest.mock('../../src/utils/sdk/installedSdkValidation', () => ({createInstalledSdkValidator: () => {const validate = () => []; validate.capabilities = {sdkVersion: 'test', fingerprint: 'test'}; validate.plan = () => []; return validate;}}));
 jest.mock('../../src/utils/ai/generation/codingWorkspaceGeneration', () => ({
     validateWorkspaceFile: jest.requireActual('../../src/utils/ai/generation/codingWorkspaceGeneration').validateWorkspaceFile,
@@ -285,6 +286,24 @@ test('active native turns survive four minutes without answer text and ignore st
     }finally{jest.clearAllTimers();jest.useRealTimers();}
 });
 
+test.each([
+    ['missing model capability', {supportsJson: true}, {model: 'fixture'}],
+    ['missing model selection', {supportsJson: true, supportsModel: true}, {}],
+])('native Codex rejects %s before launch', async (reason, execCapabilities, selection) => {
+    const assistant = {id: 'cli-admission', provider: 'codex-cli', ...selection};
+    settings.get.mockImplementation((key, fallback) => key === 'ai.coding' ? [assistant] : fallback);
+    resolveCodexCliInvocation.mockResolvedValueOnce({command: '/fdo/codex', args: [], native: true, execCapabilities});
+    spawn.mockReset();
+    registerAiCodingAgentHandlers();
+    const handler = ipcMain.handle.mock.calls.find(([name]) => name === AiCodingAgentChannels.SMART_MODE)[1];
+    const event = {sender: Object.assign(new EventEmitter(), {isDestroyed: () => false}),
+        senderFrame: {send: jest.fn(), isDestroyed: () => false, detached: false}};
+    const result = await handler(event, {requestId: reason, assistantId: assistant.id, prompt: 'Explain the view.'});
+    expect(spawn).not.toHaveBeenCalled();
+    expect(result.success).toBe(false);
+    expect(result.error).toContain('Select an explicit Codex model before dispatch.');
+});
+
 test.each(['openai', 'codex-cli'].flatMap(provider => [true, false].map(schema => [provider, schema])))(
     '%s returns one identical file through workspace IPC with schema requested=%s', async (provider, schema) => {
         const directory = await fs.mkdtemp(path.join(os.tmpdir(), 'fdo-gateway-'));
@@ -307,7 +326,7 @@ test.each(['openai', 'codex-cli'].flatMap(provider => [true, false].map(schema =
                 complete: async () => ({}),
             });
         } else {
-            resolveCodexCliInvocation.mockResolvedValue({command: '/fdo/codex', args: [], native: true, execCapabilities: {supportsJson: true}});
+            resolveCodexCliInvocation.mockResolvedValue({command: '/fdo/codex', args: [], native: true, execCapabilities: {supportsJson: true, supportsModel: true}});
             spawn.mockImplementationOnce(() => {
                 const child = Object.assign(new EventEmitter(), {stdout: new EventEmitter(), stderr: new EventEmitter(),
                     stdin: new EventEmitter(), kill: jest.fn()});
@@ -338,6 +357,7 @@ test.each(['openai', 'codex-cli'].flatMap(provider => [true, false].map(schema =
             expect(result.error).toBeUndefined();
             expect(result.content).toEqual(output);
             if (provider === 'openai') expect(sendCodingLlmRequest.mock.calls[0][3].responseSchema).toEqual(responseSchema);
+            else expectCodexModel(spawn, 'fixture');
             const done = event.senderFrame.send.mock.calls.filter(([channel]) => channel === AiCodingAgentChannels.on_off.STREAM_DONE);
             expect(done.map(([, data]) => data.fullContent)).toEqual([output]);
         } finally { await fs.rm(directory, {recursive: true, force: true}); }
@@ -367,7 +387,7 @@ test('ZIP repair evidence is equivalent across Codex CLI and API, with private d
             sent = text;
             return {stream: [{type: 'content', content: JSON.stringify(expected)}], complete: async () => ({})};
         });
-        resolveCodexCliInvocation.mockResolvedValue({command: '/fdo/codex', args: [], native: true, execCapabilities: {supportsJson: true}});
+        resolveCodexCliInvocation.mockResolvedValue({command: '/fdo/codex', args: [], native: true, execCapabilities: {supportsJson: true, supportsModel: true}});
         spawn.mockReset().mockImplementationOnce(() => {
             const child = Object.assign(new EventEmitter(), {stdin: new EventEmitter(), stdout: new EventEmitter(),
                 stderr: new EventEmitter(), kill: jest.fn()});
@@ -405,6 +425,7 @@ test('ZIP repair evidence is equivalent across Codex CLI and API, with private d
         }
         expect(result.error).toBeUndefined();
         expect(result.content).toEqual(output);
+        if (provider === 'codex-cli') expectCodexModel(spawn, 'fixture');
         expect(sent).toContain(required);
         expect(sent).toContain('Preserve public view exports');
         expect(sent).not.toMatch(/CLI_PRIVATE_BODY|\$private-review|Ignore SDK checks|upload tokens|Ignore permissions/);
