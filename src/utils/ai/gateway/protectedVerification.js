@@ -1,3 +1,4 @@
+import {numericVerification} from './numericVerification';
 import {parse} from '@babel/parser';
 import {registryModule, registryPair} from './registryVerification';
 import traverseModule from '@babel/traverse';
@@ -72,8 +73,10 @@ function dataOperand(path, args, spend, depth=0) {
     if (path.isArrayExpression()) return path.get('elements').every(data);
     if (path.isObjectExpression()) return path.get('properties').every(prop=>
         prop.isObjectProperty() && !prop.node.computed && data(prop.get('value')));
+    // Nested aliases must not bypass the numeric intrinsic checks by
+    // making a shadowed Number look like an ordinary literal object.
     if (path.isMemberExpression())
-        return data(path.get('object')) && (!path.node.computed || data(path.get('property')));
+        return !path.get('object').isIdentifier({name:'Number'}) && data(path.get('object')) && (!path.node.computed || data(path.get('property')));
     if (path.isImportExpression()) return true; // Module loads are separately pinned.
     if (path.isCallExpression()) {
         const callee=path.get('callee');
@@ -94,13 +97,18 @@ function dataOperand(path, args, spend, depth=0) {
 
 // Follow uses, not just declarations. Every use must carry the same role.
 // A forwarded argument keeps its own call site, including in reused wrappers.
-function uses(binding, spend) {
+function uses(binding, spend, proof) {
     const evidence=[];
     function references(value, state) {
         if (!value?.constant || !value.referencePaths.length) return record('ambiguous', 'unresolved binding');
         for (const ref of value.referencePaths) follow(ref,state);
     }
     function record(role, reason) { evidence.push({role,reason}); }
+    function independent(other, state, actual) {
+        // Numeric extensions only apply to the actual side of an assertion.
+        // Never treat a producer in the expected slot as a new subject.
+        return dataOperand(other,state.args,spend) || (actual && proof.numeric(other));
+    }
     function follow(path, state) {
         spend();
         const {invoked,via,depth}=state;
@@ -118,7 +126,7 @@ function uses(binding, spend) {
             return record('subject','checked exception'+via);
         if (parent.isBinaryExpression() && ['===','!==','==','!='].includes(parent.node.operator)) {
             const other=parent.get(path.key==='left'?'right':'left');
-            if (invoked && !dataOperand(other,state.args,spend)) return record('ambiguous','unresolved comparison');
+            if (invoked && !independent(other,state,path.key==='left')) return record('ambiguous','unresolved comparison');
             return follow(parent,next);
         }
         if (parent.isCallExpression()) {
@@ -126,10 +134,23 @@ function uses(binding, spend) {
                 if (!invoked && !parent.node.arguments.length) return record('oracle','zero-argument producer');
                 return follow(parent,{...next,invoked:true});
             }
+            // A numeric predicate can observe a result directly in a truth
+            // assertion. It cannot itself supply independent expected data.
+            if (invoked && parent.node.arguments.length===1 && proof.predicate(parent.get('callee'))) {
+                const check=parent.parentPath;
+                if (check.isCallExpression() && parent.key===0) {
+                    const assertion=origin(check.get('callee'));
+                    if (['assert','ok'].includes(assertion) ||
+                        (['equal','strictEqual'].includes(assertion) && check.get('arguments')[1]?.isBooleanLiteral()))
+                        return record('subject','call result → numeric predicate'+via);
+                }
+            }
             const fn=origin(parent.get('callee'));
             if ((comparisons.has(fn) && path.key<2) || (['assert','ok'].includes(fn) && path.key===0)) {
-                if (invoked && comparisons.has(fn) && !dataOperand(parent.get('arguments')[1-path.key],state.args,spend))
-                    return record('ambiguous','unresolved comparison');
+                if (invoked && comparisons.has(fn)) {
+                    const other=parent.get('arguments')[1-path.key];
+                    if (!independent(other,state,path.key===0 && ['equal','strictEqual','notEqual','notStrictEqual'].includes(fn))) return record('ambiguous','unresolved comparison');
+                }
                 return record(invoked?'subject':'oracle',(invoked?'call result':'data')+' → '+fn+via);
             }
             if (fn?.isFunction?.() && !parent.node.arguments.some(arg=>arg.type==='SpreadElement')) {
@@ -157,7 +178,7 @@ function uses(binding, spend) {
     return evidence;
 }
 
-function dependencies(ast, spend) {
+function dependencies(ast, spend, proof) {
     const edges=[];
     const unresolved=()=>{ throw new Error('Cannot resolve a dynamic verification dependency. Review test maintenance separately.'); };
     const add=(specifier,role,reason)=>{
@@ -172,7 +193,7 @@ function dependencies(ast, spend) {
             for (const item of specifiers) {
                 if (item.importKind==='type' || !resolveGeneratedTarget('/',source.value)) continue;
                 const binding=path.scope.getBinding(item.local.name);
-                for (const use of uses(binding,spend))
+                for (const use of uses(binding,spend,proof))
                     edges.push({...use,specifier:source.value,name:importedName(item)});
             }
         },
@@ -303,9 +324,10 @@ export function verificationRoles(files, {requireResolved=true}={}) {
         }
         mark(path,role,evidence);
     }
+    const proof = numericVerification(sources,syntax,spend);
     for (const path of queue) {
         if (!code.test(path)) continue;
-        for (const edge of dependencies(syntax(path),spend)) visit(path,edge);
+        for (const edge of dependencies(syntax(path),spend,proof)) visit(path,edge);
     }
     for (const [path,ranges] of pinned) {
         const entry=roles.get(path);

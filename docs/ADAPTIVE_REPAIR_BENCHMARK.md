@@ -150,8 +150,8 @@ The checker validates the nested parser, runs the offline tests, registers the f
 Only run the following commands with explicit live authorization and a fresh production build. The live harness rejects CI, profile retention and debug tracing. Use an authenticated Codex CLI and the existing macOS benchmark Keychain entry for OpenRouter. Never paste credentials into command arguments. The same route cannot be rerun under the same study name.
 
 ```sh
-npm run build:main
-npm run build:renderer
+npm run build || exit 1
+node scripts/rose-terra-v2/preflight.cjs || exit 1
 node tests/longitudinal/adaptive/live.cjs codex-cli example
 node tests/longitudinal/adaptive/live.cjs openrouter example
 ```

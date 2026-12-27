@@ -1,0 +1,98 @@
+{
+  "model": "gpt-6.1-terra",
+  "provider": "openai",
+  "window": "editor",
+  "version": "rose-terra-v2",
+  "sha": "4366492cdfcbdf1e6a0d58b314453b3edd5a2d02",
+  "mode": "terra",
+  "stages": [
+    "Configured",
+    "Baseline",
+    "Private preview",
+    "Suite activated",
+    "Automatic selection 1",
+    "Confirmed 1",
+    "Waiting 1",
+    "Host open/pending/1",
+    "Host in_progress/running/1",
+    "SDK preflight 1",
+    "Host paused/failed/1",
+    "Finished"
+  ],
+  "rendererErrors": 0,
+  "success": false,
+  "help": 0,
+  "cost": null,
+  "manifest": "6e212a931eb130d66ff36907031bbbbefa832b9855e89631d9b2b15e75d843fb",
+  "implementation": "4a57261090ad86df3f50a04bf2eb834457097053748485b3e8fa1d60139e9dd7",
+  "protocol": "009ae391195432bc2ecbef90cdfa6cf46ba238fa3391703d5efab1fadc5fa2d9",
+  "build": "ee80e4649a8d2ce2bfcd19106ab04c39924f0674717e27d6e370802b8916dba4",
+  "preload": "8687f03357d3985c0c52edda61e53a840807ec6fb17fd963576c265abe8c2980",
+  "driver": "f5901ba4739bc814860a64135f5fc96f602aa474f3bf8dbe73f790b447b85274",
+  "broker": "ba4314d5834dac70577413014778c99943a8f5fbce2a1da4c57f9f78dafcfe93",
+  "wallMs": 7958,
+  "setup": "configured",
+  "reservations": 1,
+  "calls": 0,
+  "meter": {
+    "phase": "repair",
+    "gets": [
+      {
+        "phase": "configuration",
+        "kind": "retrieve",
+        "status": 200
+      },
+      {
+        "phase": "configuration",
+        "kind": "list",
+        "status": 200
+      },
+      {
+        "phase": "repair",
+        "kind": "list",
+        "status": 200
+      },
+      {
+        "phase": "repair",
+        "kind": "list",
+        "status": 200
+      }
+    ],
+    "posts": [],
+    "reservedMicros": 0,
+    "denied": null,
+    "retrieved": true,
+    "listed": true
+  },
+  "sdkSelections": 0,
+  "sdkSelected": [],
+  "resolved": [],
+  "contexts": [],
+  "retry": 0,
+  "failures": 0,
+  "dispatches": 0,
+  "guideApprovals": [],
+  "guideRetries": 0,
+  "responses": [],
+  "role": "subject",
+  "initial": {
+    "total": 17,
+    "failed": 4
+  },
+  "independentCases": 407,
+  "attribution": {
+    "phase": "failed",
+    "reason": "interrupted",
+    "rejections": [],
+    "validation": []
+  },
+  "repairMs": 3877,
+  "stop": "budget",
+  "location": "pilot.cjs:216",
+  "versionsUnchanged": true,
+  "budgetStop": true,
+  "protectedUnchanged": true,
+  "unapproved": false,
+  "restored": true,
+  "mockVerified": false
+}

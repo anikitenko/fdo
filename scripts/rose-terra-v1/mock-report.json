@@ -1,0 +1,87 @@
+{
+  "model": "gpt-6.1-terra",
+  "provider": "openai",
+  "window": "editor",
+  "version": "rose-terra-v1",
+  "sha": "4366492cdfcbdf1e6a0d58b314453b3edd5a2d02",
+  "mode": "mock",
+  "stages": [
+    "Configured",
+    "Baseline",
+    "Private preview",
+    "Suite activated",
+    "Automatic selection 1",
+    "Confirmed 1",
+    "Waiting 1",
+    "Host open/pending/1",
+    "Host paused/failed/1",
+    "Finished"
+  ],
+  "rendererErrors": 0,
+  "success": false,
+  "help": 0,
+  "cost": null,
+  "manifest": "abf7e3fc1c95cfdc5d976d0a77dbd705f6612528bf437a97d71db9b2eb301cb3",
+  "preload": "8687f03357d3985c0c52edda61e53a840807ec6fb17fd963576c265abe8c2980",
+  "driver": "c1a468325d7a7cf03f308818775283a2ab4863be1004b613e82910ad3aca91cd",
+  "broker": "b1c838d51d0d4fec0edc017cafda28a2d9d17baf7a5e1569823ca427f242a6fd",
+  "fixture": {
+    "role": "ambiguous",
+    "comparisons": 4,
+    "uses": 1
+  },
+  "wallMs": 6623,
+  "setup": "configured",
+  "reservations": 1,
+  "calls": 0,
+  "meter": {
+    "phase": "repair",
+    "gets": [
+      {
+        "phase": "configuration",
+        "kind": "retrieve",
+        "status": 200
+      },
+      {
+        "phase": "configuration",
+        "kind": "list",
+        "status": 200
+      },
+      {
+        "phase": "repair",
+        "kind": "list",
+        "status": 200
+      },
+      {
+        "phase": "repair",
+        "kind": "list",
+        "status": 200
+      }
+    ],
+    "posts": [],
+    "reservedMicros": 0,
+    "denied": null,
+    "retrieved": true,
+    "listed": true
+  },
+  "sdkSelections": 0,
+  "resolved": [],
+  "contexts": [],
+  "retry": 0,
+  "failures": 0,
+  "dispatches": 0,
+  "guideApprovals": [],
+  "guideRetries": 0,
+  "responses": [],
+  "initial": {
+    "total": 17,
+    "failed": 4
+  },
+  "repairMs": 1960,
+  "stop": "protected-scope",
+  "location": "pilot.cjs:204",
+  "protectedScopeStop": true,
+  "protectedUnchanged": true,
+  "unapproved": false,
+  "restored": true
+}
