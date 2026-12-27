@@ -204,10 +204,10 @@ test('Frozen task, test fixture, signed grid, Apply and close/reopen actions mat
 test('Live approval is pinned to this exact clean build, broker, driver, fixture and verified receipt', async () => {
     const { hash, manifest } = require(process.cwd() + '/tests/longitudinal/adaptive/manifest.cjs');
     const expected = require('./approval.json'),
-        mock = require('./evidence/mock.json');
+        mock = require('./evidence/openai-account/mock.json');
     assert.equal(
         hash(JSON.stringify(expected)),
-        'c43403876c5eec246b89d16eaeb45593a63c748ec9ea148b8d4f377e3e2809c4',
+        '4e4a19da1bbd6333066c20c9034da9a24db316376d9e47cc3787de91634622f3',
     );
     assert.equal(hash(JSON.stringify(await manifest())), expected.pin.manifest);
     assert.deepEqual(build(process.cwd()), expected.pin.build);
@@ -271,7 +271,7 @@ test('All native reports reconcile debits, approval scope and protected bytes', 
         ['ambiguous', 0, 'protected-scope'],
         ['stalled', 1, 'budget'],
     ]) {
-        const r = require('./evidence/' + mode + '.json');
+        const r = require('./evidence/openai-account/' + mode + '.json');
         assert.deepEqual(r.pin, expected.pin);
         assert.equal(r.stop, reason);
         assert(r.restored && r.protectedUnchanged && !r.unapproved && !r.success);
@@ -281,7 +281,7 @@ test('All native reports reconcile debits, approval scope and protected bytes', 
         assert.equal(r.meter.posts.length, posts);
         assert.equal(r.meter.reservedMicros, posts * 476256);
         for (const [i, p] of r.meter.posts.entries()) {
-            const debit = require('./evidence/' + mode + '-debit-' + (i + 1) + '.json');
+            const debit = require('./evidence/openai-account/' + mode + '-debit-' + (i + 1) + '.json');
             assert.equal(debit.reservedMicros, 476256 * (i + 1));
             assert.equal(debit.bytes, p.receivedBytes);
             assert.equal(p.adapterBytes + 25, p.receivedBytes);
@@ -304,4 +304,43 @@ test('All native reports reconcile debits, approval scope and protected bytes', 
         );
         assert.deepEqual(r.signedPairs, { before: 80802, after: 80802 });
     }
+});
+
+test('Keychain selector uses the fixed OpenAI account and service before transport', async () => {
+    // Run the same serialized installer as Electron with no access to native modules.
+    const calls = [];
+    const sandbox = {
+        Headers,
+        __FDO_E2E_LIVE_AI_BUDGET__: { used: 1 },
+        fetch: () => assert.fail('Unexpected transport'),
+        process: {
+            getBuiltinModule(name) {
+                if (name === 'node:fs') return { existsSync: () => true };
+                assert.equal(name, 'node:child_process');
+                return {
+                    execFileSync(command, args, options) {
+                        calls.push([command, Array.from(args), Array.from(options.stdio)]);
+                        return ''; // Synthetic missing item. No secret or subprocess.
+                    },
+                };
+            },
+        },
+    };
+    const isolated = require('node:vm').runInNewContext('(' + install.toString() + ')', sandbox);
+    isolated(null, { mode: 'approved-live', handle: 'synthetic', ledger: 'mock-slot' });
+    await assert.rejects(
+        sandbox.fetch('https://api.openai.com/v1/models/' + model, {
+            headers: { authorization: 'Bearer synthetic' },
+        }),
+        /Pilot request refused/,
+    );
+    assert.deepEqual(calls, [
+        [
+            '/usr/bin/security',
+            ['find-generic-password', '-a', 'openai', '-s', 'fdo-sdk-openai-pilot', '-w'],
+            ['ignore', 'pipe', 'ignore'],
+        ],
+    ]);
+    assert.equal(sandbox.roseMeter.denied, 'credential');
+    assert.equal(sandbox.roseMeter.gets.length + sandbox.roseMeter.posts.length, 0);
 });

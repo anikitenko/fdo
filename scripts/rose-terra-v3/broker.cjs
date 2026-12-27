@@ -29,10 +29,9 @@ module.exports = function installBroker(_, { mode, handle, ledger, limit = 10000
         if (!live) return handle;
         if (!secret) {
             const { execFileSync } = process.getBuiltinModule('node:child_process');
-            const { username } = process.getBuiltinModule('node:os').userInfo();
             const value = execFileSync(
                 '/usr/bin/security',
-                ['find-generic-password', '-a', username, '-s', 'fdo-sdk-openai-pilot', '-w'],
+                ['find-generic-password', '-a', 'openai', '-s', 'fdo-sdk-openai-pilot', '-w'],
                 { encoding: 'utf8', stdio: ['ignore', 'pipe', 'ignore'], timeout: 15000, maxBuffer: 4096 },
             ).trim();
             if (!/^sk-[\w-]+$/.test(value)) return deny('credential');

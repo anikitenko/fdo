@@ -1,0 +1,382 @@
+{
+  "model": "gpt-6.1-terra",
+  "provider": "openai",
+  "window": "editor",
+  "version": "rose-terra-v3",
+  "sha": "a34dfb00a879f18a16f99e5916b3af25df0505c1",
+  "mode": "mock",
+  "stages": [
+    "Configured",
+    "Baseline",
+    "Private preview",
+    "Suite activated",
+    "Automatic selection 1",
+    "Confirmed 1",
+    "Waiting 1",
+    "Host in_progress/pending/1",
+    "Host in_progress/running/1",
+    "Host paused/failed/1",
+    "SDK preflight 1",
+    "Host in_progress/running/1",
+    "Host needs_review/completed/1",
+    "Proposal observed",
+    "Staged 1",
+    "Review",
+    "Apply approved",
+    "Applied and independently checked",
+    "Verified and closed",
+    "Reopened with historical evidence",
+    "Finished"
+  ],
+  "rendererErrors": 0,
+  "success": false,
+  "help": 0,
+  "cost": null,
+  "manifest": "6e212a931eb130d66ff36907031bbbbefa832b9855e89631d9b2b15e75d843fb",
+  "implementation": "4a57261090ad86df3f50a04bf2eb834457097053748485b3e8fa1d60139e9dd7",
+  "protocol": "009ae391195432bc2ecbef90cdfa6cf46ba238fa3391703d5efab1fadc5fa2d9",
+  "pin": {
+    "sha": "a34dfb00a879f18a16f99e5916b3af25df0505c1",
+    "manifest": "6e212a931eb130d66ff36907031bbbbefa832b9855e89631d9b2b15e75d843fb",
+    "build": {
+      "files": {
+        "main/index.js": {
+          "bytes": 16551925,
+          "sha256": "ee80e4649a8d2ce2bfcd19106ab04c39924f0674717e27d6e370802b8916dba4"
+        },
+        "main/preload.js": {
+          "bytes": 61017,
+          "sha256": "ad82205bb00319b35421443947811e30280e6399d2781d62a9db5c34d5d7252d"
+        },
+        "main/assistant-preload.js": {
+          "bytes": 216,
+          "sha256": "65ded27b2148a7465be9f4265d86e41b1b0d4a9707c3938ceb989397d787fcc1"
+        },
+        "renderer/index.html": {
+          "bytes": 2295,
+          "sha256": "286b3c4d99283287de1e02ef5b905e9e9a46c2e64062303f9133e706f689b0c8"
+        }
+      },
+      "count": 3277,
+      "tree": "9651375a8d90c9d63874dcf2efa903b9e5e76adb78d4919823e4e4f428779f5b"
+    },
+    "lock": "e0b169face5c8cc46848a56b0dd4de73af9aa78bc3116dcd150d1b1fbc49bcad",
+    "driver": "637e2a5b33412dd422136025829dd9a9db885bfaa6a3a889051a131a53b8efe0",
+    "broker": "37e20900f53529ac898211783a9b4fe5ddfe251ca0b5dc0185b2c14477a44409",
+    "preflight": "5a7c15e2878758b5cc6346a7a3ed948277aaa372e4c52bd7d16c6403f9a71957"
+  },
+  "limits": {
+    "host": 3,
+    "posts": 2,
+    "micros": 1000000,
+    "replyTokens": 8192,
+    "timeoutMs": 720000,
+    "activeMs": 600000,
+    "reservedTokens": 1000000
+  },
+  "policy": {
+    "mode": "solo",
+    "checks": true,
+    "retry": true,
+    "secondary": ""
+  },
+  "bridges": {
+    "assistants": 0,
+    "issues": 0,
+    "noSuite": true,
+    "memory": true,
+    "workspace": true,
+    "testBridge": true,
+    "assistant": "sandboxed API-free",
+    "preloadErrors": 0
+  },
+  "setup": "configured",
+  "wallMs": 13210,
+  "reservations": 3,
+  "calls": 2,
+  "meter": {
+    "phase": "repair",
+    "gets": [
+      {
+        "phase": "configuration",
+        "kind": "retrieve",
+        "status": 200
+      },
+      {
+        "phase": "configuration",
+        "kind": "list",
+        "status": 200
+      },
+      {
+        "phase": "repair",
+        "kind": "list",
+        "status": 200
+      },
+      {
+        "phase": "repair",
+        "kind": "list",
+        "status": 200
+      }
+    ],
+    "posts": [
+      {
+        "phase": "repair",
+        "adapterBytes": 58858,
+        "bytes": 58883,
+        "hostUsed": 2,
+        "dispatch": 1,
+        "sdk": true,
+        "context": true,
+        "wireSdk": true,
+        "wireRegression": true,
+        "contracts": 0,
+        "tier": "default",
+        "store": false,
+        "model": "gpt-6.1-terra",
+        "stream": true,
+        "outputLimit": 6144,
+        "status": 200,
+        "effort": "model-default",
+        "reserve": 476256,
+        "receivedBytes": 58883
+      },
+      {
+        "phase": "repair",
+        "adapterBytes": 33419,
+        "bytes": 33444,
+        "hostUsed": 3,
+        "dispatch": 2,
+        "sdk": true,
+        "context": true,
+        "wireSdk": true,
+        "wireRegression": true,
+        "contracts": 0,
+        "tier": "default",
+        "store": false,
+        "model": "gpt-6.1-terra",
+        "stream": true,
+        "outputLimit": 6144,
+        "status": 200,
+        "effort": "model-default",
+        "reserve": 476256,
+        "receivedBytes": 33444
+      }
+    ],
+    "reservedMicros": 952512,
+    "denied": null,
+    "retrieved": true,
+    "listed": true
+  },
+  "sdkSelections": 2,
+  "sdkSelected": [
+    {
+      "ok": true,
+      "count": 0
+    },
+    {
+      "ok": true,
+      "count": 0
+    }
+  ],
+  "resolved": [
+    "gpt-6.1-terra"
+  ],
+  "contexts": [
+    {
+      "hits": [
+        true,
+        false,
+        false,
+        false,
+        false,
+        false,
+        false,
+        false,
+        false,
+        false,
+        false
+      ],
+      "diagnostic": false,
+      "regressionBlocks": 2
+    },
+    {
+      "hits": [
+        false,
+        true,
+        false,
+        true,
+        false,
+        false,
+        false,
+        false,
+        false,
+        false,
+        false
+      ],
+      "diagnostic": false,
+      "regressionBlocks": 0
+    }
+  ],
+  "retry": 0,
+  "failures": 0,
+  "dispatches": 2,
+  "guideApprovals": [
+    true
+  ],
+  "guideFingerprints": [
+    "ca163d93bcbc5281ce65a5e332d8abac08965b9ca40528b66c2c657de8017518"
+  ],
+  "guideRetries": 0,
+  "responses": [
+    {
+      "ms": 70,
+      "input": 17,
+      "output": 1
+    },
+    {
+      "ms": 76,
+      "input": 17,
+      "output": 1
+    }
+  ],
+  "baselineHashes": {
+    "/index.ts": "6f190b1777d221cf6474481a4353a7a25a078b044df95d240de492090e347364",
+    "/render.tsx": "d45e6989cc5c5eda999c9ec963d0c539442f65eacd351221863351ab4844d9b2",
+    "/logic.ts": "4d06ace29491cae07bc0f6543281c989c639c8bf76e66ee399dd1f058dac955c",
+    "/styles.css": "263ba75d126ef56db6631e56561c83aebbe6bd6f1ac5cff3994a9998087c0993",
+    "/text.ts": "100ce0e033a7bef4a368a53ee4fe70a3b81c424685e662eff63892dc55b13dd9",
+    "/starter.test.ts": "e2b0a9a981bd84808cb631b14da3e9cd1cc4763de7be48aad6b79e20b1ff759d",
+    "/package.json": "b4c2345080688b7b4f81b873c020f1e3cc2ef73b6ed4fb317af70e245625f0a2",
+    "/SKILL.md": "76ba0c1c2c254677c5767c30faddc7e96e1a3f42f95775712c22bb8566cea68b",
+    "/AGENTS.md": "cc7e3640f7bb2e27cd2010949275f3898bfaa0c10ca9caf0f071ae229a0139e7",
+    "/README.md": "958c25092c0119d3eb90129e2ae00b599455fdfa87edee7deb679f0a4eea31b9",
+    "/decimal.test.ts": "ffb63f10e2e97b37160e04736e11c464c6213d4d693ff9cf9d692bc12fc82442",
+    "/palette.test.ts": "85d90928490ac7ba2270e84b971c40c6abdc266022357f61cf48a1c05a5cb496"
+  },
+  "role": "subject",
+  "initial": {
+    "total": 17,
+    "failed": 4
+  },
+  "independentCases": 407,
+  "attribution": {
+    "phase": "ready",
+    "rejections": [],
+    "validation": []
+  },
+  "review": {
+    "ready": true,
+    "round": 2,
+    "independent": true,
+    "receipt": {
+      "reason": "measured",
+      "seed": 160721,
+      "revision": "93a398af6d7f3a97d192eefea53282d63b9589f1917461d2663add1dee878a8e",
+      "baseline": "4ab27cb84e9a81bb5ef4d48bab100d0520f486bc56a86128f5c0a7548b7b7d29",
+      "staged": "a9d239d35b72ec812eed0fc761dc560f98166e52278c21a74a46f51630cf3742",
+      "groups": [
+        {
+          "count": 384,
+          "baseline": "failed",
+          "status": "passed"
+        },
+        {
+          "count": 4,
+          "baseline": "failed",
+          "status": "passed"
+        },
+        {
+          "count": 4,
+          "baseline": "failed",
+          "status": "passed"
+        },
+        {
+          "count": 3,
+          "baseline": "failed",
+          "status": "passed"
+        },
+        {
+          "count": 4,
+          "baseline": "passed",
+          "status": "passed"
+        },
+        {
+          "count": 3,
+          "baseline": "passed",
+          "status": "passed"
+        },
+        {
+          "count": 5,
+          "baseline": "passed",
+          "status": "passed"
+        }
+      ]
+    },
+    "localEdit": false,
+    "requests": 2,
+    "tokens": 104565,
+    "elapsed": 1478,
+    "unpriced": 2,
+    "reservedUsd": null,
+    "transports": 0,
+    "diagnostics": 0,
+    "observations": [
+      {
+        "broken": 0,
+        "independentFailures": 0,
+        "passed": 15,
+        "total": 17,
+        "discarded": false
+      },
+      {
+        "broken": 0,
+        "independentFailures": 0,
+        "passed": 17,
+        "total": 17,
+        "discarded": false
+      }
+    ]
+  },
+  "repairMs": 6082,
+  "canApply": true,
+  "exactScriptedCorrection": true,
+  "guideMigrationOnly": true,
+  "guideFingerprint": "ca163d93bcbc5281ce65a5e332d8abac08965b9ca40528b66c2c657de8017518",
+  "preflight": true,
+  "approvedHashes": {
+    "/index.ts": "6f190b1777d221cf6474481a4353a7a25a078b044df95d240de492090e347364",
+    "/render.tsx": "d45e6989cc5c5eda999c9ec963d0c539442f65eacd351221863351ab4844d9b2",
+    "/logic.ts": "5c243201c306cf9b9d1de7f969f09cb7d9d2ab2c35a674b21b125b6730badb1b",
+    "/styles.css": "263ba75d126ef56db6631e56561c83aebbe6bd6f1ac5cff3994a9998087c0993",
+    "/text.ts": "100ce0e033a7bef4a368a53ee4fe70a3b81c424685e662eff63892dc55b13dd9",
+    "/starter.test.ts": "e2b0a9a981bd84808cb631b14da3e9cd1cc4763de7be48aad6b79e20b1ff759d",
+    "/package.json": "b4c2345080688b7b4f81b873c020f1e3cc2ef73b6ed4fb317af70e245625f0a2",
+    "/SKILL.md": "f3cd0efc0828b5fd553ea19a0a7bbb30b0aee804ce3ffa1713482bbcc9cce440",
+    "/AGENTS.md": "cc7e3640f7bb2e27cd2010949275f3898bfaa0c10ca9caf0f071ae229a0139e7",
+    "/README.md": "958c25092c0119d3eb90129e2ae00b599455fdfa87edee7deb679f0a4eea31b9",
+    "/decimal.test.ts": "ffb63f10e2e97b37160e04736e11c464c6213d4d693ff9cf9d692bc12fc82442",
+    "/palette.test.ts": "85d90928490ac7ba2270e84b971c40c6abdc266022357f61cf48a1c05a5cb496"
+  },
+  "changed": [
+    "/logic.ts",
+    "/SKILL.md"
+  ],
+  "protectedVersionsUnchanged": true,
+  "appliedMatchesApproval": true,
+  "publicPassed": 17,
+  "grid": true,
+  "signedPairs": {
+    "before": 80802,
+    "after": 80802
+  },
+  "verified": true,
+  "protectedUnchanged": true,
+  "unapproved": false,
+  "restored": true,
+  "debits": [
+    476256,
+    952512
+  ],
+  "mockVerified": true,
+  "unassistedModelVerified": false
+}

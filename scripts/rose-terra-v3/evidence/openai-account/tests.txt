@@ -1,0 +1,32 @@
+✔ Missing and empty preload.js fail before claim (12.332208ms)
+✔ Missing and empty assistant-preload.js fail before claim (10.109541ms)
+✔ Broken nonempty bridge fails a native read with no slot (2338.042917ms)
+✔ Exclusive claim survives interrupted execution and refuses a duplicate (8.23225ms)
+✔ Unexpected setup POST stops before transport or debit (73.750958ms)
+✔ fallback model refused before physical send (9.716542ms)
+✔ fallback endpoint refused before physical send (5.6595ms)
+✔ priority refused before physical send (4.4735ms)
+✔ storage refused before physical send (6.217041ms)
+✔ explicit effort refused before physical send (6.298416ms)
+✔ output ceiling refused before physical send (5.476459ms)
+✔ UTF-8 bytes refused before physical send (6.079709ms)
+✔ message ceiling refused before physical send (10.650583ms)
+✔ private marker refused before physical send (8.222458ms)
+✔ missing evidence refused before physical send (5.699458ms)
+✔ Two pre-debits, two sends, no third POST even if requested (4.85875ms)
+✔ One microdollar short refuses second send and retains first debit (5.369375ms)
+✔ Cannot dispatch without FDO admission (4.82125ms)
+✔ Frozen task, test fixture, signed grid, Apply and close/reopen actions match the original (159.078542ms)
+✔ Live approval is pinned to this exact clean build, broker, driver, fixture and verified receipt (2698.78775ms)
+✔ A short first reservation stops locally and a failed send retains its entire debit (15.036459ms)
+✔ Final Standard tier envelope must still fit the FDO context allowance (4.3535ms)
+✔ All native reports reconcile debits, approval scope and protected bytes (1.810791ms)
+✔ Keychain selector uses the fixed OpenAI account and service before transport (7.914875ms)
+ℹ tests 24
+ℹ suites 0
+ℹ pass 24
+ℹ fail 0
+ℹ cancelled 0
+ℹ skipped 0
+ℹ todo 0
+ℹ duration_ms 5523.770333

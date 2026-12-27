@@ -27,7 +27,7 @@
     },
     "lock": "e0b169face5c8cc46848a56b0dd4de73af9aa78bc3116dcd150d1b1fbc49bcad",
     "driver": "637e2a5b33412dd422136025829dd9a9db885bfaa6a3a889051a131a53b8efe0",
-    "broker": "f6f55c6288e288415422a51d2f590c8aa31121ef3b49cc96ae2a930beb4174da",
+    "broker": "37e20900f53529ac898211783a9b4fe5ddfe251ca0b5dc0185b2c14477a44409",
     "preflight": "5a7c15e2878758b5cc6346a7a3ed948277aaa372e4c52bd7d16c6403f9a71957"
   },
   "provider": "openai",

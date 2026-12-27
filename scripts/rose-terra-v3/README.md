@@ -1,6 +1,8 @@
 # Rose Terra v3 · optional direct OpenAI pilot
 
-**Prepared offline on 27 December 2026. No live authorization or attempt.** [Approval scope](approval.json) · [Frozen manifest](evidence/manifest.json) · [Native mock](evidence/mock.json) · [23 passing controls and evidence checks](evidence/tests.txt).
+**Prepared offline on 27 December 2026. No live authorization or attempt.** [Approval scope](approval.json) · [Frozen manifest](evidence/manifest.json) · [Native mock](evidence/openai-account/mock.json) · [24 passing controls and evidence checks](evidence/openai-account/tests.txt).
+
+The corrected selector uses service `fdo-sdk-openai-pilot` and account `openai`. A synthetic test intercepts the executable and argument vector and returns an empty result before transport. Fresh reports are under [openai-account](evidence/openai-account/). The previous reports remain intact. Only the broker hash changed in the approval manifest. The new compact JSON approval digest is `4e4a19da1bbd6333066c20c9034da9a24db316376d9e47cc3787de91634622f3`.
 
 Both earlier interruptions remain in their original records. Keep v1, v2 and the registered #147 OpenRouter qualification separate. This experiment earns no credit for the named OpenRouter criterion, unassisted model performance, or longitudinal learning. All changes are confined to this directory.
 
@@ -20,7 +22,7 @@ The detached checkout at `/private/tmp/rose-v3-khJBSkKa` was clean before and af
 | Home and IDE preload, 61,017 bytes | `ad82205bb00319b35421443947811e30280e6399d2781d62a9db5c34d5d7252d` |
 | Assistant preload, 216 bytes | `65ded27b2148a7465be9f4265d86e41b1b0d4a9707c3938ceb989397d787fcc1` |
 | Renderer HTML, 2,295 bytes | `286b3c4d99283287de1e02ef5b905e9e9a46c2e64062303f9133e706f689b0c8` |
-| Broker | `f6f55c6288e288415422a51d2f590c8aa31121ef3b49cc96ae2a930beb4174da` |
+| Broker | `37e20900f53529ac898211783a9b4fe5ddfe251ca0b5dc0185b2c14477a44409` |
 | Driver | `637e2a5b33412dd422136025829dd9a9db885bfaa6a3a889051a131a53b8efe0` |
 | Preflight | `5a7c15e2878758b5cc6346a7a3ed948277aaa372e4c52bd7d16c6403f9a71957` |
 
@@ -37,13 +39,13 @@ The production OpenAI adapter and SDK serialized both requests. Only outbound fe
 | Partial tenths improvement | 2 | 58,858 | 58,883 | 6,144 | 15/17 |
 | Scoped decimal correction | 3 | 33,419 | 33,444 | 6,144 | 17/17 |
 
-The only broker addition to the admitted SDK JSON is the 25-byte Standard tier field. Both sizes are checked, including the final envelope against FDO's 32,768-token text window. The mock receiver measures the final bytes independently. [First debit](evidence/mock-debit-1.json) and [second debit](evidence/mock-debit-2.json) precede transport, so status is initially null. The report records both 200 responses and two FDO dispatches. FDO reserved 104,565 recovery tokens and left both costs unpriced. The 17 input and 1 output tokens per mock response are synthetic. Actual usage and cost remain unknown.
+The only broker addition to the admitted SDK JSON is the 25-byte Standard tier field. Both sizes are checked, including the final envelope against FDO's 32,768-token text window. The mock receiver measures the final bytes independently. [First debit](evidence/openai-account/mock-debit-1.json) and [second debit](evidence/openai-account/mock-debit-2.json) precede transport, so status is initially null. The report records both 200 responses and two FDO dispatches. FDO reserved 104,565 recovery tokens and left both costs unpriced. The 17 input and 1 output tokens per mock response are synthetic. Actual usage and cost remain unknown.
 
 * The frozen baseline reproduced four failures in 17 tests. The implementation was classified as subject. No tests were attached, no question answered and no hints supplied.
 * FDO migrated the starter guide once with automatic approval fingerprint `ca163d93bcbc5281ce65a5e332d8abac08965b9ca40528b66c2c657de8017518`. The host migration validator and staged guide hash constrain this exception. Only `/logic.ts` may change as implementation. The scripted correction exactly matched the applied declaration. No local search selection, host-synthesized correction, fallback or collaborator was observed.
 * The seven independent groups passed 384 + 4 + 4 + 3 + 4 + 3 + 5 = 407 cases, seed 160721. Baseline failed four groups. The measured receipt matched the complete baseline and staged hashes. The signed hundredths and thousandths grids each cover 40,401 pairs, giving 80,802 before Apply and another 80,802 after it.
 * Apply followed review and an unchanged baseline and version check. All ten other workspace files retained their exact bytes and versions. Staged and applied snapshots matched. Fresh tests passed 17/17. The issue closed after measured manual checks, reopened with historical verification and rolled back to the original snapshot.
-* [Two host reservations](evidence/insufficient.json) and [ambiguous use](evidence/ambiguous.json) both stopped at one metadata reservation with zero repair dispatches, POSTs, Apply actions or workspace changes. [No progress](evidence/stalled.json) retained one POST debit. Discarding the first proposal can leave two pending paths with one slot. A second request is never guaranteed.
+* [Two host reservations](evidence/openai-account/insufficient.json) and [ambiguous use](evidence/openai-account/ambiguous.json) both stopped at one metadata reservation with zero repair dispatches, POSTs, Apply actions or workspace changes. [No progress](evidence/openai-account/stalled.json) retained one POST debit. Discarding the first proposal can leave two pending paths with one slot. A second request is never guaranteed.
 * An early mock fixture sent only the completed event and FDO saw no streamed text. The final fixture supplies a text delta and a completion. Early development also reproduced the no-progress stop. All were offline. The tests exercise setup POST refusal, first and second debit refusal, missing evidence, admission, forbidden routes, a third send, retained debit after interruption, duplicate claims and tampered bridge controls.
 
 ## Proposed authorization
@@ -54,7 +56,7 @@ One cold local Rose Calculator issue attempt on the exact pins above. Use the fr
 
 Retain 96,000 serialized UTF-8 bytes, 32 text messages, 16,000 tokens of framing slack within the 112,000 input estimate, 8,192 output including reasoning, 1,000,000 recovery tokens, 600 seconds active and 720 seconds harness timeout. Tighter host limits still apply. The budget has three FDO reservations, including setup. No production admission code changed.
 
-Only after a separate approval, the driver may exclusively create `~/Library/Application Support/FDO Rose Studies/rose-terra-v3-a34dfb00a879f18a16f99e5916b3af25df0505c1` after both profiles pass their checks. That fixed path survives checkout changes. It holds the flushed attempt record, exclusive pre-send debit files and a sanitized report. A crash or refusal after claim consumes the attempt. Never remove it to retry. In-flight debits alone establish reservation, not receipt by OpenAI. The broker alone would obtain the current user's `fdo-sdk-openai-pilot` item via a private pipe. Only the synthetic handle enters FDO. No credential access, entitlement check or live request was performed. Reconfirm pricing and the approval scope if the pin or terms change.
+Only after a separate approval, the driver may exclusively create `~/Library/Application Support/FDO Rose Studies/rose-terra-v3-a34dfb00a879f18a16f99e5916b3af25df0505c1` after both profiles pass their checks. That fixed path survives checkout changes. It holds the flushed attempt record, exclusive pre-send debit files and a sanitized report. A crash or refusal after claim consumes the attempt. Never remove it to retry. In-flight debits alone establish reservation, not receipt by OpenAI. The broker alone would obtain the Keychain item with service `fdo-sdk-openai-pilot` and account `openai` via a private pipe. Only the synthetic handle enters FDO. No credential access, entitlement check or live request was performed. Reconfirm pricing and the approval scope if the pin or terms change.
 
 ## Reproduce offline
 
@@ -86,5 +88,5 @@ Mock reports go into unique directories under `artifacts/rose-terra-v3`. A passi
 The suffix is SHA-256 of compact JSON for [approval.json](approval.json). The file describes the requested scope and confers no permission by itself. Do not execute until authorized.
 
 ```sh
-cd /private/tmp/rose-v3-khJBSkKa && env -i PATH="$PATH" HOME="$HOME" TMPDIR="$TMPDIR" node /Users/alexvwan/dev/fdo/scripts/rose-terra-v3/pilot.cjs approved-live --approve-one-terra-v3-usd1-c43403876c5eec246b89d16eaeb45593a63c748ec9ea148b8d4f377e3e2809c4
+cd /private/tmp/rose-v3-khJBSkKa && env -i PATH="$PATH" HOME="$HOME" TMPDIR="$TMPDIR" node /Users/alexvwan/dev/fdo/scripts/rose-terra-v3/pilot.cjs approved-live --approve-one-terra-v3-usd1-4e4a19da1bbd6333066c20c9034da9a24db316376d9e47cc3787de91634622f3
 ```

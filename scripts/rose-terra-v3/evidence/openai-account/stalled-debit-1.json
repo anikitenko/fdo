@@ -1,0 +1,1 @@
+{"phase":"repair","adapterBytes":58858,"bytes":58883,"hostUsed":2,"dispatch":1,"sdk":true,"context":true,"wireSdk":true,"wireRegression":true,"contracts":0,"tier":"default","store":false,"model":"gpt-6.1-terra","stream":true,"outputLimit":6144,"status":null,"effort":"model-default","reserve":476256,"reservedMicros":476256,"at":1798370642937}
