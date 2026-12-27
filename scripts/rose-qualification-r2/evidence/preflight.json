@@ -1,0 +1,37 @@
+{
+  "study": "rose-qualification-2.0.0",
+  "production": "2744694d11d8960f773a57f3e78b963effb837ad",
+  "adaptive": "fc9a0d0482d4278233dc1fa0a83e86e7320bdd6c9a1ec3facf67242fd4c5c415",
+  "build": "b13e25251a395910e9694e988bf7be4dcf1a946b7962a7a4fb297cef7db73abe",
+  "dependencies": "matched",
+  "fdoNative": true,
+  "version": "0.180.0",
+  "model": "gpt-6.3-astra",
+  "levels": [
+    "low",
+    "medium",
+    "high",
+    "xhigh",
+    "max",
+    "ultra",
+    "persistent"
+  ],
+  "bundledDefault": "low",
+  "execEffortFlag": true,
+  "accountAvailability": null,
+  "isolatedEffectiveEffort": null,
+  "lunaNativeEffort": null,
+  "lunaMockEnvelope": "medium",
+  "lunaReserveMicros": 47626,
+  "liveInference": 0,
+  "authorized": false,
+  "verdict": "STOP",
+  "reasons": [
+    "no live authorization or sealed live executor",
+    "both account entitlements unchecked",
+    "isolated CLI Medium not pinned",
+    "CLI recovery evidence mismatch",
+    "CLI dispatch/usage attribution incomplete",
+    "CLI service output limit unverified"
+  ]
+}

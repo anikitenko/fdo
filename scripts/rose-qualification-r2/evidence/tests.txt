@@ -1,0 +1,28 @@
+✔ sealed evidence, order and original inputs (15.34ms)
+✔ luna named reconciles with original offline receipts (199.97675ms)
+✔ luna mock reconciles with original offline receipts (15.69675ms)
+✔ luna ambiguous reconciles with original offline receipts (1.47375ms)
+✔ luna modified reconciles with original offline receipts (24.709208ms)
+✔ luna unavailable reconciles with original offline receipts (5.927292ms)
+✔ luna insufficient reconciles with original offline receipts (7.418667ms)
+✔ luna opaque reconciles with original offline receipts (8.785708ms)
+✔ luna stalled reconciles with original offline receipts (12.965542ms)
+✔ astra named reconciles with original offline receipts (16.876ms)
+✔ astra mock reconciles with original offline receipts (9.967042ms)
+✔ astra ambiguous reconciles with original offline receipts (1.867458ms)
+✔ astra modified reconciles with original offline receipts (17.423541ms)
+✔ astra unavailable reconciles with original offline receipts (1.8005ms)
+✔ astra insufficient reconciles with original offline receipts (9.078417ms)
+✔ astra opaque reconciles with original offline receipts (11.9535ms)
+✔ astra stalled reconciles with original offline receipts (23.649ms)
+✔ replayed snapshots cannot invent extra responses or fill missing attribution (1.097083ms)
+✔ Luna broker refuses setup, route, effort, evidence and duplicate sends before debit (19.19425ms)
+✔ native CLI fixture refuses wrong model, excluded evidence and overflow without an answer (769.089958ms)
+ℹ tests 20
+ℹ suites 0
+ℹ pass 20
+ℹ fail 0
+ℹ cancelled 0
+ℹ skipped 0
+ℹ todo 0
+ℹ duration_ms 1256.617417

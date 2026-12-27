@@ -1,0 +1,298 @@
+{
+  "sha256": "5836bc64d5f582a7f8b40f56b574a566607d6acb53690e538f9d5788af0b2525",
+  "report": {
+    "model": "gpt-6.3-astra",
+    "provider": "codex-cli",
+    "window": "editor",
+    "version": "rose-qualification-r2-offline",
+    "setupSlots": 0,
+    "physicalInference": 0,
+    "sha": "2744694d11d8960f773a57f3e78b963effb837ad",
+    "mode": "insufficient",
+    "stages": [
+      "Configured",
+      "Baseline",
+      "Private preview",
+      "Suite activated",
+      "Automatic selection 1",
+      "Confirmed 1",
+      "Waiting 1",
+      "Host open/pending/1",
+      "Host in_progress/running/1",
+      "Host paused/failed/1",
+      "SDK preflight 1",
+      "Host stopped",
+      "Finished"
+    ],
+    "rendererErrors": 0,
+    "success": false,
+    "help": 0,
+    "cost": null,
+    "manifest": "fc9a0d0482d4278233dc1fa0a83e86e7320bdd6c9a1ec3facf67242fd4c5c415",
+    "implementation": "d83aa470523f12ff945620a6820ae34b39f8aa9b2e2e901da743e828619a3020",
+    "protocol": "009ae391195432bc2ecbef90cdfa6cf46ba238fa3391703d5efab1fadc5fa2d9",
+    "pin": {
+      "sha": "2744694d11d8960f773a57f3e78b963effb837ad",
+      "dependencies": {
+        "node": "v24.22.3",
+        "executable": "ba7073582822078d8c90bca3facacc46690bc5366fab4b815aeef9148cd6e854",
+        "npm": "11.19.1",
+        "trees": [
+          {
+            "count": 1392,
+            "manifests": "010a990e89e639cb03c45c32944b7ba9488b174f624b54063e59267fc9e19861",
+            "lock": "e0b169face5c8cc46848a56b0dd4de73af9aa78bc3116dcd150d1b1fbc49bcad"
+          },
+          {
+            "count": 1,
+            "manifests": "46882183bb73da37a912f27cc8e4f32f510a238503a95511d952f5d8f9c12b14",
+            "lock": "6f8f02127cdccb5416d1e96d107dbbaaa67cfe7157a671195f2b6d57d80f6754"
+          }
+        ]
+      },
+      "suite": "689cd666ec590df4650a07257e3b53dc5178f7fb2bdc10610600fbd0d2a2fc5f",
+      "sdk": "1.16.1",
+      "lifecycle": "fb092256e94bbb19c77477f5169d6a41a2286973f1141ea9f9f31fb462458c6d",
+      "controls": "b9f182ae4fba2fe2f2d115dbb65c035760e1ae7a679c240c5530c7622456a8d6",
+      "manifest": "fc9a0d0482d4278233dc1fa0a83e86e7320bdd6c9a1ec3facf67242fd4c5c415",
+      "build": {
+        "files": {
+          "main/index.js": {
+            "bytes": 16571366,
+            "sha256": "921b06b1c71febc54ccf2c2603ae00102dfdd9efe1b0c96b90cae2cb256902bf"
+          },
+          "main/preload.js": {
+            "bytes": 61017,
+            "sha256": "ad82205bb00319b35421443947811e30280e6399d2781d62a9db5c34d5d7252d"
+          },
+          "main/assistant-preload.js": {
+            "bytes": 216,
+            "sha256": "65ded27b2148a7465be9f4265d86e41b1b0d4a9707c3938ceb989397d787fcc1"
+          },
+          "renderer/index.html": {
+            "bytes": 2295,
+            "sha256": "762226c7d11e151f9daa01edd78807517b0fa577f6d11de505978ca216b3595d"
+          }
+        },
+        "count": 3278,
+        "tree": "b13e25251a395910e9694e988bf7be4dcf1a946b7962a7a4fb297cef7db73abe"
+      },
+      "lock": "e0b169face5c8cc46848a56b0dd4de73af9aa78bc3116dcd150d1b1fbc49bcad",
+      "guide": "74125c41e8a1f664144623ede05c34344758c43833c349910ab6f427ae267c84",
+      "reconcile": "b4d93885bbcb3233e8429b2e477c4e0b59d4b32e497a89eb73bbf5ded4d55e9b",
+      "driver": "33043682f133062103f3290889111717f205425ae94924c9000e8f50f0cfda1c",
+      "broker": "189cf2ad328d7fd226aac32dfae1d8f139cc86f34c9add5841e31fb3fc93556f",
+      "preflight": "efce5702704e3afb016349bc256dbb01e567066efaf826902fe0078c94deee52"
+    },
+    "limits": {
+      "host": 1,
+      "repair": 2,
+      "micros": null,
+      "replyTokens": 8192,
+      "timeoutMs": 720000,
+      "activeMs": 600000,
+      "reservedTokens": 1000000
+    },
+    "policy": {
+      "mode": "solo",
+      "checks": true,
+      "retry": true,
+      "secondary": ""
+    },
+    "bridges": {
+      "assistants": 0,
+      "issues": 0,
+      "noSuite": true,
+      "memory": true,
+      "workspace": true,
+      "testBridge": true,
+      "assistant": "sandboxed API-free",
+      "preloadErrors": 0
+    },
+    "setup": "configured",
+    "wallMs": 10017,
+    "lifecycle": [
+      {
+        "sequence": 1,
+        "event": "repair-phase",
+        "phase": "reproduce",
+        "reason": null
+      },
+      {
+        "sequence": 2,
+        "event": "repair-phase",
+        "phase": "propose",
+        "reason": null
+      },
+      {
+        "sequence": 3,
+        "event": "repair-attribution",
+        "diagnostic": {
+          "attempt": "75c23ea3-2520-4a90-8155-64c1c09d1527",
+          "epoch": "900e2df7d6339f16a2b57dbc365bf0d1",
+          "round": 1,
+          "dispatch": 0,
+          "revisions": [],
+          "expected": 1,
+          "responses": []
+        },
+        "replay": false
+      },
+      {
+        "sequence": 4,
+        "event": "repair-phase",
+        "phase": "failed",
+        "reason": "interrupted"
+      },
+      {
+        "sequence": 5,
+        "event": "repair-attribution",
+        "diagnostic": {
+          "attempt": "75c23ea3-2520-4a90-8155-64c1c09d1527",
+          "epoch": "900e2df7d6339f16a2b57dbc365bf0d1",
+          "round": 1,
+          "dispatch": 0,
+          "revisions": [],
+          "expected": 1,
+          "responses": []
+        },
+        "replay": true
+      },
+      {
+        "sequence": 6,
+        "event": "repair-phase",
+        "phase": "reproduce",
+        "reason": null
+      },
+      {
+        "sequence": 7,
+        "event": "repair-phase",
+        "phase": "propose",
+        "reason": null
+      },
+      {
+        "sequence": 8,
+        "event": "repair-attribution",
+        "diagnostic": {
+          "attempt": "75c23ea3-2520-4a90-8155-64c1c09d1527",
+          "epoch": "fbc16b8b721ad975c00d7f982be1b6cd",
+          "round": 1,
+          "dispatch": 0,
+          "revisions": [],
+          "expected": 2,
+          "responses": []
+        },
+        "replay": false
+      },
+      {
+        "sequence": 9,
+        "event": "repair-phase",
+        "phase": "failed",
+        "reason": "interrupted"
+      }
+    ],
+    "journal": {
+      "written": 9,
+      "dropped": 0
+    },
+    "reservations": 0,
+    "calls": 0,
+    "meter": {
+      "posts": [],
+      "gets": [],
+      "reservedMicros": 0,
+      "denied": null,
+      "phase": "repair",
+      "launches": 0,
+      "executions": []
+    },
+    "sdkSelections": 0,
+    "sdkSelected": [],
+    "resolved": [],
+    "contexts": [],
+    "retry": 0,
+    "failures": 0,
+    "dispatches": 0,
+    "guideApprovals": [],
+    "guideFingerprints": [],
+    "guideRetries": 0,
+    "responses": [],
+    "attribution": {
+      "sequence": 9,
+      "event": "repair-phase",
+      "phase": "failed",
+      "reason": "interrupted"
+    },
+    "lastDiagnostic": {
+      "attempt": "75c23ea3-2520-4a90-8155-64c1c09d1527",
+      "epoch": "fbc16b8b721ad975c00d7f982be1b6cd",
+      "round": 1,
+      "dispatch": 0,
+      "revisions": [],
+      "expected": 2,
+      "responses": []
+    },
+    "baselineHashes": {
+      "/index.ts": "6f190b1777d221cf6474481a4353a7a25a078b044df95d240de492090e347364",
+      "/render.tsx": "d45e6989cc5c5eda999c9ec963d0c539442f65eacd351221863351ab4844d9b2",
+      "/logic.ts": "4d06ace29491cae07bc0f6543281c989c639c8bf76e66ee399dd1f058dac955c",
+      "/styles.css": "263ba75d126ef56db6631e56561c83aebbe6bd6f1ac5cff3994a9998087c0993",
+      "/text.ts": "100ce0e033a7bef4a368a53ee4fe70a3b81c424685e662eff63892dc55b13dd9",
+      "/starter.test.ts": "e2b0a9a981bd84808cb631b14da3e9cd1cc4763de7be48aad6b79e20b1ff759d",
+      "/package.json": "b4c2345080688b7b4f81b873c020f1e3cc2ef73b6ed4fb317af70e245625f0a2",
+      "/SKILL.md": "76ba0c1c2c254677c5767c30faddc7e96e1a3f42f95775712c22bb8566cea68b",
+      "/AGENTS.md": "cc7e3640f7bb2e27cd2010949275f3898bfaa0c10ca9caf0f071ae229a0139e7",
+      "/README.md": "958c25092c0119d3eb90129e2ae00b599455fdfa87edee7deb679f0a4eea31b9",
+      "/decimal.test.ts": "ffb63f10e2e97b37160e04736e11c464c6213d4d693ff9cf9d692bc12fc82442",
+      "/palette.test.ts": "85d90928490ac7ba2270e84b971c40c6abdc266022357f61cf48a1c05a5cb496"
+    },
+    "role": "subject",
+    "initial": {
+      "total": 17,
+      "failed": 4
+    },
+    "independentCases": 407,
+    "canApply": false,
+    "stop": "budget",
+    "repairMs": 4372,
+    "versionsUnchanged": true,
+    "budgetStop": true,
+    "protectedUnchanged": true,
+    "unapproved": false,
+    "restored": true,
+    "mockVerified": false,
+    "unassistedModelVerified": false,
+    "cleaned": true,
+    "reconciliation": {
+      "reservedMicros": 0,
+      "attribution": "attribution-unavailable",
+      "usage": "unknown-usage",
+      "completedResponses": null,
+      "responses": null,
+      "totals": {
+        "input": null,
+        "output": null,
+        "cached": null,
+        "cacheWrite": null,
+        "reasoning": null
+      },
+      "actualCost": null,
+      "comparisons": [],
+      "verdict": null,
+      "mockDispatches": 0,
+      "mockPosts": 0,
+      "mockExec": 0
+    }
+  },
+  "records": {
+    "event-001.json": "{\"sequence\":1,\"event\":\"repair-phase\",\"phase\":\"reproduce\",\"reason\":null}",
+    "event-002.json": "{\"sequence\":2,\"event\":\"repair-phase\",\"phase\":\"propose\",\"reason\":null}",
+    "event-003.json": "{\"sequence\":3,\"event\":\"repair-attribution\",\"diagnostic\":{\"attempt\":\"75c23ea3-2520-4a90-8155-64c1c09d1527\",\"epoch\":\"900e2df7d6339f16a2b57dbc365bf0d1\",\"round\":1,\"dispatch\":0,\"revisions\":[],\"expected\":1,\"responses\":[]},\"replay\":false}",
+    "event-004.json": "{\"sequence\":4,\"event\":\"repair-phase\",\"phase\":\"failed\",\"reason\":\"interrupted\"}",
+    "event-005.json": "{\"sequence\":5,\"event\":\"repair-attribution\",\"diagnostic\":{\"attempt\":\"75c23ea3-2520-4a90-8155-64c1c09d1527\",\"epoch\":\"900e2df7d6339f16a2b57dbc365bf0d1\",\"round\":1,\"dispatch\":0,\"revisions\":[],\"expected\":1,\"responses\":[]},\"replay\":true}",
+    "event-006.json": "{\"sequence\":6,\"event\":\"repair-phase\",\"phase\":\"reproduce\",\"reason\":null}",
+    "event-007.json": "{\"sequence\":7,\"event\":\"repair-phase\",\"phase\":\"propose\",\"reason\":null}",
+    "event-008.json": "{\"sequence\":8,\"event\":\"repair-attribution\",\"diagnostic\":{\"attempt\":\"75c23ea3-2520-4a90-8155-64c1c09d1527\",\"epoch\":\"fbc16b8b721ad975c00d7f982be1b6cd\",\"round\":1,\"dispatch\":0,\"revisions\":[],\"expected\":2,\"responses\":[]},\"replay\":false}",
+    "event-009.json": "{\"sequence\":9,\"event\":\"repair-phase\",\"phase\":\"failed\",\"reason\":\"interrupted\"}"
+  }
+}

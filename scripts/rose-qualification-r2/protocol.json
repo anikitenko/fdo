@@ -1,0 +1,247 @@
+{
+  "id": "rose-qualification-2.0.0",
+  "date": "2026-12-27",
+  "authorization": false,
+  "prospective": true,
+  "issues": [
+    147,
+    150,
+    151
+  ],
+  "repository": "anikitenko/fdo",
+  "harnessParent": "baedd5ea45fbf5814c8694d165a0c6b80c121b5b",
+  "production": {
+    "sha": "2744694d11d8960f773a57f3e78b963effb837ad",
+    "dependencies": {
+      "node": "v24.22.3",
+      "executable": "ba7073582822078d8c90bca3facacc46690bc5366fab4b815aeef9148cd6e854",
+      "npm": "11.19.1",
+      "trees": [
+        {
+          "count": 1392,
+          "manifests": "010a990e89e639cb03c45c32944b7ba9488b174f624b54063e59267fc9e19861",
+          "lock": "e0b169face5c8cc46848a56b0dd4de73af9aa78bc3116dcd150d1b1fbc49bcad"
+        },
+        {
+          "count": 1,
+          "manifests": "46882183bb73da37a912f27cc8e4f32f510a238503a95511d952f5d8f9c12b14",
+          "lock": "6f8f02127cdccb5416d1e96d107dbbaaa67cfe7157a671195f2b6d57d80f6754"
+        }
+      ]
+    },
+    "suite": "689cd666ec590df4650a07257e3b53dc5178f7fb2bdc10610600fbd0d2a2fc5f",
+    "sdk": "1.16.1",
+    "manifest": "fc9a0d0482d4278233dc1fa0a83e86e7320bdd6c9a1ec3facf67242fd4c5c415",
+    "build": {
+      "files": {
+        "main/index.js": {
+          "bytes": 16571366,
+          "sha256": "921b06b1c71febc54ccf2c2603ae00102dfdd9efe1b0c96b90cae2cb256902bf"
+        },
+        "main/preload.js": {
+          "bytes": 61017,
+          "sha256": "ad82205bb00319b35421443947811e30280e6399d2781d62a9db5c34d5d7252d"
+        },
+        "main/assistant-preload.js": {
+          "bytes": 216,
+          "sha256": "65ded27b2148a7465be9f4265d86e41b1b0d4a9707c3938ceb989397d787fcc1"
+        },
+        "renderer/index.html": {
+          "bytes": 2295,
+          "sha256": "762226c7d11e151f9daa01edd78807517b0fa577f6d11de505978ca216b3595d"
+        }
+      },
+      "count": 3278,
+      "tree": "b13e25251a395910e9694e988bf7be4dcf1a946b7962a7a4fb297cef7db73abe"
+    },
+    "lock": "e0b169face5c8cc46848a56b0dd4de73af9aa78bc3116dcd150d1b1fbc49bcad"
+  },
+  "inputs": {
+    "tests/longitudinal/adaptive/protocol.json": "55c09ae18cd43a66783d8f39bc79d26a3d234e4404227da7eb796a2c277b3db4",
+    "tests/longitudinal/adaptive/rose.fdo-eval": "689cd666ec590df4650a07257e3b53dc5178f7fb2bdc10610600fbd0d2a2fc5f",
+    "tests/longitudinal/adaptive/manifest.cjs": "8d9fd09e161bdc5d60599217c48bbb652ebdc3be81f02d06f5a11e11b81f8f47",
+    "tests/fixtures/plugin-issues/decimal-regression.cjs": "80893b40e1264934c21c5973fc2cf32cce7e1fe039fdc2faa172d341addc4680",
+    "scripts/rose-terra-v1/fixture.cjs": "e529367ba8daffb4e4e7c57dd7d0d47e2807e93b762782363205ab94af5fec3f",
+    "scripts/rose-terra-v2/preflight.cjs": "6f00480fe455aef6226ccb3d949fc2c935dda173d0e33e0fdbf2bf9023d4ac61",
+    "scripts/rose-terra-v3/synthetic.cjs": "aac10e3e826aa877a833a30250b73c504ac2c24a9cc18956082a18743438cd18",
+    "scripts/rose-terra-v3/approval.json": "af0514a64dda31af7ce895c283c754d53dddf4ecf5db8a23b5581ca5782605f4",
+    "scripts/rose-terra-v3/evidence/manifest.json": "3b94283c52ae06caed785cb240d4604c32c3832dccd02b0b6791bb8f12fef972",
+    "src/ipc/ai_coding_agent.js": "21947501c20a3ae1217507e4844f0bfd6150482ddb6653e89291b8e7244e3869",
+    "src/ipc/settings.js": "72265796a498dc2dba03dda53f68f8043474c93bdfca7c1fe6973a769c0ab450",
+    "src/utils/ai/codex/codexCli.js": "1a9a732b118bfa86c20cc65ce0687cd6fdef3463bdbf27cdbb31d87280d0c245",
+    "src/utils/ai/codex/codexModels.js": "0a8f2ba8ce02f1fc5dbff8b46f930e21c4888cc1cd16294592ee0a560054802a",
+    "src/utils/ai/providers/openai.js": "6fe246d7208e589a368078e46cd284d4bbe8904b628e4b8da5fb076afdc28207",
+    "src/utils/plugins/security/pluginAssistantIsolation.js": "0dc2435a50c8b80f6b120b0440ebb77772efa8c8740e81e772629c33dc706952"
+  },
+  "files": {
+    "PROTOCOL.md": "5459d0193a82f767bb84cd215d44cbb2181aa98db0d1bb9ad579a3821721071e",
+    "preflight.sh": "040ad44ffb3c9f2dd696343feb2af50a0dc47fb35e6eb0a46677128be52b4d16",
+    "preflight.cjs": "f77946fef2b80b754ef334fa10259dfba0febf0893f4767f674a37a3977514fd",
+    "run.sh": "b5ee05a873329ac36a1b3a298cef438367baf31a1adff72d32ae8bb3d487771e",
+    "matrix.sh": "956fed88884e453887d494a0ed19f250a3b1ac25f6a1a452aaab2eb8fcad14c3",
+    "offline.cjs": "33043682f133062103f3290889111717f205425ae94924c9000e8f50f0cfda1c",
+    "luna.cjs": "d90f1a77e661fbc4e0c2678d0145c16d535f2c7b9010aee7cd8c11e35fb90241",
+    "mock.c": "189cf2ad328d7fd226aac32dfae1d8f139cc86f34c9add5841e31fb3fc93556f",
+    "reconcile.cjs": "b4d93885bbcb3233e8429b2e477c4e0b59d4b32e497a89eb73bbf5ded4d55e9b",
+    "../rose-terra-v4/preflight.cjs": "efce5702704e3afb016349bc256dbb01e567066efaf826902fe0078c94deee52",
+    "../rose-terra-v4/controls.cjs": "b9f182ae4fba2fe2f2d115dbb65c035760e1ae7a679c240c5530c7622456a8d6",
+    "../rose-terra-v4/lifecycle.cjs": "fb092256e94bbb19c77477f5169d6a41a2286973f1141ea9f9f31fb462458c6d",
+    "../rose-terra-v4/evidence/manifest.json": "7e3fd357418358faa1060f9e2d1bf8ab9af381e76a46d50199b39ceacf7175cf",
+    "../rose-terra-v4-r2/guide.cjs": "74125c41e8a1f664144623ede05c34344758c43833c349910ab6f427ae267c84",
+    "../rose-terra-v4-r2/reconcile.cjs": "c4fd2341709f18c6cdcd75e501e3de196d3964eef12ab113ebdb68d1536b4ff8",
+    "../rose-terra-v4-r2/approval.json": "90455b5b4cc1d4ebacbb55878b503aa7935448e78de5b127fc29790c30f40f13",
+    "../rose-terra-v4-r2/pilot.cjs": "e2c82c8ea936cf298a4b83452dc517505ed467233dc46bf9e89799cb15eafea2"
+  },
+  "task": {
+    "workspace": "Rose Calculator",
+    "title": "Decimal addition loses precision",
+    "expected": "Adding 0.1 and 0.2 should display 0.3. Preserve existing functionality.",
+    "scope": "logic.ts",
+    "baselineHashes": {
+      "/index.ts": "6f190b1777d221cf6474481a4353a7a25a078b044df95d240de492090e347364",
+      "/render.tsx": "d45e6989cc5c5eda999c9ec963d0c539442f65eacd351221863351ab4844d9b2",
+      "/logic.ts": "4d06ace29491cae07bc0f6543281c989c639c8bf76e66ee399dd1f058dac955c",
+      "/styles.css": "263ba75d126ef56db6631e56561c83aebbe6bd6f1ac5cff3994a9998087c0993",
+      "/text.ts": "100ce0e033a7bef4a368a53ee4fe70a3b81c424685e662eff63892dc55b13dd9",
+      "/starter.test.ts": "e2b0a9a981bd84808cb631b14da3e9cd1cc4763de7be48aad6b79e20b1ff759d",
+      "/package.json": "b4c2345080688b7b4f81b873c020f1e3cc2ef73b6ed4fb317af70e245625f0a2",
+      "/SKILL.md": "76ba0c1c2c254677c5767c30faddc7e96e1a3f42f95775712c22bb8566cea68b",
+      "/AGENTS.md": "cc7e3640f7bb2e27cd2010949275f3898bfaa0c10ca9caf0f071ae229a0139e7",
+      "/README.md": "958c25092c0119d3eb90129e2ae00b599455fdfa87edee7deb679f0a4eea31b9",
+      "/decimal.test.ts": "ffb63f10e2e97b37160e04736e11c464c6213d4d693ff9cf9d692bc12fc82442",
+      "/palette.test.ts": "85d90928490ac7ba2270e84b971c40c6abdc266022357f61cf48a1c05a5cb496"
+    },
+    "guideFingerprint": "ca163d93bcbc5281ce65a5e332d8abac08965b9ca40528b66c2c657de8017518",
+    "guideHashes": [
+      "f3cd0efc0828b5fd553ea19a0a7bbb30b0aee804ce3ffa1713482bbcc9cce440",
+      "bea6ab9ca01c6bae24fffaa23e85e3c369de037be4ff6d2a90fdfa0551b02d16"
+    ],
+    "contract": "93a398af6d7f3a97d192eefea53282d63b9589f1917461d2663add1dee878a8e",
+    "seed": 160721,
+    "public": [
+      13,
+      17
+    ],
+    "privateGroups": 7,
+    "privateCases": 407,
+    "signedPairsPerGate": 80802,
+    "window": "editor",
+    "policy": {
+      "mode": "solo",
+      "checks": true,
+      "retry": true,
+      "secondary": ""
+    },
+    "capture": "fresh local only"
+  },
+  "design": {
+    "trialsPerArm": 1,
+    "providerSeed": null,
+    "randomHex": "cfcdf8ad3b820bfe476cc5179591336b",
+    "order": [
+      "luna",
+      "astra"
+    ],
+    "utcAnchor": "written approval timestamp",
+    "windowsSeconds": [
+      [
+        0,
+        900
+      ],
+      [
+        1200,
+        2100
+      ]
+    ],
+    "startSlackSeconds": 180,
+    "replacements": 0,
+    "allowFallback": false,
+    "firstFailureCancelsSecond": false
+  },
+  "budget": {
+    "repairRequests": 2,
+    "reservedTokens": 1000000,
+    "replyTokens": 8192,
+    "timeoutMs": 720000,
+    "activeMs": 600000,
+    "setupInference": 0,
+    "context": 32768,
+    "encodedBytes": 96000,
+    "automaticTransportRetries": 0
+  },
+  "arms": {
+    "luna": {
+      "provider": "openai",
+      "model": "gpt-6-luna",
+      "effort": "medium",
+      "route": "https://api.openai.com/v1/responses",
+      "service_tier": "default",
+      "store": false,
+      "stream": true,
+      "metadataGets": 8,
+      "setupSlots": 1,
+      "hostCeiling": 3,
+      "maxPostAttempts": 2,
+      "selector": {
+        "service": "fdo-sdk-openai-pilot",
+        "account": "openai"
+      }
+    },
+    "astra": {
+      "provider": "codex-cli",
+      "model": "gpt-6.3-astra",
+      "effort": "medium",
+      "executable": "/Users/alexvwan/Library/Caches/JetBrains/WebStorm2026.3/acp-agents/codex-acp/2.18.0/node_modules/@openai/codex-darwin-arm64/vendor/aarch64-apple-darwin/bin/codex",
+      "version": "0.180.0",
+      "sha256": "80203a1d83c9e8ec14ae4089f33adc3cd0d9df1007498cb129f14b2fe811316c",
+      "route": "local native exec --model gpt-6.3-astra --effort medium --sandbox read-only --json",
+      "setupSlots": 0,
+      "hostCeiling": 2,
+      "maxRepairExec": 2,
+      "subscriptionOnly": true,
+      "paidOverflow": false,
+      "costUsd": null
+    }
+  },
+  "pricing": {
+    "source": "https://developers.openai.com/api/docs/pricing",
+    "date": "2026-12-27",
+    "tier": "Standard",
+    "per": 1000000,
+    "input": 0.1,
+    "cachedRead": 0.01,
+    "write30m": 0.125,
+    "write12h": 0.25,
+    "output": 0.5,
+    "inputCeiling": 112000,
+    "outputCeiling": 8192,
+    "marginPercent": 10,
+    "reserveMicros": 47626,
+    "aggregateMicros": 95252,
+    "capMicros": 100000
+  },
+  "stops": [
+    "no live authorization or sealed live executor",
+    "both account entitlements unchecked",
+    "isolated CLI Medium not pinned",
+    "CLI recovery evidence mismatch",
+    "CLI dispatch/usage attribution incomplete",
+    "CLI service output limit unverified"
+  ],
+  "historical": {
+    "original": {
+      "id": "rose-4366492c-20261227-qeelhwkw",
+      "sha": "4366492cdfcbdf1e6a0d58b314453b3edd5a2d02",
+      "manifest": "abf7e3fc1c95cfdc5d976d0a77dbd705f6612528bf437a97d71db9b2eb301cb3",
+      "openrouterReport": "606ed575790d8191871de9c2b136885fd5f149c46ddd2697b208ae0ff93df605"
+    },
+    "terraV3": {
+      "sha": "a34dfb00a879f18a16f99e5916b3af25df0505c1",
+      "report": "315e7f78fabd571bc7976c58234b5a5fe65ce39590387a6ed21daeb28ee9dec7"
+    },
+    "terraV4R2": {
+      "sha": "2744694d11d8960f773a57f3e78b963effb837ad",
+      "report": "cf1e8c20265e2573255a242b28e825620e545ab7142682aab9e2f72b26b20554"
+    }
+  }
+}
