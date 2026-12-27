@@ -1,3 +1,4 @@
+import {applicationInstruction} from './knowledgeApplication.cjs';
 import {dispatchEvidence, guideDigest} from '../../persistence/evidenceLineage';
 import {matchingFailures} from '../../persistence/failureGroups';
 import {registryPolicyRevision} from '../../persistence/repairOutcomes';
@@ -14,7 +15,7 @@ import {agentsScope, decisionReferences, shortcutReference, retrieveRepairs, wit
 
 const bytes = text => Buffer.byteLength(text);
 const revision = text => createHash('sha256').update(text).digest('hex');
-const overflow = () => new Error('Required coding context and response allowance exceed this assistant’s context limit. Narrow the task or choose a larger context. No request was sent.');
+const overflow = () => Object.assign(new Error('Required coding context and response allowance exceed this assistant’s context limit. Review attachments or narrow the task. No request was sent.'), {code:'CONTEXT_LIMIT'});
 const precedence = [
     'FDO coding context. Host permissions, edit scope, output contracts and executable checks always apply.',
     'Follow the current request within that scope. Current files, installed SDK evidence and registry policy decide technical facts.',
@@ -67,14 +68,14 @@ function label(assistant) {
 
 // One session per editor invocation, never cached by model, chat or workspace.
 // The original prompt remains an indivisible required item throughout recovery.
-export function createCodingContext({files, intent, targets, primary, read, library, current, configured, localOnly,
-    validator, host, publish, ask, inspect, dispatch, resumed, currentSkills, currentSdk, sdkEvidence = new Set(), semantic = true}) {
+export function createCodingContext({files, intent, targets, primary, read, library, verifiedOnly, current, configured, localOnly,
+    validator, host, publish, ask, inspect, dispatch, onLessonDispatch, priorApplication, resumed, currentSkills, currentSdk, sdkEvidence = new Set(), semantic = true}) {
     const permissions = new Map();
     let reviewedConflict;
     const pinned = destination(primary);
     const revisionOfFiles = revision(JSON.stringify(files));
     const project = new Map();
-    return async function assemble({assistant, prompt, step, reserve = 0, outputTokens, image, routed, skills = []}) {
+    return async function assemble({assistant, prompt, step, reserve = 0, measure = text => bytes(text) + reserve, outputTokens, image, routed, skills = []}) {
         prompt = withoutRepairReferences(prompt);
         const profile = providerProfile(assistant);
         const budget = (profile.context - outputTokens - (image ? IMAGE_ALLOWANCE : 0)) * 3;
@@ -91,7 +92,7 @@ export function createCodingContext({files, intent, targets, primary, read, libr
         const report = (requiredBytes = required) => inspect({destination: label(assistant), step, items: records, checks, ...(failures.length && {failures}),
             budget: {contextTokens: profile.context, responseTokens: outputTokens, requiredBytes, maxInputBytes: Math.max(0, budget)},
             citations: citations.map(({id, revision, changes}) => ({id, revision, changes}))});
-        const required = bytes(prompt) + reserve;
+        const required = measure(prompt);
         if (required > budget) {
             record(task, 'blocked', 'required context exceeds limit');
             report();
@@ -107,7 +108,7 @@ export function createCodingContext({files, intent, targets, primary, read, libr
         const scope = step?.startsWith('/') ? [step] : targets;
         const scopeKey = JSON.stringify(scope);
         if (!project.has(scopeKey)) project.set(scopeKey, guidance(files, scope, validator));
-        const items = [...project.get(scopeKey)];
+        const items = verifiedOnly ? [] : [...project.get(scopeKey)];
         if (assistant.provider === 'codex-cli' && skills.length) {
             record(item('Codex skills', 'assistant', 'assigned catalog', 50, JSON.stringify(skills.map(s => s.name))),
                 'on demand', 'only assigned skills can be loaded');
@@ -116,11 +117,25 @@ export function createCodingContext({files, intent, targets, primary, read, libr
         // Until every recipient has independent consent, keep the whole route clean.
         const isolated = !routed && !primary.routing?.enabled && destination(assistant) === pinned;
         let state, lesson;
-        let sent = false, includeLesson = false;
+        let sent = false, includeLesson = false, verifiedDispatch = false;
         let withheld = 'editor context changed';
         if (items.some(item => item.reason === 'requires SDK guide review')) {
             withheld = 'requires SDK guide review';
-        } else if (current() && intent) {
+        } else if (verifiedOnly && isolated && current() && intent) {
+            // Linked repairs already carry their approved brief and guides.
+            // Only a matching reviewed lesson may enter this separate path.
+            try {
+                state=await read();
+                if (state?.enabled && state.capture && !state.error && library) {
+                    lesson=await library(state.token,{state,files,intent,targets:scope,host,skills,verifiedOnly,assistantId:assistant.id,
+                        sdk:validator?.capabilities.fingerprint});
+                    if (lesson && current() && lesson.valid()) {
+                        items.push({...item('library',lesson.scope,'historical evidence',9,lesson.text),
+                            sharing:'ask',relevance:'Reviewed repair · matching tests, contract, SDK, policy and skills'});
+                    }
+                }
+            } catch { withheld='verified repair unavailable'; }
+        } else if (!verifiedOnly && current() && intent) {
             try {
                 state = await read();
                 if (current()) citations = decisionReferences({state, intent, host, files, targets: scope, skills, sdk: validator?.capabilities.fingerprint});
@@ -200,8 +215,15 @@ export function createCodingContext({files, intent, targets, primary, read, libr
                 continue;
             }
             const header = block ? '' : '\n\n' + precedence;
-            const part = header + '\n' + JSON.stringify({source: candidate.source, scope: candidate.scope, evidence: text});
-            if (bytes(part) + bytes(block) > Math.min(12000, budget - required) || bytes(text) > (memory ? 640 : 8000)) {
+            let part = header + '\n' + JSON.stringify({source: candidate.source, scope: candidate.scope, evidence: text});
+            if (verifiedOnly && candidate.source==='library' && ['decimal','normalization'].includes(lesson?.kind)) {
+                // A fresh grant and a current matching source are still required
+                // below. No previous excerpt or private counterexample is reused.
+                const instruction='\n'+applicationInstruction(priorApplication?.(lesson.kind));
+                if (bytes(block+part+instruction)<=Math.min(12000,budget-required)) part+=instruction;
+            }
+            if (bytes(part) + bytes(block) > Math.min(12000, budget - required) || bytes(text) > (memory ? 640 : 8000)
+                || measure(prompt + block + part) > budget) {
                 record(candidate, 'withheld', 'context limit');
                 continue;
             }
@@ -242,12 +264,24 @@ export function createCodingContext({files, intent, targets, primary, read, libr
             record(candidate, 'included', candidate.relevance || 'applies to current target');
         }
         report();
+        const token = state?.token, capture = state?.capture;
         return {
             prompt: prompt + block,
             inspection: records,
+            async revalidate() {
+                if (!shared) return;
+                const live = current() && await read().catch(() => null);
+                if (!live?.enabled || live.error || live.token !== token || live.capture !== capture) {
+                    throw Object.assign(new Error('Memory permission expired. Start a new request.'), {pause:true});
+                }
+            },
             dispatched() {
                 try {
                     if (!dispatch || !state?.enabled || !state.capture || !current()) return;
+                    if (verifiedOnly && verifiedDispatch) {
+                        verifiedDispatch=false;
+                        onLessonDispatch?.(includeLesson && lesson.valid() ? lesson : undefined);
+                    }
                     const guides = new Map();
                     for (const file of files) {
                         if (file.path !== '/SKILL.md' && !agentsScope(file.path, scope)) continue;
@@ -259,12 +293,13 @@ export function createCodingContext({files, intent, targets, primary, read, libr
                 } catch { /* Unknown ancestry cannot prevent coding. */ }
             },
             verify(actualBytes) {
+                verifiedDispatch=false;
                 assertLocal(assistant, localOnly() || primary.routing?.localOnly || assistant.localOnly);
                 if (actualBytes > budget) {
                     report(actualBytes);
                     throw overflow();
                 }
-                if (block && !current()) throw new Error('Coding context changed. Start a new request with the current workspace.');
+                if (!current()) throw new Error('Coding context changed. Start a new request with the current workspace.');
                 if (shared) {
                     if (includeLesson) {
                         if (sent || !lesson.valid() || revision(JSON.stringify(files)) !== revisionOfFiles)
@@ -287,6 +322,7 @@ export function createCodingContext({files, intent, targets, primary, read, libr
                         ...live, modelMetadata: assistant.modelMetadata || live.modelMetadata,
                     }).context) throw overflow();
                 }
+                verifiedDispatch=true;
             },
         };
     };

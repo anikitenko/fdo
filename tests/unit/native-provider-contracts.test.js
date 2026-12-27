@@ -129,6 +129,10 @@ test('breaking off a stream prevents completion and aborts the native request', 
     await expect(response.complete()).rejects.toThrow('not completed');
 });
 
+test('AWS Bedrock assistants can use the AWS credential chain without an API key', () => {
+    expect(() => new AiProviderClient({service: 'bedrock', model: 'anthropic.claude-3-haiku-20240307-v1:0', awsRegion: 'us-east-1'})).not.toThrow();
+});
+
 test('undeclared tool proposals cannot reach the application execution path', async () => {
     const client = new AiProviderClient({...options('anthropic'), tools: [tool], fetchImpl: async () => Response.json({
         stop_reason: 'tool_use', content: [
@@ -161,3 +165,18 @@ test('Ollama coding streams trace unsolicited tool calls when no tools were decl
     await expect(response.complete()).rejects.toThrow('not completed');
     expect(JSON.parse(fetchImpl.mock.calls[0][1].body).tools).toEqual([]);
 });
+
+test.each(['openai', 'anthropic', 'cloudflare', 'ollama', 'opencode', 'openrouter', 'gemini'])(
+    '%s stops at revoked dispatch authority before the native HTTP send', async service => {
+        const fetchImpl = jest.fn(async () => { throw new Error('Unexpected transport'); });
+        const client = new AiProviderClient({...options(service), fetchImpl});
+        const commit = jest.fn(() => { throw Object.assign(new Error('Permission revoked'), {retryable: false}); });
+        const response = await client.chat('Check the workspace', {stream: true,
+            verifyBody: body => Buffer.byteLength(body), authorizeDispatch: async () => commit});
+        await expect(consume(response)).rejects.toThrow();
+        expect(fetchImpl).not.toHaveBeenCalled();
+        expect(commit).toHaveBeenCalledTimes(1);
+        const [size, body] = commit.mock.calls[0];
+        expect(size).toBe(Buffer.byteLength(body));
+        expect(Buffer.from(body).toString()).toContain('Check the workspace');
+    });

@@ -87,3 +87,11 @@ test.each([
     expect(hostTestSummary(result)).toContain(expected);
     expect(reconcileTestLimitations(limitations, null)).toEqual(limitations);
 });
+
+test('deduplicates identical findings and rejects fabricated or ambiguous source citations',()=>{
+    const files=[{path:'/logic.ts',content:'save(a); save(b);'}];
+    const f={severity:'error',file:'/logic.ts',issue:'wrong key',evidence:'incorrect key',repair:'use c'};
+    const read=sourceQuote=>parseWorkspaceReviewReport(JSON.stringify({status:'completed',summary:'review',limitations:[],findings:[f,{...f,sourceQuote}]}),files);
+    expect(read('save(a)').findings).toEqual([f]);
+    for(const quote of ['missing','save','',null]) expect(()=>read(quote)).toThrow(/unique statement/);
+});

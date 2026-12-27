@@ -8,7 +8,8 @@ export function runPluginWorkspaceTests(files = {}, options = {}) {
     return runWorkspaceTests(files, options, {
         temp: () => app.getPath('temp') || os.tmpdir(),
         nodeModules: getHostPluginNodeModulesPath,
-        environment: () => process.env,
+        restricted:options.restricted === true,
+        environment: () => options.restricted ? {} : process.env,
         esbuild(directory) {
             ensureExecutableEsbuildBinary(directory);
             return loadHostEsbuild(directory);

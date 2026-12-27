@@ -1,5 +1,6 @@
 const {test, expect, _electron: electron} = require('@playwright/test');
 const {launchElectronApp, closeElectronApp} = require('./helpers/electronApp');
+const {repairCheckpoint} = require('./helpers/repairCheckpoint');
 test('SDK recovery identifies an unsent request and resumes the same linked attempt', async () => {
     const app = await launchElectronApp(electron, {isolatedUserDataDir: true, env: {FDO_E2E_LIVE_AI: '0'}});
     try {
@@ -67,9 +68,14 @@ test('SDK recovery identifies an unsent request and resumes the same linked atte
                 async () => (await window.electron.aiCodingAgent.pluginIssues({op: 'list'})).issues[0].attempts,
             );
         const first = await attempt();
+        const saved = await repairCheckpoint(app);
+        expect(saved.repair.usage.requests).toBe(0);
+        expect(saved.repair.issueAttempt).toBe(first[0].id);
+        expect(saved.repair.guidePreflight).toBe(true);
         await recovery.click();
         const approval = page.getByTestId('approve-plugin-guide');
         await expect(approval).toBeVisible({timeout: 12000});
+        expect((await repairCheckpoint(app)).id).toBe(saved.id);
         expect(await app.evaluate(() => globalThis.__generationCalls)).toEqual([]);
         await approval.click();
         await expect.poll(() => app.evaluate(() => globalThis.__generationCalls.length)).toBeGreaterThan(0);

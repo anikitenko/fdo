@@ -61,7 +61,8 @@ for (const pause of ['decision', 'validation']) test(`editor reload at ${pause} 
         const answer = dialog.getByRole('button', {name: /Reviewed/});
         if (pause === 'validation') {
             await answer.click();
-            await expect(saved).toContainText('Source ready for local verification', {timeout: 20000});
+            await expect(page.getByText('Validated proposal · ready for review')).toBeVisible({timeout: 30000});
+            expect(await read()).toBe(source);
         }
         expect((await memory()).count).toBe(0);
         await page.reload();
@@ -81,17 +82,22 @@ for (const pause of ['decision', 'validation']) test(`editor reload at ${pause} 
             await expect(saved.getByText('Reviewed', {exact: true})).toBeVisible();
             await saved.locator('[data-fdo-trigger]').last().click();
             await expect(saved.locator('pre').last()).toContainText('// Reviewed');
-            await saved.getByRole('button', {name: 'Resume validation and apply'}).click();
+            await saved.getByRole('button', {name: 'Review saved proposal'}).click();
         }
+        await expect(page.getByText('Validated proposal · ready for review')).toBeVisible({timeout:30000});
+        await expect(page.getByRole('region', {name:'Proposed line changes'})).toContainText('// Reviewed');
+        expect(await read()).toBe(source);
+        expect(await app.evaluate(() => globalThis.repairCalls)).toBe(2);
+        await page.getByRole('button', {name:'Apply proposed changes', exact:true}).click();
         await page.waitForFunction(() => window.__editorTestApi.getFileContent('/index.ts').includes('// Reviewed')
             || document.querySelector('[data-testid="ai-coding-error"]'), undefined, {timeout: 60000});
         expect(await error.allTextContents()).toEqual([]);
         // Running the sandbox render test selects Test and adds status text to the AI tab.
         await page.getByRole('tab', {name: /AI Coding Assistant/}).click({modifiers: ['Shift'], timeout: 5000});
-        await expect(page.getByRole('button', {name: 'View changes', exact: true})).toBeVisible({timeout: 20000});
-        await expect(page.locator('#code-editor').getByText('Repair complete', {exact: true})).toBeVisible();
+        // Approval leaves the developer in Review with the applied diff open.
+        await expect(page.getByRole('heading', {name:'Changes applied'})).toBeVisible({timeout:20000});
+        await expect(page.getByRole('button', {name:'Undo',exact:true})).toBeVisible();
         await expect(saved).toHaveCount(0);
-        await page.getByRole('button', {name: 'View changes', exact: true}).click();
         await expect(page.getByRole('region', {name: 'Applied line changes'})).toContainText('// Reviewed');
         await expect(page.getByRole('button', {name: 'Apply proposed changes'})).toHaveCount(0);
         await expect.poll(async () => (await memory()).entries[0]?.history.at(-1).outcome).toMatchObject({

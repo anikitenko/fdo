@@ -149,7 +149,8 @@ export async function evaluateCandidates({mode, workspace, primary, peers, task,
     const files = [...final].map(([path, content]) => ({path, content}));
     const checked = await validate(files);
     assertActive();
-    report.final = checked;
+    // Local observations must not be published with review events or metrics.
+    report.final = {checks:checked.checks, errors:checked.errors};
     if (checked.errors.length) fail('Final candidate failed FDO validation.');
     report.selected = selected.name;
     report.provenance = distinct.length === 1 ? combined.provenance : selected.entry.provenance;

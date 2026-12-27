@@ -1,0 +1,136 @@
+{
+  "mode": "offline",
+  "sdk": "1.16.1",
+  "integrity": "sha512-ALXi4tkZMymbCc4As2ND1KWefM0iOuxBaOEkIvMMXbULNk3LeCyA4Vp00TxDSQpSbyo1yP+8D+aUH2KksXddbg==",
+  "exampleFiles": 37,
+  "sdkDigest": "b9967ca4d2d855b0f67338049b9522aae53aa2211c70bfa482dd659917715a13",
+  "declarationFiles": 75,
+  "declarationDigest": "0350921aa8228d33cb9abf0536629bc298d59218906ba82628b3d5b744e22d30",
+  "typescript": "6.0.3",
+  "fingerprint": "21ccccc5dcf5ede855af9944ef58cbe5d5f080299ad46c6d6c834f48a1e27af8",
+  "compiled": [
+    "01-basic-plugin.ts",
+    "02-interactive-plugin.ts",
+    "03-persistence-plugin.ts",
+    "04-ui-extensions-plugin.ts",
+    "05-advanced-dom-plugin.ts",
+    "06-error-handling-plugin.ts",
+    "07-injected-libraries-demo.ts",
+    "08-privileged-actions-plugin.ts",
+    "09-operator-plugin.ts",
+    "10-system-file-plugin.ts",
+    "11-hosts-manager-plugin/index.ts",
+    "12-git-operations-plugin.ts",
+    "13-overlay-patterns.ts",
+    "13-service-content-hub-plugin.ts",
+    "14-sdk-ui-components.ts",
+    "15-feedback-components.ts",
+    "16-authoring-components.ts",
+    "17-static-component-gallery.ts",
+    "18-interactive-ssh-plugin.ts",
+    "19-shared-logic-provider.ts",
+    "20-shared-logic-consumer.ts"
+  ],
+  "controls": [
+    {
+      "id": "02",
+      "clean": "pass",
+      "alternateValid": "pass",
+      "plausibleWrong": "behavior",
+      "seededDefect": "behavior"
+    },
+    {
+      "id": "03",
+      "clean": "pass",
+      "alternateValid": "pass",
+      "plausibleWrong": "behavior",
+      "seededDefect": "behavior"
+    },
+    {
+      "id": "11",
+      "clean": "pass",
+      "alternateValid": "pass",
+      "plausibleWrong": "behavior",
+      "seededDefect": "behavior"
+    },
+    {
+      "id": "13",
+      "clean": "pass",
+      "alternateValid": "pass",
+      "plausibleWrong": "behavior",
+      "seededDefect": "behavior"
+    },
+    {
+      "id": "19",
+      "clean": "pass",
+      "alternateValid": "pass",
+      "plausibleWrong": "behavior",
+      "seededDefect": "behavior"
+    },
+    {
+      "id": "20",
+      "clean": "pass",
+      "alternateValid": "pass",
+      "plausibleWrong": "behavior",
+      "seededDefect": "behavior"
+    },
+    {
+      "id": "02b",
+      "clean": "pass",
+      "alternateValid": "pass",
+      "plausibleWrong": "behavior",
+      "seededDefect": "behavior"
+    },
+    {
+      "id": "03b",
+      "clean": "pass",
+      "alternateValid": "pass",
+      "plausibleWrong": "behavior",
+      "seededDefect": "behavior"
+    },
+    {
+      "id": "11b",
+      "clean": "pass",
+      "alternateValid": "pass",
+      "plausibleWrong": "behavior",
+      "seededDefect": "behavior"
+    },
+    {
+      "id": "13b",
+      "clean": "pass",
+      "alternateValid": "pass",
+      "plausibleWrong": "behavior",
+      "seededDefect": "behavior"
+    },
+    {
+      "id": "19b",
+      "clean": "pass",
+      "alternateValid": "pass",
+      "plausibleWrong": "behavior",
+      "seededDefect": "behavior"
+    },
+    {
+      "id": "20b",
+      "clean": "pass",
+      "alternateValid": "pass",
+      "plausibleWrong": "behavior",
+      "seededDefect": "behavior"
+    }
+  ],
+  "numbered": 21,
+  "plugins": 16,
+  "verified": [
+    "02",
+    "03",
+    "11",
+    "13",
+    "19",
+    "20",
+    "02b",
+    "03b",
+    "11b",
+    "13b",
+    "19b",
+    "20b"
+  ]
+}

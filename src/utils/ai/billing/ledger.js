@@ -1,6 +1,6 @@
 import {AsyncLocalStorage} from 'node:async_hooks';
 import {randomUUID} from 'node:crypto';
-import {estimateCost, rateKey, validCount} from './pricing';
+import {catalogRate, estimateCost, rateKey, validCount} from './pricing';
 
 const context = new AsyncLocalStorage();
 export const withUsageContext = (handler, surface) => (event, ...args) => context.run({surface,
@@ -42,24 +42,27 @@ export class UsageLedger {
         while (this.pendingWrites.size) await Promise.all([...this.pendingWrites]);
         if (this.persistenceError) throw new Error('Usage history could not be saved.');
     }
-    begin(provider, model, scope = context.getStore() || {}) {
+    begin(provider, model, scope = context.getStore() || {}, pricingContext = {}) {
         const id = randomUUID(), startedAt = this.now();
+        const awsRegion = provider === 'bedrock' ? String(pricingContext.awsRegion || 'us-east-1').trim() || 'us-east-1' : undefined;
+        const billing = provider === 'bedrock' ? {awsRegion, foundationModelId: pricingContext.foundationModelId} : {};
         const record = {id, provider, model, surface: scope.surface || 'other',
+            ...(awsRegion ? {awsRegion} : {}),
             ...(scope.sessionId ? {sessionId: scope.sessionId} : {}), ...(scope.requestId ? {requestId: scope.requestId} : {}),
             startedAt, status: 'pending', usage: {}, cost: {status: 'unknown', currency: 'USD', reason: 'Request in progress.'}};
         this.entries.push(record);
         if (this.entries.length > this.limit) this.entries.splice(0, this.entries.length - this.limit);
         // Pin the rate when the request starts, including catalog rates.
-        const override = this.rates[rateKey(provider, model)];
-        const initial = estimateCost({provider, model, usage: {}, rate: override, at: startedAt});
-        const rate = (initial.pricing || override) ? structuredClone(initial.pricing || override) : undefined;
+        const override = this.rates[rateKey(provider, model, awsRegion)];
+        const rate = override || catalogRate(provider, model, billing);
+        const pinnedRate = rate ? structuredClone(rate) : undefined;
         this.changed(record);
         let ended = false;
         return {id, finish: (status, usage, {completeUsage = false, serviceTier} = {}) => {
             if (ended) return record;
             ended = true;
             Object.assign(record, {status, finishedAt: this.now(), usage: cleanUsage(usage),
-                cost: estimateCost({provider, model, usage: cleanUsage(usage), rate, at: startedAt,
+                cost: estimateCost({provider, model, usage: cleanUsage(usage), rate: pinnedRate, at: startedAt, ...billing,
                     completeUsage: completeUsage && USAGE_FIELDS.every(key => usage?.[key] == null || validCount(usage[key])), serviceTier})});
             this.changed(record);
             return record;
@@ -69,8 +72,10 @@ export class UsageLedger {
         const entries = this.entries.filter(entry => (!surface || entry.surface === surface) && (!sessionId || entry.sessionId === sessionId));
         const groups = new Map();
         for (const entry of entries) {
-            const key = rateKey(entry.provider, entry.model);
-            const group = groups.get(key) || {provider: entry.provider, model: entry.model, requests: 0, pending: 0, unknown: 0, external: 0, priced: 0, knownCost: 0};
+            const key = rateKey(entry.provider, entry.model, entry.awsRegion);
+            const group = groups.get(key) || {provider: entry.provider, model: entry.model,
+                ...(entry.provider === 'bedrock' ? {awsRegion: entry.awsRegion || 'us-east-1'} : {}),
+                requests: 0, pending: 0, unknown: 0, external: 0, priced: 0, knownCost: 0};
             group.requests++;
             if (entry.status === 'pending') group.pending++;
             else if (entry.cost.status === 'external') group.external++;

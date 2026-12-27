@@ -68,7 +68,7 @@ export default function useAssistantPolicy(workspace, assistants, enabled = true
     };
     // An offer is a single local continuation. No grant, prompt or provider
     // configuration is ever serialized with preferences or conversation history.
-    function request({describe, readOnly = false, start, onError, title, writes = false}) {
+    function request({describe, readOnly = false, start, onError, title, writes = false, localApply}) {
         if (!enabled) return start();
         if (active.current || offered.current) {
             onError?.('Another approval is already open. Finish or cancel it before applying.');
@@ -79,7 +79,7 @@ export default function useAssistantPolicy(workspace, assistants, enabled = true
         const stamp = route => [route.problem, route.primary && destination(route.primary),
             route.secondary && destination(route.secondary), route.localOnly];
         const signature = JSON.stringify([workspace, rows, input, stamp(team)]);
-        const offer = {value, team, title, stops, writes, input, onError};
+        const offer = {value, team, title, stops, writes, localApply, input, onError};
         let settle;
         const finished = new Promise(resolve => { settle = resolve; });
         offer.settle = settle;
@@ -131,7 +131,15 @@ export default function useAssistantPolicy(workspace, assistants, enabled = true
         run.retries++;
         return true;
     }
-    return {rows, scope, setScope, page, setPage, update, value, team, problem, assistants,
+    // Read persisted overrides again at each checkpoint, even during a frozen run.
+    const repairPolicy = () => {
+        if (!enabled) return undefined;
+        const current = live.current;
+        const settings = resolveSettings(current.currentRows());
+        const team = teamFor(settings, current.assistants);
+        return [settings, team.primary && destination(team.primary), team.secondary && destination(team.secondary)];
+    };
+    return {repairPolicy, rows, scope, setScope, page, setPage, update, value, team, problem, assistants,
         pending, cancel, request, active, locked: !!frozen, inspect, receipts, clearReceipts: () => setReceipts([]), allowRetry,
         choose: item => item && update({primary: item.id}, 2)};
 }

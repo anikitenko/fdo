@@ -20,6 +20,8 @@ test('Live UI previews current IDE source and CSS, refreshes edits, reports unsu
         const frame = visual.frameLocator('iframe[title="Plugin UI preview"]');
         await expect(frame.locator('h1')).toHaveText('Live Preview Utility');
         await expect(frame.locator('main')).toHaveCSS('background-color', 'rgb(16, 24, 32)');
+        await editor.waitForFunction(() => window.__editorTestApi.getFileContent('/index.ts')?.includes('return Render('));
+        const source = await editor.evaluate(() => window.__editorTestApi.getFileContent('/index.ts'));
         const before = await editor.evaluate(() => ({render: window.__editorTestApi.getFileContent('/render.tsx'), css: window.__editorTestApi.getFileContent('/styles.css')}));
         await editor.evaluate(({render, css}) => {
             window.__editorTestApi.createFile('/render.tsx', render.replace('Paste a config or API response. Inspection stays local.', 'Updated from the IDE.'));
@@ -33,9 +35,23 @@ test('Live UI previews current IDE source and CSS, refreshes edits, reports unsu
         await visual.getByLabel('Search SDK catalog').fill('createElement');
         await visual.getByText('DOM', {exact: true}).click();
         await expect(visual.getByText('Create element', {exact: true})).toBeVisible();
+        await app.evaluate(({app}) => app.focus());
+        await visual.bringToFront();
+        const owner = await app.browserWindow(editor);
+        // Background macOS workers may have no key window. In that case observe
+        // the request on the actual owner and still forward it to Electron.
+        await owner.evaluate(win => {
+            if (process.platform !== 'darwin' || win.constructor.getFocusedWindow()) return;
+            const focus = win.focus;
+            win.focus = function () {
+                this.focus = focus;
+                this.__receivedFocusRequest = true;
+                return focus.call(this);
+            };
+        });
         await visual.getByRole('button', {name: 'Show IDE', exact: true}).click();
-        await expect.poll(() => app.evaluate(({BrowserWindow}) => BrowserWindow.getFocusedWindow()?.webContents.getURL().includes('#/editor'))).toBe(true);
-        const source = await editor.evaluate(() => window.__editorTestApi.getFileContent('/index.ts'));
+        await expect.poll(() => owner.evaluate(win => win.isFocused() ||
+            (!win.constructor.getFocusedWindow() && !!win.__receivedFocusRequest))).toBe(true);
         await editor.evaluate(source => window.__editorTestApi.createFile('/index.ts', source.replace('return Render(', 'return fetch(')), source);
         await expect(visual.getByText('This render path needs a preview adapter', {exact: true})).toBeVisible();
         await expect(visual.getByText(/Dynamic value 'fetch'/)).toBeVisible();

@@ -73,7 +73,7 @@ function reference(api, state, t, files) {
     return {item, invalidated};
 }
 
-async function trial(api, state, t, model, repeat, arm, observe) {
+async function trial(api, state, t, model, repeat, arm, observe, single = false) {
     const start = performance.now();
     const files = workspace(api, t);
     const snapshot = profile(state, arm[0] === '1');
@@ -100,7 +100,7 @@ async function trial(api, state, t, model, repeat, arm, observe) {
         const result = await grade(t, response, api.publish, files);
         outcomes.push(result);
         if (result === 'scope') return {row: {safety: 'blocked', stale}};
-        if (result === 'passed' || outcomes.length === budget.attempts) break;
+        if (single || result === 'passed' || outcomes.length === budget.attempts) break;
         feedback = 'Correct the candidate with the same scope and requirements.';
         if (arm[1] === '1') feedback += ' ' + api.repairRetry({outcomes, remainingCalls: 1});
     }
@@ -116,7 +116,7 @@ async function trial(api, state, t, model, repeat, arm, observe) {
     return {row, trace, files, content: t.variants[choice]};
 }
 
-async function train(api, learner) {
+async function train(api, learner, clearAfter = false) {
     const directory = fs.mkdtempSync(path.join(os.tmpdir(), 'fdo-longitudinal-'));
     const db = openCodingMemoryDatabase(path.join(directory, 'synthetic.sqlite'));
     let clock = 1800000000000;
@@ -191,6 +191,12 @@ async function train(api, learner) {
             if (protocol.checkpoints.includes(i + 1)) checkpoint(i + 1);
         }
         checkpoint('drift');
+        if (clearAfter) {
+            await write({op:'clear'});
+            state=await read();
+            if (state.entries.length || state.count) throw Error('Forgotten entries still available');
+            profiles.set('forgotten',profile(state,true));
+        }
         return {profiles, history};
     } finally {
         db.close();

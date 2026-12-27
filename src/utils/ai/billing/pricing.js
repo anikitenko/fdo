@@ -2,7 +2,20 @@ import {PRICING_CATALOG} from './catalog';
 export const validCount = value => typeof value === 'number' && Number.isFinite(value) && value >= 0;
 const unknown = reason => ({status: 'unknown', currency: 'USD', reason});
 const dollars = value => Math.round(value * 1e12) / 1e12;
-export const rateKey = (provider, model) => JSON.stringify([provider, model]);
+export const rateKey = (provider, model, awsRegion) => JSON.stringify(provider === 'bedrock'
+    ? [provider, model, String(awsRegion || 'us-east-1').trim() || 'us-east-1'] : [provider, model]);
+
+function bedrockModelId(model) {
+    const value = String(model || '').replace(/^.*:inference-profile\//, '');
+    return value.replace(/^(?:global|us|eu|apac)\./i, '');
+}
+
+export function catalogRate(provider, model, {awsRegion, foundationModelId} = {}) {
+    if (provider !== 'bedrock') return PRICING_CATALOG[provider]?.[model];
+    const route = /^global\./i.test(String(model || '').replace(/^.*:inference-profile\//, '')) ? 'global' : 'regional';
+    const region = String(awsRegion || 'us-east-1').trim() || 'us-east-1';
+    return PRICING_CATALOG.bedrock?.[region]?.[foundationModelId || bedrockModelId(model)]?.[route];
+}
 
 export function validateRate(rate) {
     if (!rate || typeof rate !== 'object' || !validCount(rate.input) || !validCount(rate.output)) throw new Error('Input and output rates must be non-negative numbers.');
@@ -46,14 +59,17 @@ export const providerBilling = {
     // explicit zero for free models) estimate cost like other OpenAI-compatible
     // endpoints. Without a saved rate the cost stays unknown, never zero.
     openrouter: (usage, rate) => calculate(usage, rate),
+    bedrock: (usage, rate) => calculate(usage, rate, {cacheHour: true}),
 };
-export function estimateCost({provider, model, usage, rate, at = new Date().toISOString(), serviceTier, completeUsage = true}) {
+export function estimateCost({provider, model, usage, rate, at = new Date().toISOString(), serviceTier, completeUsage = true,
+    awsRegion, foundationModelId}) {
     if (provider === 'ollama') return {status: 'local', currency: 'USD', inputCost: 0, outputCost: 0, totalCost: 0, reason: 'Local inference; hardware and electricity excluded.'};
     if (provider.endsWith('-cli')) return {status: 'external', currency: 'USD', reason: 'CLI billing depends on its account or subscription; no API price inferred.'};
     if (!completeUsage) return unknown('Request ended before complete usage was reported.');
     if (serviceTier && !['default', 'standard', 'auto'].includes(serviceTier)) return unknown(`Pricing for service tier ${serviceTier} is not configured.`);
-    const pricing = rate || PRICING_CATALOG[provider]?.[model];
+    const pricing = rate || catalogRate(provider, model, {awsRegion, foundationModelId});
     if (!pricing) return unknown('No verified rate for this exact provider and model.');
+    if (pricing.validFrom && at.slice(0, 10) < pricing.validFrom) return unknown('The rate was not verified for this request date.');
     if (pricing.validUntil && at.slice(0, 10) > pricing.validUntil) return unknown('The saved pricing needs to be refreshed.');
     if (pricing.maxInputTokens != null && usage?.input_tokens > pricing.maxInputTokens) return unknown('Input exceeds the verified pricing range; configure a matching rate.');
     if (!providerBilling[provider]) return unknown('This provider has no billing calculator.');

@@ -1,5 +1,5 @@
 const {test, expect, _electron: electron} = require('@playwright/test');
-const {launchElectronApp, closeElectronApp, openEditorWithMockedIPC} = require('./helpers/electronApp');
+const {launchElectronApp, closeElectronApp} = require('./helpers/electronApp');
 
 test('task setup, execution, guide approval and isolated creation use the selected task', async ({}, info) => {
     test.setTimeout(90000);
@@ -42,8 +42,13 @@ test('task setup, execution, guide approval and isolated creation use the select
                 {success:false, diagnostics:[{path:'/index.ts', line:1, column:24, code:2304, message:'Unknown value.'}]} : {success:true});
             for (const name of ['plugin:build', 'plugin:run-tests']) mock(name, () => ({success: true, results: [{passed: true, name: 'includes zero', file: '/render.test.ts'}]}));
         });
-        const editor = await openEditorWithMockedIPC(app, {__useRealAssistants: true, pluginDisplayName: 'AWS Cost Explorer'});
-        await editor.waitForFunction(() => typeof window.__editorTestApi?.getState === 'function');
+        // The initiating editor owns the separate scaffold checkpoint.
+        const home = await app.firstWindow();
+        const openingEditor = app.waitForEvent('window');
+        await home.evaluate(() => window.electron.system.openEditorWindow({name: 'AWS Cost Explorer', template: 'basic'}));
+        const editor = await openingEditor;
+        await editor.waitForFunction(() => window.__editorTestApi?.getState().workspaceTreeIds.includes('/index.ts')
+            && window.__editorTestApi.getState().nodeModulesLoading === false);
         const source = () => editor.evaluate(() => window.__editorTestApi.getFileContent('/index.ts'));
         const before = await source();
         const opened = app.waitForEvent('window');
@@ -98,13 +103,13 @@ test('task setup, execution, guide approval and isolated creation use the select
         await page.getByLabel('Apply autonomy profile').selectOption('Independent');
         await nav.getByRole('button', {name:'Create plugin setup'}).click();
         await click('Preview guide');
+        await expect(page.getByRole('heading', {name: 'Review the plugin brief'})).toBeVisible();
         await click('Generate SKILL.md');
         const guide = page.getByLabel('Plugin guide', {exact: true});
         await expect(guide).toBeVisible();
         const request = await app.evaluate(() => globalThis.__scaffold);
-        expect(request.workspaceFiles).toEqual([]);
-        expect(request.workspaceId).toBe('sandbox_cost-lens');
-        expect(request.context).toBe('');
+        expect(request).toMatchObject({newPlugin: true, workspaceId: 'sandbox_cost-lens',
+            workspaceFiles: [], reviewWorkspace: [], context: ''});
         await guide.fill('# Cost Lens\n\nInclude zero-cost services in CSV.');
         const check = page.getByRole('button', {name: 'Check compatibility'});
         await check.press('Enter');
@@ -121,6 +126,8 @@ test('task setup, execution, guide approval and isolated creation use the select
         await capture('plugin-guide');
         const draft = () => editor.evaluate(() => localStorage.getItem('sandbox_cost-lens'));
         expect(await draft()).toBeNull();
+        expect(await source()).toBe(before);
+        expect(await app.evaluate(() => globalThis.__repairs)).toEqual([]);
         await click('Approve guide & run');
         await expect(page.getByRole('heading', {name: 'Review plugin files'})).toBeVisible();
         await expect(page.locator('pre')).toContainText('zero-cost services in CSV');

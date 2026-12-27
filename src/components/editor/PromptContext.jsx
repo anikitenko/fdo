@@ -1,3 +1,4 @@
+import {FdoEmptyState} from '../common/FdoSections';
 import React, {useEffect, useRef, useState} from 'react';
 import {FdoButton, FdoSegmentedControl} from '../common/FdoControls';
 import {FdoField} from '../common/FdoField';
@@ -184,7 +185,9 @@ export function PromptContext({id, menu, onGroup, choose, close, onPointerDown, 
                     <span className={styles.copy}><strong>{item.title}</strong><small title={item.subtitle}>{item.subtitle}</small></span>
                     <span className={styles.kind}>{labels[item.type]}</span>
                     {!skillsOnly && menu.selectedIndex === index && <Icon icon="key-enter" size={13} aria-hidden="true"/>}
-                </>}/> : <div role="status" className={styles.empty}>{empty}</div>}
+                </>}/> : <div role="status" className={styles.empty}>
+                    <FdoEmptyState variant={menu.query ? 'search' : 'select'} title={empty} heading="strong"/>
+                </div>}
             <div className={styles.hints} id={id + '-hint'}>{skillsOnly ? 'Tab to insert · Esc to dismiss. Variables stay literal.' :
                 menu.group === 'Attachments' ? 'Text, PDF, DOCX, ODT or transcripts · 256 KB extracted' + (unsupported ? '' : ' · One image up to 5 MB')
                     : '↑ ↓ Navigate · Enter to add · Esc to close'}</div>

@@ -50,6 +50,15 @@ export function authorizedPeers({primary, policy, configured, resolve, restricte
     });
 }
 
+// Selection-based comparison must reconstruct a single full file. Use
+// the same precondition at admission and when assembling peer candidates.
+export function reviewSelectionIndex(original, source) {
+    const index = original?.indexOf(source);
+    if (!source || index == null || index < 0 || original.lastIndexOf(source) !== index)
+        throw new Error('Select a unique range or the complete file for independent review.');
+    return index;
+}
+
 export async function reviewResponse({primary, policy, mode, target, source, workspace, content, direct, scope, ...options}) {
     const parsed = direct ? {files: [direct]} : parseAiWorkspacePlanResponse(content);
     if (parsed.invalidPaths?.length || !parsed.files.length) {
@@ -63,10 +72,7 @@ export async function reviewResponse({primary, policy, mode, target, source, wor
     let prefix = '', suffix = '';
     if (mode === 'selection') {
         const original = sources.get(target);
-        const index = original?.indexOf(source);
-        if (!source || index == null || index < 0 || original.lastIndexOf(source) !== index) {
-            throw new Error('Select a unique range or the complete file for independent review.');
-        }
+        const index = reviewSelectionIndex(original, source);
         prefix = original.slice(0, index);
         suffix = original.slice(index + source.length);
     }

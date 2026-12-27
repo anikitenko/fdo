@@ -48,3 +48,14 @@ test('one-off answers remain visible locally and stay out of subsequent provider
     expect(buildHistoryContext(restored)).toContain('Fix the labels');
     expect(buildHistoryContext(restored)).not.toMatch(/shortcut|Ctrl/);
 });
+
+test('bookmarks stay on user turns in local history and never enter follow-up context', () => {
+    const messages = [{role: 'user', content: 'A'}, {role: 'assistant', content: 'B'},
+        {role: 'user', taskOnly: true, content: 'C'}];
+    writeHistory(localStorage, 'marked', messages.map(turn => ({...turn, bookmarked: true})));
+    const restored = readHistory(localStorage, 'marked');
+    expect(restored.map(turn => turn.bookmarked)).toEqual([true, undefined, undefined]);
+    expect(buildHistoryContext(restored)).toEqual(buildHistoryContext(messages));
+    writeHistory(localStorage, 'marked', []);
+    expect(readHistory(localStorage, 'marked')).toEqual([]);
+});

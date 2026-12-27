@@ -140,9 +140,12 @@ test('handoffs charge destination rates and cannot reset or evade the shared bud
     const budget = createRecoveryBudget({...third, limits: {maxCostUsd: 0.001, maxRequests: 2}});
     const send = jest.fn();
     const deliver = (assistant, handoff) => budget.run('file', 100, async admit => {
-        admit(200);
+        const reject = admit(200);
         send(assistant.id);
-        if (!handoff) throw fault();
+        if (!handoff) {
+            reject();
+            throw fault();
+        }
     }, null, {...assistant, handoff: !!handoff, rate: {input: 10, output: 20}});
     await expect(create()('file', needs, deliver)).rejects.toMatchObject({code: 'AI_RECOVERY_LIMIT'});
     expect(send.mock.calls).toEqual([['one']]);
@@ -151,13 +154,14 @@ test('handoffs charge destination rates and cannot reset or evade the shared bud
         {...second, handoff: true})).rejects.toThrow('request limit');
 });
 
-test('revoking a destination during model preflight stops the dispatch', async () => {
+test.each([[primary], [{...primary, disabled: true}, second], [{...primary, baseUrl: 'https://changed.invalid'}, second]])(
+    'revoking a destination during model preflight stops the dispatch %#', async (...latest) => {
     let current = [primary, second];
     const send = jest.fn();
     const route = create({configured: () => current});
     await expect(route('step', needs, async (a, handoff) => {
         if (a === primary) throw fault();
-        current = [primary];
+        current = latest;
         handoff.verify();
         send();
     })).rejects.toThrow('approval');

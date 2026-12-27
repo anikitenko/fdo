@@ -79,3 +79,15 @@ test.each(['chat', 'coding'])('persists both Ollama API modes for %s and rejects
     expect(validateAssistant({...record, ollamaOpenAICompatible: 'false'})).toBe(false);
     expect(validateAssistant(record)).toBe(true);
 });
+
+test.each(['chat', 'coding'])('persists Bedrock connection settings and model metadata for %s assistants', purpose => {
+    const validateAssistant = ajv.compile(Store.mock.calls.find(([options]) => options.name === 'settings')[0].schema.ai.properties[purpose].items);
+    const record = {name: 'Bedrock', provider: 'bedrock', model: 'amazon.nova-sonic-v1:0', apiKey: '',
+        awsRegion: 'us-east-1', awsProfile: 'default', modelMetadata: {provider: 'bedrock', model: 'amazon.nova-sonic-v1:0',
+            foundationModelId: 'amazon.nova-sonic-v1:0', providerName: 'Amazon', inputModalities: ['TEXT', 'AUDIO'],
+            outputModalities: ['TEXT', 'AUDIO'], responseStreamingSupported: true, streaming: true,
+            structuredOutput: false, supportsToolUse: true, capabilities: ['tools'], inferenceTypesSupported: ['ON_DEMAND']}};
+
+    expect(validateAssistant(record)).toBe(true);
+    expect(validateAssistant({...record, modelMetadata: {...record.modelMetadata, unexpectedField: true}})).toBe(false);
+});

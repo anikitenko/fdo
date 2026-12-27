@@ -1,0 +1,63 @@
+{
+  "fingerprint": "a42f0f039ae4380475a46bfb769a4f92f40a8064508ce0297f5b5f4a2c88065a",
+  "excludedFromPrimary": true,
+  "diagnostics": [
+    {
+      "route": "gpt-6.1-sol",
+      "event": {
+        "family": 0,
+        "variant": 1,
+        "arm": "learning",
+        "gap": 0,
+        "days": 0,
+        "call": 1,
+        "outcome": "transport-timeout",
+        "elapsedMs": 3625106,
+        "deadlineMs": 232379
+      },
+      "digest": "0d4742461c1dfacd69f7b0507dbcd727f2368af622f542f46f74f139756ce401",
+      "advised": true,
+      "status": "pass",
+      "calls": 1,
+      "elapsedMs": 13777
+    },
+    {
+      "route": "openrouter/free",
+      "event": {
+        "family": 0,
+        "variant": 0,
+        "arm": "recovery",
+        "gap": 0,
+        "days": 0,
+        "call": 1,
+        "outcome": "body-timeout",
+        "elapsedMs": 3686938,
+        "deadlineMs": 232379
+      },
+      "digest": "0d4742461c1dfacd69f7b0507dbcd727f2368af622f542f46f74f139756ce401",
+      "advised": false,
+      "status": "format",
+      "calls": 1,
+      "elapsedMs": 116472
+    },
+    {
+      "route": "openrouter/free",
+      "event": {
+        "family": 1,
+        "variant": 0,
+        "arm": "learning",
+        "gap": 0,
+        "days": 0,
+        "call": 1,
+        "outcome": "body-timeout",
+        "elapsedMs": 3771909,
+        "deadlineMs": 232379
+      },
+      "digest": "19ad41f4e44f54e15057d933854aec1ccffacb23d00fc607e9226dd7709b3bfe",
+      "advised": true,
+      "status": "output contract",
+      "calls": 1,
+      "elapsedMs": 45758
+    }
+  ]
+}

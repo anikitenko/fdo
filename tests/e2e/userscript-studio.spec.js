@@ -23,6 +23,10 @@ test('Userscript Studio generates, reviews, restores and exports in an isolated 
     test.setTimeout(process.env.FDO_TEST_COMPARISON === '1' ? 200000 : 100000);
     const dir = testInfo.outputPath('studio');
     fs.cpSync('examples/userscript-studio', dir, { recursive: true, filter: (file) => path.basename(file) !== 'dist' });
+    const manifest = JSON.parse(fs.readFileSync(path.join(dir, 'package.json'), 'utf8'));
+    expect(manifest.dependencies['@anikitenko/fdo-sdk']).toBe(
+        require('../../package.json').dependencies['@anikitenko/fdo-sdk'],
+    );
     execFileSync(require('electron'), ['.', '--cli', 'compile', dir, '--json'], { timeout: 40000 });
     const comparison = process.env.FDO_TEST_COMPARISON === '1';
     const working = source.replace(

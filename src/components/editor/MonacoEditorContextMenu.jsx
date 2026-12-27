@@ -20,15 +20,24 @@ export default function MonacoEditorContextMenu({editor}) {
                 setContext({contextElement, offset: {left, top}});
             }
         };
-        if (typeof editor?.onContextMenu === 'function') {
-            const subscription = editor.onContextMenu(show);
-            return () => subscription?.dispose?.();
-        }
-
         const node = editor?.getDomNode?.();
-        if (!node) return undefined;
-        node.addEventListener('contextmenu', show);
-        return () => node.removeEventListener('contextmenu', show);
+        const keyboard = event => {
+            if (!(event.key === 'ContextMenu' || (event.shiftKey && event.key === 'F10'))) return;
+            event.preventDefault();
+            event.stopPropagation();
+            const box = node.getBoundingClientRect();
+            const position = editor.getPosition?.();
+            const cursor = position && editor.getScrolledVisiblePosition?.(position);
+            show({clientX: box.left + (cursor?.left ?? 12), clientY: box.top + (cursor?.top ?? 0) + (cursor?.height ?? 20)});
+        };
+        node?.addEventListener('keydown', keyboard, true);
+        const subscription = editor?.onContextMenu?.(show);
+        if (!subscription) node?.addEventListener('contextmenu', show);
+        return () => {
+            subscription?.dispose?.();
+            if (!subscription) node?.removeEventListener('contextmenu', show);
+            node?.removeEventListener('keydown', keyboard, true);
+        };
     }, [editor]);
 
     if (!context) return null;

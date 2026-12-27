@@ -5,14 +5,14 @@ import * as styles from './FdoVerificationSummary.module.css';
 
 const labels = {pending: 'Pending', running: 'Running', passed: 'Passed',
     failed: 'Failed', 'not-run': 'Not run', 'never-run': 'Never run',
-    skipped: 'Skipped', stale: 'Stale', blocked: 'Blocked'};
+    inconclusive: 'Inconclusive', skipped: 'Skipped', stale: 'Stale', blocked: 'Blocked'};
 
 export function displayableVerificationChecks(report) {
     return (report?.checks || []).filter(check => Object.hasOwn(labels, check.status));
 }
 
 export function verificationSummary(checks) {
-    const groups = ['failed', 'stale', 'blocked', 'running', 'pending', 'passed', 'skipped', 'never-run', 'not-run']
+    const groups = ['failed', 'stale', 'blocked', 'inconclusive', 'running', 'pending', 'passed', 'skipped', 'never-run', 'not-run']
         .map(status => ({status, count: checks.filter(check => check.status === status).length}))
         .filter(group => group.count);
     if (!groups.length) return null;

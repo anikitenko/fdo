@@ -11,8 +11,25 @@ With the project dependencies installed, run `npm run design:gallery` and open `
 3. Use **Find a file** with the arrow keys and Enter. Clear the goal to hear the associated validation message.
 4. Expand **Changed files**, copy the code and compare the results for a completed check and a check that never ran. Approve the example and reset it.
 5. In **Section navigation**, shrink the window and open **More**. Use the arrow keys, Home and End to move through the choices. Escape returns focus to **More**. Choose a section and confirm its full label stays visible.
+6. Open the **Context menu** sample with Shift+F10. Use the arrow keys to skip unavailable actions. Choose Delete, inspect the target and cancel the confirmation.
 
 Run `npm run test:design` with Playwright Chromium available. It builds the file, tests it in both color schemes and at 360 CSS pixels, and writes screenshots to `test-results-design/verification`.
+
+## Empty states
+
+Use `FdoEmptyState` on BlueprintJS v6 surfaces. Name what is missing, explain why it matters in one sentence and offer the next useful action close to the explanation. Use sentence case, the shared typography and theme tokens. Reserve teal for the primary action and the violet highlight for the assistant mark. A first visit is neutral.
+
+| Variant | When to use it | Interaction |
+| --- | --- | --- |
+| `select` | A field or picker has no available choices | Replace the control with a compact, labelled explanation. Keep the source of the choices clear. Restore the real picker when choices arrive. |
+| `list` | A collection has no entries | Use one quiet row. Keep the list toolbar available and show its create action only once. |
+| `block` | A review or results panel has no content yet | Use a padded, bounded surface. Explain what will appear here and what starts it. |
+| `search` | A query or filter excludes available entries | Preserve the query and filters. Offer **Clear search** when it can help, return focus to the field and keep other filters. |
+| `setup` | The first task requires configuration | Present the two-tone assistant mark and one primary action. Show the exact Settings path. Keep independent local workflows available as secondary actions. |
+
+An empty selector with a fake option, a full-page warning for an unused feature, a blank bordered panel, and several copies of the same action are anti-patterns. Keep loading, access restrictions and failed requests distinct. Use `FdoProgress` while loading and `FdoNotification` with a recovery action on failure.
+
+Use a heading appropriate to the section or a short inline label in a picker. Decorative marks stay hidden from assistive technology. Announce changing results once in the parent status region. Keep static onboarding silent and preserve keyboard focus. Allow text and actions to wrap, with full-width setup buttons in a narrow container. Check **Empty states** in the gallery in both themes and the assistant at 200% zoom.
 
 ## Visual separation and autocomplete
 
@@ -20,6 +37,85 @@ Run `npm run test:design` with Playwright Chromium available. It builds the file
 
 - **Full picker** — use the existing `@` and `$` menus in the composer when developers need to browse context, attachments or skills.
 - **Compact autocomplete** — for a single-purpose field, show matching choices directly below the input. Keep focus in the field. Use the arrow keys to move, Enter or a click to accept, Escape to dismiss and Tab to leave. In a multiline path field, replace only the active line. Allow free text and preserve other paths. A suggestion never attaches, reads or sends the file.
+
+## Contract designer
+
+Use **Agent settings → Contracts** or the command palette. Group the module, export and seed together. Give each criterion its own boundary and separate cases inside it. Reuse the compact file autocomplete, typed fields and one primary action per step. The coverage list uses dividers and explicit outcome labels. Violet identifies private knowledge and teal marks the next action.
+
+Keep compiled inputs and answers out of the displayed report. Show aggregate counts, local scope, revision and preview outcomes. Preserve the distinction between previewing a module and verifying a repair. Confirm replacement with the workspace and target visible. At 200% zoom, stack controls and wrap labels without creating a second vertical scroll area.
+
+## Recognizing files and actions
+
+A developer scanning a project tree should be able to find the implementation, the UI, the tests and the project settings before reading every suffix. Use [FDO Icons](../packages/fdo-icons/README.md) in the Project Explorer. Use the same filename resolver everywhere a file appears. Render the icon at 20 px in a normal row and check it again at 16 px in compact layouts. Keep the filename visible. A decorative image next to it has an empty alt attribute.
+
+- **Shape first.** Use the full 24-unit grid. Give each family a distinctive silhouette and use diagonal cuts from the FDO mark. Logic has an open mark, a JSX or TSX component has a split panel and a separate violet diamond, declarations have brackets, and tests have a flask. The manifest is a parcel and a lockfile is a padlock. Specialized names such as `AGENTS.md` and `render.test.tsx` take precedence over their final extension.
+- **Color reinforces meaning.** Teal and violet connect the set to FDO. A small set of supporting hues distinguishes file families. An open folder changes its front edge as well as its color. Preserve the artwork in both themes and on selected rows. Avoid CSS inversion, identical documents with tiny abbreviations, and color-only distinctions.
+- **Actions are controls.** Use a single foreground color inherited from the control. Give icon-only buttons a specific accessible name and a visible keyboard focus state. Keep the filter inside its field and clear of the input text. Don't assign destructive intent to an icon alone.
+
+Run `npm run gallery --prefix packages/fdo-icons` and open `packages/fdo-icons/gallery.html`. Compare the example project at 16 and 20 px in both themes and search for compound filenames. After editing the sources, run `npm test --prefix packages/fdo-icons` and `node scripts/generate-file-icons.cjs`. Check the generated assets with `node scripts/generate-file-icons.cjs --check`. Record source and inventory changes in `third_party`. Redistribute the standalone package with its [MIT notice](../packages/fdo-icons/LICENSE).
+
+## Context menus
+
+**Anti-pattern — an undifferentiated command list.** A menu fails this rule when it contains three or more distinct command groups with no visible boundary between them. Count the different purposes in the list. Rename, Move and Duplicate form one group. A list that runs from creating a file through organizing it to deleting it needs boundaries. A destructive command always gets its own divider, even in a shorter list.
+
+**The opposite anti-pattern is fragmenting the list.** Giving every row a card, heading or border makes it harder to scan. Use one continuous menu surface with a shared icon column, aligned verbs and a trailing column for platform shortcuts. Use a short inset divider with space on both sides at each change of purpose. Give groups accessible names. Leave visible headings out of compact menus when the verbs already make the groups clear.
+
+Use `FdoContextMenu` at the pointer and `FdoMenuSurface` inside an anchored popover. Both build on BlueprintJS v6. The single header identifies the target with its actual file or folder icon and name. Show the parent path once. Keep commands in a single scrolling region. Hide shortcut hints before they crowd a label. Use teal for hover, a visible keyboard outline for focus, and the danger color for destructive commands. An ellipsis signals a further decision. Deletion still requires confirmation.
+
+- **Explorer** groups creation, file operations and deletion. Preserve the order as availability changes. Protected targets keep unavailable actions visibly disabled.
+- **Editor** puts code and editing commands first. Keep file rename separate from symbol rename and display the appropriate shortcut.
+- **Source Control** keeps opening and comparing a file together. Discard belongs below a divider and stays hidden for staged changes.
+- **Keyboard** supports Shift+F10 and the context-menu key. Focus starts on the first enabled command. Up and Down wrap, Home and End jump, and typing locates a command. Enter or Space activates it. Escape closes without executing. Return focus to the invoking control unless an action opens a new surface.
+
+Verify long filenames, protected files, narrow windows, dense menus near a viewport edge, keyboard-only invocation, cancellation and focus handoff. Keep the menu in the scheme of its owning surface.
+
+## Contextual guidance
+
+Use `FdoGuidance` for Smart Mode previews, selection guidance and shortcut hints. Keep the title and values in the local foreground color. Use the body token for labels and express intent with the icon, subtle tint and border. Separate three or more facts into named rows. At narrow widths stack each label above its value. The note can update while the developer types without announcing every keystroke.
+
+Hard-coded dark fills, lowered opacity on small text and inherited Blueprint intent colors on tinted backgrounds are anti-patterns. Test both themes inside a dark editor. Require at least 4.5∶1 for the title, labels and values and 3∶1 for the meaningful icon. See the [light](assets/adaptive-repair/smart-mode-light.png) and [dark](assets/adaptive-repair/smart-mode-dark.png) samples.
+
+## Confirmations
+
+Use `FdoConfirmation` for a consequential choice. It uses BlueprintJS v6 through `FdoDialog` for the portal and keyboard behavior. Give the heading, explanation and footer distinct spacing. Explain which workspace or file will change, what will be lost and what remains. Give the confirmation button a precise verb. Reserve the danger treatment for destructive actions.
+
+For **Reset workspace conversation**, pair a speech bubble with a reset arrow. A generic trash can suggests deleting the workspace. For a manifest edit, use a file symbol and identify the proposed change. Avoid unstyled alerts and ambiguous **OK** buttons.
+
+The alert dialog announces its heading and description. Start focus on **Cancel**, keep Tab inside the dialog, let Escape cancel and return focus to the trigger. An outside click must never approve the action. Stack actions when space is tight. Test cancellation and confirmation with a keyboard in the owning window.
+
+## Conversation navigation
+
+Show **Jump to latest** only while there is content below the reader, beyond the 24 px follow threshold. Hide the entire control when the transcript fits or the reader catches up, including during active work. The execution monitor still shows progress. A floating control with no destination, one that creates its own overflow, or one that covers a fixed action is an anti-pattern.
+
+Keep the shortcut inside the transcript above the monitor or composer, with zero layout height. While working, show three teal dots. Hover reveals the arrow in the same hit area and moving away restores the dots. After work stops, show the arrow while the reader is still away. Keep the keyboard focus ring, respect reduced motion and stop the pulse for pending decisions. Enter, Space or click jumps to the latest message and focuses the transcript. Hover alone never scrolls.
+
+Keep thread markers in a left gutter beside long conversations. Use horizontal strokes of increasing length near the current request. Use teal for the current turn. Start with 24 px between marker centers, then gradually tighten the spacing after six turns or when the transcript is short. Stop at 12 px on a mouse or trackpad, leaving 10 px between strokes. Allow the rail to scroll at that minimum. Keep 24 px targets on touch devices. Never shrink the preview controls. Hover or keyboard focus opens a compact preview beside the marker. Show the request on one line, up to three lines from its own reply, and the turn position. Keep code payloads and intermediate questions out of the excerpt. An unanswered turn must never borrow the next reply.
+
+Keep the gap to the preview traversable. Click the request or press Enter on the marker to jump. Arrow keys, Home and End explore turns without moving the conversation. Tab reaches **Bookmark thread**. Space toggles it and Escape dismisses the preview and returns focus. A violet dot marks a bookmarked turn, independent of the teal current turn. Bookmarks stay with local task history and expire when the turn is removed or the conversation resets. Keep the card inside the visible transcript at 200% zoom in both windows.
+
+### Adaptive recovery
+
+Keep one evolving [repair card](../src/components/editor/RepairActivity.jsx) in Conversation. Give the action, measured checks and workspace state their own lines in a single polite status region. Place the passive timer and buttons outside it. Reserve teal for the primary action and violet for knowledge. Use words for failure, denied permission, discarded drafts and historical evidence. Never substitute a guessed percentage for measured work.
+
+Keep evidence in the existing destinations. Agent execution owns the timeline, settings explain authority, Review owns file changes, and Learning analytics links measurements to the review inbox. Group status, evidence and controls with breathing room. Give long paths and translated controls space to wrap. Preserve one reading pane and return keyboard focus to the point of entry. Avoid a second progress banner, repeated host prompts, controls that imply approval and inline evidence strings that run together.
+
+The [reference examples and test procedure](ADAPTIVE_REPAIR_EXPERIENCE.md) cover the editor, monitor and separate window.
+
+### Suggested next message
+
+After an answer, the empty composer may preview one local follow-up. Keep this text separate from the draft and exclude it from requests and saved history. **Right Arrow** or **Use** inserts editable text. **Escape** dismisses it for the turn. Tab, Shift+Tab, text composition and context pickers keep their own keyboard behavior. Never turn an approval, a pending question or text from a model into a suggested instruction.
+
+## SDK plugin surfaces
+
+Use the [component gallery](../tests/e2e/sdk-ui-components.spec.js) and its [scoped style map](../tests/fixtures/sdk-ui-gallery.cjs) as an example for sandboxed plugins. Host Blueprint styles do not cross the iframe boundary. Register the styles with the SDK's DOM collector and keep them local to the plugin root.
+
+A wall of edge-to-edge controls, unlabelled fields, exposed test counters and unstyled disclosure triangles are design anti-patterns. Use distinct surfaces for activity, preferences and actions. Retain keyboard semantics and visible focus, group secondary buttons and give the primary action a full row at narrow widths. Never repurpose internal revision markers as visible copy.
+
+Use the same starter button treatment for unstyled preview controls, deployed actions and SDK confirmations. Give adjacent controls room to wrap, use teal for the primary action and keep Cancel visually secondary. Preserve custom button classes and the plugin's layout when styling in Live UI.
+
+A white SDK notification on a dark starter and a line of touching action buttons are anti-patterns. The [blank template](../src/components/editor/utils/templates/starterStyles.js) scopes toast colors and controls to its shell. Give action feedback its own space and a readable disabled state. Test the authored result after deployment, including a full queue and automatic dismissal.
+
+See the [light gallery](assets/sdk-gallery/light.png) and [360 px dark gallery](assets/sdk-gallery/dark-narrow.png). After building FDO, regenerate both with `FDO_GALLERY_CAPTURE=1 npm run test:e2e -- tests/e2e/sdk-ui-components.spec.js --workers=1`. The fixture exercises real SDK controls. Its styles are opt-in and do not change existing plugins.
 
 ## Plugin Factory reference
 
@@ -49,6 +145,7 @@ The screenshots show isolated test workspaces and deterministic provider respons
 - **Assistant errors** — explain what happened to the failed step and whether a provider request was sent. Keep technical diagnostics in a disclosure. Distinguish input overflow from output and rate limits. A metadata refresh must not invalidate the assistant selection. Check the actual destination again before dispatch.
 - **Review context** — prioritize continuing with the current assistant. Show the last measured input, estimated allowance, reply reserve and affected file when available. Preserve the request and explicit file scope. Start with optional history and diagnostics off. Offer dependency excerpts for a repair while keeping full workspace validation. Resume saved findings only against the unchanged workspace. Editing the task starts a fresh request with automatic apply off.
 - **One-request summary** — preview the saved evidence available for summarization. Send recent validated history and saved findings only after an explicit choice. Treat the editable result as untrusted evidence. Keep the current task, source, approved file paths, SDK checks and required host instructions separate. Require acceptance before using the summary and a separate confirmation to send the coding request. Preserve prior turns. On another overflow, keep the edits, explain how to narrow further and never loop. Offer a different assistant only when one is available.
+- **Linked repair** — show **Workspace unchanged** while generating the first draft. Only a recorded workspace revision for the current attempt can support an Applied or independently corrected label. Keep the [repair actions unobstructed](assets/adaptive-repair/running-repair.png) while work is running.
 - **Saved repair** — offer **Review context** before another provider request. Keep completed files and pending developer decisions across restarts. Show the next file or question. Keep staged source in the proposal inspector, out of the conversation reply.
 - **Progress actions** — keep short labels such as **Stop summary** on one line at their natural width. Let status text wrap or move the action to the next row. Never apply a fixed toolbar width to a text action. Verify at 200% zoom.
 - **Message context** — use one picker above the Conversation composer in both layouts. Keep keyboard focus in the prompt, show the active option and use the paperclip as a shortcut to Attachments. Use violet for assigned skills, teal for workspace files and selections, and a paperclip or thumbnail for device files. Show removable chips and a local request preview. Enter accepts a highlighted item without sending a request. Keep paths and file contents out of the editable prompt unless the developer explicitly inserts text.
@@ -120,6 +217,7 @@ Import named components from [src/components/common](../src/components/common). 
 | `FdoApprovalPanel` | Keep evidence and scope next to the action bar. The caller revalidates the permission and destination. |
 | `FdoTaskStatus` | Render a text label and semantic tone. Pass the status of the owning task. |
 | `FdoMetric` | Name the measurement, period and denominator. Preserve zero and identify unavailable data. |
+| `FdoElapsedTime` | Show elapsed time without a click target or a live announcement on each tick. |
 | `FdoActivityTimer` | Supply elapsed milliseconds and a stable action label. The host owns timekeeping and the Blueprint popover. Describe the duration without announcing each tick. |
 
 Use `FdoMessageBubble` and `FdoQuestionAnswer` for full and compact turns. Use the shared section, empty state, dialog, notification and progress components for feedback. Avoid native details/summary elements and nested actions inside disclosure triggers. Keep the panel mounted to preserve edits. An uncontrolled row reads `defaultOpen` at mount and when its `resetKey` changes. A controlled row delegates state to its parent.

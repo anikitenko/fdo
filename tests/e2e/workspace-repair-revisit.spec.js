@@ -41,11 +41,13 @@ test('a late calculator finding can reopen multiple approved files through nativ
 
 async function scriptProvider(app, replies) {
         await app.evaluate((_electron, queue) => {
+            globalThis.chatBodies = [];
             globalThis.fetch = async (url, init = {}) => {
                 const address = String(url);
                 if (address === 'http://127.0.0.1:11434/api/tags') return Response.json({models: [{name: 'test-model'}]});
                 if (address === 'http://127.0.0.1:11434/api/show') return Response.json({capabilities: ['completion', 'vision']});
                 if (address !== 'http://127.0.0.1:11434/api/chat' || !queue.length) throw Error('Unexpected provider request');
+                globalThis.chatBodies.push(JSON.parse(init.body));
                 let content = queue.shift();
                 if (content === 'EXPECT_ISOLATED') {
                     if (!init.body.includes('ISOLATED SINGLE RANGE REPAIR') || init.body.includes('private-reply')) {
@@ -122,11 +124,14 @@ async function runScopeChange({source = '{}', answer, replies, extraPath = '/pac
             const batches = [], failures = [];
             let reply;
             api.on.streamError(data => { if (data.requestId === 'extend-scope') failures.push(data); });
-            api.on.streamDelta(({type,requestId,decisionId,questions}) => {
+            api.on.streamDelta(({type,requestId,decisionId,questions,questionIds}) => {
                 if (type !== 'developer-decision') return;
                 batches.push(questions);
                 reply = (async () => {
-                    const payload = {requestId, decisionId, answers: [answer || 'Custom choice']};
+                    const value = answer || 'Custom choice';
+                    const option = questions[0].options.indexOf(value);
+                    const paths = questions[0].repairPathsByOption?.[option] || (extraPath && value.includes(extraPath) ? [extraPath] : []);
+                    const payload = {requestId, decisionId, answers: [value],selections:[{id:questionIds[0],option,answer:value,paths}]};
                     const stale = await api.answerDecision({...payload, decisionId: 'stale'});
                     const accepted = cancel || !answer ? await api.cancelRequest({requestId}) : await api.answerDecision(payload);
                     const replay = await api.answerDecision(payload);
@@ -143,6 +148,7 @@ async function runScopeChange({source = '{}', answer, replies, extraPath = '/pac
             return {response, batches, acknowledgements: await reply, failures};
         },{source,answer,extraPath,resume,cancel});
         result.used = await app.evaluate(() => globalThis.__FDO_E2E_LIVE_AI_BUDGET__.used);
+        result.requests = await app.evaluate(() => globalThis.chatBodies);
         return result;
     } finally { await closeElectronApp(app); }
 }
@@ -196,4 +202,154 @@ test('exhausted edit recovery exposes one blocker without rejected payloads', as
     expect(result.failures).toHaveLength(1);
     expect(result.response.content).toBeUndefined();
     expect(JSON.stringify(result)).not.toContain('private-reply');
+});
+
+const batch = (...items) => JSON.stringify({developerDecisions: items});
+const delegated = {question: 'Which SDK method should wire the UI button?', options: ['bind()', 'attach()']};
+const inScope = {question: 'May I edit /render.tsx for the user-facing layout?', options: ['Yes', 'No']};
+const permission = {question: 'May the plugin request permission to read the clipboard?', options: ['Allow', 'Deny']};
+const normal = 'export const wired = true;';
+
+for (const item of [delegated, inScope]) {
+    test('decision gate resumes after empty correction for ' + item.question, async () => {
+        const result = await runScopeChange({replies: [batch(item), batch(), normal]});
+        expect(result.batches).toEqual([]);
+        expect(result.requests).toHaveLength(3);
+        expect(result.used).toBe(3);
+        expect(result.requests[1].format.properties.developerDecisions).toBeDefined();
+        expect(JSON.stringify(result.requests.slice(1))).not.toContain(item.question);
+        expect(result.requests[2].format).toEqual(result.requests[0].format);
+        expect(result.response.success, result.response.error).toBe(true);
+        expect(result.response.content).toContain(normal);
+    });
+}
+
+test('decision gate keeps only the real permission decision in a mixed batch and binds denial', async () => {
+    const result = await runScopeChange({answer: 'Deny', replies: [batch(delegated, permission, inScope), normal]});
+    expect(result.batches.map(items => items.map(item => item.question))).toEqual([[permission.question]]);
+    expect(result.requests).toHaveLength(2);
+    expect(result.requests[1].messages.at(-1).content).toContain('"answer":"Deny"');
+    expect(result.response.success, result.response.error).toBe(true);
+    expect(result.response.content).toContain(normal);
+    expect(result.response.addedRepairPaths || []).toEqual([]);
+});
+
+test('decision gate accepts a corrected product decision and preserves the custom answer', async () => {
+    const result = await runScopeChange({answer: 'Shift+F9', replies: [batch(delegated), choices, normal]});
+    expect(result.batches.map(items => items.map(item => item.question))).toEqual([[question.question]]);
+    expect(result.requests).toHaveLength(3);
+    expect(result.requests[2].messages.at(-1).content).toContain('Shift+F9');
+    expect(result.response.success, result.response.error).toBe(true);
+    expect(result.response.content).toContain(normal);
+});
+
+for (const [reason, replies] of [
+    ['an internal correction', [batch(delegated), batch(inScope)]],
+    ['another rejection after resuming', [batch(delegated), batch(), batch(delegated)]],
+    ['a mixed edit envelope', [batch(delegated), JSON.stringify({developerDecisions: [], edits: []})]],
+]) {
+    test('decision gate stops without applying ' + reason, async () => {
+        const result = await runScopeChange({replies});
+        expect(result.requests).toHaveLength(replies.length);
+        expect(result.used).toBe(replies.length);
+        expect(result.batches).toEqual([]);
+        expect(result.response.failure).toMatchObject({code: 'SCOPED_REPAIR_INVALID_DECISION', workspaceChanged: false});
+        expect(result.response.content).toBeUndefined();
+        expect(result.failures).toHaveLength(1);
+    });
+}
+
+test('decision gate resumes direct edits through the authorized reviewer before release', async () => {
+    const app = await launchElectronApp(electron, {isolatedUserDataDir: true,
+        env: {FDO_E2E_LIVE_AI: '1', FDO_TEST_AI_MAX_REQUESTS: '4'}});
+    try {
+        const page = await app.firstWindow();
+        await scriptProvider(app, [batch(delegated), batch(),
+            JSON.stringify({edits: [{before: 'false', after: 'true'}]}),
+            JSON.stringify({findings: [{path: '/index.ts', severity: 'warning', message: 'Confirm the default.'}]})]);
+        const {result, dialogs, released, reports} = await page.evaluate(async () => {
+            const settings = window.electron.settings.ai;
+            for (const model of ['primary', 'reviewer']) {
+                await settings.addAssistant({name: model, model, purpose: 'coding', provider: 'ollama', apiKey: '',
+                    baseUrl: 'http://127.0.0.1:11434', contextLength: 131072, defaultThinkingMode: 'off'});
+            }
+            const assistants = await settings.getAssistants();
+            const [owner, peer] = ['primary', 'reviewer'].map(name => assistants.find(a => a.name === name));
+            const pin = a => JSON.stringify([a.id, a.provider, a.model, a.baseUrl, a.accountId,
+                a.ollamaOpenAICompatible, a.awsRegion, a.awsProfile]);
+            const api = window.electron.aiCodingAgent;
+            const dialogs = [], released = [], reports = [];
+            api.on.streamDone(data => released.push(data.reviewed));
+            api.on.streamDelta(({type, requestId, decisionId, questions, comparison, report}) => {
+                if (report) reports.push(report);
+                if (type !== 'developer-decision') return;
+                dialogs.push({review: !!comparison, completed: released.length});
+                if (!comparison) return api.cancelRequest({requestId});
+                return api.answerDecision({requestId, decisionId, answers: [questions[0].options[0]]});
+            });
+            const code = 'export class Example { declareCapabilities() { return []; } }\nexport const wired = false;';
+            const manifest = {name: 'review-fixture', author: 'Test', version: '1.0.0', description: 'Routing example',
+                source: 'index.ts', main: 'dist/index.cjs', fdo: {compatibility: {fdo: '*', sdk: '*', api: '*', features: []}}};
+            const result = await api.editCode({requestId: 'review-resume', assistantId: owner.id,
+                routing: {enabled: true, primary: pin(owner), chain: [pin(peer)], mode: 'reviewer', localOnly: true},
+                code, instruction: 'Enable wiring', targetFilePath: '/index.ts', language: 'typescript',
+                reviewWorkspace: [{path: '/index.ts', content: code}, {path: '/package.json', content: JSON.stringify(manifest)}]});
+            return {result, dialogs, released, reports};
+        });
+        expect(result.success, JSON.stringify([result.error, reports])).toBe(true);
+        expect(dialogs).toEqual([{review: true, completed: 0}]);
+        expect(released).toEqual([true]);
+        expect(result.content).toContain('true');
+        const requests = await app.evaluate(() => globalThis.chatBodies);
+        expect(requests.map(r => r.model)).toEqual(['primary', 'primary', 'primary', 'reviewer']);
+        expect(requests[3].messages.at(-1).content).toContain('wired = true');
+    } finally { await closeElectronApp(app); }
+});
+
+test('decision gate resolves bare workspace symbols even under a product heading', async () => {
+    const source = 'export const bindKey = () => 1; export const wireKey = () => 2;';
+    const aliases = {question: 'Which button behavior should users see?', options: ['bindKey', 'wireKey']};
+    const result = await runScopeChange({source, extraPath: '/logic.ts', replies: [batch(aliases), batch(), normal]});
+    expect(result.response.success, result.response.error).toBe(true);
+    expect(result.batches).toEqual([]);
+    expect(result.requests).toHaveLength(3);
+    expect(result.response.content).toContain(normal);
+});
+
+const stateChoice = {question: 'Should I use React context or state for the screen?', options: []};
+for (const question of ['Should the UI confirm before deleting an account?',
+    'Should the application show an error if the clipboard API call fails?']) {
+    test('decision focus keeps the product question in a mixed IPC batch: ' + question, async () => {
+        const result = await runScopeChange({answer: 'Yes, always', replies: [
+            batch(stateChoice, {question, options: ['Yes', 'No']}), normal,
+        ]});
+        expect(result.batches.map(items => items.map(item => item.question))).toEqual([[question]]);
+        expect(result.requests).toHaveLength(2);
+        const prompt = result.requests[1].messages.at(-1).content;
+        expect(prompt).toContain(question);
+        expect(prompt).toContain('Yes, always');
+        expect(prompt).not.toContain(stateChoice.question);
+        expect(result.response.success, result.response.error).toBe(true);
+        expect(result.response.content).toContain(normal);
+        expect(result.response.addedRepairPaths || []).toEqual([]);
+    });
+}
+
+test('decision focus uses one correction for delegated screen state and resumes normal output', async () => {
+    const result = await runScopeChange({replies: [batch(stateChoice), batch(), normal]});
+    expect(result.batches).toEqual([]);
+    expect(result.requests).toHaveLength(3);
+    expect(result.requests[1].format.properties.developerDecisions).toBeDefined();
+    expect(result.requests[2].format).toEqual(result.requests[0].format);
+    expect(result.response.success, result.response.error).toBe(true);
+    expect(result.response.content).toContain(normal);
+});
+
+test('decision focus stops after a second mechanism choice without accepting the draft', async () => {
+    const repeated = {question: 'Should the screen use a shared store or component state?', options: []};
+    const result = await runScopeChange({replies: [batch(stateChoice), batch(repeated)]});
+    expect(result.batches).toEqual([]);
+    expect(result.requests).toHaveLength(2);
+    expect(result.response.failure).toMatchObject({code: 'SCOPED_REPAIR_INVALID_DECISION', workspaceChanged: false});
+    expect(result.response.content).toBeUndefined();
 });

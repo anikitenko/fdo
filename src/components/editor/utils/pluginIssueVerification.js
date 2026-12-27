@@ -280,6 +280,12 @@ function emptySession(issue, extras = {}) {
     };
 }
 
+// A session without a proposal also starts in 'corrected'. Only the
+// recorded workspace revision distinguishes a real correction from startup.
+export function hasRecordedChange(session) {
+    return !!session?.appliedFingerprint && ['applied', 'corrected'].includes(session.proposalState);
+}
+
 export function closureBlockers(session, {issue, workspaceFingerprint} = {}) {
     const missing = [];
     if (!session) return ['Open Review for this issue before verifying.'];
@@ -453,7 +459,8 @@ export function createPluginIssueVerificationController({
             const proposalChanged = Boolean(incomingProposal
                 && proposalSignature(incomingProposal) !== proposalSignature(session.proposal));
             const startNewAttempt = Boolean(saved && (attemptChanged
-                || (proposalChanged && session.proposalState !== 'proposed' && issue.status === 'needs_review')));
+                || (proposalChanged && session.proposalState !== 'proposed' && session.proposalState !== 'discarded' &&
+                    issue.status === 'needs_review')));
             if (saved && (saved.issueRevision !== issue.revision || (saved.appliedFingerprint &&
                 saved.appliedFingerprint !== baselineFingerprint))) {
                 markChecksStale(session, 'The issue or workspace changed. Recheck the current revision.');
@@ -561,7 +568,8 @@ export function createPluginIssueVerificationController({
         },
         applyProposal({issue} = {}) {
             if (issue) currentIssue = issue;
-            if (!active?.proposal?.length) return {ok: false, error: 'No proposal is available to apply.'};
+            if (!active?.proposal?.length || active.proposalState !== 'proposed')
+                return {ok:false, writeAuthority:false, error:'No proposal is available to apply.'};
             const check = this.revalidate(active.baselineFingerprint);
             if (!check.ok) {
                 active.proposalState = 'proposed';
@@ -589,6 +597,12 @@ export function createPluginIssueVerificationController({
         recordApplied({issue, files} = {}) {
             if (issue) currentIssue = issue;
             if (!active) return {ok: false, error: 'Open Review before recording an apply.'};
+            const applied = files || localWorkspace.files();
+            if (active.proposalState !== 'proposed' || !active.proposal?.length ||
+                active.proposal.some(file=>!applied.some(item=>normalizePath(item.path)===normalizePath(file.path) &&
+                    item.content===file.content))) {
+                return {ok:false, writeAuthority:false, error:'The applied files do not match the reviewed proposal.'};
+            }
             if (files) this.setFiles(files);
             markChecksStale(active, 'Applying a change requires fresh evidence.');
             active.proposalState = 'applied';

@@ -123,3 +123,26 @@ export function withDistinctTitles(records) {
     }
     return result;
 }
+
+// A preview is plain text. Never render markdown, link targets or proposed files
+// in the navigation rail. A clarification is part of its enclosing turn.
+export function conversationPreviews(messages, threadId, fileReplies) {
+    const turns = [];
+    let pending;
+    for (const [index, message] of messages.entries()) {
+        if (message.taskOnly) continue;
+        if (message.role === 'user') {
+            pending = {id: threadId(index), index, title: taskName(message.content) || 'Workspace task',
+                bookmarked: !!message.bookmarked};
+            turns.push(pending);
+        } else if (message.role === 'assistant' && pending) {
+            pending.answer = fileReplies.has(message) ? 'Workspace files · View response' :
+                maskPromptSecrets(message.content).split(/\x60{3}|~~~|<{7}\s*SEARCH/, 1)[0]
+                    .replace(/!?\[([^\]]*)\]\([^)]+\)/g, '$1')
+                    .replace(/^\s*(?:#{1,6}|[-*>])\s+/gm, '')
+                    .replace(/\*\*|\x60/g, '').replace(/\s+/g, ' ').trim().slice(0, 280) || 'View response';
+            pending = null;
+        }
+    }
+    return turns;
+}

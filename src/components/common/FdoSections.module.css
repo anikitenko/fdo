@@ -33,7 +33,9 @@
     padding: 16px;
     margin-block: 10px;
     color: var(--fdo-ink);
-    font: 13px/1.45 var(--fdo-font);
+    font: var(--fdo-text);
+    min-width: 0;
+    box-sizing: border-box;
 }
 .symbol {
     flex: none;
@@ -48,7 +50,55 @@
 .copy { min-width: 0; overflow-wrap: anywhere; }
 .copy > :is(h2, h3) { margin: 0; color: inherit; font: inherit; font-weight: 600; }
 .description { margin-top: 3px; max-width: 68ch; }
-.next { margin-top: 11px; }
+.next {
+    display: flex;
+    flex-wrap: wrap;
+    gap: var(--fdo-space-2);
+    margin-top: var(--fdo-space-3);
+}
+.next > * { max-width: 100%; min-width: 0; }
+.empty[data-empty="setup"] {
+    align-self: center;
+    width: min(100%, 540px);
+    padding: clamp(16px, 5%, 32px);
+    flex-direction: column;
+    background: linear-gradient(130deg, color-mix(in srgb, var(--fdo-tint) 50%, var(--fdo-bg)), var(--fdo-bg) 60%);
+    container-type: inline-size;
+}
+.empty[data-empty="setup"] .symbol { width: 48px; height: 48px; background: none; }
+.empty[data-empty="setup"] .copy > :first-child { font: var(--fdo-title); }
+.empty[data-empty="setup"] .description { margin-top: 8px; font: var(--fdo-text); }
+.empty[data-empty="setup"] .next { margin-top: var(--fdo-space-4); }
+@container (max-width: 330px) {
+    .empty[data-empty="setup"] .next > * { width: 100%; }
+}
+.empty:is([data-empty="list"], [data-empty="search"], [data-empty="select"]) {
+    gap: var(--fdo-space-2);
+    margin: 0;
+    padding: 12px 0;
+    background: transparent;
+    border: none;
+    border-radius: 0;
+}
+.empty:is([data-empty="list"], [data-empty="select"]) .symbol {
+    width: 20px;
+    height: 20px;
+    background: none;
+    color: var(--fdo-muted);
+}
+.empty[data-empty="search"] .symbol {
+    height: 28px;
+    width: 28px;
+    background: var(--fdo-rail);
+    color: var(--fdo-muted);
+}
+.empty[data-empty="select"] {
+    padding: 8px 10px;
+    border-radius: var(--fdo-radius);
+    background: var(--fdo-rail);
+    color: var(--fdo-body);
+}
+.empty[data-empty="select"] .copy > strong { font-weight: 500; }
 .approval {
     margin-top: 14px;
     padding-top: 12px;

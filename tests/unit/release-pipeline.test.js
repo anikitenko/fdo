@@ -159,6 +159,16 @@ test('publishes only after every asset uploads; failed uploads leave an unpublis
     const immutable=fakeApi({published:true});await expect(publish({repository:'owner/repo',version:'1.0.0-rc.1',commit,directory,api:immutable.api,isAncestor:()=>true,history:()=>[]})).rejects.toThrow('already published');
     expect(immutable.state.calls.every(call=>call.method==='GET')).toBe(true);
 });
+test('App UI runs on main pushes and PR synchronization without separate feature pushes', () => {
+    const workflow=yaml.load(fs.readFileSync('.github/workflows/editor_ui_tests.yml','utf8'));
+    const ignored=['website/**','scripts/website/**','.github/workflows/website.yml','examples/workshop/**'];
+    expect(workflow.on.push).toEqual({branches:['main'],'paths-ignore':ignored});
+    // Without a types filter, pull_request includes synchronize by default.
+    expect(workflow.on.pull_request).toEqual({'paths-ignore':ignored});
+    for (const trigger of ['merge_group','workflow_dispatch','workflow_call','schedule'])
+        expect(workflow.on).toHaveProperty(trigger);
+    expect(workflow.jobs.required.name).toBe('App UI Required');
+});
 test('workflow contracts gate publication and freeze action versions', () => {
     const workflow=yaml.load(fs.readFileSync('.github/workflows/release_matrix.yml','utf8'));
     expect(workflow.permissions).toEqual({contents:'read'});

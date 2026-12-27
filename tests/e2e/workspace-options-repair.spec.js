@@ -7,6 +7,10 @@ const optionsFixture = {label: 'incomplete options', expectedDiagnostic: 'requir
     replies: [{content: JSON.stringify({path: '/index.ts', lines: corrected.split('\n')})}]};
 
 const recorded = require('../fixtures/ai/workspace-unchanged-return-repair.json');
+const installedTypes = require('node:fs').readFileSync(require('node:path').join(__dirname,
+    '../../node_modules/@anikitenko/fdo-sdk/dist/@types/types.d.ts'), 'utf8');
+const returnDeclaration = installedTypes.match(/export type RenderOnLoadModule = \{[^}]+};/)[0];
+const nestedDeclaration = installedTypes.match(/export type RenderOnLoadHint = \{[^}]+};/)[0];
 const recordedSource = recorded.files['/index.ts'];
 const recordedCorrected = recordedSource.replace('renderOnLoad(): string', 'renderOnLoad()');
 const returnFixture = {label: 'unchanged return-type repair', expectedDiagnostic: "Type 'RenderOnLoadModule' is not assignable to type 'string'",
@@ -102,8 +106,10 @@ for (const provider of ['openai', 'anthropic', 'cloudflare', 'ollama', 'gemini',
                     ...(provider === 'cloudflare' ? {accountId: 'a'.repeat(32)} : {}),
                     ...(provider === 'ollama' ? {baseUrl: 'http://127.0.0.1:11434', contextLength: 32768} : {})});
                 const assistant = (await window.electron.settings.ai.getAssistants()).find(item => item.name === 'Targeted repair');
-                return window.electron.aiCodingAgent.planCode(window.__withReviewedWorkspace({requestId: 'targeted-repair', assistantId: assistant.id,
-                    prompt: fixture.prompt, workspaceFiles: fixture.workspaceFiles, repairPaths: ['/index.ts']}));
+                const request = {requestId: 'targeted-repair', assistantId: assistant.id, prompt: fixture.prompt,
+                    workspaceFiles: fixture.workspaceFiles, repairPaths: ['/index.ts']};
+                return window.electron.aiCodingAgent.planCode(fixture.label === 'unchanged return-type repair'
+                    ? request : window.__withReviewedWorkspace(request));
             }, {provider, model, fixture});
             const validation = await app.evaluate(() => (globalThis.__FDO_E2E_CODING_LIFECYCLE__ || [])
                 .filter(event => event.event === 'workspace-file-validation'));
@@ -112,9 +118,40 @@ for (const provider of ['openai', 'anthropic', 'cloudflare', 'ollama', 'gemini',
             expect(result.content).toContain(fixture.corrected.trim());
             const calls = await app.evaluate(() => globalThis.__optionsRequests);
             expect(calls).toHaveLength(2);
+            const evidenceSelections = fixture === returnFixture
+                ? await app.evaluate(() => (globalThis.__FDO_E2E_CODING_LIFECYCLE__ || [])
+                    .filter(event => event.event === 'sdk-evidence-selection')) : [];
+            if (fixture === returnFixture) {
+                expect(evidenceSelections).toHaveLength(2);
+                for (const selection of evidenceSelections) {
+                    expect(selection.ok).toBe(true);
+                    expect(selection.selectedContracts).toContain('sym:.:RenderOnLoadModule');
+                    if (provider === 'ollama') {
+                        expect(selection.beforeEstimatedInputTokens).toBeGreaterThan(selection.afterEstimatedInputTokens);
+                        expect(selection.afterEstimatedTotalTokens).toBeLessThanOrEqual(selection.contextTokens);
+                    }
+                }
+            }
             for (const call of calls) {
                 expect(JSON.stringify(call)).toContain('INSTALLED SDK EVIDENCE FOR /index.ts');
-                expect(JSON.stringify(call)).toContain('SDK evidence:');
+                if (fixture === returnFixture) {
+                    expect(JSON.stringify(call)).toContain('SDK CONTRACT BEGIN: sym:.:RenderOnLoadModule');
+                    expect(JSON.stringify(call)).toContain('symbol: RenderOnLoadModule;');
+                    expect(JSON.stringify(call)).toContain(JSON.stringify(returnDeclaration).slice(1, -1));
+                    expect(JSON.stringify(call)).toContain(JSON.stringify(nestedDeclaration).slice(1, -1));
+                    if (provider === 'ollama') {
+                        expect(call.options).toMatchObject({num_ctx: 32768, num_predict: 6144});
+                        expect(Math.ceil(Buffer.byteLength(JSON.stringify(call)) / 3) + 6144).toBeLessThanOrEqual(32768);
+                        expect(JSON.stringify(call)).not.toContain('SDK CONTRACT BEGIN: sym:.:FDO_SDK');
+                        expect(JSON.stringify(call)).not.toContain('SDK CONTRACT BEGIN: sym:.:PluginRegistry');
+                    }
+                }
+            }
+            if (fixture === returnFixture && provider === 'ollama') {
+                expect(await app.evaluate(() => globalThis.__nativeProviderRequests.filter(url => url.endsWith('/api/chat')))).toHaveLength(2);
+                console.log('SDK evidence selection observed', JSON.stringify(evidenceSelections.map(({step, selectedContracts,
+                    omittedContracts, beforeEstimatedInputTokens, afterEstimatedInputTokens, responseTokens, contextTokens}) => ({step,
+                    selectedContracts, omittedContracts, beforeEstimatedInputTokens, afterEstimatedInputTokens, responseTokens, contextTokens}))));
             }
             expect(JSON.stringify(calls[1])).toContain(fixture.expectedDiagnostic);
             expect(await app.evaluate(() => globalThis.__FDO_E2E_LIVE_AI_BUDGET__.used)).toBe(setupRequests + 2);

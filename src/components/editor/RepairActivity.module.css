@@ -1,0 +1,43 @@
+.card {
+    composes: tokens from "../common/FdoTokens.module.css";
+    display: grid;
+    grid-template-columns: minmax(0,1fr);
+    align-content: start;
+    gap: var(--fdo-space-3);
+    min-inline-size: 0;
+    padding: clamp(12px, 3%, 16px);
+    background: var(--fdo-entry);
+    color: var(--fdo-ink);
+    border: 1px solid var(--fdo-line);
+    border-radius: var(--fdo-radius-panel);
+    font: var(--fdo-text);
+    overflow-wrap: anywhere;
+    container-type: inline-size;
+    scroll-margin-block-start: 4rem;
+}
+.header, .label {
+    display: flex;
+    align-items: center;
+    gap: var(--fdo-space-2);
+    flex-wrap: wrap;
+}
+.header { justify-content: space-between; }
+.header time { color: var(--fdo-muted); font-variant-numeric: tabular-nums; }
+.label { color: var(--fdo-accent); font-weight: 600; }
+.title { font: var(--fdo-heading); min-width: 0; }
+.status {
+    display: grid;
+    gap: var(--fdo-space-1);
+    background: var(--fdo-rail);
+    border-radius: var(--fdo-radius);
+    padding: var(--fdo-space-3);
+    font: var(--fdo-caption);
+    color: var(--fdo-muted);
+}
+.status > :first-child { font: var(--fdo-text); font-weight: 600; color: var(--fdo-ink); }
+.card p { margin: 0; }
+.card button { white-space: normal; max-inline-size: 100%; }
+.card ol { padding-inline-start: var(--fdo-space-4); }
+@container (width < 320px) {
+    .card button { width: 100%; }
+}

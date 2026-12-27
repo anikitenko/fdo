@@ -3,7 +3,26 @@ import {fingerprintWorkspaceFiles} from './workspaceFingerprint';
 
 // Session-only. A failed staged candidate is relevant to its unchanged base.
 // Never run tests as a side effect of opening an inspector.
-let last;
+let last, baseline;
+
+// Keep the last explicit workspace execution separate from candidate signals.
+// Only case identities and outcomes cross the local checkpoint boundary.
+export function testOutcomes(result) {
+    if (result?.skipped || result?.runnerUnavailable || !Array.isArray(result?.results)) return [];
+    return result.results.map(row=>({file:row?.file, name:row?.name, passed:row?.passed,
+        skipped:!!row?.skipped, todo:!!row?.todo}));
+}
+
+export function recordWorkspaceTests(workspace, files, result) {
+    baseline = {workspace, revision:fingerprintWorkspaceFiles(files), results:testOutcomes(result)};
+    return recordTestSignals(workspace, files, result);
+}
+
+export function workspaceTestBaseline(workspace, files) {
+    return baseline && workspace && baseline.workspace === workspace && baseline.revision === fingerprintWorkspaceFiles(files)
+        ? baseline.results : undefined;
+}
+
 export function recordTestSignals(workspace, files, result) {
     if (!workspace || !Array.isArray(result?.results) || result.skipped) return [];
     const paths = new Set(files.map(file => file.path));

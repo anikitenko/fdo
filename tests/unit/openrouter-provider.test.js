@@ -1,8 +1,12 @@
 /** @jest-environment node */
 import AiProviderClient from '../../src/utils/ai/providers/aiProviderClient';
 import {consume} from '../helpers/aiProviderWire';
-import {listOpenRouterModels, inspectOpenRouterModel, OPENROUTER_BASE_URL} from '../../src/utils/ai/providers/openRouterProvider.cjs';
-import {readLiveAiConfig, preflightLiveAi} from '../../scripts/lib/live-ai-config.cjs';
+import {
+    inspectOpenRouterModel,
+    listOpenRouterModels,
+    OPENROUTER_BASE_URL
+} from '../../src/utils/ai/providers/openRouterProvider.cjs';
+import {preflightLiveAi, readLiveAiConfig} from '../../scripts/lib/live-ai-config.cjs';
 import {codingFirstResponseTimeoutMs} from '../../src/utils/ai/generation/codingRequestPolicy.cjs';
 import {AI_INSTRUCTION_PROVIDERS} from '../../src/utils/ai/assistant/aiProviderInstructions';
 import {estimateCost} from '../../src/utils/ai/billing/pricing';
@@ -66,6 +70,12 @@ test('OpenRouter preflight, listing and vision checks are metadata-only', async 
     ]);
     // The public catalog needs no key, so Settings can populate before key entry.
     await expect(listOpenRouterModels('', {fetchImpl})).resolves.toHaveLength(2);
+    const tieredModels = await listOpenRouterModels(options.apiKey, {fetchImpl, includePaid: true});
+    expect(tieredModels.map(({value, free}) => ({value, free}))).toEqual([
+        {value: 'deepseek/deepseek-chat-v3:free', free: true},
+        {value: 'openrouter/free', free: true},
+        {value: 'some/paid-model', free: false},
+    ]);
     await expect(listOpenRouterModels(options.apiKey, {fetchImpl: async () => Response.json({data: [{id: 'a/paid'}]})}))
         .rejects.toThrow('no free chat-capable models');
 
@@ -542,8 +552,7 @@ test.each([undefined, {supportedParameters: []}])('guide proposal schema reaches
         files: [{path: '/SKILL.md'}, {path: '/index.ts'}, {path: '/inspect.test.ts'}], fingerprint: 'a'.repeat(64),
         validateSection: () => [], validateFile: () => [], assertActive: () => {}, assertBudget: () => {}, onStage: () => {},
         request: async ({prompt, responseSchema, maxOutputTokens}) => {
-            const response = await client.chat(prompt, {responseSchema, max_tokens: maxOutputTokens});
-            return response;
+            return await client.chat(prompt, {responseSchema, max_tokens: maxOutputTokens});
         },
     });
     expect(guide).toContain('## Acceptance criteria');

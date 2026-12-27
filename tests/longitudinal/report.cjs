@@ -127,4 +127,4 @@ function markdown(summary) {
     lines.push('', 'See report.json for results by family, repeat, adapter and condition, including abstention, corrections, preference agreement, invalidation and resources per success.');
     return lines.join('\n') + '\n';
 }
-module.exports = {report, markdown};
+module.exports = {report, markdown, contrast};

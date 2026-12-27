@@ -2,6 +2,8 @@
 
 FDO keeps one active task per editor workspace, Chat with AI session or installed plugin. A task belongs to its caller. Opening a task does not start a model request, authorize a file change or make another caller’s history available.
 
+See [Adaptive repair](AI_GATEWAY_ADAPTIVE_REPAIR.md) for the observation contract, dependency order and offline checks.
+
 ## How the desktop Gateway works
 
 [Explore the diagram on the FDO website](https://fdo.alexvwan.me/ai-coding.html#ai-gateway) · [Response formats and recovery limits](AI_CODING_AGENT.md#fdo-ai-gateway-response-protocol) · [Implementation epic #66](https://github.com/anikitenko/fdo/issues/66)
@@ -124,17 +126,23 @@ Open AI Coding Assistant in the same workspace. Expand **Inspect task and propos
 * **Recover request** copies the original prompt into the composer. Review and submit it as a new operation, with fresh permissions and budget. **Discard saved repair** removes local task data and leaves workspace files untouched.
 * Stop cancels work in progress. Resuming requires a new explicit action. A changed source, switched snapshot or incompatible host blocks reuse. After an interruption at the write boundary, inspect the workspace and its recovery snapshot before starting over. FDO will not replay that write.
 
-This covers scoped workspace repairs, including the provider repair step in Review & Repair, and whole-file Fix requests, including Smart requests routed to Fix. Selected fragments, image attachments and open-ended conversations are outside automatic repair recovery. Existing generation checkpoints are separate. Starting another checkpointed repair in the same workspace replaces its previous proposal.
+This covers scoped workspace repairs, including the provider repair step in Review & Repair, and whole-file Fix requests, including Smart requests routed to Fix. Selected fragments, image attachments and open-ended conversations are outside automatic repair recovery. Generation checkpoints are separate. A new standalone repair replaces the preceding standalone proposal.
+
+Open a linked repair from its issue. Each attempt keeps its own checkpoint, dispatch accounting and candidate history when you switch tasks. The desktop identifies the workspace from the editor window. Its detached assistant shares that binding. Opening a fresh draft with the same name starts a separate workspace generation.
+
+**Pause** lets the current linked repair step settle. A returned draft stays in its checkpoint for validation. **Resume** checks the workspace and permissions again. A correction uses the remaining allowance. An uncertain request keeps its reservation and requires explicit confirmation before another send. Switching issues, detaching the assistant or reloading the editor does not restore the allowance.
+
+Answer each linked question in turn. **Next question** saves the partial answers locally. Confirm any additional files separately. **Submit answers** sends the complete set to the desktop for acceptance. After an interruption, reopen the issue to review matching partial answers and reconfirm any file additions.
 
 ## Local record
 
-Version 1 records live in the desktop user data directory under `core-gateway/tasks`. Keys are hashed per caller. The host writes a private temporary file, flushes it and atomically replaces the previous record. A checksum detects corruption. Expired records are rejected after seven days without updates and removed on access or when the store next opens. Each record is limited to 8 MiB. Complete editor proposals are removed after their workspace snapshot is saved.
+Version 1 records live in the desktop user data directory under `core-gateway/tasks`. Keys are hashed per caller. The host writes a private temporary file, flushes it and atomically replaces the previous record. A checksum detects corruption. Each record is limited to 8 MiB. After seven days without updates the host removes expired contents on access or when the store next opens. Retired and expired linked attempts leave a small marker so reopening them cannot renew the budget. An older workspace-wide linked checkpoint moves to its attempt key only when the bound issue store confirms ownership. A workspace name alone cannot recover an unbound legacy proposal.
 
 Records contain the filtered task text, source hashes, findings, decisions, approved paths, replacement content for proposed files, progress and recovery reservations. They exclude assistant configuration, credentials from provider settings, raw streams and unrelated source files. Common credential formats are rejected. Local files can contain sensitive source and user text. Do not paste secrets. Recovery dispatches are reserved before sending, so interruption or switching provider does not replenish the retry budget.
 
 ## Prompt privacy
 
-FDO replaces recognized credentials with `[FDO_REDACTED]` on the desktop before a prompt reaches an AI provider. The filter covers common API keys, authorization headers, password assignments, private keys, signed tokens and credentials in URLs. It also checks text assembled from history, source context, developer answers and retries. It runs for direct API calls, Codex CLI and Gemini CLI. Transport authentication is separate.
+FDO replaces recognized credentials with `[FDO_REDACTED]` on the desktop before a prompt reaches an AI provider. The filter covers common API keys, authorization headers, password assignments, private keys, signed tokens and credentials in URLs. It also checks text assembled from history, source context, developer answers and retries. It runs for direct API calls and Codex CLI. Transport authentication is separate.
 
 New Chat messages and saved task requests retain the filtered text. Recovering a request does not restore masked values. The editor keeps the original workspace for exact matching and rejects proposed replacements containing the mask. Reference credentials through the SDK secret store.
 
@@ -358,6 +366,8 @@ Phase 24 adds two versioned read contracts to the same **Engineering library** c
 | In-flight read sharing v1 | Replace account-only memoization with a per-client map of in-flight GETs. Use the full tuple of tenant, account, region, window start and end, and canonical filter string. Return an immutable scalar. Evict successes and failures. Each caller can cancel its own wait. | Persistent caching, mutable results, missing or additional identity fields, ambiguous ownership or different freshness rules. Cancelling one caller must leave other waiters intact. |
 
 **Required evidence.** The [supported TypeScript modules and named tests](../src/utils/persistence/readExamples.js) specify the exact code shapes. The host compares parsed syntax for one changed module and its existing sibling test. The exported function can have another name if the test imports that same function. Register the test in the current SDK-stamped `/SKILL.md` acceptance criteria. Both the pre-existing test and its assertions must remain intact. The applied snapshot needs passing types, suite and named acceptance checks. Its validation must match both the approved claim and the callback digest. A name match, generic test pass or model explanation cannot establish that link.
+
+For verified linked repairs the host records the assigned skill revisions at dispatch and binds them to the measured candidate and Review revision. Assignment order does not matter. A changed, added or removed assignment excludes the lesson from transfer and strategy ranking. Reopening the issue also revokes eligibility. Local history follows the existing retention settings. Older records without generation evidence cannot supply verified lessons. Sharing still requires review, subscription and explicit permission.
 
 The receiver needs the corresponding faulty operation, matching test contract and compatible guides, dependencies, host, SDK, API, policy and assigned skills. The matcher parses unsaved files without evaluating them. It does not infer retry semantics from a provider name or try to recognize arbitrary SDK clients. Unsupported implementations stay private. The two new patterns use v2 grants that pin the contract and reviewed wording. Existing v1 timer and pagination approvals keep their original meaning.
 

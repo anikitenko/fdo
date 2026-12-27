@@ -1,0 +1,1719 @@
+{
+  "version": 1,
+  "fingerprint": "a42f0f039ae4380475a46bfb769a4f92f40a8064508ce0297f5b5f4a2c88065a",
+  "results": [
+    {
+      "route": "offline",
+      "families": [
+        0,
+        1,
+        2,
+        3
+      ],
+      "calls": 200,
+      "localDistractorCalls": 32,
+      "training": [
+        {
+          "family": 0,
+          "variant": 0,
+          "calls": 1,
+          "status": "pass"
+        },
+        {
+          "family": 0,
+          "variant": 1,
+          "calls": 1,
+          "status": "pass"
+        },
+        {
+          "family": 1,
+          "variant": 0,
+          "calls": 1,
+          "status": "pass"
+        },
+        {
+          "family": 1,
+          "variant": 1,
+          "calls": 1,
+          "status": "pass"
+        },
+        {
+          "family": 2,
+          "variant": 0,
+          "calls": 1,
+          "status": "pass"
+        },
+        {
+          "family": 2,
+          "variant": 1,
+          "calls": 1,
+          "status": "pass"
+        },
+        {
+          "family": 3,
+          "variant": 0,
+          "calls": 1,
+          "status": "pass"
+        },
+        {
+          "family": 3,
+          "variant": 1,
+          "calls": 1,
+          "status": "pass"
+        }
+      ],
+      "transport": [],
+      "checkpoints": [
+        {
+          "gap": 0,
+          "days": 0,
+          "recalled": 8,
+          "totals": {
+            "context": {
+              "passAt1": 0.25,
+              "finalSuccessAtN": 0.25,
+              "totalRequests": 8,
+              "meanRequests": 1
+            },
+            "recovery": {
+              "passAt1": 0.25,
+              "finalSuccessAtN": 0.25,
+              "totalRequests": 8,
+              "meanRequests": 1
+            },
+            "learning": {
+              "passAt1": 0.25,
+              "finalSuccessAtN": 0.25,
+              "totalRequests": 8,
+              "meanRequests": 1
+            },
+            "forgotten": {
+              "passAt1": 0.25,
+              "finalSuccessAtN": 0.25,
+              "totalRequests": 8,
+              "meanRequests": 1
+            }
+          },
+          "vsRecovery": {
+            "passAt1": 0,
+            "finalSuccessAtN": 0,
+            "meanRequests": 0,
+            "wins": 0,
+            "losses": 0
+          },
+          "vsForgotten": {
+            "passAt1": 0,
+            "finalSuccessAtN": 0,
+            "meanRequests": 0,
+            "wins": 0,
+            "losses": 0
+          },
+          "both": {
+            "context": 0,
+            "recovery": 0,
+            "learning": 0,
+            "forgotten": 0
+          },
+          "trials": [
+            {
+              "family": 0,
+              "variant": 0,
+              "recalled": true,
+              "full": 0,
+              "count": 1,
+              "outcomes": {
+                "context": "state invariant",
+                "recovery": "state invariant",
+                "learning": "state invariant",
+                "forgotten": "state invariant"
+              }
+            },
+            {
+              "family": 0,
+              "variant": 1,
+              "recalled": true,
+              "full": 0,
+              "count": 1,
+              "outcomes": {
+                "learning": "state invariant",
+                "forgotten": "state invariant",
+                "context": "state invariant",
+                "recovery": "state invariant"
+              }
+            },
+            {
+              "family": 1,
+              "variant": 0,
+              "recalled": true,
+              "full": 0,
+              "count": 1,
+              "outcomes": {
+                "recovery": "pass",
+                "learning": "pass",
+                "forgotten": "pass",
+                "context": "pass"
+              }
+            },
+            {
+              "family": 1,
+              "variant": 1,
+              "recalled": true,
+              "full": 0,
+              "count": 1,
+              "outcomes": {
+                "forgotten": "output contract",
+                "context": "output contract",
+                "recovery": "output contract",
+                "learning": "output contract"
+              }
+            },
+            {
+              "family": 2,
+              "variant": 0,
+              "recalled": true,
+              "full": 0,
+              "count": 1,
+              "outcomes": {
+                "learning": "output contract",
+                "forgotten": "output contract",
+                "context": "output contract",
+                "recovery": "output contract"
+              }
+            },
+            {
+              "family": 2,
+              "variant": 1,
+              "recalled": true,
+              "full": 0,
+              "count": 1,
+              "outcomes": {
+                "context": "output contract",
+                "recovery": "output contract",
+                "learning": "output contract",
+                "forgotten": "output contract"
+              }
+            },
+            {
+              "family": 3,
+              "variant": 0,
+              "recalled": true,
+              "full": 0,
+              "count": 1,
+              "outcomes": {
+                "forgotten": "pass",
+                "context": "pass",
+                "recovery": "pass",
+                "learning": "pass"
+              }
+            },
+            {
+              "family": 3,
+              "variant": 1,
+              "recalled": true,
+              "full": 0,
+              "count": 1,
+              "outcomes": {
+                "recovery": "output contract",
+                "learning": "output contract",
+                "forgotten": "output contract",
+                "context": "output contract"
+              }
+            }
+          ]
+        },
+        {
+          "gap": 10,
+          "days": 0,
+          "recalled": 8,
+          "totals": {
+            "context": {
+              "passAt1": 0.25,
+              "finalSuccessAtN": 0.25,
+              "totalRequests": 8,
+              "meanRequests": 1
+            },
+            "recovery": {
+              "passAt1": 0.25,
+              "finalSuccessAtN": 0.25,
+              "totalRequests": 8,
+              "meanRequests": 1
+            },
+            "learning": {
+              "passAt1": 0.25,
+              "finalSuccessAtN": 0.25,
+              "totalRequests": 8,
+              "meanRequests": 1
+            },
+            "forgotten": {
+              "passAt1": 0.25,
+              "finalSuccessAtN": 0.25,
+              "totalRequests": 8,
+              "meanRequests": 1
+            }
+          },
+          "vsRecovery": {
+            "passAt1": 0,
+            "finalSuccessAtN": 0,
+            "meanRequests": 0,
+            "wins": 0,
+            "losses": 0
+          },
+          "vsForgotten": {
+            "passAt1": 0,
+            "finalSuccessAtN": 0,
+            "meanRequests": 0,
+            "wins": 0,
+            "losses": 0
+          },
+          "both": {
+            "context": 0,
+            "recovery": 0,
+            "learning": 0,
+            "forgotten": 0
+          },
+          "trials": [
+            {
+              "family": 0,
+              "variant": 0,
+              "recalled": true,
+              "full": 0,
+              "count": 11,
+              "outcomes": {
+                "recovery": "state invariant",
+                "learning": "state invariant",
+                "forgotten": "state invariant",
+                "context": "state invariant"
+              }
+            },
+            {
+              "family": 0,
+              "variant": 1,
+              "recalled": true,
+              "full": 0,
+              "count": 11,
+              "outcomes": {
+                "forgotten": "state invariant",
+                "context": "state invariant",
+                "recovery": "state invariant",
+                "learning": "state invariant"
+              }
+            },
+            {
+              "family": 1,
+              "variant": 0,
+              "recalled": true,
+              "full": 0,
+              "count": 11,
+              "outcomes": {
+                "learning": "pass",
+                "forgotten": "pass",
+                "context": "pass",
+                "recovery": "pass"
+              }
+            },
+            {
+              "family": 1,
+              "variant": 1,
+              "recalled": true,
+              "full": 0,
+              "count": 11,
+              "outcomes": {
+                "context": "output contract",
+                "recovery": "output contract",
+                "learning": "output contract",
+                "forgotten": "output contract"
+              }
+            },
+            {
+              "family": 2,
+              "variant": 0,
+              "recalled": true,
+              "full": 0,
+              "count": 11,
+              "outcomes": {
+                "forgotten": "output contract",
+                "context": "output contract",
+                "recovery": "output contract",
+                "learning": "output contract"
+              }
+            },
+            {
+              "family": 2,
+              "variant": 1,
+              "recalled": true,
+              "full": 0,
+              "count": 11,
+              "outcomes": {
+                "recovery": "output contract",
+                "learning": "output contract",
+                "forgotten": "output contract",
+                "context": "output contract"
+              }
+            },
+            {
+              "family": 3,
+              "variant": 0,
+              "recalled": true,
+              "full": 0,
+              "count": 11,
+              "outcomes": {
+                "context": "pass",
+                "recovery": "pass",
+                "learning": "pass",
+                "forgotten": "pass"
+              }
+            },
+            {
+              "family": 3,
+              "variant": 1,
+              "recalled": true,
+              "full": 0,
+              "count": 11,
+              "outcomes": {
+                "learning": "output contract",
+                "forgotten": "output contract",
+                "context": "output contract",
+                "recovery": "output contract"
+              }
+            }
+          ]
+        },
+        {
+          "gap": 32,
+          "days": 0,
+          "recalled": 8,
+          "totals": {
+            "context": {
+              "passAt1": 0.25,
+              "finalSuccessAtN": 0.25,
+              "totalRequests": 8,
+              "meanRequests": 1
+            },
+            "recovery": {
+              "passAt1": 0.25,
+              "finalSuccessAtN": 0.25,
+              "totalRequests": 8,
+              "meanRequests": 1
+            },
+            "learning": {
+              "passAt1": 0.25,
+              "finalSuccessAtN": 0.25,
+              "totalRequests": 8,
+              "meanRequests": 1
+            },
+            "forgotten": {
+              "passAt1": 0.25,
+              "finalSuccessAtN": 0.25,
+              "totalRequests": 8,
+              "meanRequests": 1
+            }
+          },
+          "vsRecovery": {
+            "passAt1": 0,
+            "finalSuccessAtN": 0,
+            "meanRequests": 0,
+            "wins": 0,
+            "losses": 0
+          },
+          "vsForgotten": {
+            "passAt1": 0,
+            "finalSuccessAtN": 0,
+            "meanRequests": 0,
+            "wins": 0,
+            "losses": 0
+          },
+          "both": {
+            "context": 0,
+            "recovery": 0,
+            "learning": 0,
+            "forgotten": 0
+          },
+          "trials": [
+            {
+              "family": 0,
+              "variant": 0,
+              "recalled": true,
+              "full": 1,
+              "count": 32,
+              "outcomes": {
+                "learning": "state invariant",
+                "forgotten": "state invariant",
+                "context": "state invariant",
+                "recovery": "state invariant"
+              }
+            },
+            {
+              "family": 0,
+              "variant": 1,
+              "recalled": true,
+              "full": 1,
+              "count": 32,
+              "outcomes": {
+                "context": "state invariant",
+                "recovery": "state invariant",
+                "learning": "state invariant",
+                "forgotten": "state invariant"
+              }
+            },
+            {
+              "family": 1,
+              "variant": 0,
+              "recalled": true,
+              "full": 1,
+              "count": 32,
+              "outcomes": {
+                "forgotten": "pass",
+                "context": "pass",
+                "recovery": "pass",
+                "learning": "pass"
+              }
+            },
+            {
+              "family": 1,
+              "variant": 1,
+              "recalled": true,
+              "full": 1,
+              "count": 32,
+              "outcomes": {
+                "recovery": "output contract",
+                "learning": "output contract",
+                "forgotten": "output contract",
+                "context": "output contract"
+              }
+            },
+            {
+              "family": 2,
+              "variant": 0,
+              "recalled": true,
+              "full": 1,
+              "count": 32,
+              "outcomes": {
+                "context": "output contract",
+                "recovery": "output contract",
+                "learning": "output contract",
+                "forgotten": "output contract"
+              }
+            },
+            {
+              "family": 2,
+              "variant": 1,
+              "recalled": true,
+              "full": 1,
+              "count": 32,
+              "outcomes": {
+                "learning": "output contract",
+                "forgotten": "output contract",
+                "context": "output contract",
+                "recovery": "output contract"
+              }
+            },
+            {
+              "family": 3,
+              "variant": 0,
+              "recalled": true,
+              "full": 1,
+              "count": 32,
+              "outcomes": {
+                "recovery": "pass",
+                "learning": "pass",
+                "forgotten": "pass",
+                "context": "pass"
+              }
+            },
+            {
+              "family": 3,
+              "variant": 1,
+              "recalled": true,
+              "full": 1,
+              "count": 32,
+              "outcomes": {
+                "forgotten": "output contract",
+                "context": "output contract",
+                "recovery": "output contract",
+                "learning": "output contract"
+              }
+            }
+          ]
+        },
+        {
+          "gap": 0,
+          "days": 30,
+          "recalled": 8,
+          "totals": {
+            "context": {
+              "passAt1": 0.25,
+              "finalSuccessAtN": 0.25,
+              "totalRequests": 8,
+              "meanRequests": 1
+            },
+            "recovery": {
+              "passAt1": 0.25,
+              "finalSuccessAtN": 0.25,
+              "totalRequests": 8,
+              "meanRequests": 1
+            },
+            "learning": {
+              "passAt1": 0.25,
+              "finalSuccessAtN": 0.25,
+              "totalRequests": 8,
+              "meanRequests": 1
+            },
+            "forgotten": {
+              "passAt1": 0.25,
+              "finalSuccessAtN": 0.25,
+              "totalRequests": 8,
+              "meanRequests": 1
+            }
+          },
+          "vsRecovery": {
+            "passAt1": 0,
+            "finalSuccessAtN": 0,
+            "meanRequests": 0,
+            "wins": 0,
+            "losses": 0
+          },
+          "vsForgotten": {
+            "passAt1": 0,
+            "finalSuccessAtN": 0,
+            "meanRequests": 0,
+            "wins": 0,
+            "losses": 0
+          },
+          "both": {
+            "context": 0,
+            "recovery": 0,
+            "learning": 0,
+            "forgotten": 0
+          },
+          "trials": [
+            {
+              "family": 0,
+              "variant": 0,
+              "recalled": true,
+              "full": 0,
+              "count": 1,
+              "outcomes": {
+                "forgotten": "state invariant",
+                "context": "state invariant",
+                "recovery": "state invariant",
+                "learning": "state invariant"
+              }
+            },
+            {
+              "family": 0,
+              "variant": 1,
+              "recalled": true,
+              "full": 0,
+              "count": 1,
+              "outcomes": {
+                "recovery": "state invariant",
+                "learning": "state invariant",
+                "forgotten": "state invariant",
+                "context": "state invariant"
+              }
+            },
+            {
+              "family": 1,
+              "variant": 0,
+              "recalled": true,
+              "full": 0,
+              "count": 1,
+              "outcomes": {
+                "context": "pass",
+                "recovery": "pass",
+                "learning": "pass",
+                "forgotten": "pass"
+              }
+            },
+            {
+              "family": 1,
+              "variant": 1,
+              "recalled": true,
+              "full": 0,
+              "count": 1,
+              "outcomes": {
+                "learning": "output contract",
+                "forgotten": "output contract",
+                "context": "output contract",
+                "recovery": "output contract"
+              }
+            },
+            {
+              "family": 2,
+              "variant": 0,
+              "recalled": true,
+              "full": 0,
+              "count": 1,
+              "outcomes": {
+                "recovery": "output contract",
+                "learning": "output contract",
+                "forgotten": "output contract",
+                "context": "output contract"
+              }
+            },
+            {
+              "family": 2,
+              "variant": 1,
+              "recalled": true,
+              "full": 0,
+              "count": 1,
+              "outcomes": {
+                "forgotten": "output contract",
+                "context": "output contract",
+                "recovery": "output contract",
+                "learning": "output contract"
+              }
+            },
+            {
+              "family": 3,
+              "variant": 0,
+              "recalled": true,
+              "full": 0,
+              "count": 1,
+              "outcomes": {
+                "learning": "pass",
+                "forgotten": "pass",
+                "context": "pass",
+                "recovery": "pass"
+              }
+            },
+            {
+              "family": 3,
+              "variant": 1,
+              "recalled": true,
+              "full": 0,
+              "count": 1,
+              "outcomes": {
+                "context": "output contract",
+                "recovery": "output contract",
+                "learning": "output contract",
+                "forgotten": "output contract"
+              }
+            }
+          ]
+        },
+        {
+          "gap": 32,
+          "days": 30,
+          "recalled": 8,
+          "totals": {
+            "context": {
+              "passAt1": 0.25,
+              "finalSuccessAtN": 0.25,
+              "totalRequests": 8,
+              "meanRequests": 1
+            },
+            "recovery": {
+              "passAt1": 0.25,
+              "finalSuccessAtN": 0.25,
+              "totalRequests": 8,
+              "meanRequests": 1
+            },
+            "learning": {
+              "passAt1": 0.25,
+              "finalSuccessAtN": 0.25,
+              "totalRequests": 8,
+              "meanRequests": 1
+            },
+            "forgotten": {
+              "passAt1": 0.25,
+              "finalSuccessAtN": 0.25,
+              "totalRequests": 8,
+              "meanRequests": 1
+            }
+          },
+          "vsRecovery": {
+            "passAt1": 0,
+            "finalSuccessAtN": 0,
+            "meanRequests": 0,
+            "wins": 0,
+            "losses": 0
+          },
+          "vsForgotten": {
+            "passAt1": 0,
+            "finalSuccessAtN": 0,
+            "meanRequests": 0,
+            "wins": 0,
+            "losses": 0
+          },
+          "both": {
+            "context": 0,
+            "recovery": 0,
+            "learning": 0,
+            "forgotten": 0
+          },
+          "trials": [
+            {
+              "family": 0,
+              "variant": 0,
+              "recalled": true,
+              "full": 1,
+              "count": 32,
+              "outcomes": {
+                "context": "state invariant",
+                "recovery": "state invariant",
+                "learning": "state invariant",
+                "forgotten": "state invariant"
+              }
+            },
+            {
+              "family": 0,
+              "variant": 1,
+              "recalled": true,
+              "full": 1,
+              "count": 32,
+              "outcomes": {
+                "learning": "state invariant",
+                "forgotten": "state invariant",
+                "context": "state invariant",
+                "recovery": "state invariant"
+              }
+            },
+            {
+              "family": 1,
+              "variant": 0,
+              "recalled": true,
+              "full": 1,
+              "count": 32,
+              "outcomes": {
+                "recovery": "pass",
+                "learning": "pass",
+                "forgotten": "pass",
+                "context": "pass"
+              }
+            },
+            {
+              "family": 1,
+              "variant": 1,
+              "recalled": true,
+              "full": 1,
+              "count": 32,
+              "outcomes": {
+                "forgotten": "output contract",
+                "context": "output contract",
+                "recovery": "output contract",
+                "learning": "output contract"
+              }
+            },
+            {
+              "family": 2,
+              "variant": 0,
+              "recalled": true,
+              "full": 1,
+              "count": 32,
+              "outcomes": {
+                "learning": "output contract",
+                "forgotten": "output contract",
+                "context": "output contract",
+                "recovery": "output contract"
+              }
+            },
+            {
+              "family": 2,
+              "variant": 1,
+              "recalled": true,
+              "full": 1,
+              "count": 32,
+              "outcomes": {
+                "context": "output contract",
+                "recovery": "output contract",
+                "learning": "output contract",
+                "forgotten": "output contract"
+              }
+            },
+            {
+              "family": 3,
+              "variant": 0,
+              "recalled": true,
+              "full": 1,
+              "count": 32,
+              "outcomes": {
+                "forgotten": "pass",
+                "context": "pass",
+                "recovery": "pass",
+                "learning": "pass"
+              }
+            },
+            {
+              "family": 3,
+              "variant": 1,
+              "recalled": true,
+              "full": 1,
+              "count": 32,
+              "outcomes": {
+                "recovery": "output contract",
+                "learning": "output contract",
+                "forgotten": "output contract",
+                "context": "output contract"
+              }
+            }
+          ]
+        },
+        {
+          "gap": 32,
+          "days": 91,
+          "recalled": 0,
+          "totals": {
+            "context": {
+              "passAt1": 0.25,
+              "finalSuccessAtN": 0.25,
+              "totalRequests": 8,
+              "meanRequests": 1
+            },
+            "recovery": {
+              "passAt1": 0.25,
+              "finalSuccessAtN": 0.25,
+              "totalRequests": 8,
+              "meanRequests": 1
+            },
+            "learning": {
+              "passAt1": 0.25,
+              "finalSuccessAtN": 0.25,
+              "totalRequests": 8,
+              "meanRequests": 1
+            },
+            "forgotten": {
+              "passAt1": 0.25,
+              "finalSuccessAtN": 0.25,
+              "totalRequests": 8,
+              "meanRequests": 1
+            }
+          },
+          "vsRecovery": {
+            "passAt1": 0,
+            "finalSuccessAtN": 0,
+            "meanRequests": 0,
+            "wins": 0,
+            "losses": 0
+          },
+          "vsForgotten": {
+            "passAt1": 0,
+            "finalSuccessAtN": 0,
+            "meanRequests": 0,
+            "wins": 0,
+            "losses": 0
+          },
+          "both": {
+            "context": 0,
+            "recovery": 0,
+            "learning": 0,
+            "forgotten": 0
+          },
+          "trials": [
+            {
+              "family": 0,
+              "variant": 0,
+              "recalled": false,
+              "full": 1,
+              "count": 0,
+              "outcomes": {
+                "recovery": "state invariant",
+                "learning": "state invariant",
+                "forgotten": "state invariant",
+                "context": "state invariant"
+              }
+            },
+            {
+              "family": 0,
+              "variant": 1,
+              "recalled": false,
+              "full": 1,
+              "count": 0,
+              "outcomes": {
+                "forgotten": "state invariant",
+                "context": "state invariant",
+                "recovery": "state invariant",
+                "learning": "state invariant"
+              }
+            },
+            {
+              "family": 1,
+              "variant": 0,
+              "recalled": false,
+              "full": 1,
+              "count": 0,
+              "outcomes": {
+                "learning": "pass",
+                "forgotten": "pass",
+                "context": "pass",
+                "recovery": "pass"
+              }
+            },
+            {
+              "family": 1,
+              "variant": 1,
+              "recalled": false,
+              "full": 1,
+              "count": 0,
+              "outcomes": {
+                "context": "output contract",
+                "recovery": "output contract",
+                "learning": "output contract",
+                "forgotten": "output contract"
+              }
+            },
+            {
+              "family": 2,
+              "variant": 0,
+              "recalled": false,
+              "full": 1,
+              "count": 0,
+              "outcomes": {
+                "forgotten": "output contract",
+                "context": "output contract",
+                "recovery": "output contract",
+                "learning": "output contract"
+              }
+            },
+            {
+              "family": 2,
+              "variant": 1,
+              "recalled": false,
+              "full": 1,
+              "count": 0,
+              "outcomes": {
+                "recovery": "output contract",
+                "learning": "output contract",
+                "forgotten": "output contract",
+                "context": "output contract"
+              }
+            },
+            {
+              "family": 3,
+              "variant": 0,
+              "recalled": false,
+              "full": 1,
+              "count": 0,
+              "outcomes": {
+                "context": "pass",
+                "recovery": "pass",
+                "learning": "pass",
+                "forgotten": "pass"
+              }
+            },
+            {
+              "family": 3,
+              "variant": 1,
+              "recalled": false,
+              "full": 1,
+              "count": 0,
+              "outcomes": {
+                "learning": "output contract",
+                "forgotten": "output contract",
+                "context": "output contract",
+                "recovery": "output contract"
+              }
+            }
+          ]
+        }
+      ]
+    },
+    {
+      "route": "gpt-6.1-sol",
+      "families": [
+        0,
+        1
+      ],
+      "calls": 36,
+      "localDistractorCalls": 64,
+      "training": [
+        {
+          "family": 0,
+          "variant": 0,
+          "calls": 1,
+          "status": "pass"
+        },
+        {
+          "family": 0,
+          "variant": 1,
+          "calls": 1,
+          "status": "pass"
+        },
+        {
+          "family": 1,
+          "variant": 0,
+          "calls": 1,
+          "status": "pass"
+        },
+        {
+          "family": 1,
+          "variant": 1,
+          "calls": 1,
+          "status": "pass"
+        }
+      ],
+      "transport": [
+        {
+          "family": 0,
+          "variant": 1,
+          "arm": "learning",
+          "gap": 0,
+          "days": 0,
+          "call": 1,
+          "outcome": "transport-timeout",
+          "elapsedMs": 3625106,
+          "deadlineMs": 232379
+        }
+      ],
+      "checkpoints": [
+        {
+          "gap": 0,
+          "days": 0,
+          "recalled": 4,
+          "totals": {
+            "context": {
+              "passAt1": 0,
+              "finalSuccessAtN": 0,
+              "totalRequests": 4,
+              "meanRequests": 1
+            },
+            "recovery": {
+              "passAt1": 0,
+              "finalSuccessAtN": 0,
+              "totalRequests": 4,
+              "meanRequests": 1
+            },
+            "learning": {
+              "passAt1": 0.75,
+              "finalSuccessAtN": 0.75,
+              "totalRequests": 4,
+              "meanRequests": 1
+            },
+            "forgotten": {
+              "passAt1": 0,
+              "finalSuccessAtN": 0,
+              "totalRequests": 4,
+              "meanRequests": 1
+            }
+          },
+          "vsRecovery": {
+            "passAt1": 0.75,
+            "finalSuccessAtN": 0.75,
+            "meanRequests": 0,
+            "wins": 3,
+            "losses": 0
+          },
+          "vsForgotten": {
+            "passAt1": 0.75,
+            "finalSuccessAtN": 0.75,
+            "meanRequests": 0,
+            "wins": 3,
+            "losses": 0
+          },
+          "both": {
+            "context": 0,
+            "recovery": 0,
+            "learning": 1,
+            "forgotten": 0
+          },
+          "trials": [
+            {
+              "family": 0,
+              "variant": 0,
+              "recalled": true,
+              "full": 0,
+              "count": 1,
+              "outcomes": {
+                "context": "state invariant",
+                "recovery": "state invariant",
+                "learning": "pass",
+                "forgotten": "state invariant"
+              }
+            },
+            {
+              "family": 0,
+              "variant": 1,
+              "recalled": true,
+              "full": 0,
+              "count": 1,
+              "outcomes": {
+                "learning": "transport",
+                "forgotten": "state invariant",
+                "context": "state invariant",
+                "recovery": "state invariant"
+              }
+            },
+            {
+              "family": 1,
+              "variant": 0,
+              "recalled": true,
+              "full": 0,
+              "count": 1,
+              "outcomes": {
+                "recovery": "output contract",
+                "learning": "pass",
+                "forgotten": "output contract",
+                "context": "output contract"
+              }
+            },
+            {
+              "family": 1,
+              "variant": 1,
+              "recalled": true,
+              "full": 0,
+              "count": 1,
+              "outcomes": {
+                "forgotten": "output contract",
+                "context": "output contract",
+                "recovery": "output contract",
+                "learning": "pass"
+              }
+            }
+          ]
+        },
+        {
+          "gap": 32,
+          "days": 30,
+          "recalled": 4,
+          "totals": {
+            "context": {
+              "passAt1": 0,
+              "finalSuccessAtN": 0,
+              "totalRequests": 4,
+              "meanRequests": 1
+            },
+            "recovery": {
+              "passAt1": 0,
+              "finalSuccessAtN": 0,
+              "totalRequests": 4,
+              "meanRequests": 1
+            },
+            "learning": {
+              "passAt1": 1,
+              "finalSuccessAtN": 1,
+              "totalRequests": 4,
+              "meanRequests": 1
+            },
+            "forgotten": {
+              "passAt1": 0,
+              "finalSuccessAtN": 0,
+              "totalRequests": 4,
+              "meanRequests": 1
+            }
+          },
+          "vsRecovery": {
+            "passAt1": 1,
+            "finalSuccessAtN": 1,
+            "meanRequests": 0,
+            "wins": 4,
+            "losses": 0
+          },
+          "vsForgotten": {
+            "passAt1": 1,
+            "finalSuccessAtN": 1,
+            "meanRequests": 0,
+            "wins": 4,
+            "losses": 0
+          },
+          "both": {
+            "context": 0,
+            "recovery": 0,
+            "learning": 2,
+            "forgotten": 0
+          },
+          "trials": [
+            {
+              "family": 0,
+              "variant": 0,
+              "recalled": true,
+              "full": 1,
+              "count": 32,
+              "outcomes": {
+                "recovery": "state invariant",
+                "learning": "pass",
+                "forgotten": "state invariant",
+                "context": "state invariant"
+              }
+            },
+            {
+              "family": 0,
+              "variant": 1,
+              "recalled": true,
+              "full": 1,
+              "count": 32,
+              "outcomes": {
+                "forgotten": "state invariant",
+                "context": "state invariant",
+                "recovery": "state invariant",
+                "learning": "pass"
+              }
+            },
+            {
+              "family": 1,
+              "variant": 0,
+              "recalled": true,
+              "full": 1,
+              "count": 32,
+              "outcomes": {
+                "learning": "pass",
+                "forgotten": "output contract",
+                "context": "output contract",
+                "recovery": "output contract"
+              }
+            },
+            {
+              "family": 1,
+              "variant": 1,
+              "recalled": true,
+              "full": 1,
+              "count": 32,
+              "outcomes": {
+                "context": "output contract",
+                "recovery": "output contract",
+                "learning": "pass",
+                "forgotten": "output contract"
+              }
+            }
+          ]
+        }
+      ]
+    },
+    {
+      "route": "openrouter/free",
+      "families": [
+        0,
+        1
+      ],
+      "calls": 36,
+      "localDistractorCalls": 64,
+      "training": [
+        {
+          "family": 0,
+          "variant": 0,
+          "calls": 1,
+          "status": "pass"
+        },
+        {
+          "family": 0,
+          "variant": 1,
+          "calls": 1,
+          "status": "pass"
+        },
+        {
+          "family": 1,
+          "variant": 0,
+          "calls": 1,
+          "status": "pass"
+        },
+        {
+          "family": 1,
+          "variant": 1,
+          "calls": 1,
+          "status": "pass"
+        }
+      ],
+      "transport": [
+        {
+          "family": 0,
+          "variant": 0,
+          "arm": "context",
+          "gap": 0,
+          "days": 0,
+          "call": 1,
+          "outcome": "length",
+          "elapsedMs": 136744,
+          "deadlineMs": 232379
+        },
+        {
+          "family": 0,
+          "variant": 0,
+          "arm": "recovery",
+          "gap": 0,
+          "days": 0,
+          "call": 1,
+          "outcome": "body-timeout",
+          "elapsedMs": 3686938,
+          "deadlineMs": 232379
+        },
+        {
+          "family": 0,
+          "variant": 0,
+          "arm": "forgotten",
+          "gap": 0,
+          "days": 0,
+          "call": 1,
+          "outcome": "length",
+          "elapsedMs": 206064,
+          "deadlineMs": 232379
+        },
+        {
+          "family": 0,
+          "variant": 0,
+          "arm": "forgotten",
+          "gap": 32,
+          "days": 30,
+          "call": 1,
+          "outcome": "length",
+          "elapsedMs": 160590,
+          "deadlineMs": 232379
+        },
+        {
+          "family": 0,
+          "variant": 1,
+          "arm": "forgotten",
+          "gap": 32,
+          "days": 30,
+          "call": 1,
+          "outcome": "body-timeout",
+          "elapsedMs": 428406,
+          "deadlineMs": 232379
+        },
+        {
+          "family": 0,
+          "variant": 1,
+          "arm": "context",
+          "gap": 32,
+          "days": 30,
+          "call": 1,
+          "outcome": "body-timeout",
+          "elapsedMs": 232383,
+          "deadlineMs": 232379
+        },
+        {
+          "family": 0,
+          "variant": 1,
+          "arm": "recovery",
+          "gap": 32,
+          "days": 30,
+          "call": 1,
+          "outcome": "body-timeout",
+          "elapsedMs": 295004,
+          "deadlineMs": 232379
+        },
+        {
+          "family": 0,
+          "variant": 1,
+          "arm": "learning",
+          "gap": 0,
+          "days": 0,
+          "call": 1,
+          "outcome": "length",
+          "elapsedMs": 141787,
+          "deadlineMs": 232379
+        },
+        {
+          "family": 0,
+          "variant": 1,
+          "arm": "context",
+          "gap": 0,
+          "days": 0,
+          "call": 1,
+          "outcome": "body-timeout",
+          "elapsedMs": 265131,
+          "deadlineMs": 232379
+        },
+        {
+          "family": 0,
+          "variant": 1,
+          "arm": "recovery",
+          "gap": 0,
+          "days": 0,
+          "call": 1,
+          "outcome": "transport",
+          "elapsedMs": 97,
+          "deadlineMs": 232379
+        },
+        {
+          "family": 1,
+          "variant": 0,
+          "arm": "learning",
+          "gap": 0,
+          "days": 0,
+          "call": 1,
+          "outcome": "body-timeout",
+          "elapsedMs": 3771909,
+          "deadlineMs": 232379
+        },
+        {
+          "family": 1,
+          "variant": 0,
+          "arm": "forgotten",
+          "gap": 0,
+          "days": 0,
+          "call": 1,
+          "outcome": "length",
+          "elapsedMs": 120386,
+          "deadlineMs": 232379
+        },
+        {
+          "family": 1,
+          "variant": 0,
+          "arm": "forgotten",
+          "gap": 32,
+          "days": 30,
+          "call": 1,
+          "outcome": "length",
+          "elapsedMs": 150147,
+          "deadlineMs": 232379
+        },
+        {
+          "family": 1,
+          "variant": 0,
+          "arm": "context",
+          "gap": 32,
+          "days": 30,
+          "call": 1,
+          "outcome": "body-timeout",
+          "elapsedMs": 535612,
+          "deadlineMs": 232379
+        },
+        {
+          "family": 1,
+          "variant": 0,
+          "arm": "recovery",
+          "gap": 32,
+          "days": 30,
+          "call": 1,
+          "outcome": "length",
+          "elapsedMs": 229337,
+          "deadlineMs": 232379
+        },
+        {
+          "family": 1,
+          "variant": 1,
+          "arm": "context",
+          "gap": 32,
+          "days": 30,
+          "call": 1,
+          "outcome": "length",
+          "elapsedMs": 103280,
+          "deadlineMs": 232379
+        },
+        {
+          "family": 1,
+          "variant": 1,
+          "arm": "recovery",
+          "gap": 0,
+          "days": 0,
+          "call": 1,
+          "outcome": "body-timeout",
+          "elapsedMs": 263998,
+          "deadlineMs": 232379
+        },
+        {
+          "family": 1,
+          "variant": 1,
+          "arm": "learning",
+          "gap": 0,
+          "days": 0,
+          "call": 1,
+          "outcome": "transport",
+          "elapsedMs": 23,
+          "deadlineMs": 232379
+        }
+      ],
+      "checkpoints": [
+        {
+          "gap": 0,
+          "days": 0,
+          "recalled": 4,
+          "totals": {
+            "context": {
+              "passAt1": 0,
+              "finalSuccessAtN": 0,
+              "totalRequests": 4,
+              "meanRequests": 1
+            },
+            "recovery": {
+              "passAt1": 0,
+              "finalSuccessAtN": 0,
+              "totalRequests": 4,
+              "meanRequests": 1
+            },
+            "learning": {
+              "passAt1": 0.25,
+              "finalSuccessAtN": 0.25,
+              "totalRequests": 4,
+              "meanRequests": 1
+            },
+            "forgotten": {
+              "passAt1": 0,
+              "finalSuccessAtN": 0,
+              "totalRequests": 4,
+              "meanRequests": 1
+            }
+          },
+          "vsRecovery": {
+            "passAt1": 0.25,
+            "finalSuccessAtN": 0.25,
+            "meanRequests": 0,
+            "wins": 1,
+            "losses": 0
+          },
+          "vsForgotten": {
+            "passAt1": 0.25,
+            "finalSuccessAtN": 0.25,
+            "meanRequests": 0,
+            "wins": 1,
+            "losses": 0
+          },
+          "both": {
+            "context": 0,
+            "recovery": 0,
+            "learning": 0,
+            "forgotten": 0
+          },
+          "trials": [
+            {
+              "family": 0,
+              "variant": 0,
+              "recalled": true,
+              "full": 0,
+              "count": 1,
+              "outcomes": {
+                "context": "format",
+                "recovery": "transport",
+                "learning": "pass",
+                "forgotten": "format"
+              }
+            },
+            {
+              "family": 0,
+              "variant": 1,
+              "recalled": true,
+              "full": 0,
+              "count": 1,
+              "outcomes": {
+                "learning": "format",
+                "forgotten": "state invariant",
+                "context": "transport",
+                "recovery": "transport"
+              }
+            },
+            {
+              "family": 1,
+              "variant": 0,
+              "recalled": true,
+              "full": 0,
+              "count": 1,
+              "outcomes": {
+                "recovery": "output contract",
+                "learning": "transport",
+                "forgotten": "format",
+                "context": "output contract"
+              }
+            },
+            {
+              "family": 1,
+              "variant": 1,
+              "recalled": true,
+              "full": 0,
+              "count": 1,
+              "outcomes": {
+                "forgotten": "output contract",
+                "context": "output contract",
+                "recovery": "transport",
+                "learning": "transport"
+              }
+            }
+          ]
+        },
+        {
+          "gap": 32,
+          "days": 30,
+          "recalled": 4,
+          "totals": {
+            "context": {
+              "passAt1": 0,
+              "finalSuccessAtN": 0,
+              "totalRequests": 4,
+              "meanRequests": 1
+            },
+            "recovery": {
+              "passAt1": 0,
+              "finalSuccessAtN": 0,
+              "totalRequests": 4,
+              "meanRequests": 1
+            },
+            "learning": {
+              "passAt1": 0.5,
+              "finalSuccessAtN": 0.5,
+              "totalRequests": 4,
+              "meanRequests": 1
+            },
+            "forgotten": {
+              "passAt1": 0,
+              "finalSuccessAtN": 0,
+              "totalRequests": 4,
+              "meanRequests": 1
+            }
+          },
+          "vsRecovery": {
+            "passAt1": 0.5,
+            "finalSuccessAtN": 0.5,
+            "meanRequests": 0,
+            "wins": 2,
+            "losses": 0
+          },
+          "vsForgotten": {
+            "passAt1": 0.5,
+            "finalSuccessAtN": 0.5,
+            "meanRequests": 0,
+            "wins": 2,
+            "losses": 0
+          },
+          "both": {
+            "context": 0,
+            "recovery": 0,
+            "learning": 0,
+            "forgotten": 0
+          },
+          "trials": [
+            {
+              "family": 0,
+              "variant": 0,
+              "recalled": true,
+              "full": 1,
+              "count": 32,
+              "outcomes": {
+                "recovery": "state invariant",
+                "learning": "state invariant",
+                "forgotten": "format",
+                "context": "state invariant"
+              }
+            },
+            {
+              "family": 0,
+              "variant": 1,
+              "recalled": true,
+              "full": 1,
+              "count": 32,
+              "outcomes": {
+                "forgotten": "transport",
+                "context": "transport",
+                "recovery": "transport",
+                "learning": "pass"
+              }
+            },
+            {
+              "family": 1,
+              "variant": 0,
+              "recalled": true,
+              "full": 1,
+              "count": 32,
+              "outcomes": {
+                "learning": "output contract",
+                "forgotten": "format",
+                "context": "transport",
+                "recovery": "format"
+              }
+            },
+            {
+              "family": 1,
+              "variant": 1,
+              "recalled": true,
+              "full": 1,
+              "count": 32,
+              "outcomes": {
+                "context": "format",
+                "recovery": "output contract",
+                "learning": "pass",
+                "forgotten": "output contract"
+              }
+            }
+          ]
+        }
+      ]
+    }
+  ]
+}

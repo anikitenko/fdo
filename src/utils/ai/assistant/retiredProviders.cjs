@@ -1,7 +1,7 @@
 // Providers FDO no longer ships. Assistants saved by earlier versions are
 // removed at startup, together with their encrypted credentials, so they
 // cannot remain selectable or be sent to an integration that no longer exists.
-const RETIRED_PROVIDERS = Object.freeze(['cursor']);
+const RETIRED_PROVIDERS = Object.freeze(['cursor', 'gemini-cli']);
 
 function removeRetiredProviderData(settings) {
     let removed = 0;

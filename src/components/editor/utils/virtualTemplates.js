@@ -1,6 +1,6 @@
 import {PLUGIN_PACKAGE_INSTRUCTIONS} from '../../../utils/sdk/pluginPackageAuthoring';
 import {starterFiles} from './templates/starterFiles';
-import {STARTER_STYLES} from './templates/starterStyles';
+import {BLANK_STYLES} from './templates/starterStyles';
 import {resolvePluginTemplate} from '../../../utils/plugins/authoring/pluginTemplateCatalog';
 import {packageJsonContent} from './packageJsonContent';
 
@@ -160,7 +160,7 @@ export function createPluginTemplateFiles({name, displayName = name, template = 
     const selected = resolvePluginTemplate(template);
     const title = String(displayName || name || 'My Plugin').trim();
     const files = selected.value === 'blank' ? {
-        '/index.ts': BLANK_TEMPLATE_MAIN(title), '/render.tsx': BLANK_TEMPLATE_RENDER(title), '/render.test.ts': BLANK_TEMPLATE_TEST(title), '/styles.css': STARTER_STYLES,
+        '/index.ts': BLANK_TEMPLATE_MAIN(title), '/render.tsx': BLANK_TEMPLATE_RENDER(title), '/render.test.ts': BLANK_TEMPLATE_TEST(title), '/styles.css': BLANK_STYLES,
     } : starterFiles(title, selected.value);
     files['/package.json'] = packageJsonContent(name, selected.value === 'view' ? [] : ['renderOnLoadDeclarativeActions']);
     files['/SKILL.md'] = `# ${title.replace(/[\r\n]/g, ' ')} development guide

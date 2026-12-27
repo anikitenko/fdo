@@ -1,4 +1,5 @@
-import React, {useState} from 'react';
+import React from 'react';
+import LinkedRepairQuestion from './LinkedRepairQuestion';
 import {FdoDisclosure} from '../common/FdoDisclosure';
 import {FdoActionBar} from '../common/FdoActionBar';
 import {FdoButton} from '../common/FdoControls';
@@ -23,7 +24,6 @@ export default function PluginIssueRepairTask({
     onReviewProposal,
     blocked,
 }) {
-    const [answer, setAnswer] = useState('');
     const history = run?.history || [];
 
     if (blocked) {
@@ -58,7 +58,7 @@ export default function PluginIssueRepairTask({
             : run.status === 'needs_review'
                 ? applied ? 'Applied · Verify the expected behavior in Review' : 'Proposal ready for review'
                 : 'No pending file';
-    const canResume = ['interrupted', 'paused', 'failed', 'stopped'].includes(run.status) && !run.stale;
+    const canResume = !run.noProposal && ['interrupted', 'paused', 'failed', 'stopped'].includes(run.status) && !run.stale;
     const showReview = run.interrupted || run.stale || run.status === 'failed' || run.status === 'paused';
 
     return <section className={styles.task} aria-label="Linked repair">
@@ -78,22 +78,13 @@ export default function PluginIssueRepairTask({
         {run.stale && <FdoNotification intent="warning">
             {run.stale} The saved checkpoint will not be reused.
         </FdoNotification>}
-        {run.error && <FdoNotification intent={run.error.kind === 'guide' ? 'warning' : 'danger'}>
+        {run.error && <FdoNotification intent={run.status === 'paused' || run.error.kind === 'guide' ? 'warning' : 'danger'}>
             <strong>{run.error.title}</strong>
             <p>{run.error.explanation}</p>
             <p>{run.error.nextStep}</p>
             {run.error.kind !== 'guide' && <p>Workspace writes: {run.writes || 0}.</p>}
         </FdoNotification>}
-        {run.pendingQuestion && <div className={styles.question}>
-            <p>{run.pendingQuestion.question}</p>
-            <label>
-                Your answer
-                <input value={answer} onChange={event => setAnswer(event.target.value)}/>
-            </label>
-            <FdoButton primary disabled={!answer.trim()} onClick={() => {onAnswer?.(answer.trim()); setAnswer('');}}>
-                Submit answer
-            </FdoButton>
-        </div>}
+        {run.pendingQuestion && onAnswer && <LinkedRepairQuestion run={run} onAnswer={onAnswer}/>}
         {!applied && run.status === 'needs_review' && <FdoNotification intent="warning">
             The proposal is staged for Needs review. A provider response or passed build cannot close this issue.
         </FdoNotification>}
@@ -111,7 +102,7 @@ export default function PluginIssueRepairTask({
             <ol className={styles.history} aria-label="Repair history, latest first">
                 {history.slice().reverse().map((entry, index) => <li key={history.length - index}>
                     <strong>{entry.label || ({
-                        file: 'File staged', question: 'Question', error: 'Repair paused', cancelled: 'Repair stopped',
+                        file: 'File staged', question: 'Question', paused: 'Repair paused', error: 'Repair paused', cancelled: 'Repair stopped',
                     })[entry.type] || 'Repair update'}</strong>
                     {entry.path ? ' · ' + entry.path : ''}
                     {entry.question ? ' · ' + entry.question : ''}
@@ -122,8 +113,8 @@ export default function PluginIssueRepairTask({
             canResume ? <FdoButton primary onClick={() => onResume?.({reviewGuide: run.error?.kind === 'guide'})}>
                 {run.error?.kind === 'guide' ? 'Review SKILL.md and resume' : 'Resume'}
             </FdoButton> :
-            run.status === 'running' ? <FdoButton primary onClick={onPause}>Pause</FdoButton> :
-            run.stale ? <FdoButton primary onClick={onFreshBrief}>Start fresh brief</FdoButton> :
+            run.status === 'running' ? <FdoButton primary disabled={run.pauseRequested} onClick={onPause}>Pause</FdoButton> :
+            run.stale || run.noProposal ? <FdoButton primary onClick={onFreshBrief}>Start fresh brief</FdoButton> :
             run.status === 'needs_review' ? <FdoButton primary onClick={() => onReviewProposal?.(run)}>Review changes</FdoButton> :
             <FdoButton primary onClick={onReviewContext}>Review context</FdoButton>
         }>

@@ -28,6 +28,7 @@ export function assistantCommands({tasks, current, create, select, attention, ne
         ['Activity', open('Activity'), 'Current task', 'log timeline', 'timeline-events'],
         ['General agent settings', settings('General'), 'Settings', 'model guidance', 'cog'],
     );
+    if (!current.plugin) commands.push(['Contract designer', settings('Contracts'), 'Settings', 'verification private evaluation suite', 'lab-test']);
     if (current.plugin) commands.push(['Plugin brief', open('Create plugin'), 'Current task', 'setup files', 'cube']);
     else if (!current.activity.hasHistory && current.id !== initialTask) {
         commands.push(['Skills and files', open('New task'), 'Current task', 'setup references', 'paperclip']);
@@ -119,7 +120,7 @@ export default function AssistantCommands({commands, close, onExecute}) {
                 <Icon icon={item.icon || 'arrow-right'} size={15} aria-hidden="true"/><strong>{item.label}</strong>
                 <span>{item.status ? item.group + ' · ' + item.status : item.group}</span>
             </>}/>
-        {!active && <div className={s.empty}><FdoEmptyState icon="search" title="No matching commands"
+        {!active && <div className={s.empty}><FdoEmptyState variant="search" title="No matching commands"
             description="Try a shorter search or clear the text to see all commands."/></div>}
         <footer>
             {active ? <>

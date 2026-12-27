@@ -115,6 +115,9 @@ function interpret(reply, context) {
             catch { throw new CodingDecisionError('Conflicting question fields.'); }
             if (Object.keys(value).length !== 1) throw new CodingDecisionError('Mixed question and action response');
         }
+        // Only a standalone question correction can yield an empty list.
+        // It is a control response, never a dialog event or a file proposal.
+        if (!questions.length) return [];
         const actions = progress ? [{type: 'PROGRESS', text: progress}] : [];
         const paths = new Set(questions.flatMap(item => item.repairPathsByOption?.flat() || []));
         if (paths.size) actions.push({type: 'SCOPE_EXPANSION', paths: [...paths]});
@@ -204,17 +207,22 @@ export function createCodingGateway({taskId, files = [], mode = 'message', targe
                 if (typeof reply !== 'string' || !reply.trim()) throw new Error('Missing complete provider reply');
                 const actions = interpret(reply, context).map(envelope);
                 const decision = actions.find(action => action.type === 'DECISION');
+                const cleared = context.requireDecision && actions.length === 0;
                 const changes = actions.filter(action => action.type === 'FILE_EDIT' || action.type === 'FILE_CREATE');
                 // Older editor consumers receive one canonical proposal via
                 // invoke. Stream notifications have no authority to apply it.
                 let content = reply;
-                if (decision) content = '';
+                if (decision || cleared) content = '';
                 else if (changes.length) content = renderFiles(changes, context);
                 const final = envelope({type: 'COMPLETED'});
                 closed = true;
                 for (const action of actions) onEvent(action);
                 onEvent(final);
-                return {content, questions: decision?.questions || null};
+                const result = {content, questions: cleared ? [] : decision?.questions || null};
+                if (context.includeDirectEdit && target && changes.length === 1 && changes[0].type === 'FILE_EDIT') {
+                    return {...result, directEdit: changes[0]};
+                }
+                return result;
             } catch (error) {
                 block(error.code || 'Invalid response');
                 throw error;

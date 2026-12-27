@@ -4,23 +4,6 @@ import os from 'node:os';
 import path from 'node:path';
 import {createPluginAssistantIsolation, CODEX_PROPOSAL_FEATURES} from '../../src/utils/plugins/security/pluginAssistantIsolation';
 
-test.each(['darwin', 'linux', 'win32'])('Gemini uses a separate runtime with a private tool-denying configuration on %s', async platform => {
-    const isolated = await createPluginAssistantIsolation({command: process.execPath, args: ['/external/gemini.js'], env: {ELECTRON_RUN_AS_NODE: '1'}, bundled: false}, 'gemini-cli', [], {platform});
-    const root = path.dirname(isolated.options.cwd);
-    try {
-        expect(isolated.command).toBe(process.execPath);
-        expect(isolated.options.shell).toBe(false);
-        expect(isolated.options.env.ELECTRON_RUN_AS_NODE).toBe('1');
-        expect(isolated.options.cwd).not.toBe(process.cwd());
-        const settings = JSON.parse(await fs.readFile(isolated.options.env.GEMINI_CLI_SYSTEM_SETTINGS_PATH, 'utf8'));
-        expect(settings.tools.core).toEqual([]);
-        expect(settings.mcp.allowed).toEqual([]);
-        expect(await fs.readFile(path.join(settings.adminPolicyPaths[0], 'fdo-proposals.toml'), 'utf8')).toContain('decision = "deny"');
-        expect(isolated.options.env.PATH).not.toContain('node_modules');
-        expect(isolated.osSandbox).toBe(false);
-    } finally {await isolated.cleanup();}
-    await expect(fs.access(root)).rejects.toThrow();
-});
 
 test.each(['linux', 'win32'])('integrated native Codex starts directly on %s without requiring macOS sandbox-exec', async platform => {
     const isolated = await createPluginAssistantIsolation({command: '/bundled/codex', args: [], native: true}, 'codex-cli', [], {platform});

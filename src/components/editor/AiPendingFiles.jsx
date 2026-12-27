@@ -28,6 +28,12 @@ export default function AiPendingFiles() {
             onClick={() => setPreviewPath({path: file.path, previous})}>Preview</button>}
         {!previous && status === 'generating' && file.path === activePath && <span className={styles.generating}>Generating…</span>}
     </li>);
+    const statusText = {
+        applied: 'Applied to workspace',
+        stopped: 'Not applied · request ended',
+        validating: 'Validating · not applied',
+        testing: 'Running tests · not applied',
+    }[status] || (activePath ? 'Generating · not applied' : 'Staged · not applied');
     return <section ref={panel} aria-label="AI pending files" className={styles.panel}
                     style={{height: collapsed ? 'auto' : height, maxHeight: collapsed ? 'none' : '60%'}}>
         {!collapsed && <div className={styles.resizeHandle} role="separator" tabIndex={0}
@@ -57,7 +63,7 @@ export default function AiPendingFiles() {
             <span aria-hidden="true">{collapsed ? '▸' : '▾'}</span>
             <strong>AI files · {files.length}{previousFiles.length ? ` · ${previousFiles.length} previous` : ''}</strong>
         </button>
-        <p className={styles.status}>{status === 'applied' ? 'Applied to workspace' : status === 'stopped' ? 'Not applied · request ended' : 'Pending validation · not applied'}</p>
+        <p className={styles.status}>{statusText}</p>
         <ul id={listId} hidden={collapsed} className={styles.files}>
             {fileRows(files)}
             {!!previousFiles.length && <li><FdoDisclosure resetKey={!files.length} defaultOpen={!files.length} summary="Previous attempt · not applied">

@@ -1,6 +1,18 @@
 // Both review and dispatch expand the same closed, versioned vocabulary.
 // No captured strings (including versions, IDs and names) are interpolated.
 const templates = {
+    decimal: [
+        'Decimal precision. Preserve displayed digits and align integer units before conversion.',
+        'Keep signs and exponents separate from digits. Convert once at the output boundary.',
+        'Applies only to matching decimal contracts. Native floating point semantics may differ.',
+        'Check cancellation, signed zero, mixed scales and magnitude limits.',
+    ],
+    normalization: [
+        'String normalization. Trim outer whitespace before case normalization.',
+        'Preserve internal spacing and use the case convention required by the contract.',
+        'Applies only to matching text contracts. Exclude locale-sensitive and case-sensitive identities.',
+        'Check empty input, mixed case and repeated internal spaces.',
+    ],
     retry: [
         'Transient read failures. Limit retries to three total attempts.',
         'Back off exponentially, honor longer server delays within budget, stop on cancellation and preserve the last error.',
@@ -26,6 +38,11 @@ const templates = {
         'Check active group isolation, cleanup and registry findings.',
     ],
 };
+export function lessonDetails(kind) {
+    const [pattern,invariants,conditions,checks]=templates[kind];
+    return {technique:pattern.slice(pattern.indexOf('. ')+2),invariants,conditions,checks};
+}
+
 export function lessonText(kind, detailed) {
     const [pattern, invariants, conditions, checks] = templates[kind];
     return ['Historical evidence v1. Unverified here.', pattern, conditions, invariants, checks,

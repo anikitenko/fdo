@@ -47,7 +47,8 @@ test('keyboard create, edit, search, details and back keep the selected issue', 
     const client = createPluginIssueFixtureClient([]);
     await ready(client, {persist: false});
     expect(screen.getByRole('heading', {name: 'No issues yet'})).toBeVisible();
-    const create = screen.getAllByRole('button', {name: 'New issue'})[0];
+    expect(screen.queryByText('Select an issue')).toBeNull();
+    const create = screen.getByRole('button', {name: 'New issue'});
     create.focus();
     fireEvent.keyDown(create, {key: 'Enter'});
     fireEvent.click(create);
@@ -74,6 +75,11 @@ test('keyboard create, edit, search, details and back keep the selected issue', 
     search.focus();
     fireEvent.change(search, {target: {value: 'missing'}});
     expect(screen.getByRole('heading', {name: 'No matching issues'})).toBeVisible();
+    const clear = screen.getByRole('button', {name: 'Clear search'});
+    clear.focus();
+    fireEvent.click(clear);
+    expect(search).toHaveValue('');
+    expect(search).toHaveFocus();
     fireEvent.change(search, {target: {value: 'edited'}});
     const row = screen.getByRole('button', {name: /Title only capture edited/});
     row.focus();

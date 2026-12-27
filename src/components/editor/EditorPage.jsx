@@ -714,6 +714,9 @@ export const EditorPage = () => {
                     endColumn: marker?.endColumn || 0,
                 }));
             },
+            getFileVersion(filePath) {
+                return monaco.editor.getModel(monaco.Uri.file(filePath))?.getVersionId();
+            },
             getFileContent(filePath = "/index.ts") {
                 const uri = monaco.Uri.file(filePath);
                 const model = monaco.editor.getModel(uri);

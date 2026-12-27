@@ -2,7 +2,7 @@ const {test, expect, _electron: electron} = require('@playwright/test');
 const fs = require('node:fs');
 const os = require('node:os');
 const path = require('node:path');
-const {launchElectronApp, closeElectronApp} = require('./helpers/electronApp');
+const {launchElectronApp, closeElectronApp, dismissBlueprintOverlays} = require('./helpers/electronApp');
 const {deploySdkExample, selectPluginOpen, removePlugin} = require('./helpers/sdkExamples');
 
 const motionBundle=require('esbuild').buildSync({entryPoints:['src/utils/plugins/authoring/liveUi/sdkComponentMotion.js'],bundle:true,platform:'node',format:'cjs',write:false}).outputFiles[0].text;
@@ -19,9 +19,37 @@ class ComponentPlugin extends FDO_SDK {
     render(){
         this.revision += "x";
         const dom = new DOM().collectStylesFrom();
-        const buttons = dom.createElement('button',{id:'open-dialog',type:'button'},'Open dialog') + dom.createElement('button',{id:'open-confirm',type:'button'},'Open confirmation') + dom.createElement('button',{id:'open-popover',type:'button'},'Open popover') + dom.createElement('input',{id:'autofocus-probe',autofocus:true,'aria-label':'Autofocus probe'});
-        const additions=createProgressBar(dom,{id:'progress',label:'Upload progress',value:20}) + createToast(dom,{id:'toast-feedback',message:'Saved',progress:{label:'Saved progress',value:20}}) + createInlineAlert(dom,{id:'inline-feedback',message:'Ready'}) + createToastRegion(dom,{id:'notifications',label:'Notifications',body:createToast(dom,{id:'queued-notice',message:'Queued notification'})}) + createAsyncActionButton(dom,{id:'async-work',label:'Do work',pendingLabel:'Working',successLabel:'Done'}) + createTabs(dom,{id:'settings-tabs',label:'Settings panels',items:[{key:'one',label:'General',body:dom.createElement('p',{},'General panel')},{key:'two',label:'Advanced',body:dom.createElement('p',{},'Advanced panel')}]}) + createDisclosure(dom,{id:'native-details',title:'More details',body:dom.createElement('p',{},'Disclosure content')}) + createAccordion(dom,{id:'sections',label:'More sections',items:[{key:'first',title:'First section',body:'First'},{key:'second',title:'Second section',body:'Second'}]});
-        return dom.renderHTML(dom.createElement('main',{},additions + dom.createElement('output',{id:'revision'},this.revision) + buttons + createDialog(dom,{id:'dialog',title:'SDK settings',options:{style:{'&':${JSON.stringify(sdkMotionStyle('fdo.dialog','scale',800,'ease-out'))}}},body:dom.createElement('input',{'aria-label':'Setting',autofocus:true})}) + createConfirmationDialog(dom,{id:'confirmation',title:'Confirm operation',options:{style:{'&':${JSON.stringify(sdkMotionStyle('fdo.confirmation-dialog','fade',800,'ease-out'))}}}}) + createPopover(dom,{id:'popover',title:'SDK details',body:'Popover body',options:{style:{'&':${JSON.stringify(sdkMotionStyle('fdo.popover','slide',800,'ease-out'))}}}})));
+        const element = dom.createElement.bind(dom);
+        const group = (name, body) => element('div',{class:name},body);
+        const button = (id,label) => element('button',{id,type:'button'},label);
+        const activity = element('section',{class:'panel'},
+            group('row',element('h2',{},'Activity') + createInlineAlert(dom,{id:'inline-feedback',message:'Ready'})) +
+            group('stack',
+                element('div',{},group('row','Upload progress' + element('strong',{},'20%')) +
+                    createProgressBar(dom,{id:'progress',label:'Upload progress',value:20})) +
+                createToast(dom,{id:'toast-feedback',message:'Saving preview',progress:{label:'Saved progress',value:65}}) +
+                createToastRegion(dom,{id:'notifications',label:'Notifications',
+                    body:createToast(dom,{id:'queued-notice',message:'Next build queued'})})));
+        const settings = element('section',{class:'panel'},element('h2',{},'Preferences') +
+            createTabs(dom,{id:'settings-tabs',label:'Settings panels',items:[
+                {key:'one',label:'General',body:element('p',{},'Manage updates and notifications.')},
+                {key:'two',label:'Advanced',body:element('p',{},'Configure keyboard and focus behavior.')}
+            ]}) +
+            createDisclosure(dom,{id:'native-details',title:'More details',body:'Updates appear in Activity.'}) +
+            createAccordion(dom,{id:'sections',label:'Preferences',items:[
+                {key:'first',title:'Keyboard shortcuts',body:'Use the arrow keys to switch tabs.'},
+                {key:'second',title:'Dialog focus',body:'Press Escape to return to the button that opened the dialog.'}
+            ]}));
+        const interactions = element('section',{class:'panel tools'},element('h2',{},'Interactions') +
+            group('controls', group('field',element('label',{for:'autofocus-probe'},'Name') +
+                element('input',{id:'autofocus-probe',placeholder:'Preview name',autofocus:true})) +
+                button('open-dialog','Open dialog') + button('open-confirm','Open confirmation') +
+                button('open-popover','Open popover') +
+                createAsyncActionButton(dom,{id:'async-work',label:'Run action',pendingLabel:'Running…',successLabel:'Done'})));
+        const gallery = group('layout',group('eyebrow','FDO SDK') + element('h1',{},'Component gallery') +
+            group('grid',activity + settings) + interactions);
+        const style = dom.createClassFromStyle(${JSON.stringify(require('../fixtures/sdk-ui-gallery.cjs'))});
+        return dom.renderHTML(dom.createElement('main',{class:style,'data-revision':this.revision},gallery + createDialog(dom,{id:'dialog',title:'SDK settings',options:{style:{'&':${JSON.stringify(sdkMotionStyle('fdo.dialog','scale',800,'ease-out'))}}},body:dom.createElement('input',{'aria-label':'Setting',autofocus:true})}) + createConfirmationDialog(dom,{id:'confirmation',title:'Confirm operation',options:{style:{'&':${JSON.stringify(sdkMotionStyle('fdo.confirmation-dialog','fade',800,'ease-out'))}}}}) + createPopover(dom,{id:'popover',title:'SDK details',body:'Popover body',options:{style:{'&':${JSON.stringify(sdkMotionStyle('fdo.popover','slide',800,'ease-out'))}}}})));
     }
     renderOnLoad(){return defineRenderOnLoadActions({lifecycleKey:'sdk-ui-test',language:'typescript',handlers:{dialog:({element})=>{window.__sdkUiTest.clicked=true;window.__sdkUiTest.controllers[0].open(element);}},bindings:[{selector:'#open-dialog',event:'click',handler:'dialog'}],setup:async()=>{
         const ui = await window.loadFdoUi();
@@ -76,11 +104,64 @@ test('bundled frontend UI mounts under plugin CSP, restores focus and disposes p
                 .catch(diagnosticError => ({error: diagnosticError.message}));
             throw new Error(error.message + '\nConsole: ' + errors.join(' | ') + '\nPlugin runtime: ' + JSON.stringify(trace));
         }
+        await expect(async () => {
+            await dismissBlueprintOverlays(page);
+            await expect(page.locator('.bp6-toast:visible')).toHaveCount(0,{timeout:500});
+        }).toPass({timeout:8000});
         await expect(frame.locator('[autofocus]')).toHaveCount(0);
+        // Parallel Electron workers share one OS foreground window. Verify
+        // the entire DOM focus chain without requiring OS foreground ownership.
+        const expectPluginFocus = async target => {
+            await expect.poll(() => page.locator('iframe[data-plugin-id="sdk-ui-components"]')
+                .evaluate(node => node.ownerDocument.activeElement === node)).toBe(true);
+            await expect.poll(() => target.evaluate(node => node.ownerDocument.activeElement === node)).toBe(true);
+        };
         await page.bringToFront();
-        await frame.getByRole('textbox',{name:'Autofocus probe',exact:true}).evaluate(node=>node.focus());
-        await expect(frame.getByRole('textbox',{name:'Autofocus probe',exact:true})).toBeFocused();
+        const probe = frame.getByRole('textbox',{name:'Name',exact:true});
+        await probe.evaluate(node=>node.focus());
+        await expectPluginFocus(probe);
         expect(autofocusWarnings).toEqual([]);
+        await expect(frame.locator('.panel')).toHaveCount(3);
+        const preview = page.locator('iframe[data-plugin-id="sdk-ui-components"]');
+        const capture = process.env.FDO_GALLERY_CAPTURE === '1';
+        const capturePath = name => path.join(__dirname,'../../docs/assets/sdk-gallery',name+'.png');
+        const checkLayout = async () => {
+            expect(await frame.locator('#autofocus-probe').evaluate(node => node.clientWidth)).toBeGreaterThan(130);
+            expect(await frame.locator('main').evaluate(node => node.scrollWidth <= node.clientWidth)).toBe(true);
+        };
+        await checkLayout();
+        if (capture) {
+            await page.emulateMedia({colorScheme:'light'});
+            await preview.screenshot({path:capturePath('light'),scale:'css'});
+        }
+        const originalStyle = await preview.getAttribute('style');
+        const viewport = await page.evaluate(()=>({width:innerWidth,height:innerHeight}));
+        try {
+            await page.emulateMedia({colorScheme:'dark'});
+            await preview.evaluate(node => {
+                for (const [key,value] of Object.entries({flex:'none',width:'360px','min-width':'360px',
+                    'max-width':'360px'}))
+                    node.style.setProperty(key,value,'important');
+            });
+            await expect.poll(()=>frame.locator('main').evaluate(node=>node.clientWidth)).toBeLessThanOrEqual(360);
+            await checkLayout();
+            const submit = frame.getByRole('button',{name:'Run action', exact:true});
+            await expect(submit).toBeVisible();
+            expect(await submit.evaluate(node => node.offsetWidth)).toBeGreaterThan(260);
+            if (capture) {
+                const height = await frame.locator('main').evaluate(node => node.scrollHeight);
+                await page.setViewportSize({...viewport,height:viewport.height+height});
+                await preview.evaluate((node,height) => {
+                    node.style.setProperty('height',height+'px','important');
+                    node.style.setProperty('max-height',height+'px','important');
+                },height);
+                await preview.screenshot({path:capturePath('dark-narrow'),scale:'css'});
+            }
+        } finally {
+            await preview.evaluate((node,initial)=>initial===null ? node.removeAttribute('style') : node.setAttribute('style',initial),originalStyle);
+            if (capture) await page.setViewportSize(viewport);
+            await page.emulateMedia({colorScheme:null});
+        }
         const initialSetups = await frame.locator('main').evaluate(()=>window.__sdkUiTest.setups);
         const initialCleanups = await frame.locator('main').evaluate(()=>window.__sdkUiTest.cleanups.length);
         const diagnostics = await frame.locator('main').evaluate(()=>({error:window.__sdkUiTest.error,controllers:window.__sdkUiTest.controllers?.length,states:window.__sdkUiTest.controllers?.map(c=>c.getState())}));
@@ -100,7 +181,7 @@ test('bundled frontend UI mounts under plugin CSP, restores focus and disposes p
         await expectFade(dialog);
         expect(await dialog.evaluate(node=>node.contains(document.activeElement))).toBe(true);
         await dialog.press('Escape'); await expect(dialog).toBeHidden();
-        await expect(frame.getByRole('button',{name:'Open dialog',exact:true})).toBeFocused();
+        await expectPluginFocus(frame.getByRole('button',{name:'Open dialog',exact:true}));
         await frame.getByRole('button',{name:'Open popover',exact:true}).click();
         await expect(frame.getByRole('region',{name:'SDK details'})).toBeVisible();
         await expectFade(frame.getByRole('region',{name:'SDK details'}));
@@ -115,10 +196,10 @@ test('bundled frontend UI mounts under plugin CSP, restores focus and disposes p
         await frame.getByRole('tab',{name:'General',exact:true}).focus();
         await frame.getByRole('tab',{name:'General',exact:true}).press('ArrowRight');
         await expect(frame.getByRole('tab',{name:'Advanced',exact:true})).toHaveAttribute('aria-selected','true');
-        await expect(frame.getByText('Advanced panel',{exact:true})).toBeVisible();
+        await expect(frame.getByText('Configure keyboard and focus behavior.',{exact:true})).toBeVisible();
         await frame.getByText('More details',{exact:true}).click();
-        await expect(frame.getByText('Disclosure content',{exact:true})).toBeVisible();
-        await frame.getByRole('button',{name:'Do work',exact:true}).click();
+        await expect(frame.getByText('Updates appear in Activity.',{exact:true})).toBeVisible();
+        await frame.getByRole('button',{name:'Run action',exact:true}).click();
         expect(await frame.locator('main').evaluate(()=>{const state=window.__sdkUiTest;state.extra[4].run();return state.actionCalls;})).toBe(1);
         await expect(frame.locator('#async-work')).toHaveAttribute('aria-busy','true');
         await frame.getByRole('button',{name:'Open confirmation',exact:true}).click();

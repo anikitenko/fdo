@@ -2,6 +2,7 @@ import {maskPromptSecrets} from '../../utils/ai/gateway/promptSecrets';
 // src/main/ai/ai_chat_core.js
 import LLM from "../../utils/ai/providers/aiProviderClient";
 import {ollamaLlmOptions} from "../../utils/ai/providers/ollamaProvider.cjs";
+import {bedrockLlmOptions} from "../../utils/ai/providers/bedrock";
 import {currentTurnUsage} from "../../utils/ai/billing/ledger";
 import { settings as applicationSettings } from "../../utils/persistence/store.js";
 import {assistantRecords, assistantCredentials} from '../../utils/persistence/aiCredentialSettings.cjs';
@@ -338,6 +339,7 @@ export function buildRoutingPromptForIntentAnalysis(content = "", currentReplyCo
 
 // Server settings that follow an LLM into its helper requests.
 function llmConnection(llm) {
+    if (llm?.service === "bedrock") return bedrockLlmOptions({provider: 'bedrock', ...llm.options});
     return llm?.service === "ollama" ? {baseUrl: llm.options?.baseUrl,
         ollamaOpenAICompatible: llm.options?.ollamaOpenAICompatible, options: llm.options?.options} : {};
 }
@@ -668,6 +670,7 @@ async function resolvePreferenceUpdate(assistantInfo, prompt, sessionMemory = nu
         apiKey: assistantInfo.apiKey,
         model: assistantInfo.model,
         ...ollamaLlmOptions(assistantInfo),
+        ...bedrockLlmOptions(assistantInfo),
         stream: false,
         extended: false,
         max_tokens: 120,
@@ -804,6 +807,7 @@ async function resolveSemanticIntent(assistantInfo, prompt, historyMessages = []
         apiKey: assistantInfo.apiKey,
         model: assistantInfo.model,
         ...ollamaLlmOptions(assistantInfo),
+        ...bedrockLlmOptions(assistantInfo),
         stream: false,
         extended: false,
         max_tokens: 220,
@@ -1407,6 +1411,7 @@ export async function createLlmInstance(assistantInfo, content, think, stream, c
         apiKey: assistantInfo.apiKey,
         model: assistantInfo.model,
         ...ollamaLlmOptions(assistantInfo),
+        ...bedrockLlmOptions(assistantInfo),
         stream: streaming,
         extended: true,
         tools: toolsToUse,
@@ -2271,6 +2276,7 @@ export async function compressSessionMessages(session, event, llm, assistantInfo
             apiKey: assistantInfo.apiKey,
             model: assistantInfo.model,
             ...ollamaLlmOptions(assistantInfo),
+            ...bedrockLlmOptions(assistantInfo),
             extended: true,
             stream: false,
         });

@@ -16,7 +16,7 @@ test('local Codex setup works without a CLI and imports only the selected skill'
         const page = await app.firstWindow();
         await page.waitForFunction(() => !!window.electron?.settings?.ai);
         await app.evaluate((_electron, root) => {process.env.PATH = root;}, root);
-        await expect(page.evaluate(() => window.electron.settings.ai.getAvailableModels('codex-cli'))).rejects.toThrow(/Install Codex CLI/);
+        await expect(page.evaluate(() => window.electron.settings.ai.getAvailableModels('codex-cli'))).rejects.toThrow('Codex CLI was not found.');
         const skill = await page.evaluate(async name => (await window.electron.settings.ai.listLocalCodexSkills()).find(s => s.name === name), name);
         expect(skill.content).toContain('Review this plugin.');
         const result = await page.evaluate(key => window.electron.settings.ai.importLocalCodexSkills([key]), skill.key);

@@ -26,6 +26,15 @@ function task(options = {}) {
     return {...gateway, events};
 }
 
+test('guarded Fix receives only the edit from its own completed attempt', () => {
+    const {begin} = task({mode: 'selection', target: path});
+    const options = {includeDirectEdit: true};
+    const reply = JSON.stringify(replacement);
+    expect(begin(options).finish(reply).directEdit).toMatchObject({...replacement, type: 'FILE_EDIT', attempt: 1});
+    expect(begin(options).finish(decision).directEdit).toBeUndefined();
+    expect(begin().finish(reply)).not.toHaveProperty('directEdit');
+});
+
 function replay(provider, schema, question = false) {
     const {begin, events} = task();
     const turn = begin({stepId: 'repair'});

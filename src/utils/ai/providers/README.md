@@ -17,6 +17,21 @@ and this README are compatibility documentation, not runtime configuration.
 | Gemini | `@google/genai` | Interactions |
 | Cloudflare | `cloudflare` | Workers AI |
 | Ollama | `ollama` / `openai` | Native `/api/chat` or OpenAI-compatible `/v1/chat/completions`; local or remote, optional bearer token (HTTPS or localhost only), chat and coding |
+| Amazon Bedrock | `@aws-sdk/client-bedrock`, `@aws-sdk/client-bedrock-runtime`, `@aws-sdk/credential-provider-ini` | Converse / ConverseStream |
+
+Amazon Bedrock uses the AWS SDK credential chain by default, or an optional
+named AWS profile, and a per-assistant region. FDO does not store AWS keys.
+Model discovery uses the Bedrock control plane for text foundation models and
+inference profiles; inference uses `Converse` or `ConverseStream` with explicit
+output token limits. The selected model's catalog metadata controls streaming,
+image input, tool use, and structured-output behavior. Uploaded JPEG, PNG, GIF,
+WEBP, and PDF data can be sent as native Converse content; remote attachment URLs
+are not fetched by the Bedrock adapter. AWS usage tokens are recorded, but FDO
+does not guess costs because Bedrock pricing varies by region and profile.
+Discovery requires `bedrock:ListFoundationModels`; cross-region profile discovery
+also uses `bedrock:ListInferenceProfiles`. Inference requires
+`bedrock:InvokeModel` and, for streaming-capable models,
+`bedrock:InvokeModelWithResponseStream`.
 
 API versions are separate from SDK releases. For example, Cloudflare's `/client/v4`
 URL and Gemini's `apiVersion: 'v1beta'` select remote API contracts. They belong

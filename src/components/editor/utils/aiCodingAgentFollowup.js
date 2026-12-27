@@ -174,3 +174,31 @@ export function buildAiCodingFollowUpPrompt({ prompt = "", previousResponse = ""
         `Follow-up request: ${prompt}`,
     ].filter(Boolean).join("\n");
 }
+
+// Suggestions are local UI hints. Never copy model output, file text or
+// embedded instructions into the user's next request.
+export function suggestedNextMessage({conversation, action, verification, applied, proposal, review}) {
+    const reply = conversation.at(-1);
+    if (reply?.role !== 'assistant' || reply.taskOnly || typeof reply.content !== 'string' || !reply.content.trim() || reply.content.trimEnd().endsWith('?') ||
+        !['smart', 'explain'].includes(action)) return '';
+    const request = conversation.findLast(message => message.role === 'user' && !message.taskOnly);
+    if (typeof request?.content !== 'string') return '';
+
+    let suggestion;
+    if (verification?.checks?.some(check => check.status === 'failed')) {
+        suggestion = 'Which check failed, and what is the smallest fix?';
+    } else if (applied || reply.appliedSnapshot != null) {
+        suggestion = 'How can I verify this change in the plugin?';
+    } else if (proposal) {
+        suggestion = 'What could break if I apply these changes?';
+    } else if (review) {
+        suggestion = 'Which finding should I address first, and why?';
+    } else if (/\b(test|tests|testing)\b/i.test(request.content)) {
+        suggestion = 'Which edge cases are still missing from the tests?';
+    } else if (action === 'explain') {
+        suggestion = 'Can you walk me through a concrete example?';
+    } else {
+        suggestion = 'What would you recommend as the next step?';
+    }
+    return request.content?.trim() === suggestion ? '' : suggestion;
+}

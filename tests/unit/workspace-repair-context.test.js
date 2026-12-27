@@ -89,3 +89,22 @@ test.each(['await import("./index")', 'require("./index")'])('implementation rep
     expect(context).toContain(tests.content);
     expect(context).not.toContain('/other.test.ts');
 });
+
+test('repair evidence connects documented dependencies without expanding source permissions', () => {
+    const target = {path:'/apply.ts', content:"import {send} from './actions'; import type {Input} from './request';"};
+    const model = {path:'/request.ts', content:'export interface Input { /** billing channel */ route: string; }'};
+    const client = {path:'/actions.ts', content:'/** resolve channel */ export function send(key:string) {return key;}'};
+    const hidden = {path:'/extra.ts', content:'/** resolve channel */ export function hidden(key:string) {}'};
+    const files = [target, model, client, hidden];
+    const goal = 'billing events disappeared';
+    const context = workspaceRepairContext(target.path,files,[],{goal});
+    expect(context).toContain('Possible declaration links');
+    expect(context).toContain('"operation":"send"');
+    expect(context).toContain('"field":"route"');
+    expect(context).not.toContain('hidden');
+    for(const options of [{goal,compact:true},{},{goal:'unrelated'}]) {
+        expect(workspaceRepairContext(target.path,files,[],options)).not.toContain('Possible declaration links');
+    }
+    const replaced = {...model,content:model.content.replace('channel','queue')};
+    expect(workspaceRepairContext(target.path,files,[replaced],{goal})).not.toContain('Possible declaration links');
+});

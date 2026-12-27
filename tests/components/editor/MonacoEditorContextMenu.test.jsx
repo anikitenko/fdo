@@ -10,12 +10,12 @@ jest.mock('@blueprintjs/core', () => {
     const React = require('react');
     return {
         ContextMenuPopover: ({content}) => <div>{content}</div>,
-        Menu: ({children, ...props}) => <div {...props}>{children}</div>,
-        MenuDivider: ({title}) => title ? <div>{title}</div> : <hr/>,
-        MenuItem: ({text, label, labelElement, onClick, disabled, 'aria-label': ariaLabel}) => (
-            <button type="button" aria-label={ariaLabel} disabled={disabled} onClick={onClick}>
-                {text}{label && <span>{label}</span>}{labelElement}
-            </button>
+        Menu: ({children, ...props}) => <ul {...props}>{children}</ul>,
+        MenuItem: ({text, label, onClick, disabled, 'aria-label': ariaLabel, 'data-command': command}) => (
+            <li role="none"><button role="menuitem" type="button" aria-label={ariaLabel} disabled={disabled}
+                data-command={command} aria-disabled={disabled} onClick={onClick}>
+                {text}{label && <span>{label}</span>}
+            </button></li>
         ),
     };
 });
@@ -33,11 +33,11 @@ test('Monaco context menu opens file operations in the active file directory', (
     render(<MonacoEditorContextMenu editor={editor}/>);
 
     fireEvent.contextMenu(domNode, {clientX: 48, clientY: 72});
-    fireEvent.click(screen.getByRole('button', {name: 'New file'}));
+    fireEvent.click(screen.getByRole('menuitem', {name: 'New file'}));
     expect(openFileDialog).toHaveBeenLastCalledWith({node});
 
     fireEvent.contextMenu(domNode, {clientX: 48, clientY: 72});
-    fireEvent.click(screen.getByRole('button', {name: /^New folder/}));
+    fireEvent.click(screen.getByRole('menuitem', {name: /^New folder/}));
     expect(openFileDialog).toHaveBeenLastCalledWith({node, type: 'folder'});
 });
 
@@ -57,14 +57,14 @@ test('Monaco context menu runs editor commands with the editor focused', async (
     render(<MonacoEditorContextMenu editor={editor}/>);
 
     fireEvent.contextMenu(domNode, {clientX: 48, clientY: 72});
-    expect(screen.getByText('Edit')).toBeInTheDocument();
-    expect(screen.getByText('Code')).toBeInTheDocument();
-    expect(screen.getByRole('button', {name: /^Undo/})).toBeInTheDocument();
-    expect(screen.getByRole('button', {name: /^Find\s/})).toBeInTheDocument();
-    fireEvent.click(screen.getByRole('button', {name: /^Copy(?:Ctrl\+C|⌘ C)$/}));
+    expect(screen.getByRole('group', {name: 'Edit'})).toBeInTheDocument();
+    expect(screen.getByRole('group', {name: 'Code'})).toBeInTheDocument();
+    expect(screen.getByRole('menuitem', {name: /^Undo/})).toBeInTheDocument();
+    expect(screen.getByRole('menuitem', {name: 'Find'})).toBeInTheDocument();
+    fireEvent.click(screen.getByRole('menuitem', {name: 'Copy'}));
     await waitFor(() => expect(trigger).toHaveBeenCalledWith('contextmenu', 'editor.action.clipboardCopyAction', null));
     fireEvent.contextMenu(domNode, {clientX: 48, clientY: 72});
-    fireEvent.click(screen.getByRole('button', {name: /^Undo/}));
+    fireEvent.click(screen.getByRole('menuitem', {name: /^Undo/}));
     await waitFor(() => expect(trigger).toHaveBeenCalledWith('contextmenu', 'undo', null));
     expect(focus).toHaveBeenCalledTimes(2);
 });
@@ -72,9 +72,9 @@ test('Monaco context menu runs editor commands with the editor focused', async (
 test('file-browser context menu omits editor-only Edit and Code sections', () => {
     render(<ContextMenu contextElement={{id: '/src/index.ts', type: 'file'}} offset={{left: 10, top: 10}}/>);
 
-    expect(screen.getByText('Project')).toBeInTheDocument();
-    expect(screen.queryByText('Edit')).not.toBeInTheDocument();
-    expect(screen.queryByText('Code')).not.toBeInTheDocument();
+    expect(screen.getByRole('group', {name: 'Project'})).toBeInTheDocument();
+    expect(screen.queryByRole('group', {name: 'Edit'})).not.toBeInTheDocument();
+    expect(screen.queryByRole('group', {name: 'Code'})).not.toBeInTheDocument();
 });
 
 test.each([
@@ -91,9 +91,9 @@ test.each([
             editor={{getAction: id => id === 'editor.action.rename' ? {isSupported: () => true} : null}}
         />);
 
-        expect(screen.getByRole('button', {name: /^New folder/})).toHaveTextContent(newFolderShortcut);
-        expect(screen.getByRole('button', {name: /^Undo/})).toHaveTextContent(undoShortcut);
-        expect(screen.getByRole('button', {name: /^Redo/})).toHaveTextContent(redoShortcut);
+        expect(screen.getByRole('menuitem', {name: /^New folder/})).toHaveTextContent(newFolderShortcut);
+        expect(screen.getByRole('menuitem', {name: /^Undo/})).toHaveTextContent(undoShortcut);
+        expect(screen.getByRole('menuitem', {name: /^Redo/})).toHaveTextContent(redoShortcut);
     } finally {
         if (originalPlatform) Object.defineProperty(navigator, 'platform', originalPlatform);
         else delete navigator.platform;
@@ -107,8 +107,8 @@ test('distinguishes project rename from symbol rename shortcuts', () => {
         editor={{getAction: id => id === 'editor.action.rename' ? {isSupported: () => true} : null}}
     />);
 
-    expect(screen.getByRole('button', {name: /^Rename…/})).toHaveTextContent('Shift+F6');
-    expect(screen.getByRole('button', {name: /^Rename symbol/})).toHaveTextContent('F2');
+    expect(screen.getByRole('menuitem', {name: /^Rename…/})).toHaveTextContent('Shift+F6');
+    expect(screen.getByRole('menuitem', {name: /^Rename symbol/})).toHaveTextContent('F2');
 });
 
 test('Monaco context menu uses Monaco context-menu events and can reopen after dismissal', () => {
@@ -130,11 +130,11 @@ test('Monaco context menu uses Monaco context-menu events and can reopen after d
     });
 
     act(trigger);
-    expect(screen.getByRole('button', {name: 'New file'})).toBeInTheDocument();
-    fireEvent.click(screen.getByRole('button', {name: 'New file'}));
-    expect(screen.queryByRole('button', {name: 'New file'})).not.toBeInTheDocument();
+    expect(screen.getByRole('menuitem', {name: 'New file'})).toBeInTheDocument();
+    fireEvent.click(screen.getByRole('menuitem', {name: 'New file'}));
+    expect(screen.queryByRole('menuitem', {name: 'New file'})).not.toBeInTheDocument();
     act(trigger);
-    expect(screen.getByRole('button', {name: /^New folder/})).toBeInTheDocument();
+    expect(screen.getByRole('menuitem', {name: /^New folder/})).toBeInTheDocument();
 });
 
 test('Command Palette invokes Monaco quick access after closing the context menu', async () => {
@@ -152,6 +152,23 @@ test('Command Palette invokes Monaco quick access after closing the context menu
     render(<MonacoEditorContextMenu editor={editor}/>);
 
     fireEvent.contextMenu(domNode, {clientX: 48, clientY: 72});
-    fireEvent.click(screen.getByRole('button', {name: /^Command Palette/}));
+    fireEvent.click(screen.getByRole('menuitem', {name: /^Command Palette/}));
     await waitFor(() => expect(trigger).toHaveBeenCalledWith('contextmenu', 'editor.action.quickCommand', null));
+});
+
+test('keyboard commands skip protected actions, wrap and dismiss without running an action', () => {
+    const close = jest.fn();
+    render(<ContextMenu contextElement={{id: '/package.json', type: 'file'}} onClose={close} offset={{left: 12, top: 20}}/>);
+    const first = screen.getByRole('menuitem', {name:'New file'});
+    const last = screen.getByRole('menuitem', {name:'Copy path'});
+    expect(first).toHaveFocus();
+    expect(screen.getByRole('menuitem', {name:'Delete…'})).toBeDisabled();
+    fireEvent.keyDown(first, {key:'ArrowUp'});
+    expect(last).toHaveFocus();
+    fireEvent.keyDown(last, {key:'ArrowDown'});
+    expect(first).toHaveFocus();
+    fireEvent.keyDown(first, {key:'d'});
+    expect(screen.getByRole('menuitem', {name:'Duplicate…'})).toHaveFocus();
+    fireEvent.keyDown(document.activeElement, {key:'Escape'});
+    expect(close).toHaveBeenCalledTimes(1);
 });

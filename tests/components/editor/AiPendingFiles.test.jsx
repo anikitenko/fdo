@@ -40,7 +40,11 @@ test('collapses the file list while retaining its count and validation status', 
     fireEvent.click(toggle);
     expect(toggle).toHaveAttribute('aria-expanded', 'false');
     expect(screen.queryByRole('list')).toBeNull();
-    expect(screen.getByText('Pending validation · not applied')).toBeVisible();
+    expect(screen.getByText('Staged · not applied')).toBeVisible();
+    act(() => updatePendingFiles({status:'validating'}));
+    expect(screen.getByText('Validating · not applied')).toBeVisible();
+    act(() => updatePendingFiles({status:'testing'}));
+    expect(screen.getByText('Running tests · not applied')).toBeVisible();
     fireEvent.click(toggle);
     expect(screen.getByRole('list')).toBeVisible();
 });

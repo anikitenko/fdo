@@ -127,12 +127,20 @@ test('deadline is structured', () => {
 });
 const unixTest = process.platform === 'win32' ? test.skip : test;
 unixTest('SIGTERM cancels an operation', async () => {
-    const child = spawn(process.execPath, [cli, '--json','test',workspace], {cwd:root});
+    // Signal only once the real launcher has started its operation and
+    // installed the handler. Node startup can exceed 200 ms on busy hosts.
+    const boot = "require(process.argv[1]); if (process.listenerCount('SIGTERM')) process.send('ready');";
+    const child = spawn(process.execPath, ['-e', boot, cli, '--json','test',workspace],
+        {cwd:root, stdio:['ignore','pipe','pipe','ipc']});
     let output = '';
     child.stdout.on('data', chunk => {output += chunk;});
-    const timer = setTimeout(() => child.kill('SIGTERM'), 200);
-    const code = await new Promise(resolve => child.once('close', resolve));
-    clearTimeout(timer);
+    child.once('message', message => {
+        if (message === 'ready') child.kill('SIGTERM');
+    });
+    const code = await new Promise((resolve,reject) => {
+        child.once('error', reject);
+        child.once('close', resolve);
+    });
     assert.equal(code, 143);
     assert.equal(JSON.parse(output).error.code, 'CANCELLED');
 });

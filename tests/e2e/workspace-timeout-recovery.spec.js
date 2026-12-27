@@ -1,4 +1,5 @@
 const {test, expect, _electron: electron} = require('@playwright/test');
+const {checkpointEditor, observeReservations, resumeInterrupted} = require('./helpers/stagedConfirmation.cjs');
 const {launchElectronApp, closeElectronApp} = require('./helpers/electronApp');
 
 // Electron delivers the invoke reply and stream events on different channels.
@@ -93,26 +94,28 @@ test('native Cloudflare independently splits media, social and render with compa
 });
 
 
-for (const scenario of ['recovers', 'persists', 'incomplete stream', 'planning timeout', 'aborted', 'budget exhausted', 'cancelled']) {
+for (const scenario of ['recovers', 'persists', 'incomplete stream', 'incomplete stream after 503', 'planning timeout', 'aborted', 'budget exhausted', 'cancelled']) {
+    const afterRejection = scenario === 'incomplete stream after 503';
+    const incomplete = scenario === 'incomplete stream' || afterRejection;
     test(`native Cloudflare provider transport recovery: ${scenario}`, async () => {
         const app = await launchElectronApp(electron, {reviewedWorkspaceFixture: true, isolatedUserDataDir: true, env: {
             FDO_E2E_LIVE_AI: '1', FDO_TEST_AI_MAX_REQUESTS: scenario === 'budget exhausted' ? '3' : 'auto',
         }});
         try {
-            const page = await app.firstWindow();
+            const page = incomplete ? await checkpointEditor(app) : await app.firstWindow();
             await expect.poll(() => page.evaluate(async () => {
                 try { return Array.isArray(await window.electron.settings.ai.getAssistants()); } catch { return false; }
             })).toBe(true);
-            await app.evaluate((_electron, scenario) => {
+            await app.evaluate((_electron, {scenario, incomplete, afterRejection}) => {
                 globalThis.__timeoutRequests = [];
                 globalThis.fetch = async (url, init = {}) => {
                     const base = `https://api.cloudflare.com/client/v4/accounts/${'a'.repeat(32)}/ai/`;
                     if (String(url).startsWith(`${base}models/search?`)) return Response.json({success: true,
                         result: [{name: '@cf/qwen/qwen3.8-27b', task: {name: 'Text Generation'}}]});
-                    if (String(url) !== `${base}run/@cf/qwen/qwen3.8-27b`) throw new Error('Unexpected endpoint');
+                    if (init.method !== 'POST' || String(url) !== `${base}run/@cf/qwen/qwen3.8-27b`) throw new Error('Unexpected endpoint');
                     const body = JSON.parse(init.body);
                     const attempt = globalThis.__timeoutRequests.push(body);
-                    if (attempt === 3 && ['recovers', 'budget exhausted'].includes(scenario)) {
+                    if (attempt === 3 && (afterRejection || ['recovers', 'budget exhausted'].includes(scenario))) {
                         return Response.json({success: false, errors: [{message: 'Temporarily unavailable'}]}, {status: 503});
                     }
                     if (scenario === 'planning timeout' || (attempt === 3 && ['persists', 'aborted'].includes(scenario))) {
@@ -124,10 +127,10 @@ for (const scenario of ['recovers', 'persists', 'incomplete stream', 'planning t
                         if (init.signal.aborted) abort();
                         else init.signal.addEventListener('abort', abort, {once: true});
                     });
-                    if (attempt >= 4 || (attempt === 3 && scenario === 'incomplete stream')) {
+                    if (attempt >= 4 || (attempt === 3 && incomplete)) {
                         const text = 'The entry imports the completed renderer.\n```ts\nimport {render} from "./render";\n```\nUpdated the requested file.';
                         const events = [{choices: [{delta: {content: text}, finish_reason: null}]}];
-                        if (scenario !== 'incomplete stream') events.push({choices: [{delta: {}, finish_reason: 'stop'}],
+                        if (!incomplete) events.push({choices: [{delta: {}, finish_reason: 'stop'}],
                             usage: {prompt_tokens: 100, completion_tokens: 20}});
                         return new Response(events.map(event => `data: ${JSON.stringify(event)}\n\n`).join(''),
                             {headers: {'content-type': 'text/event-stream'}});
@@ -142,8 +145,9 @@ for (const scenario of ['recovers', 'persists', 'incomplete stream', 'planning t
                     return Response.json({result: {choices: [{message: {content: JSON.stringify(content)}, finish_reason: 'stop'}],
                         usage: {prompt_tokens: 100, completion_tokens: 20}}});
                 };
-            }, scenario);
-            await page.evaluate(async () => {
+            }, {scenario, incomplete, afterRejection});
+            if (incomplete) await observeReservations(app);
+            await page.evaluate(async incomplete => {
                 await window.electron.settings.ai.addAssistant({name: 'Timeout workspace', provider: 'cloudflare', purpose: 'coding',
                     model: '@cf/qwen/qwen3.8-27b', accountId: 'a'.repeat(32), apiKey: 'test-token', defaultThinkingMode: 'off'});
                 const assistant = (await window.electron.settings.ai.getAssistants()).find(item => item.name === 'Timeout workspace');
@@ -152,26 +156,18 @@ for (const scenario of ['recovers', 'persists', 'incomplete stream', 'planning t
                 window.electron.aiCodingAgent.on.streamError(event => errors.push(event));
                 window.electron.aiCodingAgent.on.streamDelta(event => { if (event.type === 'stage') stages.push(event); });
                 window.__planEvents = {done, errors, stages};
-                window.__timeoutResult = window.electron.aiCodingAgent.planCode(window.__withReviewedWorkspace({requestId: 'timeout-test', assistantId: assistant.id,
+                window.__timeoutResult = window.electron.aiCodingAgent.planCode(window.__withReviewedWorkspace({requestId: 'timeout-test', ...(incomplete && {workspaceId: 'sandbox_interrupted-plugin'}), assistantId: assistant.id,
                     prompt: 'Build a greeting plugin.'}));
-            });
+            }, incomplete);
             if (scenario === 'cancelled') {
                 await expect.poll(() => app.evaluate(() => globalThis.__timeoutRequests.length)).toBe(3);
                 await page.evaluate(() => window.electron.aiCodingAgent.cancelRequest({requestId: 'timeout-test'}));
             }
             const observed = await observePlan(page, 'timeout-test');
             const requests = await app.evaluate(() => globalThis.__timeoutRequests);
-            // Progress-aware recovery retries a planning timeout with
-            // minimumRequests=2 and an incomplete streamed file with
-            // pending=1 until retryWindow can no longer reserve the next
-            // share of the 12-request pool. Streamed file requests already
-            // use source transport, so a missing completion event replays
-            // the same /index.ts request. A 503 with no remaining live-AI
-            // quota keeps the provider error instead of a runner budget
-            // message.
-            const expectedCalls = scenario === 'planning timeout' ? 4
-                : scenario === 'incomplete stream' ? 7
-                    : scenario === 'recovers' ? 4 : 3;
+            // Confirmed HTTP rejections can retry within the budget. EOF
+            // without a terminal event locks the last send until confirmation.
+            const expectedCalls = afterRejection || ['planning timeout', 'recovers'].includes(scenario) ? 4 : 3;
             expect(requests).toHaveLength(expectedCalls);
             if (scenario === 'recovers') {
                 expect(requests[2].stream).toBe(true);
@@ -180,16 +176,13 @@ for (const scenario of ['recovers', 'persists', 'incomplete stream', 'planning t
                 expect(requests[3].response_format).toBeUndefined();
                 expect(requests[3].max_tokens).toBe(requests[2].max_tokens);
             }
-            if (scenario === 'incomplete stream') {
+            if (incomplete) {
+                if (afterRejection) expect(requests[3]).toEqual(requests[2]);
                 expect(requests[2].stream).toBe(true);
                 expect(requests[2].response_format).toBeUndefined();
                 expect(requests[2].messages.at(-1).content).toContain('Generate ONLY /index.ts');
-                for (const replay of requests.slice(3)) {
-                    expect(replay.stream).toBe(true);
-                    expect(replay.response_format).toBeUndefined();
-                    expect(replay.max_tokens).toBe(requests[2].max_tokens);
-                    expect(replay.messages).toEqual(requests[2].messages);
-                }
+                expect(observed.result.error).toMatch(/may have been charged.*confirm/i);
+                expect(observed.result.content).toBeUndefined();
             }
             if (scenario === 'planning timeout') {
                 expect(requests.every(request => request.stream === false && request.response_format)).toBe(true);
@@ -212,13 +205,14 @@ for (const scenario of ['recovers', 'persists', 'incomplete stream', 'planning t
                 expect(observed.result.error).toContain('503');
                 expect(observed.result.error).toContain('Temporarily unavailable');
             }
-            else if (scenario === 'incomplete stream') expect(observed.result.error).toContain('before a completion event');
+            else if (incomplete) expect(observed.result.error).toContain('before a completion event');
             else expect(observed.result.cancelled).toBe(true);
             const budget = await app.evaluate(() => globalThis.__FDO_E2E_LIVE_AI_BUDGET__);
             expect(budget.used).toBe(requests.length);
             const usage = await page.evaluate(() => window.electron.aiUsage.get({surface: 'coding'}));
             expect(usage.entries).toHaveLength(requests.length);
             expect(usage.entries.filter(entry => entry.status === 'completed')).toHaveLength(scenario === 'planning timeout' ? 0 : success ? 3 : 2);
+            if (incomplete) await resumeInterrupted(app, requests, {afterRejection});
         } finally { await closeElectronApp(app); }
     });
 }

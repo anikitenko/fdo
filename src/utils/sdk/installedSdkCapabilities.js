@@ -7,8 +7,8 @@ export function installedSdkCapabilities(requireSdk, sdk, {methodSignatures = ne
     const entry = requireSdk.resolve('@anikitenko/fdo-sdk');
     const root = path.dirname(path.dirname(entry));
     const manifest = JSON.parse(fs.readFileSync(path.join(root, 'package.json'), 'utf8'));
-    const ts = requireSdk('typescript/unstable/ast');
-    const {API, SymbolFlags, nativeBinary} = loadTypeScriptRuntime(requireSdk);
+    const ts = requireSdk('typescript/ast');
+    const {API, SymbolFlags, nativeBinary, createFileSystem} = loadTypeScriptRuntime(requireSdk);
     const classes = new Map();
     const signatures = methodSignatures;
     const hash = createHash('sha256');
@@ -30,46 +30,37 @@ export function installedSdkCapabilities(requireSdk, sdk, {methodSignatures = ne
     collect(declarations);
     const configPath = path.join(root, '__fdo_capabilities_tsconfig.json');
     const config = JSON.stringify({files: declarationFiles, compilerOptions: {noLib: true, types: [], skipLibCheck: true}});
-    const compilerApi = new API({cwd: root, tsserverPath: nativeBinary, fs: {
-        readFile: name => {if (path.resolve(name) === configPath) return config; try {return fs.readFileSync(name, 'utf8');} catch {return null;}},
-        fileExists: name => path.resolve(name) === configPath || fs.existsSync(name),
-    }});
+    const sources = declarationFiles.map(file => [file, fs.readFileSync(file, 'utf8')]);
+    const fileSystem = createFileSystem([...sources, [configPath, config]]);
+    const compilerApi = new API({cwd:root, tsserverPath:nativeBinary, runExternalCode:false});
     let snapshot;
     try {
-        snapshot = compilerApi.updateSnapshot({openProjects: [configPath]});
-        const project = snapshot.getProject(configPath);
+        snapshot = compilerApi.createSnapshot({openProjects: [configPath], fileSystem});
+        const project = snapshot.getConfiguredProject(configPath);
         if (!project) throw new Error('TypeScript did not create an SDK inventory project');
         const program = project.program;
 
-        const visit = dir => {
-            for (const name of fs.readdirSync(dir).sort()) {
-                const target = path.join(dir, name);
-                if (fs.statSync(target).isDirectory()) visit(target);
-                else if (name.endsWith('.d.ts')) {
-                    const text = fs.readFileSync(target, 'utf8');
-                    hash.update(path.relative(root, target)); hash.update(text);
-                    const ast = program.getSourceFile(target);
-                    ast.forEachChild(node => {
-                        if (!ts.isClassDeclaration(node) || !node.name) return;
-                        signatures.set(node.name.text, node.members.filter(member => ts.isMethodDeclaration(member)
-                            && !(member.modifiers || []).some(modifier => [ts.SyntaxKind.PrivateKeyword, ts.SyntaxKind.ProtectedKeyword].includes(modifier.kind)))
-                            .map(member => member.getText(ast).replace(/\s+/g, ' ')));
-                        const properties = node.members.filter(member => (ts.isPropertyDeclaration(member) || ts.isGetAccessorDeclaration(member))
-                            && member.name && ts.isIdentifier(member.name)
-                            && !(member.modifiers || []).some(modifier => [ts.SyntaxKind.PrivateKeyword, ts.SyntaxKind.ProtectedKeyword].includes(modifier.kind)))
-                            .map(member => {
-                                /** @type {import('typescript/unstable/ast').Node | undefined} */
-                                const propertyType = member.type;
-                                return {name: member.name.text, type: propertyType?.getText(ast) || 'unknown',
-                                    static: (member.modifiers || []).some(modifier => modifier.kind === ts.SyntaxKind.StaticKeyword)};
-                            });
-                        classes.set(node.name.text, {properties, methods: node.members.filter(member => ts.isMethodDeclaration(member) && member.name && ts.isIdentifier(member.name) && !(member.modifiers || []).some(modifier => [ts.SyntaxKind.PrivateKeyword, ts.SyntaxKind.ProtectedKeyword].includes(modifier.kind))).map(member => member.name.text),
-                            bases: (node.heritageClauses || []).flatMap(clause => clause.types.map(type => type.expression.getText(ast)))});
+        for (const [target, text] of sources) {
+            hash.update(path.relative(root, target)); hash.update(text);
+            const ast = program.getSourceFile(target);
+            ast.forEachChild(node => {
+                if (!ts.isClassDeclaration(node) || !node.name) return;
+                signatures.set(node.name.text, node.members.filter(member => ts.isMethodDeclaration(member)
+                    && !(member.modifiers || []).some(modifier => [ts.SyntaxKind.PrivateKeyword, ts.SyntaxKind.ProtectedKeyword].includes(modifier.kind)))
+                    .map(member => member.getText(ast).replace(/\s+/g, ' ')));
+                const properties = node.members.filter(member => (ts.isPropertyDeclaration(member) || ts.isGetAccessorDeclaration(member))
+                    && member.name && ts.isIdentifier(member.name)
+                    && !(member.modifiers || []).some(modifier => [ts.SyntaxKind.PrivateKeyword, ts.SyntaxKind.ProtectedKeyword].includes(modifier.kind)))
+                    .map(member => {
+                        /** @type {import('typescript/ast').Node | undefined} */
+                        const propertyType = member.type;
+                        return {name: member.name.text, type: propertyType?.getText(ast) || 'unknown',
+                            static: (member.modifiers || []).some(modifier => modifier.kind === ts.SyntaxKind.StaticKeyword)};
                     });
-                }
-            }
-        };
-        visit(declarations);
+                classes.set(node.name.text, {properties, methods: node.members.filter(member => ts.isMethodDeclaration(member) && member.name && ts.isIdentifier(member.name) && !(member.modifiers || []).some(modifier => [ts.SyntaxKind.PrivateKeyword, ts.SyntaxKind.ProtectedKeyword].includes(modifier.kind))).map(member => member.name.text),
+                    bases: (node.heritageClauses || []).flatMap(clause => clause.types.map(type => type.expression.getText(ast)))});
+            });
+        }
         const declaredMethods = (name, seen = new Set()) => {
             if (seen.has(name)) return [];
             seen.add(name);

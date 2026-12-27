@@ -14,7 +14,7 @@ import {planRegressionTests, regressionGraph, relatedTests} from '../../utils/pl
 import ContextInspector from './ContextInspector';
 import {PromptContext, ReferenceChips, contextOptions, readAttachments} from './PromptContext';
 import {validateReferences} from '../../utils/ai/gateway/messageContext';
-import {label, routeFor} from './utils/assistantPolicy';
+import {approvals, label, routeFor} from './utils/assistantPolicy';
 import {
     assemblePluginIssueRepairBrief,
     budgetPluginIssueRepairBrief,
@@ -146,13 +146,13 @@ export default function PluginIssueRepairBrief({
             void (async () => {
                 const state = await memory({op:'captureState'});
                 if (!active || !state?.capture) return;
-                const result = await memory({op:'regressionHints', targets, assistantId:assistant?.id,
+                const result = await memory({op:'regressionHints', targets, repairPolicy:base.repairPolicy, assistantId:assistant?.id,
                     files:files.map(({path,content}) => ({path,content})), tests:graph.tests.map(({path,content}) => ({path,content}))});
                 if (active && result?.hints) setHistory({graph, targets, assistantId:assistant?.id, workspace, hints:result.hints});
             })().catch(() => {}); // Optional workspace learning never blocks review.
         }
         return () => {active = false;};
-    }, [graph, targets, workspace, assistant?.id, learningVersion]);
+    }, [graph, targets, workspace, assistant?.id, learningVersion, JSON.stringify(base.repairPolicy)]);
     const tests = useMemo(() => {
         const rows = relatedTests({graph, targets, signals:recentTestSignals(workspace, revision),
             history:history?.workspace === workspace && history?.assistantId === assistant?.id && history?.graph === graph && history.targets === targets ? history.hints : {}});
@@ -228,6 +228,8 @@ export default function PluginIssueRepairBrief({
                 const fresh = await window.electron.settings.ai.getAssistants();
                 const {team, value} = effectiveRepairSettings(workspace, fresh.filter(a => !a.purpose || a.purpose === 'coding'));
                 currentAssistant = team.primary;
+                if (JSON.stringify([value]) !== JSON.stringify(brief.repairPolicy))
+                    throw new Error('Repair permissions changed. Reopen the brief to review them.');
                 if (!currentAssistant || JSON.stringify(routeFor(value, team)) !== JSON.stringify(brief.routing))
                     throw new Error('The assistant team changed. Reopen the brief to review routing.');
             }
@@ -407,6 +409,10 @@ export default function PluginIssueRepairBrief({
             <div><dt>File scope</dt><dd>{(brief.fileScope || []).join(', ') || 'None recorded'}</dd></div>
             <div><dt>Expected checks</dt><dd>{brief.expectedChecks.join(', ')}</dd></div>
             <div><dt>Effective autonomy</dt><dd>{brief.autonomy} · {brief.collaboration}</dd></div>
+            {approvals(settings.value).length > 0 && <div><dt>Allow once on confirmation</dt>
+                <dd>{approvals(settings.value).join(' · ')}</dd></div>}
+            <div><dt>Before Review</dt><dd>Check an isolated copy. {settings.value.retry
+                ? 'Correct failures within the approved scope and budget.' : 'Ask before retrying a failed check.'}</dd></div>
         </dl>
         <section>
             <h3>Selected evidence</h3>

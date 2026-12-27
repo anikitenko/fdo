@@ -558,9 +558,8 @@ const virtualFS = {
 
             const date = new Date().toISOString();
             // Ensure strictly monotonic timestamps for deterministic ordering in tests/UI
-            if (!this.tsCounter) this.tsCounter = 0;
-            const ts = ++this.tsCounter;
-            this.versions[latest] = {
+            const ts = (this.tsCounter || 0) + 1;
+            const snapshot = {
                 tabs: tabs,
                 content: content,
                 directories: this.parent.getDirectories(),
@@ -570,8 +569,6 @@ const virtualFS = {
                 date: date,
                 ts: ts
             };
-            this.version_latest = latest;
-            this.version_current = latest;
 
             // Test-mode quota simulation to ensure snapshotError surfaces deterministically
             if (process && process.env && process.env.NODE_ENV === 'test' && typeof localStorage.maxBytes === 'number' && localStorage.maxBytes < 10) {
@@ -589,7 +586,7 @@ const virtualFS = {
                 const sandboxFs = localStorage.getItem(this.parent.sandboxName);
                 if (sandboxFs) {
                     const unpacked = JSON.parse(LZString.decompress(sandboxFs));
-                    unpacked.versions[latest] = _.cloneDeep(this.versions[latest]);
+                    unpacked.versions[latest] = _.cloneDeep(snapshot);
                     unpacked.version_latest = latest;
                     unpacked.version_current = latest;
                     localStorage.setItem(this.parent.sandboxName, LZString.compress(JSON.stringify(unpacked)));
@@ -599,7 +596,7 @@ const virtualFS = {
                         version_latest: 0,
                         version_current: 0,
                     };
-                    fs.versions[latest] = _.cloneDeep(this.versions[latest]);
+                    fs.versions[latest] = _.cloneDeep(snapshot);
                     fs.version_latest = latest;
                     fs.version_current = latest;
                     const backupData = _.cloneDeep(fs);
@@ -608,6 +605,12 @@ const virtualFS = {
             } catch (e) {
                 persistError = 'persist';
                 this.parent.notifications.addToQueue("snapshotError", { message: "Failed to persist snapshot. Storage may be full.", error: String(e) });
+            }
+            // Keep the last restorable version authoritative on quota or I/O failure.
+            if (!persistError) {
+                this.versions[latest] = snapshot;
+                this.tsCounter = ts;
+                this.version_latest = this.version_current = latest;
             }
             this.parent.notifications.addToQueue("treeVersionsUpdate", this.__list());
             if (!persistError) {
@@ -661,7 +664,7 @@ const virtualFS = {
             this.parent.treeObject[0].label = this.parent.pluginName;
             this.parent.treeObject[0].icon =
                 <img className={styles["file-tree-icon"]} src={"static://assets/icons/files/" + getIconForOpenFolder(this.parent.pluginName)}
-                     width="20" height="20" alt="icon"/>;
+                     width="20" height="20" alt=""/>;
 
             this.setRestorePhase("restoring-models")
             for (const dir of this.versions[version].directories || []) {
@@ -1415,7 +1418,7 @@ const virtualFS = {
         this.treeObject[0].label = name;
         this.treeObject[0].icon =
             <img className={styles["file-tree-icon"]} src={"static://assets/icons/files/" + getIconForOpenFolder(name)}
-                 width="20" height="20" alt="icon"/>
+                 width="20" height="20" alt=""/>
         this.notifications.addToQueue("treeUpdate", this.getTreeObjectSortedAsc())
     },
 
@@ -1568,7 +1571,7 @@ const virtualFS = {
             label: name,
             icon: <img className={styles["file-tree-icon"]}
                        src={type === "folder" ? "static://assets/icons/files/" + getIconForFolder(name) : "static://assets/icons/files/" + getIconForFile(name)}
-                       width="20" height="20" alt="icon"/>,
+                       width="20" height="20" alt=""/>,
             isExpanded: false,
             type: type,
             isSelected: isSelected,
@@ -1634,14 +1637,14 @@ const virtualFS = {
             if (node.label) {
                 if (node.type === "folder") {
                     node.icon = <img className={styles["file-tree-icon"]} src={"static://assets/icons/files/" + getIconForFolder(node.label)} width="20" height="20"
-                                     alt="icon"/>
+                                     alt=""/>
                     if (node.isExpanded) {
                         node.icon = <img className={styles["file-tree-icon"]} src={"static://assets/icons/files/" + getIconForOpenFolder(node.label)} width="20" height="20"
-                                         alt="icon"/>
+                                         alt=""/>
                     }
                 } else {
                     node.icon = <img className={styles["file-tree-icon"]} src={"static://assets/icons/files/" + getIconForFile(node.label)} width="20" height="20"
-                                     alt="icon"/>
+                                     alt=""/>
                 }
             }
             if (node.childNodes?.length) stack.push(...node.childNodes);

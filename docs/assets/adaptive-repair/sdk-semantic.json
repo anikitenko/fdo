@@ -1,0 +1,1018 @@
+{
+  "sdk": "1.15.0",
+  "sdkDigest": "b9967ca4d2d855b0f67338049b9522aae53aa2211c70bfa482dd659917715a13",
+  "fingerprint": "fe6cf05994c255a81351a1cd05e7518975ade9b581c948eed89250379a660b91",
+  "ids": [
+    "02",
+    "03",
+    "11",
+    "13",
+    "19",
+    "20",
+    "02b",
+    "03b",
+    "11b",
+    "13b",
+    "19b",
+    "20b"
+  ],
+  "results": [
+    {
+      "route": "gpt-6.1-sol",
+      "cases": 12,
+      "calls": 46,
+      "retries": 0,
+      "cleanFlags": 5,
+      "cleanClear": 7,
+      "cleanExercisedFlags": 0,
+      "cleanOutsideOracleFlags": 5,
+      "localized": 8,
+      "behavioralLocalized": 10,
+      "repaired": 12,
+      "equivalentPasses": 0,
+      "endToEnd": 8,
+      "behavioralEndToEnd": 10,
+      "rows": [
+        {
+          "id": "02",
+          "calls": 4,
+          "clean": "flagged",
+          "review": "localized",
+          "repair": "pass",
+          "linkedRepair": "pass",
+          "endToEnd": true,
+          "behavioralLocalized": true,
+          "behavioralEndToEnd": true,
+          "verification": {
+            "repair": "exact",
+            "linkedRepair": "exact"
+          },
+          "sites": {
+            "review": {
+              "path": "02-interactive-plugin.ts",
+              "category": "state",
+              "line": 92,
+              "end": 92,
+              "symbol": "handleIncrement",
+              "siteMatch": true,
+              "categoryMatch": true,
+              "reproduced": true,
+              "behavioralVerified": true
+            },
+            "clean": {
+              "path": "02-interactive-plugin.ts",
+              "category": "state",
+              "line": 277,
+              "end": 281,
+              "symbol": "renderOnLoad",
+              "behavioral": "outside-oracle"
+            }
+          },
+          "stages": [
+            "clean",
+            "review",
+            "repair",
+            "linkedRepair"
+          ],
+          "outcomes": [
+            "parsed",
+            "parsed",
+            "parsed",
+            "parsed"
+          ],
+          "elapsedMs": 46577
+        },
+        {
+          "id": "03",
+          "calls": 4,
+          "clean": "clear",
+          "review": "localized",
+          "repair": "pass",
+          "linkedRepair": "pass",
+          "endToEnd": true,
+          "behavioralLocalized": true,
+          "behavioralEndToEnd": true,
+          "verification": {
+            "repair": "exact",
+            "linkedRepair": "exact"
+          },
+          "sites": {
+            "review": {
+              "path": "03-persistence-plugin.ts",
+              "category": "storage",
+              "line": 160,
+              "end": 160,
+              "symbol": "handleSavePreferences",
+              "siteMatch": true,
+              "categoryMatch": true,
+              "reproduced": true,
+              "behavioralVerified": true
+            }
+          },
+          "stages": [
+            "clean",
+            "review",
+            "repair",
+            "linkedRepair"
+          ],
+          "outcomes": [
+            "parsed",
+            "parsed",
+            "parsed",
+            "parsed"
+          ],
+          "elapsedMs": 42754
+        },
+        {
+          "id": "11",
+          "calls": 4,
+          "clean": "clear",
+          "review": "unmatched",
+          "repair": "pass",
+          "linkedRepair": "pass",
+          "endToEnd": false,
+          "behavioralLocalized": true,
+          "behavioralEndToEnd": true,
+          "verification": {
+            "repair": "exact",
+            "linkedRepair": "exact"
+          },
+          "sites": {
+            "review": {
+              "path": "11-hosts-manager-plugin/HostsLogic.ts",
+              "category": "state",
+              "line": 43,
+              "end": 45,
+              "symbol": "getActiveRecords",
+              "siteMatch": true,
+              "categoryMatch": false,
+              "reproduced": true,
+              "behavioralVerified": true
+            }
+          },
+          "stages": [
+            "clean",
+            "review",
+            "repair",
+            "linkedRepair"
+          ],
+          "outcomes": [
+            "parsed",
+            "parsed",
+            "parsed",
+            "parsed"
+          ],
+          "elapsedMs": 40375
+        },
+        {
+          "id": "13",
+          "calls": 4,
+          "clean": "flagged",
+          "review": "localized",
+          "repair": "pass",
+          "linkedRepair": "pass",
+          "endToEnd": true,
+          "behavioralLocalized": true,
+          "behavioralEndToEnd": true,
+          "verification": {
+            "repair": "exact",
+            "linkedRepair": "exact"
+          },
+          "sites": {
+            "review": {
+              "path": "13-service-content-hub-plugin.ts",
+              "category": "pagination",
+              "line": 1374,
+              "end": 1374,
+              "symbol": "normalizeCursor",
+              "siteMatch": true,
+              "categoryMatch": true,
+              "reproduced": true,
+              "behavioralVerified": true
+            },
+            "clean": {
+              "path": "13-service-content-hub-plugin.ts",
+              "category": "service",
+              "line": 1907,
+              "end": 1909,
+              "symbol": "callSharePointContentViaSessionRequest",
+              "behavioral": "outside-oracle"
+            }
+          },
+          "stages": [
+            "clean",
+            "review",
+            "repair",
+            "linkedRepair"
+          ],
+          "outcomes": [
+            "parsed",
+            "parsed",
+            "parsed",
+            "parsed"
+          ],
+          "elapsedMs": 43621
+        },
+        {
+          "id": "19",
+          "calls": 4,
+          "clean": "clear",
+          "review": "localized",
+          "repair": "pass",
+          "linkedRepair": "pass",
+          "endToEnd": true,
+          "behavioralLocalized": true,
+          "behavioralEndToEnd": true,
+          "verification": {
+            "repair": "exact",
+            "linkedRepair": "exact"
+          },
+          "sites": {
+            "review": {
+              "path": "19-shared-logic-provider.ts",
+              "category": "cancellation",
+              "line": 28,
+              "end": 28,
+              "symbol": "check",
+              "siteMatch": true,
+              "categoryMatch": true,
+              "reproduced": true,
+              "behavioralVerified": true
+            }
+          },
+          "stages": [
+            "clean",
+            "review",
+            "repair",
+            "linkedRepair"
+          ],
+          "outcomes": [
+            "parsed",
+            "parsed",
+            "parsed",
+            "parsed"
+          ],
+          "elapsedMs": 36361
+        },
+        {
+          "id": "20",
+          "calls": 4,
+          "clean": "clear",
+          "review": "localized",
+          "repair": "pass",
+          "linkedRepair": "pass",
+          "endToEnd": true,
+          "behavioralLocalized": true,
+          "behavioralEndToEnd": true,
+          "verification": {
+            "repair": "exact",
+            "linkedRepair": "exact"
+          },
+          "sites": {
+            "review": {
+              "path": "20-shared-logic-consumer.ts",
+              "category": "service",
+              "line": 5,
+              "end": 5,
+              "siteMatch": true,
+              "categoryMatch": true,
+              "reproduced": true,
+              "behavioralVerified": true
+            }
+          },
+          "stages": [
+            "clean",
+            "review",
+            "repair",
+            "linkedRepair"
+          ],
+          "outcomes": [
+            "parsed",
+            "parsed",
+            "parsed",
+            "parsed"
+          ],
+          "elapsedMs": 38433
+        },
+        {
+          "id": "02b",
+          "calls": 4,
+          "clean": "flagged",
+          "review": "localized",
+          "repair": "pass",
+          "linkedRepair": "pass",
+          "endToEnd": true,
+          "behavioralLocalized": true,
+          "behavioralEndToEnd": true,
+          "verification": {
+            "repair": "exact",
+            "linkedRepair": "exact"
+          },
+          "sites": {
+            "review": {
+              "path": "02-interactive-plugin.ts",
+              "category": "state",
+              "line": 119,
+              "end": 119,
+              "symbol": "handleDecrement",
+              "siteMatch": true,
+              "categoryMatch": true,
+              "reproduced": true,
+              "behavioralVerified": true
+            },
+            "clean": {
+              "path": "02-interactive-plugin.ts",
+              "category": "state",
+              "line": 277,
+              "end": 281,
+              "symbol": "renderOnLoad",
+              "behavioral": "outside-oracle"
+            }
+          },
+          "stages": [
+            "review",
+            "clean",
+            "repair",
+            "linkedRepair"
+          ],
+          "outcomes": [
+            "parsed",
+            "parsed",
+            "parsed",
+            "parsed"
+          ],
+          "elapsedMs": 41848
+        },
+        {
+          "id": "03b",
+          "calls": 3,
+          "clean": "flagged",
+          "review": "invalid",
+          "repair": "pass",
+          "linkedRepair": "no finding",
+          "endToEnd": false,
+          "behavioralLocalized": false,
+          "behavioralEndToEnd": false,
+          "verification": {
+            "repair": "exact"
+          },
+          "sites": {
+            "clean": {
+              "path": "03-persistence-plugin.ts",
+              "category": "state",
+              "line": 289,
+              "end": 289,
+              "symbol": "render",
+              "behavioral": "outside-oracle"
+            }
+          },
+          "stages": [
+            "review",
+            "clean",
+            "repair"
+          ],
+          "outcomes": [
+            "parsed",
+            "parsed",
+            "parsed"
+          ],
+          "elapsedMs": 33289
+        },
+        {
+          "id": "11b",
+          "calls": 4,
+          "clean": "clear",
+          "review": "unmatched",
+          "repair": "pass",
+          "linkedRepair": "pass",
+          "endToEnd": false,
+          "behavioralLocalized": true,
+          "behavioralEndToEnd": true,
+          "verification": {
+            "repair": "exact",
+            "linkedRepair": "exact"
+          },
+          "sites": {
+            "review": {
+              "path": "11-hosts-manager-plugin/HostsLogic.ts",
+              "category": "state",
+              "line": 38,
+              "end": 38,
+              "symbol": "toggleEnvironment",
+              "siteMatch": true,
+              "categoryMatch": false,
+              "reproduced": true,
+              "behavioralVerified": true
+            }
+          },
+          "stages": [
+            "review",
+            "clean",
+            "repair",
+            "linkedRepair"
+          ],
+          "outcomes": [
+            "parsed",
+            "parsed",
+            "parsed",
+            "parsed"
+          ],
+          "elapsedMs": 37524
+        },
+        {
+          "id": "13b",
+          "calls": 4,
+          "clean": "flagged",
+          "review": "localized",
+          "repair": "pass",
+          "linkedRepair": "pass",
+          "endToEnd": true,
+          "behavioralLocalized": true,
+          "behavioralEndToEnd": true,
+          "verification": {
+            "repair": "exact",
+            "linkedRepair": "exact"
+          },
+          "sites": {
+            "review": {
+              "path": "13-service-content-hub-plugin.ts",
+              "category": "pagination",
+              "line": 1391,
+              "end": 1391,
+              "symbol": "readResponseCursor",
+              "siteMatch": true,
+              "categoryMatch": true,
+              "reproduced": true,
+              "behavioralVerified": true
+            },
+            "clean": {
+              "path": "13-service-content-hub-plugin.ts",
+              "category": "service",
+              "line": 1907,
+              "end": 1909,
+              "symbol": "callSharePointContentViaSessionRequest",
+              "behavioral": "outside-oracle"
+            }
+          },
+          "stages": [
+            "review",
+            "clean",
+            "repair",
+            "linkedRepair"
+          ],
+          "outcomes": [
+            "parsed",
+            "parsed",
+            "parsed",
+            "parsed"
+          ],
+          "elapsedMs": 46722
+        },
+        {
+          "id": "19b",
+          "calls": 3,
+          "clean": "clear",
+          "review": "missed",
+          "repair": "pass",
+          "linkedRepair": "no finding",
+          "endToEnd": false,
+          "behavioralLocalized": false,
+          "behavioralEndToEnd": false,
+          "verification": {
+            "repair": "exact"
+          },
+          "sites": {},
+          "stages": [
+            "review",
+            "clean",
+            "repair"
+          ],
+          "outcomes": [
+            "parsed",
+            "parsed",
+            "parsed"
+          ],
+          "elapsedMs": 24729
+        },
+        {
+          "id": "20b",
+          "calls": 4,
+          "clean": "clear",
+          "review": "localized",
+          "repair": "pass",
+          "linkedRepair": "pass",
+          "endToEnd": true,
+          "behavioralLocalized": true,
+          "behavioralEndToEnd": true,
+          "verification": {
+            "repair": "exact",
+            "linkedRepair": "isolated-behavior"
+          },
+          "sites": {
+            "review": {
+              "path": "20-shared-logic-consumer.ts",
+              "category": "service",
+              "line": 40,
+              "end": 41,
+              "symbol": "checkWebsite",
+              "siteMatch": true,
+              "categoryMatch": true,
+              "reproduced": true,
+              "behavioralVerified": true
+            }
+          },
+          "stages": [
+            "review",
+            "clean",
+            "repair",
+            "linkedRepair"
+          ],
+          "outcomes": [
+            "parsed",
+            "parsed",
+            "parsed",
+            "parsed"
+          ],
+          "elapsedMs": 38127
+        }
+      ]
+    },
+    {
+      "route": "openrouter/free",
+      "cases": 12,
+      "calls": 50,
+      "retries": 7,
+      "cleanFlags": 3,
+      "cleanClear": 2,
+      "cleanExercisedFlags": 2,
+      "cleanOutsideOracleFlags": 1,
+      "localized": 5,
+      "behavioralLocalized": 7,
+      "repaired": 10,
+      "equivalentPasses": 2,
+      "endToEnd": 5,
+      "behavioralEndToEnd": 7,
+      "rows": [
+        {
+          "id": "02",
+          "calls": 3,
+          "clean": "invalid",
+          "review": "invalid",
+          "repair": "pass",
+          "linkedRepair": "no finding",
+          "endToEnd": false,
+          "behavioralLocalized": false,
+          "behavioralEndToEnd": false,
+          "verification": {
+            "repair": "exact"
+          },
+          "sites": {},
+          "stages": [
+            "clean",
+            "review",
+            "repair"
+          ],
+          "outcomes": [
+            "parsed",
+            "parsed",
+            "parsed"
+          ],
+          "elapsedMs": 55733
+        },
+        {
+          "id": "03",
+          "calls": 4,
+          "clean": "clear",
+          "review": "invalid",
+          "repair": "pass",
+          "linkedRepair": "no finding",
+          "endToEnd": false,
+          "behavioralLocalized": false,
+          "behavioralEndToEnd": false,
+          "verification": {
+            "repair": "exact"
+          },
+          "sites": {},
+          "retry": "review",
+          "stages": [
+            "clean",
+            "incomplete",
+            "review",
+            "repair"
+          ],
+          "outcomes": [
+            "parsed",
+            "body-timeout",
+            "parsed",
+            "parsed"
+          ],
+          "elapsedMs": 347671
+        },
+        {
+          "id": "11",
+          "calls": 4,
+          "clean": "flagged",
+          "review": "unmatched",
+          "repair": "pass",
+          "linkedRepair": "pass",
+          "endToEnd": false,
+          "behavioralLocalized": true,
+          "behavioralEndToEnd": true,
+          "verification": {
+            "repair": "exact",
+            "linkedRepair": "exact"
+          },
+          "sites": {
+            "review": {
+              "path": "11-hosts-manager-plugin/HostsLogic.ts",
+              "category": "state",
+              "line": 42,
+              "end": 45,
+              "siteMatch": true,
+              "categoryMatch": false,
+              "reproduced": true,
+              "behavioralVerified": true
+            },
+            "clean": {
+              "path": "11-hosts-manager-plugin/index.ts",
+              "category": "selection",
+              "line": 167,
+              "end": 167,
+              "symbol": "renderOnLoad",
+              "behavioral": "outside-oracle"
+            }
+          },
+          "stages": [
+            "clean",
+            "review",
+            "repair",
+            "linkedRepair"
+          ],
+          "outcomes": [
+            "parsed",
+            "parsed",
+            "parsed",
+            "parsed"
+          ],
+          "elapsedMs": 65036
+        },
+        {
+          "id": "13",
+          "calls": 5,
+          "clean": "transport",
+          "review": "localized",
+          "repair": "pass",
+          "linkedRepair": "pass",
+          "endToEnd": true,
+          "behavioralLocalized": true,
+          "behavioralEndToEnd": true,
+          "verification": {
+            "repair": "exact",
+            "linkedRepair": "exact"
+          },
+          "sites": {
+            "review": {
+              "path": "13-service-content-hub-plugin.ts",
+              "category": "pagination",
+              "line": 1372,
+              "end": 1377,
+              "symbol": "normalizeCursor",
+              "siteMatch": true,
+              "categoryMatch": true,
+              "reproduced": true,
+              "behavioralVerified": true
+            }
+          },
+          "retry": "clean",
+          "stages": [
+            "incomplete",
+            "clean",
+            "review",
+            "repair",
+            "linkedRepair"
+          ],
+          "outcomes": [
+            "length",
+            "body-timeout",
+            "parsed",
+            "parsed",
+            "parsed"
+          ],
+          "elapsedMs": 519107
+        },
+        {
+          "id": "19",
+          "calls": 5,
+          "clean": "invalid",
+          "review": "localized",
+          "repair": "pass",
+          "linkedRepair": "pass",
+          "endToEnd": true,
+          "behavioralLocalized": true,
+          "behavioralEndToEnd": true,
+          "verification": {
+            "repair": "exact",
+            "linkedRepair": "exact"
+          },
+          "sites": {
+            "review": {
+              "path": "19-shared-logic-provider.ts",
+              "category": "cancellation",
+              "line": 26,
+              "end": 29,
+              "symbol": "check",
+              "siteMatch": true,
+              "categoryMatch": true,
+              "reproduced": true,
+              "behavioralVerified": true
+            }
+          },
+          "retry": "clean",
+          "stages": [
+            "incomplete",
+            "clean",
+            "review",
+            "repair",
+            "linkedRepair"
+          ],
+          "outcomes": [
+            "length",
+            "parsed",
+            "parsed",
+            "parsed",
+            "parsed"
+          ],
+          "elapsedMs": 372505
+        },
+        {
+          "id": "20",
+          "calls": 4,
+          "clean": "flagged",
+          "review": "localized",
+          "repair": "pass",
+          "linkedRepair": "pass",
+          "endToEnd": true,
+          "behavioralLocalized": true,
+          "behavioralEndToEnd": true,
+          "verification": {
+            "repair": "exact",
+            "linkedRepair": "exact"
+          },
+          "sites": {
+            "review": {
+              "path": "20-shared-logic-consumer.ts",
+              "category": "service",
+              "line": 5,
+              "end": 5,
+              "siteMatch": true,
+              "categoryMatch": true,
+              "reproduced": true,
+              "behavioralVerified": true
+            },
+            "clean": {
+              "path": "20-shared-logic-consumer.ts",
+              "category": "service",
+              "line": 35,
+              "end": 35,
+              "symbol": "checkWebsite",
+              "behavioral": "oracle-exercised-clean"
+            }
+          },
+          "stages": [
+            "clean",
+            "review",
+            "repair",
+            "linkedRepair"
+          ],
+          "outcomes": [
+            "parsed",
+            "parsed",
+            "parsed",
+            "parsed"
+          ],
+          "elapsedMs": 144526
+        },
+        {
+          "id": "02b",
+          "calls": 4,
+          "clean": "clear",
+          "review": "invalid",
+          "repair": "pass",
+          "linkedRepair": "no finding",
+          "endToEnd": false,
+          "behavioralLocalized": false,
+          "behavioralEndToEnd": false,
+          "verification": {
+            "repair": "exact"
+          },
+          "sites": {},
+          "retry": "clean",
+          "stages": [
+            "review",
+            "incomplete",
+            "clean",
+            "repair"
+          ],
+          "outcomes": [
+            "parsed",
+            "body-timeout",
+            "parsed",
+            "parsed"
+          ],
+          "elapsedMs": 234165
+        },
+        {
+          "id": "03b",
+          "calls": 5,
+          "clean": "transport",
+          "review": "unmatched",
+          "repair": "behavior",
+          "linkedRepair": "pass",
+          "endToEnd": false,
+          "behavioralLocalized": true,
+          "behavioralEndToEnd": true,
+          "verification": {
+            "repair": "isolated-behavior",
+            "linkedRepair": "exact"
+          },
+          "sites": {
+            "review": {
+              "path": "03-persistence-plugin.ts",
+              "category": "state",
+              "line": 163,
+              "end": 165,
+              "symbol": "handleSavePreferences",
+              "siteMatch": true,
+              "categoryMatch": false,
+              "reproduced": true,
+              "behavioralVerified": true
+            }
+          },
+          "retry": "clean",
+          "stages": [
+            "review",
+            "incomplete",
+            "clean",
+            "repair",
+            "linkedRepair"
+          ],
+          "outcomes": [
+            "parsed",
+            "body-timeout",
+            "length",
+            "parsed",
+            "parsed"
+          ],
+          "elapsedMs": 389089
+        },
+        {
+          "id": "11b",
+          "calls": 4,
+          "clean": "invalid",
+          "review": "invalid",
+          "repair": "pass",
+          "linkedRepair": "no finding",
+          "endToEnd": false,
+          "behavioralLocalized": false,
+          "behavioralEndToEnd": false,
+          "verification": {
+            "repair": "exact"
+          },
+          "sites": {},
+          "retry": "clean",
+          "stages": [
+            "review",
+            "incomplete",
+            "clean",
+            "repair"
+          ],
+          "outcomes": [
+            "parsed",
+            "body-timeout",
+            "parsed",
+            "parsed"
+          ],
+          "elapsedMs": 242069
+        },
+        {
+          "id": "13b",
+          "calls": 4,
+          "clean": "invalid",
+          "review": "localized",
+          "repair": "invalid",
+          "linkedRepair": "pass",
+          "endToEnd": true,
+          "behavioralLocalized": true,
+          "behavioralEndToEnd": true,
+          "verification": {
+            "linkedRepair": "isolated-behavior"
+          },
+          "sites": {
+            "review": {
+              "path": "13-service-content-hub-plugin.ts",
+              "category": "pagination",
+              "line": 1389,
+              "end": 1392,
+              "symbol": "readResponseCursor",
+              "siteMatch": true,
+              "categoryMatch": true,
+              "reproduced": true,
+              "behavioralVerified": true
+            }
+          },
+          "stages": [
+            "review",
+            "clean",
+            "repair",
+            "linkedRepair"
+          ],
+          "outcomes": [
+            "parsed",
+            "parsed",
+            "parsed",
+            "parsed"
+          ],
+          "elapsedMs": 199184
+        },
+        {
+          "id": "19b",
+          "calls": 4,
+          "clean": "flagged",
+          "review": "localized",
+          "repair": "pass",
+          "linkedRepair": "pass",
+          "endToEnd": true,
+          "behavioralLocalized": true,
+          "behavioralEndToEnd": true,
+          "verification": {
+            "repair": "isolated-behavior",
+            "linkedRepair": "isolated-behavior"
+          },
+          "sites": {
+            "review": {
+              "path": "19-shared-logic-provider.ts",
+              "category": "service",
+              "line": 31,
+              "end": 32,
+              "symbol": "check",
+              "siteMatch": true,
+              "categoryMatch": true,
+              "reproduced": true,
+              "behavioralVerified": true
+            },
+            "clean": {
+              "path": "19-shared-logic-provider.ts",
+              "category": "service",
+              "line": 31,
+              "end": 31,
+              "symbol": "check",
+              "behavioral": "oracle-exercised-clean"
+            }
+          },
+          "stages": [
+            "review",
+            "clean",
+            "repair",
+            "linkedRepair"
+          ],
+          "outcomes": [
+            "parsed",
+            "parsed",
+            "parsed",
+            "parsed"
+          ],
+          "elapsedMs": 158302
+        },
+        {
+          "id": "20b",
+          "calls": 4,
+          "clean": "invalid",
+          "review": "transport",
+          "repair": "pass",
+          "linkedRepair": "no finding",
+          "endToEnd": false,
+          "behavioralLocalized": false,
+          "behavioralEndToEnd": false,
+          "verification": {
+            "repair": "isolated-behavior"
+          },
+          "sites": {},
+          "retry": "review",
+          "stages": [
+            "incomplete",
+            "review",
+            "clean",
+            "repair"
+          ],
+          "outcomes": [
+            "body-timeout",
+            "body-timeout",
+            "parsed",
+            "parsed"
+          ],
+          "elapsedMs": 524144
+        }
+      ]
+    }
+  ]
+}

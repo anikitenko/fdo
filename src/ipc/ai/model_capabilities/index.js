@@ -7,6 +7,7 @@ import { fetchOpenAICapabilities } from "./fetchers/openai_fetcher.js";
 import { fetchAnthropicCapabilities } from "./fetchers/anthropic_fetcher.js";
 import {inspectOllamaModel} from "../../../utils/ai/providers/ollamaProvider.cjs";
 import {inspectGeminiModel} from "../../../utils/ai/providers/geminiProvider.cjs";
+import {inspectBedrockModel} from "../../../utils/ai/providers/bedrock";
 
 // Electron may apply a custom userData directory after imports have loaded.
 // Resolve the profile path on first use, once startup configuration is in place.
@@ -42,6 +43,7 @@ function summarizeAssistantForLogs(assistantInfo) {
 export async function getModelCapabilities(modelName, assistantInfo) {
     if (!modelName) return {};
     if (assistantInfo?.provider === "ollama") return ollamaCapabilities(modelName, assistantInfo);
+    if (assistantInfo?.provider === "bedrock") return bedrockCapabilities(modelName, assistantInfo);
 
     await readCache();
     const now = Date.now();
@@ -79,6 +81,16 @@ export async function getModelCapabilities(modelName, assistantInfo) {
             maxTokens: 8192,
         }
     );
+}
+
+async function bedrockCapabilities(modelName, assistantInfo) {
+    let metadata = assistantInfo.modelMetadata;
+    try { metadata = await inspectBedrockModel({...assistantInfo, model: modelName}); }
+    catch { /* Saved discovery metadata remains useful if AWS is temporarily unavailable. */ }
+    return {provider: 'bedrock', api: 'converse', reasoning: false, supportsThinking: false,
+        streaming: metadata?.responseStreamingSupported ?? true, tools: metadata?.supportsToolUse === true,
+        maxTokens: metadata?.maxInputTokens || 32768, maxOutputTokens: metadata?.maxOutputTokens || 8192,
+        modelMetadata: metadata};
 }
 
 // Ollama servers differ per assistant, so capabilities come from the server

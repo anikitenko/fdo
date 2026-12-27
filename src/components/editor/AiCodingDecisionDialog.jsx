@@ -4,7 +4,7 @@ import {FdoDialog, FdoNotification} from '../common/FdoFeedback';
 import CandidateReport from './CandidateReport';
 import {answerPaths} from '../../utils/ai/generation/repairDecision';
 import React, {useCallback, useRef, useState} from 'react';
-import {Button, Callout, Icon, TextArea} from '@blueprintjs/core';
+import {Button, Icon, TextArea} from '@blueprintjs/core';
 import {FdoMessageBubble} from '../common/FdoMessageBubble';
 import {FileProgress} from '../ai/AiCodingProgress';
 import * as styles from './AiCodingAgentPanel.module.css';
@@ -91,17 +91,20 @@ export default function AiCodingDecisionDialog({decision, generation, onAnswer, 
                 <span aria-live="polite">{comparing ? 'Approval needed' : current ? `Question ${index + 1} of ${questions.length}` : `${answers.length} answered`}</span>
             </header>
             {!comparing && generation && <div className={styles['decision-files']}><FileProgress generation={generation}/></div>}
-            {!comparing && <div className={styles['decision-progress']} aria-hidden="true">
+            {!comparing && !decision.memoryConsent && <div className={styles['decision-progress']} aria-hidden="true">
                 {answers.map((value, i) => <span key={i} data-state={i === index ? 'current' : value ? 'done' : 'pending'}/>)}
             </div>}
             <div className={styles['decision-body']} onKeyDown={shortcut}>
                 {current ? <>
                     <h4 ref={focusQuestion} tabIndex={-1}>{current.question}</h4>
-                    {decision.memoryConsent && <Callout>
+                    {decision.memoryConsent && <section className={styles['decision-reference']} aria-label="Reference preview">
                         <strong>{decision.memoryConsent.destination}</strong>
                         <p>{decision.memoryConsent.excerpt}</p>
-                        <small>{!decision.memoryConsent.conflict && 'Matched on '}{decision.memoryConsent.reason}.</small>
-                    </Callout>}
+                        {decision.memoryConsent.reason && <small>
+                            {!decision.memoryConsent.conflict && !decision.memoryConsent.library && 'Matched on '}
+                            {decision.memoryConsent.reason}.
+                        </small>}
+                    </section>}
                     {comparing && <CandidateReport report={comparison} options={current.options} selected={selection}
                         onSelect={select} busy={sending}/>}
                     {!comparing && current.options.map((option, i) => (

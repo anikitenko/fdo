@@ -1,0 +1,98 @@
+{
+  "sdk": "1.15.0",
+  "sdkDigest": "b9967ca4d2d855b0f67338049b9522aae53aa2211c70bfa482dd659917715a13",
+  "fingerprint": "a60735da878e4f9b27dcb1ff1bdcd9856b1035bd1208c96f46da893ad4212a80",
+  "ids": [
+    "02",
+    "03b"
+  ],
+  "results": [
+    {
+      "route": "gpt-6.1-sol",
+      "cases": 2,
+      "calls": 8,
+      "cleanFlags": 2,
+      "cleanClear": 0,
+      "localized": 2,
+      "repaired": 2,
+      "endToEnd": 2,
+      "rows": [
+        {
+          "id": "02",
+          "calls": 4,
+          "clean": "flagged",
+          "review": "localized",
+          "repair": "pass",
+          "linkedRepair": "pass",
+          "endToEnd": true,
+          "outcomes": [
+            "parsed",
+            "parsed",
+            "parsed",
+            "parsed"
+          ],
+          "elapsedMs": 76129
+        },
+        {
+          "id": "03b",
+          "calls": 4,
+          "clean": "flagged",
+          "review": "localized",
+          "repair": "pass",
+          "linkedRepair": "pass",
+          "endToEnd": true,
+          "outcomes": [
+            "parsed",
+            "parsed",
+            "parsed",
+            "parsed"
+          ],
+          "elapsedMs": 52320
+        }
+      ]
+    },
+    {
+      "route": "openrouter/free",
+      "cases": 2,
+      "calls": 7,
+      "cleanFlags": 1,
+      "cleanClear": 0,
+      "localized": 1,
+      "repaired": 1,
+      "endToEnd": 1,
+      "rows": [
+        {
+          "id": "02",
+          "calls": 4,
+          "clean": "flagged",
+          "review": "localized",
+          "repair": "invalid",
+          "linkedRepair": "pass",
+          "endToEnd": true,
+          "outcomes": [
+            "parsed",
+            "parsed",
+            "length",
+            "parsed"
+          ],
+          "elapsedMs": 172930
+        },
+        {
+          "id": "03b",
+          "calls": 3,
+          "clean": "invalid",
+          "review": "invalid",
+          "repair": "pass",
+          "linkedRepair": "no finding",
+          "endToEnd": false,
+          "outcomes": [
+            "length",
+            "length",
+            "parsed"
+          ],
+          "elapsedMs": 203976
+        }
+      ]
+    }
+  ]
+}

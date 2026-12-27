@@ -164,7 +164,7 @@ test('moves an existing action target across containers without moving its defin
     expect(typecheckPluginWorkspace(files, path.resolve('node_modules')).diagnostics).toEqual([]);
     const moved = preview.elements.find(item => item.tag === 'button');
     expect(moved.structure.position.parentId).toBe(preview.elements.find(item => item.tag === 'main').id);
-    expect(preview.html.match(/data-role="run"/g)).toHaveLength(1);
+    expect(preview.html.match(/<button\b[^>]*\sdata-role="run"/g)).toHaveLength(1);
 });
 
 test('cross-container moves accept literal inline presets and protect cycles and unavailable bindings', async () => {

@@ -31,9 +31,12 @@ export async function registerAiUsageHandlers() {
     await usageLedger.flush();
     ipcMain.handle(AiUsageChannels.GET, async (_event, filter = {}) => {try {await usageLedger.flush();} catch { /* The snapshot exposes persistenceError. */ } return usageLedger.snapshot({surface: filter.surface, sessionId: filter.sessionId});});
     ipcMain.handle(AiUsageChannels.RATES, () => ({catalog: PRICING_CATALOG, overrides: usageLedger.rates, sources: PRICING_SOURCES}));
-    ipcMain.handle(AiUsageChannels.SAVE_RATE, async (_event, {provider, model, rate}) => {
-        if (!['openai', 'anthropic', 'gemini', 'cloudflare', 'opencode', 'openrouter'].includes(provider) || typeof model !== 'string' || !model.trim() || model.length > 200) throw new Error('Choose an API provider and model.');
-        const key = rateKey(provider, model.trim());
+    ipcMain.handle(AiUsageChannels.SAVE_RATE, async (_event, {provider, model, rate, awsRegion: requestedRegion}) => {
+        const awsRegion = provider === 'bedrock' ? String(requestedRegion || 'us-east-1').trim() : undefined;
+        if (!['openai', 'anthropic', 'gemini', 'cloudflare', 'opencode', 'openrouter', 'bedrock'].includes(provider)
+            || typeof model !== 'string' || !model.trim() || model.length > 200
+            || (provider === 'bedrock' && !/^[a-z0-9-]{1,64}$/i.test(awsRegion))) throw new Error('Choose a valid API provider, model, and AWS region.');
+        const key = rateKey(provider, model.trim(), awsRegion);
         if (rate === null) delete usageLedger.rates[key];
         else usageLedger.rates[key] = {...validateRate(rate), source: 'Custom rate', verifiedAt: new Date().toISOString().slice(0, 10)};
         usageLedger.changed();

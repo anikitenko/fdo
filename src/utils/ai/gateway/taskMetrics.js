@@ -2,7 +2,7 @@ import {maskPromptSecrets} from './promptSecrets';
 import {handoffReason} from './providerRoute';
 
 export const GATEWAY_TRACE = 'AI Gateway task';
-const providers = new Set(['openai', 'anthropic', 'gemini', 'cloudflare', 'ollama', 'opencode', 'openrouter', 'codex-cli', 'gemini-cli']);
+const providers = new Set(['openai', 'anthropic', 'gemini', 'cloudflare', 'ollama', 'opencode', 'openrouter', 'codex-cli']);
 const checkIds = ['source', 'contracts', 'publishing', 'deployment', 'build', 'types', 'tests', 'acceptance', 'security', 'plan', 'file'];
 const modes = ['plan', 'file', 'workspace', 'selection', 'generate', 'message', 'investigation', 'reviewer', 'consensus'];
 const reasons = ['Provider timeout', 'Rate limited', 'Provider temporarily unavailable', 'Continuing approved fallback'];

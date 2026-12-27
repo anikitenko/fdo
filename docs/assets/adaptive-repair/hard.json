@@ -1,0 +1,1433 @@
+{
+  "version": 2,
+  "fingerprint": "5283b67b368197b2d5b13f59a74df9c3d1a0c23b06accbbf860f07c19dc7d40e",
+  "config": {
+    "budgets": [
+      1,
+      2,
+      3,
+      "unlimited"
+    ],
+    "gaps": [
+      0,
+      3,
+      10
+    ],
+    "pairs": [
+      0,
+      1,
+      2,
+      3,
+      4,
+      5,
+      6,
+      7,
+      8,
+      9,
+      10,
+      11
+    ]
+  },
+  "route": "offline",
+  "setup": {
+    "tasks": 768,
+    "requests": 768,
+    "verified": 768
+  },
+  "setupStops": {},
+  "totalRequests": 1560,
+  "metrics": {
+    "1": {
+      "n": 36,
+      "totals": {
+        "context": {
+          "passAt1": 0.16667,
+          "finalSuccessAtN": 0.16667,
+          "totalRequests": 36,
+          "meanRequests": 1
+        },
+        "recovery": {
+          "passAt1": 0.16667,
+          "finalSuccessAtN": 0.16667,
+          "totalRequests": 36,
+          "meanRequests": 1
+        },
+        "learning": {
+          "passAt1": 0.83333,
+          "finalSuccessAtN": 0.83333,
+          "totalRequests": 36,
+          "meanRequests": 1
+        },
+        "forgotten": {
+          "passAt1": 0.16667,
+          "finalSuccessAtN": 0.16667,
+          "totalRequests": 36,
+          "meanRequests": 1
+        }
+      },
+      "vsRecovery": {
+        "passAt1": 0.66667,
+        "finalSuccessAtN": 0.66667,
+        "meanRequests": 0,
+        "wins": 24,
+        "losses": 0
+      },
+      "vsForgotten": {
+        "passAt1": 0.66667,
+        "finalSuccessAtN": 0.66667,
+        "meanRequests": 0,
+        "wins": 24,
+        "losses": 0
+      },
+      "byCategory": {
+        "api": {
+          "n": 9,
+          "totals": {
+            "context": {
+              "passAt1": 0,
+              "finalSuccessAtN": 0,
+              "totalRequests": 9,
+              "meanRequests": 1
+            },
+            "recovery": {
+              "passAt1": 0,
+              "finalSuccessAtN": 0,
+              "totalRequests": 9,
+              "meanRequests": 1
+            },
+            "learning": {
+              "passAt1": 1,
+              "finalSuccessAtN": 1,
+              "totalRequests": 9,
+              "meanRequests": 1
+            },
+            "forgotten": {
+              "passAt1": 0,
+              "finalSuccessAtN": 0,
+              "totalRequests": 9,
+              "meanRequests": 1
+            }
+          },
+          "vsRecovery": {
+            "passAt1": 1,
+            "finalSuccessAtN": 1,
+            "meanRequests": 0,
+            "wins": 9,
+            "losses": 0
+          },
+          "vsForgotten": {
+            "passAt1": 1,
+            "finalSuccessAtN": 1,
+            "meanRequests": 0,
+            "wins": 9,
+            "losses": 0
+          }
+        },
+        "state": {
+          "n": 9,
+          "totals": {
+            "context": {
+              "passAt1": 0.33333,
+              "finalSuccessAtN": 0.33333,
+              "totalRequests": 9,
+              "meanRequests": 1
+            },
+            "recovery": {
+              "passAt1": 0.33333,
+              "finalSuccessAtN": 0.33333,
+              "totalRequests": 9,
+              "meanRequests": 1
+            },
+            "learning": {
+              "passAt1": 0.66667,
+              "finalSuccessAtN": 0.66667,
+              "totalRequests": 9,
+              "meanRequests": 1
+            },
+            "forgotten": {
+              "passAt1": 0.33333,
+              "finalSuccessAtN": 0.33333,
+              "totalRequests": 9,
+              "meanRequests": 1
+            }
+          },
+          "vsRecovery": {
+            "passAt1": 0.33333,
+            "finalSuccessAtN": 0.33333,
+            "meanRequests": 0,
+            "wins": 3,
+            "losses": 0
+          },
+          "vsForgotten": {
+            "passAt1": 0.33333,
+            "finalSuccessAtN": 0.33333,
+            "meanRequests": 0,
+            "wins": 3,
+            "losses": 0
+          }
+        },
+        "boundary": {
+          "n": 9,
+          "totals": {
+            "context": {
+              "passAt1": 0,
+              "finalSuccessAtN": 0,
+              "totalRequests": 9,
+              "meanRequests": 1
+            },
+            "recovery": {
+              "passAt1": 0,
+              "finalSuccessAtN": 0,
+              "totalRequests": 9,
+              "meanRequests": 1
+            },
+            "learning": {
+              "passAt1": 1,
+              "finalSuccessAtN": 1,
+              "totalRequests": 9,
+              "meanRequests": 1
+            },
+            "forgotten": {
+              "passAt1": 0,
+              "finalSuccessAtN": 0,
+              "totalRequests": 9,
+              "meanRequests": 1
+            }
+          },
+          "vsRecovery": {
+            "passAt1": 1,
+            "finalSuccessAtN": 1,
+            "meanRequests": 0,
+            "wins": 9,
+            "losses": 0
+          },
+          "vsForgotten": {
+            "passAt1": 1,
+            "finalSuccessAtN": 1,
+            "meanRequests": 0,
+            "wins": 9,
+            "losses": 0
+          }
+        },
+        "toolchain": {
+          "n": 9,
+          "totals": {
+            "context": {
+              "passAt1": 0.33333,
+              "finalSuccessAtN": 0.33333,
+              "totalRequests": 9,
+              "meanRequests": 1
+            },
+            "recovery": {
+              "passAt1": 0.33333,
+              "finalSuccessAtN": 0.33333,
+              "totalRequests": 9,
+              "meanRequests": 1
+            },
+            "learning": {
+              "passAt1": 0.66667,
+              "finalSuccessAtN": 0.66667,
+              "totalRequests": 9,
+              "meanRequests": 1
+            },
+            "forgotten": {
+              "passAt1": 0.33333,
+              "finalSuccessAtN": 0.33333,
+              "totalRequests": 9,
+              "meanRequests": 1
+            }
+          },
+          "vsRecovery": {
+            "passAt1": 0.33333,
+            "finalSuccessAtN": 0.33333,
+            "meanRequests": 0,
+            "wins": 3,
+            "losses": 0
+          },
+          "vsForgotten": {
+            "passAt1": 0.33333,
+            "finalSuccessAtN": 0.33333,
+            "meanRequests": 0,
+            "wins": 3,
+            "losses": 0
+          }
+        }
+      },
+      "byGap": {
+        "0": {
+          "n": 12,
+          "totals": {
+            "context": {
+              "passAt1": 0.16667,
+              "finalSuccessAtN": 0.16667,
+              "totalRequests": 12,
+              "meanRequests": 1
+            },
+            "recovery": {
+              "passAt1": 0.16667,
+              "finalSuccessAtN": 0.16667,
+              "totalRequests": 12,
+              "meanRequests": 1
+            },
+            "learning": {
+              "passAt1": 0.83333,
+              "finalSuccessAtN": 0.83333,
+              "totalRequests": 12,
+              "meanRequests": 1
+            },
+            "forgotten": {
+              "passAt1": 0.16667,
+              "finalSuccessAtN": 0.16667,
+              "totalRequests": 12,
+              "meanRequests": 1
+            }
+          },
+          "vsRecovery": {
+            "passAt1": 0.66667,
+            "finalSuccessAtN": 0.66667,
+            "meanRequests": 0,
+            "wins": 8,
+            "losses": 0
+          },
+          "vsForgotten": {
+            "passAt1": 0.66667,
+            "finalSuccessAtN": 0.66667,
+            "meanRequests": 0,
+            "wins": 8,
+            "losses": 0
+          }
+        },
+        "3": {
+          "n": 12,
+          "totals": {
+            "context": {
+              "passAt1": 0.16667,
+              "finalSuccessAtN": 0.16667,
+              "totalRequests": 12,
+              "meanRequests": 1
+            },
+            "recovery": {
+              "passAt1": 0.16667,
+              "finalSuccessAtN": 0.16667,
+              "totalRequests": 12,
+              "meanRequests": 1
+            },
+            "learning": {
+              "passAt1": 0.83333,
+              "finalSuccessAtN": 0.83333,
+              "totalRequests": 12,
+              "meanRequests": 1
+            },
+            "forgotten": {
+              "passAt1": 0.16667,
+              "finalSuccessAtN": 0.16667,
+              "totalRequests": 12,
+              "meanRequests": 1
+            }
+          },
+          "vsRecovery": {
+            "passAt1": 0.66667,
+            "finalSuccessAtN": 0.66667,
+            "meanRequests": 0,
+            "wins": 8,
+            "losses": 0
+          },
+          "vsForgotten": {
+            "passAt1": 0.66667,
+            "finalSuccessAtN": 0.66667,
+            "meanRequests": 0,
+            "wins": 8,
+            "losses": 0
+          }
+        },
+        "10": {
+          "n": 12,
+          "totals": {
+            "context": {
+              "passAt1": 0.16667,
+              "finalSuccessAtN": 0.16667,
+              "totalRequests": 12,
+              "meanRequests": 1
+            },
+            "recovery": {
+              "passAt1": 0.16667,
+              "finalSuccessAtN": 0.16667,
+              "totalRequests": 12,
+              "meanRequests": 1
+            },
+            "learning": {
+              "passAt1": 0.83333,
+              "finalSuccessAtN": 0.83333,
+              "totalRequests": 12,
+              "meanRequests": 1
+            },
+            "forgotten": {
+              "passAt1": 0.16667,
+              "finalSuccessAtN": 0.16667,
+              "totalRequests": 12,
+              "meanRequests": 1
+            }
+          },
+          "vsRecovery": {
+            "passAt1": 0.66667,
+            "finalSuccessAtN": 0.66667,
+            "meanRequests": 0,
+            "wins": 8,
+            "losses": 0
+          },
+          "vsForgotten": {
+            "passAt1": 0.66667,
+            "finalSuccessAtN": 0.66667,
+            "meanRequests": 0,
+            "wins": 8,
+            "losses": 0
+          }
+        }
+      }
+    },
+    "2": {
+      "n": 36,
+      "totals": {
+        "context": {
+          "passAt1": 0.16667,
+          "finalSuccessAtN": 0.16667,
+          "totalRequests": 36,
+          "meanRequests": 1
+        },
+        "recovery": {
+          "passAt1": 0.16667,
+          "finalSuccessAtN": 0.41667,
+          "totalRequests": 66,
+          "meanRequests": 1.83333
+        },
+        "learning": {
+          "passAt1": 0.83333,
+          "finalSuccessAtN": 0.83333,
+          "totalRequests": 42,
+          "meanRequests": 1.16667
+        },
+        "forgotten": {
+          "passAt1": 0.16667,
+          "finalSuccessAtN": 0.41667,
+          "totalRequests": 66,
+          "meanRequests": 1.83333
+        }
+      },
+      "vsRecovery": {
+        "passAt1": 0.66667,
+        "finalSuccessAtN": 0.41667,
+        "meanRequests": -0.66667,
+        "wins": 15,
+        "losses": 0
+      },
+      "vsForgotten": {
+        "passAt1": 0.66667,
+        "finalSuccessAtN": 0.41667,
+        "meanRequests": -0.66667,
+        "wins": 15,
+        "losses": 0
+      },
+      "byCategory": {
+        "api": {
+          "n": 9,
+          "totals": {
+            "context": {
+              "passAt1": 0,
+              "finalSuccessAtN": 0,
+              "totalRequests": 9,
+              "meanRequests": 1
+            },
+            "recovery": {
+              "passAt1": 0,
+              "finalSuccessAtN": 0.33333,
+              "totalRequests": 18,
+              "meanRequests": 2
+            },
+            "learning": {
+              "passAt1": 1,
+              "finalSuccessAtN": 1,
+              "totalRequests": 9,
+              "meanRequests": 1
+            },
+            "forgotten": {
+              "passAt1": 0,
+              "finalSuccessAtN": 0.33333,
+              "totalRequests": 18,
+              "meanRequests": 2
+            }
+          },
+          "vsRecovery": {
+            "passAt1": 1,
+            "finalSuccessAtN": 0.66667,
+            "meanRequests": -1,
+            "wins": 6,
+            "losses": 0
+          },
+          "vsForgotten": {
+            "passAt1": 1,
+            "finalSuccessAtN": 0.66667,
+            "meanRequests": -1,
+            "wins": 6,
+            "losses": 0
+          }
+        },
+        "state": {
+          "n": 9,
+          "totals": {
+            "context": {
+              "passAt1": 0.33333,
+              "finalSuccessAtN": 0.33333,
+              "totalRequests": 9,
+              "meanRequests": 1
+            },
+            "recovery": {
+              "passAt1": 0.33333,
+              "finalSuccessAtN": 0.33333,
+              "totalRequests": 15,
+              "meanRequests": 1.66667
+            },
+            "learning": {
+              "passAt1": 0.66667,
+              "finalSuccessAtN": 0.66667,
+              "totalRequests": 12,
+              "meanRequests": 1.33333
+            },
+            "forgotten": {
+              "passAt1": 0.33333,
+              "finalSuccessAtN": 0.33333,
+              "totalRequests": 15,
+              "meanRequests": 1.66667
+            }
+          },
+          "vsRecovery": {
+            "passAt1": 0.33333,
+            "finalSuccessAtN": 0.33333,
+            "meanRequests": -0.33333,
+            "wins": 3,
+            "losses": 0
+          },
+          "vsForgotten": {
+            "passAt1": 0.33333,
+            "finalSuccessAtN": 0.33333,
+            "meanRequests": -0.33333,
+            "wins": 3,
+            "losses": 0
+          }
+        },
+        "boundary": {
+          "n": 9,
+          "totals": {
+            "context": {
+              "passAt1": 0,
+              "finalSuccessAtN": 0,
+              "totalRequests": 9,
+              "meanRequests": 1
+            },
+            "recovery": {
+              "passAt1": 0,
+              "finalSuccessAtN": 0.33333,
+              "totalRequests": 18,
+              "meanRequests": 2
+            },
+            "learning": {
+              "passAt1": 1,
+              "finalSuccessAtN": 1,
+              "totalRequests": 9,
+              "meanRequests": 1
+            },
+            "forgotten": {
+              "passAt1": 0,
+              "finalSuccessAtN": 0.33333,
+              "totalRequests": 18,
+              "meanRequests": 2
+            }
+          },
+          "vsRecovery": {
+            "passAt1": 1,
+            "finalSuccessAtN": 0.66667,
+            "meanRequests": -1,
+            "wins": 6,
+            "losses": 0
+          },
+          "vsForgotten": {
+            "passAt1": 1,
+            "finalSuccessAtN": 0.66667,
+            "meanRequests": -1,
+            "wins": 6,
+            "losses": 0
+          }
+        },
+        "toolchain": {
+          "n": 9,
+          "totals": {
+            "context": {
+              "passAt1": 0.33333,
+              "finalSuccessAtN": 0.33333,
+              "totalRequests": 9,
+              "meanRequests": 1
+            },
+            "recovery": {
+              "passAt1": 0.33333,
+              "finalSuccessAtN": 0.66667,
+              "totalRequests": 15,
+              "meanRequests": 1.66667
+            },
+            "learning": {
+              "passAt1": 0.66667,
+              "finalSuccessAtN": 0.66667,
+              "totalRequests": 12,
+              "meanRequests": 1.33333
+            },
+            "forgotten": {
+              "passAt1": 0.33333,
+              "finalSuccessAtN": 0.66667,
+              "totalRequests": 15,
+              "meanRequests": 1.66667
+            }
+          },
+          "vsRecovery": {
+            "passAt1": 0.33333,
+            "finalSuccessAtN": 0,
+            "meanRequests": -0.33333,
+            "wins": 0,
+            "losses": 0
+          },
+          "vsForgotten": {
+            "passAt1": 0.33333,
+            "finalSuccessAtN": 0,
+            "meanRequests": -0.33333,
+            "wins": 0,
+            "losses": 0
+          }
+        }
+      },
+      "byGap": {
+        "0": {
+          "n": 12,
+          "totals": {
+            "context": {
+              "passAt1": 0.16667,
+              "finalSuccessAtN": 0.16667,
+              "totalRequests": 12,
+              "meanRequests": 1
+            },
+            "recovery": {
+              "passAt1": 0.16667,
+              "finalSuccessAtN": 0.41667,
+              "totalRequests": 22,
+              "meanRequests": 1.83333
+            },
+            "learning": {
+              "passAt1": 0.83333,
+              "finalSuccessAtN": 0.83333,
+              "totalRequests": 14,
+              "meanRequests": 1.16667
+            },
+            "forgotten": {
+              "passAt1": 0.16667,
+              "finalSuccessAtN": 0.41667,
+              "totalRequests": 22,
+              "meanRequests": 1.83333
+            }
+          },
+          "vsRecovery": {
+            "passAt1": 0.66667,
+            "finalSuccessAtN": 0.41667,
+            "meanRequests": -0.66667,
+            "wins": 5,
+            "losses": 0
+          },
+          "vsForgotten": {
+            "passAt1": 0.66667,
+            "finalSuccessAtN": 0.41667,
+            "meanRequests": -0.66667,
+            "wins": 5,
+            "losses": 0
+          }
+        },
+        "3": {
+          "n": 12,
+          "totals": {
+            "context": {
+              "passAt1": 0.16667,
+              "finalSuccessAtN": 0.16667,
+              "totalRequests": 12,
+              "meanRequests": 1
+            },
+            "recovery": {
+              "passAt1": 0.16667,
+              "finalSuccessAtN": 0.41667,
+              "totalRequests": 22,
+              "meanRequests": 1.83333
+            },
+            "learning": {
+              "passAt1": 0.83333,
+              "finalSuccessAtN": 0.83333,
+              "totalRequests": 14,
+              "meanRequests": 1.16667
+            },
+            "forgotten": {
+              "passAt1": 0.16667,
+              "finalSuccessAtN": 0.41667,
+              "totalRequests": 22,
+              "meanRequests": 1.83333
+            }
+          },
+          "vsRecovery": {
+            "passAt1": 0.66667,
+            "finalSuccessAtN": 0.41667,
+            "meanRequests": -0.66667,
+            "wins": 5,
+            "losses": 0
+          },
+          "vsForgotten": {
+            "passAt1": 0.66667,
+            "finalSuccessAtN": 0.41667,
+            "meanRequests": -0.66667,
+            "wins": 5,
+            "losses": 0
+          }
+        },
+        "10": {
+          "n": 12,
+          "totals": {
+            "context": {
+              "passAt1": 0.16667,
+              "finalSuccessAtN": 0.16667,
+              "totalRequests": 12,
+              "meanRequests": 1
+            },
+            "recovery": {
+              "passAt1": 0.16667,
+              "finalSuccessAtN": 0.41667,
+              "totalRequests": 22,
+              "meanRequests": 1.83333
+            },
+            "learning": {
+              "passAt1": 0.83333,
+              "finalSuccessAtN": 0.83333,
+              "totalRequests": 14,
+              "meanRequests": 1.16667
+            },
+            "forgotten": {
+              "passAt1": 0.16667,
+              "finalSuccessAtN": 0.41667,
+              "totalRequests": 22,
+              "meanRequests": 1.83333
+            }
+          },
+          "vsRecovery": {
+            "passAt1": 0.66667,
+            "finalSuccessAtN": 0.41667,
+            "meanRequests": -0.66667,
+            "wins": 5,
+            "losses": 0
+          },
+          "vsForgotten": {
+            "passAt1": 0.66667,
+            "finalSuccessAtN": 0.41667,
+            "meanRequests": -0.66667,
+            "wins": 5,
+            "losses": 0
+          }
+        }
+      }
+    },
+    "3": {
+      "n": 36,
+      "totals": {
+        "context": {
+          "passAt1": 0.16667,
+          "finalSuccessAtN": 0.16667,
+          "totalRequests": 36,
+          "meanRequests": 1
+        },
+        "recovery": {
+          "passAt1": 0.16667,
+          "finalSuccessAtN": 0.5,
+          "totalRequests": 69,
+          "meanRequests": 1.91667
+        },
+        "learning": {
+          "passAt1": 0.83333,
+          "finalSuccessAtN": 0.91667,
+          "totalRequests": 45,
+          "meanRequests": 1.25
+        },
+        "forgotten": {
+          "passAt1": 0.16667,
+          "finalSuccessAtN": 0.5,
+          "totalRequests": 69,
+          "meanRequests": 1.91667
+        }
+      },
+      "vsRecovery": {
+        "passAt1": 0.66667,
+        "finalSuccessAtN": 0.41667,
+        "meanRequests": -0.66667,
+        "wins": 15,
+        "losses": 0
+      },
+      "vsForgotten": {
+        "passAt1": 0.66667,
+        "finalSuccessAtN": 0.41667,
+        "meanRequests": -0.66667,
+        "wins": 15,
+        "losses": 0
+      },
+      "byCategory": {
+        "api": {
+          "n": 9,
+          "totals": {
+            "context": {
+              "passAt1": 0,
+              "finalSuccessAtN": 0,
+              "totalRequests": 9,
+              "meanRequests": 1
+            },
+            "recovery": {
+              "passAt1": 0,
+              "finalSuccessAtN": 0.33333,
+              "totalRequests": 18,
+              "meanRequests": 2
+            },
+            "learning": {
+              "passAt1": 1,
+              "finalSuccessAtN": 1,
+              "totalRequests": 9,
+              "meanRequests": 1
+            },
+            "forgotten": {
+              "passAt1": 0,
+              "finalSuccessAtN": 0.33333,
+              "totalRequests": 18,
+              "meanRequests": 2
+            }
+          },
+          "vsRecovery": {
+            "passAt1": 1,
+            "finalSuccessAtN": 0.66667,
+            "meanRequests": -1,
+            "wins": 6,
+            "losses": 0
+          },
+          "vsForgotten": {
+            "passAt1": 1,
+            "finalSuccessAtN": 0.66667,
+            "meanRequests": -1,
+            "wins": 6,
+            "losses": 0
+          }
+        },
+        "state": {
+          "n": 9,
+          "totals": {
+            "context": {
+              "passAt1": 0.33333,
+              "finalSuccessAtN": 0.33333,
+              "totalRequests": 9,
+              "meanRequests": 1
+            },
+            "recovery": {
+              "passAt1": 0.33333,
+              "finalSuccessAtN": 0.33333,
+              "totalRequests": 15,
+              "meanRequests": 1.66667
+            },
+            "learning": {
+              "passAt1": 0.66667,
+              "finalSuccessAtN": 0.66667,
+              "totalRequests": 12,
+              "meanRequests": 1.33333
+            },
+            "forgotten": {
+              "passAt1": 0.33333,
+              "finalSuccessAtN": 0.33333,
+              "totalRequests": 15,
+              "meanRequests": 1.66667
+            }
+          },
+          "vsRecovery": {
+            "passAt1": 0.33333,
+            "finalSuccessAtN": 0.33333,
+            "meanRequests": -0.33333,
+            "wins": 3,
+            "losses": 0
+          },
+          "vsForgotten": {
+            "passAt1": 0.33333,
+            "finalSuccessAtN": 0.33333,
+            "meanRequests": -0.33333,
+            "wins": 3,
+            "losses": 0
+          }
+        },
+        "boundary": {
+          "n": 9,
+          "totals": {
+            "context": {
+              "passAt1": 0,
+              "finalSuccessAtN": 0,
+              "totalRequests": 9,
+              "meanRequests": 1
+            },
+            "recovery": {
+              "passAt1": 0,
+              "finalSuccessAtN": 0.33333,
+              "totalRequests": 18,
+              "meanRequests": 2
+            },
+            "learning": {
+              "passAt1": 1,
+              "finalSuccessAtN": 1,
+              "totalRequests": 9,
+              "meanRequests": 1
+            },
+            "forgotten": {
+              "passAt1": 0,
+              "finalSuccessAtN": 0.33333,
+              "totalRequests": 18,
+              "meanRequests": 2
+            }
+          },
+          "vsRecovery": {
+            "passAt1": 1,
+            "finalSuccessAtN": 0.66667,
+            "meanRequests": -1,
+            "wins": 6,
+            "losses": 0
+          },
+          "vsForgotten": {
+            "passAt1": 1,
+            "finalSuccessAtN": 0.66667,
+            "meanRequests": -1,
+            "wins": 6,
+            "losses": 0
+          }
+        },
+        "toolchain": {
+          "n": 9,
+          "totals": {
+            "context": {
+              "passAt1": 0.33333,
+              "finalSuccessAtN": 0.33333,
+              "totalRequests": 9,
+              "meanRequests": 1
+            },
+            "recovery": {
+              "passAt1": 0.33333,
+              "finalSuccessAtN": 1,
+              "totalRequests": 18,
+              "meanRequests": 2
+            },
+            "learning": {
+              "passAt1": 0.66667,
+              "finalSuccessAtN": 1,
+              "totalRequests": 15,
+              "meanRequests": 1.66667
+            },
+            "forgotten": {
+              "passAt1": 0.33333,
+              "finalSuccessAtN": 1,
+              "totalRequests": 18,
+              "meanRequests": 2
+            }
+          },
+          "vsRecovery": {
+            "passAt1": 0.33333,
+            "finalSuccessAtN": 0,
+            "meanRequests": -0.33333,
+            "wins": 0,
+            "losses": 0
+          },
+          "vsForgotten": {
+            "passAt1": 0.33333,
+            "finalSuccessAtN": 0,
+            "meanRequests": -0.33333,
+            "wins": 0,
+            "losses": 0
+          }
+        }
+      },
+      "byGap": {
+        "0": {
+          "n": 12,
+          "totals": {
+            "context": {
+              "passAt1": 0.16667,
+              "finalSuccessAtN": 0.16667,
+              "totalRequests": 12,
+              "meanRequests": 1
+            },
+            "recovery": {
+              "passAt1": 0.16667,
+              "finalSuccessAtN": 0.5,
+              "totalRequests": 23,
+              "meanRequests": 1.91667
+            },
+            "learning": {
+              "passAt1": 0.83333,
+              "finalSuccessAtN": 0.91667,
+              "totalRequests": 15,
+              "meanRequests": 1.25
+            },
+            "forgotten": {
+              "passAt1": 0.16667,
+              "finalSuccessAtN": 0.5,
+              "totalRequests": 23,
+              "meanRequests": 1.91667
+            }
+          },
+          "vsRecovery": {
+            "passAt1": 0.66667,
+            "finalSuccessAtN": 0.41667,
+            "meanRequests": -0.66667,
+            "wins": 5,
+            "losses": 0
+          },
+          "vsForgotten": {
+            "passAt1": 0.66667,
+            "finalSuccessAtN": 0.41667,
+            "meanRequests": -0.66667,
+            "wins": 5,
+            "losses": 0
+          }
+        },
+        "3": {
+          "n": 12,
+          "totals": {
+            "context": {
+              "passAt1": 0.16667,
+              "finalSuccessAtN": 0.16667,
+              "totalRequests": 12,
+              "meanRequests": 1
+            },
+            "recovery": {
+              "passAt1": 0.16667,
+              "finalSuccessAtN": 0.5,
+              "totalRequests": 23,
+              "meanRequests": 1.91667
+            },
+            "learning": {
+              "passAt1": 0.83333,
+              "finalSuccessAtN": 0.91667,
+              "totalRequests": 15,
+              "meanRequests": 1.25
+            },
+            "forgotten": {
+              "passAt1": 0.16667,
+              "finalSuccessAtN": 0.5,
+              "totalRequests": 23,
+              "meanRequests": 1.91667
+            }
+          },
+          "vsRecovery": {
+            "passAt1": 0.66667,
+            "finalSuccessAtN": 0.41667,
+            "meanRequests": -0.66667,
+            "wins": 5,
+            "losses": 0
+          },
+          "vsForgotten": {
+            "passAt1": 0.66667,
+            "finalSuccessAtN": 0.41667,
+            "meanRequests": -0.66667,
+            "wins": 5,
+            "losses": 0
+          }
+        },
+        "10": {
+          "n": 12,
+          "totals": {
+            "context": {
+              "passAt1": 0.16667,
+              "finalSuccessAtN": 0.16667,
+              "totalRequests": 12,
+              "meanRequests": 1
+            },
+            "recovery": {
+              "passAt1": 0.16667,
+              "finalSuccessAtN": 0.5,
+              "totalRequests": 23,
+              "meanRequests": 1.91667
+            },
+            "learning": {
+              "passAt1": 0.83333,
+              "finalSuccessAtN": 0.91667,
+              "totalRequests": 15,
+              "meanRequests": 1.25
+            },
+            "forgotten": {
+              "passAt1": 0.16667,
+              "finalSuccessAtN": 0.5,
+              "totalRequests": 23,
+              "meanRequests": 1.91667
+            }
+          },
+          "vsRecovery": {
+            "passAt1": 0.66667,
+            "finalSuccessAtN": 0.41667,
+            "meanRequests": -0.66667,
+            "wins": 5,
+            "losses": 0
+          },
+          "vsForgotten": {
+            "passAt1": 0.66667,
+            "finalSuccessAtN": 0.41667,
+            "meanRequests": -0.66667,
+            "wins": 5,
+            "losses": 0
+          }
+        }
+      }
+    },
+    "unlimited": {
+      "n": 36,
+      "totals": {
+        "context": {
+          "passAt1": 0.16667,
+          "finalSuccessAtN": 0.16667,
+          "totalRequests": 36,
+          "meanRequests": 1
+        },
+        "recovery": {
+          "passAt1": 0.16667,
+          "finalSuccessAtN": 0.5,
+          "totalRequests": 69,
+          "meanRequests": 1.91667
+        },
+        "learning": {
+          "passAt1": 0.83333,
+          "finalSuccessAtN": 0.91667,
+          "totalRequests": 45,
+          "meanRequests": 1.25
+        },
+        "forgotten": {
+          "passAt1": 0.16667,
+          "finalSuccessAtN": 0.5,
+          "totalRequests": 69,
+          "meanRequests": 1.91667
+        }
+      },
+      "vsRecovery": {
+        "passAt1": 0.66667,
+        "finalSuccessAtN": 0.41667,
+        "meanRequests": -0.66667,
+        "wins": 15,
+        "losses": 0
+      },
+      "vsForgotten": {
+        "passAt1": 0.66667,
+        "finalSuccessAtN": 0.41667,
+        "meanRequests": -0.66667,
+        "wins": 15,
+        "losses": 0
+      },
+      "byCategory": {
+        "api": {
+          "n": 9,
+          "totals": {
+            "context": {
+              "passAt1": 0,
+              "finalSuccessAtN": 0,
+              "totalRequests": 9,
+              "meanRequests": 1
+            },
+            "recovery": {
+              "passAt1": 0,
+              "finalSuccessAtN": 0.33333,
+              "totalRequests": 18,
+              "meanRequests": 2
+            },
+            "learning": {
+              "passAt1": 1,
+              "finalSuccessAtN": 1,
+              "totalRequests": 9,
+              "meanRequests": 1
+            },
+            "forgotten": {
+              "passAt1": 0,
+              "finalSuccessAtN": 0.33333,
+              "totalRequests": 18,
+              "meanRequests": 2
+            }
+          },
+          "vsRecovery": {
+            "passAt1": 1,
+            "finalSuccessAtN": 0.66667,
+            "meanRequests": -1,
+            "wins": 6,
+            "losses": 0
+          },
+          "vsForgotten": {
+            "passAt1": 1,
+            "finalSuccessAtN": 0.66667,
+            "meanRequests": -1,
+            "wins": 6,
+            "losses": 0
+          }
+        },
+        "state": {
+          "n": 9,
+          "totals": {
+            "context": {
+              "passAt1": 0.33333,
+              "finalSuccessAtN": 0.33333,
+              "totalRequests": 9,
+              "meanRequests": 1
+            },
+            "recovery": {
+              "passAt1": 0.33333,
+              "finalSuccessAtN": 0.33333,
+              "totalRequests": 15,
+              "meanRequests": 1.66667
+            },
+            "learning": {
+              "passAt1": 0.66667,
+              "finalSuccessAtN": 0.66667,
+              "totalRequests": 12,
+              "meanRequests": 1.33333
+            },
+            "forgotten": {
+              "passAt1": 0.33333,
+              "finalSuccessAtN": 0.33333,
+              "totalRequests": 15,
+              "meanRequests": 1.66667
+            }
+          },
+          "vsRecovery": {
+            "passAt1": 0.33333,
+            "finalSuccessAtN": 0.33333,
+            "meanRequests": -0.33333,
+            "wins": 3,
+            "losses": 0
+          },
+          "vsForgotten": {
+            "passAt1": 0.33333,
+            "finalSuccessAtN": 0.33333,
+            "meanRequests": -0.33333,
+            "wins": 3,
+            "losses": 0
+          }
+        },
+        "boundary": {
+          "n": 9,
+          "totals": {
+            "context": {
+              "passAt1": 0,
+              "finalSuccessAtN": 0,
+              "totalRequests": 9,
+              "meanRequests": 1
+            },
+            "recovery": {
+              "passAt1": 0,
+              "finalSuccessAtN": 0.33333,
+              "totalRequests": 18,
+              "meanRequests": 2
+            },
+            "learning": {
+              "passAt1": 1,
+              "finalSuccessAtN": 1,
+              "totalRequests": 9,
+              "meanRequests": 1
+            },
+            "forgotten": {
+              "passAt1": 0,
+              "finalSuccessAtN": 0.33333,
+              "totalRequests": 18,
+              "meanRequests": 2
+            }
+          },
+          "vsRecovery": {
+            "passAt1": 1,
+            "finalSuccessAtN": 0.66667,
+            "meanRequests": -1,
+            "wins": 6,
+            "losses": 0
+          },
+          "vsForgotten": {
+            "passAt1": 1,
+            "finalSuccessAtN": 0.66667,
+            "meanRequests": -1,
+            "wins": 6,
+            "losses": 0
+          }
+        },
+        "toolchain": {
+          "n": 9,
+          "totals": {
+            "context": {
+              "passAt1": 0.33333,
+              "finalSuccessAtN": 0.33333,
+              "totalRequests": 9,
+              "meanRequests": 1
+            },
+            "recovery": {
+              "passAt1": 0.33333,
+              "finalSuccessAtN": 1,
+              "totalRequests": 18,
+              "meanRequests": 2
+            },
+            "learning": {
+              "passAt1": 0.66667,
+              "finalSuccessAtN": 1,
+              "totalRequests": 15,
+              "meanRequests": 1.66667
+            },
+            "forgotten": {
+              "passAt1": 0.33333,
+              "finalSuccessAtN": 1,
+              "totalRequests": 18,
+              "meanRequests": 2
+            }
+          },
+          "vsRecovery": {
+            "passAt1": 0.33333,
+            "finalSuccessAtN": 0,
+            "meanRequests": -0.33333,
+            "wins": 0,
+            "losses": 0
+          },
+          "vsForgotten": {
+            "passAt1": 0.33333,
+            "finalSuccessAtN": 0,
+            "meanRequests": -0.33333,
+            "wins": 0,
+            "losses": 0
+          }
+        }
+      },
+      "byGap": {
+        "0": {
+          "n": 12,
+          "totals": {
+            "context": {
+              "passAt1": 0.16667,
+              "finalSuccessAtN": 0.16667,
+              "totalRequests": 12,
+              "meanRequests": 1
+            },
+            "recovery": {
+              "passAt1": 0.16667,
+              "finalSuccessAtN": 0.5,
+              "totalRequests": 23,
+              "meanRequests": 1.91667
+            },
+            "learning": {
+              "passAt1": 0.83333,
+              "finalSuccessAtN": 0.91667,
+              "totalRequests": 15,
+              "meanRequests": 1.25
+            },
+            "forgotten": {
+              "passAt1": 0.16667,
+              "finalSuccessAtN": 0.5,
+              "totalRequests": 23,
+              "meanRequests": 1.91667
+            }
+          },
+          "vsRecovery": {
+            "passAt1": 0.66667,
+            "finalSuccessAtN": 0.41667,
+            "meanRequests": -0.66667,
+            "wins": 5,
+            "losses": 0
+          },
+          "vsForgotten": {
+            "passAt1": 0.66667,
+            "finalSuccessAtN": 0.41667,
+            "meanRequests": -0.66667,
+            "wins": 5,
+            "losses": 0
+          }
+        },
+        "3": {
+          "n": 12,
+          "totals": {
+            "context": {
+              "passAt1": 0.16667,
+              "finalSuccessAtN": 0.16667,
+              "totalRequests": 12,
+              "meanRequests": 1
+            },
+            "recovery": {
+              "passAt1": 0.16667,
+              "finalSuccessAtN": 0.5,
+              "totalRequests": 23,
+              "meanRequests": 1.91667
+            },
+            "learning": {
+              "passAt1": 0.83333,
+              "finalSuccessAtN": 0.91667,
+              "totalRequests": 15,
+              "meanRequests": 1.25
+            },
+            "forgotten": {
+              "passAt1": 0.16667,
+              "finalSuccessAtN": 0.5,
+              "totalRequests": 23,
+              "meanRequests": 1.91667
+            }
+          },
+          "vsRecovery": {
+            "passAt1": 0.66667,
+            "finalSuccessAtN": 0.41667,
+            "meanRequests": -0.66667,
+            "wins": 5,
+            "losses": 0
+          },
+          "vsForgotten": {
+            "passAt1": 0.66667,
+            "finalSuccessAtN": 0.41667,
+            "meanRequests": -0.66667,
+            "wins": 5,
+            "losses": 0
+          }
+        },
+        "10": {
+          "n": 12,
+          "totals": {
+            "context": {
+              "passAt1": 0.16667,
+              "finalSuccessAtN": 0.16667,
+              "totalRequests": 12,
+              "meanRequests": 1
+            },
+            "recovery": {
+              "passAt1": 0.16667,
+              "finalSuccessAtN": 0.5,
+              "totalRequests": 23,
+              "meanRequests": 1.91667
+            },
+            "learning": {
+              "passAt1": 0.83333,
+              "finalSuccessAtN": 0.91667,
+              "totalRequests": 15,
+              "meanRequests": 1.25
+            },
+            "forgotten": {
+              "passAt1": 0.16667,
+              "finalSuccessAtN": 0.5,
+              "totalRequests": 23,
+              "meanRequests": 1.91667
+            }
+          },
+          "vsRecovery": {
+            "passAt1": 0.66667,
+            "finalSuccessAtN": 0.41667,
+            "meanRequests": -0.66667,
+            "wins": 5,
+            "losses": 0
+          },
+          "vsForgotten": {
+            "passAt1": 0.66667,
+            "finalSuccessAtN": 0.41667,
+            "meanRequests": -0.66667,
+            "wins": 5,
+            "losses": 0
+          }
+        }
+      }
+    }
+  }
+}

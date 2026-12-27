@@ -209,7 +209,9 @@ Open **Preview request** to see estimated draft tokens, the reply reserve and th
 
 Conversation shows the model IDs reported for completed replies. A **Requested** label means FDO only knows which model it asked for. Activity records the reported model for each attempt, including changes behind a router.
 
-If a connection drops, open **Interrupted reply** to inspect the most recent incomplete text. FDO keeps it separate from the proposal and conversation history. Automatic retries reuse the submitted references and wait progressively longer within the task budget. Use **Stop** during the wait to cancel.
+If a connection drops, open **Interrupted reply** to inspect the most recent incomplete text. FDO keeps it separate from the proposal and conversation history. When the provider confirms a retryable rejection, automatic retries reuse the submitted references and wait progressively longer within the task budget. Use **Stop** during the wait to cancel.
+
+If a staged request ends without a confirmed outcome, the provider may already have charged for it. In **Saved generation work**, choose **Resume unfinished generation** and submit the original requirements. Review the pending operation and destination. **Keep paused** sends nothing. **Send a new request** authorizes continuation within the remaining budget and may incur another charge. FDO revalidates saved files and keeps them separate from the workspace until you review and apply the proposal. If the host stopped an oversized stream, the next operation plans helpers for that file.
 
 After a temporary failure, use **Retry** for the unchanged draft, **Edit request** to put focus in the composer, or **Change assistant** when another assistant is available. Review the destination and attachments before submitting an edited draft. Saved repairs and generation checkpoints have their own resume actions. Reattach the original screenshot and references after reopening FDO. The checkpoint stores fingerprints, and a mismatch stops the request before dispatch.
 
@@ -895,7 +897,7 @@ When you click "Execute Plan":
 - Use the snapshot feature to undo and try again
 
 **Vision models not working:**
-- Choose a model that accepts images. FDO checks both the installed Codex CLI's `--image` option and the selected model's recent local catalog entry. Gemini CLI in FDO accepts text only.
+- Choose a model that accepts images. FDO checks both the installed Codex CLI's `--image` option and the selected model's recent local catalog entry.
 - In Conversation, attach one PNG, JPEG, WebP, GIF or BMP. The file and the PNG created from its pixels must each fit within 5 MB. Animated images contribute one frame.
 - FDO sends the image separately. Codex receives a temporary PNG in the isolated working directory. FDO removes that file after the attempt.
 

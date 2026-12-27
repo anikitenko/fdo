@@ -14,7 +14,9 @@ test('custom class names preserve SDK classes through edits, isolation, Undo/Red
     button=preview.elements.find(item=>item.id===draft.selectedId);
     expect(button.classNameAssignment.value).toBe('pure-button pure-button-primary');
     expect(button.styles.length).toBeGreaterThan(0);
-    expect(preview.html).toContain('pure-button pure-button-primary');
+    // SDK CSS can name the same classes even when no control uses them.
+    const buttonClasses = () => preview.html.match(/<button\b[^>]*\sclass="([^"]*)"/)?.[1];
+    expect(buttonClasses()).toContain('pure-button pure-button-primary');
     const after=draft.files;
     await propose({kind:'undo'});expect(draft.files['/render.tsx']).toBe(original);
     await propose({kind:'redo'});expect(draft.files).toEqual(after);
@@ -26,7 +28,7 @@ test('custom class names preserve SDK classes through edits, isolation, Undo/Red
     button=preview.elements.find(item=>item.id===draft.selectedId);
     expect(button.classNameAssignment.value).toBe('pure-button pure-button-primary');
     await propose({kind:'class-names',elementId:button.id,value:''});
-    expect(preview.html).not.toContain('pure-button');
+    expect(buttonClasses()).not.toContain('pure-button');
     expect(preview.elements.find(item=>item.id===draft.selectedId).styles.length).toBeGreaterThan(0);
 });
 test('adds a single-line input and changes its type; empty textarea conversion preserves attributes',async()=>{

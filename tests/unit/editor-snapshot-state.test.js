@@ -63,6 +63,27 @@ describe("editor snapshot state", () => {
 
     });
 
+    test("a failed snapshot save leaves the prior version and history intact for retry", () => {
+        const {fs, sandboxName} = virtualFS;
+        const first = fs.create("", [], {quiet: true});
+        const bytes = localStorage.getItem(sandboxName);
+        expect(bytes).toBeTruthy();
+        const events = jest.spyOn(virtualFS.notifications, "addToQueue");
+        jest.spyOn(Object.getPrototypeOf(localStorage), "setItem").mockImplementationOnce(() => {
+            throw new Error("quota");
+        });
+        expect(fs.create(first.version, [], {quiet: true}).error).toBe("persist");
+        expect(localStorage.getItem(sandboxName)).toBe(bytes);
+        expect(fs.version_current).toBe(first.version);
+        expect(fs.version_latest).toBe(first.version);
+        expect(fs.tsCounter).toBe(1);
+        expect(Object.keys(fs.versions)).toEqual([first.version]);
+        expect(events.mock.calls.map(([name]) => name)).not.toContain("snapshotSaved");
+        const next = fs.create(first.version, [], {quiet: true});
+        expect(next.error).toBeFalsy();
+        expect(fs.versions[next.version]).toMatchObject({prev: first.version, ts: 2});
+    });
+
     test("workspace snapshot create still emits tree loading notifications by default", () => {
         const model = monaco.editor.createModel("export const value = 2;", "typescript", monaco.Uri.file("/index.ts"));
         virtualFS.createFile("/index.ts", model);

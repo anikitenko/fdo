@@ -1,0 +1,2119 @@
+{
+  "version": 3,
+  "fingerprint": "6385fefd47f5bee897200a8eecc4b234ba54303dc96fda35bd5792f09ebe80bc",
+  "results": [
+    {
+      "route": "offline",
+      "families": [
+        0,
+        1,
+        2,
+        3
+      ],
+      "calls": 200,
+      "localDistractorCalls": 32,
+      "training": [
+        {
+          "family": 0,
+          "variant": 0,
+          "calls": 1,
+          "status": "pass"
+        },
+        {
+          "family": 0,
+          "variant": 1,
+          "calls": 1,
+          "status": "pass"
+        },
+        {
+          "family": 1,
+          "variant": 0,
+          "calls": 1,
+          "status": "pass"
+        },
+        {
+          "family": 1,
+          "variant": 1,
+          "calls": 1,
+          "status": "pass"
+        },
+        {
+          "family": 2,
+          "variant": 0,
+          "calls": 1,
+          "status": "pass"
+        },
+        {
+          "family": 2,
+          "variant": 1,
+          "calls": 1,
+          "status": "pass"
+        },
+        {
+          "family": 3,
+          "variant": 0,
+          "calls": 1,
+          "status": "pass"
+        },
+        {
+          "family": 3,
+          "variant": 1,
+          "calls": 1,
+          "status": "pass"
+        }
+      ],
+      "transport": [],
+      "checkpoints": [
+        {
+          "gap": 0,
+          "days": 0,
+          "recalled": 8,
+          "totals": {
+            "context": {
+              "passAt1": 0.25,
+              "finalSuccessAtN": 0.25,
+              "totalRequests": 8,
+              "meanRequests": 1
+            },
+            "recovery": {
+              "passAt1": 0.25,
+              "finalSuccessAtN": 0.25,
+              "totalRequests": 8,
+              "meanRequests": 1
+            },
+            "learning": {
+              "passAt1": 0.25,
+              "finalSuccessAtN": 0.25,
+              "totalRequests": 8,
+              "meanRequests": 1
+            },
+            "forgotten": {
+              "passAt1": 0.25,
+              "finalSuccessAtN": 0.25,
+              "totalRequests": 8,
+              "meanRequests": 1
+            }
+          },
+          "vsRecovery": {
+            "passAt1": 0,
+            "finalSuccessAtN": 0,
+            "meanRequests": 0,
+            "wins": 0,
+            "losses": 0
+          },
+          "vsForgotten": {
+            "passAt1": 0,
+            "finalSuccessAtN": 0,
+            "meanRequests": 0,
+            "wins": 0,
+            "losses": 0
+          },
+          "both": {
+            "context": 0,
+            "recovery": 0,
+            "learning": 0,
+            "forgotten": 0
+          },
+          "trials": [
+            {
+              "family": 0,
+              "variant": 0,
+              "recalled": true,
+              "full": 0,
+              "count": 1,
+              "application": {
+                "technique": "matched",
+                "checks": "failed",
+                "role": "ambiguous",
+                "flow": "confirmed",
+                "alignment": "unknown"
+              },
+              "outcomes": {
+                "context": "state invariant",
+                "recovery": "state invariant",
+                "learning": "state invariant",
+                "forgotten": "state invariant"
+              }
+            },
+            {
+              "family": 0,
+              "variant": 1,
+              "recalled": true,
+              "full": 0,
+              "count": 1,
+              "application": {
+                "technique": "different",
+                "checks": "failed",
+                "role": "ambiguous",
+                "flow": "confirmed",
+                "alignment": "unknown"
+              },
+              "outcomes": {
+                "learning": "state invariant",
+                "forgotten": "state invariant",
+                "context": "state invariant",
+                "recovery": "state invariant"
+              }
+            },
+            {
+              "family": 1,
+              "variant": 0,
+              "recalled": true,
+              "full": 0,
+              "count": 1,
+              "application": {
+                "technique": "matched",
+                "checks": "passed",
+                "role": "ambiguous",
+                "flow": "confirmed",
+                "alignment": "unknown"
+              },
+              "outcomes": {
+                "recovery": "pass",
+                "learning": "pass",
+                "forgotten": "pass",
+                "context": "pass"
+              }
+            },
+            {
+              "family": 1,
+              "variant": 1,
+              "recalled": true,
+              "full": 0,
+              "count": 1,
+              "application": {
+                "technique": "different",
+                "checks": "failed",
+                "role": "ambiguous",
+                "flow": "confirmed",
+                "alignment": "unknown"
+              },
+              "outcomes": {
+                "forgotten": "output contract",
+                "context": "output contract",
+                "recovery": "output contract",
+                "learning": "output contract"
+              }
+            },
+            {
+              "family": 2,
+              "variant": 0,
+              "recalled": true,
+              "full": 0,
+              "count": 1,
+              "application": {
+                "technique": "different",
+                "checks": "failed",
+                "role": "ambiguous",
+                "flow": "confirmed",
+                "alignment": "unknown"
+              },
+              "outcomes": {
+                "learning": "output contract",
+                "forgotten": "output contract",
+                "context": "output contract",
+                "recovery": "output contract"
+              }
+            },
+            {
+              "family": 2,
+              "variant": 1,
+              "recalled": true,
+              "full": 0,
+              "count": 1,
+              "application": {
+                "technique": "matched",
+                "checks": "failed",
+                "role": "ambiguous",
+                "flow": "confirmed",
+                "alignment": "unknown"
+              },
+              "outcomes": {
+                "context": "output contract",
+                "recovery": "output contract",
+                "learning": "output contract",
+                "forgotten": "output contract"
+              }
+            },
+            {
+              "family": 3,
+              "variant": 0,
+              "recalled": true,
+              "full": 0,
+              "count": 1,
+              "application": {
+                "technique": "matched",
+                "checks": "passed",
+                "role": "ambiguous",
+                "flow": "confirmed",
+                "alignment": "unknown"
+              },
+              "outcomes": {
+                "forgotten": "pass",
+                "context": "pass",
+                "recovery": "pass",
+                "learning": "pass"
+              }
+            },
+            {
+              "family": 3,
+              "variant": 1,
+              "recalled": true,
+              "full": 0,
+              "count": 1,
+              "application": {
+                "technique": "different",
+                "checks": "failed",
+                "role": "ambiguous",
+                "flow": "confirmed",
+                "alignment": "unknown"
+              },
+              "outcomes": {
+                "recovery": "output contract",
+                "learning": "output contract",
+                "forgotten": "output contract",
+                "context": "output contract"
+              }
+            }
+          ]
+        },
+        {
+          "gap": 10,
+          "days": 0,
+          "recalled": 8,
+          "totals": {
+            "context": {
+              "passAt1": 0.25,
+              "finalSuccessAtN": 0.25,
+              "totalRequests": 8,
+              "meanRequests": 1
+            },
+            "recovery": {
+              "passAt1": 0.25,
+              "finalSuccessAtN": 0.25,
+              "totalRequests": 8,
+              "meanRequests": 1
+            },
+            "learning": {
+              "passAt1": 0.25,
+              "finalSuccessAtN": 0.25,
+              "totalRequests": 8,
+              "meanRequests": 1
+            },
+            "forgotten": {
+              "passAt1": 0.25,
+              "finalSuccessAtN": 0.25,
+              "totalRequests": 8,
+              "meanRequests": 1
+            }
+          },
+          "vsRecovery": {
+            "passAt1": 0,
+            "finalSuccessAtN": 0,
+            "meanRequests": 0,
+            "wins": 0,
+            "losses": 0
+          },
+          "vsForgotten": {
+            "passAt1": 0,
+            "finalSuccessAtN": 0,
+            "meanRequests": 0,
+            "wins": 0,
+            "losses": 0
+          },
+          "both": {
+            "context": 0,
+            "recovery": 0,
+            "learning": 0,
+            "forgotten": 0
+          },
+          "trials": [
+            {
+              "family": 0,
+              "variant": 0,
+              "recalled": true,
+              "full": 0,
+              "count": 11,
+              "application": {
+                "technique": "matched",
+                "checks": "failed",
+                "role": "ambiguous",
+                "flow": "confirmed",
+                "alignment": "unknown"
+              },
+              "outcomes": {
+                "recovery": "state invariant",
+                "learning": "state invariant",
+                "forgotten": "state invariant",
+                "context": "state invariant"
+              }
+            },
+            {
+              "family": 0,
+              "variant": 1,
+              "recalled": true,
+              "full": 0,
+              "count": 11,
+              "application": {
+                "technique": "different",
+                "checks": "failed",
+                "role": "ambiguous",
+                "flow": "confirmed",
+                "alignment": "unknown"
+              },
+              "outcomes": {
+                "forgotten": "state invariant",
+                "context": "state invariant",
+                "recovery": "state invariant",
+                "learning": "state invariant"
+              }
+            },
+            {
+              "family": 1,
+              "variant": 0,
+              "recalled": true,
+              "full": 0,
+              "count": 11,
+              "application": {
+                "technique": "matched",
+                "checks": "passed",
+                "role": "ambiguous",
+                "flow": "confirmed",
+                "alignment": "unknown"
+              },
+              "outcomes": {
+                "learning": "pass",
+                "forgotten": "pass",
+                "context": "pass",
+                "recovery": "pass"
+              }
+            },
+            {
+              "family": 1,
+              "variant": 1,
+              "recalled": true,
+              "full": 0,
+              "count": 11,
+              "application": {
+                "technique": "different",
+                "checks": "failed",
+                "role": "ambiguous",
+                "flow": "confirmed",
+                "alignment": "unknown"
+              },
+              "outcomes": {
+                "context": "output contract",
+                "recovery": "output contract",
+                "learning": "output contract",
+                "forgotten": "output contract"
+              }
+            },
+            {
+              "family": 2,
+              "variant": 0,
+              "recalled": true,
+              "full": 0,
+              "count": 11,
+              "application": {
+                "technique": "different",
+                "checks": "failed",
+                "role": "ambiguous",
+                "flow": "confirmed",
+                "alignment": "unknown"
+              },
+              "outcomes": {
+                "forgotten": "output contract",
+                "context": "output contract",
+                "recovery": "output contract",
+                "learning": "output contract"
+              }
+            },
+            {
+              "family": 2,
+              "variant": 1,
+              "recalled": true,
+              "full": 0,
+              "count": 11,
+              "application": {
+                "technique": "matched",
+                "checks": "failed",
+                "role": "ambiguous",
+                "flow": "confirmed",
+                "alignment": "unknown"
+              },
+              "outcomes": {
+                "recovery": "output contract",
+                "learning": "output contract",
+                "forgotten": "output contract",
+                "context": "output contract"
+              }
+            },
+            {
+              "family": 3,
+              "variant": 0,
+              "recalled": true,
+              "full": 0,
+              "count": 11,
+              "application": {
+                "technique": "matched",
+                "checks": "passed",
+                "role": "ambiguous",
+                "flow": "confirmed",
+                "alignment": "unknown"
+              },
+              "outcomes": {
+                "context": "pass",
+                "recovery": "pass",
+                "learning": "pass",
+                "forgotten": "pass"
+              }
+            },
+            {
+              "family": 3,
+              "variant": 1,
+              "recalled": true,
+              "full": 0,
+              "count": 11,
+              "application": {
+                "technique": "different",
+                "checks": "failed",
+                "role": "ambiguous",
+                "flow": "confirmed",
+                "alignment": "unknown"
+              },
+              "outcomes": {
+                "learning": "output contract",
+                "forgotten": "output contract",
+                "context": "output contract",
+                "recovery": "output contract"
+              }
+            }
+          ]
+        },
+        {
+          "gap": 32,
+          "days": 0,
+          "recalled": 8,
+          "totals": {
+            "context": {
+              "passAt1": 0.25,
+              "finalSuccessAtN": 0.25,
+              "totalRequests": 8,
+              "meanRequests": 1
+            },
+            "recovery": {
+              "passAt1": 0.25,
+              "finalSuccessAtN": 0.25,
+              "totalRequests": 8,
+              "meanRequests": 1
+            },
+            "learning": {
+              "passAt1": 0.25,
+              "finalSuccessAtN": 0.25,
+              "totalRequests": 8,
+              "meanRequests": 1
+            },
+            "forgotten": {
+              "passAt1": 0.25,
+              "finalSuccessAtN": 0.25,
+              "totalRequests": 8,
+              "meanRequests": 1
+            }
+          },
+          "vsRecovery": {
+            "passAt1": 0,
+            "finalSuccessAtN": 0,
+            "meanRequests": 0,
+            "wins": 0,
+            "losses": 0
+          },
+          "vsForgotten": {
+            "passAt1": 0,
+            "finalSuccessAtN": 0,
+            "meanRequests": 0,
+            "wins": 0,
+            "losses": 0
+          },
+          "both": {
+            "context": 0,
+            "recovery": 0,
+            "learning": 0,
+            "forgotten": 0
+          },
+          "trials": [
+            {
+              "family": 0,
+              "variant": 0,
+              "recalled": true,
+              "full": 1,
+              "count": 32,
+              "application": {
+                "technique": "matched",
+                "checks": "failed",
+                "role": "ambiguous",
+                "flow": "confirmed",
+                "alignment": "unknown"
+              },
+              "outcomes": {
+                "learning": "state invariant",
+                "forgotten": "state invariant",
+                "context": "state invariant",
+                "recovery": "state invariant"
+              }
+            },
+            {
+              "family": 0,
+              "variant": 1,
+              "recalled": true,
+              "full": 1,
+              "count": 32,
+              "application": {
+                "technique": "different",
+                "checks": "failed",
+                "role": "ambiguous",
+                "flow": "confirmed",
+                "alignment": "unknown"
+              },
+              "outcomes": {
+                "context": "state invariant",
+                "recovery": "state invariant",
+                "learning": "state invariant",
+                "forgotten": "state invariant"
+              }
+            },
+            {
+              "family": 1,
+              "variant": 0,
+              "recalled": true,
+              "full": 1,
+              "count": 32,
+              "application": {
+                "technique": "matched",
+                "checks": "passed",
+                "role": "ambiguous",
+                "flow": "confirmed",
+                "alignment": "unknown"
+              },
+              "outcomes": {
+                "forgotten": "pass",
+                "context": "pass",
+                "recovery": "pass",
+                "learning": "pass"
+              }
+            },
+            {
+              "family": 1,
+              "variant": 1,
+              "recalled": true,
+              "full": 1,
+              "count": 32,
+              "application": {
+                "technique": "different",
+                "checks": "failed",
+                "role": "ambiguous",
+                "flow": "confirmed",
+                "alignment": "unknown"
+              },
+              "outcomes": {
+                "recovery": "output contract",
+                "learning": "output contract",
+                "forgotten": "output contract",
+                "context": "output contract"
+              }
+            },
+            {
+              "family": 2,
+              "variant": 0,
+              "recalled": true,
+              "full": 1,
+              "count": 32,
+              "application": {
+                "technique": "different",
+                "checks": "failed",
+                "role": "ambiguous",
+                "flow": "confirmed",
+                "alignment": "unknown"
+              },
+              "outcomes": {
+                "context": "output contract",
+                "recovery": "output contract",
+                "learning": "output contract",
+                "forgotten": "output contract"
+              }
+            },
+            {
+              "family": 2,
+              "variant": 1,
+              "recalled": true,
+              "full": 1,
+              "count": 32,
+              "application": {
+                "technique": "matched",
+                "checks": "failed",
+                "role": "ambiguous",
+                "flow": "confirmed",
+                "alignment": "unknown"
+              },
+              "outcomes": {
+                "learning": "output contract",
+                "forgotten": "output contract",
+                "context": "output contract",
+                "recovery": "output contract"
+              }
+            },
+            {
+              "family": 3,
+              "variant": 0,
+              "recalled": true,
+              "full": 1,
+              "count": 32,
+              "application": {
+                "technique": "matched",
+                "checks": "passed",
+                "role": "ambiguous",
+                "flow": "confirmed",
+                "alignment": "unknown"
+              },
+              "outcomes": {
+                "recovery": "pass",
+                "learning": "pass",
+                "forgotten": "pass",
+                "context": "pass"
+              }
+            },
+            {
+              "family": 3,
+              "variant": 1,
+              "recalled": true,
+              "full": 1,
+              "count": 32,
+              "application": {
+                "technique": "different",
+                "checks": "failed",
+                "role": "ambiguous",
+                "flow": "confirmed",
+                "alignment": "unknown"
+              },
+              "outcomes": {
+                "forgotten": "output contract",
+                "context": "output contract",
+                "recovery": "output contract",
+                "learning": "output contract"
+              }
+            }
+          ]
+        },
+        {
+          "gap": 0,
+          "days": 30,
+          "recalled": 8,
+          "totals": {
+            "context": {
+              "passAt1": 0.25,
+              "finalSuccessAtN": 0.25,
+              "totalRequests": 8,
+              "meanRequests": 1
+            },
+            "recovery": {
+              "passAt1": 0.25,
+              "finalSuccessAtN": 0.25,
+              "totalRequests": 8,
+              "meanRequests": 1
+            },
+            "learning": {
+              "passAt1": 0.25,
+              "finalSuccessAtN": 0.25,
+              "totalRequests": 8,
+              "meanRequests": 1
+            },
+            "forgotten": {
+              "passAt1": 0.25,
+              "finalSuccessAtN": 0.25,
+              "totalRequests": 8,
+              "meanRequests": 1
+            }
+          },
+          "vsRecovery": {
+            "passAt1": 0,
+            "finalSuccessAtN": 0,
+            "meanRequests": 0,
+            "wins": 0,
+            "losses": 0
+          },
+          "vsForgotten": {
+            "passAt1": 0,
+            "finalSuccessAtN": 0,
+            "meanRequests": 0,
+            "wins": 0,
+            "losses": 0
+          },
+          "both": {
+            "context": 0,
+            "recovery": 0,
+            "learning": 0,
+            "forgotten": 0
+          },
+          "trials": [
+            {
+              "family": 0,
+              "variant": 0,
+              "recalled": true,
+              "full": 0,
+              "count": 1,
+              "application": {
+                "technique": "matched",
+                "checks": "failed",
+                "role": "ambiguous",
+                "flow": "confirmed",
+                "alignment": "unknown"
+              },
+              "outcomes": {
+                "forgotten": "state invariant",
+                "context": "state invariant",
+                "recovery": "state invariant",
+                "learning": "state invariant"
+              }
+            },
+            {
+              "family": 0,
+              "variant": 1,
+              "recalled": true,
+              "full": 0,
+              "count": 1,
+              "application": {
+                "technique": "different",
+                "checks": "failed",
+                "role": "ambiguous",
+                "flow": "confirmed",
+                "alignment": "unknown"
+              },
+              "outcomes": {
+                "recovery": "state invariant",
+                "learning": "state invariant",
+                "forgotten": "state invariant",
+                "context": "state invariant"
+              }
+            },
+            {
+              "family": 1,
+              "variant": 0,
+              "recalled": true,
+              "full": 0,
+              "count": 1,
+              "application": {
+                "technique": "matched",
+                "checks": "passed",
+                "role": "ambiguous",
+                "flow": "confirmed",
+                "alignment": "unknown"
+              },
+              "outcomes": {
+                "context": "pass",
+                "recovery": "pass",
+                "learning": "pass",
+                "forgotten": "pass"
+              }
+            },
+            {
+              "family": 1,
+              "variant": 1,
+              "recalled": true,
+              "full": 0,
+              "count": 1,
+              "application": {
+                "technique": "different",
+                "checks": "failed",
+                "role": "ambiguous",
+                "flow": "confirmed",
+                "alignment": "unknown"
+              },
+              "outcomes": {
+                "learning": "output contract",
+                "forgotten": "output contract",
+                "context": "output contract",
+                "recovery": "output contract"
+              }
+            },
+            {
+              "family": 2,
+              "variant": 0,
+              "recalled": true,
+              "full": 0,
+              "count": 1,
+              "application": {
+                "technique": "different",
+                "checks": "failed",
+                "role": "ambiguous",
+                "flow": "confirmed",
+                "alignment": "unknown"
+              },
+              "outcomes": {
+                "recovery": "output contract",
+                "learning": "output contract",
+                "forgotten": "output contract",
+                "context": "output contract"
+              }
+            },
+            {
+              "family": 2,
+              "variant": 1,
+              "recalled": true,
+              "full": 0,
+              "count": 1,
+              "application": {
+                "technique": "matched",
+                "checks": "failed",
+                "role": "ambiguous",
+                "flow": "confirmed",
+                "alignment": "unknown"
+              },
+              "outcomes": {
+                "forgotten": "output contract",
+                "context": "output contract",
+                "recovery": "output contract",
+                "learning": "output contract"
+              }
+            },
+            {
+              "family": 3,
+              "variant": 0,
+              "recalled": true,
+              "full": 0,
+              "count": 1,
+              "application": {
+                "technique": "matched",
+                "checks": "passed",
+                "role": "ambiguous",
+                "flow": "confirmed",
+                "alignment": "unknown"
+              },
+              "outcomes": {
+                "learning": "pass",
+                "forgotten": "pass",
+                "context": "pass",
+                "recovery": "pass"
+              }
+            },
+            {
+              "family": 3,
+              "variant": 1,
+              "recalled": true,
+              "full": 0,
+              "count": 1,
+              "application": {
+                "technique": "different",
+                "checks": "failed",
+                "role": "ambiguous",
+                "flow": "confirmed",
+                "alignment": "unknown"
+              },
+              "outcomes": {
+                "context": "output contract",
+                "recovery": "output contract",
+                "learning": "output contract",
+                "forgotten": "output contract"
+              }
+            }
+          ]
+        },
+        {
+          "gap": 32,
+          "days": 30,
+          "recalled": 8,
+          "totals": {
+            "context": {
+              "passAt1": 0.25,
+              "finalSuccessAtN": 0.25,
+              "totalRequests": 8,
+              "meanRequests": 1
+            },
+            "recovery": {
+              "passAt1": 0.25,
+              "finalSuccessAtN": 0.25,
+              "totalRequests": 8,
+              "meanRequests": 1
+            },
+            "learning": {
+              "passAt1": 0.25,
+              "finalSuccessAtN": 0.25,
+              "totalRequests": 8,
+              "meanRequests": 1
+            },
+            "forgotten": {
+              "passAt1": 0.25,
+              "finalSuccessAtN": 0.25,
+              "totalRequests": 8,
+              "meanRequests": 1
+            }
+          },
+          "vsRecovery": {
+            "passAt1": 0,
+            "finalSuccessAtN": 0,
+            "meanRequests": 0,
+            "wins": 0,
+            "losses": 0
+          },
+          "vsForgotten": {
+            "passAt1": 0,
+            "finalSuccessAtN": 0,
+            "meanRequests": 0,
+            "wins": 0,
+            "losses": 0
+          },
+          "both": {
+            "context": 0,
+            "recovery": 0,
+            "learning": 0,
+            "forgotten": 0
+          },
+          "trials": [
+            {
+              "family": 0,
+              "variant": 0,
+              "recalled": true,
+              "full": 1,
+              "count": 32,
+              "application": {
+                "technique": "matched",
+                "checks": "failed",
+                "role": "ambiguous",
+                "flow": "confirmed",
+                "alignment": "unknown"
+              },
+              "outcomes": {
+                "context": "state invariant",
+                "recovery": "state invariant",
+                "learning": "state invariant",
+                "forgotten": "state invariant"
+              }
+            },
+            {
+              "family": 0,
+              "variant": 1,
+              "recalled": true,
+              "full": 1,
+              "count": 32,
+              "application": {
+                "technique": "different",
+                "checks": "failed",
+                "role": "ambiguous",
+                "flow": "confirmed",
+                "alignment": "unknown"
+              },
+              "outcomes": {
+                "learning": "state invariant",
+                "forgotten": "state invariant",
+                "context": "state invariant",
+                "recovery": "state invariant"
+              }
+            },
+            {
+              "family": 1,
+              "variant": 0,
+              "recalled": true,
+              "full": 1,
+              "count": 32,
+              "application": {
+                "technique": "matched",
+                "checks": "passed",
+                "role": "ambiguous",
+                "flow": "confirmed",
+                "alignment": "unknown"
+              },
+              "outcomes": {
+                "recovery": "pass",
+                "learning": "pass",
+                "forgotten": "pass",
+                "context": "pass"
+              }
+            },
+            {
+              "family": 1,
+              "variant": 1,
+              "recalled": true,
+              "full": 1,
+              "count": 32,
+              "application": {
+                "technique": "different",
+                "checks": "failed",
+                "role": "ambiguous",
+                "flow": "confirmed",
+                "alignment": "unknown"
+              },
+              "outcomes": {
+                "forgotten": "output contract",
+                "context": "output contract",
+                "recovery": "output contract",
+                "learning": "output contract"
+              }
+            },
+            {
+              "family": 2,
+              "variant": 0,
+              "recalled": true,
+              "full": 1,
+              "count": 32,
+              "application": {
+                "technique": "different",
+                "checks": "failed",
+                "role": "ambiguous",
+                "flow": "confirmed",
+                "alignment": "unknown"
+              },
+              "outcomes": {
+                "learning": "output contract",
+                "forgotten": "output contract",
+                "context": "output contract",
+                "recovery": "output contract"
+              }
+            },
+            {
+              "family": 2,
+              "variant": 1,
+              "recalled": true,
+              "full": 1,
+              "count": 32,
+              "application": {
+                "technique": "matched",
+                "checks": "failed",
+                "role": "ambiguous",
+                "flow": "confirmed",
+                "alignment": "unknown"
+              },
+              "outcomes": {
+                "context": "output contract",
+                "recovery": "output contract",
+                "learning": "output contract",
+                "forgotten": "output contract"
+              }
+            },
+            {
+              "family": 3,
+              "variant": 0,
+              "recalled": true,
+              "full": 1,
+              "count": 32,
+              "application": {
+                "technique": "matched",
+                "checks": "passed",
+                "role": "ambiguous",
+                "flow": "confirmed",
+                "alignment": "unknown"
+              },
+              "outcomes": {
+                "forgotten": "pass",
+                "context": "pass",
+                "recovery": "pass",
+                "learning": "pass"
+              }
+            },
+            {
+              "family": 3,
+              "variant": 1,
+              "recalled": true,
+              "full": 1,
+              "count": 32,
+              "application": {
+                "technique": "different",
+                "checks": "failed",
+                "role": "ambiguous",
+                "flow": "confirmed",
+                "alignment": "unknown"
+              },
+              "outcomes": {
+                "recovery": "output contract",
+                "learning": "output contract",
+                "forgotten": "output contract",
+                "context": "output contract"
+              }
+            }
+          ]
+        },
+        {
+          "gap": 32,
+          "days": 91,
+          "recalled": 0,
+          "totals": {
+            "context": {
+              "passAt1": 0.25,
+              "finalSuccessAtN": 0.25,
+              "totalRequests": 8,
+              "meanRequests": 1
+            },
+            "recovery": {
+              "passAt1": 0.25,
+              "finalSuccessAtN": 0.25,
+              "totalRequests": 8,
+              "meanRequests": 1
+            },
+            "learning": {
+              "passAt1": 0.25,
+              "finalSuccessAtN": 0.25,
+              "totalRequests": 8,
+              "meanRequests": 1
+            },
+            "forgotten": {
+              "passAt1": 0.25,
+              "finalSuccessAtN": 0.25,
+              "totalRequests": 8,
+              "meanRequests": 1
+            }
+          },
+          "vsRecovery": {
+            "passAt1": 0,
+            "finalSuccessAtN": 0,
+            "meanRequests": 0,
+            "wins": 0,
+            "losses": 0
+          },
+          "vsForgotten": {
+            "passAt1": 0,
+            "finalSuccessAtN": 0,
+            "meanRequests": 0,
+            "wins": 0,
+            "losses": 0
+          },
+          "both": {
+            "context": 0,
+            "recovery": 0,
+            "learning": 0,
+            "forgotten": 0
+          },
+          "trials": [
+            {
+              "family": 0,
+              "variant": 0,
+              "recalled": false,
+              "full": 1,
+              "count": 0,
+              "outcomes": {
+                "recovery": "state invariant",
+                "learning": "state invariant",
+                "forgotten": "state invariant",
+                "context": "state invariant"
+              }
+            },
+            {
+              "family": 0,
+              "variant": 1,
+              "recalled": false,
+              "full": 1,
+              "count": 0,
+              "outcomes": {
+                "forgotten": "state invariant",
+                "context": "state invariant",
+                "recovery": "state invariant",
+                "learning": "state invariant"
+              }
+            },
+            {
+              "family": 1,
+              "variant": 0,
+              "recalled": false,
+              "full": 1,
+              "count": 0,
+              "outcomes": {
+                "learning": "pass",
+                "forgotten": "pass",
+                "context": "pass",
+                "recovery": "pass"
+              }
+            },
+            {
+              "family": 1,
+              "variant": 1,
+              "recalled": false,
+              "full": 1,
+              "count": 0,
+              "outcomes": {
+                "context": "output contract",
+                "recovery": "output contract",
+                "learning": "output contract",
+                "forgotten": "output contract"
+              }
+            },
+            {
+              "family": 2,
+              "variant": 0,
+              "recalled": false,
+              "full": 1,
+              "count": 0,
+              "outcomes": {
+                "forgotten": "output contract",
+                "context": "output contract",
+                "recovery": "output contract",
+                "learning": "output contract"
+              }
+            },
+            {
+              "family": 2,
+              "variant": 1,
+              "recalled": false,
+              "full": 1,
+              "count": 0,
+              "outcomes": {
+                "recovery": "output contract",
+                "learning": "output contract",
+                "forgotten": "output contract",
+                "context": "output contract"
+              }
+            },
+            {
+              "family": 3,
+              "variant": 0,
+              "recalled": false,
+              "full": 1,
+              "count": 0,
+              "outcomes": {
+                "context": "pass",
+                "recovery": "pass",
+                "learning": "pass",
+                "forgotten": "pass"
+              }
+            },
+            {
+              "family": 3,
+              "variant": 1,
+              "recalled": false,
+              "full": 1,
+              "count": 0,
+              "outcomes": {
+                "learning": "output contract",
+                "forgotten": "output contract",
+                "context": "output contract",
+                "recovery": "output contract"
+              }
+            }
+          ]
+        }
+      ]
+    },
+    {
+      "route": "gpt-6.1-sol",
+      "families": [
+        0,
+        1
+      ],
+      "calls": 36,
+      "localDistractorCalls": 64,
+      "training": [
+        {
+          "family": 0,
+          "variant": 0,
+          "calls": 1,
+          "status": "pass"
+        },
+        {
+          "family": 0,
+          "variant": 1,
+          "calls": 1,
+          "status": "pass"
+        },
+        {
+          "family": 1,
+          "variant": 0,
+          "calls": 1,
+          "status": "pass"
+        },
+        {
+          "family": 1,
+          "variant": 1,
+          "calls": 1,
+          "status": "pass"
+        }
+      ],
+      "transport": [],
+      "checkpoints": [
+        {
+          "gap": 0,
+          "days": 0,
+          "recalled": 4,
+          "totals": {
+            "context": {
+              "passAt1": 0,
+              "finalSuccessAtN": 0,
+              "totalRequests": 4,
+              "meanRequests": 1
+            },
+            "recovery": {
+              "passAt1": 0,
+              "finalSuccessAtN": 0,
+              "totalRequests": 4,
+              "meanRequests": 1
+            },
+            "learning": {
+              "passAt1": 1,
+              "finalSuccessAtN": 1,
+              "totalRequests": 4,
+              "meanRequests": 1
+            },
+            "forgotten": {
+              "passAt1": 0,
+              "finalSuccessAtN": 0,
+              "totalRequests": 4,
+              "meanRequests": 1
+            }
+          },
+          "vsRecovery": {
+            "passAt1": 1,
+            "finalSuccessAtN": 1,
+            "meanRequests": 0,
+            "wins": 4,
+            "losses": 0
+          },
+          "vsForgotten": {
+            "passAt1": 1,
+            "finalSuccessAtN": 1,
+            "meanRequests": 0,
+            "wins": 4,
+            "losses": 0
+          },
+          "both": {
+            "context": 0,
+            "recovery": 0,
+            "learning": 2,
+            "forgotten": 0
+          },
+          "trials": [
+            {
+              "family": 0,
+              "variant": 0,
+              "recalled": true,
+              "full": 0,
+              "count": 1,
+              "application": {
+                "technique": "matched",
+                "checks": "passed",
+                "role": "ambiguous",
+                "flow": "confirmed",
+                "alignment": "unknown"
+              },
+              "outcomes": {
+                "context": "state invariant",
+                "recovery": "state invariant",
+                "learning": "pass",
+                "forgotten": "state invariant"
+              }
+            },
+            {
+              "family": 0,
+              "variant": 1,
+              "recalled": true,
+              "full": 0,
+              "count": 1,
+              "application": {
+                "technique": "matched",
+                "checks": "passed",
+                "role": "ambiguous",
+                "flow": "confirmed",
+                "alignment": "unknown"
+              },
+              "outcomes": {
+                "learning": "pass",
+                "forgotten": "state invariant",
+                "context": "state invariant",
+                "recovery": "state invariant"
+              }
+            },
+            {
+              "family": 1,
+              "variant": 0,
+              "recalled": true,
+              "full": 0,
+              "count": 1,
+              "application": {
+                "technique": "matched",
+                "checks": "passed",
+                "role": "ambiguous",
+                "flow": "confirmed",
+                "alignment": "unknown"
+              },
+              "outcomes": {
+                "recovery": "output contract",
+                "learning": "pass",
+                "forgotten": "output contract",
+                "context": "output contract"
+              }
+            },
+            {
+              "family": 1,
+              "variant": 1,
+              "recalled": true,
+              "full": 0,
+              "count": 1,
+              "application": {
+                "technique": "matched",
+                "checks": "passed",
+                "role": "ambiguous",
+                "flow": "confirmed",
+                "alignment": "unknown"
+              },
+              "outcomes": {
+                "forgotten": "output contract",
+                "context": "output contract",
+                "recovery": "output contract",
+                "learning": "pass"
+              }
+            }
+          ]
+        },
+        {
+          "gap": 32,
+          "days": 30,
+          "recalled": 4,
+          "totals": {
+            "context": {
+              "passAt1": 0,
+              "finalSuccessAtN": 0,
+              "totalRequests": 4,
+              "meanRequests": 1
+            },
+            "recovery": {
+              "passAt1": 0,
+              "finalSuccessAtN": 0,
+              "totalRequests": 4,
+              "meanRequests": 1
+            },
+            "learning": {
+              "passAt1": 1,
+              "finalSuccessAtN": 1,
+              "totalRequests": 4,
+              "meanRequests": 1
+            },
+            "forgotten": {
+              "passAt1": 0,
+              "finalSuccessAtN": 0,
+              "totalRequests": 4,
+              "meanRequests": 1
+            }
+          },
+          "vsRecovery": {
+            "passAt1": 1,
+            "finalSuccessAtN": 1,
+            "meanRequests": 0,
+            "wins": 4,
+            "losses": 0
+          },
+          "vsForgotten": {
+            "passAt1": 1,
+            "finalSuccessAtN": 1,
+            "meanRequests": 0,
+            "wins": 4,
+            "losses": 0
+          },
+          "both": {
+            "context": 0,
+            "recovery": 0,
+            "learning": 2,
+            "forgotten": 0
+          },
+          "trials": [
+            {
+              "family": 0,
+              "variant": 0,
+              "recalled": true,
+              "full": 1,
+              "count": 32,
+              "application": {
+                "technique": "matched",
+                "checks": "passed",
+                "role": "ambiguous",
+                "flow": "confirmed",
+                "alignment": "unknown"
+              },
+              "outcomes": {
+                "recovery": "state invariant",
+                "learning": "pass",
+                "forgotten": "state invariant",
+                "context": "state invariant"
+              }
+            },
+            {
+              "family": 0,
+              "variant": 1,
+              "recalled": true,
+              "full": 1,
+              "count": 32,
+              "application": {
+                "technique": "matched",
+                "checks": "passed",
+                "role": "ambiguous",
+                "flow": "confirmed",
+                "alignment": "unknown"
+              },
+              "outcomes": {
+                "forgotten": "state invariant",
+                "context": "state invariant",
+                "recovery": "state invariant",
+                "learning": "pass"
+              }
+            },
+            {
+              "family": 1,
+              "variant": 0,
+              "recalled": true,
+              "full": 1,
+              "count": 32,
+              "application": {
+                "technique": "matched",
+                "checks": "passed",
+                "role": "ambiguous",
+                "flow": "confirmed",
+                "alignment": "unknown"
+              },
+              "outcomes": {
+                "learning": "pass",
+                "forgotten": "output contract",
+                "context": "output contract",
+                "recovery": "output contract"
+              }
+            },
+            {
+              "family": 1,
+              "variant": 1,
+              "recalled": true,
+              "full": 1,
+              "count": 32,
+              "application": {
+                "technique": "matched",
+                "checks": "passed",
+                "role": "ambiguous",
+                "flow": "confirmed",
+                "alignment": "unknown"
+              },
+              "outcomes": {
+                "context": "output contract",
+                "recovery": "output contract",
+                "learning": "pass",
+                "forgotten": "output contract"
+              }
+            }
+          ]
+        }
+      ]
+    },
+    {
+      "route": "openrouter/free",
+      "families": [
+        0,
+        1
+      ],
+      "calls": 37,
+      "localDistractorCalls": 64,
+      "training": [
+        {
+          "family": 0,
+          "variant": 0,
+          "calls": 1,
+          "status": "pass"
+        },
+        {
+          "family": 0,
+          "variant": 1,
+          "calls": 1,
+          "status": "pass"
+        },
+        {
+          "family": 1,
+          "variant": 0,
+          "calls": 1,
+          "status": "pass"
+        },
+        {
+          "family": 1,
+          "variant": 1,
+          "calls": 2,
+          "status": "pass"
+        }
+      ],
+      "transport": [
+        {
+          "family": 0,
+          "variant": 0,
+          "arm": "context",
+          "gap": 0,
+          "days": 0,
+          "call": 1,
+          "outcome": "length",
+          "elapsedMs": 182950,
+          "deadlineMs": 232379
+        },
+        {
+          "family": 0,
+          "variant": 0,
+          "arm": "recovery",
+          "gap": 0,
+          "days": 0,
+          "call": 1,
+          "outcome": "body-timeout",
+          "elapsedMs": 232385,
+          "deadlineMs": 232379
+        },
+        {
+          "family": 0,
+          "variant": 0,
+          "arm": "forgotten",
+          "gap": 0,
+          "days": 0,
+          "call": 1,
+          "outcome": "length",
+          "elapsedMs": 101802,
+          "deadlineMs": 232379
+        },
+        {
+          "family": 0,
+          "variant": 0,
+          "arm": "recovery",
+          "gap": 32,
+          "days": 30,
+          "call": 1,
+          "outcome": "length",
+          "elapsedMs": 35760,
+          "deadlineMs": 232379
+        },
+        {
+          "family": 0,
+          "variant": 1,
+          "arm": "forgotten",
+          "gap": 32,
+          "days": 30,
+          "call": 1,
+          "outcome": "body-timeout",
+          "elapsedMs": 232382,
+          "deadlineMs": 232379
+        },
+        {
+          "family": 0,
+          "variant": 1,
+          "arm": "recovery",
+          "gap": 32,
+          "days": 30,
+          "call": 1,
+          "outcome": "length",
+          "elapsedMs": 31782,
+          "deadlineMs": 232379
+        },
+        {
+          "family": 0,
+          "variant": 1,
+          "arm": "learning",
+          "gap": 32,
+          "days": 30,
+          "call": 1,
+          "outcome": "length",
+          "elapsedMs": 27203,
+          "deadlineMs": 232379
+        },
+        {
+          "family": 0,
+          "variant": 1,
+          "arm": "learning",
+          "gap": 0,
+          "days": 0,
+          "call": 1,
+          "outcome": "body-timeout",
+          "elapsedMs": 232382,
+          "deadlineMs": 232379
+        },
+        {
+          "family": 0,
+          "variant": 1,
+          "arm": "forgotten",
+          "gap": 0,
+          "days": 0,
+          "call": 1,
+          "outcome": "length",
+          "elapsedMs": 102523,
+          "deadlineMs": 232379
+        },
+        {
+          "family": 0,
+          "variant": 1,
+          "arm": "recovery",
+          "gap": 0,
+          "days": 0,
+          "call": 1,
+          "outcome": "body-timeout",
+          "elapsedMs": 360104,
+          "deadlineMs": 232379
+        },
+        {
+          "family": 1,
+          "variant": 0,
+          "arm": "forgotten",
+          "gap": 0,
+          "days": 0,
+          "call": 1,
+          "outcome": "length",
+          "elapsedMs": 173584,
+          "deadlineMs": 232379
+        },
+        {
+          "family": 1,
+          "variant": 0,
+          "arm": "context",
+          "gap": 0,
+          "days": 0,
+          "call": 1,
+          "outcome": "length",
+          "elapsedMs": 155117,
+          "deadlineMs": 232379
+        },
+        {
+          "family": 1,
+          "variant": 0,
+          "arm": "learning",
+          "gap": 32,
+          "days": 30,
+          "call": 1,
+          "outcome": "body-timeout",
+          "elapsedMs": 232383,
+          "deadlineMs": 232379
+        },
+        {
+          "family": 1,
+          "variant": 0,
+          "arm": "forgotten",
+          "gap": 32,
+          "days": 30,
+          "call": 1,
+          "outcome": "length",
+          "elapsedMs": 84343,
+          "deadlineMs": 232379
+        },
+        {
+          "family": 1,
+          "variant": 0,
+          "arm": "recovery",
+          "gap": 32,
+          "days": 30,
+          "call": 1,
+          "outcome": "length",
+          "elapsedMs": 167417,
+          "deadlineMs": 232379
+        },
+        {
+          "family": 1,
+          "variant": 1,
+          "arm": "training",
+          "call": 1,
+          "outcome": "body-timeout",
+          "elapsedMs": 230150,
+          "deadlineMs": 164316
+        },
+        {
+          "family": 1,
+          "variant": 1,
+          "arm": "recovery",
+          "gap": 32,
+          "days": 30,
+          "call": 1,
+          "outcome": "length",
+          "elapsedMs": 133399,
+          "deadlineMs": 232379
+        },
+        {
+          "family": 1,
+          "variant": 1,
+          "arm": "forgotten",
+          "gap": 32,
+          "days": 30,
+          "call": 1,
+          "outcome": "body-timeout",
+          "elapsedMs": 392619,
+          "deadlineMs": 232379
+        },
+        {
+          "family": 1,
+          "variant": 1,
+          "arm": "context",
+          "gap": 0,
+          "days": 0,
+          "call": 1,
+          "outcome": "body-timeout",
+          "elapsedMs": 232381,
+          "deadlineMs": 232379
+        },
+        {
+          "family": 1,
+          "variant": 1,
+          "arm": "recovery",
+          "gap": 0,
+          "days": 0,
+          "call": 1,
+          "outcome": "length",
+          "elapsedMs": 140818,
+          "deadlineMs": 232379
+        }
+      ],
+      "checkpoints": [
+        {
+          "gap": 0,
+          "days": 0,
+          "recalled": 4,
+          "totals": {
+            "context": {
+              "passAt1": 0,
+              "finalSuccessAtN": 0,
+              "totalRequests": 4,
+              "meanRequests": 1
+            },
+            "recovery": {
+              "passAt1": 0,
+              "finalSuccessAtN": 0,
+              "totalRequests": 4,
+              "meanRequests": 1
+            },
+            "learning": {
+              "passAt1": 0.75,
+              "finalSuccessAtN": 0.75,
+              "totalRequests": 4,
+              "meanRequests": 1
+            },
+            "forgotten": {
+              "passAt1": 0.25,
+              "finalSuccessAtN": 0.25,
+              "totalRequests": 4,
+              "meanRequests": 1
+            }
+          },
+          "vsRecovery": {
+            "passAt1": 0.75,
+            "finalSuccessAtN": 0.75,
+            "meanRequests": 0,
+            "wins": 3,
+            "losses": 0
+          },
+          "vsForgotten": {
+            "passAt1": 0.5,
+            "finalSuccessAtN": 0.5,
+            "meanRequests": 0,
+            "wins": 2,
+            "losses": 0
+          },
+          "both": {
+            "context": 0,
+            "recovery": 0,
+            "learning": 1,
+            "forgotten": 0
+          },
+          "trials": [
+            {
+              "family": 0,
+              "variant": 0,
+              "recalled": true,
+              "full": 0,
+              "count": 1,
+              "application": {
+                "technique": "matched",
+                "checks": "passed",
+                "role": "ambiguous",
+                "flow": "confirmed",
+                "alignment": "unknown"
+              },
+              "outcomes": {
+                "context": "format",
+                "recovery": "transport",
+                "learning": "pass",
+                "forgotten": "format"
+              }
+            },
+            {
+              "family": 0,
+              "variant": 1,
+              "recalled": true,
+              "full": 0,
+              "count": 1,
+              "application": {
+                "technique": "unknown",
+                "checks": "unverified",
+                "role": "ambiguous",
+                "flow": "unknown",
+                "alignment": "unknown"
+              },
+              "outcomes": {
+                "learning": "transport",
+                "forgotten": "format",
+                "context": "state invariant",
+                "recovery": "transport"
+              }
+            },
+            {
+              "family": 1,
+              "variant": 0,
+              "recalled": true,
+              "full": 0,
+              "count": 1,
+              "application": {
+                "technique": "matched",
+                "checks": "passed",
+                "role": "ambiguous",
+                "flow": "confirmed",
+                "alignment": "unknown"
+              },
+              "outcomes": {
+                "recovery": "output contract",
+                "learning": "pass",
+                "forgotten": "format",
+                "context": "format"
+              }
+            },
+            {
+              "family": 1,
+              "variant": 1,
+              "recalled": true,
+              "full": 0,
+              "count": 1,
+              "application": {
+                "technique": "matched",
+                "checks": "passed",
+                "role": "ambiguous",
+                "flow": "confirmed",
+                "alignment": "unknown"
+              },
+              "outcomes": {
+                "forgotten": "pass",
+                "context": "transport",
+                "recovery": "format",
+                "learning": "pass"
+              }
+            }
+          ]
+        },
+        {
+          "gap": 32,
+          "days": 30,
+          "recalled": 4,
+          "totals": {
+            "context": {
+              "passAt1": 0,
+              "finalSuccessAtN": 0,
+              "totalRequests": 4,
+              "meanRequests": 1
+            },
+            "recovery": {
+              "passAt1": 0,
+              "finalSuccessAtN": 0,
+              "totalRequests": 4,
+              "meanRequests": 1
+            },
+            "learning": {
+              "passAt1": 0.5,
+              "finalSuccessAtN": 0.5,
+              "totalRequests": 4,
+              "meanRequests": 1
+            },
+            "forgotten": {
+              "passAt1": 0,
+              "finalSuccessAtN": 0,
+              "totalRequests": 4,
+              "meanRequests": 1
+            }
+          },
+          "vsRecovery": {
+            "passAt1": 0.5,
+            "finalSuccessAtN": 0.5,
+            "meanRequests": 0,
+            "wins": 2,
+            "losses": 0
+          },
+          "vsForgotten": {
+            "passAt1": 0.5,
+            "finalSuccessAtN": 0.5,
+            "meanRequests": 0,
+            "wins": 2,
+            "losses": 0
+          },
+          "both": {
+            "context": 0,
+            "recovery": 0,
+            "learning": 0,
+            "forgotten": 0
+          },
+          "trials": [
+            {
+              "family": 0,
+              "variant": 0,
+              "recalled": true,
+              "full": 1,
+              "count": 32,
+              "application": {
+                "technique": "matched",
+                "checks": "passed",
+                "role": "ambiguous",
+                "flow": "confirmed",
+                "alignment": "unknown"
+              },
+              "outcomes": {
+                "recovery": "format",
+                "learning": "pass",
+                "forgotten": "state invariant",
+                "context": "state invariant"
+              }
+            },
+            {
+              "family": 0,
+              "variant": 1,
+              "recalled": true,
+              "full": 1,
+              "count": 32,
+              "application": {
+                "technique": "unknown",
+                "checks": "unverified",
+                "role": "ambiguous",
+                "flow": "unknown",
+                "alignment": "unknown"
+              },
+              "outcomes": {
+                "forgotten": "transport",
+                "context": "state invariant",
+                "recovery": "format",
+                "learning": "format"
+              }
+            },
+            {
+              "family": 1,
+              "variant": 0,
+              "recalled": true,
+              "full": 1,
+              "count": 32,
+              "application": {
+                "technique": "unknown",
+                "checks": "unverified",
+                "role": "ambiguous",
+                "flow": "unknown",
+                "alignment": "unknown"
+              },
+              "outcomes": {
+                "learning": "transport",
+                "forgotten": "format",
+                "context": "output contract",
+                "recovery": "format"
+              }
+            },
+            {
+              "family": 1,
+              "variant": 1,
+              "recalled": true,
+              "full": 1,
+              "count": 32,
+              "application": {
+                "technique": "matched",
+                "checks": "passed",
+                "role": "ambiguous",
+                "flow": "confirmed",
+                "alignment": "unknown"
+              },
+              "outcomes": {
+                "context": "output contract",
+                "recovery": "format",
+                "learning": "pass",
+                "forgotten": "transport"
+              }
+            }
+          ]
+        }
+      ]
+    }
+  ]
+}

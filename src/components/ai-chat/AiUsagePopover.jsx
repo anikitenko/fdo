@@ -1,6 +1,6 @@
 import React, {useEffect, useState} from 'react';
 import {Button, Callout, Dialog, FormGroup, InputGroup, Spinner} from '@blueprintjs/core';
-import {rateKey} from '../../utils/ai/billing/pricing';
+import {catalogRate, rateKey} from '../../utils/ai/billing/pricing';
 import './AiUsagePopover.css';
 
 export const formatCost = value => typeof value === 'number' && Number.isFinite(value)
@@ -44,7 +44,8 @@ export default function AiUsagePopover({surface, sessionId}) {
     const edit = async group => {
         try {
             const rates = await window.electron.aiUsage.rates();
-            const rate = rates.overrides[rateKey(group.provider, group.model)] || rates.catalog[group.provider]?.[group.model] || {};
+            const rate = rates.overrides[rateKey(group.provider, group.model, group.awsRegion)]
+                || catalogRate(group.provider, group.model, {awsRegion: group.awsRegion}) || {};
             setForm(Object.fromEntries(fields.map(([key]) => [key, rate[key] ?? ''])));
             setEditing(group); setError('');
         } catch { setError('Pricing could not be loaded.'); }
@@ -53,7 +54,8 @@ export default function AiUsagePopover({surface, sessionId}) {
         setSaving(true);
         try {
             const rate = reset ? null : Object.fromEntries(fields.filter(([key]) => form[key] !== '').map(([key]) => [key, Number(form[key])]));
-            await window.electron.aiUsage.saveRate({provider: editing.provider, model: editing.model, rate});
+            await window.electron.aiUsage.saveRate({provider: editing.provider, model: editing.model,
+                awsRegion: editing.awsRegion, rate});
             setEditing(null); setError('');
         } catch (e) { setError(e.message || 'Pricing could not be saved.'); }
         finally { setSaving(false); }
@@ -63,7 +65,7 @@ export default function AiUsagePopover({surface, sessionId}) {
     const priced = groups.reduce((sum, group) => sum + group.priced, 0);
     const unknown = groups.reduce((sum, group) => sum + group.unknown + group.external + group.pending, 0);
     return <>
-        <Button small minimal icon="chart" aria-label="Usage and cost" onClick={() => setOpen(true)}>Usage &amp; cost</Button>
+        <Button size={"small"} variant={"minimal"} icon="chart" aria-label="Usage and cost" onClick={() => setOpen(true)}>Usage &amp; cost</Button>
         <Dialog isOpen={open} onClose={() => setOpen(false)} title="Usage & cost" className="ai-usage-dialog">
         <section className="ai-usage-popover" aria-label="AI usage and cost">
             <p>{surface === 'chat' && sessionId ? 'This chat' : surface === 'coding' ? 'Coding activity on this device' : 'Chat activity on this device'}</p>
@@ -75,14 +77,15 @@ export default function AiUsagePopover({surface, sessionId}) {
                 {unknown > 0 && <p>{unknown} request(s) pending or without a cost estimate. The subtotal is incomplete.</p>}
                 <p className="ai-usage-note">USD token estimates before credits, free allowances, taxes and account discounts. Local hardware, CLI subscriptions and separately billed tools are excluded.</p>
                 <table><thead><tr><th>Provider / model</th><th>Requests</th><th>Known estimate</th></tr></thead>
-                    <tbody>{groups.map(group => <tr key={rateKey(group.provider, group.model)}>
+                    <tbody>{groups.map(group => <tr key={rateKey(group.provider, group.model, group.awsRegion)}>
                         <td>{group.provider}<br/><small>{group.model}</small>
-                            {!['ollama', 'codex-cli', 'gemini-cli'].includes(group.provider) && <Button small minimal text="Edit rates" onClick={() => edit(group)} />}</td>
+                            {group.provider === 'bedrock' && <><br/><small>AWS region: {group.awsRegion || 'us-east-1'}</small></>}
+                            {!['ollama', 'codex-cli'].includes(group.provider) && <Button size={"small"} variant={"minimal"} text="Edit rates" onClick={() => edit(group)} />}</td>
                         <td>{group.requests}</td><td>{formatCost(group.priced ? group.knownCost : undefined)}{group.priced > 0 && group.unknown + group.external + group.pending > 0 ? ' + unknown' : ''}</td>
                     </tr>)}</tbody>
                 </table>
                 {editing && <form onSubmit={event => { event.preventDefault(); save(false); }}>
-                    <h5>{editing.provider} · {editing.model}</h5>
+                    <h5>{editing.provider} · {editing.model}{editing.provider === 'bedrock' ? ` · ${editing.awsRegion || 'us-east-1'}` : ''}</h5>
                     <p>Custom standard rates in USD per million tokens. Applied only to future requests. Blank cache rates remain unknown when used.</p>
                     <div className="ai-usage-rate-fields">{fields.map(([key, label]) => <FormGroup key={key} label={label} labelFor={`ai-rate-${key}`}>
                         <InputGroup id={`ai-rate-${key}`} type="number" min="0" step="any" required={['input', 'output'].includes(key)} value={String(form[key])}

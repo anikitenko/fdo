@@ -14,3 +14,7 @@ body {margin:0}
 .sample [role=listbox]{max-height:110px;overflow-y:auto}
 .issuesGallery {margin-block-start:12px;height:min(640px,80vh);min-height:420px;border:1px solid var(--fdo-line);border-radius:var(--fdo-radius-panel);overflow:hidden}
 @media(max-width:740px){.specimens {grid-template-columns:minmax(0,1fr)}}
+.emptySamples {display:grid;grid-template-columns:repeat(auto-fit,minmax(min(100%,340px),1fr));gap:24px;color:var(--fdo-ink)}
+.emptySamples > div {min-width:0;border-top:1px solid var(--fdo-line);padding-top:16px}
+.emptySamples > div > h3 {font:var(--fdo-heading);margin:0 0 10px}
+.emptySamples > div > h3:not(:first-child) {margin-top:20px;padding-top:16px;border-top:1px solid var(--fdo-line)}

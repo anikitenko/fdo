@@ -1,3 +1,5 @@
+import {lessonText} from './lessonText';
+import {skillRevisions} from './memoryDependencies';
 import {createHash} from 'node:crypto';
 import {z} from 'zod';
 import {workspaceRevision} from '../ai/gateway/coreTasks';
@@ -47,7 +49,7 @@ function unavailable(issue, outcome, entry, context) {
     if (!issue) return 'Source issue unavailable';
     const ref = outcome.issue;
     if (entry.history.at(-1).status !== 'curated') return 'Memory disabled';
-    if (outcome.reversal || outcome.claim === 'stale' || entry.attribution === 'wrong') return 'Evidence withdrawn';
+    if (['wrong','obsolete'].includes(outcome.feedback) || outcome.reversal || outcome.claim === 'stale' || entry.attribution === 'wrong') return 'Evidence withdrawn';
     if (outcome.rejected) return 'Rejected proposal';
     if (!outcome.applied) return 'Not applied';
     if (issue.status !== 'closed') return issue.activity.some(a => a.toStatus === 'closed')
@@ -68,8 +70,39 @@ function unavailable(issue, outcome, entry, context) {
     const index = lookup.skills(ref.assistant);
     if (!index || !outcome.dependencies?.complete) return 'Dependencies unavailable';
     if (!index.sameSkills(outcome.dependencies.skills)) return 'Assigned skills changed';
+    if (outcome.verifiedRepair && outcome.verifiedRepair.generation?.skills!==digest(outcome.dependencies.skills))
+        return 'Generation skill evidence unavailable or changed';
+    if (outcome.verifiedRepair && (!outcome.protectedTests || !outcome.scoped ||
+        !outcome.regression?.tests.some(test=>test.passed) || !context.receipt?.independent?.(outcome,files) ||
+        outcome.verifiedRepair.wording!==digest(lessonText(outcome.verifiedRepair.kind,true))))
+        return 'Independent evidence expired or conditions changed';
     if (assistantId && assistantId !== ref.assistant && !lookup.skills(assistantId)?.sameSkills(outcome.dependencies.skills))
         return 'Destination skills differ';
+}
+
+// Keep the live grant tied to a host-bound editor. The callback captures
+// hashes and revisions only. An edit, lost receipt or closed window revokes it.
+export function verificationKey(issue, outcome) {
+    return digest([issue?.id,issue?.revision,issue?.verifiedRevision,outcome.issue.attempt,
+        outcome.verifiedRepair.contract,outcome.verifiedRepair.evidence,outcome.verifiedRepair.generation]);
+}
+
+export function watchVerification(services,receipt,outcome,verification) {
+    const ref=outcome.issue;
+    const skills=outcome.verifiedRepair.generation?.skills;
+    const sdk=outcome.sdk;
+    const host=outcome.host;
+    const current=receipt.watch?.(outcome);
+    return ()=>{
+        try {
+            if (!current?.() || services.host()!==host || !sdk) return false;
+            const issue=receipt.issues()?.find(item=>item.id===ref.id);
+            const assigned=ref.assistant ? services.skills(ref.assistant) : [];
+            return !!issue && issue.status==='closed' && issue.attempts.at(-1)?.id===ref.attempt &&
+                verificationKey(issue,outcome)===verification && ref.evidence===evidenceStamp(issue,receipt) &&
+                criteriaStamp(issue)===ref.criteria && !!assigned && digest(skillRevisions(assigned))===skills;
+        } catch { return false; }
+    };
 }
 
 // Derive eligibility on demand. No second catalog can survive deletion,
@@ -109,7 +142,21 @@ export function issueLearning(state, context) {
         catch { reason = 'Evidence unavailable'; }
         if (!reason && used.has(id)) reason = 'Duplicate verification';
         if (!reason) used.add(id);
+        const proof=outcome.verifiedRepair;
+        const verification=proof && !reason && verificationKey(issue,outcome);
+        const review=entry.lessonReview;
+        const decision=review?.verification===verification && review?.revision===entry.history.at(-1).revision ? review : undefined;
+        const engineering=verification && {
+            version:proof.version,kind:proof.kind,verification,text:lessonText(proof.kind,true),
+            failures:proof.failures,criteria:proof.criteria,repaired:proof.repaired,
+            decision:decision?.decision || 'pending',correction:decision?.correction,
+            assisted:proof.assisted || !!outcome.lineage?.external ||
+                !!outcome.lineage?.edges.some(edge=>edge.stages.includes('included')),contract:proof.contract.slice(0,12),evidence:proof.evidence.slice(0,12),
+            lineage:proof.lineage.slice(0,12),measuredSteps:proof.ranking?.steps.length || 0,
+            outgoing:state.library?.outgoing.find(row=>row.id===entry.id)?.audience,
+        };
         lessons.push({
+            ...(engineering && {engineering}),
             entryId: entry.id, issueId: id, attempt, number: issue?.number, closed: issue?.status === 'closed',
             revision: issue?.revision, verifiedRevision: issue?.verifiedRevision,
             criteria: issue && criteriaStamp(issue) === outcome.issue.criteria ? issue.expected : undefined,
@@ -117,6 +164,24 @@ export function issueLearning(state, context) {
             tests: outcome.regression?.tests.filter(test => test.passed).length || 0,
             reason, verified: !reason,
         });
+    }
+    // Count distinct experiments. A duplicate issue, inherited guidance
+    // or a second observation of the same dispatch never raises confidence.
+    const groups=new Map();
+    for (const row of lessons) {
+        const lesson=row.engineering;
+        if (!lesson || lesson.assisted || ['restricted','rejected'].includes(lesson.decision)) continue;
+        const outcome=state.entries.find(e=>e.id===row.entryId).history.at(-1).outcome;
+        const proof=outcome.verifiedRepair;
+        const key=digest([lesson.kind,proof.scope,proof.contract,proof.policy,proof.tests,
+            outcome.dependencies.skills,outcome.sdk,outcome.host]);
+        if (!groups.has(key)) groups.set(key,new Set());
+        groups.get(key).add(proof.lineage);
+        lesson.origins=groups.get(key);
+    }
+    for (const {engineering} of lessons) if (engineering) {
+        engineering.support=engineering.origins?.size || 0;
+        delete engineering.origins;
     }
     const observed = issues.filter(issue => issue.attempts.length);
     const attempts = observed.flatMap(issue => issue.attempts);
@@ -126,6 +191,10 @@ export function issueLearning(state, context) {
     const rolledBack = observed.filter(i => i.activity.some(event => event.fromStatus === 'closed' && event.toStatus === 'open'));
     return {
         lessons,
+        // Allow the workspace to join only its own surviving linked attempts.
+        // Renderer checkpoints are for display and never enter verified ranking.
+        attempts:observed.flatMap(issue=>issue.attempts.filter(a=>a.taskLink==='linked')
+            .map(a=>({id:a.id,issueId:issue.id,number:issue.number,status:a.status}))),
         skipped: state.capacity?.skipped,
         counts: {
             issues: observed.length, attempts: attempts.length, verified: used.size,

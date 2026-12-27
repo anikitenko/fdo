@@ -1,4 +1,5 @@
 /** @jest-environment node */
+import {decisionPayload} from '../../src/utils/ai/generation/repairDecision';
 import {destination} from '../../src/utils/ai/gateway/providerProfile';
 import {exportQuestions, preamble} from './fixtures/exportQuestions';
 import {EventEmitter} from 'node:events';
@@ -12,6 +13,7 @@ import {registerAiCodingAgentHandlers} from '../../src/ipc/ai_coding_agent';
 import {sendCodingLlmRequest} from '../../src/utils/ai/generation/codingLlmRequest';
 import {readCodingDecisions, runWithDeveloperDecisions} from '../../src/utils/ai/generation/codingDecision';
 
+jest.mock('../../src/ipc/pluginIssues', () => ({boundGatewayWorkspace: () => ({generation:'unit-editor'})}));
 jest.mock('electron', () => ({ipcMain: {handle: jest.fn()}, app: {isPackaged: false, getAppPath: () => process.cwd()}}));
 // CI runs Jest before building Electron. Resolve the same installed SDK
 // and TypeScript declarations directly from the clean install.
@@ -26,7 +28,19 @@ jest.mock('../../src/utils/ai/providers/aiProviderClient', () => ({
     __esModule:true, default: class {constructor({service}) {this.service = service;} system() {} abort() {}},
 }));
 
-const decision = {question: 'Which storage should I use?', options: ['Local', 'Remote', 'Memory']};
+const decision = {question: 'Which user-visible behavior should occur when saved settings are unavailable?',
+    options: ['Show an inline warning', 'Use defaults without a warning']};
+// A mocked SDK must exercise the same last-mile reservation as fetch.
+const mockTransport = send => async (llm, prompt, image, options) => {
+    const body = JSON.stringify({prompt});
+    const commit = await options.authorizeDispatch();
+    const settle = commit(options.verifyBody(body), body);
+    try { return await send(llm, prompt); }
+    catch (error) {
+        if (error.status === 408) settle(); // Simulated HTTP response, not a dropped connection.
+        throw error;
+    }
+};
 const response = content => ({stream:[{type:'content',content}],complete:async()=>({})});
 
 test('decisions inside constrained file responses pause before returning a draft', async () => {
@@ -46,6 +60,25 @@ test('decisions inside constrained file responses pause before returning a draft
     await runWithDeveloperDecisions({prompt:'repair',answers,run,ask});
     expect(ask).toHaveBeenCalledTimes(1);
     expect(run.mock.calls[2][0]).toContain('Custom storage');
+});
+
+test('an internal algorithm question gets one controlled correction before any developer dialog', async () => {
+    const pseudoQuestion = {developerDecisions: [{question: 'Which algorithm should I implement?', options: ['A', 'B']} ]};
+    const correctedQuestion = {developerDecisions: [decision]};
+    const run = jest.fn()
+        .mockResolvedValueOnce({success: true, content: JSON.stringify(pseudoQuestion)})
+        .mockResolvedValueOnce({success: true, content: JSON.stringify(correctedQuestion)})
+        .mockResolvedValueOnce({success: true, content: 'resolved'});
+    const ask = jest.fn(async () => ['Show an inline warning']);
+
+    const result = await runWithDeveloperDecisions({prompt: 'Implement the requested feature', answers: [], run, ask});
+
+    expect(result.content).toBe('resolved');
+    expect(run).toHaveBeenCalledTimes(3);
+    expect(run.mock.calls[1][0]).toContain('QUESTION RECOVERY ONLY');
+    expect(ask).toHaveBeenCalledTimes(1);
+    expect(ask.mock.calls[0][0]).toEqual([decision]);
+    expect(JSON.stringify(ask.mock.calls)).not.toContain('Which algorithm should I implement?');
 });
 
 test('saved conversation compression uses the pinned assistant for one generation request', async () => {
@@ -172,7 +205,7 @@ test.each([
     expect(batch.questions).toEqual(exportQuestions);
     expect(sent.some(([id]) => id === channels.on_off.STREAM_DONE)).toBe(false);
     const answers = exportQuestions.map(item => item.options[0]);
-    expect(handler(channels.ANSWER_DECISION)(event, {requestId, decisionId: batch.decisionId, answers}).success).toBe(true);
+    expect(handler(channels.ANSWER_DECISION)(event, decisionPayload(batch, answers)).success).toBe(true);
     expect((await result).content).toBe(reply);
     for (const answer of answers) expect(sendCodingLlmRequest.mock.calls[1][1]).toContain(answer);
     expect(sent.filter(([id]) => id === channels.on_off.STREAM_DONE).map(([,data]) => data.fullContent)).toEqual([reply]);
@@ -184,7 +217,8 @@ test.each(['answer','cancel'])('IPC suspends completion until an authorized %s',
     const requestId = 'decision-' + operation;
     const sender = Object.assign(new EventEmitter(), {isDestroyed:()=>false});
     const event = {sender, senderFrame:{isDestroyed:()=>false,detached:false,send:jest.fn()}};
-    sendCodingLlmRequest.mockReset().mockResolvedValueOnce(response(JSON.stringify({developerDecisions:[decision,{question:"When?",options:["Now","Later","Tomorrow"]}]})))
+    sendCodingLlmRequest.mockReset().mockResolvedValueOnce(response(JSON.stringify({developerDecisions:[decision,
+        {question:'When should the user be asked to re-enter saved settings?',options:['After one day','After one week','Never']}]})))
         .mockResolvedValueOnce(response('The local store retains your data.'));
     const result = handler(channels.EXPLAIN_CODE)(event,{requestId,assistantId:'test',prompt:'Explain storage',code:'const a = 1;'});
     await new Promise(resolve => setImmediate(resolve));
@@ -193,7 +227,11 @@ test.each(['answer','cancel'])('IPC suspends completion until an authorized %s',
     if (!question) throw new Error(JSON.stringify(await result));
     expect(sent.some(([id]) => id === channels.on_off.STREAM_DONE)).toBe(false);
     const answer = data => handler(channels.ANSWER_DECISION)(event,data);
-    const payload = {requestId,decisionId:question.decisionId,answers:['Use local storage only','Tomorrow']};
+    const payload = decisionPayload(question,['Use local storage only','Tomorrow']);
+    expect(answer({...payload,selections:payload.selections.slice().reverse()}).success).toBe(false);
+    expect(answer({...payload,answers:['Use local storage only','Now']}).success).toBe(false);
+    expect(answer({...payload,selections:payload.selections.map(row=>({...row,paths:['/new.ts']}))}).success).toBe(false);
+    expect(answer({...payload,selections:payload.selections.map(row=>({...row,option:7}))}).success).toBe(false);
     expect(handler(channels.ANSWER_DECISION)({...event,sender:{}},payload).success).toBe(false);
     expect(answer({...payload,decisionId:'stale'}).success).toBe(false);
     expect(answer({...payload,answers:[' ']}).success).toBe(false);
@@ -239,7 +277,7 @@ test('free text answers persist through duplicate questions and mixed follow-up 
     const ask = jest.fn().mockResolvedValueOnce(['Store locally for one day']).mockResolvedValueOnce(['Blue']);
     const batch = (...questions) => ({success:true,content:JSON.stringify({developerDecisions:questions})});
     const run = jest.fn().mockResolvedValueOnce(batch(decision))
-        .mockResolvedValueOnce(batch({...decision,question:'Which   storage should I use?'}))
+        .mockResolvedValueOnce(batch({...decision,question:'Which   user-visible behavior should occur when saved settings are unavailable?'}))
         .mockResolvedValueOnce(batch(decision,second)).mockResolvedValueOnce({success:true,content:'done'});
     await runWithDeveloperDecisions({prompt:'build',answers,ask,run});
     expect(ask).toHaveBeenCalledTimes(2);
@@ -336,11 +374,12 @@ test('a disabled recovery pool stops before another provider dispatch and report
         const handler = ipcMain.handle.mock.calls.find(([key]) => key === channels.SMART_MODE)[1];
         const event = {sender: Object.assign(new EventEmitter(), {isDestroyed: () => false}),
             senderFrame: {isDestroyed: () => false, detached: false, send: jest.fn()}};
-        sendCodingLlmRequest.mockReset().mockResolvedValueOnce(response('FDO_ASK:{"question":"private-reply'));
+        const wire = jest.fn(() => response('FDO_ASK:{"question":"private-reply'));
+        sendCodingLlmRequest.mockReset().mockImplementation(mockTransport(wire));
         const result = await handler(event, {requestId: 'limit', assistantId: 'test', prompt: 'Repair the editor'});
         expect(result.success).toBe(false);
         expect(result.error).toContain('request limit');
-        expect(sendCodingLlmRequest).toHaveBeenCalledTimes(1);
+        expect(wire).toHaveBeenCalledTimes(1);
         const errors = event.senderFrame.send.mock.calls.filter(([id]) => id === channels.on_off.STREAM_ERROR);
         expect(errors).toHaveLength(1);
         expect(JSON.stringify([result, errors])).not.toContain('private-reply');
@@ -385,7 +424,7 @@ test('cancel at a decision, reopen from disk, accept once and resume only the pe
         const again = start('again', paused);
         const restored = await question(again, 'again');
         expect(sendCodingLlmRequest).toHaveBeenCalledTimes(2);
-        expect(handler(channels.ANSWER_DECISION)(event, {...restored, answers: ['Local password=hidden-answer']}).success).toBe(true);
+        expect(handler(channels.ANSWER_DECISION)(event, decisionPayload(restored, ['Local password=hidden-answer'])).success).toBe(true);
         const result = await again;
         expect(result.error).toBeUndefined();
         expect(result.content).toContain('export const a = 1;');
@@ -435,13 +474,13 @@ test.each([0, 1])('a Smart timeout hands off masked context only within the rema
         const handler = ipcMain.handle.mock.calls.find(([key]) => key === channels.SMART_MODE)[1];
         const event = {sender: Object.assign(new EventEmitter(), {isDestroyed: () => false}),
             senderFrame: {isDestroyed: () => false, detached: false, send: jest.fn()}};
-        sendCodingLlmRequest.mockReset()
-            .mockRejectedValueOnce(Object.assign(new Error('Timed out'), {status: 408}))
+        const wire = jest.fn().mockRejectedValueOnce(Object.assign(new Error('Timed out'), {status: 408}))
             .mockResolvedValueOnce(response('The workspace is ready.'));
+        sendCodingLlmRequest.mockReset().mockImplementation(mockTransport(wire));
         const result = await handler(event, {requestId: 'route-' + maxRequests, assistantId: 'one',
             prompt: 'Review my changes apiKey=hidden-fixture',
             routing: {enabled: true, primary: destination(primary), chain: [destination(other)]}});
-        const providers = sendCodingLlmRequest.mock.calls.map(([llm]) => llm.service);
+        const providers = wire.mock.calls.map(([llm]) => llm.service);
         const updates = event.senderFrame.send.mock.calls.map(([, data]) => data)
             .filter(data => data.metadata?.phase === 'provider-handoff');
         if (maxRequests) {
@@ -457,4 +496,25 @@ test.each([0, 1])('a Smart timeout hands off masked context only within the rema
             expect(updates).toHaveLength(0);
         }
     } finally { spy.mockRestore(); }
+});
+
+test('approved recovery delegates algorithms but still pauses for actual product decisions', async ()=>{
+    const ask = jest.fn(async () => ['Local']);
+    const run = jest.fn().mockResolvedValueOnce({success:true,content:JSON.stringify({developerDecisions:[decision]})})
+        .mockResolvedValue({success:true,content:'resolved'});
+    const repairOrder = {paths:['/logic.ts'],availablePaths:[]};
+    await runWithDeveloperDecisions({prompt:'Repair',approvedRecovery:true,repairOrder,answers:[],run,ask});
+    expect(run.mock.calls[0][0]).toContain('choose implementation details');
+    expect(run.mock.calls[0][0]).toContain('STOP and ask');
+    expect(ask).toHaveBeenCalledTimes(1);
+    await runWithDeveloperDecisions({prompt:'Repair',repairOrder,answers:[],run,ask});
+    expect(run.mock.calls.at(-1)[0]).not.toContain('choose implementation details');
+});
+
+test('a product reference to a path grants no edit and a custom edit carries its exact file approval', () => {
+    const questions=[{question:'Which label?',options:['Show /logic.ts'],availablePaths:['/logic.ts','/other.ts']}];
+    const select=answer=>decisionPayload({questions,questionIds:['label']},[answer]).selections[0];
+    expect(select('Show /logic.ts').paths).toEqual([]);
+    expect(select('See /other.ts for reference').paths).toEqual([]);
+    expect(select('Edit /logic.ts too')).toEqual({id:'label',option:-1,answer:'Edit /logic.ts too',paths:['/logic.ts']});
 });

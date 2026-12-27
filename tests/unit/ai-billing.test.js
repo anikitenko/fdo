@@ -32,12 +32,40 @@ test('Cloudflare uses its model rate before account free allocations', () => {
     expect(estimateCost({provider: 'cloudflare', model: '@cf/qwen/qwen3.8-27b', at, usage: {input_tokens: 1000000, output_tokens: 1000000}}))
         .toMatchObject({status: 'estimated', inputCost: .45, outputCost: 3.2, totalCost: 3.65});
 });
-test.each(['codex-cli', 'gemini-cli'])('%s billing is external, never a made-up zero', provider => {
-    expect(price(provider)).toMatchObject({status: 'external'});
-    expect(price(provider)).not.toHaveProperty('totalCost');
+test('Codex CLI billing is external, never a made-up zero', () => {
+    expect(price('codex-cli')).toMatchObject({status: 'external'});
+    expect(price('codex-cli')).not.toHaveProperty('totalCost');
 });
 test('local Ollama reports zero API charges without pretending compute is free', () => {
     expect(price('ollama')).toMatchObject({status: 'local', totalCost: 0, reason: expect.stringContaining('hardware')});
+});
+test('Bedrock estimates exact region and inference-profile rates, including cache usage', () => {
+    const model = 'anthropic.claude-haiku-4-5-20251001-v1:0';
+    const verifiedAt = '2026-12-24T12:00:00.000Z';
+    expect(estimateCost({provider: 'bedrock', model, awsRegion: 'us-east-1', at: verifiedAt,
+        usage: {input_tokens: 1200, cached_input_tokens: 100, cache_write_tokens: 200,
+            cache_write_1h_tokens: 50, output_tokens: 100}}))
+        .toMatchObject({status: 'estimated', inputCost: .00131725, outputCost: .00055, totalCost: .00186725});
+    expect(estimateCost({provider: 'bedrock', model: `global.${model}`, awsRegion: 'us-east-1', at: verifiedAt,
+        usage: {input_tokens: 1000000, output_tokens: 1000000}}))
+        .toMatchObject({status: 'estimated', inputCost: 1, outputCost: 5, totalCost: 6});
+    expect(estimateCost({provider: 'bedrock', model, awsRegion: 'ap-southeast-2', at,
+        usage: {input_tokens: 100, output_tokens: 10}}).status).toBe('unknown');
+    expect(estimateCost({provider: 'bedrock', model: 'anthropic.claude-3-haiku', awsRegion: 'us-east-1', at,
+        usage: {input_tokens: 100, output_tokens: 10}}).status).toBe('unknown');
+    expect(estimateCost({provider: 'bedrock', model, awsRegion: 'us-east-1', at,
+        usage: {input_tokens: 100, output_tokens: 10}}).status).toBe('unknown');
+});
+test('Bedrock custom rates and ledger groups are isolated by AWS region', () => {
+    const model = 'anthropic.claude-haiku-4-5-20251001-v1:0';
+    const region = 'eu-west-1';
+    const key = rateKey('bedrock', model, region);
+    const ledger = new UsageLedger({rates: {[key]: {input: 2, output: 4}}, now: () => at});
+    const entry = ledger.begin('bedrock', model, {surface: 'chat'}, {awsRegion: region});
+    const record = entry.finish('completed', {input_tokens: 200, output_tokens: 100}, {completeUsage: true});
+    expect(record).toMatchObject({awsRegion: region, cost: {status: 'estimated', inputCost: .0004, outputCost: .0004, totalCost: .0008}});
+    expect(ledger.snapshot().groups).toMatchObject([{provider: 'bedrock', model, awsRegion: region, priced: 1}]);
+    expect(rateKey('bedrock', model, 'us-east-1')).not.toBe(key);
 });
 test.each([
     {usage: undefined}, {usage: {input_tokens: 100}}, {usage: {output_tokens: 1}},

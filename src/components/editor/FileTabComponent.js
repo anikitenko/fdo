@@ -209,12 +209,12 @@ const FileTabs = ({closeTab}) => {
                                 <img
                                      src={"static://assets/icons/files/" + getIconForFile(item.text)} width="20"
                                      height="20"
-                                     alt="icon"/>
+                                     alt=""/>
                             ) : (
                                 <img
                                      src={"static://assets/icons/files/" + getIconForOpenFolder(item.text)} width="20"
                                      height="20"
-                                     alt="icon"/>
+                                     alt=""/>
                             )}
                             <span
                                 aria-current={item.current ? "page" : undefined}

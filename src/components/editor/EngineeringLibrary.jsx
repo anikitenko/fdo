@@ -1,3 +1,4 @@
+import {FdoButton} from '../common/FdoControls';
 import {FdoDisclosure} from '../common/FdoDisclosure';
 import React, {useState} from 'react';
 
@@ -73,6 +74,12 @@ export default function EngineeringLibrary({view, submit, expanded}) {
         <p>Contributing is separate. Review a tested timer, pagination, retry or coalescing strategy to preview a fixed lesson.
             Editing the source case, changing retention or disabling memory withdraws affected lessons.
             Withdrawal cannot recall content already sent to a provider.</p>
+        <p>Review verified decimal and text normalization repairs in the review inbox. Keep the source editor open for evidence checks.</p>
+        {outgoing.filter(row=>!reviewed.some(entry=>entry.id===row.id)).map(row=>
+            <FdoDisclosure variant="compact" key={row.id} summary={'Repair lesson · '+label(row.audience)}>
+                {row.stale ? <p>Guidance changed. Sharing stopped.</p> : <Record record={row}/>}
+                <FdoButton onClick={()=>submit({op:'withdrawLesson',id:row.id})}>Withdraw to private</FdoButton>
+            </FdoDisclosure>)}
         {reviewed.map(entry => <Contribution key={entry.id} entry={entry} submit={submit}
             current={outgoing.find(record => record.id === entry.id)}/>)}
     </FdoDisclosure>;

@@ -1,4 +1,4 @@
-import {repairRequest, taskHintFromHistory, taskName, taskTitleFromHistory, withDistinctTitles} from '../../src/components/editor/utils/assistantTaskTitle';
+import {conversationPreviews, repairRequest, taskHintFromHistory, taskName, taskTitleFromHistory, withDistinctTitles} from '../../src/components/editor/utils/assistantTaskTitle';
 import {WORKSPACE_REPAIR_PROMPT, WORKSPACE_REVIEW_PROMPT} from '../../src/components/editor/utils/aiCodingAgentReview';
 import {DEPLOYMENT_REVIEW_PROMPT} from '../../src/utils/plugins/deployment/workspaceDeployment';
 
@@ -82,4 +82,24 @@ test('preserves existing labels that already look like generated suffixes', () =
     expect(titled.map(task => task.label)).toEqual(['Edit · 2', 'Edit · 3', 'Edit · 1', 'Edit · view.ts']);
     expect(titled[2]).toBe(records[2]);
     expect(titled[3]).toBe(records[3]);
+});
+
+test('previews pair replies with the correct request and hide secrets, task-only turns and files', () => {
+    const files = {role: 'assistant', content: 'internal file body'};
+    const turns = conversationPreviews([
+        {role: 'assistant', content: 'Earlier orphan'},
+        {role: 'user', content: 'Unanswered'},
+        {role: 'user', content: 'Explain rounding', bookmarked: true},
+        {role: 'assistant', taskOnly: true, content: 'Clarify?'},
+        {role: 'user', taskOnly: true, content: 'Decimal'},
+        {role: 'snapshot', content: 'Changed'},
+        {role: 'assistant', content: '## **Fixed rounding**\napiKey=sensitive-fixture\n\x60\x60\x60ts\nprivate'},
+        {role: 'user', content: 'Propose files'}, files,
+    ], String, new Set([files]));
+    expect(turns).toHaveLength(3);
+    expect(turns[0].answer).toBeUndefined();
+    expect(turns[1]).toMatchObject({index: 2, bookmarked: true, title: 'Explain rounding'});
+    expect(turns[1].answer).toContain('Fixed rounding');
+    expect(turns[2].answer).toBe('Workspace files · View response');
+    expect(JSON.stringify(turns)).not.toMatch(/Earlier orphan|sensitive-fixture|private|Clarify|internal file body/);
 });

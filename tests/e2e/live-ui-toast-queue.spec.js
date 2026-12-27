@@ -1,6 +1,6 @@
 const {test,expect,_electron:electron}=require('@playwright/test');
 const fs=require('node:fs'),os=require('node:os'),path=require('node:path');
-const {launchElectronApp,closeElectronApp}=require('./helpers/electronApp');
+const {launchElectronApp,closeElectronApp,dismissBlueprintOverlays}=require('./helpers/electronApp');
 const {deploySdkExample,selectPluginOpen,removePlugin}=require('./helpers/sdkExamples');
 test('authored toast buttons share bounded queues, drain on dismiss and survive rerender',async()=>{
     test.setTimeout(150000);
@@ -16,11 +16,18 @@ test('authored toast buttons share bounded queues, drain on dismiss and survive 
         await visual.getByRole('button',{name:'main',exact:true}).click();await visual.getByRole('button',{name:'Add Toast Region',exact:true}).click();
         for(let n=1;n<=4;n++) {
             await visual.getByRole('button',{name:'Inspect Toast Region',exact:true}).click();
+            // Each draft replaces the preview. Wait for that commit before
+            // changing the selected element in the next operation.
+            const preview = visual.locator('iframe[title="Plugin UI preview"]');
+            const before = await preview.getAttribute('srcdoc');
             await visual.getByRole('button',{name:'Add toast to region',exact:true}).click();
+            await expect(preview).not.toHaveAttribute('srcdoc', before);
         }
         for(let n=1;n<=4;n++) {
             await visual.getByRole('button',{name:'main',exact:true}).click();
-            await visual.getByLabel('Add component',{exact:true}).selectOption('button');
+            const component = visual.getByLabel('Add component',{exact:true});
+            await expect(component).toBeEnabled();
+            await component.selectOption('button');
             await visual.getByRole('button',{name:'Preview addition',exact:true}).click();
             await visual.getByRole('button',{name:'button · New button',exact:true}).click();
             const section=visual.locator('details').filter({has:visual.getByText('Enqueue SDK toast',{exact:true})});
@@ -52,6 +59,15 @@ test('authored toast buttons share bounded queues, drain on dismiss and survive 
         const frame=home.frameLocator(`iframe[data-plugin-id="${pluginName}"]`),region=frame.locator('#fdo-toast-region');
         const first=frame.getByRole('button',{name:'Notify 1',exact:true}),second=frame.getByRole('button',{name:'Notify 2',exact:true}),third=frame.getByRole('button',{name:'Notify 3',exact:true});
         await first.click();await expect(region.locator('#fdo-toast')).toBeVisible();await expect(first).toBeDisabled();
+        await dismissBlueprintOverlays(home);
+        const toast = region.locator('#fdo-toast');
+        await expect(toast).toHaveCSS('background-color','rgb(27, 41, 54)');
+        await expect(toast).toHaveCSS('display','grid');
+        await expect(first).toHaveCSS('margin-right','10px');
+        await expect(first).toHaveCSS('opacity','1');
+        await expect(frame.locator('button[data-fdo-ui-toast-id="fdo-toast"] + span')).toHaveCSS('margin-right','16px');
+        await expect(home.locator('.bp6-toast:visible')).toHaveCount(0);
+        await home.screenshot({path:test.info().outputPath('toast-actions.png'),scale:'css'});
         await second.click();await expect(second).toBeDisabled();await expect(region.locator('#fdo-toast-2')).toBeHidden();
         await third.click();await expect(third).toBeEnabled();await expect(frame.locator('button[data-fdo-ui-toast-id="fdo-toast-3"] + span')).toHaveText('Notification queue is full.');
         await region.locator('#fdo-toast').getByRole('button',{name:'Dismiss',exact:true}).click();await expect(region.locator('#fdo-toast-2')).toBeVisible();await expect(first).toBeEnabled();

@@ -202,9 +202,10 @@ export default function CodingMemory({onOpenPluginIssue, draftStore, context, bu
         setError('');
         if (command.op !== 'read') setNotice('');
         try {
-            if (['strategyReview', 'strategyCheck', 'lessonPreview', 'publishLesson'].includes(command.op)) {
+            if (['reviewRepairLesson','strategyReview', 'strategyCheck', 'lessonPreview', 'publishLesson'].includes(command.op)) {
                 command.files = getFiles().map(({path, content}) => ({path, content}));
-                command.assistantId = guidance?.assistantId;
+                if (command.op!=='reviewRepairLesson') command.assistantId = guidance?.assistantId;
+                if (['reviewRepairLesson','lessonPreview','publishLesson'].includes(command.op)) command.repairPolicy=guidance?.repairPolicy;
             }
             if (command.op === 'review') {
                 const files = getFiles?.() || [];

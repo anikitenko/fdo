@@ -1,3 +1,4 @@
+import {cliUpgradeGuide} from '../utils/ai/cliUpgrade';
 import {desktopEnvironment} from '../../services/plugin-mcp/desktop-environment.cjs';
 import {cliExecutable} from '../utils/system/installFDOCLI';
 import {importRootCertificate} from '../utils/system/certificateImports';
@@ -10,6 +11,7 @@ import {listCloudflareModels, inspectCloudflareModel, cloudflareAccountId} from 
 import {listOllamaModels, inspectOllamaModel, ollamaLlmOptions} from "../utils/ai/providers/ollamaProvider.cjs";
 import {listOpenCodeModels, inspectOpenCodeModel} from "../utils/ai/providers/opencodeProvider.cjs";
 import {listOpenRouterModels, inspectOpenRouterModel} from "../utils/ai/providers/openRouterProvider.cjs";
+import {listBedrockModels} from "../utils/ai/providers/bedrock";
 import {reserveLiveAiTestRequest} from "../utils/ai/testing/liveAiTestBudget";
 import {listCodexModels} from "../utils/ai/codex/codexModels";
 import {discoverAssistantInputCapabilities} from './assistantInputCapabilities';
@@ -25,23 +27,13 @@ import {certificateStorage} from "../utils/persistence/certificateStorage";
 import LLM from "../utils/ai/providers/aiProviderClient"
 import { fetchOpenAICapabilities } from "./ai/model_capabilities/fetchers/openai_fetcher";
 import { readCodexAuthStatus, resolveCodexCliInvocation, runCodexLogout } from "../utils/ai/codex/codexCli.js";
-import {
-    fetchGeminiCliModels,
-    readGeminiAuthStatus,
-    resolveGeminiCliInvocation,
-    runGeminiLogout,
-    startGeminiLogin,
-    clearGeminiAuthProbeCache
-} from "../utils/ai/generation/geminiCli.js";
 import path from "node:path";
 import {normalizeAiProviderInstructionMap} from "../utils/ai/assistant/aiProviderInstructions";
 import {removeRetiredProviderData} from "../utils/ai/assistant/retiredProviders.cjs";
 import {mergeVerifiedAssistantRecord} from "./aiAssistantUpdateGuard";
 
 const activeCodexAuthProcesses = new Map();
-const activeGeminiAuthProcesses = new Map();
 const CODEX_AUTH_TIMEOUT_MS = 5 * 60 * 1000;
-const GEMINI_AUTH_TIMEOUT_MS = 10 * 60 * 1000;
 
 function broadcastAIAssistantsUpdate() {
     const chat = assistantMetadata(settings, 'chat');
@@ -78,10 +70,6 @@ function getCodexAuthWorkerPath() {
     return path.join(__dirname, "workers", "codexAuthWorker.js");
 }
 
-function getGeminiAuthWorkerPath() {
-    return path.join(__dirname, "workers", "geminiAuthWorker.js");
-}
-
 function stopCodexAuthProcess(assistantId, { status = "cancelled", message = "Codex authentication was cancelled." } = {}) {
     const active = activeCodexAuthProcesses.get(assistantId);
     if (!active) {
@@ -114,49 +102,10 @@ function stopCodexAuthProcess(assistantId, { status = "cancelled", message = "Co
     return true;
 }
 
-function stopGeminiAuthProcess(assistantId, { status = "cancelled", message = "Gemini authentication was cancelled." } = {}) {
-    const active = activeGeminiAuthProcesses.get(assistantId);
-    if (!active) {
-        updateCodexAssistantState(assistantId, {
-            codexAuth: {
-                status,
-                message,
-                checkedAt: new Date().toISOString(),
-            },
-        });
-        return false;
-    }
-
-    if (active.timeoutId) {
-        clearTimeout(active.timeoutId);
-    }
-    activeGeminiAuthProcesses.delete(assistantId);
-    try {
-        active.child?.kill?.();
-    } catch {
-        // ignore
-    }
-    updateCodexAssistantState(assistantId, {
-        codexAuth: {
-            status,
-            message,
-            checkedAt: new Date().toISOString(),
-        },
-    });
-    return true;
-}
-
 export function interruptAllCodexAuthProcesses(reason = "Authentication was interrupted because FDO is shutting down.") {
     const codexAssistantIds = Array.from(activeCodexAuthProcesses.keys());
     for (const assistantId of codexAssistantIds) {
         stopCodexAuthProcess(assistantId, {
-            status: "interrupted",
-            message: reason,
-        });
-    }
-    const geminiAssistantIds = Array.from(activeGeminiAuthProcesses.keys());
-    for (const assistantId of geminiAssistantIds) {
-        stopGeminiAuthProcess(assistantId, {
             status: "interrupted",
             message: reason,
         });
@@ -244,148 +193,42 @@ function launchCodexLoginUtilityProcess(assistant, invocation) {
     return { started: true, mode: "utilityProcess", alreadyRunning: false };
 }
 
-function launchGeminiLoginUtilityProcess(assistant, invocation) {
-    if (activeGeminiAuthProcesses.has(assistant.id)) {
-        return { started: true, mode: "utilityProcess", alreadyRunning: true };
+async function listAvailableModelsForProvider(provider, config = {}) {
+    const apiKey = String(config.apiKey || "").trim();
+    if (provider === "opencode") return listOpenCodeModels(apiKey);
+    if (provider === "openrouter") return listOpenRouterModels(apiKey, {includePaid: true});
+    if (provider === "cloudflare") return listCloudflareModels({accountId: config.accountId, apiKey});
+    if (provider === "ollama") return listOllamaModels(config.baseUrl, {apiKey,
+        ollamaOpenAICompatible: config.ollamaOpenAICompatible});
+    if (provider === "gemini") return listGeminiModels(apiKey);
+    if (provider === "anthropic") return listAnthropicModels(apiKey);
+    if (provider === "bedrock") return listBedrockModels({awsRegion: config.awsRegion, awsProfile: config.awsProfile});
+    if (provider === "codex-cli") {
+        const invocation = await resolveCodexCliInvocation({configuredPath: config.executablePath});
+        return listCodexModels(invocation);
     }
-
-    const child = utilityProcess.fork(getGeminiAuthWorkerPath(), [
-        invocation.command,
-        JSON.stringify(invocation.args || []),
-        JSON.stringify(invocation.env || {}),
-    ], {
-        serviceName: `gemini-auth-${assistant.id}`,
-        env: {
-            ...process.env,
-            ...(invocation.env || {}),
-        },
-    });
-    
-    let isHandled = false;
-    const timeoutId = setTimeout(() => {
-        if (isHandled) return;
-        isHandled = true;
-        stopGeminiAuthProcess(assistant.id, {
-            status: "timeout",
-            message: "Gemini authentication timed out. Complete sign-in in Terminal, then click Check auth.",
-        });
-    }, GEMINI_AUTH_TIMEOUT_MS);
-    
-    activeGeminiAuthProcesses.set(assistant.id, { child, timeoutId });
-
-    const finish = async () => {
-        if (isHandled) return;
-        isHandled = true;
-        const active = activeGeminiAuthProcesses.get(assistant.id);
-        if (active?.timeoutId) clearTimeout(active.timeoutId);
-        activeGeminiAuthProcesses.delete(assistant.id);
-        
-        clearGeminiAuthProbeCache();
-        const authStatus = await readGeminiAuthStatus(invocation);
-        updateCodexAssistantState(assistant.id, {
-            codexAuth: {
-                status: authStatus.status,
-                message: authStatus.message || null,
-                checkedAt: new Date().toISOString(),
-            },
-        });
-    };
-
-    child.on("message", async (message) => {
-        if (!message) return;
-        if (message.type === "exit") {
-            await finish();
-        }
-        if (message.type === "error") {
-            if (isHandled) return;
-            isHandled = true;
-            const active = activeGeminiAuthProcesses.get(assistant.id);
-            if (active?.timeoutId) clearTimeout(active.timeoutId);
-            activeGeminiAuthProcesses.delete(assistant.id);
-            
-            updateCodexAssistantState(assistant.id, {
-                codexAuth: {
-                    status: "error",
-                    message: message.error,
-                    checkedAt: new Date().toISOString(),
-                },
-            });
-        }
-    });
-
-    child.on("exit", async () => {
-        await finish();
-    });
-
-    child.on("error", async (error) => {
-        if (isHandled) return;
-        isHandled = true;
-        const active = activeGeminiAuthProcesses.get(assistant.id);
-        if (active?.timeoutId) clearTimeout(active.timeoutId);
-        activeGeminiAuthProcesses.delete(assistant.id);
-        
-        updateCodexAssistantState(assistant.id, {
-            codexAuth: {
-                status: "error",
-                message: error.message,
-                checkedAt: new Date().toISOString(),
-            },
-        });
-    });
-
-    return { started: true, mode: "utilityProcess", alreadyRunning: false };
+    if (provider === "openai" && apiKey) {
+        const models = await fetchOpenAICapabilities(apiKey, {throwOnError: true});
+        return models.map(model => ({label: model.id, value: model.id, provider})).sort((a, b) => a.label.localeCompare(b.label));
+    }
+    return [];
 }
 
-function monitorGeminiTerminalSession(assistant, invocation, loginLaunchResult) {
-    const monitorChild = loginLaunchResult?.monitorChild;
-    if (!monitorChild || typeof monitorChild.once !== "function") return;
-
-    const syncAfterTerminalClose = async () => {
-        if (!activeGeminiAuthProcesses.has(assistant.id)) return;
-        clearGeminiAuthProbeCache();
-        let authStatus;
-        try {
-            authStatus = await readGeminiAuthStatus(invocation);
-        } catch (error) {
-            authStatus = {
-                status: "error",
-                message: String(error?.message || "Unable to verify Gemini authentication after terminal closed."),
-            };
-        }
-
-        if (authStatus.status === "authorized") {
-            stopGeminiAuthProcess(assistant.id, {
-                status: "authorized",
-                message: authStatus.message || "Gemini authentication is active.",
-            });
-            return;
-        }
-
-        if (authStatus.status === "error") {
-            stopGeminiAuthProcess(assistant.id, {
-                status: "error",
-                message: authStatus.message || "Unable to verify Gemini authentication after terminal closed.",
-            });
-            return;
-        }
-
-        stopGeminiAuthProcess(assistant.id, {
-            status: "unauthorized",
-            message: "Gemini sign-in terminal was closed before authentication completed.",
-        });
-    };
-
-    monitorChild.once("exit", () => {
-        syncAfterTerminalClose().catch(() => {});
-    });
-    monitorChild.once("error", () => {
-        syncAfterTerminalClose().catch(() => {});
-    });
+function assistantMatchesIdentity(record, identity) {
+    if (identity?.id) return record.id === identity.id && record.provider === identity.provider;
+    return !record.id && record.name === identity?.name && record.provider === identity?.provider;
 }
 
 export function registerSettingsHandlers() {
-    try {removeRetiredProviderData(settings);}
+    let retired = 0;
+    try {retired = removeRetiredProviderData(settings);}
     catch {/* Retried on the next start; the credential-store warning below covers a locked keychain. */}
+    // Removal can move the default to another provider, so never do it silently.
+    if (retired) NotificationCenter.addNotification({source: 'ai', type: 'warning',
+        title: 'Unsupported AI assistants removed',
+        message: 'FDO no longer supports the provider used by ' + retired + ' saved assistant' + (retired === 1 ? '' : 's') +
+            '. Check your default assistant in Settings → AI Assistants.',
+        actions: [{kind: 'view-settings', tab: 'ai-assistants'}]});
     try {settings.migrateAiCredentials?.();}
     catch {
         NotificationCenter.addNotification({source: 'security', type: 'warning',
@@ -453,20 +296,68 @@ export function registerSettingsHandlers() {
         await Certs.generateRootCA(label, true);
     });
 
-    ipcMain.handle(SettingsChannels.ai_assistants.CHOOSE_CODEX_EXECUTABLE, async (_event, id) => {
-        const selected = await dialog.showOpenDialog({title: 'Choose Codex CLI executable', properties: ['openFile', 'showHiddenFiles']});
-        if (selected.canceled || !selected.filePaths.length) return;
-        const runtime = await resolveCodexCliInvocation({configuredPath: selected.filePaths[0]});
-        const auth = await readCodexAuthStatus(runtime);
-        const records = assistantRecords(settings, 'coding');
-        const assistant = records.find(a => a.id === id && a.provider === 'codex-cli');
-        if (!assistant) throw new Error('Codex assistant no longer exists.');
-        stopCodexAuthProcess(id);
-        settings.set('ai.coding', records.map(a => a.id !== id ? a : {...a, executablePath: runtime.entrypoint,
-            codexRuntime: {source: runtime.source, version: runtime.version, bundled: false},
-            codexAuth: {...auth, checkedAt: new Date().toISOString()}}));
-        broadcastAIAssistantsUpdate();
-    });
+    const checkCli = async (id, choose = false) => {
+        const find = () => assistantRecords(settings, 'coding').find(item => item.id === id);
+        const assistant = find();
+        if (assistant?.provider !== 'codex-cli')
+            throw new Error('CLI assistant not found.');
+        const processes = activeCodexAuthProcesses;
+        let configuredPath = assistant.executablePath;
+        if (choose) {
+            if (processes.has(id)) throw new Error('Cancel sign-in before changing the CLI.');
+            const selected = await dialog.showOpenDialog({title: 'Choose Codex CLI executable',
+                properties: ['openFile', 'showHiddenFiles']});
+            if (selected.canceled || !selected.filePaths.length) return;
+            configuredPath = selected.filePaths[0];
+        }
+
+        let runtime, auth;
+        try {
+            runtime = await resolveCodexCliInvocation({configuredPath});
+            auth = await readCodexAuthStatus(runtime);
+        } catch (error) {
+            const missing = /not found|ENOENT|does not exist/i.test(error.message);
+            let message;
+            if (error.code === 'CLI_RUNTIME_INVALID') message = error.message;
+            else if (error.killed) message = 'Codex CLI timed out. Run its version command in Terminal and retry.';
+            else if (['EACCES', 'EPERM'].includes(error.code)) message = 'Permission denied while launching Codex CLI. Choose an executable you can run.';
+            else if (Number.isInteger(error.code)) message = 'Codex CLI exited with code ' + error.code + ' during the version check. Run the executable with --version in Terminal.';
+            else message = missing
+                ? 'Codex CLI was not found. Choose the installed executable or reinstall the CLI, then check again.'
+                : 'Could not verify Codex CLI. Run the executable with --version in Terminal to check the installation.';
+            auth = {status: 'error', message};
+            if (error.upgradePath) auth.upgradeGuide = cliUpgradeGuide(assistant.provider, error.upgradePath);
+            // A rejected selection must never replace the configured path.
+            if (choose) return {...auth, rejectedPath: configuredPath};
+        }
+
+        const current = find();
+        if (!current || current.provider !== assistant.provider || current.executablePath !== assistant.executablePath)
+            return {status: 'error', message: 'The assistant changed. Reopen its authentication settings.'};
+        if (current.codexAuth?.checkedAt !== assistant.codexAuth?.checkedAt || (choose && processes.has(id)))
+            return current.codexAuth;
+        if (processes.has(id) && auth.status !== 'authorized' && auth.status !== 'error')
+            return current.codexAuth;
+
+        const updated = {status: auth.status, message: auth.message || null, checkedAt: new Date().toISOString()};
+        const patch = {
+            codexAuth: updated,
+            ...(choose && {executablePath: runtime.entrypoint || runtime.command}),
+            codexRuntime: runtime
+                ? {source: runtime.source, version: runtime.version || '', bundled: !!runtime.bundled}
+                : null,
+        };
+        if (choose) updateCodexAssistantState(id, patch);
+        else {
+            // Checking availability does not change the assistant destination.
+            const records = assistantRecords(settings, 'coding');
+            settings.set('ai.coding', records.map(item => item.id === id ? {...item, ...patch} : item));
+            broadcastAIAssistantsUpdate();
+        }
+        // Guidance belongs to the current check only, never to persisted account state.
+        return auth.upgradeGuide ? {...updated, upgradeGuide: auth.upgradeGuide} : updated;
+    };
+    ipcMain.handle(SettingsChannels.ai_assistants.CHOOSE_CODEX_EXECUTABLE, (_, id) => checkCli(id, true));
 
     ipcMain.handle(SettingsChannels.ai_assistants.UPDATE_OLLAMA_URL, async (_event, id, baseUrl) => {
         for (const purpose of ['chat', 'coding']) {
@@ -537,42 +428,49 @@ export function registerSettingsHandlers() {
         return normalized;
     });
 
-    ipcMain.handle(SettingsChannels.ai_assistants.GET_AVAILABLE_MODELS, async (_, provider, apiKey, baseUrl, accountId, executablePath, ollamaOpenAICompatible) => {
-        if (provider === "opencode") return listOpenCodeModels(apiKey);
-        if (provider === "openrouter") return listOpenRouterModels(apiKey);
-        if (provider === "cloudflare") return listCloudflareModels({accountId, apiKey});
-        if (provider === "ollama") return listOllamaModels(baseUrl, {apiKey, ollamaOpenAICompatible});
-        if (provider === "gemini") return listGeminiModels(apiKey);
-        if (provider === "anthropic") return listAnthropicModels(apiKey);
+    ipcMain.handle(SettingsChannels.ai_assistants.GET_AVAILABLE_MODELS, async (_, provider, apiKey, baseUrl, accountId, executablePath, ollamaOpenAICompatible, awsRegion, awsProfile) =>
+        listAvailableModelsForProvider(provider, {apiKey, baseUrl, accountId, executablePath, ollamaOpenAICompatible, awsRegion, awsProfile}));
 
-        if (provider === "codex-cli") {
-            const invocation = await resolveCodexCliInvocation({configuredPath: executablePath});
-            return listCodexModels(invocation);
+    ipcMain.handle(SettingsChannels.ai_assistants.GET_ASSISTANT_MODELS, async (_, identity) => {
+        if (!['chat', 'coding'].includes(identity?.purpose)) throw new Error('Invalid assistant purpose.');
+        const assistant = assistantRecords(settings, identity.purpose).find(record => assistantMatchesIdentity(record, identity));
+        if (!assistant) throw new Error('AI assistant no longer exists.');
+        const credentials = assistantCredentials(settings, identity.purpose, assistant);
+        return listAvailableModelsForProvider(assistant.provider, credentials);
+    });
+
+    ipcMain.handle(SettingsChannels.ai_assistants.UPDATE_ASSISTANT_MODEL, async (_, identity, model) => {
+        if (!['chat', 'coding'].includes(identity?.purpose)) throw new Error('Invalid assistant purpose.');
+        if (typeof model !== 'string' || !model.trim()) throw new Error('Choose a model from the available models.');
+        const purpose = identity.purpose;
+        const records = assistantRecords(settings, purpose);
+        const assistant = records.find(record => assistantMatchesIdentity(record, identity));
+        if (!assistant) throw new Error('AI assistant no longer exists.');
+        const credentials = assistantCredentials(settings, purpose, assistant);
+        const models = await listAvailableModelsForProvider(assistant.provider, credentials);
+        const selected = models.find(candidate => candidate.value === model);
+        if (!selected) throw new Error(`Model ${model} is not in this assistant's available model catalog.`);
+
+        const nextModelMetadata = selected.modelMetadata;
+        let inputCapabilities;
+        if (purpose === 'coding') {
+            const config = {...credentials, model, inputCapabilities: undefined,
+                ...(nextModelMetadata ? {modelMetadata: nextModelMetadata} : {modelMetadata: undefined})};
+            try { inputCapabilities = await discoverAssistantInputCapabilities(config); }
+            catch { inputCapabilities = assistantInputCapabilities(config); }
         }
-        if (provider === "gemini-cli") {
-            return await fetchGeminiCliModels();
+
+        const patch = {model, updatedAt: new Date().toISOString(),
+            ...(nextModelMetadata ? {modelMetadata: nextModelMetadata} : {}),
+            ...(inputCapabilities ? {inputCapabilities: {...inputCapabilities, checkedAt: new Date().toISOString()}} : {})};
+        const latest = mergeVerifiedAssistantRecord(assistantRecords(settings, purpose), identity, assistant, patch, 'AI assistant');
+        if (!nextModelMetadata) {
+            const updated = latest.find(record => assistantMatchesIdentity(record, identity));
+            if (updated) delete updated.modelMetadata;
         }
-
-        if (!apiKey || !String(apiKey).trim()) {
-            return [];
-        }
-
-        let models = [];
-        const trimmedApiKey = String(apiKey).trim();
-
-        if (provider === "openai") {
-            models = await fetchOpenAICapabilities(trimmedApiKey, {throwOnError: true});
-        } else {
-            return [];
-        }
-
-        return models
-            .map((model) => ({
-                label: model.id,
-                value: model.id,
-                provider,
-            }))
-            .sort((a, b) => a.label.localeCompare(b.label));
+        settings.set(`ai.${purpose}`, latest);
+        broadcastAIAssistantsUpdate();
+        return model;
     });
 
     ipcMain.handle(SettingsChannels.ai_assistants.GET_INPUT_CAPABILITIES, (_event, config) => {
@@ -595,6 +493,15 @@ export function registerSettingsHandlers() {
             delete data.ollamaOpenAICompatible;
         }
         if (data.provider !== "cloudflare") delete data.accountId;
+        if (data.provider !== "bedrock") {
+            delete data.awsRegion;
+            delete data.awsProfile;
+            delete data.modelMetadata;
+        } else {
+            data.awsRegion = String(data.awsRegion || "us-east-1").trim() || "us-east-1";
+            data.awsProfile = String(data.awsProfile || "").trim();
+            data.apiKey = "";
+        }
         if (data.purpose === "coding") {
             data.firstResponseTimeoutMs = codingFirstResponseTimeoutMs(data);
         } else {
@@ -617,6 +524,11 @@ export function registerSettingsHandlers() {
             data.contextLength = options.options.num_ctx;
             data.ollamaOpenAICompatible = options.ollamaOpenAICompatible;
             data.apiKey = options.apiKey;
+        } else if (data.provider === "bedrock") {
+            const models = await listBedrockModels({awsRegion: data.awsRegion, awsProfile: data.awsProfile});
+            const selected = models.find(model => model.value === data.model);
+            if (!selected) throw new Error(`Amazon Bedrock model ${data.model || '(empty)'} is not in this region's selectable catalog. Reload the model list and select an offered model.`);
+            data.modelMetadata = selected.modelMetadata;
         } else if (data.provider === "codex-cli") {
             if (data.purpose !== "coding") {
                 throw new Error("Codex CLI is supported only for Coding Assistant purpose.");
@@ -651,32 +563,6 @@ export function registerSettingsHandlers() {
             }
             data.apiKey = "";
             data.model = data.model || "gpt-5-codex";
-        } else if (data.provider === "gemini-cli") {
-            if (data.purpose !== "coding") {
-                throw new Error("Gemini CLI is supported only for Coding Assistant purpose.");
-            }
-            try {
-                const invocation = await resolveGeminiCliInvocation({
-                    configuredPath: data.executablePath,
-                    preferBundled: true,
-                });
-                data.executablePath = invocation.entrypoint || invocation.command;
-                data.geminiRuntime = {
-                    source: invocation.source,
-                    version: invocation.version || "",
-                    bundled: !!invocation.bundled,
-                };
-                const authStatus = await readGeminiAuthStatus(invocation);
-                data.codexAuth = {
-                    status: authStatus.status,
-                    message: authStatus.message || null,
-                    checkedAt: new Date().toISOString(),
-                };
-            } catch (error) {
-                throw new Error(`Gemini CLI verification failed. ${error?.message || error}`);
-            }
-            data.apiKey = "";
-            data.model = data.model || "gemini-2.5-pro";
         } else if (data.provider === "opencode") {
             if (data.purpose !== "coding") {
                 throw new Error("OpenCode Zen is currently supported for Coding Assistant purpose.");
@@ -733,16 +619,6 @@ export function registerSettingsHandlers() {
                         message: "Codex authentication was reset because the executable or runtime changed.",
                     });
                 }
-            } else if (previous?.provider === "gemini-cli" && data.provider === "gemini-cli") {
-                const executableChanged = String(previous.executablePath || "") !== String(cleanData.executablePath || "");
-                const runtimeChanged = String(previous.geminiRuntime?.version || "") !== String(cleanData.geminiRuntime?.version || "");
-                if (executableChanged || runtimeChanged) {
-                    cleanData.codexAuth = {
-                        status: "unauthorized",
-                        message: "Gemini authentication was reset because the executable or runtime changed.",
-                        checkedAt: new Date().toISOString(),
-                    };
-                }
             }
             list[i] = { ...list[i], ...cleanData, updatedAt: now };
             if (data.provider !== "cloudflare") delete list[i].accountId;
@@ -778,137 +654,28 @@ export function registerSettingsHandlers() {
                 });
                 launchCodexLoginUtilityProcess(storedAssistant, invocation);
             }
-        } else if (data.provider === "gemini-cli") {
-            const storedAssistant = list.find((item) => norm(item.name) === target);
-            if (storedAssistant?.codexAuth?.status !== "authorized") {
-                const invocation = await resolveGeminiCliInvocation({
-                    configuredPath: storedAssistant?.executablePath,
-                    preferBundled: true,
-                });
-                updateCodexAssistantState(storedAssistant.id, {
-                    codexAuth: {
-                        status: "pending",
-                        message: "Gemini sign-in started automatically. Complete the flow in Terminal, then click Check auth.",
-                        checkedAt: new Date().toISOString(),
-                    },
-                });
-                launchGeminiLoginUtilityProcess(storedAssistant, invocation);
-                try {
-                    const loginLaunchResult = await startGeminiLogin(invocation);
-                    monitorGeminiTerminalSession(storedAssistant, invocation, loginLaunchResult);
-                } catch (error) {
-                    stopGeminiAuthProcess(storedAssistant.id, {
-                        status: "error",
-                        message: String(error?.message || "Unable to start Gemini sign-in terminal."),
-                    });
-                }
-            }
         }
     });
 
-    ipcMain.handle(SettingsChannels.ai_assistants.CODEX_AUTH_STATUS, async (_, assistantId) => {
-        const list = assistantRecords(settings, 'coding');
-        const assistant = list.find((item) => item.id === assistantId);
-        if (!assistant || !["codex-cli", "gemini-cli"].includes(assistant.provider)) {
-            throw new Error("CLI assistant not found.");
-        }
-        
-        let authStatus;
-        if (assistant.provider === "codex-cli") {
-            const invocation = await resolveCodexCliInvocation({configuredPath: assistant.executablePath});
-            authStatus = await readCodexAuthStatus(invocation);
-        } else {
-            const invocation = await resolveGeminiCliInvocation({
-                configuredPath: assistant.executablePath,
-                preferBundled: true,
-            });
-            authStatus = await readGeminiAuthStatus(invocation);
-        }
-
-        // Keep pending only while a login process is actively running.
-        const hasActiveProcess = assistant.provider === "codex-cli" 
-            ? activeCodexAuthProcesses.has(assistant.id)
-            : activeGeminiAuthProcesses.has(assistant.id);
-
-        if (authStatus.status !== "authorized" && hasActiveProcess) {
-            return assistant.codexAuth;
-        }
-
-        const updated = {
-            status: authStatus.status,
-            message: authStatus.message || null,
-            checkedAt: new Date().toISOString(),
-        };
-        const nextList = list.map((item) => item.id === assistant.id ? { ...item, codexAuth: updated } : item);
-        settings.set("ai.coding", nextList);
-        broadcastAIAssistantsUpdate();
-        return updated;
-    });
+    ipcMain.handle(SettingsChannels.ai_assistants.CODEX_AUTH_STATUS, (_, id) => checkCli(id));
 
     ipcMain.handle(SettingsChannels.ai_assistants.CODEX_AUTH_LOGIN, async (_, assistantId) => {
         const list = assistantRecords(settings, 'coding');
         const assistant = list.find((item) => item.id === assistantId);
-        if (!assistant || !["codex-cli", "gemini-cli"].includes(assistant.provider)) {
+        if (assistant?.provider !== "codex-cli") {
             throw new Error("CLI assistant not found.");
         }
 
         // Set status to pending immediately so UI knows we started
         const startStatus = {
             status: "pending",
-            message: assistant.provider === "codex-cli"
-                ? "Starting Codex login..."
-                : "Starting Gemini sign-in in Terminal...",
+            message: "Starting Codex login...",
             checkedAt: new Date().toISOString(),
         };
         updateCodexAssistantState(assistant.id, { codexAuth: startStatus });
 
-        let result = { started: false };
-        if (assistant.provider === "codex-cli") {
-            const invocation = await resolveCodexCliInvocation({configuredPath: assistant.executablePath});
-            result = launchCodexLoginUtilityProcess(assistant, invocation);
-        } else {
-            if (activeGeminiAuthProcesses.has(assistant.id)) {
-                const latest = (assistantRecords(settings, 'coding')).find((item) => item.id === assistant.id);
-                return {
-                    started: true,
-                    mode: "utilityProcess",
-                    alreadyRunning: true,
-                    auth: latest?.codexAuth || startStatus,
-                };
-            }
-            const invocation = await resolveGeminiCliInvocation({
-                configuredPath: assistant.executablePath,
-                preferBundled: true,
-            });
-
-            clearGeminiAuthProbeCache();
-            const authStatus = await readGeminiAuthStatus(invocation);
-            if (authStatus.status === "authorized") {
-                const authorized = {
-                    status: authStatus.status,
-                    message: authStatus.message || null,
-                    checkedAt: new Date().toISOString(),
-                };
-                updateCodexAssistantState(assistant.id, { codexAuth: authorized });
-                return {
-                    started: false,
-                    mode: "alreadyAuthorized",
-                    alreadyRunning: false,
-                    auth: authorized,
-                };
-            }
-            result = launchGeminiLoginUtilityProcess(assistant, invocation);
-            try {
-                const loginLaunchResult = await startGeminiLogin(invocation);
-                monitorGeminiTerminalSession(assistant, invocation, loginLaunchResult);
-            } catch (error) {
-                stopGeminiAuthProcess(assistant.id, {
-                    status: "error",
-                    message: String(error?.message || "Unable to start Gemini sign-in terminal."),
-                });
-                throw error;
-            }
-        }
+        const invocation = await resolveCodexCliInvocation({configuredPath: assistant.executablePath});
+        const result = launchCodexLoginUtilityProcess(assistant, invocation);
 
         const latest = (assistantRecords(settings, 'coding')).find((item) => item.id === assistant.id);
         return {
@@ -920,28 +687,15 @@ export function registerSettingsHandlers() {
     ipcMain.handle(SettingsChannels.ai_assistants.CODEX_AUTH_LOGOUT, async (_, assistantId) => {
         const list = assistantRecords(settings, 'coding');
         const assistant = list.find((item) => item.id === assistantId);
-        if (!assistant || !["codex-cli", "gemini-cli"].includes(assistant.provider)) {
+        if (assistant?.provider !== "codex-cli") {
             throw new Error("CLI assistant not found.");
         }
-        let authStatus;
-        if (assistant.provider === "codex-cli") {
-            stopCodexAuthProcess(assistant.id, {
-                status: "cancelled",
-                message: "Codex authentication was cancelled before sign out.",
-            });
-            const invocation = await resolveCodexCliInvocation({configuredPath: assistant.executablePath});
-            authStatus = await runCodexLogout(invocation);
-        } else {
-            stopGeminiAuthProcess(assistant.id, {
-                status: "cancelled",
-                message: "Gemini sign-in was cancelled before sign out.",
-            });
-            const invocation = await resolveGeminiCliInvocation({
-                configuredPath: assistant.executablePath,
-                preferBundled: true,
-            });
-            authStatus = await runGeminiLogout(invocation);
-        }
+        stopCodexAuthProcess(assistant.id, {
+            status: "cancelled",
+            message: "Codex authentication was cancelled before sign out.",
+        });
+        const invocation = await resolveCodexCliInvocation({configuredPath: assistant.executablePath});
+        const authStatus = await runCodexLogout(invocation);
         const updated = {
             status: authStatus.status,
             message: authStatus.message || null,
@@ -956,23 +710,11 @@ export function registerSettingsHandlers() {
     ipcMain.handle(SettingsChannels.ai_assistants.CODEX_AUTH_CANCEL, async (_, assistantId) => {
         const list = assistantRecords(settings, 'coding');
         const assistant = list.find((item) => item.id === assistantId);
-        if (!assistant || !["codex-cli", "gemini-cli"].includes(assistant.provider)) {
+        if (assistant?.provider !== "codex-cli") {
             throw new Error("CLI assistant not found.");
         }
-        if (assistant.provider === "codex-cli") {
-            stopCodexAuthProcess(assistant.id, {
-                status: "cancelled",
-                message: "Codex authentication was cancelled.",
-            });
-        } else {
-            stopGeminiAuthProcess(assistant.id, {
-                status: "cancelled",
-                message: "Gemini sign-in was cancelled.",
-            });
-        }
-        const message = assistant.provider === "codex-cli"
-            ? "Codex authentication was cancelled."
-            : "Gemini sign-in was cancelled. If a terminal is still open, you can close it manually.";
+        const message = "Codex authentication was cancelled.";
+        stopCodexAuthProcess(assistant.id, {status: "cancelled", message});
         return {
             status: "cancelled",
             message,

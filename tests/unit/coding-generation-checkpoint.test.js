@@ -34,3 +34,15 @@ test('rejects corrupt checkpoints and unsafe paths instead of resuming them', as
     value.pending = [{path: '../host.ts', contract: 'Unsafe'}];
     await expect(store.save(value)).rejects.toThrow('Invalid checkpoint');
 });
+
+test('a pending split can only target the next file of the saved plan', async () => {
+    const store = createGenerationCheckpointStore(directory);
+    const value = store.create({workspaceId: 'split', workspaceFiles: baseline, prompt: 'Build', requirements: 'Build', sdkFingerprint: 'sdk'});
+    const plan = [{path: '/render.ts', contract: 'Render'}, {path: '/index.ts', contract: 'Use render'}];
+    Object.assign(value, {plan, pending: plan, pendingSplit: '/render.ts', splitDepths: [['/render.ts', 1]]});
+    await store.save(value);
+    expect(await store.load('split')).toEqual(value);
+    await expect(store.save({...value, pendingSplit: '/index.ts'})).rejects.toThrow('split target');
+    await expect(store.save({...value, splitDepths: [['/render.ts', -1]]})).rejects.toThrow('split depths');
+    expect(await store.load('split')).toEqual(value);
+});

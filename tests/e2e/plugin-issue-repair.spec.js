@@ -257,9 +257,9 @@ for (const edit of [false, true])
         },
     );
 
-test('request changes carries feedback to a fresh attempt and Undo restores the original file', async () => {
+for (const detached of [false, true]) test('request changes carries feedback to a fresh attempt and Undo restores the original file · ' + (detached ? 'window' : 'editor'), async () => {
     test.setTimeout(45000);
-    await repair({revise: true}, async ({button, page, content, before, issue}) => {
+    await repair({revise: true, detached}, async ({button, page, content, before, issue}) => {
         await expect(button('Record manual check')).toBeVisible({timeout: 15000});
         expect(await content()).toContain('Reviewed change');
         await button('Undo').click();

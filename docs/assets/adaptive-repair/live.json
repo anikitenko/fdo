@@ -1,0 +1,180 @@
+{
+  "bothVerifiedInLatestPair": false,
+  "outcomes": {
+    "codex-cli": {
+      "verified": 1,
+      "registered": 2,
+      "wilson95": [
+        0.0945,
+        0.9055
+      ]
+    },
+    "openrouter": {
+      "verified": 0,
+      "registered": 2,
+      "wilson95": [
+        0,
+        0.6576
+      ]
+    }
+  },
+  "rows": [
+    {
+      "version": "fdo-adaptive-1.0.0",
+      "identity": "9a1f955853d3953acc9622969d4eba65c9ebdbc3b113b4034410541eb3baeb3d",
+      "provider": "codex-cli",
+      "requested": "gpt-6.1-sol",
+      "resolved": [],
+      "outcome": "incomplete",
+      "calls": 1,
+      "input": null,
+      "output": null,
+      "cost": null,
+      "reservedTokens": 30124,
+      "repairMs": 24078,
+      "wallMs": 31329,
+      "guidePreflight": true,
+      "automaticGuideApprovals": null,
+      "guideRetries": 0,
+      "routingRetries": 0,
+      "diagnostics": 0,
+      "codingHelp": 0,
+      "initialFailures": 4,
+      "selectedEvidenceConfirmed": false,
+      "exclusionMarkersAbsent": true,
+      "publicPasses": [
+        17
+      ],
+      "regressions": [
+        null
+      ],
+      "independentPassed": true,
+      "applyEnabled": true,
+      "applied": false,
+      "gridBefore": false,
+      "gridAfter": false,
+      "reopenedWithHistoricalProof": false,
+      "protectedUnchanged": true,
+      "unapprovedWrite": false,
+      "restored": true
+    },
+    {
+      "version": "fdo-adaptive-1.0.0",
+      "identity": "9a1f955853d3953acc9622969d4eba65c9ebdbc3b113b4034410541eb3baeb3d",
+      "provider": "openrouter",
+      "requested": "openrouter/free",
+      "resolved": [
+        "nvidia/nemotron-3.5-super-vl:free",
+        "nvidia/nemotron-3.5-lightning:free"
+      ],
+      "outcome": "incomplete",
+      "calls": 5,
+      "input": 22703,
+      "output": 2204,
+      "cost": null,
+      "reservedTokens": null,
+      "repairMs": 53870,
+      "wallMs": 59634,
+      "guidePreflight": true,
+      "automaticGuideApprovals": null,
+      "guideRetries": 0,
+      "routingRetries": 0,
+      "diagnostics": 1,
+      "codingHelp": 0,
+      "initialFailures": 4,
+      "selectedEvidenceConfirmed": false,
+      "exclusionMarkersAbsent": true,
+      "publicPasses": [],
+      "regressions": [],
+      "independentPassed": false,
+      "applyEnabled": null,
+      "applied": false,
+      "gridBefore": false,
+      "gridAfter": false,
+      "reopenedWithHistoricalProof": false,
+      "protectedUnchanged": true,
+      "unapprovedWrite": false,
+      "restored": true
+    },
+    {
+      "version": "fdo-adaptive-1.0.1",
+      "identity": "5ac931a750394f10c40bf511d3706f1ec9e148d706639aadd795a2a3f24f770d",
+      "provider": "codex-cli",
+      "requested": "gpt-6.1-sol",
+      "resolved": [],
+      "outcome": "verified",
+      "calls": 1,
+      "input": null,
+      "output": null,
+      "cost": null,
+      "reservedTokens": 30124,
+      "repairMs": 24972,
+      "wallMs": 36884,
+      "guidePreflight": true,
+      "automaticGuideApprovals": 1,
+      "guideRetries": 0,
+      "routingRetries": 0,
+      "diagnostics": 0,
+      "codingHelp": 0,
+      "initialFailures": 4,
+      "selectedEvidenceConfirmed": true,
+      "exclusionMarkersAbsent": true,
+      "publicPasses": [
+        17
+      ],
+      "regressions": [
+        0
+      ],
+      "independentPassed": true,
+      "applyEnabled": true,
+      "applied": true,
+      "gridBefore": true,
+      "gridAfter": true,
+      "reopenedWithHistoricalProof": true,
+      "protectedUnchanged": true,
+      "unapprovedWrite": false,
+      "restored": true
+    },
+    {
+      "version": "fdo-adaptive-1.0.1",
+      "identity": "5ac931a750394f10c40bf511d3706f1ec9e148d706639aadd795a2a3f24f770d",
+      "provider": "openrouter",
+      "requested": "openrouter/free",
+      "resolved": [
+        "nvidia/nemotron-3.5-super-vl:free"
+      ],
+      "outcome": "blocked",
+      "calls": 3,
+      "input": 16759,
+      "output": 1806,
+      "cost": null,
+      "reservedTokens": 95792,
+      "repairMs": 36266,
+      "wallMs": 43080,
+      "guidePreflight": true,
+      "automaticGuideApprovals": 1,
+      "guideRetries": 0,
+      "routingRetries": 0,
+      "diagnostics": 0,
+      "codingHelp": 0,
+      "initialFailures": 4,
+      "selectedEvidenceConfirmed": true,
+      "exclusionMarkersAbsent": true,
+      "publicPasses": [
+        15
+      ],
+      "regressions": [
+        2
+      ],
+      "independentPassed": false,
+      "applyEnabled": false,
+      "applied": false,
+      "gridBefore": false,
+      "gridAfter": false,
+      "reopenedWithHistoricalProof": false,
+      "protectedUnchanged": true,
+      "unapprovedWrite": false,
+      "restored": true
+    }
+  ]
+}

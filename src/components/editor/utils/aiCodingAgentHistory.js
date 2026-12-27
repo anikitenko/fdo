@@ -11,7 +11,8 @@ export function replyModels(values) {
 export function normalizeHistory(messages) {
     return (Array.isArray(messages) ? messages : []).filter(message =>
         message && ['user', 'assistant', 'snapshot'].includes(message.role) && typeof message.content === 'string'
-    ).slice(-MAX_MESSAGES).map(({role, content, snapshot, appliedSnapshot, taskOnly, models}) => ({role,
+    ).slice(-MAX_MESSAGES).map(({role, content, snapshot, appliedSnapshot, taskOnly, models, bookmarked}) => ({role,
+        ...(role === 'user' && !taskOnly && bookmarked === true ? {bookmarked: true} : {}),
         ...(role === 'assistant' && replyModels(models).length ? {models: replyModels(models)} : {}),
         content: content.slice(0, MAX_CONTENT),
         ...(taskOnly === true ? {taskOnly: true} : {}),

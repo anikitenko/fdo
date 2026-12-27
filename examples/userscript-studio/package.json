@@ -6,7 +6,7 @@
     "author": "AleXvWaN",
     "description": "Investigate websites, preview userscript changes and plan source updates.",
     "dependencies": {
-        "@anikitenko/fdo-sdk": "1.15.0"
+        "@anikitenko/fdo-sdk": "1.16.1"
     },
     "fdo": {
         "displayName": "Userscript Studio",

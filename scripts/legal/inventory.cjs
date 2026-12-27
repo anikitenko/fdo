@@ -144,6 +144,10 @@ function generate({root=process.cwd(), platform=process.platform, arch=process.a
             'isarray@1.0.0':['isarray-1.0.0-LICENSE.txt'],
             'omggif@1.0.10':['omggif-1.0.10-NOTICE.txt'],
             'standardwebhooks@1.1.1':['standardwebhooks-1.1.1-LICENSE'],
+            // These AWS SDK monorepo packages omit the shared Apache license from their npm tarballs.
+            '@aws-sdk/credential-provider-http@3.973.2':['aws-sdk-js-v3-APACHE-2.0-LICENSE'],
+            '@aws-sdk/credential-provider-login@3.973.2':['aws-sdk-js-v3-APACHE-2.0-LICENSE'],
+            '@aws-sdk/nested-clients@3.998.10':['aws-sdk-js-v3-APACHE-2.0-LICENSE'],
             'upper-case@2.0.2':['upper-case-2.0.2-LICENSE'],
             'victory-vendor@37.3.6':['victory-37.3.6-LICENSE.txt'],
         };
@@ -197,7 +201,7 @@ function generate({root=process.cwd(), platform=process.platform, arch=process.a
     fs.copyFileSync(path.join(root,'third_party/recovered-notices.json'),path.join(output,'recovered-notices.json'));
     fs.writeFileSync(path.join(output,'THIRD_PARTY_NOTICES.txt'),notices.join('\n')+'\n');
     const bom={bomFormat:'CycloneDX',specVersion:'1.6',version:1,metadata:{component:{type:'application',name:metadata.name,version:metadata.version},properties:[{name:'fdo:source:commit',value:context.commit || 'unknown'},{name:'fdo:source:dirty',value:String(context.dirty)},{name:'fdo:coverage',value:inventory.scope}]},
-        components:inventory.packages.map(pkg=>({type:'library',name:pkg.name,version:pkg.version,'bom-ref':pkg.root,purl:`pkg:npm/${pkg.name.replace('@','%40')}@${pkg.version}`,
+        components:inventory.packages.map(pkg=>({type:'library',name:pkg.name,version:pkg.version,'bom-ref':pkg.root,purl:`pkg:npm/${pkg.name.replaceAll('@','%40')}@${pkg.version}`,
             properties:[{name:'fdo:inclusions',value:pkg.inclusions.join(',')},{name:'fdo:declared-license',value:pkg.license},{name:'fdo:package-json-sha256',value:pkg.packageJsonSha256}],
             ...(pkg.license!=='NOASSERTION' && !pkg.license.startsWith('SEE ') ? {licenses:[{license:{name:pkg.license}}]} : {})}))};
     for (const group of assets.groups) bom.components.push({type:'library',name:group.name,version:group.version,'bom-ref':'asset:'+group.id,

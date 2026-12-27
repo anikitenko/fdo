@@ -59,11 +59,27 @@ export function RecoveryShortcut({panelRef, label, onReview}) {
     </div>;
 }
 
-export function ConversationThreadMarkers({threads = [], panelRef, onSelect}) {
+// Only mount a shortcut when it can move the reader. While away, keep
+// one stable target as work finishes or hover changes the glyph.
+export function ConversationTail({working, away, onJump}) {
+    if (!away) return null;
+    return <div className={styles.tail} data-working={working || undefined}>
+        <FdoIconButton label="Jump to latest" icon="arrow-down" iconSize={17}
+            className={styles.tailButton} onClick={onJump}/>
+        {working && <span className={styles.working} role="status" aria-label="Agent working">
+            <span aria-hidden="true"/><span aria-hidden="true"/><span aria-hidden="true"/>
+        </span>}
+    </div>;
+}
+
+export function ConversationThreadMarkers({threads = [], panelRef, onSelect, onBookmark, working}) {
     const rail = React.useRef(null);
     const [active, setActive] = React.useState(0);
     const [hover, setHover] = React.useState(null);
+    const card = React.useRef(null);
+    const restoring = React.useRef(false);
     const [visible, setVisible] = React.useState(true);
+    const [limit, setLimit] = React.useState(null);
     React.useLayoutEffect(() => {
         const panel = panelRef?.current;
         if (!panel || threads.length < 2) return;
@@ -74,9 +90,9 @@ export function ConversationThreadMarkers({threads = [], panelRef, onSelect}) {
             frame = null;
             if (!panel.clientHeight) return;
             const top = panel.getBoundingClientRect().top + 36;
-            // Measure the messages, never the rail itself (it can be taller).
-            const body = targets[0]?.closest('[data-fdo-disclosure]');
-            if (body) setVisible(body.offsetHeight > panel.clientHeight);
+            // Include the latest response, which may follow the saved turns.
+            setVisible(panel.scrollHeight > panel.clientHeight + 24);
+            setLimit(Math.max(24, panel.clientHeight - 36));
             let index = 0;
             targets.forEach((target, i) => {
                 if (target && target.getBoundingClientRect().top <= top) index = i;
@@ -86,7 +102,7 @@ export function ConversationThreadMarkers({threads = [], panelRef, onSelect}) {
         const schedule = () => { if (frame == null) frame = view.requestAnimationFrame(measure); };
         const observer = view.ResizeObserver && new view.ResizeObserver(schedule);
         observer?.observe(panel);
-        if (targets[0]?.parentElement) observer?.observe(targets[0].parentElement);
+        if (panel.firstElementChild) observer?.observe(panel.firstElementChild);
         panel.addEventListener('scroll', schedule);
         measure();
         return () => {
@@ -96,34 +112,102 @@ export function ConversationThreadMarkers({threads = [], panelRef, onSelect}) {
         };
     }, [threads, panelRef]);
     const current = Math.min(active, threads.length - 1);
+    // Six turns fit at normal density. Beyond that, grow the rail more slowly
+    // than the history. Keep at least 10px of space between the 2px strokes.
+    const count = Math.max(1, threads.length);
+    const spacing = Math.max(12, Math.floor(Math.min(24, 24 * Math.sqrt(6 / count), (limit ?? 320) / count)));
     React.useLayoutEffect(() => {
         const list = rail.current;
-        if (!list || list.contains(list.ownerDocument.activeElement)) return;
+        if (!list || hover != null || list.contains(list.ownerDocument.activeElement)) return;
         const item = list.children[current];
         if (item) list.scrollTop = item.offsetTop - (list.clientHeight - item.offsetHeight) / 2;
-    }, [current, visible]);
+    }, [current, visible, limit, spacing]);
+    const selected = hover == null ? null : threads[hover];
+    const reply = thread => thread.answer || (working && thread === threads.at(-1) ? 'Agent working…' : 'No reply saved');
+    React.useLayoutEffect(() => {
+        const popup = card.current;
+        const list = rail.current;
+        const marker = list?.children[hover];
+        if (!popup || !marker || !selected) return;
+        const place = () => {
+            const origin = list.getBoundingClientRect();
+            const anchor = marker.getBoundingClientRect();
+            const bounds = panelRef?.current?.getBoundingClientRect();
+            const top = bounds ? bounds.top + 4 - origin.top : 0;
+            const bottom = bounds ? bounds.bottom - 4 - origin.top - popup.offsetHeight : Infinity;
+            const center = anchor.top - origin.top + (anchor.height - popup.offsetHeight) / 2;
+            popup.style.top = Math.max(top, Math.min(center, bottom)) + 'px';
+        };
+        place();
+        const Observer = list.ownerDocument.defaultView.ResizeObserver;
+        const observer = Observer && new Observer(place);
+        observer?.observe(popup);
+        observer?.observe(list);
+        return () => observer?.disconnect();
+    }, [selected, hover, limit, panelRef, visible]);
     if (threads.length < 2 || !visible) return null;
+    const focusMarker = index => {
+        const list = rail.current;
+        const item = list.children[index];
+        const offset = item.offsetTop;
+        if (offset < list.scrollTop) list.scrollTop = offset;
+        else if (offset + item.offsetHeight > list.scrollTop + list.clientHeight)
+            list.scrollTop = offset + item.offsetHeight - list.clientHeight;
+        item.focus({preventScroll: true});
+    };
     const move = (event, index) => {
         const next = {ArrowDown: index + 1, ArrowUp: index - 1, Home: 0, End: threads.length - 1}[event.key];
         if (next == null) return;
         event.preventDefault();
-        rail.current.children[Math.max(0, Math.min(next, threads.length - 1))].focus();
+        const position = Math.max(0, Math.min(next, threads.length - 1));
+        focusMarker(position);
+        setHover(position);
     };
-    const preview = (button, index) => setHover({index, y: button.getBoundingClientRect().top - rail.current.getBoundingClientRect().top});
-    return <nav className={styles.threadMarkers} aria-label="Conversation threads">
-        <div ref={rail} className={styles.threadList} onScroll={() => setHover(null)}>
+    const dismiss = event => {
+        if (event.key !== 'Escape' || !selected) return;
+        event.preventDefault();
+        event.stopPropagation();
+        restoring.current = true;
+        focusMarker(hover);
+        restoring.current = false;
+        setHover(null);
+    };
+    const jump = index => { setActive(index); setHover(null); onSelect(threads[index].id); };
+    return <nav className={styles.threadMarkers} aria-label="Conversation threads"
+        onMouseLeave={() => setHover(null)} onKeyDown={dismiss}
+        onBlur={event => {if (!event.currentTarget.contains(event.relatedTarget)) setHover(null);}}
+        style={{'--rail-limit': limit ? limit + 'px' : undefined, '--marker-spacing': spacing + 'px'}}>
+        <div ref={rail} className={styles.threadList} onScroll={event => {
+            if (!event.currentTarget.contains(event.currentTarget.ownerDocument.activeElement)) setHover(null);
+        }}>
             {threads.map((thread, index) => <button key={thread.id} type="button"
                 aria-label={'Jump to thread ' + (index + 1)} aria-controls={thread.id}
-                aria-description={thread.title} aria-current={current === index ? 'location' : undefined}
-                tabIndex={current === index ? 0 : -1} onKeyDown={event => move(event, index)}
-                onMouseEnter={event => preview(event.currentTarget, index)} onMouseLeave={() => setHover(null)}
-                onFocus={event => preview(event.currentTarget, index)} onBlur={() => setHover(null)}
-                onClick={() => { setActive(index); setHover(null); onSelect(thread.id); }}>
-                <span aria-hidden="true"/>
+                aria-description={[thread.bookmarked && 'Bookmarked', thread.title, reply(thread)].filter(Boolean).join('. ')}
+                aria-current={current === index ? 'location' : undefined} data-bookmarked={thread.bookmarked || undefined}
+                tabIndex={(selected ? hover : current) === index ? 0 : -1} onKeyDown={event => move(event, index)}
+                onMouseEnter={() => setHover(index)}
+                onFocus={() => {if (!restoring.current) setHover(index);}}
+                onClick={() => jump(index)}>
+                <span aria-hidden="true" data-distance={Math.min(4, Math.abs(index - (hover ?? current)))}/>
             </button>)}
         </div>
-        {hover && threads[hover.index]?.title && <span aria-hidden="true" className={styles.threadPreview}
-            style={{top: hover.y}}>{hover.index + 1} / {threads.length} · {threads[hover.index].title}</span>}
+        {selected?.title && <div ref={card} className={styles.threadPreview} role="group" aria-label="Thread preview">
+            <div className={styles.threadCard}>
+                <button type="button" className={styles.threadJump} tabIndex={-1}
+                    aria-label="Open this turn" onClick={() => jump(hover)}>
+                    <strong>{selected.title}</strong>
+                    <span>{reply(selected)}</span>
+                </button>
+                {onBookmark && <FdoIconButton className={styles.bookmark} label="Bookmark thread"
+                    title={selected.bookmarked ? 'Remove bookmark' : 'Bookmark thread'}
+                    aria-pressed={!!selected.bookmarked} onClick={() => onBookmark(selected.index)}
+                    icon={<svg width="16" height="16" viewBox="0 0 18 18" aria-hidden="true"
+                        stroke="currentColor" strokeWidth="1.5" strokeLinejoin="round" fill={selected.bookmarked ? 'currentColor' : 'none'}>
+                        <path d="M3.5 4A2 2 0 0 1 5.5 2h7a2 2 0 0 1 2 2v11a.7.7 0 0 1-1 .6L9 13l-4.5 2.6a.7.7 0 0 1-1-.6Z"/>
+                    </svg>}/>}
+                <small>{hover + 1} / {threads.length}</small>
+            </div>
+        </div>}
     </nav>;
 }
 

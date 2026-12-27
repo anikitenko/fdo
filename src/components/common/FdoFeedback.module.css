@@ -66,6 +66,36 @@
 .host :global(.bp6-dialog) :is(code, pre),
 .dialog:global(.bp6-dialog) :is(code, pre) { background: var(--fdo-code); box-shadow: none; }
 
+.guidance {
+    composes: notice;
+    container-type: inline-size;
+    min-inline-size: 0;
+}
+.guidance:global(.bp6-callout[role]) {
+    white-space: normal;
+    margin-block: var(--fdo-space-2);
+    font: var(--fdo-text);
+}
+.guidanceTitle {
+    display: block;
+    font-weight: 600;
+    color: var(--fdo-ink);
+}
+.guidance .guidanceItems { margin: var(--fdo-space-2) 0 0; }
+.guidanceItems > div {
+    display: grid;
+    grid-template-columns: minmax(0, 1fr);
+    gap: var(--fdo-space-1);
+    padding-block: var(--fdo-space-2);
+    border-top: 1px solid var(--fdo-line);
+}
+.guidanceItems > div:last-child { padding-bottom: 0; }
+.guidanceItems dt { color: var(--fdo-body); font: var(--fdo-caption); font-weight: 600; }
+.guidanceItems dd { margin: 0; color: var(--fdo-ink); font: var(--fdo-text); }
+@container (min-width: 390px) {
+    .guidanceItems > div { grid-template-columns: minmax(0, 28%) minmax(0, 1fr); gap: var(--fdo-space-3); }
+}
+
 .notice { margin-block: 10px; white-space: pre-wrap; }
 
 .meter, .indeterminate {

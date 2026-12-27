@@ -2,6 +2,15 @@ import React, {useEffect, useId, useState} from 'react';
 import {createRoot} from 'react-dom/client';
 import {Callout, Popover} from '@blueprintjs/core';
 import '@blueprintjs/core/lib/css/blueprint.css';
+import {RepairActivity,RepairExecution} from '../../src/components/editor/RepairActivity';
+import {RecoveryPermissions} from '../../src/components/editor/AssistantSettings';
+import {IssueEvidence} from '../../src/components/editor/PluginIssueLearning';
+import {FdoContextMenu} from '../../src/components/common/FdoContextMenu';
+import {FdoConfirmation} from '../../src/components/common/FdoConfirmation';
+import {FileIconSource} from '../../src/components/editor/ProjectFileIcon';
+import jsIcon from '../../src/assets/icons/files/file_js.svg';
+import testIcon from '../../src/assets/icons/files/file_test.svg';
+import componentIcon from '../../src/assets/icons/files/file_tsx.svg';
 import {FdoIconButton} from '../../src/components/common/FdoIconButton';
 import {FdoActivityTimer} from '../../src/components/common/FdoActivityTimer';
 import {FdoTaskStatus} from '../../src/components/common/FdoTaskStatus';
@@ -16,8 +25,8 @@ import {FdoVerificationSummary} from '../../src/components/common/FdoVerificatio
 import {FdoMarkdown} from '../../src/components/common/FdoMarkdown';
 import {FdoCodeBlock} from '../../src/components/common/FdoCodeBlock';
 import {FdoQuestionAnswer} from '../../src/components/common/FdoMessageBubble';
-import {FdoProgress, FdoNotification} from '../../src/components/common/FdoFeedback';
-import {FdoSectionHeader} from '../../src/components/common/FdoSections';
+import {FdoProgress, FdoNotification, FdoGuidance} from '../../src/components/common/FdoFeedback';
+import {FdoSectionHeader, FdoEmptyState} from '../../src/components/common/FdoSections';
 import {FdoSectionNav} from '../../src/components/common/FdoSectionNav';
 import PluginIssuesWorkspace from '../../src/components/editor/PluginIssuesWorkspace';
 import PluginIssueCaptureForm from '../../src/components/editor/PluginIssueCaptureForm';
@@ -54,6 +63,115 @@ function Options() {
             renderOption={file => file}/>
         {!items.length && <p role="status">No matching files. Press Escape to clear.</p>}
     </>;
+}
+
+function MenuSample({dark}) {
+    const [offset, setOffset] = useState(null);
+    const [result, setResult] = useState('');
+    const [confirm, setConfirm] = useState(false);
+    const open = event => {
+        event.preventDefault();
+        const rect = event.currentTarget.getBoundingClientRect();
+        event.currentTarget.focus();
+        setOffset(event.type === 'contextmenu' ? {left:event.clientX, top:event.clientY}
+            : {left:rect.right, top:rect.bottom});
+    };
+    const item = (text, icon, shortcut) => ({text, icon, shortcut, run: () => setResult(text)});
+    return <section className="sample"><FdoSectionHeader title="Context menu"/>
+        <p>Right-click the file or press Shift+F10. These examples only change the preview.</p>
+        <FdoButton aria-haspopup="menu" aria-expanded={!!offset} onClick={open} onContextMenu={open}
+            onKeyDown={event => {
+                if (event.key === 'ContextMenu' || (event.key === 'F10' && event.shiftKey)) open(event);
+            }}>Calculator.tsx</FdoButton>
+        {offset && <FdoContextMenu offset={offset} onClose={() => setOffset(null)} scheme={dark ? 'dark' : 'light'}
+            label="Actions for Calculator.tsx" title="Calculator.tsx" detail="/src/components"
+            icon={<img src={componentIcon} width={20} height={20} alt=""/>}
+            groups={[
+                {name:'Project', items:[item('New file','newFile'), item('New folder','newFolder')]},
+                {name:'Organize', items:[item('Rename…','rename','Shift+F6'), {...item('Move…','move'), disabled:true},
+                    item('Duplicate…','duplicate'), item('Copy path','copyPath')]},
+                {name:'Remove', items:[{text:'Delete…',icon:'removeFile',danger:true,run:()=>setConfirm(true)}]},
+            ]}/>}
+        <FdoConfirmation isOpen={confirm} destructive icon="removeFile" title="Delete Calculator.tsx?"
+            confirm="Delete example" onCancel={() => setConfirm(false)}
+            onConfirm={() => {setResult('Example deleted');setConfirm(false);}}>
+            <p>This changes only the gallery example. Your project files stay unchanged.</p>
+        </FdoConfirmation>
+        <div role="status">{result}</div>
+    </section>;
+}
+
+function EmptySamples() {
+    const [query, setQuery] = useState('rounding');
+    const [ready, setReady] = useState(false);
+    const match = 'Decimal precision'.toLowerCase().includes(query.trim().toLowerCase());
+    const input = React.useRef(null);
+    return <section className="sample wide" aria-label="Empty states">
+        <FdoSectionHeader title="Empty states" meta="Local examples"/>
+        <div className="emptySamples">
+            <div><h3>Assistant setup</h3>
+                {ready ? <FdoButton onClick={() => setReady(false)}>Reset setup example</FdoButton> :
+                    <FdoEmptyState variant="setup" title="Set up the AI Coding Assistant"
+                        description="Add a coding assistant in Settings → AI Assistants. Local checks work without a provider."
+                        action={<FdoButton primary onClick={() => setReady(true)}>Simulate setup</FdoButton>}/>}
+            </div>
+            <div>
+                <h3>Task assistant</h3>
+                {ready ? <p>Example assistant</p> : <FdoEmptyState variant="select" icon="people"
+                    title="No coding assistants" description="Complete setup to choose an assistant."/>}
+                <h3>Activity</h3>
+                <FdoEmptyState variant="list" icon="timeline-events" title="No activity yet"
+                    description="Steps appear here when you start a task."/>
+            </div>
+            <div><h3>Review</h3>
+                <FdoEmptyState icon="code" title="Nothing to review yet"
+                    description="This task’s proposed changes and check results will appear here."/>
+            </div>
+            <div><FdoField label="Search criteria">
+                <input type="search" ref={input} value={query} onChange={event => setQuery(event.target.value)}/>
+            </FdoField>
+                {match ? <p role="status">Decimal precision</p> :
+                    <FdoEmptyState variant="search" title="No matching criteria" description="Try a shorter name."
+                        action={<FdoButton onClick={() => {setQuery(''); input.current.focus();}}>Clear search</FdoButton>}/>}
+            </div>
+        </div>
+    </section>;
+}
+
+function RepairExample() {
+    const [details,show]=useState(false);
+    const [running,run]=useState(false);
+    const [stopped,stop]=useState(false);
+    const [start,begin]=useState(null);
+    const report={phase:running?'recover':stopped?'stopped':'paused',round:2,baseline:'failing',gates:[['types','passed'],['tests','failed']],
+        rolledBack:true,reason:running?undefined:'budget',decisions:[
+            {round:1,action:'change',cause:'stalled',checkpoint:1,remaining:1,broken:0,
+                observation:{passed:8,total:9,model:'local-coder',omitted:1},
+                ranking:{version:1,baseline:'correct',selected:'change',alternative:'correct',reason:'verified',
+                    attribution:'observed',estimate:0.03,comparisons:[
+                        {action:'change',tasks:8,families:8,successes:8,regressions:0,lower:0.675,upper:1,
+                            matched:2,elapsed:5900,cost:0.02,requests:1,score:0.72,refs:['cb74539b8cac']},
+                        {action:'correct',tasks:8,families:8,successes:0,regressions:2,lower:0,upper:0.325,
+                            matched:3,elapsed:8200,cost:0.04,requests:2,score:-0.14,refs:['cb74539b8cac']},
+                    ]}},
+            {round:2,action:'restore',cause:'regression',checkpoint:1,remaining:2,broken:1,
+                observation:{passed:7,total:9,discarded:true,model:'local-coder',omitted:2}}],
+        balance:{requests:2,remainingRequests:1,tokens:4200,remainingTokens:800,elapsed:16000,remainingMs:45000,
+            cost:0.06,remainingUsd:0.04}};
+    const props={report,title:'Keep whole-number sums accurate',elapsed:16000,running,
+        run:{issueNumber:12,dispatchStartedAt:start,status:running?'running':stopped?'stopped':'paused',
+            progress:running?'Checking the saved proposal':stopped?'Repair stopped':'Retry paused · review the remaining allowance'},
+        onPause:()=>run(false),onStop:()=>{run(false);stop(true);}};
+    return details ? <><FdoButton onClick={()=>show(false)}>Back to conversation</FdoButton>
+        <RepairExecution {...props}/></> : <RepairActivity {...props} onExecution={()=>show(true)} onResume={()=>{begin(Date.now());run(true);}}/>;
+}
+
+function LearningExample() {
+    const [settings,show]=useState(false);
+    return settings ? <section aria-label="Workspace memory">
+        <p>Repair learning is disabled in this example. No repair evidence is collected.</p>
+        <FdoButton onClick={()=>show(false)}>Back to analytics</FdoButton>
+    </section> : <IssueEvidence view={{reason:'Repair learning is off'}} analytics go={()=>show(true)}/>;
 }
 
 function Gallery() {
@@ -176,6 +294,18 @@ function Gallery() {
                     </div>
                 </section>
                 <section className="sample wide">
+                    <FdoSectionHeader title="Request guidance" meta="FdoGuidance"/>
+                    <div data-testid="guidance-examples">
+                        {['primary','success'].map(intent=><FdoGuidance key={intent} intent={intent} icon="predictive-analysis"
+                            title={intent==='primary'?'Smart Mode preview':'Smart Mode follow-up'}
+                            items={[
+                                ['Likely behavior',intent==='primary'?'Diagnose and fix code':'Explain existing behavior'],
+                                ['Selection','No selection is required. Smart Mode starts from the plugin workspace.'],
+                                ['Expected result',intent==='primary'?'Review the proposed changes before applying them.':'A read-only answer with no file changes.'],
+                            ]}/>)}
+                    </div>
+                </section>
+                <section className="sample wide">
                     <FdoSectionHeader title="Issues workspace" meta="Plugin Factory"/>
                     <FdoSegmentedControl label="Issue examples" value={issueExample}
                         items={['Populated','Empty','Load error']} onChange={setIssueExample}/>
@@ -199,6 +329,13 @@ function Gallery() {
                         onChange={fields => setCapture(previous => ({...previous, ...fields}))}
                         onSubmit={() => {}} onCancel={() => {}} onInspect={() => {}} onRedact={() => {}} onRemove={() => {}}/>
                 </section>
+                <MenuSample dark={dark}/>
+                <section className="sample wide" aria-label="Adaptive recovery">
+                    <FdoSectionHeader title="Adaptive recovery" meta="Conversation and execution"/>
+                    <RepairExample/>
+                    <RecoveryPermissions rows={[{retry:true},{mode:'reviewer'},{retry:false}]} scope={2}/>
+                    <LearningExample/>
+                </section>
                 <section className="sample"><FdoSectionHeader title="Knowledge and controls"/>
                     <div className="stack">
                         <FdoMetric label="Checked repairs" value={18} tone="knowledge" detail="Last four weeks"/>
@@ -209,8 +346,12 @@ function Gallery() {
                         <FdoButton variant="danger" disabled={!goal} onClick={()=>setGoal('')}>Clear goal</FdoButton>
                     </FdoActionBar>
                 </section>
+                <EmptySamples/>
             </div>
         </div>
     </div>;
 }
-createRoot(document.getElementById('gallery')).render(<Gallery/>);
+const sampleIcons = {'file_js.svg': jsIcon, 'file_test.svg': testIcon, 'file_tsx.svg': componentIcon};
+createRoot(document.getElementById('gallery')).render(
+    <FileIconSource.Provider value={name => sampleIcons[name]}><Gallery/></FileIconSource.Provider>
+);

@@ -8,6 +8,7 @@ const mockIsolationCleanup = jest.fn(async () => {});
 import {EventEmitter} from 'node:events';
 import {setImmediate} from 'node:timers/promises';
 import fs from 'node:fs/promises';
+import {readFileSync, readdirSync} from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
 import {spawn} from 'node:child_process';
@@ -18,12 +19,12 @@ import {AiCodingAgentChannels} from '../../src/ipc/channels';
 import {generateStagedWorkspace} from '../../src/utils/ai/generation/codingWorkspaceGeneration';
 import {createGenerationCheckpointStore} from '../../src/utils/ai/generation/codingGenerationCheckpoint';
 
+jest.mock('../../src/ipc/pluginIssues', () => ({boundGatewayWorkspace: () => ({generation:'unit-editor'})}));
 jest.mock('../../src/ipc/codingMemory', () => ({editorContextAccess: jest.fn()}));
 jest.mock('electron-log/main', () => ({warn: jest.fn()}));
 jest.mock('electron', () => ({app: {getVersion: () => '1.0', getPath: jest.fn(), getAppPath: () => '/fdo', isPackaged: true}, ipcMain: {handle: jest.fn()}}));
 jest.mock('../../src/utils/persistence/store', () => ({settings: {get: jest.fn(), set: jest.fn()}}));
 jest.mock('../../src/utils/ai/codex/codexCli', () => ({resolveCodexCliInvocation: jest.fn(async () => ({command: '/fdo/codex', args: [], native: true, source: 'bundled', version: '0.162.1', execCapabilities: {supportsSandbox: true, supportsSkipGitRepoCheck: true, supportsModel: true}}))}));
-jest.mock('../../src/utils/ai/generation/geminiCli', () => ({resolveGeminiCliInvocation: jest.fn(async () => ({command: '/electron', args: ['/external/gemini.js'], bundled: false}))}));
 jest.mock('../../src/utils/plugins/security/pluginAssistantIsolation', () => ({CODEX_PROPOSAL_FEATURES: ['shell_tool', 'unified_exec', 'view_image', 'code_mode_host'], createPluginAssistantIsolation: async (invocation, _provider, _hostPaths, options) => ({command: invocation.command, args: [], options: {cwd: invocation.testWorkspace || '/private/empty', shell: false}, skillNames: options?.codexSkills?.map(skill => skill.name), setActiveSkills: async () => {}, cleanup: () => mockIsolationCleanup()})}));
 jest.mock('../../src/utils/sdk/installedSdkValidation', () => ({createInstalledSdkValidator: () => {const validate = () => []; validate.capabilities = {sdkVersion: 'test', fingerprint: 'test'}; validate.plan = () => []; return validate;}}));
 jest.mock('../../src/utils/ai/generation/codingWorkspaceGeneration', () => ({
@@ -70,7 +71,8 @@ test('Codex waits for process exit before removing its private home after a pipe
     expect(mockIsolationCleanup).toHaveBeenCalledTimes(1);
 });
 
-test.each(['codex-cli', 'gemini-cli'].flatMap(provider => [undefined, 'smaller-scope'].map(recoveryMode => [provider, recoveryMode])))('%s stages generation with recovery %s and emits only one final completion', async (provider, recoveryMode) => {
+test.each([undefined, 'smaller-scope'])('Codex stages generation with recovery %s and emits only one final completion', async recoveryMode => {
+    const provider = 'codex-cli';
     const directory = await fs.mkdtemp(path.join(os.tmpdir(), 'fdo-cli-stages-'));
     app.getPath.mockReturnValue(directory);
     const assistant = {id: 'cli', purpose: 'coding', provider, model: 'test-model'};
@@ -79,7 +81,11 @@ test.each(['codex-cli', 'gemini-cli'].flatMap(provider => [undefined, 'smaller-s
         ? [{content: skillContent, enabled: true, assistantIds: ['cli']}, {content: skillContent.replace('team-review', 'unassigned-review'), enabled: true, assistantIds: ['other']}] : fallback);
     const prompts = [];
     let launchCount = 0;
+    const checkpointDir = path.join(directory, 'ai-generation-checkpoints', 'unit-editor');
+    const store = createGenerationCheckpointStore(checkpointDir);
+    const launches = [];
     spawn.mockImplementation(() => {
+        launches.push(JSON.parse(readFileSync(path.join(checkpointDir, readdirSync(checkpointDir)[0]))));
         const child = new EventEmitter(); child.stdout = new EventEmitter(); child.stderr = new EventEmitter(); child.stdin = new EventEmitter();
         child.kill = jest.fn(); child.stdin.end = prompt => {prompts.push(prompt); const answer = launchCount++ % 2 === 0 ? '{"files":[{"path":"/a.ts"}]}' : '```typescript\nexport const a = 1;\n```';
             Promise.resolve().then(() => {child.stdout.emit('data', Buffer.from(answer)); child.emit('close', 0);});};
@@ -115,9 +121,22 @@ test.each(['codex-cli', 'gemini-cli'].flatMap(provider => [undefined, 'smaller-s
             expect(prompts.some(prompt => prompt.includes('$unassigned-review'))).toBe(false);
         } else expect(prompts.some(prompt => prompt.includes('$team-review'))).toBe(false);
         expect(event.senderFrame.send.mock.calls.filter(([channel]) => channel === AiCodingAgentChannels.on_off.STREAM_DONE)).toHaveLength(1);
-        expect((await createGenerationCheckpointStore(path.join(directory, 'ai-generation-checkpoints')).load(provider)).completed[0].path).toBe('/a.ts');
-        expect((await createGenerationCheckpointStore(path.join(directory, 'ai-generation-checkpoints')).load(provider)).requirements).toBe('Build helpers');
-        if (provider === 'gemini-cli') expect(spawn.mock.lastCall[1]).toEqual(expect.arrayContaining(['/external/gemini.js', '--output-format', 'text']));
+        const final = await store.load(provider);
+        expect(final.completed[0].path).toBe('/a.ts');
+        expect(final.requirements).toBe('Build helpers');
+        expect(final.usage.dispatch).toMatchObject({status: 'completed', outcome: 'response'});
+        expect(final.capturedDispatch).toBe(final.usage.dispatch.id);
+        expect(launches.map(value => value.usage.dispatch.status)).toEqual(['pending', 'pending']);
+        for (const interrupted of launches) {
+            await store.save(interrupted);
+            const resumed = await handler(event, {requestId: 'resume-' + interrupted.usage.dispatch.id,
+                assistantId: 'cli', workspaceId: provider, workspaceFiles: [], prompt: final.requirements,
+                userRequirements: final.requirements, recoveryMode: 'resume', checkpointId: interrupted.id});
+            expect(resumed.error).toMatch(/may have been charged/i);
+            expect(prompts).toHaveLength(2);
+            const restored = await store.load(provider);
+            expect(restored.usage.dispatch).toEqual({...interrupted.usage.dispatch, status: 'uncertain'});
+        }
     } finally {await fs.rm(directory, {recursive: true, force: true});}
 });
 
@@ -127,7 +146,7 @@ test('resuming a saved generation refuses changed Codex skill assignments before
     const assistant = {id: 'cli', purpose: 'coding', provider: 'codex-cli', model: 'test-model'};
     settings.get.mockImplementation((key, fallback) => key === 'ai.coding' ? [assistant] : key === 'ai.codexSkills'
         ? [{enabled: true, assistantIds: ['cli'], content: '---\nname: new-skill\ndescription: New conventions\n---\nUse clear names.'}] : fallback);
-    const store = createGenerationCheckpointStore(path.join(directory, 'ai-generation-checkpoints'));
+    const store = createGenerationCheckpointStore(path.join(directory, 'ai-generation-checkpoints', 'unit-editor'));
     const saved = store.create({workspaceId: 'skills-resume', workspaceFiles: [], prompt: 'Build helpers', requirements: 'Build helpers', sdkFingerprint: 'test'});
     await store.save({...saved, codexSkillFingerprint: 'old-selection'});
     registerAiCodingAgentHandlers();
@@ -460,4 +479,113 @@ test('Codex receives selected skill, reference data and a private temporary imag
         else process.env.CODEX_HOME = home;
         await fs.rm(directory, {recursive: true, force: true});
     }
+});
+
+test.each([false, true])('Codex rechecks local-only before a JSON fallback spawn, revoked=%s', async revoked => {
+    const assistant = {id: 'cli-retry', provider: 'codex-cli', model: 'fixture'};
+    let localOnly = false;
+    settings.get.mockImplementation((key, fallback) => key === 'ai.coding' ? [assistant] :
+        key === 'ai.localOnly' ? localOnly : fallback);
+    resolveCodexCliInvocation.mockResolvedValue({command: '/fdo/codex', args: [], native: true,
+        execCapabilities: {supportsJson: true, supportsModel: true}});
+    spawn.mockReset().mockImplementation((_command, args) => {
+        const child = Object.assign(new EventEmitter(), {stdout: new EventEmitter(), stderr: new EventEmitter(),
+            stdin: new EventEmitter(), kill: jest.fn()});
+        child.stdin.end = () => queueMicrotask(() => {
+            localOnly = revoked;
+            child.stdout.emit('data', Buffer.from(args.includes('--json') ?
+                '{"type":"thread.started","thread_id":"fixture"}\n{"type":"progress"}\n' : 'Fallback answer.'));
+            child.emit('close', 0);
+        });
+        return child;
+    });
+    registerAiCodingAgentHandlers();
+    const handler = ipcMain.handle.mock.calls.find(([name]) => name === AiCodingAgentChannels.SMART_MODE)[1];
+    const event = {sender: Object.assign(new EventEmitter(), {isDestroyed: () => false}),
+        senderFrame: {send: jest.fn(), isDestroyed: () => false, detached: false}};
+    const result = await handler(event, {requestId: 'cli-retry-' + revoked, assistantId: assistant.id, prompt: 'Explain the view.'});
+    expect(spawn).toHaveBeenCalledTimes(revoked ? 1 : 2);
+    expect(result.success).toBe(!revoked);
+});
+
+test('a Codex process returning no answer leaves its wrapped failure locked on restart', async () => {
+    const directory = await fs.mkdtemp(path.join(os.tmpdir(), 'fdo-cli-outcome-'));
+    app.getPath.mockReturnValue(directory);
+    const store = createGenerationCheckpointStore(path.join(directory, 'ai-generation-checkpoints', 'unit-editor'));
+    const assistant = {id: 'cli-empty', provider: 'codex-cli', model: 'fixture'};
+    settings.get.mockImplementation((key, fallback) => key === 'ai.coding' ? [assistant] : fallback);
+    resolveCodexCliInvocation.mockResolvedValue({command: '/fdo/codex', args: [], native: true,
+        execCapabilities: {supportsJson: false, supportsModel: true}});
+    spawn.mockReset().mockImplementation(() => {
+        const child = Object.assign(new EventEmitter(), {stdout: new EventEmitter(), stderr: new EventEmitter(),
+            stdin: new EventEmitter(), kill: jest.fn()});
+        child.stdin.end = () => queueMicrotask(() => child.emit('close', 0));
+        return child;
+    });
+    generateStagedWorkspace.mockImplementation(async options => options.request({prompt: 'Plan the files',
+        planStage: true, maxOutputTokens: 2048, minimumRequests: 1}));
+    registerAiCodingAgentHandlers();
+    const handler = ipcMain.handle.mock.calls.find(([name]) => name === AiCodingAgentChannels.PLAN_CODE)[1];
+    const event = {sender: Object.assign(new EventEmitter(), {isDestroyed: () => false}),
+        senderFrame: {send: jest.fn(), isDestroyed: () => false, detached: false}};
+    const input = {assistantId: assistant.id, workspaceId: assistant.id, workspaceFiles: [], prompt: 'Build helpers'};
+    try {
+        const result = await handler(event, {...input, requestId: 'empty-cli'});
+        expect(result.success).toBe(false);
+        const saved = await store.load(input.workspaceId);
+        expect(spawn).toHaveBeenCalledTimes(1);
+        const resumed = await handler(event, {...input, requestId: 'resume-empty-cli', recoveryMode: 'resume', checkpointId: saved.id});
+        expect(spawn).toHaveBeenCalledTimes(1);
+        expect(saved.usage.dispatch.status).toBe('uncertain');
+        expect(resumed.error).toMatch(/may have been charged/i);
+        expect((await store.load(input.workspaceId)).usage.dispatch).toEqual(saved.usage.dispatch);
+    } finally { await fs.rm(directory, {recursive: true, force: true}); }
+});
+
+describe('guarded Fix CLI',()=>{
+    let directory;
+    beforeAll(async()=>{ directory=await fs.mkdtemp(path.join(os.tmpdir(),'fdo-direct-cli-')); });
+    afterAll(async()=>{ await fs.rm(directory,{recursive:true,force:true}); });
+    test.each([[{maxRequests:0},0],[{maxTokens:1},0],[{maxCostUsd:1},0],[{maxRequests:1},1]])(
+        'direct Fix admits each CLI spawn against %j', async (limits,count) => {
+            const assistant = {id:'cli-direct',provider:'codex-cli',model:'fixture'};
+            app.getPath.mockReturnValue(directory);
+            settings.get.mockImplementation((key,fallback)=>key==='ai.coding' ? [assistant] :
+                key==='ai.codingRecoveryLimits' ? limits : fallback);
+            resolveCodexCliInvocation.mockResolvedValue({command:'/fdo/codex',args:[],native:true,
+                execCapabilities:{supportsJson:true,supportsModel:true}});
+            const read = () => {
+                const dir=path.join(directory,'core-gateway','tasks');
+                return JSON.parse(readFileSync(path.join(dir,readdirSync(dir)[0]))).data.repair.usage;
+            };
+            const reservations=[];
+            spawn.mockReset().mockImplementation(()=>{
+                reservations.push(read());
+                const child=Object.assign(new EventEmitter(),{stdout:new EventEmitter(),stderr:new EventEmitter(),
+                    stdin:new EventEmitter(),kill:jest.fn()});
+                child.stdin.end=()=>queueMicrotask(()=>{
+                    child.stdout.emit('data',Buffer.from('{"type":"thread.started","thread_id":"fixture"}\n'));
+                    child.emit('close',0);
+                });
+                return child;
+            });
+            registerAiCodingAgentHandlers();
+            const handler = name=>ipcMain.handle.mock.calls.find(([key])=>key===name)[1];
+            const sender=Object.assign(new EventEmitter(),{isDestroyed:()=>false});
+            const event={sender,senderFrame:{isDestroyed:()=>false,detached:false,send(_,msg){
+                if (msg.type==='repair-guard') handler(AiCodingAgentChannels.GATEWAY_TASK)({sender},
+                    {...msg,op:'confirmRepairStep',valid:true});
+            }}};
+            const code='export const n = 5;';
+            const result=await handler(AiCodingAgentChannels.FIX_CODE)(event,{requestId:'direct-cli',assistantId:assistant.id,
+                workspaceId:'test',workspaceFiles:[{path:'/logic.ts',content:code}],snapshot:'s',targetFilePath:'/logic.ts',
+                error:'Correct n.',language:'typescript',code,repairTask:{},guardedRepair:true,repairPolicy:[{retry:true}]});
+            expect(result.success).toBe(false);
+            expect(spawn).toHaveBeenCalledTimes(count);
+            expect(read()?.requests ?? 0).toBe(count);
+            if (count) {
+                expect(reservations[0]).toMatchObject({requests:1,dispatch:{number:1,status:'pending',step:'/logic.ts'}});
+                expect(read().dispatch.id).toBe(reservations[0].dispatch.id);
+            }
+        },15000);
 });

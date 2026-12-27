@@ -14,8 +14,8 @@ test.each([
     expect(assistantInputCapabilities({provider: 'openrouter', model: 'test'}, metadata).imageSupport).toBe(expected);
 });
 
-test.each(['codex-cli', 'gemini-cli'])('integration limits override model vision support for %s', provider => {
-    const result = assistantInputCapabilities({provider, model: 'vision-model'}, {modalities: ['image']});
+test('Codex integration limits override model vision support', () => {
+    const result = assistantInputCapabilities({provider: 'codex-cli', model: 'vision-model'}, {modalities: ['image']});
     expect(result.imageSupport).toBe('unsupported');
     expect(imageSupportLabel(result)).toBe('Text only in FDO');
 });

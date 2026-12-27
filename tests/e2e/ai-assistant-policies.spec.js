@@ -1,3 +1,4 @@
+const {calloutContrast}=require('../helpers/calloutContrast.cjs');
 const {writeFile} = require('node:fs/promises');
 const {test, expect, _electron: electron} = require('@playwright/test');
 const {launchElectronApp, closeElectronApp, openEditorWithMockedIPC} = require('./helpers/electronApp');
@@ -44,6 +45,20 @@ test('assistant settings inherit per field and grants cover a single immutable r
         await field('Task description').fill('Review the monthly cost export');
         await click('Agent settings');
         const sections = page.getByRole('group', {name:'Agent settings sections'});
+        await sections.getByRole('button',{name:'General'}).click();
+        const guidance=button('Agent guidance');
+        if (await guidance.getAttribute('aria-expanded')!=='true') await guidance.click();
+        const note=page.getByRole('note',{name:'Smart Mode preview'});
+        await expect(note).toBeVisible();
+        for (const scheme of ['light','dark']) {
+            await field('AI Coding Assistant appearance').selectOption(scheme);
+            await expect(note).toHaveCSS('color-scheme',scheme);
+            const [reading]=await note.evaluateAll(calloutContrast);
+            expect(reading.fields).toHaveLength(6);
+            expect(Math.min(reading.heading,...reading.fields)).toBeGreaterThanOrEqual(4.5);
+            expect(reading.icon).toBeGreaterThanOrEqual(3);
+            await note.screenshot({path:info.outputPath('smart-mode-'+scheme+'.png'),scale:'css'});
+        }
         await sections.getByRole('button', {name:'Autonomy'}).press('Space');
         await expect(sections.getByRole('button', {pressed:true})).toHaveText('Autonomy');
         await click('Global');

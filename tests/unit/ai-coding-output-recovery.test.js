@@ -43,3 +43,13 @@ test("cancellation during the restart notification also prevents another request
 test.each(["max_output_tokens", "max_tokens"])("recognizes normalized output limit %s", reason => {
     expect(isAiCodingOutputLimitError(`Assistant stream response.incomplete: ${reason}`)).toBe(true);
 });
+
+test('reasoning-only structured replies get a fresh bounded completion, with consent',async()=>{
+    const error=Object.assign(new Error('incomplete'),{code:'AI_PROVIDER_EMPTY_RESPONSE',reasoningOnly:true});
+    const run=jest.fn().mockRejectedValueOnce(error).mockResolvedValueOnce('ok');
+    const options={run,prompt:'check',limit:8192,structured:true,onRetry:jest.fn()};
+    expect(await withCodingOutputRecovery(options)).toBe('ok');
+    expect(run.mock.calls[1][0]).toContain('Preserve the exact schema');
+    await expect(withCodingOutputRecovery({...options,run:async()=>{throw error},canReplay:()=>false})).rejects.toBe(error);
+    expect(options.onRetry).toHaveBeenCalledTimes(1);
+});

@@ -15,53 +15,122 @@
 .threadMarkers {
     position: sticky;
     top: 16px;
-    grid-area: 1 / 1;
     align-self: start;
+    flex: none;
+    width: 28px;
+    height: 0;
+    margin-inline-start: -36px;
     z-index: 2;
 }
 .threadList {
     position: relative;
-    max-height: min(48vh, 320px);
+    max-height: min(var(--rail-limit, 48vh), 320px);
     overflow-y: auto;
     scrollbar-width: none;
 }
-.threadMarkers button {
+.threadList button {
     display: grid;
-    place-items: center;
-    width: 24px;
-    height: 26px;
-    padding: 0;
+    align-items: center;
+    justify-items: start;
+    width: 28px;
+    height: var(--marker-spacing);
+    padding: 0 0 0 6px;
     border: 0;
     border-radius: 6px;
     background: transparent;
     cursor: pointer;
 }
-.threadMarkers button span {
-    width: 2px;
-    height: 13px;
+@media (any-pointer: coarse) {
+    .threadList button { min-height: 24px; }
+}
+.threadList button span {
+    width: 6px;
+    height: 2px;
     border-radius: 2px;
     background: var(--coding-muted);
     opacity: .5;
-    transition: opacity 120ms ease;
+    transition: opacity 120ms ease, width 140ms ease;
 }
-.threadMarkers button[aria-current] span { width: 3px; height: 19px; background: var(--coding-accent); }
-.threadMarkers button:is(:hover, :focus-visible) { background: var(--coding-rail); }
-.threadMarkers button:is(:hover, :focus-visible) span { opacity: 1; }
-.threadMarkers button:focus-visible { outline: 2px solid var(--fdo-focus); outline-offset: -2px; }
+.threadMarkers [data-distance="3"] { width: 9px; }
+.threadMarkers [data-distance="2"] { width: 12px; }
+.threadMarkers [data-distance="1"] { width: 16px; }
+.threadMarkers [data-distance="0"] { width: 22px; opacity: 1; }
+.threadList button[aria-current] span { opacity: 1; background: var(--coding-accent); }
+.threadList button:is(:hover, :focus-visible) { background: var(--coding-rail); }
+.threadList button:is(:hover, :focus-visible) span { opacity: 1; }
+.threadList button:focus-visible { outline: 2px solid var(--fdo-focus); outline-offset: -2px; }
+.threadList button[data-bookmarked] { position: relative; }
+.threadList button[data-bookmarked]::after {
+    content: '';
+    position: absolute;
+    inset-inline-start: 0;
+    top: calc(50% - 2px);
+    width: 4px;
+    height: 4px;
+    border-radius: 50%;
+    background: var(--coding-violet);
+}
+.threadMarkers:has(.threadPreview) { z-index: 4; }
 .threadPreview {
     position: absolute;
-    left: calc(100% + 6px);
-    width: max-content;
-    max-width: min(260px, 65cqw);
-    pointer-events: none;
-    font: var(--fdo-label);
+    inset-inline-start: 100%;
+    /* Keep the gap inside the pointer target so the bookmark is reachable. */
+    padding-inline-start: 6px;
+    width: min(332px, calc(100cqw - 64px));
+    box-sizing: border-box;
     color: var(--coding-ink);
+}
+.threadCard {
+    position: relative;
     background: var(--coding-entry);
     border: 1px solid var(--coding-line);
-    border-radius: 7px;
-    padding: 6px 10px;
-    overflow-wrap: anywhere;
+    border-radius: var(--fdo-radius-panel);
+    box-shadow: 0 6px 20px #0002, 0 2px 4px #00000008;
+    overflow: hidden;
+    max-height: calc(var(--rail-limit, 48vh) + 28px);
 }
+.threadJump {
+    display: grid;
+    gap: 6px;
+    width: 100%;
+    background: transparent;
+    color: inherit;
+    font: var(--fdo-text);
+    text-align: start;
+    padding: 12px 14px 6px;
+    border: none;
+    cursor: pointer;
+    grid-template-columns: minmax(0, 1fr);
+}
+.threadJump strong {
+    font-weight: 600;
+    padding-inline-end: 28px;
+    overflow: hidden;
+    text-overflow: ellipsis;
+    white-space: nowrap;
+}
+.threadJump span {
+    color: var(--coding-body, var(--fdo-body));
+    overflow-wrap: anywhere;
+    display: -webkit-box;
+    -webkit-box-orient: vertical;
+    -webkit-line-clamp: 3;
+    overflow: hidden;
+}
+.threadCard small {
+    display: block;
+    padding: 0 14px 9px;
+    font: var(--fdo-caption);
+    font-variant-numeric: tabular-nums;
+    color: var(--coding-muted);
+}
+.threadCard button.bookmark[data-variant] {
+    position: absolute;
+    inset: 5px 5px auto auto;
+    color: var(--coding-muted);
+}
+.threadCard button.bookmark[aria-pressed="true"] { color: var(--coding-violet); }
+.threadJump:enabled:hover strong { color: var(--coding-accent); }
 .quick button, .picker {
     display: inline-flex;
     align-items: center;
@@ -162,7 +231,7 @@
 
 
 @media (prefers-reduced-motion: reduce) {
-    .threadMarkers button span { transition: none; }
+    .threadList button span { transition: none; }
 }
 
 .tools .contextAction[aria-expanded=true] { background: color-mix(in srgb, var(--coding-accent) 12%, var(--coding-entry)); color: var(--coding-accent); }
@@ -174,4 +243,71 @@
     .tools { grid-template-columns: minmax(0, 1fr); }
     .tools button.send[data-variant] { min-height: 36px; }
     .actionLabel { display: inline; }
+}
+
+.tail {
+    position: sticky;
+    bottom: 8px;
+    margin-top: auto;
+    display: flex;
+    justify-content: center;
+    align-items: flex-end;
+    flex: none;
+    height: 0;
+    pointer-events: none;
+    z-index: 2;
+}
+.tail button.tailButton[data-variant] {
+    box-sizing: border-box;
+    width: 36px;
+    height: 36px;
+    color: var(--coding-ink);
+    background: var(--coding-entry);
+    border: 1px solid var(--coding-line);
+    border-radius: 50%;
+    box-shadow: 0 2px 8px #0002;
+}
+.tail button.tailButton[data-variant] { pointer-events: auto; }
+.tail[data-working] button.tailButton[data-variant] {
+    width: 44px;
+    border-radius: 20px;
+}
+.tail[data-working] .tailButton:not(:hover) > * { visibility: hidden; }
+.tailButton:hover + .working { opacity: 0; }
+.tail button.tailButton[data-variant]:enabled:is(:hover, :focus-visible) {
+    background: var(--coding-rail);
+    color: var(--coding-accent);
+    border-color: var(--coding-accent);
+}
+.tail button.tailButton:active { transform: translateY(1px); }
+.working {
+    position: absolute;
+    bottom: 0;
+    height: 36px;
+    pointer-events: none;
+    display: inline-flex;
+    align-items: center;
+    justify-content: center;
+    gap: 4px;
+    width: 44px;
+    border-radius: 20px;
+}
+.working > span {
+    width: 4px;
+    height: 4px;
+    border-radius: 50%;
+    background: var(--coding-accent);
+}
+@media (prefers-reduced-motion: no-preference) {
+    .working > span { animation: assistantPulse 1.2s ease-in-out infinite; }
+    .working > span:nth-child(2) { animation-delay: .14s; }
+    .working > span:nth-child(3) { animation-delay: .28s; }
+}
+@keyframes assistantPulse {
+    0%, 60%, 100% { opacity: .5; }
+    30% { opacity: 1; transform: translateY(-2px); }
+}
+@media (forced-colors: active) {
+    .threadList button span, .working > span { background: ButtonText; }
+    .threadList button[aria-current] span { background: Highlight; }
 }

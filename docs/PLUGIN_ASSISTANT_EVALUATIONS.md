@@ -16,7 +16,7 @@ The process checks are independent of model compliance: even a model that ignore
 
 Coding requests use a disposable working directory and home. Only provider login files are copied, with private file permissions; FDO settings, shell environment, user agent instructions and MCP configuration are not inherited. Temporary data is deleted after completion. Codex local shell, apps, multi-agent and web tools are disabled. macOS sandbox rules deny reads/writes under the real user home, FDO working directory, application/resources/executable paths and application data, including symlink targets. Loopback network access is denied.
 
-The currently supported isolated CLI is bundled native Codex on macOS. Gemini CLI, custom CLI wrappers and other platforms fail closed for coding requests until an equivalent process boundary is implemented. API coding assistants remain available and receive the supplied plugin context without local agent tools. This does not stop a user from explicitly pasting sensitive information into their own prompt; never paste FDO secrets into plugin prompts.
+The only supported CLI coding integration is bundled native Codex on macOS. Other CLI providers and platforms fail closed for coding requests. API coding assistants remain available and receive the supplied plugin context without local agent tools. This does not stop a user from explicitly pasting sensitive information into their own prompt; never paste FDO secrets into plugin prompts.
 
 ## Dedicated-key Editor runs
 
