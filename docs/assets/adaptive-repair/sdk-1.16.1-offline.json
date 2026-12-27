@@ -7,7 +7,7 @@
   "declarationFiles": 75,
   "declarationDigest": "0350921aa8228d33cb9abf0536629bc298d59218906ba82628b3d5b744e22d30",
   "typescript": "6.0.3",
-  "fingerprint": "21ccccc5dcf5ede855af9944ef58cbe5d5f080299ad46c6d6c834f48a1e27af8",
+  "fingerprint": "94778b3b0b18e186c1241c31c91b0c8babc97cc2ee23a29a3b1b95547e7e04ed",
   "compiled": [
     "01-basic-plugin.ts",
     "02-interactive-plugin.ts",

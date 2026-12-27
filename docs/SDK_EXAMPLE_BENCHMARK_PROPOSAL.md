@@ -11,7 +11,7 @@ On 26 December 2026, the [1.16.1 offline record](assets/adaptive-repair/sdk-1.16
 | npm tarball integrity from the root lockfile | `sha512-ALXi4tkZMymbCc4As2ND1KWefM0iOuxBaOEkIvMMXbULNk3LeCyA4Vp00TxDSQpSbyo1yP+8D+aUH2KksXddbg==` |
 | 37 TypeScript/CSS example files | `b9967ca4d2d855b0f67338049b9522aae53aa2211c70bfa482dd659917715a13` |
 | 75 published declarations | `0350921aa8228d33cb9abf0536629bc298d59218906ba82628b3d5b744e22d30` |
-| Experiment fingerprint | `21ccccc5dcf5ede855af9944ef58cbe5d5f080299ad46c6d6c834f48a1e27af8` |
+| Experiment fingerprint | `94778b3b0b18e186c1241c31c91b0c8babc97cc2ee23a29a3b1b95547e7e04ed` |
 
 The [cohort check](../benchmarks/sdk-examples/cohort.cjs) pins the host dependency, locked version and integrity, installed package identity, counts and both trees. Each tree digest is SHA-256 of compact JSON containing sorted `[path, SHA256(file bytes)]` pairs with slash separators and lowercase hex hashes. Example paths are relative to `examples/` and include `.ts` and `.css`. Declaration paths are package-relative `dist/**/*.d.ts`. The [catalog](../benchmarks/sdk-examples/catalog.cjs) fingerprints this provenance, TypeScript version and ordered source hashes covering the cohort check, catalog, grader, runner, reporter, adapters and frozen protocol. The 1.15.0 example digest matches. It cannot establish declaration or experiment equivalence. The reporter requires the current SDK, example digest and fingerprint on every record and exactly one record per route and case.
 
