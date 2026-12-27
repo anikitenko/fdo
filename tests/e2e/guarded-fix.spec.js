@@ -671,3 +671,63 @@ test('neutral input stays immutable across assertion forms and explicit repair s
         await recordEvidence(test.info(),{evidence,dynamic:{posts:0,writes:0,error:stopped.error}});
     },{'/sum.ts':correct,...protectedFiles});
 });
+
+test('duplicate Fix offsets reject before claim and preserve the original token',async()=>{
+    test.setTimeout(90000);
+    const source='// 9\nexport function sum(a:number,b:number) { return a <= 9 ? a + b : 0; }';
+    const start=source.lastIndexOf('9');
+    const target='/sum.ts';
+    await fixture(async({send,page,posts,files,home,root,app})=>{
+        const routing=await home.evaluate(async()=>{
+            const ai=window.electron.settings.ai;
+            await ai.addAssistant({name:'Peer',provider:'ollama',purpose:'coding',model:'local-peer',
+                defaultThinkingMode:'off',apiKey:'',baseUrl:'http://127.0.0.1:11434',contextLength:65536});
+            const profiles=await ai.getAssistants();
+            const destination=name=>{
+                const a=profiles.find(profile=>profile.name===name);
+                return JSON.stringify([a.id,a.provider,a.model,a.baseUrl,a.accountId,a.ollamaOpenAICompatible,a.awsRegion,a.awsProfile]);
+            };
+            return {enabled:true,mode:'consensus',primary:destination('Offline'),chain:[destination('Peer')]};
+        });
+        const version=()=>page.evaluate(()=>window.__editorTestApi.getFileVersion('/sum.ts'));
+        const before=await version();
+        const submit=(extra,resume)=>send(target,'16',false,[target],{code:'9',...extra,...(resume && {repairTask:{resume}})});
+        const selectionStart=start;
+        const invalid=[{},{selectionStart:-1},{selectionStart:start-1},{selectionStart:start+0.5},
+            {selectionStart,code:'0'},{selectionStart,routing}];
+        for (const change of invalid) {
+            const rejected=await submit(change);
+            expect(rejected.success).toBe(false);
+            if (change.routing) expect(rejected.error).toMatch(/unique range/);
+        }
+        expect(await posts()).toBe(0);
+        const first=await submit({selectionStart});
+        expect(first.repairReport?.phase).toBe('ready');
+        const saved=await repairCheckpoint(app);
+        const fs=require('node:fs'),path=require('node:path');
+        const dir=path.join(root,'core-gateway','tasks');
+        const bytes=()=>fs.readFileSync(path.join(dir,fs.readdirSync(dir).find(name=>name.endsWith('.json'))));
+        const checkpoint=bytes();
+        expect(saved.repair.range).toEqual([start,start+1]);
+        expect(saved.repair.completed).toEqual([{path:target,content:source.replace('<= 9','<= 16')}]);
+        expect(await posts()).toBe(1);
+        const attempts=[...invalid,{selectionStart:3},{selectionStart:start-1,code:' 9'},
+            {selectionStart,workspaceFiles:files.map(f=>f.path===target ? {...f,content:source+' '} : f)}];
+        for (const change of attempts) {
+            expect((await submit(change,first.repairToken)).success).toBe(false);
+            expect(bytes().equals(checkpoint)).toBe(true);
+            expect(await posts()).toBe(1);
+        }
+        expect((await submit({selectionStart},first.repairToken)).repairReport?.phase).toBe('ready');
+        const restored=await repairCheckpoint(app);
+        expect(restored.repair.usage).toEqual(saved.repair.usage);
+        expect(restored.repair.completed).toEqual(saved.repair.completed);
+        expect(await posts()).toBe(1);
+        expect(await version()).toBe(before);
+        expect(await page.evaluate(()=>window.__editorTestApi.getFileContent('/sum.ts'))).toBe(source);
+        console.log('Selection',JSON.stringify({initialRejected:invalid.length,resumeRejected:attempts.length,
+            range:saved.repair.range,revision:saved.repair.flow.presented.revision,sequence:[saved.sequence,restored.sequence],
+            bytes:checkpoint.length,posts:await posts(),writes:(await version())-before}));
+    },{[target]:source,'/sum.test.ts':"import test from 'node:test';\nimport assert from 'node:assert/strict';\n"+
+        "import {sum} from './sum';\ntest('sum',()=>assert.equal(sum(16,1),17));"});
+});

@@ -2,7 +2,7 @@ import {stageManifestRepair} from '../utils/ai/gateway/manifestRepair';
 import {withoutRepairReferences} from '../utils/ai/gateway/codingReferences';
 import {createCodingContext} from '../utils/ai/gateway/codingContext';
 import {checkPublishingWorkspace} from '../utils/plugins/publishing/publishingWorkspace';
-import {reviewPolicy, authorizedPeers, reviewResponse} from '../utils/ai/gateway/reviewSession';
+import {reviewPolicy, authorizedPeers, reviewResponse, reviewSelectionIndex} from '../utils/ai/gateway/reviewSession';
 import {createRepairGuard} from '../utils/ai/gateway/repairGuard';
 import {completionPlan, budgetHint, compactRestart} from '../utils/ai/gateway/completionPolicy.cjs';
 import {fieldRetryAdvice} from '../utils/plugins/validation/workspaceFieldRoles';
@@ -21,7 +21,7 @@ import {buildConversationCompressionPrompt, CONTEXT_COMPRESSION_MAX_RESPONSE_CHA
     CONTEXT_COMPRESSION_OUTPUT_TOKENS} from '../utils/ai/gateway/contextCompression';
 import {gatewayTasks} from '../utils/ai/gateway/aiGateway';
 import {proposalRevision, workspaceRevision} from '../utils/ai/gateway/coreTasks';
-import {hasPausedDraft, measuredTests, revisionOf, preservesVerification} from '../utils/ai/gateway/repairHistory';
+import {hasPausedCorrection, hasPausedDraft, measuredTests, revisionOf, preservesVerification} from '../utils/ai/gateway/repairHistory';
 import {decisionPayload} from '../utils/ai/generation/repairDecision';
 import {boundGatewayWorkspace} from './pluginIssues';
 import {openRepair, readRepair, repairCommand, repairOwner, resumedRepairPrompt} from '../utils/ai/gateway/repairTasks';
@@ -1131,7 +1131,7 @@ async function executeCodingPrompt(metrics, event, requestId, assistantInfo, pro
             adaptive: !!repairGrant, retryAllowed: !repairGrant || repairGrant.retry, rate: usageLedger.rates?.[rateKey(provider, model)],
             authority: revisionOf([destination, assistantInfo.routing, assistantInfo.executablePath, !!repairGrant]),
             saved: repairTask?.record.repair.usage || (generationCheckpoint?.id ? existing?.usage : undefined),
-            resumeDraft: hasPausedDraft(repairTask?.record.repair),
+            resumeDraft: hasPausedDraft(repairTask?.record.repair) || hasPausedCorrection(repairTask?.record.repair),
             capturedDispatch: repairTask?.record.repair.capturedDispatch ?? existing?.capturedDispatch,
             checkpoint, limits: recoveryLimits(), currentLimits: recoveryLimits});
         const route = createProviderRoute({
@@ -3018,7 +3018,7 @@ async function handleFixCode(event, data) {
         const guarded = data.guardedRepair === true;
         const targets = data.workspaceFiles?.filter(file => file.path === targetFilePath);
         const original = targets?.[0]?.content;
-        const start = data.selectionStart ?? original?.indexOf(code);
+        const start = data.selectionStart ?? (typeof original === 'string' ? original.indexOf(code) : undefined);
         const range = [start, start + code?.length];
         if (guarded && (!data.workspaceId || !data.repairTask || !data.repairPolicy?.[0] ||
             targets?.length !== 1 || typeof original !== 'string' || typeof code !== 'string' ||
@@ -3026,6 +3026,16 @@ async function handleFixCode(event, data) {
             (data.selectionStart == null && original.lastIndexOf(code) !== start))) {
             return failureResult(new Error('Review the current Fix target and permissions before continuing.'));
         }
+        // A guarded reviewer sees the assembled file. Selection-based
+        // comparisons must be unambiguous before the first request.
+        const policy = targetFilePath && reviewPolicy(assistantInfo);
+        if (policy && (!guarded || policy.mode === 'consensus')) {
+            const reviewed = guarded ? targets : data.reviewWorkspace?.filter(file => file.path === targetFilePath);
+            reviewSelectionIndex(reviewed?.length === 1 ? reviewed[0].content : undefined, code);
+        }
+        if (data.repairTask && Object.hasOwn(data.repairTask,'resume') &&
+            (!data.repairTask.resume || !data.workspaceId || (!guarded && original!==code)))
+            return failureResult(new Error('Invalid saved Fix target.'));
         if (data.workspaceId && data.repairTask && (guarded || original === code)) {
             const binding = boundGatewayWorkspace(event, data.workspaceId);
             if (generationWorkspaceLocks.has(binding.generation)) {
@@ -3034,12 +3044,7 @@ async function handleFixCode(event, data) {
             lock = binding.generation;
             generationWorkspaceLocks.set(lock, requestId);
             repairTask = openRepair(gatewayTasks(), {...repairContext(data), ...binding}, {request: error, paths: [targetFilePath],
-                resume: data.repairTask.resume, direct: true, range:guarded ? range : undefined, findings: data.repairTask.findings});
-            const saved = repairTask.record.repair;
-            if (!saved.direct || saved.paths.length !== 1 || saved.paths[0] !== targetFilePath ||
-                (guarded && revisionOf(saved.range ?? null) !== revisionOf(range))) {
-                return failureResult(new Error('Invalid saved Fix target.'));
-            }
+                resume: data.repairTask.resume, direct: true, range:guarded ? range : undefined, selection:code, findings: data.repairTask.findings});
         }
         const prompt = buildFixCodePrompt({error: repairTask?.record.request || error, language, code, context, targetFilePath});
         const result = await runCodingPrompt(event, requestId, assistantInfo, prompt, {
@@ -3334,12 +3339,9 @@ async function handlePlanCode(event, data) {
             generationWorkspaceLocks.set(lock, requestId);
             const store = gatewayTasks();
             repairTask = openRepair(store, {...repairContext(data), ...binding}, {
-                ...data.repairTask, issueAttempt:data.issueAttempt, paths: repairPaths, answers: data.developerAnswers,
+                ...data.repairTask, direct:false, issueAttempt:data.issueAttempt, paths: repairPaths, answers: data.developerAnswers,
                 recoveryPath: repairRecoveryPath, migrateGuide: data.refreshGuideFingerprint === true,
             });
-            if (repairTask.record.repair.direct) {
-                return failureResult(new Error('Resume the saved Fix request from its original file.'));
-            }
             repairPaths = repairTask.record.repair.paths;
         }
         const assistantInfo = selectCodingAssistant(assistantId, data.routing);

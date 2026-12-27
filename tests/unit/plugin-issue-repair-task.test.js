@@ -803,3 +803,34 @@ test('a pending pause keeps its real failure and receipt until an eligible Resum
     expect(gateway.send.mock.calls[1][0].checkpointToken).toEqual(token);
     expect(controller.snapshot()).toMatchObject({status:'needs_review',pauseRequested:false,writes:0});
 });
+
+test.each(['legacy','missing-token','old-reply','permission'])('incomplete measured repair cannot become a proposal · %s',async mode=>{
+    const {controller,issue,attempt,store,gateway}=setup();
+    const report={phase:'paused',reason:'intentional',remaining:3,measured:true,
+        presented:{revision:'draft'},pendingCorrection:'draft'};
+    const checkpointToken={id:'measured',sequence:15};
+    gateway.send=jest.fn(async request=>{
+        if (!request.resume) {
+            await controller.pause();
+            expect(await request.current('retry')).toBe('pause');
+            return {ok:false,paused:true,repairReport:report,checkpointToken,repairRequests:1};
+        }
+        // A pre-upgrade host could return the partial bytes as a successful file.
+        return {ok:true,type:'file',path:request.path,content:'partial',repairReport:report,repairRequests:1};
+    });
+    await controller.start({issue,attempt,files,brief:{repairPolicy:[{retry:true}]}});
+    const saved=store.load(attempt.id);
+    expect(saved).toMatchObject({status:'paused',checkpointToken,repairReport:report,sends:1,writes:0});
+    if (mode==='legacy') delete saved.repairReport.pendingCorrection;
+    if (mode==='missing-token') saved.checkpointToken=null;
+    store.save(attempt.id,saved);
+    controller.restore(attempt.id);
+    if (mode==='permission') controller.watchPolicy(attempt.taskId,()=>({retry:false}));
+    if (mode==='legacy'||mode==='missing-token') expect(controller.needsYou()[0].action).not.toBe('Resume');
+    await controller.resume({files});
+    expect(controller.snapshot()).toMatchObject({proposal:null,writeAuthority:false,writes:0,sends:1});
+    expect(controller.snapshot().reviewToken).toBeFalsy();
+    expect(controller.needsYou()[0].action).not.toBe('Resume');
+    expect((await controller.resume({files})).ok).toBe(false);
+    expect(gateway.send).toHaveBeenCalledTimes(mode==='old-reply'?2:1);
+});

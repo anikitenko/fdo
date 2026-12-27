@@ -96,6 +96,7 @@ const flow = z.strictObject({
             'glob','history','cache','graph','intervals','scheduler','filter','wire','sdk']).optional(),
     }).optional(),
     staged: z.array(proposal).optional(), stagedRevision:fingerprint.optional(), response:capturedResponse.optional(),
+    pendingCorrection:fingerprint.optional(),
     presented:presentation.optional(), reviewer:capturedResponse.optional(), measuredCandidate:fingerprint.optional(),
     rejected:z.strictObject({candidate:fingerprint, gates:validationGates, suite:id.optional(), independent:independentSchema.optional()}).optional(),
 });

@@ -87,6 +87,8 @@ export function openRepair(store, context, options) {
     // Explicit stale tokens still go through compare-and-swap unchanged.
     if (task && options.issueAttempt && !options.resume) {
         const state = task.repair;
+        if (state.flow?.pendingCorrection)
+            throw new Error('Resume the paused correction from its saved task or start a fresh brief.');
         const original = state.paths.filter(path => !state.added.includes(path));
         // Guide review can add just the guide after a host-observed SDK
         // preflight failure. Keep the same claim, policy and ledger.
@@ -101,6 +103,16 @@ export function openRepair(store, context, options) {
             throw new Error('The linked repair scope or request changed. Review the saved task before continuing.');
         }
         options = {...options, paths:task.repair.paths, resume:token(task)};
+    }
+    // Validate the request against the unclaimed record. The workspace
+    // revision is checked by blocker below, before advancing the sequence.
+    if (options.direct && context.guarded) {
+        const [start,end]=options.range || [];
+        const targets=files.filter(file=>file.path===options.paths?.[0]);
+        if (options.paths?.length!==1 || targets.length!==1 || !Number.isSafeInteger(start) ||
+            !Number.isSafeInteger(end) || start<0 || end<=start || end>targets[0].content.length ||
+            targets[0].content.slice(start,end)!==options.selection)
+            throw new Error('Invalid saved Fix selection.');
     }
     const roles = context.guarded && verificationRoles(files);
     const requireImplementation = paths => {
@@ -119,6 +131,13 @@ export function openRepair(store, context, options) {
     };
     if (options.resume) {
         assertTask(task, options.resume);
+        const saved=task.repair;
+        if (options.direct===false && saved.direct)
+            throw new Error('Resume the saved Fix request from its original file.');
+        if (options.direct && (!saved.direct || saved.paths.length!==1 || saved.paths[0]!==options.paths[0] ||
+            (context.guarded && revisionOf(saved.range ?? null)!==revisionOf(options.range))))
+            throw new Error('Invalid saved Fix target.');
+
         if (task.repair.issueAttempt !== options.issueAttempt) throw new Error('Return to the linked issue to resume this repair.');
         const reason = blocker(task, context) || historyBlocker(task, options.requirements, options.paths);
         if (reason) throw new Error(reason);

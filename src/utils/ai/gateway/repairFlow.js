@@ -10,7 +10,8 @@ import {exploreRepair} from './repairCandidates';
 import {behaviorFeedback} from './repairBehavior';
 import {focusedFailure, focusEdit, publicControls} from './repairExamples';
 import {proposalRevision, workspaceRevision} from './coreTasks';
-import {hasPausedDraft, appendRepairAttempt, approvedMigration, measuredTests, retainedProposal, revisionOf, testIdentity, testRevision, preservesVerification} from './repairHistory';
+import {testExecutionFingerprint} from '../../../components/editor/utils/aiTestRepairProgress';
+import {hasPausedDraft, hasPausedCorrection, comparablePublicChecks, presentationFor, appendRepairAttempt, approvedMigration, measuredTests, retainedProposal, revisionOf, testIdentity, testRevision, preservesVerification} from './repairHistory';
 import {isGeneratedTestFile} from '../../plugins/validation/generatedWorkspaceTestDiagnostics';
 
 // Only the host owns the checkpoint. Neither the renderer nor the provider
@@ -66,6 +67,8 @@ export async function runRepairFlow({task, workspace, destination, assertActive,
     selection, references, budget, rankingEvidence, checkKnowledge, fieldFeedback, independent, diagnose, review, consensus, focusBaseline=false, probeDomain, reproduce, propose, validate, canRecover, publish = () => {}, receipt = () => undefined}) {
     const saved = task.record.repair;
     const pausedDraft = hasPausedDraft(saved);
+    const pausedCorrection = hasPausedCorrection(saved);
+    let waitingForRetry = false;
     let flow = saved.flow || {round:0, destination, baseline:'pending', gates:[], ...zero};
     // Failed publication must leave the last durable flow intact. In
     // particular, do not overwrite staged bytes with a failed transition.
@@ -79,7 +82,7 @@ export async function runRepairFlow({task, workspace, destination, assertActive,
     const transition = (phase, patch = {}, repair = {}) => {
         const transition = revisionOf([task.record.id, task.record.sequence + 1, phase]);
         const previous = flow;
-        const next = {...flow, phase, transition, reason:undefined, ...patch};
+        const next = {...flow, phase, transition, reason:undefined, pendingCorrection:undefined, ...patch};
         // Keep the evidence for the discarded round out of the presented
         // draft's suite and independent receipt. Strategy selection still
         // operates on the just-measured attempt.
@@ -126,7 +129,10 @@ export async function runRepairFlow({task, workspace, destination, assertActive,
         if (!await authorize(action)) throw Object.assign(new Error('Repair inputs or permissions changed. Review the task again.'), {pause:true});
         assertActive();
     };
-    const finish = () => ({files:task.record.repair.completed, report:summary(flow)});
+    const finish = () => {
+        const partial=saved.issueAttempt && flow.phase!=='ready' && flow.remaining && flow.presented;
+        return {files:partial ? [] : task.record.repair.completed, report:summary(flow)};
+    };
     const baselineVerification = saved.verification || testRevision(workspace);
     const requireVerification = files => {
         if (!preservesVerification(workspace, files, baselineVerification)) {
@@ -136,7 +142,12 @@ export async function runRepairFlow({task, workspace, destination, assertActive,
     };
     const hasTests = workspace.some(file => isGeneratedTestFile(file.path));
     if (flow.destination !== destination) throw new Error('The approved destination changed. Review a fresh repair.');
-    if (saved.flow && !flow.staged && !saved.pending.length && (saved.completed.length || saved.history)) {
+    const stopCorrection = reason => {
+        transition('blocked',{reason,...decision({action:'stop',cause:reason},flow,task.record.repair.history)});
+        return {files:[],report:summary(flow)};
+    };
+    if (flow.pendingCorrection && !pausedCorrection) return stopCorrection('stale');
+    if (!pausedCorrection && saved.flow && !flow.staged && !saved.pending.length && (saved.completed.length || saved.history)) {
         await guard('read');
         // Recovery may have been interrupted after recording the earlier
         // candidate. Never turn reopening Review into a new provider request.
@@ -149,6 +160,41 @@ export async function runRepairFlow({task, workspace, destination, assertActive,
         const explored = new Set();
         const failedOperations = new Set();
         const rejectedKinds = new Set();
+        if (pausedCorrection) {
+            // Recheck the same bytes locally without appending a second
+            // measurement or reusing the previous turn's retry permission.
+            const {history,completed,paths,interactionPaths}=saved;
+            const last=history.attempts.at(-1);
+            const requirements={requiredInteractionPaths:interactionPaths,requiredTestRuns:[]};
+            await guard('read');
+            if (canRecover()) return stopCorrection('permission');
+            if (!budget || budget.forecast().limit) return stopCorrection('budget');
+            if (last.id!==revisionOf([task.record.id,flow.dispatch]) ||
+                history.criteria!==revisionOf(requirements) || history.tests!==testRevision(workspace) ||
+                completed.length!==paths.length || !paths.every(path=>completed.some(file=>file.path===path)) ||
+                proposalRevision(completed,requirements)!==last.candidate ||
+                workspaceRevision(history.best.files)!==workspaceRevision(completed) ||
+                revisionOf(presentationFor(task.record,last))!==revisionOf(flow.presented))
+                return stopCorrection('stale');
+            requireVerification(completed);
+            await guard('checks');
+            const result=await checked(()=>validate(cleanFiles(completed),guard,flow.dispatch));
+            await guard('read');
+            const checks=comparablePublicChecks(workspace,completed,result,history.best);
+            if (!checks || revisionOf(checks)!==flow.presented.execution ||
+                testExecutionFingerprint(result.results)!==last.suite) return stopCorrection('stale');
+            focus=focusedFailure({workspace,files:completed,results:result.results,selection,references,
+                coverageByTest:result.coverageByTest});
+            const forecast=budget.forecast();
+            if (forecast.limit) return stopCorrection('budget');
+            const restricted=paths.some(path=>isGeneratedTestFile(path) || path==='/package.json' ||
+                (path==='/SKILL.md' && !approvedMigration(saved,workspace,completed)));
+            const {baseline}=repairOptions({history,focus,restricted,forecast,denied:canRecover()});
+            if (baseline.action!=='correct' || baseline.reason) return stopCorrection('checks');
+            feedback=[recoveryFacts(flow,result.observations.filter(row=>row.origin!=='runner')),
+                strategyInstruction('correct'),behaviorFeedback(last,history.best,focus),
+                'Preserve all '+checks.filter(([,pass])=>pass).length+' passing cases.'].filter(Boolean).join('\n');
+        }
         if (flow.baseline === 'pending') {
             transition('reproduce');
             await guard('read');
@@ -189,7 +235,10 @@ export async function runRepairFlow({task, workspace, destination, assertActive,
                 throw Object.assign(new Error('The staged repair changed. Review a fresh repair.'), {pause:true});
             if (!files) {
                 const previousSend = task.record.repair.usage?.dispatch?.id;
+                waitingForRetry=!!feedback && !!saved.issueAttempt && !!flow.measured && !flow.staged &&
+                    (flow.phase==='recover' || !!flow.pendingCorrection);
                 await guard(feedback ? 'retry' : 'draftFiles');
+                waitingForRetry=false;
                 if (rankingValid && !rankingValid()) {
                     transition('paused',{reason:'stale'});
                     return finish();
@@ -198,7 +247,8 @@ export async function runRepairFlow({task, workspace, destination, assertActive,
                 const round = flow.round + 1;
                 const dispatch = revisionOf([task.record.id, round, task.record.sequence]);
                 if (feedback) {
-                    commit({...flow, dispatch, round});
+                    if (flow.pendingCorrection) transition('recover',{dispatch,round});
+                    else commit({...flow, dispatch, round});
                 } else transition('propose', {dispatch, round});
                 const base = new Map(workspace.map(file => [file.path, file]));
                 for (const file of task.record.repair.history?.best?.files || []) base.set(file.path, file);
@@ -464,7 +514,9 @@ export async function runRepairFlow({task, workspace, destination, assertActive,
                     // Keep the candidate if permission changed during validation.
                     try { await guard('retry'); }
                     catch (error) {
-                        transition('recover',{...measurements,staged:undefined},repair);
+                        waitingForRetry=!!saved.issueAttempt && error.intentionalPause;
+                        transition('recover',{...measurements,staged:undefined,
+                            ...decision(plan,measurements,history,forecast)},repair);
                         throw error;
                     }
                     try {
@@ -575,9 +627,16 @@ export async function runRepairFlow({task, workspace, destination, assertActive,
         }
         if (stopped) transition('stopped', {reason:'cancelled'});
         else if (error.intentionalPause) {
-            transition('paused',{reason:'intentional'});
+            const pendingCorrection=waitingForRetry ? flow.presented?.revision : flow.pendingCorrection;
+            if (waitingForRetry || pendingCorrection) {
+                const next={...flow,phase:'paused',reason:'intentional',pendingCorrection};
+                if (!hasPausedCorrection({...task.record.repair,flow:next})) return stopCorrection('checks');
+            }
+            transition('paused',{reason:'intentional',pendingCorrection});
             return {files:[],report:summary(flow),paused:true};
         }
+        else if (flow.pendingCorrection && (error.pause || error.code==='AI_RECOVERY_LIMIT'))
+            return stopCorrection(error.pause ? 'permission' : 'budget');
         else if (error.code === 'AI_RECOVERY_LIMIT') {
             const reason = ['context','permission'].includes(error.limit) ? error.limit : 'budget';
             transition('paused', {reason,...decision({action:'pause',cause:reason},flow,task.record.repair.history,{limit:error.limit})});

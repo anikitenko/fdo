@@ -2,6 +2,7 @@
 import {training} from '../evaluation/repairRankingReplay';
 import {correctionPrompt} from '../../src/utils/ai/gateway/repairExamples';
 import fs from 'node:fs';
+import {hasPausedCorrection} from '../../src/utils/ai/gateway/repairHistory';
 import {createRecoveryBudget} from '../../src/utils/ai/gateway/recoveryBudget';
 import {execFileSync} from 'node:child_process';
 import {extractCodexJsonEventText} from '../../src/utils/ai/codex/codexCliJson';
@@ -144,24 +145,64 @@ test('a stop during the provider request discards the response',async ()=>{
     expect(driver.validate).not.toHaveBeenCalled();
 });
 
-test('pausing after measurement retains the checked candidate without authorizing a retry',async()=>{
+test.each(['continue','stale','lost-capture','wrong-dispatch'])('measured pause at retry authorization · %s',async mode=>{
     const issueAttempt='paused-checks';
-    driver.task=openRepair(store(),ctx,{...options,issueAttempt});
+    const open=resume=>{
+        const task=openRepair(store(),ctx,{...options,issueAttempt,resume});
+        driver.task=task;
+        const state=task.record.repair;
+        driver.budget=createRecoveryBudget({adaptive:true,provider:'ollama',limits:{maxRequests:2},
+            saved:state.usage,capturedDispatch:state.capturedDispatch,resumeDraft:hasPausedCorrection(state),
+            checkpoint:usage=>task.save({usage})});
+    };
+    open();
+    driver.propose=jest.fn(({feedback})=>driver.budget.run('/logic.ts',100,async admit=>{
+        const settle=admit(100,false,{route:'a'.repeat(64),fingerprint:'b'.repeat(64)});
+        settle('response');
+        return proposal(feedback ? 16 : 13);
+    }));
+    let enter,release;
+    const waiting=new Promise(resolve=>{enter=resolve;});
+    const held=new Promise(resolve=>{release=resolve;});
     driver.authorize=async action=>{
-        if (action==='retry') throw Object.assign(new Error('Paused'),{intentionalPause:true,pause:true});
+        if (action==='retry') {
+            enter();
+            await held;
+            throw Object.assign(new Error('Paused'),{intentionalPause:true,pause:true});
+        }
         return true;
     };
-    const paused=await runRepairFlow(driver);
-    expect(paused).toMatchObject({paused:true,files:[],report:{phase:'paused',reason:'intentional'}});
-    const {history,completed}=driver.task.record.repair;
+    const running=runRepairFlow(driver);
+    await waiting;
+    const measured=driver.task.record.repair;
+    expect(measured.flow.phase).toBe('recover');
+    release();
+    expect(await running).toMatchObject({paused:true,files:[],report:{phase:'paused',reason:'intentional'}});
+    const {history,completed,usage}=driver.task.record.repair;
+    expect(history).toEqual(measured.history);
+    expect(usage).toEqual(measured.usage);
     expect(history.total).toBe(1);
     expect(completed).toEqual(proposal(13));
-    driver.task=openRepair(store(),ctx,{resume:driver.task.token,issueAttempt});
+    expect(hasPausedCorrection(driver.task.record.repair)).toBe(true);
+    open(driver.task.token);
+    if (mode==='lost-capture') driver.task.save({capturedDispatch:undefined});
+    if (mode==='wrong-dispatch') driver.task.save({flow:{...driver.task.record.repair.flow,dispatch:'a'.repeat(64)}});
+    if (mode==='stale') {
+        const validate=driver.validate;
+        driver.validate=async(...args)=>({...await validate(...args),results:rows(12)});
+    }
+    driver.authorize=async()=>true;
     const resumed=await runRepairFlow(driver);
-    expect(resumed.files).toEqual(completed);
-    expect(resumed.report.presented.candidate).toBe(history.best.candidate);
-    expect(driver.task.record.repair.history).toEqual(history);
-    expect(driver.propose).toHaveBeenCalledTimes(1);
+    if (mode==='continue') {
+        expect(resumed).toMatchObject({files:proposal(16),report:{phase:'ready',round:2}});
+        expect(driver.propose).toHaveBeenCalledTimes(2);
+        expect(driver.propose.mock.calls[1][0].workspace[0]).toEqual(completed[0]);
+        expect(driver.task.record.repair.history.total).toBe(2);
+    } else {
+        expect(resumed).toMatchObject({files:[],report:{phase:'blocked',reason:'stale'}});
+        expect(driver.task.record.repair.history).toEqual(history);
+        expect(driver.propose).toHaveBeenCalledTimes(1);
+    }
 });
 
 test('revoked retry permission pauses with measured results intact', async ()=>{

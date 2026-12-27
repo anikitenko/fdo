@@ -5,6 +5,10 @@ const {launchElectronApp, closeElectronApp} = require('./helpers/electronApp');
 // Stub the network boundary only. Exercise the real plan handler, workspace
 // owner, policy challenges, compiler, test runner, staging and issue controller.
 for (const [mode,title] of [
+    ['measured','measured retry survives redock and reload and requires explicit Resume and Apply'],
+    ['measured-denied','measured retry stops on denied authorization'],
+    ['measured-budget','measured retry stops on exhausted allowance'],
+    ['measured-stale','measured retry stops on stale workspace'],
     ['pause-confirm','intentional Pause requires fresh confirmation to retry an uncertain POST'],
     ['pause-lost','intentional Pause preserves an uncertain POST and shows the exhausted allowance on Resume'],
     ['pause','intentional Pause retains each settled draft across detached Resume and editor reload'],
@@ -67,7 +71,10 @@ for (const [mode,title] of [
                     scenario==='private' && globalThis.calls.length===1 ? 'a === 2 && b === 3 ? 5 : 0' :
                     scenario==='cycle' || (scenario.endsWith('diagnosis') && !advice) ? 'a * b + '+globalThis.calls.length : globalThis.calls.length === 1 ? 'a * b' : 'a + b') +
                     (scenario==='reject' && globalThis.calls.length > 1 ? '\nexport const outOfScope = true;' : '')});
-                const reply=scenario.startsWith('questions') && globalThis.calls.length===1 ?
+                const reply=scenario.startsWith('measured') ? JSON.stringify({path:'/logic.ts',
+                    content:(focused ? globalThis.fixtureSource.split('\n')[0] : globalThis.fixtureSource)
+                        .replace('a <= 9','a <= '+(globalThis.calls.length===1 ? 13 : 16))}) :
+                    scenario.startsWith('questions') && globalThis.calls.length===1 ?
                     JSON.stringify({developerDecisions:[
                         {question:'Which warning should the user see?',options:['Short','Detailed']},
                         {question:'Should we also update /render.tsx?',options:['Yes','No'],repairPathsByOption:[['/render.tsx'],[]]},
@@ -99,8 +106,9 @@ for (const [mode,title] of [
         await editor.waitForFunction(() => window.__editorTestApi?.getState().workspaceTreeIds.includes('/logic.ts')
             && window.__editorTestApi.getState().nodeModulesLoading === false);
         const lesson=mode.startsWith('lesson');
-        let assign;
-        if (mode.startsWith('lesson-') || ['pause-lost','pause-confirm'].includes(mode)) {
+        const measured=mode.startsWith('measured');
+        let assign,limit;
+        if (measured || mode.startsWith('lesson-') || ['pause-lost','pause-confirm'].includes(mode)) {
             const Conf=require('node:module').createRequire(require.resolve('electron-store'))('conf').default;
             const settings=new Conf({cwd:await app.evaluate(({app})=>app.getPath('userData')),
                 configName:'settings',encryptionKey:'FDO-APPLICATION'});
@@ -108,14 +116,25 @@ for (const [mode,title] of [
             assign=revision=>settings.set('ai.codexSkills',[{id:'fixture',name:'normalize',
                 description:'Synthetic guidance',enabled:true,assistantIds:[id],
                 content:'---\nname: normalize\ndescription: Synthetic guidance\n---\nRevision '+revision}]);
-            if (lesson) assign('A');
+            limit=maxRequests=>settings.set('ai.codingRecoveryLimits',{maxRequests});
+            if (measured) limit(2);
+            else if (lesson) assign('A');
             else settings.set('ai.codingRecoveryLimits',{maxRequests:mode==='pause-confirm' ? 2 : 1});
         }
         if (mode==='denied') policy.retry=false;
-        const original = await editor.evaluate(({policy,diagnosis,lesson,restore}) => {
+        const original = await editor.evaluate(({policy,diagnosis,lesson,restore,measured}) => {
             localStorage.setItem('fdo:assistant-policy:v1',JSON.stringify({retry:true,...policy}));
             const api = window.__editorTestApi;
             api.deleteFile('/SKILL.md');
+            if (measured) {
+                const source='export function add(a: number, b: number) { return a <= 9 ? a + b : 0; }\n'+api.getFileContent('/logic.ts');
+                api.createFile('/logic.ts',source);
+                api.createFile('/starter.test.ts',"import test from 'node:test';\nimport assert from 'node:assert/strict';\n"+
+                    "import {add} from './logic';\n"+Array.from({length:16},(_,i)=>
+                        "test('case "+i+"',()=>{const actual=add("+(i+1)+",1);assert.equal(actual,"+(i+2)+");});").join('\n'));
+                api.createSnapshot();
+                return source;
+            }
             if (lesson) {
                 const source='export function normalize(value: string) { return value; }\n'+api.getFileContent('/logic.ts');
                 api.createFile('/logic.ts',source);
@@ -132,7 +151,7 @@ for (const [mode,title] of [
                 (diagnosis || restore ? "\ntest('control', () => assert.equal(add(7, 0), 7));" : ''));
             api.createSnapshot();
             return source;
-        },{policy,diagnosis,lesson,restore:mode==='restore'});
+        },{policy,diagnosis,lesson,measured,restore:mode==='restore'});
         let contractPath;
         if (mode==='private' || lesson) {
             await editor.evaluate(async()=>{
@@ -153,8 +172,8 @@ for (const [mode,title] of [
         const read = () => editor.evaluate(() => window.__editorTestApi.getFileContent('/logic.ts'));
         const button = name => editor.getByRole('button',{name,exact:true}).first();
         await editor.getByRole('tab',{name:/^AI Coding Assistant/}).click({modifiers:['Shift']});
-        if (mode==='cycle' || mode==='restore' || mode==='questions-reload') {
-            await editor.getByLabel('AI Coding Assistant appearance').selectOption(mode==='cycle'?'dark':'light');
+        if (measured || mode==='cycle' || mode==='restore' || mode==='questions-reload') {
+            await editor.getByLabel('AI Coding Assistant appearance').selectOption(mode==='cycle'||mode==='measured'?'dark':'light');
         }
         await button('Issues').click();
         await button('New issue').click();
@@ -172,6 +191,15 @@ for (const [mode,title] of [
         if (mode.startsWith('questions')) await editor.evaluate(()=>{
             window.electron.aiCodingAgent.on.streamDelta(message=>{
                 if (message.type==='developer-decision') window.__questionBatch=message;
+            });
+        });
+        // Act on the actual retry challenge before the editor answers it.
+        if (measured) await editor.evaluate(()=>{
+            const off=window.electron.aiCodingAgent.on.streamDelta(message=>{
+                if (message.type!=='repair-guard' || message.action!=='retry') return;
+                off();
+                Array.from(document.querySelectorAll('[aria-label="Linked repair"] button'))
+                    .find(node=>node.offsetWidth && node.textContent.trim()==='Pause').click();
             });
         });
         await button('Confirm linked task').click();
@@ -203,6 +231,91 @@ for (const [mode,title] of [
             await expect.poll(()=>app.evaluate(()=>typeof globalThis.releaseFirstDraft),{timeout:20000}).toBe('function');
             assign('B');
             await app.evaluate(()=>globalThis.releaseFirstDraft());
+        }
+        if (measured) {
+            const card=page=>page.getByRole('region',{name:'Linked repair'});
+            const posts=()=>app.evaluate(()=>globalThis.calls.length);
+            const noReview=async()=>{
+                await expect(button('Review changes')).toHaveCount(0);
+                await expect(button('Apply proposed changes')).toHaveCount(0);
+            };
+            await expect.poll(async()=>(await issue()).status,{timeout:25000}).toBe('paused');
+            const first=await repairCheckpoint(app);
+            const {repair}=first;
+            expect(repair.flow).toMatchObject({phase:'paused',remaining:3,pendingCorrection:repair.flow.presented.revision});
+            expect(repair.history.total).toBe(1);
+            expect(repair.usage.requests).toBe(1);
+            expect(repair.history.best.files[0].content).toBe(original.replace('a <= 9','a <= 13'));
+            await expect(card(editor)).toContainText('13 of 16 tests passing');
+            expect(await read()).toBe(original);
+            expect(await version()).toBe(initial);
+            await noReview();
+            if (mode==='measured') {
+                const opened=app.waitForEvent('window');
+                await button('Open assistant window').click();
+                const companion=await opened;
+                const win=await app.browserWindow(companion);
+                await win.evaluate(window=>{
+                    window.setContentSize(720,800);
+                    window.webContents.setZoomFactor(2);
+                });
+                await expect.poll(()=>companion.evaluate(()=>window.innerWidth)).toBe(360);
+                await expect(card(companion)).toContainText('13 of 16 tests passing');
+                await expect(card(companion).getByRole('button',{name:'Resume'})).toBeEnabled();
+                expect(await card(companion).evaluate(node=>node.scrollWidth<=node.clientWidth+1)).toBe(true);
+                await companion.getByRole('button',{name:'Return to editor'}).click();
+                await editor.reload();
+                await editor.waitForFunction(()=>window.__editorTestApi?.getState().nodeModulesLoading===false);
+                await editor.getByRole('tab',{name:/^AI Coding Assistant/}).click({modifiers:['Shift']});
+                await editor.getByRole('button',{name:/Repair #1/}).first().click();
+                await expect(card(editor)).toContainText('13 of 16 tests passing');
+            }
+            if (mode==='measured-budget') limit(1);
+            if (mode==='measured-denied') await editor.evaluate(()=>{
+                const agent=window.electron.aiCodingAgent;
+                agent.on.streamDelta(({type,action,requestId,nonce})=>{
+                    if (type==='repair-guard' && action==='retry')
+                        agent.gatewayTask({op:'confirmRepairStep',requestId,nonce,valid:false});
+                });
+            });
+            const current=mode==='measured-stale' ? original+' ' : original;
+            if (current!==original) await editor.evaluate(source=>window.__editorTestApi.createFile('/logic.ts',source),current);
+            await noReview();
+            expect(await repairCheckpoint(app)).toEqual(first);
+            expect(await posts()).toBe(1);
+            initial=await version();
+            await card(editor).getByRole('button',{name:'Resume'}).press('Enter');
+            if (mode==='measured') {
+                await expect.poll(async()=>(await issue()).status,{timeout:25000}).toBe('needs_review');
+                if (!await button('Apply proposed changes').isVisible()) await button('Review changes').click();
+                await expect(button('Apply proposed changes')).toBeEnabled();
+            } else {
+                await expect(card(editor)).toContainText(/fresh brief/i,{timeout:20000});
+                await expect(button('Resume')).toHaveCount(0);
+                await noReview();
+            }
+            const final=await repairCheckpoint(app);
+            expect(final.id).toBe(first.id);
+            expect(final.repair.history.attempts[0]).toEqual(repair.history.attempts[0]);
+            expect(final.repair.usage.requests).toBe(mode==='measured'?2:1);
+            expect(await posts()).toBe(final.repair.usage.requests);
+            expect(await version()).toBe(initial);
+            expect(await read()).toBe(current);
+            if (mode==='measured') {
+                expect(final.repair.flow.phase).toBe('ready');
+                expect(final.repair.history.attempts.map(row=>row.response.id)).toEqual(
+                    [repair,final.repair].map(state=>state.usage.dispatch.id));
+                await button('Apply proposed changes').click();
+                await expect.poll(read,{timeout:20000}).toBe(original.replace('a <= 9','a <= 16'));
+                expect(await version()).toBe(initial+1);
+            } else if (mode==='measured-stale') expect(final).toEqual(first);
+            else expect(final.repair.flow.reason).toBe(mode==='measured-budget'?'budget':'permission');
+            const passed=final.repair.history.attempts.map(row=>row.executed.filter(([,ok])=>ok).length);
+            expect(passed).toEqual(mode==='measured'?[13,16]:[13]);
+            console.log('Measured retry',JSON.stringify({mode,id:first.id,sequence:[first.sequence,final.sequence],
+                revisions:[repair,final.repair].map(state=>state.flow.presented.revision),phase:final.repair.flow.phase,
+                reason:final.repair.flow.reason,passed,posts:await posts(),writes:(await version())-initial}));
+            return;
         }
         if (mode.startsWith('pause')) {
             const card=page=>page.getByRole('region',{name:'Linked repair'});

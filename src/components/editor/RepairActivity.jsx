@@ -42,7 +42,7 @@ export function RepairActivity({run,report,title,running,elapsed,applied,closed,
     const issue=run?.issueNumber;
     const action=waiting || repairAction(report,run,{applied,closed,historical,stale}) || 'Preparing a repair';
     const state=workspaceState({report,closed,applied,historical,stale:stale || run?.stale});
-    const inspect=!running && !question && !!onReview && !run?.stale;
+    const inspect=!running && !question && !!onReview && !run?.stale && !report?.pendingCorrection;
     const primary=run?.noProposal ? <FdoButton primary data-repair-execution="" onClick={onExecution}>View execution</FdoButton> :
         run?.stale ? <FdoButton primary onClick={onFresh}>Start fresh brief</FdoButton> :
         resume && onResume ? <FdoButton primary onClick={()=>onResume({reviewGuide:run.error?.kind==='guide'})}>
@@ -67,7 +67,7 @@ export function RepairActivity({run,report,title,running,elapsed,applied,closed,
             run?.error ? <FdoNotification intent={run.status === 'paused' || run.error.kind==='guide' ? 'warning' : 'danger'}>
                 {run.error.explanation} {run.error.nextStep}
             </FdoNotification> : run?.interrupted && <span>Check the saved context before resuming. Previous consent has expired.</span>}
-        {run?.noProposal && <FdoNotification intent="warning">
+        {run?.noProposal && !run.error && <FdoNotification intent="warning">
             Inspect the failed checks, then return to issue #{issue} to start a fresh brief.
         </FdoNotification>}
         {question && onAnswer && <LinkedRepairQuestion run={run} onAnswer={onAnswer}/>}

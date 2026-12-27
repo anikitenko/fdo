@@ -109,3 +109,24 @@ test('a paused staged response is distinct from an earlier discarded draft',()=>
     fireEvent.click(screen.getByRole('button',{name:'Resume'}));
     expect(onResume).toHaveBeenCalledTimes(1);
 });
+
+test('measured Pause exposes only an eligible Resume and announces the stop when focus leaves it',()=>{
+    const measured={phase:'paused',reason:'intentional',pendingCorrection:'revision',
+        decisions:[{round:1,action:'correct',observation:{passed:13,total:16}}]};
+    const paused={...run,status:'paused',progress:'Repair paused',pauseRequested:true};
+    const props={title,report:measured,onReview:jest.fn(),onExecution:jest.fn()};
+    const {rerender}=render(<RepairActivity {...props} run={paused}/>);
+    expect(screen.queryByRole('button',{name:/Review changes|Apply/})).toBeNull();
+    rerender(<RepairActivity {...props} run={paused} onResume={jest.fn()}/>);
+    const status=screen.getByRole('status');
+    expect(status).toHaveAccessibleName(/13 of 16 tests passing.*Workspace unchanged/);
+    screen.getByRole('button',{name:'Resume'}).focus();
+    rerender(<RepairActivity {...props} running run={run} onPause={jest.fn()} onStop={jest.fn()}/>);
+    expect(status).toHaveFocus();
+    rerender(<RepairActivity {...props} run={{...paused,status:'failed',noProposal:true,progress:'Correction stopped',
+        error:{explanation:'Retry permission is no longer available.',nextStep:'Start a fresh brief to continue.'}}}/>);
+    expect(status).toHaveFocus();
+    expect(status).toHaveTextContent('Correction stopped');
+    expect(screen.getByText(/Start a fresh brief/)).toBeVisible();
+    expect(screen.queryByRole('button',{name:/Resume|Review changes|Apply/})).toBeNull();
+});

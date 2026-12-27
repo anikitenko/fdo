@@ -702,6 +702,8 @@ export function createPluginIssueRepairController({
             return persist(run);
         }
         if (Number.isFinite(run.budget.maxRequests) && run.budget.requests >= run.budget.maxRequests) {
+            if (run.repairReport?.pendingCorrection)
+                return stopCorrection(run,run.repairReport,'The remaining request budget cannot cover another correction.');
             run.status = 'failed';
             run.error = {
                 kind: 'budget',
@@ -816,12 +818,40 @@ export function createPluginIssueRepairController({
         return applyEvent(run, {requestId, sequence: run.sequence, attemptId: run.attemptId, ...result}, resumingPause);
     }
 
+    const measuredPause = report => report?.reason==='intentional' && report.measured &&
+        report.remaining && !report.stagedRevision;
+
+    // Older pauses and interrupted handoffs can lack the exact host token.
+    // Keep the evidence inspectable without offering a speculative Resume.
+    function checkCorrection(run) {
+        const report=run.repairReport;
+        if (!run.noProposal && measuredPause(report) && (!report.pendingCorrection ||
+            report.pendingCorrection!==report.presented?.revision || !run.checkpointToken || !run.pending.length)) {
+            run.stale='The saved correction is incomplete. Start a fresh brief.';
+            run.progress='Checkpoint is stale';
+        }
+        return run;
+    }
+
+    // Measured partial progress belongs to execution history. It is never a
+    // proposal and cannot confer a Review token, even on an older host reply.
+    async function stopCorrection(run, report, detail) {
+        delete run.liveReport;
+        if (report) run.repairReport=report;
+        Object.assign(run,{status:'failed',noProposal:true,pauseRequested:false,writeAuthority:false,activeRequestId:null,
+            completed:[],pending:[],proposal:null,reviewToken:null,progress:'Correction stopped',
+            error:{kind:'blocked',title:'Correction stopped',explanation:detail,nextStep:'Start a fresh brief to continue.'}});
+        await recordTerminal(run,'failed','paused');
+        return persist(run);
+    }
+
     async function settlePause(run, event) {
         run.status = 'paused';
         run.activeRequestId = null;
         run.writeAuthority = false;
-        run.progress = event.repairReport?.stagedRevision
-            ? 'Repair paused. Draft saved for validation on Resume.' : 'Repair paused';
+        run.progress = event.repairReport?.pendingCorrection
+            ? 'Repair paused. Resume to recheck the draft and request a correction.'
+            : event.repairReport?.stagedRevision ? 'Repair paused. Draft saved for validation on Resume.' : 'Repair paused';
         delete run.liveReport;
         if (event.repairReport) run.repairReport = event.repairReport;
         // Preserve an actual transport error or required guide approval.
@@ -830,6 +860,7 @@ export function createPluginIssueRepairController({
             run.error = classifyRepairFailure(event);
             run.history.at(-1).label = run.error.title;
         }
+        checkCorrection(run);
         await recordTerminal(run, 'paused', 'paused');
         return persist(run);
     }
@@ -845,6 +876,15 @@ export function createPluginIssueRepairController({
             path: event.path,
             question: event.question,
         }];
+        const report=event.repairReport;
+        const correcting=run.repairReport?.pendingCorrection;
+        const incomplete = report?.remaining && report.presented && ['paused','blocked'].includes(report.phase);
+        if (!event.cancelled && !event.reconciliation && !event.paused &&
+            ((correcting && (report?.phase!=='ready' || !event.ok)) || incomplete)) {
+            const reason={budget:'The remaining request budget cannot cover another correction.',
+                permission:'Retry permission is no longer available.',stale:'The measured checks changed.'}[report?.reason];
+            return stopCorrection(run,report,reason || event.error || 'The saved measurement cannot be continued.');
+        }
         if (event.paused || event.reconciliation || (run.pauseRequested && event.cancelled))
             return settlePause(run,event);
         if (event.cancelled || run.cancelled) {
@@ -1015,7 +1055,7 @@ export function createPluginIssueRepairController({
                 // Inspecting a repair must not rewrite another window's checkpoint.
                 interruptDecision(saved);
             }
-            active = saved;
+            active = checkCorrection(saved);
             emit();
             return snapshot();
         },
@@ -1035,7 +1075,7 @@ export function createPluginIssueRepairController({
                     run.writeAuthority = false;
                     interruptDecision(run);
                 }
-                return run;
+                return checkCorrection(run);
             });
             const current = !active && (runs.find(run => run.interrupted || run.status === 'paused') ||
                 runs.find(run => ['failed', 'stopped', 'needs_review'].includes(run.status)));
@@ -1202,7 +1242,13 @@ export function createPluginIssueRepairController({
             if (latest?.attempts?.at(-1)?.status === 'completed') {
                 return {ok: false, code: 'completed', error: 'The repair already finished. Open Review for the current proposal.'};
             }
-            const reason = (issue && staleReason(active, {issue})) || staleReason(active, {issue: latest, files: currentFiles, pluginKey: nextPlugin || currentPluginKey});
+            checkCorrection(active);
+            const correction=active.repairReport?.pendingCorrection;
+            const reason = (measuredPause(active.repairReport) && active.stale) ||
+                (issue && staleReason(active, {issue})) ||
+                staleReason(active, {issue:latest, files:getFiles?.() || currentFiles, pluginKey:nextPlugin || currentPluginKey}) ||
+                (correction && (active.snapshotVersion!==getSnapshot() ||
+                    !samePolicy(active) || !active.repairPolicy?.[0]?.retry) && 'The saved correction or its permissions changed. Start a fresh brief.');
             if (reason) {
                 active.stale = reason;
                 active.progress = 'Checkpoint is stale';

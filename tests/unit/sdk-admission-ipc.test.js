@@ -575,7 +575,7 @@ const proof = ["import test from 'node:test';import assert from 'node:assert/str
     ...protectedRows.map(({name},i)=>"test('"+name+"',()=>assert.equal(add("+(i+1)+",1),"+(i+2)+"));")].join('\n');
 const requirements = {requiredInteractionPaths:[], requiredTestRuns:[]};
 
-function protectedRepair(replies, {retry=true, issueAttempt, routing, choose, direct=false, selection, target='/logic.ts'}={}) {
+function protectedRepair(replies, {retry=true, issueAttempt, routing, choose, direct=false, selection, target='/logic.ts', authorize=()=>true}={}) {
     const fix=ipcMain.handle.mock.calls.find(([channel])=>channel===AiCodingAgentChannels.FIX_CODE)[1];
     const workspaceId='protected-'+ ++sequence;
     const gateway=ipcMain.handle.mock.calls.find(([channel])=>channel===AiCodingAgentChannels.GATEWAY_TASK)[1];
@@ -585,7 +585,10 @@ function protectedRepair(replies, {retry=true, issueAttempt, routing, choose, di
             const answer=ipcMain.handle.mock.calls.find(([channel])=>channel===AiCodingAgentChannels.ANSWER_DECISION)[1];
             answer(event,{requestId:message.requestId,decisionId:message.decisionId,answers:[choose(message)]});
         }
-        if (message.type==='repair-guard') gateway({sender},{...message,op:'confirmRepairStep',valid:true});
+        if (message.type==='repair-guard') {
+            const answer=authorize(message.action);
+            gateway({sender},{...message,op:'confirmRepairStep',valid:answer===true,paused:answer==='pause'});
+        }
     }}};
     const prompt='Fix the addition function in /logic.ts. Preserve all passing tests.';
     const files=Object.entries({...publishingFixture(),'logic.ts':logic(9),'proof.test.ts':proof})
@@ -604,12 +607,12 @@ function protectedRepair(replies, {retry=true, issueAttempt, routing, choose, di
         firstReply=secondReply=JSON.stringify({path:target,lines:[content]});
         return local(url,init);
     };
-    return {saved,context,sends,command:args=>gateway(event,{...context,...args}),
-        submit:resume=>(direct ? fix : plan)(event,{...context,
+    return {saved,bytes:()=>readFileSync(file),context,sends,command:args=>gateway(event,{...context,...args}),
+        submit:(resume,extra={})=>(direct ? fix : plan)(event,{...context,
             ...(direct && {targetFilePath:target,code:selection || logic(9),language:'typescript',error:prompt}),
             requestId:'protected-'+ ++sequence,assistantId:assistant.id,
             prompt,repairPaths:[target],guardedRepair:true,routing,issueAttempt,
-            repairTask:resume ? {resume} : {request:prompt,findings:[]}})};
+            repairTask:resume ? {resume} : {request:prompt,findings:[]},...extra})};
 }
 
 // Fail the rename, after validation and fsync but before the new envelope
@@ -1178,4 +1181,88 @@ test.each(Object.entries({
     }
     expect(good.sends).toHaveLength(1);
     expect(good.saved().repair).toMatchObject({applying:true,usage:{requests:1}});
+},30000);
+
+test('duplicate Fix ranges are checked before claim and consensus inference',async()=>{
+    const peer={...assistant,id:'peer',model:'second'};
+    const routing={enabled:true,mode:'consensus',primary:destination(assistant),chain:[destination(peer)]};
+    settings.get.mockImplementation((key,fallback)=>key==='ai.coding' ? [assistant,peer] : fallback);
+    const task=protectedRepair(['16'],{direct:true,selection:'9',retry:false});
+    const line='// 9\n'+logic(9);
+    const start=line.lastIndexOf('9');
+    const file=task.context.workspaceFiles.find(f=>f.path==='/logic.ts');
+    file.content=line;
+    const invalid=[{}, {selectionStart:start-1},{selectionStart:-1},{selectionStart:3.5},
+        {selectionStart:start,code:'0'}, {selectionStart:start,routing}];
+    for (const change of invalid) {
+        const rejected=await task.submit(undefined,change);
+        expect(rejected.success).toBe(false);
+        if (change.routing) expect(rejected.error).toMatch(/unique range/);
+        expect(task.saved).toThrow(/ENOENT/);
+        expect(task.sends).toHaveLength(0);
+    }
+    const first=await task.submit(undefined,{selectionStart:start});
+    expect(first.repairReport?.phase).toBe('ready');
+    const bytes=task.bytes();
+    const {repair}=task.saved();
+    expect(repair.range).toEqual([start,start+1]);
+    expect(repair.completed).toEqual([{path:file.path,content:'// 9\n'+logic(16)}]);
+    for (const change of [...invalid,{selectionStart:start,repairTask:{resume:null}},
+        {selectionStart:start,repairTask:{resume:{...first.repairToken,sequence:0}}},
+        {selectionStart:start,snapshot:'changed'},{selectionStart:3},{selectionStart:start-1,code:' 9'},
+        {selectionStart:start,workspaceFiles:task.context.workspaceFiles.map(f=>f===file?{...f,content:line+' '}:f)}]) {
+        const rejected=await task.submit(first.repairToken,change);
+        expect(rejected.success).toBe(false);
+        expect(task.bytes()).toEqual(bytes);
+        expect(task.sends).toHaveLength(1);
+    }
+    const result=await task.submit(first.repairToken,{selectionStart:start});
+    expect(result.repairReport?.phase).toBe('ready');
+    expect(task.saved().repair.usage).toEqual(repair.usage);
+    expect(task.saved().repair.completed).toEqual(repair.completed);
+    expect(task.sends).toHaveLength(1);
+},30000);
+
+test.each(['resume','denied','budget','stale'])('measured retry authorization · %s',async mode=>{
+    let limit=2, pause=true;
+    settings.get.mockImplementation((key,fallback)=>key==='ai.codingRecoveryLimits'?{maxRequests:limit}:
+        key==='ai.coding'?[assistant]:fallback);
+    const task=protectedRepair([logic(13),logic(16)],{issueAttempt:'measured',authorize:action=>{
+        if (action!=='retry') return true;
+        if (pause) {pause=false;return 'pause';}
+        return mode!=='denied';
+    }});
+    const first=await task.submit();
+    expect(first).toMatchObject({success:false,paused:true,repairReport:{phase:'paused',reason:'intentional',remaining:3}});
+    const {repair}=task.saved();
+    expect(repair.flow.pendingCorrection).toBe(repair.flow.presented.revision);
+    expect(repair.history.best.files[0].content).toBe(logic(13));
+    expect(repair.history.attempts).toHaveLength(1);
+    expect(task.sends).toHaveLength(1);
+    const bytes=task.bytes();
+    expect((await task.submit()).success).toBe(false);
+    expect(task.bytes()).toEqual(bytes);
+    if (mode==='budget') limit=1;
+    if (mode==='stale') task.context.workspaceFiles.at(-1).content+=' ';
+    const next=await task.submit(first.repairToken);
+    const saved=task.saved().repair;
+    expect(saved.applying).toBe(false);
+    expect(saved.history.attempts[0]).toEqual(repair.history.attempts[0]);
+    if (mode==='resume') {
+        expect(next.repairReport?.phase).toBe('ready');
+        expect(saved.history.attempts.map(row=>row.executed.filter(([,pass])=>pass).length)).toEqual([13,16]);
+        expect(saved.history.attempts[1].parent).toBe(repair.history.best.id);
+        expect(saved.usage.requests).toBe(2);
+        expect(saved.history.attempts.map(row=>row.response.id)).toEqual(task.sends.map(d=>d.id));
+        expect((await task.submit(first.repairToken)).success).toBe(false);
+        expect(task.sends).toHaveLength(2);
+    } else {
+        expect(next.success).toBe(false);
+        expect(next.content).toBeUndefined();
+        if (mode==='stale') expect(task.bytes()).toEqual(bytes);
+        else expect(saved.flow).toMatchObject({phase:'blocked',reason:mode==='denied'?'permission':'budget'});
+        expect(saved.usage.requests).toBe(1);
+        expect(saved.usage.dispatch).toEqual(repair.usage.dispatch);
+        expect(task.sends).toHaveLength(1);
+    }
 },30000);

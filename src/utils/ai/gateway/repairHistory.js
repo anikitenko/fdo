@@ -24,6 +24,24 @@ export function hasPausedDraft(state) {
         sent.id === state.capturedDispatch && sent.id === state.flow.response?.id;
 }
 
+// A settled measurement can fund a forecast, never an approval. Only the
+// current improved draft may resume its own outstanding correction.
+export function hasPausedCorrection(state) {
+    const flow=state?.flow;
+    if (!state?.issueAttempt || state.direct || flow?.phase!=='paused' || flow.reason!=='intentional' ||
+        !flow.pendingCorrection || flow.staged || flow.rolledBack || !flow.remaining ||
+        state.pending.length || state.questions.length) return false;
+    const {history,usage}=state;
+    const last=history?.attempts.at(-1);
+    const step=flow.decisions?.at(-1);
+    const sent=usage?.dispatch;
+    return last?.verdict==='improved' && history.best?.id===last.id && last.id===flow.presented?.attempt &&
+        flow.pendingCorrection===flow.presented.revision && flow.measuredCandidate===last.candidate &&
+        step?.round===flow.round && step.action==='correct' && step.observation?.candidate===last.candidate &&
+        sent?.status==='completed' && sent.outcome==='response' && sent.id===state.capturedDispatch &&
+        sent.id===last.response?.id && sent.number===usage.requests;
+}
+
 const key = z.string().regex(/^[a-f0-9]{64}$/);
 const count = z.int().nonnegative();
 const checks = z.array(z.tuple([key, z.boolean()]));
