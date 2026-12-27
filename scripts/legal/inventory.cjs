@@ -201,7 +201,7 @@ function generate({root=process.cwd(), platform=process.platform, arch=process.a
     fs.copyFileSync(path.join(root,'third_party/recovered-notices.json'),path.join(output,'recovered-notices.json'));
     fs.writeFileSync(path.join(output,'THIRD_PARTY_NOTICES.txt'),notices.join('\n')+'\n');
     const bom={bomFormat:'CycloneDX',specVersion:'1.6',version:1,metadata:{component:{type:'application',name:metadata.name,version:metadata.version},properties:[{name:'fdo:source:commit',value:context.commit || 'unknown'},{name:'fdo:source:dirty',value:String(context.dirty)},{name:'fdo:coverage',value:inventory.scope}]},
-        components:inventory.packages.map(pkg=>({type:'library',name:pkg.name,version:pkg.version,'bom-ref':pkg.root,purl:`pkg:npm/${pkg.name.replace('@','%40')}@${pkg.version}`,
+        components:inventory.packages.map(pkg=>({type:'library',name:pkg.name,version:pkg.version,'bom-ref':pkg.root,purl:`pkg:npm/${pkg.name.replaceAll('@','%40')}@${pkg.version}`,
             properties:[{name:'fdo:inclusions',value:pkg.inclusions.join(',')},{name:'fdo:declared-license',value:pkg.license},{name:'fdo:package-json-sha256',value:pkg.packageJsonSha256}],
             ...(pkg.license!=='NOASSERTION' && !pkg.license.startsWith('SEE ') ? {licenses:[{license:{name:pkg.license}}]} : {})}))};
     for (const group of assets.groups) bom.components.push({type:'library',name:group.name,version:group.version,'bom-ref':'asset:'+group.id,

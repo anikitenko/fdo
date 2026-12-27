@@ -2,8 +2,7 @@ name: App UI Tests
 
 on:
   push:
-    # The Release Matrix already calls this workflow for candidate pushes.
-    branches-ignore: ['review/fdo-1.0.7']
+    branches: [main]
     paths-ignore:
       - 'website/**'
       - 'scripts/website/**'

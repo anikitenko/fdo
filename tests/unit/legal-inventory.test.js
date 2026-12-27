@@ -89,6 +89,18 @@ test('Windows-style Git checkout preserves reviewed asset and license bytes',()=
     // Confirm the checkout really exercises CRLF conversion for ordinary text.
     expect(fs.readFileSync(path.join(root,'checkout/ordinary.txt'),'utf8')).toBe('line one\r\nline two\r\n');
 });
+test.each([
+    ['plain','pkg:npm/plain@1.2.3'],
+    ['@scope/tool','pkg:npm/%40scope/tool@1.2.3'],
+    ['@scope/tool@extra@tag','pkg:npm/%40scope/tool%40extra%40tag@1.2.3'],
+])('CycloneDX encodes every @ in npm name %s but preserves the version separator',(name,purl)=>{
+    const directory='dist/main/node_modules/example';
+    write(directory+'/package.json',{name,version:'1.2.3',license:'MIT'});
+    write(directory+'/LICENSE','Example notice');
+    generate({root,platform:'darwin',arch:'arm64'});
+    const bom=JSON.parse(fs.readFileSync(path.join(root,'dist/legal/sbom.cdx.json'),'utf8'));
+    expect(bom.components.find(component=>component['bom-ref']===directory)).toMatchObject({name,version:'1.2.3',purl});
+});
 test('captures bundled dev dependencies, original notices and explicit native coverage limits',()=>{
     const {inventory,status}=generate({root,platform:'darwin',arch:'arm64'});
     expect(inventory.packages.find(p=>p.name==='fixture').inclusions).toEqual(['compiled:export-runtime','compiled:renderer']);
