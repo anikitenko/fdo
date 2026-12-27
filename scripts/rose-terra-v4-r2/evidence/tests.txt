@@ -1,0 +1,41 @@
+✔ Missing and empty preload.js fail before claim (9.594375ms)
+✔ Missing and empty assistant-preload.js fail before claim (7.383875ms)
+✔ Broken nonempty bridge fails a native read with no slot (1999.679125ms)
+✔ Exclusive claim survives interrupted execution and refuses a duplicate (9.55325ms)
+✔ Unexpected setup POST stops before transport or debit (58.354833ms)
+✔ fallback model refused before physical send (9.683708ms)
+✔ fallback endpoint refused before physical send (5.704ms)
+✔ priority refused before physical send (7.427792ms)
+✔ storage refused before physical send (4.864084ms)
+✔ explicit effort refused before physical send (5.212166ms)
+✔ output ceiling refused before physical send (5.68075ms)
+✔ UTF-8 bytes refused before physical send (5.603833ms)
+✔ message ceiling refused before physical send (4.28375ms)
+✔ private marker refused before physical send (6.690708ms)
+✔ missing evidence refused before physical send (5.026625ms)
+✔ Two pre-debits, two sends, no third POST even if requested (4.273916ms)
+✔ One microdollar short refuses second send and retains first debit (4.1135ms)
+✔ Cannot dispatch without FDO admission (5.816708ms)
+✔ Frozen task, test fixture, signed grid, Apply and close/reopen actions match the original (166.978292ms)
+✔ Live approval is pinned to this exact clean build, broker, driver, fixture and verified receipt (4290.459542ms)
+✔ A short first reservation stops locally and a failed send retains its entire debit (17.70125ms)
+✔ Final Standard tier envelope must still fit the FDO context allowance (5.428ms)
+✔ All native reports reconcile debits, approval scope and protected bytes (65.640792ms)
+✔ Keychain selector uses the fixed OpenAI account and service before transport (1.644584ms)
+✔ Synchronous, strict and bounded journal persists before the next phase and survives cleanup (849.198958ms)
+✔ Opaque factory preserves precise, keyed, pre-stop and post-cleanup evidence (1.757ms)
+✔ Native wrong-account control never reaches metadata or inference (0.438292ms)
+✔ The v4 slot is exclusive across checkout changes and leaves a synthetic v3 slot intact (10.817625ms)
+✔ Both positive mocks satisfy the identical live approval rule (0.140542ms)
+✔ Reserve covers Standard input, longest write, full output and one 10% uplift (0.089875ms)
+✔ Only the two previously verified guide hashes satisfy the shared predicate (1.699208ms)
+✔ Two ledger POSTs survive repeated snapshots, replay, omission and conflicting usage after cleanup (13.3575ms)
+✔ Revision 2 changes only the harness pins and exact guide list (1.395458ms)
+ℹ tests 33
+ℹ suites 0
+ℹ pass 33
+ℹ fail 0
+ℹ cancelled 0
+ℹ skipped 0
+ℹ todo 0
+ℹ duration_ms 7677.098917

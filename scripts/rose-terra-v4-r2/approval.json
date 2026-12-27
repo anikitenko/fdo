@@ -1,0 +1,120 @@
+{
+  "version": "rose-terra-v4",
+  "pin": {
+    "sha": "2744694d11d8960f773a57f3e78b963effb837ad",
+    "dependencies": {
+      "node": "v24.22.3",
+      "executable": "ba7073582822078d8c90bca3facacc46690bc5366fab4b815aeef9148cd6e854",
+      "npm": "11.19.1",
+      "trees": [
+        {
+          "count": 1392,
+          "manifests": "010a990e89e639cb03c45c32944b7ba9488b174f624b54063e59267fc9e19861",
+          "lock": "e0b169face5c8cc46848a56b0dd4de73af9aa78bc3116dcd150d1b1fbc49bcad"
+        },
+        {
+          "count": 1,
+          "manifests": "46882183bb73da37a912f27cc8e4f32f510a238503a95511d952f5d8f9c12b14",
+          "lock": "6f8f02127cdccb5416d1e96d107dbbaaa67cfe7157a671195f2b6d57d80f6754"
+        }
+      ]
+    },
+    "suite": "689cd666ec590df4650a07257e3b53dc5178f7fb2bdc10610600fbd0d2a2fc5f",
+    "sdk": "1.16.1",
+    "lifecycle": "fb092256e94bbb19c77477f5169d6a41a2286973f1141ea9f9f31fb462458c6d",
+    "controls": "b9f182ae4fba2fe2f2d115dbb65c035760e1ae7a679c240c5530c7622456a8d6",
+    "manifest": "fc9a0d0482d4278233dc1fa0a83e86e7320bdd6c9a1ec3facf67242fd4c5c415",
+    "build": {
+      "files": {
+        "main/index.js": {
+          "bytes": 16571366,
+          "sha256": "921b06b1c71febc54ccf2c2603ae00102dfdd9efe1b0c96b90cae2cb256902bf"
+        },
+        "main/preload.js": {
+          "bytes": 61017,
+          "sha256": "ad82205bb00319b35421443947811e30280e6399d2781d62a9db5c34d5d7252d"
+        },
+        "main/assistant-preload.js": {
+          "bytes": 216,
+          "sha256": "65ded27b2148a7465be9f4265d86e41b1b0d4a9707c3938ceb989397d787fcc1"
+        },
+        "renderer/index.html": {
+          "bytes": 2295,
+          "sha256": "762226c7d11e151f9daa01edd78807517b0fa577f6d11de505978ca216b3595d"
+        }
+      },
+      "count": 3278,
+      "tree": "b13e25251a395910e9694e988bf7be4dcf1a946b7962a7a4fb297cef7db73abe"
+    },
+    "lock": "e0b169face5c8cc46848a56b0dd4de73af9aa78bc3116dcd150d1b1fbc49bcad",
+    "driver": "e2c82c8ea936cf298a4b83452dc517505ed467233dc46bf9e89799cb15eafea2",
+    "broker": "37e20900f53529ac898211783a9b4fe5ddfe251ca0b5dc0185b2c14477a44409",
+    "preflight": "efce5702704e3afb016349bc256dbb01e567066efaf826902fe0078c94deee52",
+    "guide": "74125c41e8a1f664144623ede05c34344758c43833c349910ab6f427ae267c84",
+    "reconcile": "c4fd2341709f18c6cdcd75e501e3de196d3964eef12ab113ebdb68d1536b4ff8"
+  },
+  "provider": "openai",
+  "model": "gpt-6.1-terra",
+  "policy": {
+    "mode": "solo",
+    "checks": true,
+    "retry": true,
+    "secondary": ""
+  },
+  "limits": {
+    "host": 3,
+    "posts": 2,
+    "micros": 1000000,
+    "replyTokens": 8192,
+    "timeoutMs": 720000,
+    "activeMs": 600000,
+    "reservedTokens": 1000000
+  },
+  "route": "https://api.openai.com/v1/responses",
+  "tier": "default",
+  "store": false,
+  "effort": "model-default",
+  "attempts": 1,
+  "maximumReservedMicros": 952512,
+  "metadataGets": 8,
+  "workspace": "Rose Calculator",
+  "title": "Decimal addition loses precision",
+  "expected": "Adding 0.1 and 0.2 should display 0.3. Preserve existing functionality.",
+  "scope": "logic.ts",
+  "baselineHashes": {
+    "/index.ts": "6f190b1777d221cf6474481a4353a7a25a078b044df95d240de492090e347364",
+    "/render.tsx": "d45e6989cc5c5eda999c9ec963d0c539442f65eacd351221863351ab4844d9b2",
+    "/logic.ts": "4d06ace29491cae07bc0f6543281c989c639c8bf76e66ee399dd1f058dac955c",
+    "/styles.css": "263ba75d126ef56db6631e56561c83aebbe6bd6f1ac5cff3994a9998087c0993",
+    "/text.ts": "100ce0e033a7bef4a368a53ee4fe70a3b81c424685e662eff63892dc55b13dd9",
+    "/starter.test.ts": "e2b0a9a981bd84808cb631b14da3e9cd1cc4763de7be48aad6b79e20b1ff759d",
+    "/package.json": "b4c2345080688b7b4f81b873c020f1e3cc2ef73b6ed4fb317af70e245625f0a2",
+    "/SKILL.md": "76ba0c1c2c254677c5767c30faddc7e96e1a3f42f95775712c22bb8566cea68b",
+    "/AGENTS.md": "cc7e3640f7bb2e27cd2010949275f3898bfaa0c10ca9caf0f071ae229a0139e7",
+    "/README.md": "958c25092c0119d3eb90129e2ae00b599455fdfa87edee7deb679f0a4eea31b9",
+    "/decimal.test.ts": "ffb63f10e2e97b37160e04736e11c464c6213d4d693ff9cf9d692bc12fc82442",
+    "/palette.test.ts": "85d90928490ac7ba2270e84b971c40c6abdc266022357f61cf48a1c05a5cb496"
+  },
+  "guideFingerprint": "ca163d93bcbc5281ce65a5e332d8abac08965b9ca40528b66c2c657de8017518",
+  "contract": "93a398af6d7f3a97d192eefea53282d63b9589f1917461d2663add1dee878a8e",
+  "selector": {
+    "service": "fdo-sdk-openai-pilot",
+    "account": "openai"
+  },
+  "pricing": {
+    "standardInput": 1,
+    "cachedRead": 0.05,
+    "write30m": 1.25,
+    "write12h": 2.5,
+    "output": 5,
+    "per": 1000000,
+    "inputCeiling": 112000,
+    "outputCeiling": 8192,
+    "regionalFactor": 1.1,
+    "reserveMicros": 476256
+  },
+  "guideHashes": [
+    "f3cd0efc0828b5fd553ea19a0a7bbb30b0aee804ce3ffa1713482bbcc9cce440",
+    "bea6ab9ca01c6bae24fffaa23e85e3c369de037be4ff6d2a90fdfa0551b02d16"
+  ]
+}
