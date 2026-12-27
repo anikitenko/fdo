@@ -1,0 +1,201 @@
+[
+  {
+    "probe": "original",
+    "mode": "mock",
+    "sha256": "ce0aa725a2a6b9c78311486c24c0ac8ca715fcd6ac8e8bc4e8b5e2e39fbddb0e",
+    "build": "b13e25251a395910e9694e988bf7be4dcf1a946b7962a7a4fb297cef7db73abe",
+    "driver": "efa00ef9535daa9a5ce2b96eef92782c98d920b27fc8b11c051e388bf2e84a49",
+    "answers": [
+      "1447d96c7ee235b4f3bedaf508b09bbd4354d141abc019efa20795ca6fc81795",
+      "1447d96c7ee235b4f3bedaf508b09bbd4354d141abc019efa20795ca6fc81795"
+    ],
+    "calls": 2,
+    "wire": [
+      {
+        "dispatch": 1,
+        "bytes": 57245,
+        "model": "gpt-6.3-astra",
+        "sdk": 1,
+        "full": 1,
+        "focused": 0,
+        "decimal": 1,
+        "effort": null,
+        "sandbox": "read-only",
+        "wireSdk": true,
+        "wireRegression": true
+      },
+      {
+        "dispatch": 2,
+        "bytes": 35581,
+        "model": "gpt-6.3-astra",
+        "sdk": 1,
+        "full": 0,
+        "focused": 0,
+        "decimal": 1,
+        "effort": null,
+        "sandbox": "read-only",
+        "wireSdk": true,
+        "wireRegression": false
+      }
+    ],
+    "stop": "interrupted",
+    "restored": true,
+    "mockVerified": false,
+    "physicalInference": 0
+  },
+  {
+    "probe": "instrumented",
+    "mode": "mock",
+    "sha256": "a51a3d4699baa70a03443351c96efe49af1e733bd042c727f00f771dd7113428",
+    "build": "b13e25251a395910e9694e988bf7be4dcf1a946b7962a7a4fb297cef7db73abe",
+    "driver": "efa00ef9535daa9a5ce2b96eef92782c98d920b27fc8b11c051e388bf2e84a49",
+    "answers": [
+      "1447d96c7ee235b4f3bedaf508b09bbd4354d141abc019efa20795ca6fc81795",
+      "1447d96c7ee235b4f3bedaf508b09bbd4354d141abc019efa20795ca6fc81795"
+    ],
+    "validation": [
+      {
+        "kind": "source",
+        "path": "/logic.ts",
+        "repairAvailable": true
+      }
+    ],
+    "steps": [
+      "/logic.ts",
+      "/logic.ts"
+    ],
+    "calls": 2,
+    "wire": [
+      {
+        "dispatch": 1,
+        "bytes": 57245,
+        "model": "gpt-6.3-astra",
+        "sdk": 1,
+        "full": 1,
+        "focused": 0,
+        "decimal": 1,
+        "effort": null,
+        "sandbox": "read-only",
+        "wireSdk": true,
+        "wireRegression": true
+      },
+      {
+        "dispatch": 2,
+        "bytes": 35581,
+        "model": "gpt-6.3-astra",
+        "sdk": 1,
+        "full": 0,
+        "focused": 0,
+        "decimal": 1,
+        "effort": null,
+        "sandbox": "read-only",
+        "wireSdk": true,
+        "wireRegression": false
+      }
+    ],
+    "stop": "interrupted",
+    "restored": true,
+    "mockVerified": false,
+    "physicalInference": 0
+  },
+  {
+    "probe": "corrected",
+    "mode": "mock",
+    "sha256": "855df13c1db2a784863e47c9540469f6a31009ca52518c2e7761d2f4cb3a2e9d",
+    "build": "b13e25251a395910e9694e988bf7be4dcf1a946b7962a7a4fb297cef7db73abe",
+    "driver": "19849fd17260ea4c76dd76f0032d489f5fcf7cef7a33f62a6195a79acdf5fdbd",
+    "answers": [
+      "6a91a14fffa848cfa4869c46fe3ca04639de61e6a16f268f8adce97dc7e9fa5a",
+      "1447d96c7ee235b4f3bedaf508b09bbd4354d141abc019efa20795ca6fc81795"
+    ],
+    "validation": [],
+    "steps": [
+      "/logic.ts",
+      "/logic.ts"
+    ],
+    "observations": [
+      {
+        "broken": 0,
+        "independentFailures": 0,
+        "passed": 15,
+        "total": 17,
+        "discarded": false
+      },
+      {
+        "broken": 0,
+        "independentFailures": 0,
+        "passed": 17,
+        "total": 17,
+        "discarded": false
+      }
+    ],
+    "calls": 2,
+    "wire": [
+      {
+        "dispatch": 1,
+        "bytes": 57245,
+        "model": "gpt-6.3-astra",
+        "sdk": 1,
+        "full": 1,
+        "focused": 0,
+        "decimal": 1,
+        "effort": null,
+        "sandbox": "read-only",
+        "wireSdk": true,
+        "wireRegression": true
+      },
+      {
+        "dispatch": 2,
+        "bytes": 32096,
+        "model": "gpt-6.3-astra",
+        "sdk": 1,
+        "full": 0,
+        "focused": 1,
+        "decimal": 1,
+        "effort": null,
+        "sandbox": "read-only",
+        "wireSdk": true,
+        "wireRegression": true
+      }
+    ],
+    "stop": null,
+    "restored": true,
+    "mockVerified": true,
+    "physicalInference": 0
+  },
+  {
+    "probe": "corrected-stall",
+    "mode": "stalled",
+    "sha256": "bc85e8351927821d62a77bb2266dc3a35d5d6baf849d19f73d1733de5a099e4d",
+    "build": "b13e25251a395910e9694e988bf7be4dcf1a946b7962a7a4fb297cef7db73abe",
+    "driver": "19849fd17260ea4c76dd76f0032d489f5fcf7cef7a33f62a6195a79acdf5fdbd",
+    "answers": [
+      "b168685c2345b301470003317ac0fe92a16ef2e4dd8bd564be0b5fd153f72af1",
+      "1447d96c7ee235b4f3bedaf508b09bbd4354d141abc019efa20795ca6fc81795"
+    ],
+    "validation": [],
+    "steps": [
+      "/logic.ts"
+    ],
+    "calls": 1,
+    "wire": [
+      {
+        "dispatch": 1,
+        "bytes": 57245,
+        "model": "gpt-6.3-astra",
+        "sdk": 1,
+        "full": 1,
+        "focused": 0,
+        "decimal": 1,
+        "effort": null,
+        "sandbox": "read-only",
+        "wireSdk": true,
+        "wireRegression": true
+      }
+    ],
+    "stop": "budget",
+    "restored": true,
+    "mockVerified": false,
+    "physicalInference": 0
+  }
+]

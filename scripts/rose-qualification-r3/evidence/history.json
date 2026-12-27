@@ -1,0 +1,9 @@
+{
+  "r2Checksums": "e0ecaff27bfbe2eab9ef4a349d58e34e748abffb71d79d58a530b69096eae752",
+  "r2ChecksPassed": 31,
+  "r2AuditPassed": 20,
+  "originalManifestCompact": "abf7e3fc1c95cfdc5d976d0a77dbd705f6612528bf437a97d71db9b2eb301cb3",
+  "openrouterReport": "606ed575790d8191871de9c2b136885fd5f149c46ddd2697b208ae0ff93df605",
+  "terraV3": "315e7f78fabd571bc7976c58234b5a5fe65ce39590387a6ed21daeb28ee9dec7",
+  "terraV4R2": "cf1e8c20265e2573255a242b28e825620e545ab7142682aab9e2f72b26b20554"
+}

@@ -277,6 +277,7 @@ const rawSettings = new Store({
                                 additionalProperties: false,
                             },
                             default: {type: "boolean", default: false},
+                            reasoningEffort: {type: "string", nullable: true},
                             defaultThinkingMode: { type: "string", nullable: true },
                             createdAt: {type: "string", format: "date-time"},
                             updatedAt: {type: "string", format: "date-time"},

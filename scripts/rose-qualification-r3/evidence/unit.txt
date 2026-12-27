@@ -1,0 +1,41 @@
+PASS tests/unit/ai-coding-agent-lifecycle-diagnostics.test.js (29.702 s)
+PASS tests/unit/coding-workspace-generation.test.js (7.886 s)
+PASS tests/unit/repair-flow.test.js (8.768 s)
+PASS tests/unit/repair-attribution.test.js (9.526 s)
+PASS tests/unit/workspace-repair-scope.test.js (19.803 s)
+PASS tests/unit/independent-verification.test.js (12.001 s)
+PASS tests/unit/repair-history.test.js (7.979 s)
+PASS tests/unit/codex-repair-lifecycle.test.js
+PASS tests/unit/repair-correction-admission.test.js
+PASS tests/unit/repair-examples.test.js (7.777 s)
+PASS tests/unit/workspace-repair-revisit.test.js
+PASS tests/unit/repair-outcomes.test.js
+PASS tests/unit/plugin-issue-repair-task.test.js
+PASS tests/unit/repair-ranking.test.js
+PASS tests/unit/repair-observations.test.js
+PASS tests/unit/repair-diagnosis.test.js
+PASS tests/unit/repair-behavior.test.js
+PASS tests/unit/settings-assistant-availability.test.js
+PASS tests/unit/assistant-settings-schema.test.js
+PASS tests/unit/codex-models.test.js
+PASS tests/unit/codex-hook-runtime.test.js
+PASS tests/unit/workspace-repair-context.test.js
+PASS tests/unit/ai-recovery-budget.test.js
+PASS tests/unit/plugin-issue-repair-brief.test.js
+PASS tests/unit/codex-mcp.test.js
+PASS tests/unit/codex-cli-runtime-discovery.test.js
+PASS tests/unit/codex-skills.test.js
+PASS tests/unit/codex-context.test.js
+PASS tests/unit/codex-hooks.test.js
+PASS tests/unit/codex-cli-json.test.js
+PASS tests/unit/codex-skill-disclosure.test.js
+PASS tests/unit/codex-model-verification.test.js
+PASS tests/unit/codex-cli-json-mode-preference.test.js
+PASS tests/unit/refresh-codex-runtime.test.js
+PASS tests/unit/codex-cli-retry-policy.test.js
+PASS tests/unit/ai-coding-agent-codex-heartbeat.test.js
+PASS tests/unit/ai-test-repair-progress.test.js
+Test Suites: 37 passed, 37 total
+Tests:       936 passed, 936 total
+Snapshots:   0 total
+Time:        122.502 s

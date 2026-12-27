@@ -141,6 +141,7 @@ async function detectExecCapabilities(command = "", baseArgs = []) {
         supportsAskForApproval: /--ask-for-approval\b/.test(helpText),
         supportsSandbox: /--sandbox\b/.test(helpText),
         supportsSkipGitRepoCheck: /--skip-git-repo-check\b/.test(helpText),
+        supportsEffort: /^\s*(?:-\w,\s*)?--effort(?:\s|=|$)/m.test(helpText),
         supportsModel: /--model\b/.test(helpText),
         supportsImage: /--image\b/.test(helpText),
         supportsLastMessage: /--output-last-message\b/.test(helpText),

@@ -13,7 +13,7 @@ import {listOpenCodeModels, inspectOpenCodeModel} from "../utils/ai/providers/op
 import {listOpenRouterModels, inspectOpenRouterModel} from "../utils/ai/providers/openRouterProvider.cjs";
 import {listBedrockModels} from "../utils/ai/providers/bedrock";
 import {reserveLiveAiTestRequest} from "../utils/ai/testing/liveAiTestBudget";
-import {listCodexModels} from "../utils/ai/codex/codexModels";
+import {listCodexModels, codexEffort, codexModelArgs} from "../utils/ai/codex/codexModels";
 import {discoverAssistantInputCapabilities} from './assistantInputCapabilities';
 import {assistantInputCapabilities} from '../utils/ai/assistant/aiAssistantInputCapabilities';
 import {refreshCodexRuntime} from "../utils/ai/codex/refreshCodexRuntime";
@@ -507,6 +507,12 @@ export function registerSettingsHandlers() {
         } else {
             delete data.firstResponseTimeoutMs;
         }
+        if (data.provider === 'codex-cli') {
+            const effort = codexEffort(data);
+            if (effort) data.reasoningEffort = effort;
+            // An omitted preference preserves the configured value on upsert.
+            // Only the explicit CLI-default selection sends null.
+        } else delete data.reasoningEffort;
         data.defaultThinkingMode = ["auto", "on", "off"].includes(String(data?.defaultThinkingMode || "").toLowerCase())
             ? String(data.defaultThinkingMode).toLowerCase()
             : "auto";
@@ -557,12 +563,13 @@ export function registerSettingsHandlers() {
                         //noinspection ExceptionCaughtLocallyJS
                         throw new Error(`Model ${data.model || '(empty)'} is not in this Codex runtime's selectable catalog. Reload the model list and select an offered model.`);
                     }
+                    if (data.reasoningEffort) codexModelArgs(invocation, data, models);
                 }
             } catch (error) {
                 throw new Error(`Codex CLI verification failed. ${error?.message || error}`);
             }
             data.apiKey = "";
-            data.model = data.model || "gpt-5-codex";
+            if (!data.model) throw new Error('Select a Codex model.');
         } else if (data.provider === "opencode") {
             if (data.purpose !== "coding") {
                 throw new Error("OpenCode Zen is currently supported for Coding Assistant purpose.");
@@ -621,6 +628,7 @@ export function registerSettingsHandlers() {
                 }
             }
             list[i] = { ...list[i], ...cleanData, updatedAt: now };
+            if (previous.provider === 'codex-cli' && data.provider !== 'codex-cli') delete list[i].reasoningEffort;
             if (data.provider !== "cloudflare") delete list[i].accountId;
             if (data.provider !== "ollama") {
                 delete list[i].baseUrl;

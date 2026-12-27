@@ -271,3 +271,29 @@ export function extractCodexFailure(stdout = "", stderr = "") {
         .filter(line => !/^Reading (?:additional input|prompt) from stdin\.{3}\s*$/i.test(line.trim()))
         .join("\n").trim();
 }
+
+// A CLI process can contain multiple service calls. Only terminal turn
+// telemetry belongs to its usage receipt. Never sum repeated snapshots.
+export function createCodexTurnReceipt() {
+    const usage = {};
+    const conflicts = new Set();
+    let failed = false;
+    return {
+        read(line) {
+            let event;
+            try { event = JSON.parse(stripAnsi(line)); } catch { return; }
+            if (!['turn.completed', 'turn.failed'].includes(event?.type)) return;
+            failed ||= event.type === 'turn.failed';
+            for (const field of ['input_tokens', 'output_tokens', 'total_tokens', 'cached_input_tokens', 'reasoning_tokens', 'cache_write_tokens']) {
+                const count = event.usage?.[field];
+                if (!Number.isSafeInteger(count) || count < 0 || conflicts.has(field)) continue;
+                if (usage[field] != null && usage[field] !== count) {
+                    conflicts.add(field);
+                    delete usage[field];
+                } else usage[field] = count;
+            }
+        },
+        get failed() { return failed; },
+        get usage() { return {...usage}; },
+    };
+}

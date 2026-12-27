@@ -24,6 +24,8 @@ test.each(['supported', 'unsupported', 'unknown'])('persists discovered image su
 
 test('accepts CLI integration limits and discovery fallbacks without a timestamp', () => {
     const cli = {...assistant, provider: 'codex-cli'};
+    expect(validate({...cli, reasoningEffort: 'medium'})).toBe(true);
+    expect(validate({...cli, reasoningEffort: 1})).toBe(false);
     expect(validate({...cli, inputCapabilities: assistantInputCapabilities(cli)})).toBe(true);
     expect(validate({...assistant, inputCapabilities: assistantInputCapabilities(assistant)})).toBe(true);
     expect(validate(assistant)).toBe(true);

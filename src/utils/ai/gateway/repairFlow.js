@@ -487,6 +487,7 @@ export async function runRepairFlow({task, onAttribution, workspace, destination
                         return finish();
                     }
                 }
+                if (!measurements.rolledBack) attribution?.presented(measurements.presented, flow.stagedRevision);
                 transition('ready', {...measurements, staged:undefined,
                     ...decision({action:'review',cause:'passed'},measurements,history)}, repair);
                 return finish();

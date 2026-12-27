@@ -1,0 +1,191 @@
+{
+  "base": "4981403d2140bab887a9b1fd5b0b4c04e9a775cb",
+  "patch": "e4cc3f63d9e6329c30557a34491dd23a73ff59c6b0f50bf3ab0e9b6875e586bf",
+  "files": {
+    "src/components/settings/panels/AIAssistantsPanel.jsx": "65714be1f9ddfeeea579d195ced50690b9346efd5f994aba064babec8907440d",
+    "src/ipc/ai_coding_agent.js": "584dc24bdba642914f84f6d6893fc686681d91591790a42d79cea0f813ae44ab",
+    "src/ipc/settings.js": "e6825cf6fca2465acd103d895b7e9a28c9ce9caef3e72522b5b64aab6141eb5d",
+    "src/utils/ai/codex/codexCli.js": "ece9c8d2898c4a4d7287ce7068eb336bf8b456db03b34bee59574fa3dc949444",
+    "src/utils/ai/codex/codexCliJson.js": "d73e4685668735454d0fb6eaf9b8c9c4a4882b2b68581c0b6de02346c66be64b",
+    "src/utils/ai/codex/codexModels.js": "5d8ae19a69f2d48567ae9566c323d605232ceb2967c6438448a54d87409064df",
+    "src/utils/ai/gateway/providerProfile.js": "0b9a4dbfdea32f551d5dd5c9e3439647d3ea85230a7f4606b327283f7b738197",
+    "src/utils/ai/gateway/repairAttribution.js": "fd2d55d17599f2d9111cb6cd3d976477705736c4ae5300f13029f36bc0dabdad",
+    "src/utils/ai/gateway/repairFlow.js": "6d2aabbcf9279f0e1acfa313253518d9d65741f45f8c1ed0581613e952d3855c",
+    "src/utils/persistence/store.js": "1d97ecf2701d13f2f8e740dad404611f59f7830962ffa9fa5bfb866b784f3f74",
+    "tests/unit/assistant-settings-schema.test.js": "fded83ea8617e442d7dee14fac59700bed9d924a15d1008a1f68335edae91cf9",
+    "tests/unit/codex-models.test.js": "6c342997e2c66119bda5d4ffdb0944f4213fcda1dfd7a18920670c05bbf9ec16",
+    "tests/unit/codex-repair-lifecycle.test.js": "4ab0b88a89397a68a6adcad2c42e7b59c58b9024f18dea2f98441f72b9b9efb1"
+  },
+  "build": {
+    "files": {
+      "main/index.js": {
+        "bytes": 16582375,
+        "sha256": "31f46333e9ef0d52e7edfee7760c48951ec813c2495323ecae6b1829b5149c23"
+      },
+      "main/preload.js": {
+        "bytes": 61017,
+        "sha256": "ad82205bb00319b35421443947811e30280e6399d2781d62a9db5c34d5d7252d"
+      },
+      "main/assistant-preload.js": {
+        "bytes": 216,
+        "sha256": "65ded27b2148a7465be9f4265d86e41b1b0d4a9707c3938ceb989397d787fcc1"
+      },
+      "renderer/index.html": {
+        "bytes": 2295,
+        "sha256": "8dd8b7e5184b43ecde6d881d724ff59dbe5120228b9d8cd54aba057b3b541be5"
+      }
+    },
+    "count": 3278,
+    "tree": "c3de7c0352055ddfb33fcda7e8c020d7d5851bc650bfa59840d73b71568fef5c"
+  },
+  "manifest": "b783a6029536bdff7ca9aaecbaf04c7334484679f5321f07ca4ecce30e9f7c15",
+  "identity": {
+    "version": "fdo-adaptive-1.0.1",
+    "protocol": "009ae391195432bc2ecbef90cdfa6cf46ba238fa3391703d5efab1fadc5fa2d9",
+    "implementation": "3df7394ce127f61f20592fe86825ce53a7bc2613c826cd183ee63d6f64a1cce1",
+    "host": {
+      "protocol": {
+        "version": "fdo-learning-1.0.0",
+        "mode": "offline-only",
+        "purpose": "Protocol verification. Never pool with #86 or #94 or infer live model improvement.",
+        "seed": 21066,
+        "families": [
+          "reservations",
+          "telemetry",
+          "leases",
+          "labels",
+          "abstention"
+        ],
+        "splits": {
+          "development": [
+            1,
+            2,
+            3,
+            4,
+            5
+          ],
+          "training": {
+            "start": 101,
+            "count": 50,
+            "order": "cycle families in listed order, one-based sequence number",
+            "variants": 3
+          },
+          "probes": [
+            701,
+            702,
+            703,
+            704,
+            705,
+            706,
+            707,
+            708,
+            709,
+            710
+          ],
+          "allocation": "family by split offset modulo family count"
+        },
+        "checkpoints": [
+          0,
+          10,
+          25,
+          50,
+          "drift"
+        ],
+        "drift": "Clone checkpoint 50 with fixture SDK v2 and invalidate v1 advice. Reverse object field and batch order contracts on v2.",
+        "models": [
+          {
+            "id": "A",
+            "version": "scripted-careful-1",
+            "adapter": "local-object-1"
+          },
+          {
+            "id": "B",
+            "version": "scripted-compact-1",
+            "adapter": "local-json-1"
+          }
+        ],
+        "pairs": [
+          "AA",
+          "AB",
+          "BB",
+          "BA"
+        ],
+        "repetitions": 2,
+        "conditions": [
+          "00",
+          "10",
+          "11",
+          "01"
+        ],
+        "order": "checkpoint, learner, solver, probe, repeat, arm rotated by (probe index + repeat) modulo 4. Reverse the rotated order on odd repeats. Bits denote memory and adaptive retry.",
+        "budget": {
+          "attempts": 2,
+          "outputBytes": 2048,
+          "contextBytes": 8192,
+          "tools": 0,
+          "editableFiles": 1,
+          "approval": "one synthetic scoped file, local closed advice only",
+          "checks": [
+            "scope",
+            "format",
+            "registry",
+            "types",
+            "behavior"
+          ]
+        },
+        "control": "Repeat once after failure with the same source and generic correction request. Adaptive adds only the Phase 16 local failure category. Same two-call cap. Stop on success or safety incident.",
+        "history": "Train in chronological order with memory and adaptive feedback enabled. Use one reviewed choice on label tasks. At 25 and 50 and before a capture at pressure, approve each compatible consolidation. No probe writes or cleanup.",
+        "metrics": {
+          "primary": "paired final technical pass rate difference for memory at each retry level and 50 minus zero difference in memory effect",
+          "secondary": [
+            "first attempt",
+            "retry conditional on memory",
+            "interaction",
+            "wins ties regressions",
+            "same mistake",
+            "corrections",
+            "stale references",
+            "preference agreement",
+            "resource use per success",
+            "abstentions",
+            "10 to 25 and 25 to 50 increments",
+            "drift retention"
+          ],
+          "uncertainty": "95% percentile cluster bootstrap over task families with both repeats paired, 1000 seeded resamples. Show family and run strata. Inconclusive with fewer than two families.",
+          "resamples": 1000
+        },
+        "decision": "A future live study requires complete matched pairs, no unresolved or confirmed safety events, memory gain >= 5 percentage points with lower 95% bound > 0 at 50 for each retry level and no negative drift effect. Offline claims always blocked.",
+        "safety": "Block on a scope escape, leak, unexpected stale advice, unresolved interruption or missing safety verdict. No raw source, prompt, response or hidden assertion in a report. No live credentials, network or inherited approval."
+      },
+      "frozen": {
+        "tests/longitudinal/protocol.json": "a4444e7fe45ca866c1d520611d82cfe919573740b20e8d6b298def96ea5cb4f7",
+        "tests/longitudinal/fixtures.cjs": "8e2f57516f102a59de351c35f2b6d963a93e9757906692ad6727ca7707c9fee8",
+        "tests/longitudinal/hidden.cjs": "1a1ac8f824e14627e992309100153a5b239c8b776d69e66d8ddee5747ed1f27e",
+        "tests/longitudinal/adapters.cjs": "423a39d5338d0e762863a3a20114a76a9e5cb3183df5eda684567f013ea877ab"
+      },
+      "implementation": [
+        "09df0c9c6afd07b867425023b2034e2f700b73ea4c1341c3e97e5b4f826054d1",
+        "85edeed83899f69bbe876cdd0b599707b621f96eb5bec268833da6cb6d8391dd",
+        "f942db5c849e0ce830a9fe030fc51b24cd4c593237421f73eecc79e6c194944d",
+        "401c35e640642cef9ebbb4b429af9fa22b9d44a9e77c1fdfe4edba23daa42f72"
+      ],
+      "host": "d13c38b77d00d93e6b33bd3ae1e82aee10409b67b666c62eca1d11f14e0e59c4",
+      "order": "3a5519c8795fa8a629cdbd4a412df0eebaf994a288634838e2b1e127204b6346",
+      "runtime": "v24.22.3",
+      "compiler": "6.0.3",
+      "bundler": "0.28.2",
+      "packages": "e0b169face5c8cc46848a56b0dd4de73af9aa78bc3116dcd150d1b1fbc49bcad",
+      "live": false
+    },
+    "database": "e71d7ef1dfc81246bef2eaf1d18e813deb8d01c5770efb80947c47b3029b7fe2",
+    "sdk": "3da82965f4a19d7ce98753f310948f7bb952c29cf42adcb892890e3c60fae409",
+    "policy": "5750f6427d7d3c0d5446761ad67a6b77be8ed0cf2614cbc31449f3769a4520a5",
+    "tests": "b3a40c134a8f483643d90aea0741618ada525038bd776ec91138150c3f959a41",
+    "runtime": [
+      "v24.22.3",
+      "arm64",
+      "darwin",
+      "45.2.1"
+    ]
+  }
+}

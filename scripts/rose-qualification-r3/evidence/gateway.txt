@@ -1,0 +1,21 @@
+PASS tests/components/AIAssistantsPanel.ollama.test.jsx (16.961 s)
+PASS tests/unit/native-provider-contracts.test.js (6.682 s)
+PASS tests/unit/live-ai-test-budget.test.js
+PASS tests/components/AIAssistantsPanel.codex-cli.test.jsx
+PASS tests/unit/ai-gateway-tasks.test.js
+PASS tests/unit/ai-gateway.test.js
+PASS tests/unit/protected-verification.test.js
+PASS tests/unit/numeric-verification.test.js
+PASS tests/unit/plugin-issue-verification.test.js
+PASS tests/unit/ai-billing.test.js
+PASS tests/unit/ai-coding-transient-recovery.test.js
+PASS tests/unit/ai-gateway-metrics.test.js
+PASS tests/unit/ai-coding-output-recovery.test.js
+PASS tests/unit/ai-coding-agent-plugin-scope.test.js
+PASS tests/unit/ai-coding-agent-timeouts.test.js
+PASS tests/unit/ai-coding-agent-issue-scope.test.js
+PASS tests/unit/live-ai-lifecycle.test.js
+Test Suites: 17 passed, 17 total
+Tests:       530 passed, 530 total
+Snapshots:   0 total
+Time:        39.858 s

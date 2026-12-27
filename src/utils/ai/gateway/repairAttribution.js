@@ -6,7 +6,13 @@ import { z } from 'zod';
 const id = z.string().regex(/^[a-f0-9]{32}$/);
 const count = z.int().nonnegative();
 const role = z.enum(['test', 'helper', 'oracle', 'subject', 'ambiguous', 'absent']);
-const origin = z.enum(['provider', 'host-migration', 'mechanical-normalization', 'local-synthesis', 'unknown']);
+const origin = z.enum([
+    'provider',
+    'host-migration',
+    'mechanical-normalization',
+    'local-synthesis',
+    'unknown',
+]);
 const tokens = count.nullable();
 const usage = z.strictObject({
     dispatch: count,
@@ -22,6 +28,7 @@ const file = z.strictObject({
     approvedIndex: count.nullable(),
     origin,
     restored: z.boolean().optional(),
+    launch: z.uuid().optional(),
     fragment: id.optional(),
     decoded: id.optional(),
     normalized: id.optional(),
@@ -80,6 +87,20 @@ export const repairAttributionSchema = z.strictObject({
         })
         .optional(),
     responses: z.array(usage).max(12),
+    // An exec receipt does not establish physical inference or model identity.
+    launches: z
+        .array(
+            usage.extend({
+                id: z.uuid(),
+                status: z.enum(['launched', 'completed', 'interrupted']),
+                review: z
+                    .string()
+                    .regex(/^[a-f0-9]{64}$/)
+                    .optional(),
+            }),
+        )
+        .max(12)
+        .optional(),
 });
 
 const valid = (n) => (Number.isSafeInteger(n) && n >= 0 ? n : null);
@@ -134,6 +155,7 @@ export const startAttribution = observe((task, notify) => {
                 expected: data.expected,
                 revisions: [],
                 responses: data.responses,
+                launches: data.launches,
             };
         }
     };
@@ -168,16 +190,100 @@ export const startAttribution = observe((task, notify) => {
                 expected: state().paths.length,
                 revisions: [],
                 responses: data?.responses || [],
+                launches: data?.launches,
             };
+        },
+        launched() {
+            const sent = state().usage?.dispatch;
+            if (
+                !data ||
+                !sent ||
+                sent.status !== 'pending' ||
+                !sent.number ||
+                data.launches?.some((l) => l.id === sent.id || l.dispatch === sent.number)
+            )
+                return;
+            fresh();
+            data.dispatch = sent.number;
+            data.launches = [
+                ...(data.launches || []),
+                {
+                    id: sent.id,
+                    dispatch: sent.number,
+                    status: 'launched',
+                    ...responseUsage(),
+                },
+            ].slice(-12);
+            const snapshot = observer.snapshot();
+            task.save({ attribution: snapshot });
+            emit(snapshot);
+            return sent.id;
+        },
+        ended(id, value) {
+            const sent = state().usage?.dispatch;
+            const launch = data?.launches?.find((l) => l.id === id);
+            if (!launch || launch.status !== 'launched' || sent?.id !== id || sent.number !== launch.dispatch)
+                return;
+            const accepted = sent.status === 'completed' && sent.outcome === 'response';
+            Object.assign(launch, responseUsage(value), { status: accepted ? 'completed' : 'interrupted' });
+            if (accepted) observer.completed(value);
+            const snapshot = observer.snapshot();
+            task.save({ attribution: snapshot });
+            emit(snapshot);
+        },
+        presented(presentation, stagedRevision) {
+            const response = presentation?.response;
+            if (!response || response.revision !== stagedRevision || data?.epoch !== epoch) return;
+            const launch = data.launches?.find((l) => l.id === response.id && l.dispatch === data.dispatch);
+            if (
+                launch?.status !== 'completed' ||
+                !data.baselineMatch ||
+                !data.mergedMatch ||
+                data.rejection ||
+                data.expected !== data.received ||
+                data.received !== data.revisions.length
+            )
+                return;
+            const sources = data.revisions.filter((r) => state().paths[r.approvedIndex] !== '/SKILL.md');
+            if (
+                sources.some((r) => r.launch === launch.id) &&
+                sources.every(
+                    (r) =>
+                        r.approvedIndex != null &&
+                        r.launch &&
+                        r.origin === 'provider' &&
+                        r.decoded &&
+                        !r.restored &&
+                        !r.local &&
+                        r.decoded === r.normalized &&
+                        r.normalized === r.staged,
+                )
+            )
+                launch.review ??= presentation.revision;
         },
         completed(value) {
             delete data.rejection;
             data.dispatch = state().usage?.dispatch?.number || (data.responses.at(-1)?.dispatch || 0) + 1;
-            data.responses = [...data.responses, { dispatch: data.dispatch, ...responseUsage(value) }].slice(-12);
+            if (data.responses.some((r) => r.dispatch === data.dispatch)) return;
+            data.responses = [...data.responses, { dispatch: data.dispatch, ...responseUsage(value) }].slice(
+                -12,
+            );
         },
         decoded(path, content, migration = false) {
             const item = row(path);
             delete item.restored;
+            delete item.launch;
+            const sent = state().usage?.dispatch;
+            if (
+                !migration &&
+                sent?.step === path &&
+                sent.status === 'completed' &&
+                sent.outcome === 'response' &&
+                data.launches?.some(
+                    (l) => l.id === sent.id && l.dispatch === data.dispatch && l.status === 'completed',
+                )
+            )
+                item.launch = sent.id;
             item.origin = migration ? 'host-migration' : 'provider';
             item.decoded = tag('content', content);
             delete item.normalized;
@@ -192,6 +298,7 @@ export const startAttribution = observe((task, notify) => {
         },
         restored(path, content, normalized) {
             const item = row(path);
+            delete item.launch;
             item.restored = true;
             item.decoded = tag('content', content);
             item.normalized = tag('content', normalized);

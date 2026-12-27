@@ -61,3 +61,10 @@ test('rejects invalid and empty responses', async () => {
     reply(2, {data: []});
     await expect(pending).rejects.toThrow('no selectable models');
 });
+
+test('exposes only advertised effort IDs from the selected model', async () => {
+    const pending = listCodexModels({command:'/codex'});
+    reply(1, {});
+    reply(2, {data:[{model:'sample',supportedReasoningEfforts:[{reasoningEffort:'medium'}, {reasoningEffort:'--invalid'}]}]});
+    await expect(pending).resolves.toEqual([expect.objectContaining({value:'sample',efforts:['medium']})]);
+});

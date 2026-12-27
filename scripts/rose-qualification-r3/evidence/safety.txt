@@ -1,0 +1,41 @@
+PASS tests/components/editor/AiCodingAgentPanel.test.jsx (104.879 s)
+PASS tests/components/AIAssistantsPanel.ollama.test.jsx (6.524 s)
+PASS tests/unit/coding-workspace-generation.test.js (14.183 s)
+PASS tests/unit/native-provider-contracts.test.js (8.492 s)
+PASS tests/unit/provider-structured-output.test.js
+PASS tests/unit/live-ai-test-budget.test.js
+PASS tests/unit/cloudflare-structured-output.test.js
+PASS tests/unit/anthropic-provider-policy.test.js
+PASS tests/components/AiUsagePopover.test.jsx
+PASS tests/unit/ai-provider-client.test.js
+PASS tests/unit/live-ai-lifecycle.test.js
+PASS tests/unit/ai-coding-agent-issue-scope.test.js
+PASS tests/unit/ai-coding-agent-timeouts.test.js
+PASS tests/unit/ollama-provider.test.js
+PASS tests/unit/generated-workspace-imports.test.js (5.2 s)
+PASS tests/unit/bedrock-provider.test.js
+PASS tests/unit/openrouter-provider.test.js
+PASS tests/unit/ai-coding-agent-plugin-scope.test.js
+PASS tests/unit/coding-llm-stream.test.js
+PASS tests/unit/ai-coding-output-recovery.test.js
+PASS tests/unit/ai-billing.test.js
+PASS tests/unit/stdio-errors.test.js
+PASS tests/unit/workspace-type-import-repair.test.js
+PASS tests/unit/ai-coding-transient-recovery.test.js
+PASS tests/unit/live-ai-transport-log.test.js
+PASS tests/unit/coding-ollama-stream.test.js
+PASS tests/unit/coding-first-content-deadline.test.js
+PASS tests/unit/gemini-provider.test.js
+PASS tests/unit/opencode-provider.test.js
+PASS tests/unit/ai-model-capabilities.test.js
+PASS tests/unit/coding-llm-request.test.js
+PASS tests/unit/workspace-css-composition.test.js
+PASS tests/unit/generated-module-exports.test.js
+PASS tests/unit/cloudflare-provider.test.js
+PASS tests/unit/live-ai-reliability.test.js
+PASS tests/unit/ipc-reply-target.test.js
+PASS tests/unit/retired-providers.test.js
+Test Suites: 37 passed, 37 total
+Tests:       1368 passed, 1368 total
+Snapshots:   0 total
+Time:        167.205 s

@@ -8,7 +8,8 @@ const minimum = (...values) => Math.min(...values.map(Number).filter(n => Number
 // Consent pins the configured destination, not metadata timestamps that can
 // change during routine assistant status updates. Never serialize credentials.
 export const destination = a => JSON.stringify([a.id, a.provider, a.model, a.baseUrl, a.accountId,
-    a.ollamaOpenAICompatible, a.awsRegion, a.awsProfile]);
+    a.ollamaOpenAICompatible, a.awsRegion, a.awsProfile,
+    ...(a.provider === 'codex-cli' && a.reasoningEffort ? [a.reasoningEffort] : [])]);
 export const modelKey = a => JSON.stringify([a.provider, a.model, providerProfile(a).endpoint, a.accountId, a.awsRegion, a.awsProfile]);
 
 export function providerProfile(a) {

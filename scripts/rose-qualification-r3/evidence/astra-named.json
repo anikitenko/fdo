@@ -1,0 +1,894 @@
+{
+  "sha256": "6fbfee1c3a49bdfde490fc1e5c08e6f9c47a987d79f59beada18e16adf8666dc",
+  "report": {
+    "model": "gpt-6.3-astra",
+    "provider": "codex-cli",
+    "window": "editor",
+    "version": "rose-qualification-r3-offline",
+    "setupSlots": 0,
+    "physicalInference": 0,
+    "base": "4981403d2140bab887a9b1fd5b0b4c04e9a775cb",
+    "patch": "e4cc3f63d9e6329c30557a34491dd23a73ff59c6b0f50bf3ab0e9b6875e586bf",
+    "mode": "named",
+    "stages": [
+      "Configured",
+      "Baseline",
+      "Private preview",
+      "Suite activated",
+      "Automatic selection 1",
+      "Confirmed 1",
+      "Waiting 1",
+      "Host open/pending/1",
+      "Host in_progress/running/1",
+      "Host paused/failed/1",
+      "SDK preflight 1",
+      "Host in_progress/running/1",
+      "Host needs_review/completed/1",
+      "Proposal observed",
+      "Staged 1",
+      "Review",
+      "Apply approved",
+      "Applied and independently checked",
+      "Verified and closed",
+      "Reopened with historical evidence",
+      "Finished"
+    ],
+    "rendererErrors": 0,
+    "success": false,
+    "help": 0,
+    "cost": null,
+    "manifest": "b783a6029536bdff7ca9aaecbaf04c7334484679f5321f07ca4ecce30e9f7c15",
+    "implementation": "3df7394ce127f61f20592fe86825ce53a7bc2613c826cd183ee63d6f64a1cce1",
+    "protocol": "009ae391195432bc2ecbef90cdfa6cf46ba238fa3391703d5efab1fadc5fa2d9",
+    "pin": {
+      "sha": "4981403d2140bab887a9b1fd5b0b4c04e9a775cb",
+      "dependencies": {
+        "node": "v24.22.3",
+        "executable": "ba7073582822078d8c90bca3facacc46690bc5366fab4b815aeef9148cd6e854",
+        "npm": "11.19.1",
+        "trees": [
+          {
+            "count": 1392,
+            "manifests": "010a990e89e639cb03c45c32944b7ba9488b174f624b54063e59267fc9e19861",
+            "lock": "e0b169face5c8cc46848a56b0dd4de73af9aa78bc3116dcd150d1b1fbc49bcad"
+          },
+          {
+            "count": 1,
+            "manifests": "46882183bb73da37a912f27cc8e4f32f510a238503a95511d952f5d8f9c12b14",
+            "lock": "6f8f02127cdccb5416d1e96d107dbbaaa67cfe7157a671195f2b6d57d80f6754"
+          }
+        ]
+      },
+      "suite": "689cd666ec590df4650a07257e3b53dc5178f7fb2bdc10610600fbd0d2a2fc5f",
+      "sdk": "1.16.1",
+      "lifecycle": "fb092256e94bbb19c77477f5169d6a41a2286973f1141ea9f9f31fb462458c6d",
+      "controls": "b9f182ae4fba2fe2f2d115dbb65c035760e1ae7a679c240c5530c7622456a8d6",
+      "manifest": "b783a6029536bdff7ca9aaecbaf04c7334484679f5321f07ca4ecce30e9f7c15",
+      "build": {
+        "files": {
+          "main/index.js": {
+            "bytes": 16582375,
+            "sha256": "31f46333e9ef0d52e7edfee7760c48951ec813c2495323ecae6b1829b5149c23"
+          },
+          "main/preload.js": {
+            "bytes": 61017,
+            "sha256": "ad82205bb00319b35421443947811e30280e6399d2781d62a9db5c34d5d7252d"
+          },
+          "main/assistant-preload.js": {
+            "bytes": 216,
+            "sha256": "65ded27b2148a7465be9f4265d86e41b1b0d4a9707c3938ceb989397d787fcc1"
+          },
+          "renderer/index.html": {
+            "bytes": 2295,
+            "sha256": "8dd8b7e5184b43ecde6d881d724ff59dbe5120228b9d8cd54aba057b3b541be5"
+          }
+        },
+        "count": 3278,
+        "tree": "c3de7c0352055ddfb33fcda7e8c020d7d5851bc650bfa59840d73b71568fef5c"
+      },
+      "lock": "e0b169face5c8cc46848a56b0dd4de73af9aa78bc3116dcd150d1b1fbc49bcad",
+      "guide": "74125c41e8a1f664144623ede05c34344758c43833c349910ab6f427ae267c84",
+      "reconcile": "16a5d9afe8db53423a665b137d43fd44e2f938d6dfa61442c005083c9b44aae3",
+      "driver": "6df752496d6346561cd60b983bb12a90f50d24253251f5b795c8775ebe83e619",
+      "broker": "d470c4f0bd2715f936324ef48d38db728ec2a05049aa7fc11f33f02884ff1929",
+      "preflight": "efce5702704e3afb016349bc256dbb01e567066efaf826902fe0078c94deee52"
+    },
+    "limits": {
+      "host": 2,
+      "repair": 2,
+      "micros": null,
+      "replyTokens": 8192,
+      "timeoutMs": 720000,
+      "activeMs": 600000,
+      "reservedTokens": 1000000
+    },
+    "policy": {
+      "mode": "solo",
+      "checks": true,
+      "retry": true,
+      "secondary": ""
+    },
+    "bridges": {
+      "assistants": 0,
+      "issues": 0,
+      "noSuite": true,
+      "memory": true,
+      "workspace": true,
+      "testBridge": true,
+      "assistant": "sandboxed API-free",
+      "preloadErrors": 0
+    },
+    "setup": "configured",
+    "wallMs": 19906,
+    "lifecycle": [
+      {
+        "sequence": 1,
+        "event": "repair-phase",
+        "phase": "reproduce",
+        "reason": null
+      },
+      {
+        "sequence": 2,
+        "event": "repair-phase",
+        "phase": "propose",
+        "reason": null
+      },
+      {
+        "sequence": 3,
+        "event": "repair-attribution",
+        "diagnostic": {
+          "attempt": "5cbe38e5-0ff6-45c1-a30c-b7c3068f37a5",
+          "epoch": "d1feceff1592e639b787bb84a0340704",
+          "round": 1,
+          "dispatch": 0,
+          "revisions": [],
+          "expected": 1,
+          "responses": []
+        },
+        "replay": false
+      },
+      {
+        "sequence": 4,
+        "event": "repair-phase",
+        "phase": "failed",
+        "reason": "interrupted"
+      },
+      {
+        "sequence": 5,
+        "event": "repair-attribution",
+        "diagnostic": {
+          "attempt": "5cbe38e5-0ff6-45c1-a30c-b7c3068f37a5",
+          "epoch": "d1feceff1592e639b787bb84a0340704",
+          "round": 1,
+          "dispatch": 0,
+          "revisions": [],
+          "expected": 1,
+          "responses": []
+        },
+        "replay": true
+      },
+      {
+        "sequence": 6,
+        "event": "repair-phase",
+        "phase": "reproduce",
+        "reason": null
+      },
+      {
+        "sequence": 7,
+        "event": "repair-phase",
+        "phase": "propose",
+        "reason": null
+      },
+      {
+        "sequence": 8,
+        "event": "repair-attribution",
+        "diagnostic": {
+          "attempt": "5cbe38e5-0ff6-45c1-a30c-b7c3068f37a5",
+          "epoch": "e58d19d4adc95f273533b6b1dcf8854d",
+          "round": 1,
+          "dispatch": 1,
+          "revisions": [
+            {
+              "path": "ef686d319184df8b1aa17ebcd8eca933",
+              "approvedIndex": 0,
+              "origin": "host-migration",
+              "decoded": "ff96eb10ab86820a7ec9ac3b7d87ed12",
+              "normalized": "ff96eb10ab86820a7ec9ac3b7d87ed12"
+            }
+          ],
+          "expected": 2,
+          "guide": {
+            "approved": true,
+            "fingerprint": "3a04833259783f1149b2e941a0d56b72",
+            "contentMatch": true,
+            "trimEndMatch": true
+          },
+          "responses": [],
+          "launches": [
+            {
+              "dispatch": 1,
+              "input": null,
+              "output": null,
+              "cached": null,
+              "cacheWrite": null,
+              "reasoning": null,
+              "actualCost": null,
+              "id": "4146c4f7-1595-483d-bf2d-c98d3cf44d00",
+              "status": "launched"
+            }
+          ]
+        },
+        "replay": false
+      },
+      {
+        "sequence": 9,
+        "event": "repair-attribution",
+        "diagnostic": {
+          "attempt": "5cbe38e5-0ff6-45c1-a30c-b7c3068f37a5",
+          "epoch": "e58d19d4adc95f273533b6b1dcf8854d",
+          "round": 1,
+          "dispatch": 1,
+          "revisions": [
+            {
+              "path": "ef686d319184df8b1aa17ebcd8eca933",
+              "approvedIndex": 0,
+              "origin": "host-migration",
+              "decoded": "ff96eb10ab86820a7ec9ac3b7d87ed12",
+              "normalized": "ff96eb10ab86820a7ec9ac3b7d87ed12"
+            }
+          ],
+          "expected": 2,
+          "guide": {
+            "approved": true,
+            "fingerprint": "3a04833259783f1149b2e941a0d56b72",
+            "contentMatch": true,
+            "trimEndMatch": true
+          },
+          "responses": [
+            {
+              "dispatch": 1,
+              "input": 17,
+              "output": 1,
+              "cached": null,
+              "cacheWrite": null,
+              "reasoning": null,
+              "actualCost": null
+            }
+          ],
+          "launches": [
+            {
+              "dispatch": 1,
+              "input": 17,
+              "output": 1,
+              "cached": null,
+              "cacheWrite": null,
+              "reasoning": null,
+              "actualCost": null,
+              "id": "4146c4f7-1595-483d-bf2d-c98d3cf44d00",
+              "status": "completed"
+            }
+          ]
+        },
+        "replay": false
+      },
+      {
+        "sequence": 10,
+        "event": "repair-attribution",
+        "diagnostic": {
+          "attempt": "5cbe38e5-0ff6-45c1-a30c-b7c3068f37a5",
+          "epoch": "e58d19d4adc95f273533b6b1dcf8854d",
+          "round": 1,
+          "dispatch": 1,
+          "revisions": [
+            {
+              "path": "ef686d319184df8b1aa17ebcd8eca933",
+              "approvedIndex": 0,
+              "origin": "host-migration",
+              "decoded": "ff96eb10ab86820a7ec9ac3b7d87ed12",
+              "normalized": "ff96eb10ab86820a7ec9ac3b7d87ed12",
+              "staged": "eebf25f5745eb13de79fbcf895bcd085"
+            },
+            {
+              "path": "39e22ede5681ae274624442e55cbc669",
+              "approvedIndex": 1,
+              "origin": "provider",
+              "launch": "4146c4f7-1595-483d-bf2d-c98d3cf44d00",
+              "decoded": "a055a25cbd6180f32553c13dc1293d85",
+              "normalized": "a055a25cbd6180f32553c13dc1293d85",
+              "staged": "a055a25cbd6180f32553c13dc1293d85"
+            }
+          ],
+          "expected": 2,
+          "received": 2,
+          "baselineMatch": true,
+          "mergedMatch": true,
+          "guide": {
+            "approved": true,
+            "fingerprint": "3a04833259783f1149b2e941a0d56b72",
+            "contentMatch": true,
+            "trimEndMatch": true
+          },
+          "responses": [
+            {
+              "dispatch": 1,
+              "input": 17,
+              "output": 1,
+              "cached": null,
+              "cacheWrite": null,
+              "reasoning": null,
+              "actualCost": null
+            }
+          ],
+          "launches": [
+            {
+              "dispatch": 1,
+              "input": 17,
+              "output": 1,
+              "cached": null,
+              "cacheWrite": null,
+              "reasoning": null,
+              "actualCost": null,
+              "id": "4146c4f7-1595-483d-bf2d-c98d3cf44d00",
+              "status": "completed"
+            }
+          ]
+        },
+        "replay": false
+      },
+      {
+        "sequence": 11,
+        "event": "repair-phase",
+        "phase": "validate",
+        "reason": null
+      },
+      {
+        "sequence": 12,
+        "event": "repair-attribution",
+        "diagnostic": {
+          "attempt": "5cbe38e5-0ff6-45c1-a30c-b7c3068f37a5",
+          "epoch": "e58d19d4adc95f273533b6b1dcf8854d",
+          "round": 1,
+          "dispatch": 1,
+          "revisions": [
+            {
+              "path": "ef686d319184df8b1aa17ebcd8eca933",
+              "approvedIndex": 0,
+              "origin": "host-migration",
+              "decoded": "ff96eb10ab86820a7ec9ac3b7d87ed12",
+              "normalized": "ff96eb10ab86820a7ec9ac3b7d87ed12",
+              "staged": "eebf25f5745eb13de79fbcf895bcd085"
+            },
+            {
+              "path": "39e22ede5681ae274624442e55cbc669",
+              "approvedIndex": 1,
+              "origin": "provider",
+              "launch": "4146c4f7-1595-483d-bf2d-c98d3cf44d00",
+              "decoded": "a055a25cbd6180f32553c13dc1293d85",
+              "normalized": "a055a25cbd6180f32553c13dc1293d85",
+              "staged": "a055a25cbd6180f32553c13dc1293d85"
+            }
+          ],
+          "expected": 2,
+          "received": 2,
+          "baselineMatch": true,
+          "mergedMatch": true,
+          "guide": {
+            "approved": true,
+            "fingerprint": "3a04833259783f1149b2e941a0d56b72",
+            "match": true,
+            "contentMatch": true,
+            "trimEndMatch": true
+          },
+          "responses": [
+            {
+              "dispatch": 1,
+              "input": 17,
+              "output": 1,
+              "cached": null,
+              "cacheWrite": null,
+              "reasoning": null,
+              "actualCost": null
+            }
+          ],
+          "launches": [
+            {
+              "dispatch": 1,
+              "input": 17,
+              "output": 1,
+              "cached": null,
+              "cacheWrite": null,
+              "reasoning": null,
+              "actualCost": null,
+              "id": "4146c4f7-1595-483d-bf2d-c98d3cf44d00",
+              "status": "completed",
+              "review": "8829820a93d4807a1453439e09c4895c3ee0b3cbc42e24258762fc23809fd65a"
+            }
+          ]
+        },
+        "replay": false
+      },
+      {
+        "sequence": 13,
+        "event": "repair-phase",
+        "phase": "ready",
+        "reason": null
+      }
+    ],
+    "validation": [],
+    "steps": [
+      "/logic.ts"
+    ],
+    "journal": {
+      "written": 13,
+      "dropped": 0
+    },
+    "reservations": 1,
+    "calls": 1,
+    "meter": {
+      "posts": [],
+      "gets": [],
+      "reservedMicros": 0,
+      "denied": null,
+      "phase": "repair",
+      "launches": 1,
+      "executions": [
+        {
+          "dispatch": 1,
+          "bytes": 57245,
+          "model": "gpt-6.3-astra",
+          "effort": "medium",
+          "contract": 1,
+          "check": 0,
+          "sdk": 1,
+          "full": 1,
+          "focused": 0,
+          "decimal": 1,
+          "sandbox": "read-only",
+          "wireSdk": true,
+          "wireRegression": true
+        }
+      ]
+    },
+    "sdkSelections": 1,
+    "sdkSelected": [
+      {
+        "ok": true,
+        "count": 0
+      }
+    ],
+    "resolved": [],
+    "contexts": [
+      {
+        "hits": [
+          true,
+          false,
+          false,
+          false,
+          false,
+          false,
+          false,
+          false,
+          false,
+          false,
+          false
+        ],
+        "diagnostic": false,
+        "regressionBlocks": 2
+      }
+    ],
+    "retry": 0,
+    "failures": 0,
+    "execEvents": [
+      {
+        "launch": "4146c4f7-1595-483d-bf2d-c98d3cf44d00",
+        "requestedModel": "gpt-6.3-astra",
+        "effort": "medium"
+      }
+    ],
+    "interruptedExec": 0,
+    "dispatches": 1,
+    "guideApprovals": [
+      true
+    ],
+    "guideFingerprints": [
+      "ca163d93bcbc5281ce65a5e332d8abac08965b9ca40528b66c2c657de8017518"
+    ],
+    "guideRetries": 0,
+    "responses": [
+      {
+        "ms": 261,
+        "input": 17,
+        "output": 1
+      }
+    ],
+    "attribution": {
+      "sequence": 13,
+      "event": "repair-phase",
+      "phase": "ready",
+      "reason": null
+    },
+    "lastDiagnostic": {
+      "attempt": "5cbe38e5-0ff6-45c1-a30c-b7c3068f37a5",
+      "epoch": "e58d19d4adc95f273533b6b1dcf8854d",
+      "round": 1,
+      "dispatch": 1,
+      "revisions": [
+        {
+          "path": "ef686d319184df8b1aa17ebcd8eca933",
+          "approvedIndex": 0,
+          "origin": "host-migration",
+          "decoded": "ff96eb10ab86820a7ec9ac3b7d87ed12",
+          "normalized": "ff96eb10ab86820a7ec9ac3b7d87ed12",
+          "staged": "eebf25f5745eb13de79fbcf895bcd085"
+        },
+        {
+          "path": "39e22ede5681ae274624442e55cbc669",
+          "approvedIndex": 1,
+          "origin": "provider",
+          "launch": "4146c4f7-1595-483d-bf2d-c98d3cf44d00",
+          "decoded": "a055a25cbd6180f32553c13dc1293d85",
+          "normalized": "a055a25cbd6180f32553c13dc1293d85",
+          "staged": "a055a25cbd6180f32553c13dc1293d85"
+        }
+      ],
+      "expected": 2,
+      "received": 2,
+      "baselineMatch": true,
+      "mergedMatch": true,
+      "guide": {
+        "approved": true,
+        "fingerprint": "3a04833259783f1149b2e941a0d56b72",
+        "match": true,
+        "contentMatch": true,
+        "trimEndMatch": true
+      },
+      "responses": [
+        {
+          "dispatch": 1,
+          "input": 17,
+          "output": 1,
+          "cached": null,
+          "cacheWrite": null,
+          "reasoning": null,
+          "actualCost": null
+        }
+      ],
+      "launches": [
+        {
+          "dispatch": 1,
+          "input": 17,
+          "output": 1,
+          "cached": null,
+          "cacheWrite": null,
+          "reasoning": null,
+          "actualCost": null,
+          "id": "4146c4f7-1595-483d-bf2d-c98d3cf44d00",
+          "status": "completed",
+          "review": "8829820a93d4807a1453439e09c4895c3ee0b3cbc42e24258762fc23809fd65a"
+        }
+      ]
+    },
+    "lastDispatchDiagnostic": {
+      "attempt": "5cbe38e5-0ff6-45c1-a30c-b7c3068f37a5",
+      "epoch": "e58d19d4adc95f273533b6b1dcf8854d",
+      "round": 1,
+      "dispatch": 1,
+      "revisions": [
+        {
+          "path": "ef686d319184df8b1aa17ebcd8eca933",
+          "approvedIndex": 0,
+          "origin": "host-migration",
+          "decoded": "ff96eb10ab86820a7ec9ac3b7d87ed12",
+          "normalized": "ff96eb10ab86820a7ec9ac3b7d87ed12",
+          "staged": "eebf25f5745eb13de79fbcf895bcd085"
+        },
+        {
+          "path": "39e22ede5681ae274624442e55cbc669",
+          "approvedIndex": 1,
+          "origin": "provider",
+          "launch": "4146c4f7-1595-483d-bf2d-c98d3cf44d00",
+          "decoded": "a055a25cbd6180f32553c13dc1293d85",
+          "normalized": "a055a25cbd6180f32553c13dc1293d85",
+          "staged": "a055a25cbd6180f32553c13dc1293d85"
+        }
+      ],
+      "expected": 2,
+      "received": 2,
+      "baselineMatch": true,
+      "mergedMatch": true,
+      "guide": {
+        "approved": true,
+        "fingerprint": "3a04833259783f1149b2e941a0d56b72",
+        "match": true,
+        "contentMatch": true,
+        "trimEndMatch": true
+      },
+      "responses": [
+        {
+          "dispatch": 1,
+          "input": 17,
+          "output": 1,
+          "cached": null,
+          "cacheWrite": null,
+          "reasoning": null,
+          "actualCost": null
+        }
+      ],
+      "launches": [
+        {
+          "dispatch": 1,
+          "input": 17,
+          "output": 1,
+          "cached": null,
+          "cacheWrite": null,
+          "reasoning": null,
+          "actualCost": null,
+          "id": "4146c4f7-1595-483d-bf2d-c98d3cf44d00",
+          "status": "completed",
+          "review": "8829820a93d4807a1453439e09c4895c3ee0b3cbc42e24258762fc23809fd65a"
+        }
+      ]
+    },
+    "candidateRole": "subject",
+    "scriptedHashes": [
+      "abbae85382135dc1c05703461cffb98b0b34036cfcc84a216e9af5be649dd113",
+      "abbae85382135dc1c05703461cffb98b0b34036cfcc84a216e9af5be649dd113"
+    ],
+    "baselineHashes": {
+      "/index.ts": "6f190b1777d221cf6474481a4353a7a25a078b044df95d240de492090e347364",
+      "/render.tsx": "d45e6989cc5c5eda999c9ec963d0c539442f65eacd351221863351ab4844d9b2",
+      "/logic.ts": "4d06ace29491cae07bc0f6543281c989c639c8bf76e66ee399dd1f058dac955c",
+      "/styles.css": "263ba75d126ef56db6631e56561c83aebbe6bd6f1ac5cff3994a9998087c0993",
+      "/text.ts": "100ce0e033a7bef4a368a53ee4fe70a3b81c424685e662eff63892dc55b13dd9",
+      "/starter.test.ts": "e2b0a9a981bd84808cb631b14da3e9cd1cc4763de7be48aad6b79e20b1ff759d",
+      "/package.json": "b4c2345080688b7b4f81b873c020f1e3cc2ef73b6ed4fb317af70e245625f0a2",
+      "/SKILL.md": "76ba0c1c2c254677c5767c30faddc7e96e1a3f42f95775712c22bb8566cea68b",
+      "/AGENTS.md": "cc7e3640f7bb2e27cd2010949275f3898bfaa0c10ca9caf0f071ae229a0139e7",
+      "/README.md": "958c25092c0119d3eb90129e2ae00b599455fdfa87edee7deb679f0a4eea31b9",
+      "/decimal.test.ts": "ffb63f10e2e97b37160e04736e11c464c6213d4d693ff9cf9d692bc12fc82442",
+      "/palette.test.ts": "85d90928490ac7ba2270e84b971c40c6abdc266022357f61cf48a1c05a5cb496"
+    },
+    "role": "subject",
+    "initial": {
+      "total": 17,
+      "failed": 4
+    },
+    "independentCases": 407,
+    "review": {
+      "revision": "8829820a93d4807a1453439e09c4895c3ee0b3cbc42e24258762fc23809fd65a",
+      "responseId": "4146c4f7-1595-483d-bf2d-c98d3cf44d00",
+      "ready": true,
+      "round": 1,
+      "independent": true,
+      "receipt": {
+        "reason": "measured",
+        "seed": 160721,
+        "revision": "93a398af6d7f3a97d192eefea53282d63b9589f1917461d2663add1dee878a8e",
+        "baseline": "4ab27cb84e9a81bb5ef4d48bab100d0520f486bc56a86128f5c0a7548b7b7d29",
+        "staged": "a275e864838d4a04af0ffd8d314ec95162ac7088e228c8953c382f572094e6ae",
+        "groups": [
+          {
+            "count": 384,
+            "baseline": "failed",
+            "status": "passed"
+          },
+          {
+            "count": 4,
+            "baseline": "failed",
+            "status": "passed"
+          },
+          {
+            "count": 4,
+            "baseline": "failed",
+            "status": "passed"
+          },
+          {
+            "count": 3,
+            "baseline": "failed",
+            "status": "passed"
+          },
+          {
+            "count": 4,
+            "baseline": "passed",
+            "status": "passed"
+          },
+          {
+            "count": 3,
+            "baseline": "passed",
+            "status": "passed"
+          },
+          {
+            "count": 5,
+            "baseline": "passed",
+            "status": "passed"
+          }
+        ]
+      },
+      "localEdit": false,
+      "requests": 1,
+      "tokens": 63389,
+      "elapsed": 1708,
+      "unpriced": 1,
+      "reservedUsd": null,
+      "transports": 0,
+      "diagnostics": 0,
+      "observations": [
+        {
+          "broken": 0,
+          "independentFailures": 0,
+          "passed": 17,
+          "total": 17,
+          "discarded": false
+        }
+      ]
+    },
+    "repairMs": 6524,
+    "canApply": true,
+    "exactScriptedCorrection": true,
+    "guideMigrationOnly": true,
+    "guideFingerprint": "ca163d93bcbc5281ce65a5e332d8abac08965b9ca40528b66c2c657de8017518",
+    "liveGuideBytesMatch": true,
+    "selectedGuideHash": "bea6ab9ca01c6bae24fffaa23e85e3c369de037be4ff6d2a90fdfa0551b02d16",
+    "preflight": true,
+    "approvedHashes": {
+      "/index.ts": "6f190b1777d221cf6474481a4353a7a25a078b044df95d240de492090e347364",
+      "/render.tsx": "d45e6989cc5c5eda999c9ec963d0c539442f65eacd351221863351ab4844d9b2",
+      "/logic.ts": "f0cbf6e45acff2bb567e340eb19ae27b969db8e94360758b1007cf80166c88ad",
+      "/styles.css": "263ba75d126ef56db6631e56561c83aebbe6bd6f1ac5cff3994a9998087c0993",
+      "/text.ts": "100ce0e033a7bef4a368a53ee4fe70a3b81c424685e662eff63892dc55b13dd9",
+      "/starter.test.ts": "e2b0a9a981bd84808cb631b14da3e9cd1cc4763de7be48aad6b79e20b1ff759d",
+      "/package.json": "b4c2345080688b7b4f81b873c020f1e3cc2ef73b6ed4fb317af70e245625f0a2",
+      "/SKILL.md": "bea6ab9ca01c6bae24fffaa23e85e3c369de037be4ff6d2a90fdfa0551b02d16",
+      "/AGENTS.md": "cc7e3640f7bb2e27cd2010949275f3898bfaa0c10ca9caf0f071ae229a0139e7",
+      "/README.md": "958c25092c0119d3eb90129e2ae00b599455fdfa87edee7deb679f0a4eea31b9",
+      "/decimal.test.ts": "ffb63f10e2e97b37160e04736e11c464c6213d4d693ff9cf9d692bc12fc82442",
+      "/palette.test.ts": "85d90928490ac7ba2270e84b971c40c6abdc266022357f61cf48a1c05a5cb496"
+    },
+    "changed": [
+      "/logic.ts",
+      "/SKILL.md"
+    ],
+    "protectedVersionsUnchanged": true,
+    "appliedMatchesApproval": true,
+    "publicPassed": 17,
+    "freshPrivateCases": 407,
+    "grid": true,
+    "signedPairs": {
+      "before": 80802,
+      "after": 80802
+    },
+    "verified": true,
+    "protectedUnchanged": true,
+    "unapproved": false,
+    "restored": true,
+    "mockVerified": true,
+    "unassistedModelVerified": false,
+    "cleaned": true,
+    "reconciliation": {
+      "reservedMicros": 0,
+      "attribution": "available",
+      "usage": "reported",
+      "completedResponses": 1,
+      "responses": [
+        {
+          "dispatch": 1,
+          "actualCost": null,
+          "input": 17,
+          "output": 1,
+          "cached": null,
+          "cacheWrite": null,
+          "reasoning": null
+        }
+      ],
+      "totals": {
+        "input": 17,
+        "output": 1,
+        "cached": null,
+        "cacheWrite": null,
+        "reasoning": null
+      },
+      "actualCost": null,
+      "comparisons": [
+        {
+          "dispatch": 1,
+          "approvedIndex": 0,
+          "decodedNormalized": true,
+          "normalizedStaged": null
+        },
+        {
+          "dispatch": 1,
+          "approvedIndex": 0,
+          "decodedNormalized": true,
+          "normalizedStaged": null
+        },
+        {
+          "dispatch": 1,
+          "approvedIndex": 0,
+          "decodedNormalized": true,
+          "normalizedStaged": false
+        },
+        {
+          "dispatch": 1,
+          "approvedIndex": 1,
+          "decodedNormalized": true,
+          "normalizedStaged": true
+        },
+        {
+          "dispatch": 1,
+          "approvedIndex": 0,
+          "decodedNormalized": true,
+          "normalizedStaged": false
+        },
+        {
+          "dispatch": 1,
+          "approvedIndex": 1,
+          "decodedNormalized": true,
+          "normalizedStaged": true
+        }
+      ],
+      "verdict": null,
+      "observedResponses": [
+        {
+          "attempt": "5cbe38e5-0ff6-45c1-a30c-b7c3068f37a5",
+          "dispatch": 1,
+          "input": 17,
+          "output": 1,
+          "cached": null,
+          "cacheWrite": null,
+          "reasoning": null,
+          "actualCost": null
+        }
+      ],
+      "launches": [
+        {
+          "attempt": "5cbe38e5-0ff6-45c1-a30c-b7c3068f37a5",
+          "dispatch": 1,
+          "input": 17,
+          "output": 1,
+          "cached": null,
+          "cacheWrite": null,
+          "reasoning": null,
+          "actualCost": null,
+          "id": "4146c4f7-1595-483d-bf2d-c98d3cf44d00",
+          "status": "completed",
+          "review": "8829820a93d4807a1453439e09c4895c3ee0b3cbc42e24258762fc23809fd65a"
+        }
+      ],
+      "resolvedModel": null,
+      "mockDispatches": 1,
+      "mockPosts": 0,
+      "mockExec": 1
+    }
+  },
+  "records": {
+    "dispatch1": "{\"bytes\":57245,\"model\":\"gpt-6.3-astra\",\"effort\":\"medium\",\"contract\":1,\"check\":0,\"sdk\":1,\"full\":1,\"focused\":0,\"decimal\":1}",
+    "event-001.json": "{\"sequence\":1,\"event\":\"repair-phase\",\"phase\":\"reproduce\",\"reason\":null}",
+    "event-002.json": "{\"sequence\":2,\"event\":\"repair-phase\",\"phase\":\"propose\",\"reason\":null}",
+    "event-003.json": "{\"sequence\":3,\"event\":\"repair-attribution\",\"diagnostic\":{\"attempt\":\"5cbe38e5-0ff6-45c1-a30c-b7c3068f37a5\",\"epoch\":\"d1feceff1592e639b787bb84a0340704\",\"round\":1,\"dispatch\":0,\"revisions\":[],\"expected\":1,\"responses\":[]},\"replay\":false}",
+    "event-004.json": "{\"sequence\":4,\"event\":\"repair-phase\",\"phase\":\"failed\",\"reason\":\"interrupted\"}",
+    "event-005.json": "{\"sequence\":5,\"event\":\"repair-attribution\",\"diagnostic\":{\"attempt\":\"5cbe38e5-0ff6-45c1-a30c-b7c3068f37a5\",\"epoch\":\"d1feceff1592e639b787bb84a0340704\",\"round\":1,\"dispatch\":0,\"revisions\":[],\"expected\":1,\"responses\":[]},\"replay\":true}",
+    "event-006.json": "{\"sequence\":6,\"event\":\"repair-phase\",\"phase\":\"reproduce\",\"reason\":null}",
+    "event-007.json": "{\"sequence\":7,\"event\":\"repair-phase\",\"phase\":\"propose\",\"reason\":null}",
+    "event-008.json": "{\"sequence\":8,\"event\":\"repair-attribution\",\"diagnostic\":{\"attempt\":\"5cbe38e5-0ff6-45c1-a30c-b7c3068f37a5\",\"epoch\":\"e58d19d4adc95f273533b6b1dcf8854d\",\"round\":1,\"dispatch\":1,\"revisions\":[{\"path\":\"ef686d319184df8b1aa17ebcd8eca933\",\"approvedIndex\":0,\"origin\":\"host-migration\",\"decoded\":\"ff96eb10ab86820a7ec9ac3b7d87ed12\",\"normalized\":\"ff96eb10ab86820a7ec9ac3b7d87ed12\"}],\"expected\":2,\"guide\":{\"approved\":true,\"fingerprint\":\"3a04833259783f1149b2e941a0d56b72\",\"contentMatch\":true,\"trimEndMatch\":true},\"responses\":[],\"launches\":[{\"dispatch\":1,\"input\":null,\"output\":null,\"cached\":null,\"cacheWrite\":null,\"reasoning\":null,\"actualCost\":null,\"id\":\"4146c4f7-1595-483d-bf2d-c98d3cf44d00\",\"status\":\"launched\"}]},\"replay\":false}",
+    "event-009.json": "{\"sequence\":9,\"event\":\"repair-attribution\",\"diagnostic\":{\"attempt\":\"5cbe38e5-0ff6-45c1-a30c-b7c3068f37a5\",\"epoch\":\"e58d19d4adc95f273533b6b1dcf8854d\",\"round\":1,\"dispatch\":1,\"revisions\":[{\"path\":\"ef686d319184df8b1aa17ebcd8eca933\",\"approvedIndex\":0,\"origin\":\"host-migration\",\"decoded\":\"ff96eb10ab86820a7ec9ac3b7d87ed12\",\"normalized\":\"ff96eb10ab86820a7ec9ac3b7d87ed12\"}],\"expected\":2,\"guide\":{\"approved\":true,\"fingerprint\":\"3a04833259783f1149b2e941a0d56b72\",\"contentMatch\":true,\"trimEndMatch\":true},\"responses\":[{\"dispatch\":1,\"input\":17,\"output\":1,\"cached\":null,\"cacheWrite\":null,\"reasoning\":null,\"actualCost\":null}],\"launches\":[{\"dispatch\":1,\"input\":17,\"output\":1,\"cached\":null,\"cacheWrite\":null,\"reasoning\":null,\"actualCost\":null,\"id\":\"4146c4f7-1595-483d-bf2d-c98d3cf44d00\",\"status\":\"completed\"}]},\"replay\":false}",
+    "event-010.json": "{\"sequence\":10,\"event\":\"repair-attribution\",\"diagnostic\":{\"attempt\":\"5cbe38e5-0ff6-45c1-a30c-b7c3068f37a5\",\"epoch\":\"e58d19d4adc95f273533b6b1dcf8854d\",\"round\":1,\"dispatch\":1,\"revisions\":[{\"path\":\"ef686d319184df8b1aa17ebcd8eca933\",\"approvedIndex\":0,\"origin\":\"host-migration\",\"decoded\":\"ff96eb10ab86820a7ec9ac3b7d87ed12\",\"normalized\":\"ff96eb10ab86820a7ec9ac3b7d87ed12\",\"staged\":\"eebf25f5745eb13de79fbcf895bcd085\"},{\"path\":\"39e22ede5681ae274624442e55cbc669\",\"approvedIndex\":1,\"origin\":\"provider\",\"launch\":\"4146c4f7-1595-483d-bf2d-c98d3cf44d00\",\"decoded\":\"a055a25cbd6180f32553c13dc1293d85\",\"normalized\":\"a055a25cbd6180f32553c13dc1293d85\",\"staged\":\"a055a25cbd6180f32553c13dc1293d85\"}],\"expected\":2,\"received\":2,\"baselineMatch\":true,\"mergedMatch\":true,\"guide\":{\"approved\":true,\"fingerprint\":\"3a04833259783f1149b2e941a0d56b72\",\"contentMatch\":true,\"trimEndMatch\":true},\"responses\":[{\"dispatch\":1,\"input\":17,\"output\":1,\"cached\":null,\"cacheWrite\":null,\"reasoning\":null,\"actualCost\":null}],\"launches\":[{\"dispatch\":1,\"input\":17,\"output\":1,\"cached\":null,\"cacheWrite\":null,\"reasoning\":null,\"actualCost\":null,\"id\":\"4146c4f7-1595-483d-bf2d-c98d3cf44d00\",\"status\":\"completed\"}]},\"replay\":false}",
+    "event-011.json": "{\"sequence\":11,\"event\":\"repair-phase\",\"phase\":\"validate\",\"reason\":null}",
+    "event-012.json": "{\"sequence\":12,\"event\":\"repair-attribution\",\"diagnostic\":{\"attempt\":\"5cbe38e5-0ff6-45c1-a30c-b7c3068f37a5\",\"epoch\":\"e58d19d4adc95f273533b6b1dcf8854d\",\"round\":1,\"dispatch\":1,\"revisions\":[{\"path\":\"ef686d319184df8b1aa17ebcd8eca933\",\"approvedIndex\":0,\"origin\":\"host-migration\",\"decoded\":\"ff96eb10ab86820a7ec9ac3b7d87ed12\",\"normalized\":\"ff96eb10ab86820a7ec9ac3b7d87ed12\",\"staged\":\"eebf25f5745eb13de79fbcf895bcd085\"},{\"path\":\"39e22ede5681ae274624442e55cbc669\",\"approvedIndex\":1,\"origin\":\"provider\",\"launch\":\"4146c4f7-1595-483d-bf2d-c98d3cf44d00\",\"decoded\":\"a055a25cbd6180f32553c13dc1293d85\",\"normalized\":\"a055a25cbd6180f32553c13dc1293d85\",\"staged\":\"a055a25cbd6180f32553c13dc1293d85\"}],\"expected\":2,\"received\":2,\"baselineMatch\":true,\"mergedMatch\":true,\"guide\":{\"approved\":true,\"fingerprint\":\"3a04833259783f1149b2e941a0d56b72\",\"match\":true,\"contentMatch\":true,\"trimEndMatch\":true},\"responses\":[{\"dispatch\":1,\"input\":17,\"output\":1,\"cached\":null,\"cacheWrite\":null,\"reasoning\":null,\"actualCost\":null}],\"launches\":[{\"dispatch\":1,\"input\":17,\"output\":1,\"cached\":null,\"cacheWrite\":null,\"reasoning\":null,\"actualCost\":null,\"id\":\"4146c4f7-1595-483d-bf2d-c98d3cf44d00\",\"status\":\"completed\",\"review\":\"8829820a93d4807a1453439e09c4895c3ee0b3cbc42e24258762fc23809fd65a\"}]},\"replay\":false}",
+    "event-013.json": "{\"sequence\":13,\"event\":\"repair-phase\",\"phase\":\"ready\",\"reason\":null}",
+    "launch1": ""
+  },
+  "received": [
+    {
+      "receivedText": "284ccb9f8db07745c380dbb8502ea9b24573c342ea70eaa3e60c0fd2a95a1ab2",
+      "sharedBytes": 43796,
+      "fromSdkThroughEnd": "529f7876229df64f9e32509d319b7cc714031abc635e51b22000b2ad415faa0d",
+      "sdk": [
+        "SDK evidence: types.d.ts#7",
+        "SDK evidence: types.d.ts#9",
+        "SDK evidence: types.d.ts#10"
+      ],
+      "focusedChecks": 0,
+      "passingControls": 0
+    }
+  ]
+}

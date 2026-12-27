@@ -1,0 +1,41 @@
+✔ sealed evidence, order and original inputs (24.235541ms)
+✔ luna named reconciles with original offline receipts (271.273542ms)
+✔ luna mock reconciles with original offline receipts (19.989333ms)
+✔ luna ambiguous reconciles with original offline receipts (2.027541ms)
+✔ luna modified reconciles with original offline receipts (15.08825ms)
+✔ luna unavailable reconciles with original offline receipts (2.356042ms)
+✔ luna insufficient reconciles with original offline receipts (7.552542ms)
+✔ luna opaque reconciles with original offline receipts (10.759208ms)
+✔ luna stalled reconciles with original offline receipts (10.836792ms)
+✔ luna interrupt reconciles with original offline receipts (23.398916ms)
+✔ luna late reconciles with original offline receipts (13.960208ms)
+✔ luna stale reconciles with original offline receipts (10.439834ms)
+✔ astra named reconciles with original offline receipts (17.099042ms)
+✔ astra mock reconciles with original offline receipts (27.390041ms)
+✔ astra ambiguous reconciles with original offline receipts (2.565084ms)
+✔ astra modified reconciles with original offline receipts (18.603334ms)
+✔ astra unavailable reconciles with original offline receipts (2.168041ms)
+✔ astra insufficient reconciles with original offline receipts (10.70125ms)
+✔ astra opaque reconciles with original offline receipts (11.875042ms)
+✔ astra stalled reconciles with original offline receipts (29.890791ms)
+✔ astra interrupt reconciles with original offline receipts (12.612416ms)
+✔ astra late reconciles with original offline receipts (13.52475ms)
+✔ astra stale reconciles with original offline receipts (11.311209ms)
+✔ astra unsupported reconciles with original offline receipts (1.603125ms)
+✔ replayed snapshots cannot invent extra responses or fill missing attribution (1.003917ms)
+✔ Luna broker refuses setup, route, effort, evidence and duplicate sends before debit (18.158375ms)
+✔ native CLI fixture refuses wrong model, excluded evidence and overflow without an answer (376.68675ms)
+✔ patched production and manifest match captured digests (1.636042ms)
+✔ correct ordinal on the unchanged prior build isolates the fixture defect (0.343125ms)
+✔ actual received SDK excerpts, regression evidence, controls and scripted answers agree by ordinal (0.280417ms)
+✔ reconciliation refuses an orphaned approval or a conflicting replay (7.897583ms)
+✔ native fixture rejects omitted or conflicting effort before reading stdin (346.081ms)
+✔ historical report checks agree with the immutable R2 registration (0.818917ms)
+ℹ tests 33
+ℹ suites 0
+ℹ pass 33
+ℹ fail 0
+ℹ cancelled 0
+ℹ skipped 0
+ℹ todo 0
+ℹ duration_ms 1409.054333

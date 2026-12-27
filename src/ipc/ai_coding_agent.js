@@ -65,7 +65,8 @@ import {bedrockLlmOptions} from "../utils/ai/providers/bedrock";
 import {observeIpcSender, sendToIpcSender} from "../utils/desktop/ipcReplyTarget";
 import {waitForLiveAiDeveloperInput, assertLiveAiTestRequestsAvailable, reserveLiveAiTestRequest, recordLiveAiTestValidatedFile} from "../utils/ai/testing/liveAiTestBudget";
 import {CODEX_PROPOSAL_FEATURES, createPluginAssistantIsolation} from "../utils/plugins/security/pluginAssistantIsolation";
-import {extractCodexFailure} from "../utils/ai/codex/codexCliJson";
+import {codexEffort, codexModelArgs, listCodexModels} from "../utils/ai/codex/codexModels";
+import {createCodexTurnReceipt, extractCodexFailure} from "../utils/ai/codex/codexCliJson";
 import {app, BrowserWindow, dialog, ipcMain} from "electron";
 import {createSuiteDesigner} from './evaluationSuites';
 import {assistantCompanionWindow} from '../utils/desktop/assistantWindowPolicy';
@@ -450,9 +451,9 @@ ${providerInstructions}
 }
 
 async function resolveCodexExecutable(assistantInfo) {
-    return await resolveCodexCliInvocation({
-        configuredPath: assistantInfo?.executablePath,
-    });
+    const invocation = await resolveCodexCliInvocation({configuredPath: assistantInfo?.executablePath});
+    const models = codexEffort(assistantInfo) ? await listCodexModels(invocation) : undefined;
+    return {...invocation, modelArgs: codexModelArgs(invocation, assistantInfo, models)};
 }
 
 function stripAnsi(text = "") {
@@ -555,7 +556,7 @@ const toolCatalog = servers => servers.map(({name, enabledTools, tools = []}) =>
     name, tools: enabledTools.map(id => ({name: id, description: tools.find(tool => tool.name === id)?.description})),
 }));
 
-async function runCodexCliTransport(event, requestId, assistantInfo, prompt, {image, deferCompletion = false, maximumResponseCharacters, cliSession, suppressContent = false, admission, activeInstructions, recoverySchema, allowSkillRequests = false, singleAttempt = false, authorizeDispatch, onAnswerProgress, attempt} = {}) {
+async function runCodexCliTransport(event, requestId, assistantInfo, prompt, {image, deferCompletion = false, maximumResponseCharacters, cliSession, suppressContent = false, admission, activeInstructions, recoverySchema, allowSkillRequests = false, singleAttempt = false, adaptiveRepair = false, authorizeDispatch, onLaunch, onAnswerProgress, attempt} = {}) {
     const invocation = cliSession?.invocation || await resolveCodexExecutable(assistantInfo);
     if (image && !await codexImages(invocation, assistantInfo.model)) {
         throw new Error('The current Codex CLI or model cannot confirm image support. Remove the screenshot or choose an image-capable assistant.');
@@ -590,9 +591,7 @@ async function runCodexCliTransport(event, requestId, assistantInfo, prompt, {im
         if (invocation.execCapabilities?.supportsSkipGitRepoCheck) {
             execArgs.push("--skip-git-repo-check");
         }
-        if (invocation.execCapabilities?.supportsModel && assistantInfo?.model) {
-            execArgs.push("--model", assistantInfo.model);
-        }
+        execArgs.push(...invocation.modelArgs);
         if (jsonMode && invocation.execCapabilities?.supportsJson) {
             execArgs.push("--json");
         }
@@ -618,7 +617,8 @@ async function runCodexCliTransport(event, requestId, assistantInfo, prompt, {im
             ? path.join(isolation.options.cwd, 'fdo-response-' + randomUUID() + '.json') : null;
         const finalPath = recoverySchema && invocation.execCapabilities?.supportsLastMessage
             ? path.join(isolation.options.cwd, 'fdo-final-' + randomUUID() + '.json') : null;
-        let finalFile, imagePath, settle;
+        const turn = createCodexTurnReceipt();
+        let finalFile, imagePath, settle, finishLaunch;
         let child;
         try {
         if (image) imagePath = await writeCodexImage(isolation.options.cwd, image);
@@ -634,6 +634,7 @@ async function runCodexCliTransport(event, requestId, assistantInfo, prompt, {im
             const inputSize = admission.cli(stdin, schemaPath ? recoverySchema : undefined, toolCatalog(mcpServers), activeInstructions);
             settle = commit(inputSize, JSON.stringify([stdin, schemaPath ? recoverySchema : null, toolCatalog(mcpServers), activeInstructions, image, jsonMode]));
             child = spawn(isolation.command, [...isolation.args, ...execArgs], isolation.options);
+            child.once('spawn', () => { finishLaunch = onLaunch(invocation.modelArgs); });
             if (cliSession) cliSession.child = child;
             child.stdout.setEncoding?.('utf8'); child.stderr.setEncoding?.('utf8');
             const responseDeadline = cliCodingResponseDeadline(assistantInfo, child, reject);
@@ -702,7 +703,7 @@ async function runCodexCliTransport(event, requestId, assistantInfo, prompt, {im
                         });
                     }
                     if (shouldRetryCodexWithoutJsonEarly({
-                        jsonMode: jsonMode && !recoverySchema && !mcpServers.length && !hooks.length,
+                        jsonMode: jsonMode && !singleAttempt && !adaptiveRepair && !recoverySchema && !mcpServers.length && !hooks.length,
                         retrying,
                         generationActive,
                         elapsedMs,
@@ -776,6 +777,7 @@ async function runCodexCliTransport(event, requestId, assistantInfo, prompt, {im
                 const lines = stdoutBuffer.split(/\r?\n/);
                 stdoutBuffer = lines.pop() || "";
                 for (const line of lines) {
+                    turn.read(line);
                     if (!hasJsonEventStream && line.trim().startsWith("{")) {
                         hasJsonEventStream = true;
                     }
@@ -854,6 +856,7 @@ async function runCodexCliTransport(event, requestId, assistantInfo, prompt, {im
                     return;
                 }
                 if (jsonMode && stdoutBuffer.trim()) {
+                    turn.read(stdoutBuffer);
                     if (!hasJsonEventStream && stdoutBuffer.trim().startsWith("{")) {
                         hasJsonEventStream = true;
                     }
@@ -869,6 +872,10 @@ async function runCodexCliTransport(event, requestId, assistantInfo, prompt, {im
                     }
                 }
 
+                if (turn.failed && code === 0) {
+                    reject(new Error('Codex reported an unsuccessful turn. No answer was accepted.'));
+                    return;
+                }
                 if (!finalFile && !answerReader.complete()) {
                     reject(new Error('Incomplete or conflicting Codex answer items. No changes were applied.'));
                     return;
@@ -940,11 +947,17 @@ async function runCodexCliTransport(event, requestId, assistantInfo, prompt, {im
         // Only a clean exit with an answer (including a skill control)
         // or a recognized JSON-mode fallback can release this launch.
         if (!result.cancelled && !result.earlyRetryTriggered) {
-            if (result.retryWithoutJson) settle?.();
-            else if (result.content.trim()) settle?.('response');
+            if (result.retryWithoutJson) {
+                if (!adaptiveRepair && !singleAttempt) settle?.();
+            } else if (result.content.trim()) {
+                settle?.('response');
+                finishLaunch?.(turn.usage, true);
+                finishLaunch = undefined;
+            }
         }
-        return result;
+        return {...result, usage: turn.usage};
         } finally {
+            finishLaunch?.(turn.usage, false);
             if (imagePath) await unlink(imagePath).catch(() => {});
             if (finalFile) await finalFile.close();
             if (finalPath) await unlink(finalPath).catch(() => {});
@@ -969,7 +982,7 @@ async function runCodexCliTransport(event, requestId, assistantInfo, prompt, {im
             return {success: false, requestId, cancelled: true, error: "AI request stopped by user."};
         }
         let usedJsonFallback = false;
-        if (result.retryWithoutJson && !recoverySchema && !singleAttempt) {
+        if (result.retryWithoutJson && !recoverySchema && !adaptiveRepair && !singleAttempt) {
             usedJsonFallback = true;
             markCodexJsonModeCooldown(jsonPreference, undefined, result.earlyRetryTriggered ? "progress-only-json-early-retry" : "progress-only-json");
             if (!result.earlyRetryTriggered) {
@@ -1025,7 +1038,7 @@ async function runCodexCliTransport(event, requestId, assistantInfo, prompt, {im
             { phase: "done", elapsedMs: result.elapsedMs },
         );
         if (!deferCompletion) sendCodingEvent(event, AiCodingAgentChannels.on_off.STREAM_DONE, { requestId, fullContent: result.content });
-        return { success: true, requestId, content: result.content };
+        return { success: true, requestId, content: result.content, usage: result.usage };
     } catch (error) {
         if (error instanceof AiCodingRequestCancelledError || isActiveCodingRequestCancelled(requestId)) {
             sendCodingEvent(event, AiCodingAgentChannels.on_off.STREAM_CANCELLED, {
@@ -2238,7 +2251,6 @@ async function runProviderAttempt(event, requestId, assistantInfo, prompt, {diag
     let fullContent = "";
     let clearFirstContentDeadline = () => {};
     let clearAnswerDeadline = () => {};
-    let usageEntry;
     const finishCancelled = () => {
         recordE2ECodingLifecycle("request-failed", requestId, {
             ...stepDetails, elapsedMs: Date.now() - attemptStartedAt, name: "AiCodingRequestCancelledError", cancelled: true,
@@ -2419,13 +2431,30 @@ async function runProviderAttempt(event, requestId, assistantInfo, prompt, {diag
         };
         if (isCliProvider) {
             const scopedPrompt = await prepare();
-            usageEntry = usageLedger.begin(assistantInfo.provider, assistantInfo.model);
-            const options = {image, admission, deferCompletion, maximumResponseCharacters, cliSession, singleAttempt, attempt, onAnswerProgress,
+            const onLaunch = modelArgs => {
+                const observer = repairObserver(owner.repairTask);
+                const launch = observer?.launched();
+                const accounting = account;
+                const entry = usageLedger.begin(assistantInfo.provider, assistantInfo.model);
+                const details = {...stepDetails, transport:'exec', launch, requestedModel:modelArgs[1],
+                    effort:modelArgs[3] ?? null, maxOutputTokens:Math.min(maxOutputTokens || CODING_MAX_OUTPUT_TOKENS, CODING_MAX_OUTPUT_TOKENS)};
+                recordE2ECodingLifecycle('provider-request-dispatched', requestId, details);
+                return (usage, completed) => {
+                    observer?.ended(launch, usage);
+                    const record = entry.finish(completed ? 'completed' : 'interrupted', usage);
+                    accounting?.(record);
+                    recordE2ECodingLifecycle(completed ? 'request-completed' : 'cli-interrupted', requestId, {
+                        ...details, elapsedMs:Date.now()-attemptStartedAt, usage:responseUsage(usage),
+                        inputTokens:usage.input_tokens, outputTokens:usage.output_tokens,
+                    });
+                };
+            };
+            const options = {image, admission, deferCompletion, maximumResponseCharacters, cliSession,
+                singleAttempt, adaptiveRepair:!!owner.repairTask, attempt, onAnswerProgress, onLaunch,
                 authorizeDispatch: authorize(scopedPrompt)};
             const result = await runCodexCliStream(event, requestId, assistantInfo, scopedPrompt, {...options,
                 recoverySchema: responseSchema === DECISION_RETRY_SCHEMA || responseSchema?.properties?.outcome?.enum?.includes('missing-sdk-api')
                     ? responseSchema : undefined});
-            usageEntry?.finish(result.success ? 'completed' : 'failed');
             return result;
         }
 
@@ -2688,7 +2717,6 @@ async function runProviderAttempt(event, requestId, assistantInfo, prompt, {diag
         return finishExpectedFailure(new Error(diagnostic ? 'Diagnosis unavailable.' : "Invalid response from assistant backend"));
     } catch (error) {
         if (denied) error = denied;
-        usageEntry?.finish('failed');
         if (diagnostic) {
             clearFirstContentDeadline();
             clearAnswerDeadline();

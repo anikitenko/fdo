@@ -163,14 +163,7 @@ export default function AIAssistantsPanel() {
                     const models = await window.electron.settings.ai.getAvailableModels(form.provider, "", undefined, undefined, form.executablePath);
                     if (cancelled) return;
                     setProviderModels(models);
-                    setForm((prev) => {
-                        const hasCurrentModel = models.some((model) => model.value === prev.model);
-                        return {
-                            ...prev,
-                            model: hasCurrentModel ? prev.model : (models[0]?.value || ""),
-                            purpose: "coding",
-                        };
-                    });
+                    setForm(prev => ({...prev, model: prev.model || models[0]?.value || "", purpose: "coding"}));
                 } catch (err) {
                     if (cancelled) return;
                     setProviderModels([]);
@@ -312,19 +305,16 @@ export default function AIAssistantsPanel() {
         }
         try {
             setIsLoading(true);
-            const {baseUrl, contextLength, ollamaOpenAICompatible, accountId, awsRegion, awsProfile, firstResponseTimeoutMs, executablePath, ...assistantForm} = form;
+            const {reasoningEffort, baseUrl, contextLength, ollamaOpenAICompatible, accountId, awsRegion, awsProfile, firstResponseTimeoutMs, executablePath, ...assistantForm} = form;
             const nextForm = {
                 ...assistantForm,
-                ...(form.provider === "codex-cli" ? {executablePath} : {}),
+                ...(form.provider === "codex-cli" ? {executablePath, reasoningEffort: reasoningEffort || null} : {}),
                 ...(form.provider === "ollama" ? {baseUrl, contextLength, ollamaOpenAICompatible} : {}),
                 ...(form.provider === "cloudflare" ? {accountId: accountId.trim()} : {}),
                 ...(form.provider === "bedrock" ? {awsRegion: awsRegion.trim(), awsProfile: awsProfile.trim()} : {}),
                 ...(form.purpose === "coding" && firstResponseTimeoutMs !== "" ? {firstResponseTimeoutMs} : {}),
                 default: true,
                 apiKey: ["codex-cli", "bedrock"].includes(form.provider) ? "" : form.apiKey,
-                model: form.provider === "codex-cli"
-                    ? (form.model || "gpt-5")
-                    : form.model,
                 purpose: ["codex-cli", "cloudflare", "opencode", "openrouter"].includes(form.provider) ? "coding" : form.purpose,
                 defaultThinkingMode: form.defaultThinkingMode || "auto",
             };
@@ -721,8 +711,9 @@ export default function AIAssistantsPanel() {
                             </div>}
                             {a.purpose === 'coding' && <p><b>Screenshots:</b> {imageSupportLabel(assistantInputCapabilities(a))}</p>}
                             <p>
+                                {a.provider === "codex-cli" ? <><b>Reasoning effort</b> {a.reasoningEffort || "CLI default"}</> : <>
                                 <b>Default Thinking:</b>{" "}
-                                {THINKING_DEFAULTS.find((item) => item.value === (a.defaultThinkingMode || "auto"))?.label || "Auto"}
+                                {THINKING_DEFAULTS.find((item) => item.value === (a.defaultThinkingMode || "auto"))?.label || "Auto"}</>}
                             </p>
                             <p>
                                 <b>Purpose:</b>{" "}
@@ -820,7 +811,7 @@ export default function AIAssistantsPanel() {
                                 const provider = e.target.value;
                                 setForm({
                                     ...form,
-                                    provider,
+                                    provider, reasoningEffort: "",
                                     purpose: ["codex-cli", "cloudflare", "opencode", "openrouter"].includes(provider) ? "coding" : form.purpose,
                                     model: "",
                                     modelTier: "free",
@@ -881,7 +872,7 @@ export default function AIAssistantsPanel() {
                             value={form.model}
                             disabled={isLoadingModels || filteredModels.length === 0}
                             onChange={(e) =>
-                                setForm({ ...form, model: e.target.value })
+                                setForm({ ...form, model: e.target.value, reasoningEffort: "" })
                             }
                         />
                         {modelsError ? (
@@ -920,14 +911,20 @@ export default function AIAssistantsPanel() {
                         </FormGroup>
                     ) : null}
 
-                    <FormGroup label="Default Thinking Mode" labelFor="ai-thinking-default">
+                    {form.provider === "codex-cli" ? (
+                        <FormGroup label="Reasoning effort" labelFor="codex-effort">
+                            <HTMLSelect id="codex-effort" value={form.reasoningEffort || ""}
+                                options={[{value:"",label:"CLI default"}, ...(filteredModels.find(m => m.value === form.model)?.efforts || [])]}
+                                onChange={e => setForm({...form, reasoningEffort:e.target.value})}/>
+                        </FormGroup>
+                    ) : <FormGroup label="Default Thinking Mode" labelFor="ai-thinking-default">
                         <HTMLSelect
                             id="ai-thinking-default"
                             options={THINKING_DEFAULTS}
                             value={form.defaultThinkingMode || "auto"}
                             onChange={(e) => setForm({ ...form, defaultThinkingMode: e.target.value })}
                         />
-                    </FormGroup>
+                    </FormGroup>}
 
                     {form.provider === "codex-cli" ? (
                         <>
@@ -1007,7 +1004,8 @@ export default function AIAssistantsPanel() {
                             text="Add Assistant"
                             onClick={handleAdd}
                             loading={isLoading}
-                            disabled={!form.model || !form.name.trim()}
+                            disabled={!form.model || !form.name.trim() || (form.provider === "codex-cli" &&
+                                !filteredModels.some(m => m.value === form.model && (!form.reasoningEffort || m.efforts?.includes(form.reasoningEffort))))}
                         />
                     </div>
                 </div>
