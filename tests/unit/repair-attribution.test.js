@@ -7,7 +7,8 @@ import fs from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
 import { createCoreTaskStore } from '../../src/utils/ai/gateway/coreTasks';
-import { openRepair } from '../../src/utils/ai/gateway/repairTasks';
+import { openRepair, repairCommand } from '../../src/utils/ai/gateway/repairTasks';
+import { collectRepairObservations } from '../../src/utils/ai/gateway/repairObservations';
 import { runRepairFlow } from '../../src/utils/ai/gateway/repairFlow';
 import { repairObserver, startAttribution } from '../../src/utils/ai/gateway/repairAttribution';
 import { generateStagedWorkspace } from '../../src/utils/ai/generation/codingWorkspaceGeneration';
@@ -43,9 +44,9 @@ afterEach(() => {
     jest.resetAllMocks();
 });
 
-function setup(workspace = baseline, paths = [logic.path]) {
+function setup(workspace = baseline, paths = [logic.path], guarded = false) {
     const store = createCoreTaskStore(dir);
-    const context = { workspace: 'fixture', files: workspace, snapshot: 'snap', sdk: 'sdk', policy: 'locked' };
+    const context = { workspace: 'fixture', files: workspace, snapshot: 'snap', sdk: 'sdk', policy: 'locked', guarded };
     const task = openRepair(store, context, { paths, request: 'private-prompt' });
     const events = [];
     const driver = {
@@ -126,6 +127,69 @@ test('a changed subject binding is distinct from a path change', async () => {
         after: 'ambiguous',
         origin: 'provider',
     });
+});
+test.each([true, false])('guarded local named export, proven callable=%s', async (proven) => {
+    const before = JSON.stringify(baseline);
+    const { driver, inspect, context } = setup(baseline, [logic.path], true);
+    const body = proven ? '(a,b)=>a+b' : 'make((a,b)=>a+b)';
+    const candidate = { ...logic, content: `const impl=${body}; export {impl as sum};` };
+    const results = [{ ...result, passed: true }];
+    driver.propose.mockImplementation(async () => {
+        const audit = repairObserver(driver.task);
+        audit.decoded(candidate.path, candidate.content);
+        audit.normalized(candidate.path, candidate.content);
+        return [candidate];
+    });
+    driver.validate.mockImplementation(async (files, guard, attemptId) => {
+        await guard('checks');
+        const checks = ['source', 'publishing', 'types', 'contracts', 'build', 'tests']
+            .map((id) => ({ id, status: 'passed' }));
+        const observations = collectRepairObservations({
+            workspaceFiles: baseline, files, scope: [logic.path], taskId: driver.task.record.id, attemptId,
+        }, { checks, tests: { results } });
+        return { checks, observations, results, errors: [] };
+    });
+    if (proven) {
+        const draft = await runRepairFlow(driver);
+        expect(draft.files).toEqual([candidate]);
+        expect(draft.report.phase).toBe('ready');
+    } else {
+        await expect(runRepairFlow(driver)).rejects.toThrow(/Protected verification/);
+    }
+    const { attribution, flow, completed, outstanding } = inspect();
+    expect(attribution.revisions).toHaveLength(1);
+    const [file] = attribution.revisions;
+    expect(file.decoded).toMatch(/^[a-f0-9]{32}$/);
+    expect(file).toMatchObject({ approvedIndex: 0, origin: 'provider', staged: file.decoded, normalized: file.decoded });
+    expect(driver.propose).toHaveBeenCalledTimes(1);
+    expect(driver.validate).toHaveBeenCalledTimes(proven ? 1 : 0);
+    expect(inspect()).toMatchObject({ applying: false, policy: 'locked', paths: [logic.path] });
+    const command = {
+        proposal: [candidate], requirements: { requiredInteractionPaths: [], requiredTestRuns: [] },
+        results, reviewRevision: flow.presented?.revision,
+    };
+    let token = driver.task.token;
+    const send = (op, fields = {}) => repairCommand(createCoreTaskStore(dir), context, { ...command, token, op, ...fields });
+    if (proven) {
+        expect(attribution.rejection).toBeUndefined();
+        expect(completed).toEqual([candidate]);
+        token = send('validate');
+        for (const check of outstanding) token = send('passed', { check });
+        expect(() => send('apply', { proposal: [candidate, oracle] })).toThrow(/authorized paths/);
+        expect(() => send('apply', { proposal: [{ ...candidate, content: candidate.content + ' ' }] })).toThrow(/changed/);
+        send('apply');
+        expect(inspect()).toMatchObject({ applying: true, approvedRevision: flow.presented.revision });
+    } else {
+        expect(flow).toMatchObject({ phase: 'blocked', reason: 'scope' });
+        expect(attribution.rejection).toEqual({
+            boundary: 'merged-verification', category: 'role-change', origin: 'provider',
+            path: file.path, before: 'subject', after: 'ambiguous',
+        });
+        expect(completed).toEqual([]);
+        expect(() => send('apply')).toThrow(/pending repair steps/);
+        expect(inspect().applying).toBe(false);
+    }
+    expect(JSON.stringify(baseline)).toBe(before);
 });
 test('baseline drift takes precedence and exposes no fabricated role', async () => {
     const row = await denied(

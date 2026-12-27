@@ -225,23 +225,79 @@ function dependencies(ast, spend, proof) {
     return edges;
 }
 
-// A pure named forwarding module can carry the subject role. Never infer
-// that the rest of a mixed barrel (or a wildcard export) is implementation.
-function subjectExport(body,name) {
-    const callable=node=>['FunctionDeclaration','FunctionExpression','ArrowFunctionExpression'].includes(node?.type);
-    const [entry]=body;
-    if (body.length===1 && entry.type==='ExportNamedDeclaration' && entry.source && entry.specifiers.length===1) {
-        const [spec]=entry.specifiers;
-        if (spec.exported.name===name && spec.local) return {specifier:entry.source.value,name:spec.local.name};
+// Resolve the value at the module boundary. Only the public name contributes
+// to role evidence; the spelling of a private implementation is immaterial.
+function callableBinding(binding, scope, spend) {
+    if (!binding?.constant || binding.scope!==scope || scope.hasGlobal('eval')) return false;
+    const decl=binding.path;
+    if (decl.node.id!==binding.identifier) return false;
+    if (!decl.isFunctionDeclaration() && !(simple(decl) && decl.parent.kind==='const' &&
+        ['FunctionExpression','ArrowFunctionExpression'].includes(decl.node.init?.type))) return false;
+    // Babel can leave a binding constant through TS assertion writes or
+    // declaration merging. Neither is a single proven callable here.
+    for (const ref of binding.referencePaths) {
+        spend();
+        if (ref.parentPath.isTSAsExpression() || ref.parentPath.isTSNonNullExpression() ||
+            ref.parentPath.isTSSatisfiesExpression() || ref.parentPath.isTSModuleDeclaration() ||
+            ref.parentPath.isTSDeclareFunction()) return false;
     }
-    for (const node of body) {
-        if (node.type==='ExportDefaultDeclaration' && name==='default' && callable(node.declaration)) return true;
-        if (node.type!=='ExportNamedDeclaration') continue;
-        const decl=node.declaration;
-        if (decl?.id?.name===name && callable(decl)) return true;
-        if (decl?.kind==='const' && decl.declarations.some(item=>item.id.name===name && callable(item.init))) return true;
+    return true;
+}
+
+function subjectExports(ast, spend) {
+    const targets=new Map();
+    // TypeScript parsing allows duplicate public names. An unsupported or
+    // type-only declaration still competes with any other claim to that name.
+    function record(name,target) {
+        spend();
+        targets.set(name,!targets.has(name) && target);
     }
-    return false;
+    traverse(ast,{Program(program) {
+        program.stop();
+        const body=program.get('body');
+        const scope=program.scope;
+        const proven=new Map();
+        function callable(binding) {
+            if (!proven.has(binding)) proven.set(binding,callableBinding(binding,scope,spend));
+            return proven.get(binding);
+        }
+        const mixed=body.some(p=>p.isExportAllDeclaration() || p.isTSExportAssignment() ||
+            p.isExportNamedDeclaration() && p.node.source);
+        for (const statement of body) {
+            spend();
+            const node=statement.node;
+            if (statement.isExportDefaultDeclaration()) {
+                const decl=node.declaration;
+                record('default',decl.type==='FunctionDeclaration' && decl.id ?
+                    callable(scope.getBinding(decl.id.name)) :
+                    ['FunctionDeclaration','FunctionExpression','ArrowFunctionExpression'].includes(decl.type));
+                continue;
+            }
+            if (!statement.isExportNamedDeclaration()) continue;
+            if (node.declaration) {
+                const identifiers=statement.getOuterBindingIdentifiers();
+                if (node.declaration.id?.name) identifiers[node.declaration.id.name]=node.declaration.id;
+                for (const [name,id] of Object.entries(identifiers)) {
+                    const binding=scope.getBinding(name);
+                    record(name,node.exportKind==='value' && binding?.identifier===id && callable(binding));
+                }
+            }
+            for (const spec of statement.get('specifiers')) {
+                const {exported,local,exportKind}=spec.node;
+                const name=exported.name ?? exported.value;
+                const value=spec.isExportSpecifier() && exported.type==='Identifier' &&
+                    local.type==='Identifier' && node.exportKind==='value' && exportKind!=='type';
+                if (node.source) {
+                    // Preserve the single pure forwarder rule for nonlocal exports.
+                    record(name,value && body.length===1 && node.specifiers.length===1 &&
+                        {specifier:node.source.value,name:local.name});
+                } else {
+                    record(name,value && !mixed && name!=='default' && callable(bindingFor(spec.get('local'))));
+                }
+            }
+        }
+    }});
+    return targets;
 }
 
 const priority={subject:0,helper:1,oracle:2,ambiguous:3,test:4};
@@ -280,7 +336,7 @@ export function verificationRoles(files, {requireResolved=true}={}) {
     }
     for (const path of [...sources.keys()].sort()) if (convention(path))
         mark(path,isGeneratedTestFile(path)?'test':'helper','verification root');
-    const pinned=new Map(), contracts=new Map();
+    const pinned=new Map(), contracts=new Map(), exportsByPath=new Map();
     function contract(path,name) {
         if (!path || !code.test(path) || sources.get(path).length>64000) return;
         if (!contracts.has(path)) contracts.set(path,new Map());
@@ -311,8 +367,10 @@ export function verificationRoles(files, {requireResolved=true}={}) {
         }
         const evidence=from+' → '+reason+(name?' ('+name+')':'');
         if (role==='subject') {
-            const target=code.test(path) && depth<16 && subjectExport(syntax(path).program.body,name);
-            if (target===false) return mark(path,'ambiguous',from+' → unresolved export');
+            if (code.test(path) && depth<16 && !exportsByPath.has(path))
+                exportsByPath.set(path,subjectExports(syntax(path),spend));
+            const target=depth<16 && exportsByPath.get(path)?.get(name);
+            if (!target) return mark(path,'ambiguous',from+' → unresolved export');
             if (target!==true) {
                 const leaf=resolveInput(path,target.specifier,sources);
                 if (!leaf) return mark(path,'ambiguous',from+' → unresolved forwarding');

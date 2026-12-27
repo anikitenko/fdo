@@ -193,6 +193,104 @@ test('a proposal cannot drop the callable or redirect its binding to another exp
     expect(preservesVerification(input,files({'/math.ts':"export {other as sum} from './operations';"}),testRevision(input))).toBe(false);
 });
 
+describe('lexical identity of a named callable',()=>{
+    const path='/math.ts';
+    const input=content=>files({
+        '/proof.test.ts':"import {sum as run} from './math'; assert.equal(run(2,3),5);",
+        [path]:content,
+    });
+    const direct=input('export function sum(a,b){return a+b}');
+    const stamp=testRevision(direct);
+    test.each([
+        'function sum(a,b){return a+b} export {sum};',
+        'function impl(a,b){return a+b} export {impl as sum};',
+        'const impl=(a,b)=>a+b; export {impl as sum};',
+        'const impl=function local(a,b){return a+b}; export {impl as sum};',
+        'function other(impl){impl=0} const impl=(a,b)=>a+b; export {impl as sum};',
+        'const sum=0; function impl(a,b){return a+b} export {impl as sum};',
+    ])('preserves the public subject and revision · %s',content=>{
+        const roles=verificationRoles(input(content));
+        expect(roles.get(path)).toEqual({role:'subject',evidence:['/proof.test.ts → call result → equal (sum)']});
+        expect(testRevision(input(content))).toBe(stamp);
+        expect(preservesVerification(direct,[{path,content}],stamp)).toBe(true);
+    });
+    test.each([
+        'let impl=(a,b)=>a+b; export {impl as sum};',
+        'var impl=function(){}; export {impl as sum};',
+        'function impl(){} impl=other; export {impl as sum};',
+        'function impl(){} function change(){impl=other} export {impl as sum};',
+        'function impl(){} (impl as any)=other; export {impl as sum};',
+        'function impl(){} [impl!]=[other]; export {impl as sum};',
+        'function impl(){} eval("impl = other"); export {impl as sum};',
+        'const impl=()=>1; impl=other; export {impl as sum};',
+        'export function sum(){} sum=other;',
+        'function impl(){} export type {impl as sum};',
+        'function impl(){} export {type impl as sum};',
+        "import {fn as impl} from 'package'; export {impl as sum};",
+        "function impl(){} export {impl as sum}; export * from 'package';",
+        "function impl(){} export {impl as sum}; export = other;",
+        'function impl(){} namespace impl {export const x=0} export {impl as sum};',
+        'const impl=make(); export {impl as sum};',
+        'function f(){} const impl=f; export {impl as sum};',
+        'function sum(){} const impl=0; export {impl as sum};',
+        'const impl=0; function outer(){function impl(){}} export {impl as sum};',
+        'declare function impl():number; export {impl as sum};',
+        'function impl(){} export {impl as sum,impl as sum};',
+        'function impl(){} export {impl as sum}; export const sum=0;',
+        'function impl(){} export {impl as sum}; export const {x:sum}=other;',
+        "export function sum(){} export {x as sum} from 'package';",
+        'function impl(){} export {impl as sum}; export type {impl as sum};',
+    ])('leaves an unproven or conflicting export protected · %s',content=>{
+        expect(verificationRoles(input(content)).get(path)).toMatchObject({role:'ambiguous'});
+        expect(preservesVerification(direct,[{path,content}],stamp)).toBe(false);
+    });
+    test.each(['export {missing as sum};','function outer(){function impl(){}} export {impl as sum};'])(
+        'unresolved module binding fails closed · %s',content=>{
+            expect(()=>testRevision(input(content))).toThrow(/Cannot establish verification roles in \/math.ts/);
+        });
+    test.each([
+        "import {fn as impl} from './leaf'; export {impl as sum};",
+        "export type {fn as sum} from './leaf';",
+        "export {type fn as sum} from './leaf';",
+    ])('does not follow an unproven import or type edge · %s',content=>{
+        const roles=verificationRoles([...input(content),{path:'/leaf.ts',content:'export function fn(){}'}]);
+        expect(roles.get(path).role).toBe('ambiguous');
+        expect(roles.get('/leaf.ts')?.role).not.toBe('subject');
+    });
+    test('a named leaf cannot extend the forwarding depth or dependency budget',()=>{
+        const body='const impl=(a,b)=>a+b; export {impl as sum};';
+        const chain=length=>[
+            ...input("export {sum} from './m1';"),
+            ...Array.from({length},(_,i)=>({path:'/m'+(i+1)+'.ts',
+                content:i+1===length ? body : "export {sum} from './m"+(i+2)+"';"})),
+        ];
+        expect(verificationRoles(chain(15)).get(path).role).toBe('subject');
+        expect(verificationRoles(chain(16)).get(path).role).toBe('ambiguous');
+        expect(()=>verificationRoles(input(body+';'.repeat(20000)))).toThrow(/dependency limit/);
+    });
+    test('forwarded named subjects retain mixed-role revocation through the closure',()=>{
+        const body='const impl=(a,b)=>a+b; export {impl as sum};';
+        expect(testRevision(files({...source,'/operations.ts':body}))).toBe(baseline);
+        const mixed=files({...source,'/operations.ts':body,'/data.ts':"export {sum as n} from './operations';"});
+        const roles=verificationRoles(mixed);
+        for (const file of ['/math.ts','/operations.ts']) expect(roles.get(file).role).toBe('ambiguous');
+        expect(preservesVerification(mixed,files({'/operations.ts':body+' '}),testRevision(mixed))).toBe(false);
+    });
+    test('a second public alias used as an oracle protects the implementation and the helper',()=>{
+        const body='function impl(x){return x} export {impl as run, impl as expected};';
+        const mixed=files({
+            '/proof.test.ts':"import {run,expected} from './math'; import './setup'; assert.equal(run(2),expected());",
+            [path]:body,
+            '/setup.ts':'const boot=()=>{}; export {boot};',
+        });
+        const roles=verificationRoles(mixed);
+        expect(roles.get(path).role).toBe('ambiguous');
+        expect(roles.get('/setup.ts').role).toBe('helper');
+        for (const file of mixed)
+            expect(preservesVerification(mixed,[{...file,content:file.content+' '}],testRevision(mixed))).toBe(false);
+    });
+});
+
 test('a later oracle edge revokes the entire previously traversed subject chain',()=>{
     const input=files({...source,'/operations.ts':source['/operations.ts']+' export const n=5;',
         '/data.ts':"export {n} from './operations';"});
