@@ -1,0 +1,96 @@
+{
+  "commit": {
+    "sha": "82c61a1da0f0125c35c35926b98ed48bb553d4c2",
+    "tree": "67eea6da67002d49b947616e4c45a20816277679",
+    "src": "5a5a65a9bc10659ed124c6709045e9519365bcd8",
+    "tests": "0d2609a681e66f3536b449c1132b3cce90962970",
+    "blobs": 3384
+  },
+  "dependencies": {
+    "node": "v24.22.3",
+    "executable": "ba7073582822078d8c90bca3facacc46690bc5366fab4b815aeef9148cd6e854",
+    "npm": "11.19.1",
+    "trees": [
+      {
+        "count": 1392,
+        "manifests": "010a990e89e639cb03c45c32944b7ba9488b174f624b54063e59267fc9e19861",
+        "lock": "e0b169face5c8cc46848a56b0dd4de73af9aa78bc3116dcd150d1b1fbc49bcad"
+      },
+      {
+        "count": 1,
+        "manifests": "46882183bb73da37a912f27cc8e4f32f510a238503a95511d952f5d8f9c12b14",
+        "lock": "6f8f02127cdccb5416d1e96d107dbbaaa67cfe7157a671195f2b6d57d80f6754"
+      }
+    ]
+  },
+  "build": {
+    "files": {
+      "main/index.js": {
+        "bytes": 16582375,
+        "sha256": "31f46333e9ef0d52e7edfee7760c48951ec813c2495323ecae6b1829b5149c23"
+      },
+      "main/preload.js": {
+        "bytes": 61017,
+        "sha256": "ad82205bb00319b35421443947811e30280e6399d2781d62a9db5c34d5d7252d"
+      },
+      "main/assistant-preload.js": {
+        "bytes": 216,
+        "sha256": "65ded27b2148a7465be9f4265d86e41b1b0d4a9707c3938ceb989397d787fcc1"
+      },
+      "renderer/index.html": {
+        "bytes": 2295,
+        "sha256": "8dd8b7e5184b43ecde6d881d724ff59dbe5120228b9d8cd54aba057b3b541be5"
+      }
+    },
+    "count": 3278,
+    "tree": "c3de7c0352055ddfb33fcda7e8c020d7d5851bc650bfa59840d73b71568fef5c"
+  },
+  "manifest": "b783a6029536bdff7ca9aaecbaf04c7334484679f5321f07ca4ecce30e9f7c15",
+  "implementation": "3df7394ce127f61f20592fe86825ce53a7bc2613c826cd183ee63d6f64a1cce1",
+  "sdk": "3da82965f4a19d7ce98753f310948f7bb952c29cf42adcb892890e3c60fae409",
+  "suite": "689cd666ec590df4650a07257e3b53dc5178f7fb2bdc10610600fbd0d2a2fc5f",
+  "contract": "93a398af6d7f3a97d192eefea53282d63b9589f1917461d2663add1dee878a8e",
+  "cli": {
+    "version": "0.180.0",
+    "sha256": "80203a1d83c9e8ec14ae4089f33adc3cd0d9df1007498cb129f14b2fe811316c",
+    "help": "949f8cbf0b21459edf269df2be9ea7bc6f4896f0e2374d3ba1aafa2a848d657a",
+    "argv": [
+      "--model",
+      "gpt-6.3-astra",
+      "--effort",
+      "medium"
+    ],
+    "efforts": [
+      "low",
+      "medium",
+      "high",
+      "xhigh",
+      "max",
+      "ultra",
+      "persistent"
+    ],
+    "bundledDefault": "low",
+    "features": [
+      "shell_tool",
+      "unified_exec",
+      "apps",
+      "multi_agent",
+      "browser_use",
+      "browser_use_external",
+      "computer_use",
+      "code_mode",
+      "code_mode_host",
+      "js_repl",
+      "view_image",
+      "remote_plugin",
+      "skill_search",
+      "skill_mcp_dependency_install",
+      "image_generation",
+      "artifact",
+      "workspace_dependencies",
+      "goals"
+    ],
+    "serviceBounds": null
+  },
+  "accountAvailability": null
+}

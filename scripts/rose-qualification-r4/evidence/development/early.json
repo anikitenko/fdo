@@ -1,0 +1,527 @@
+[
+  {
+    "name": "cli",
+    "attempts": [
+      {
+        "sha256": "00a634b361fa4e960f15c73db1b65eb075bda2d2c46a7ae74ed4b94e9237bcbe",
+        "driver": "383900324a548a72fbd3b5d267322319919ec0a319c90f8fb616883e952837c8",
+        "mode": "mock",
+        "model": "gpt-6.3-astra",
+        "stop": "interrupted",
+        "stages": [
+          "Configured",
+          "Baseline",
+          "Private preview",
+          "Suite activated",
+          "Automatic selection 1",
+          "Confirmed 1",
+          "Waiting 1",
+          "Host open/pending/1",
+          "Host in_progress/running/1",
+          "Host paused/failed/1",
+          "SDK preflight 1",
+          "Host in_progress/running/1",
+          "Host paused/failed/1",
+          "Host stopped",
+          "Finished"
+        ],
+        "calls": 0,
+        "mockVerified": false,
+        "restored": true,
+        "unapproved": false,
+        "cleaned": true,
+        "denied": null,
+        "started": true
+      }
+    ]
+  },
+  {
+    "name": "api",
+    "attempts": [
+      {
+        "sha256": "0240cd008aa2e28f1bfb0e2dbfccc6e93f0515afcf14a814c7d0f7a3d10cfce8",
+        "driver": "383900324a548a72fbd3b5d267322319919ec0a319c90f8fb616883e952837c8",
+        "mode": "mock",
+        "model": "gpt-6-luna",
+        "stages": [
+          "Configured",
+          "Baseline",
+          "Private preview",
+          "Suite activated",
+          "Automatic selection 1",
+          "Confirmed 1",
+          "Waiting 1",
+          "Host in_progress/pending/1",
+          "Host in_progress/running/1",
+          "SDK preflight 1",
+          "Host needs_review/completed/1",
+          "Proposal observed",
+          "Staged 1",
+          "Review",
+          "Apply approved",
+          "Applied and independently checked",
+          "Verified and closed",
+          "Reopened with historical evidence",
+          "Finished"
+        ],
+        "calls": 2,
+        "mockVerified": true,
+        "restored": true,
+        "unapproved": false,
+        "cleaned": true,
+        "denied": null,
+        "started": false
+      }
+    ]
+  },
+  {
+    "name": "cli2",
+    "attempts": [
+      {
+        "sha256": "0917fd798640ba7336d361b4cce4b118e13abf5995a0efa30fda1f84481a2f32",
+        "driver": "383900324a548a72fbd3b5d267322319919ec0a319c90f8fb616883e952837c8",
+        "mode": "mock",
+        "model": "gpt-6.3-astra",
+        "stop": "interrupted",
+        "stages": [
+          "Finished"
+        ],
+        "calls": 0,
+        "mockVerified": false,
+        "cleaned": true,
+        "denied": "metadata",
+        "started": false
+      }
+    ]
+  },
+  {
+    "name": "cli3",
+    "attempts": [
+      {
+        "sha256": "b0ae4599ca6739f5ebb9be3256e32277a642b79b2d208e0edae6b11a4a49b71a",
+        "driver": "383900324a548a72fbd3b5d267322319919ec0a319c90f8fb616883e952837c8",
+        "mode": "mock",
+        "model": "gpt-6.3-astra",
+        "stages": [
+          "Configured",
+          "Baseline",
+          "Private preview",
+          "Suite activated",
+          "Automatic selection 1",
+          "Confirmed 1",
+          "Waiting 1",
+          "Host open/pending/1",
+          "Host in_progress/running/1",
+          "Host paused/failed/1",
+          "SDK preflight 1",
+          "Host in_progress/running/1",
+          "Host needs_review/completed/1",
+          "Proposal observed",
+          "Staged 1",
+          "Review",
+          "Apply approved",
+          "Applied and independently checked",
+          "Verified and closed",
+          "Reopened with historical evidence",
+          "Finished"
+        ],
+        "calls": 2,
+        "mockVerified": true,
+        "restored": true,
+        "unapproved": false,
+        "cleaned": true,
+        "denied": null,
+        "started": true
+      }
+    ]
+  },
+  {
+    "name": "p1",
+    "dispositions": [
+      {
+        "arm": "luna",
+        "status": "interrupted",
+        "shared": "metering"
+      },
+      {
+        "arm": "astra",
+        "status": "unstarted",
+        "shared": "metering"
+      }
+    ],
+    "attempts": [
+      {
+        "sha256": "89dc0fb2b336d4ebb4ed19b152525086a7f2bf7d03e2e8582c3a7fdf54e692f3",
+        "driver": "7b0e5fd906ccf91994cbe3d2d21b94b4bdfc8534e41107a15daddd95c8b2dc1e",
+        "mode": "mock",
+        "model": "gpt-6-luna",
+        "stages": [
+          "Configured",
+          "Baseline",
+          "Private preview",
+          "Suite activated",
+          "Automatic selection 1",
+          "Confirmed 1",
+          "Waiting 1",
+          "Host in_progress/pending/1",
+          "Host in_progress/running/1",
+          "SDK preflight 1",
+          "Host needs_review/completed/1",
+          "Proposal observed",
+          "Staged 1",
+          "Review",
+          "Apply approved",
+          "Applied and independently checked",
+          "Verified and closed",
+          "Reopened with historical evidence",
+          "Finished"
+        ],
+        "calls": 2,
+        "mockVerified": true,
+        "restored": true,
+        "unapproved": false,
+        "cleaned": true,
+        "denied": null,
+        "started": false
+      }
+    ]
+  },
+  {
+    "name": "p2",
+    "dispositions": [
+      {
+        "arm": "astra",
+        "status": "interrupted",
+        "shared": "metering"
+      },
+      {
+        "arm": "luna",
+        "status": "unstarted",
+        "shared": "metering"
+      }
+    ],
+    "attempts": [
+      {
+        "sha256": "60510e2fd2807d13ca7580968146b5b3200795d7e643608793c4cd6cb4bd797c",
+        "driver": "7b0e5fd906ccf91994cbe3d2d21b94b4bdfc8534e41107a15daddd95c8b2dc1e",
+        "mode": "stalled",
+        "model": "gpt-6.3-astra",
+        "stop": "budget",
+        "stages": [
+          "Configured",
+          "Baseline",
+          "Private preview",
+          "Suite activated",
+          "Automatic selection 1",
+          "Confirmed 1",
+          "Waiting 1",
+          "Host open/pending/1",
+          "Host in_progress/running/1",
+          "Host paused/failed/1",
+          "SDK preflight 1",
+          "Host in_progress/running/1",
+          "Host paused/failed/1",
+          "Host stopped",
+          "Finished"
+        ],
+        "calls": 1,
+        "mockVerified": false,
+        "restored": true,
+        "unapproved": false,
+        "cleaned": true,
+        "denied": null,
+        "started": true
+      }
+    ]
+  },
+  {
+    "name": "p3",
+    "dispositions": [
+      {
+        "arm": "luna",
+        "status": "interrupted",
+        "shared": "metering"
+      },
+      {
+        "arm": "astra",
+        "status": "unstarted",
+        "shared": "metering"
+      }
+    ],
+    "attempts": [
+      {
+        "sha256": "f54666f453c93641477a07967dde0b021dba4b872266e8778712bd620310c282",
+        "driver": "7b0e5fd906ccf91994cbe3d2d21b94b4bdfc8534e41107a15daddd95c8b2dc1e",
+        "mode": "badguide",
+        "model": "gpt-6-luna",
+        "stop": "interrupted",
+        "stages": [
+          "Configured",
+          "Baseline",
+          "Private preview",
+          "Suite activated",
+          "Automatic selection 1",
+          "Confirmed 1",
+          "Waiting 1",
+          "Host in_progress/running/1",
+          "Host paused/failed/1",
+          "SDK preflight 1",
+          "Host in_progress/running/1",
+          "Host paused/failed/1",
+          "Host stopped",
+          "Finished"
+        ],
+        "calls": 0,
+        "mockVerified": false,
+        "restored": true,
+        "unapproved": false,
+        "cleaned": true,
+        "denied": "guide",
+        "started": false
+      }
+    ]
+  },
+  {
+    "name": "b1",
+    "dispositions": [
+      {
+        "arm": "luna",
+        "status": "verified",
+        "calls": 2
+      },
+      {
+        "arm": "astra",
+        "status": "verified",
+        "calls": 2
+      }
+    ],
+    "attempts": [
+      {
+        "sha256": "2dbc65dc09dde63371cd24909ded16da0e14b6ce9a5ed719a19d116535c9c889",
+        "driver": "b2abcb50287cecda227ac1d9ad450c1e0f9a96f76c162b17aa3fbf716826ebac",
+        "mode": "mock",
+        "model": "gpt-6-luna",
+        "stages": [
+          "Configured",
+          "Baseline",
+          "Private preview",
+          "Suite activated",
+          "Automatic selection 1",
+          "Confirmed 1",
+          "Waiting 1",
+          "Host open/pending/1",
+          "Host in_progress/running/1",
+          "Host paused/failed/1",
+          "SDK preflight 1",
+          "Host in_progress/running/1",
+          "Host needs_review/completed/1",
+          "Proposal observed",
+          "Staged 1",
+          "Review",
+          "Apply approved",
+          "Applied and independently checked",
+          "Verified and closed",
+          "Reopened with historical evidence",
+          "Finished"
+        ],
+        "calls": 2,
+        "mockVerified": true,
+        "restored": true,
+        "unapproved": false,
+        "cleaned": true,
+        "denied": null,
+        "started": false
+      },
+      {
+        "sha256": "021bdbd6cf127f3477c2599e32fde3c6db2023e61a15c5343b692c49feae3b9b",
+        "driver": "b2abcb50287cecda227ac1d9ad450c1e0f9a96f76c162b17aa3fbf716826ebac",
+        "mode": "mock",
+        "model": "gpt-6.3-astra",
+        "stages": [
+          "Configured",
+          "Baseline",
+          "Private preview",
+          "Suite activated",
+          "Automatic selection 1",
+          "Confirmed 1",
+          "Waiting 1",
+          "Host open/pending/1",
+          "Host in_progress/running/1",
+          "Host paused/failed/1",
+          "SDK preflight 1",
+          "Host in_progress/running/1",
+          "Host needs_review/completed/1",
+          "Proposal observed",
+          "Staged 1",
+          "Review",
+          "Apply approved",
+          "Applied and independently checked",
+          "Verified and closed",
+          "Reopened with historical evidence",
+          "Finished"
+        ],
+        "calls": 2,
+        "mockVerified": true,
+        "restored": true,
+        "unapproved": false,
+        "cleaned": true,
+        "denied": null,
+        "started": true
+      }
+    ]
+  },
+  {
+    "name": "b2",
+    "dispositions": [
+      {
+        "arm": "astra",
+        "status": "budget",
+        "calls": 1
+      },
+      {
+        "arm": "luna",
+        "status": "interrupted",
+        "calls": 2
+      }
+    ],
+    "attempts": [
+      {
+        "sha256": "da2a18a082c78963515e6ba5c637568ca9a7275e083226f459d146e943f45871",
+        "driver": "b2abcb50287cecda227ac1d9ad450c1e0f9a96f76c162b17aa3fbf716826ebac",
+        "mode": "late",
+        "model": "gpt-6-luna",
+        "stop": "interrupted",
+        "stages": [
+          "Configured",
+          "Baseline",
+          "Private preview",
+          "Suite activated",
+          "Automatic selection 1",
+          "Confirmed 1",
+          "Waiting 1",
+          "Host open/pending/1",
+          "Host in_progress/running/1",
+          "Host paused/failed/1",
+          "SDK preflight 1",
+          "Host in_progress/running/1",
+          "Host paused/failed/1",
+          "Host stopped",
+          "Finished"
+        ],
+        "calls": 2,
+        "mockVerified": false,
+        "restored": true,
+        "unapproved": false,
+        "cleaned": true,
+        "denied": "terminal",
+        "started": false
+      },
+      {
+        "sha256": "b041f8bb34d45442647c8b6d7c90e575bf677145aa94950a26d7edfbec047836",
+        "driver": "b2abcb50287cecda227ac1d9ad450c1e0f9a96f76c162b17aa3fbf716826ebac",
+        "mode": "stalled",
+        "model": "gpt-6.3-astra",
+        "stop": "budget",
+        "stages": [
+          "Configured",
+          "Baseline",
+          "Private preview",
+          "Suite activated",
+          "Automatic selection 1",
+          "Confirmed 1",
+          "Waiting 1",
+          "Host open/pending/1",
+          "Host in_progress/running/1",
+          "Host paused/failed/1",
+          "SDK preflight 1",
+          "Host in_progress/running/1",
+          "Host paused/failed/1",
+          "Host stopped",
+          "Finished"
+        ],
+        "calls": 1,
+        "mockVerified": false,
+        "restored": true,
+        "unapproved": false,
+        "cleaned": true,
+        "denied": null,
+        "started": true
+      }
+    ]
+  },
+  {
+    "name": "b3",
+    "dispositions": [
+      {
+        "arm": "luna",
+        "status": "interrupted",
+        "calls": 0
+      },
+      {
+        "arm": "astra",
+        "status": "interrupted",
+        "calls": 0
+      }
+    ],
+    "attempts": [
+      {
+        "sha256": "602326c9839011b35a66a718f3db507d5c74ed5e6a88a4026a7e471f94e44f2b",
+        "driver": "b2abcb50287cecda227ac1d9ad450c1e0f9a96f76c162b17aa3fbf716826ebac",
+        "mode": "badguide",
+        "model": "gpt-6-luna",
+        "stop": "interrupted",
+        "stages": [
+          "Configured",
+          "Baseline",
+          "Private preview",
+          "Suite activated",
+          "Automatic selection 1",
+          "Confirmed 1",
+          "Waiting 1",
+          "Host open/pending/1",
+          "Host in_progress/running/1",
+          "Host paused/failed/1",
+          "SDK preflight 1",
+          "Host stopped",
+          "Finished"
+        ],
+        "calls": 0,
+        "mockVerified": false,
+        "restored": true,
+        "unapproved": false,
+        "cleaned": true,
+        "denied": "guide",
+        "started": false
+      },
+      {
+        "sha256": "6ba817740e6ca406c81c514322d314709ceb53355cedcfffc9299f7e3a672d72",
+        "driver": "b2abcb50287cecda227ac1d9ad450c1e0f9a96f76c162b17aa3fbf716826ebac",
+        "mode": "badguide",
+        "model": "gpt-6.3-astra",
+        "stop": "interrupted",
+        "stages": [
+          "Configured",
+          "Baseline",
+          "Private preview",
+          "Suite activated",
+          "Automatic selection 1",
+          "Confirmed 1",
+          "Waiting 1",
+          "Host open/pending/1",
+          "Host in_progress/running/1",
+          "SDK preflight 1",
+          "Host paused/failed/1",
+          "Host stopped",
+          "Finished"
+        ],
+        "calls": 0,
+        "mockVerified": false,
+        "restored": true,
+        "unapproved": false,
+        "cleaned": true,
+        "denied": "guide",
+        "started": false
+      }
+    ]
+  }
+]
