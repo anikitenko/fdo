@@ -1,0 +1,38 @@
+✔ Missing and empty preload.js fail before claim (10.125ms)
+✔ Missing and empty assistant-preload.js fail before claim (6.944916ms)
+✔ Broken nonempty bridge fails a native read with no slot (2412.236666ms)
+✔ Exclusive claim survives interrupted execution and refuses a duplicate (9.345125ms)
+✔ Unexpected setup POST stops before transport or debit (70.511667ms)
+✔ fallback model refused before physical send (8.952792ms)
+✔ fallback endpoint refused before physical send (5.347958ms)
+✔ priority refused before physical send (5.512ms)
+✔ storage refused before physical send (7.011167ms)
+✔ explicit effort refused before physical send (5.275916ms)
+✔ output ceiling refused before physical send (4.805125ms)
+✔ UTF-8 bytes refused before physical send (5.016875ms)
+✔ message ceiling refused before physical send (4.922042ms)
+✔ private marker refused before physical send (4.842375ms)
+✔ missing evidence refused before physical send (8.65125ms)
+✔ Two pre-debits, two sends, no third POST even if requested (4.546542ms)
+✔ One microdollar short refuses second send and retains first debit (4.371667ms)
+✔ Cannot dispatch without FDO admission (4.46625ms)
+✔ Frozen task, test fixture, signed grid, Apply and close/reopen actions match the original (160.415083ms)
+✔ Live approval is pinned to this exact clean build, broker, driver, fixture and verified receipt (4559.614ms)
+✔ A short first reservation stops locally and a failed send retains its entire debit (15.685958ms)
+✔ Final Standard tier envelope must still fit the FDO context allowance (5.043292ms)
+✔ All native reports reconcile debits, approval scope and protected bytes (60.656666ms)
+✔ Keychain selector uses the fixed OpenAI account and service before transport (1.442417ms)
+✔ Synchronous, strict and bounded journal persists before the next phase and survives cleanup (866.617208ms)
+✔ Opaque factory preserves precise, keyed, pre-stop and post-cleanup evidence (2.347666ms)
+✔ Native wrong-account control never reaches metadata or inference (0.508791ms)
+✔ The v4 slot is exclusive across checkout changes and leaves a synthetic v3 slot intact (10.800375ms)
+✔ The one-round offline guide does not expand the frozen live guide authorization (0.173625ms)
+✔ Reserve covers Standard input, longest write, full output and one 10% uplift (0.10325ms)
+ℹ tests 30
+ℹ suites 0
+ℹ pass 30
+ℹ fail 0
+ℹ cancelled 0
+ℹ skipped 0
+ℹ todo 0
+ℹ duration_ms 8363.102834
