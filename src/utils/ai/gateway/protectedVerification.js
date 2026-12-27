@@ -1,4 +1,5 @@
 import {parse} from '@babel/parser';
+import {registryModule, registryPair} from './registryVerification';
 import traverseModule from '@babel/traverse';
 import {isGeneratedTestFile} from '../../plugins/validation/generatedWorkspaceTestDiagnostics';
 import {resolveGeneratedImport, resolveGeneratedTarget} from '../../plugins/validation/generatedWorkspaceImports';
@@ -145,6 +146,11 @@ function uses(binding, spend) {
         if (parent.isArrayExpression() || parent.isReturnStatement() || parent.isForOfStatement() ||
             parent.isYieldExpression() || parent.isArrowFunctionExpression())
             return record('oracle','factory or iterable input');
+        if (invoked && parent.isExpressionStatement() && path.isCallExpression() &&
+            bindingFor(path.get('callee'))===binding) {
+            const pair=registryPair(path);
+            if (pair) return evidence.push({role:'ambiguous',reason:'unresolved registration',pair});
+        }
         record('ambiguous','unresolved use');
     }
     references(binding,{invoked:false,via:'',depth:0,args:new Map()});
@@ -253,12 +259,34 @@ export function verificationRoles(files, {requireResolved=true}={}) {
     }
     for (const path of [...sources.keys()].sort()) if (convention(path))
         mark(path,isGeneratedTestFile(path)?'test':'helper','verification root');
-    function visit(from,{specifier,role,reason,name},depth=0) {
+    const pinned=new Map(), contracts=new Map();
+    function contract(path,name) {
+        if (!path || !code.test(path) || sources.get(path).length>64000) return;
+        if (!contracts.has(path)) contracts.set(path,new Map());
+        const cache=contracts.get(path);
+        if (!cache.has(name)) cache.set(name,registryModule(syntax(path).program,name));
+        return cache.get(name);
+    }
+    function visit(from,{specifier,role,reason,name,pair},depth=0) {
         const path=resolveInput(from,specifier,sources);
         if (!path) {
             if (requireResolved && resolveGeneratedTarget(from,specifier))
                 throw new Error('Unresolved verification dependency in '+from+'. Review test maintenance separately.');
             return;
+        }
+        if (pair && isGeneratedTestFile(from)) {
+            const peer=resolveInput(from,pair.specifier,sources);
+            const write=contract(path,name), read=contract(peer,pair.name);
+            if (write && read && peer!==path && (!roles.has(peer) || roles.get(peer).role==='subject')) {
+                // A later mixed or protected invocation also revokes the
+                // registration proof, just as it would a forwarded export.
+                if (!forwarders.has(peer)) forwarders.set(peer,new Set());
+                forwarders.get(peer).add(path);
+                pinned.set(path,write);
+                pinned.set(peer,read);
+                role='subject';
+                reason='PluginRegistry.registerHandler → '+peer+' PluginRegistry.callHandler → equal';
+            }
         }
         const evidence=from+' → '+reason+(name?' ('+name+')':'');
         if (role==='subject') {
@@ -279,6 +307,10 @@ export function verificationRoles(files, {requireResolved=true}={}) {
         if (!code.test(path)) continue;
         for (const edge of dependencies(syntax(path),spend)) visit(path,edge);
     }
+    for (const [path,ranges] of pinned) {
+        const entry=roles.get(path);
+        if (entry?.role==='subject' && ranges.length) entry.fixed=ranges;
+    }
     return roles;
 }
 
@@ -289,7 +321,9 @@ export const verificationPaths = files => new Set([...verificationRoles(files)]
 // even if the remaining test can no longer resolve the removed input.
 export function verificationInputs(files,roles=verificationRoles(files,{requireResolved:false})) {
     return ['verification-roles-v1',files.filter(file=>roles.has(file.path)).map(({path,content})=>{
-        const {role,evidence}=roles.get(path);
-        return [path,role,role==='subject'?evidence:content];
+        const {role,evidence,fixed}=roles.get(path);
+        const input=[path,role,role==='subject'?evidence:content];
+        if (fixed) input.push(fixed.map(([start,end])=>content.slice(start,end)));
+        return input;
     }).sort(([a],[b])=>a<b?-1:a>b?1:0)];
 }

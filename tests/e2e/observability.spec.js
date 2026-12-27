@@ -112,9 +112,12 @@ test('observability settings, encrypted history migration, AI accounting and dur
 test('a rejected compact repair can be diagnosed from local history with content capture off',
     async ({}, info) => compactRepair(info, []));
 test('a normalized compact repair that fails a behavior test records a workspace failure',
-    async ({}, info) => compactRepair(info, [{start: 1, end: 1, after: 'export const marker = "private-candidate";'}]));
+    async ({}, info) => compactRepair(info, [{start: 1, end: 1,
+        after: 'export function marker(input: string) { return input === "private-input" ? "private-candidate" : input; }'}]));
+test('compact repair rejects imported oracle data before dispatch',
+    async ({}, info) => compactRepair(info, [], {oracle: true}));
 
-async function compactRepair(testInfo, edits) {
+async function compactRepair(testInfo, edits, {oracle = false} = {}) {
     const empty = edits.length === 0;
     const app = await launchElectronApp(electron, {isolatedUserDataDir: true,
         env: {FDO_E2E_LIVE_AI: '0', LANGFUSE_ENABLED: 'false'}});
@@ -141,22 +144,24 @@ async function compactRepair(testInfo, edits) {
         const editor = await checkpointEditor(app);
         await editor.waitForFunction(() => window.__editorTestApi.getState().workspaceTreeIds.includes('/index.ts')
             && window.__editorTestApi.getState().nodeModulesLoading === false);
-        const original = 'export const marker = "private-source";';
+        const original = oracle ? 'export const marker = "private-source";' :
+            'export function marker(input: string) { return input === "private-input" ? "private-source" : input; }';
         const state = () => editor.evaluate(() => {
             const api = window.__editorTestApi;
             return {source: api.getFileContent('/logic.ts'), version: api.getFileVersion('/logic.ts'),
+                suite: api.getFileContent('/logic.test.ts'), suiteVersion: api.getFileVersion('/logic.test.ts'),
                 snapshot: api.getState().currentVersion};
         });
-        await editor.evaluate(source => {
+        await editor.evaluate(({source, oracle}) => {
             const api = window.__editorTestApi;
             for (const file of window.__withReviewedWorkspace({}).workspaceFiles) api.createFile(file.path, file.content);
             api.createFile('/logic.ts', source);
             api.createFile('/logic.test.ts', `import test from 'node:test';
 import assert from 'node:assert/strict';
 import {marker} from './logic';
-test('marker', () => assert.equal(marker, 'private-expected'));`);
+test('marker', () => assert.equal(${oracle ? 'marker' : "marker('private-input')"}, 'private-expected'));`);
             api.createSnapshot();
-        }, original);
+        }, {source: original, oracle});
         const before = await state();
         expect(before.source).toBe(original);
         const result = await editor.evaluate(async () => {
@@ -185,13 +190,19 @@ test('marker', () => assert.equal(marker, 'private-expected'));`);
         });
         expect(result.success).toBe(false);
         expect(result.content).toBeUndefined();
+        expect(await state()).toEqual(before);
+        const posts = await app.evaluate(() => globalThis.__compactRepairResponses);
+        if (oracle) {
+            expect(result.error).toContain('Protected verification inputs cannot be repaired (/logic.ts, oracle)');
+            expect(posts).toBe(0);
+            return;
+        }
+        expect(posts).toBe(1);
         if (empty) expect(result.error).toContain('proposed zero edits');
         else expect(result.repairReport?.rejected, result.error).toMatchObject({
             suite: expect.any(String), gates: expect.arrayContaining([['tests', 'failed']]),
         });
-        expect(await state()).toEqual(before);
         await page.bringToFront();
-        expect(await app.evaluate(() => globalThis.__compactRepairResponses)).toBe(1);
         await page.getByRole('button', {name: 'Refresh history'}).click();
         await expect(page.getByText('Coding Assistant compact repair', {exact: true})).toBeVisible();
         await page.getByRole('button', {name: 'Open dashboard'}).click();
@@ -213,7 +224,7 @@ test('marker', () => assert.equal(marker, 'private-expected'));`);
         expect(history.tasks).toHaveLength(1);
         expect(history.tasks[0].status).toBe(expected.outcome);
         expect(history.tasks[0].attempts).toMatchObject([{format: 'JSON', ...expected}]);
-        const privateMarkers = ['private-fixture', 'private-source', 'private-candidate', 'private-expected',
+        const privateMarkers = ['private-fixture', 'private-source', 'private-input', 'private-candidate', 'private-expected',
             '/logic.ts', '/logic.test.ts', 'fixture-only-token', 'local-trace-fixture'];
         for (const value of privateMarkers) {
             expect(JSON.stringify(history)).not.toContain(value);
