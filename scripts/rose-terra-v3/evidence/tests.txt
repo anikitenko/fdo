@@ -1,0 +1,31 @@
+✔ Missing and empty preload.js fail before claim (11.427167ms)
+✔ Missing and empty assistant-preload.js fail before claim (10.947542ms)
+✔ Broken nonempty bridge fails a native read with no slot (2894.95225ms)
+✔ Exclusive claim survives interrupted execution and refuses a duplicate (11.061291ms)
+✔ Unexpected setup POST stops before transport or debit (83.714166ms)
+✔ fallback model refused before physical send (9.052ms)
+✔ fallback endpoint refused before physical send (5.430041ms)
+✔ priority refused before physical send (4.706166ms)
+✔ storage refused before physical send (4.671208ms)
+✔ explicit effort refused before physical send (5.41975ms)
+✔ output ceiling refused before physical send (5.147959ms)
+✔ UTF-8 bytes refused before physical send (4.642375ms)
+✔ message ceiling refused before physical send (5.024625ms)
+✔ private marker refused before physical send (4.935167ms)
+✔ missing evidence refused before physical send (4.740042ms)
+✔ Two pre-debits, two sends, no third POST even if requested (5.718542ms)
+✔ One microdollar short refuses second send and retains first debit (5.570208ms)
+✔ Cannot dispatch without FDO admission (6.979208ms)
+✔ Frozen task, test fixture, signed grid, Apply and close/reopen actions match the original (142.107125ms)
+✔ Live approval is pinned to this exact clean build, broker, driver, fixture and verified receipt (2759.463792ms)
+✔ A short first reservation stops locally and a failed send retains its entire debit (12.229666ms)
+✔ Final Standard tier envelope must still fit the FDO context allowance (4.48475ms)
+✔ All native reports reconcile debits, approval scope and protected bytes (1.844ms)
+ℹ tests 23
+ℹ suites 0
+ℹ pass 23
+ℹ fail 0
+ℹ cancelled 0
+ℹ skipped 0
+ℹ todo 0
+ℹ duration_ms 6102.579375

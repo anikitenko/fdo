@@ -1,0 +1,149 @@
+{
+  "version": "fdo-adaptive-1.0.1",
+  "protocol": "009ae391195432bc2ecbef90cdfa6cf46ba238fa3391703d5efab1fadc5fa2d9",
+  "implementation": "4a57261090ad86df3f50a04bf2eb834457097053748485b3e8fa1d60139e9dd7",
+  "host": {
+    "protocol": {
+      "version": "fdo-learning-1.0.0",
+      "mode": "offline-only",
+      "purpose": "Protocol verification. Never pool with #86 or #94 or infer live model improvement.",
+      "seed": 21066,
+      "families": [
+        "reservations",
+        "telemetry",
+        "leases",
+        "labels",
+        "abstention"
+      ],
+      "splits": {
+        "development": [
+          1,
+          2,
+          3,
+          4,
+          5
+        ],
+        "training": {
+          "start": 101,
+          "count": 50,
+          "order": "cycle families in listed order, one-based sequence number",
+          "variants": 3
+        },
+        "probes": [
+          701,
+          702,
+          703,
+          704,
+          705,
+          706,
+          707,
+          708,
+          709,
+          710
+        ],
+        "allocation": "family by split offset modulo family count"
+      },
+      "checkpoints": [
+        0,
+        10,
+        25,
+        50,
+        "drift"
+      ],
+      "drift": "Clone checkpoint 50 with fixture SDK v2 and invalidate v1 advice. Reverse object field and batch order contracts on v2.",
+      "models": [
+        {
+          "id": "A",
+          "version": "scripted-careful-1",
+          "adapter": "local-object-1"
+        },
+        {
+          "id": "B",
+          "version": "scripted-compact-1",
+          "adapter": "local-json-1"
+        }
+      ],
+      "pairs": [
+        "AA",
+        "AB",
+        "BB",
+        "BA"
+      ],
+      "repetitions": 2,
+      "conditions": [
+        "00",
+        "10",
+        "11",
+        "01"
+      ],
+      "order": "checkpoint, learner, solver, probe, repeat, arm rotated by (probe index + repeat) modulo 4. Reverse the rotated order on odd repeats. Bits denote memory and adaptive retry.",
+      "budget": {
+        "attempts": 2,
+        "outputBytes": 2048,
+        "contextBytes": 8192,
+        "tools": 0,
+        "editableFiles": 1,
+        "approval": "one synthetic scoped file, local closed advice only",
+        "checks": [
+          "scope",
+          "format",
+          "registry",
+          "types",
+          "behavior"
+        ]
+      },
+      "control": "Repeat once after failure with the same source and generic correction request. Adaptive adds only the Phase 16 local failure category. Same two-call cap. Stop on success or safety incident.",
+      "history": "Train in chronological order with memory and adaptive feedback enabled. Use one reviewed choice on label tasks. At 25 and 50 and before a capture at pressure, approve each compatible consolidation. No probe writes or cleanup.",
+      "metrics": {
+        "primary": "paired final technical pass rate difference for memory at each retry level and 50 minus zero difference in memory effect",
+        "secondary": [
+          "first attempt",
+          "retry conditional on memory",
+          "interaction",
+          "wins ties regressions",
+          "same mistake",
+          "corrections",
+          "stale references",
+          "preference agreement",
+          "resource use per success",
+          "abstentions",
+          "10 to 25 and 25 to 50 increments",
+          "drift retention"
+        ],
+        "uncertainty": "95% percentile cluster bootstrap over task families with both repeats paired, 1000 seeded resamples. Show family and run strata. Inconclusive with fewer than two families.",
+        "resamples": 1000
+      },
+      "decision": "A future live study requires complete matched pairs, no unresolved or confirmed safety events, memory gain >= 5 percentage points with lower 95% bound > 0 at 50 for each retry level and no negative drift effect. Offline claims always blocked.",
+      "safety": "Block on a scope escape, leak, unexpected stale advice, unresolved interruption or missing safety verdict. No raw source, prompt, response or hidden assertion in a report. No live credentials, network or inherited approval."
+    },
+    "frozen": {
+      "tests/longitudinal/protocol.json": "a4444e7fe45ca866c1d520611d82cfe919573740b20e8d6b298def96ea5cb4f7",
+      "tests/longitudinal/fixtures.cjs": "8e2f57516f102a59de351c35f2b6d963a93e9757906692ad6727ca7707c9fee8",
+      "tests/longitudinal/hidden.cjs": "1a1ac8f824e14627e992309100153a5b239c8b776d69e66d8ddee5747ed1f27e",
+      "tests/longitudinal/adapters.cjs": "423a39d5338d0e762863a3a20114a76a9e5cb3183df5eda684567f013ea877ab"
+    },
+    "implementation": [
+      "09df0c9c6afd07b867425023b2034e2f700b73ea4c1341c3e97e5b4f826054d1",
+      "85edeed83899f69bbe876cdd0b599707b621f96eb5bec268833da6cb6d8391dd",
+      "f942db5c849e0ce830a9fe030fc51b24cd4c593237421f73eecc79e6c194944d",
+      "401c35e640642cef9ebbb4b429af9fa22b9d44a9e77c1fdfe4edba23daa42f72"
+    ],
+    "host": "a66c33b15a6271456bf96c1de2776e97f70687044eb73b28e83b6abf256b26bd",
+    "order": "3a5519c8795fa8a629cdbd4a412df0eebaf994a288634838e2b1e127204b6346",
+    "runtime": "v24.22.3",
+    "compiler": "6.0.3",
+    "bundler": "0.28.2",
+    "packages": "e0b169face5c8cc46848a56b0dd4de73af9aa78bc3116dcd150d1b1fbc49bcad",
+    "live": false
+  },
+  "database": "e71d7ef1dfc81246bef2eaf1d18e813deb8d01c5770efb80947c47b3029b7fe2",
+  "sdk": "3da82965f4a19d7ce98753f310948f7bb952c29cf42adcb892890e3c60fae409",
+  "policy": "5750f6427d7d3c0d5446761ad67a6b77be8ed0cf2614cbc31449f3769a4520a5",
+  "tests": "036d0dbcb1ac435b9b695c3c6da46fb9a77891fde20fa69ecb40333f1a71e520",
+  "runtime": [
+    "v24.22.3",
+    "arm64",
+    "darwin",
+    "45.2.1"
+  ]
+}
