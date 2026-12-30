@@ -187,3 +187,11 @@ test('a missing inbox target cannot silently redirect an approval to another pro
         expect(screen.getByLabelText('Proposed diff')).toHaveTextContent('+ two');
     } finally {window.electron = previous;}
 });
+
+test.each(['linked','unresolved','retired'])('release %s keeps the historical source out of review proposals',status=>{
+    const source = record('released');
+    const current = record('unaffected');
+    expect(proposals([source,current])).toHaveLength(2);
+    source.release = {status};
+    expect(proposals([source,current]).map(item=>item.id)).toEqual(['unaffected']);
+});

@@ -91,15 +91,25 @@ async function checkMcp({root, store, env, guard, calls}, report) {
     } finally {await client.close();}
 }
 
-async function open(root, store) {
+async function open(root, store, release = false) {
     return launchElectronApp(_electron, {isolatedUserDataDir: true, offlineRegistry: true,
         env: {FDO_E2E_LIVE_AI: '0', FDO_E2E_USER_DATA_DIR: root, FDO_FEEDBACK_STORE: store,
-            FDO_FEEDBACK_GITHUB_TOKEN: ''}});
+            FDO_FEEDBACK_GITHUB_TOKEN: '', ...(release && {FDO_E2E_RELEASE_CONTROL: '1'})}});
 }
 
-async function installMocks(app, file, remote) {
-    await app.evaluate(({shell, dialog, ipcMain}, {file, remote}) => {
+async function installMocks(app, file, remote, release = false) {
+    await app.evaluate(({shell, dialog, ipcMain}, {file, remote, release}) => {
         const audit = globalThis.publicationAudit = {chat: 0, picker: 0, browser: 0, unknown: 0, posts: [], gets: []};
+        if (release) {
+            audit.scans = [];
+            // Observe the real checker input at process creation. Do not
+            // replace the runner, feed it results or change its arguments.
+            process.getBuiltinModule('node:diagnostics_channel').channel('tracing:child_process.spawn:start')
+                .subscribe(({options: {args}}) => {
+                    if (args.includes('--input-type=commonjs') && args.at(-2) === '-' && args.includes('--permission'))
+                        audit.scans.push(args.at(-1));
+                });
+        }
         const channel = 'ai-coding-agent:memory';
         const handle = ipcMain._invokeHandlers.get(channel);
         ipcMain._invokeHandlers.set(channel, (event, command) => {
@@ -122,7 +132,9 @@ async function installMocks(app, file, remote) {
                 return Response.json({models: [{name: 'fixture'}]});
             if (globalThis.seeding && target === 'http://127.0.0.1:11434/api/chat' && init.method === 'POST') {
                 audit.chat++;
-                const content = JSON.stringify({path: '/timer.ts', lines: ['window.clearTimeout(1)']});
+                const content = JSON.stringify(release ? {path: '/package.json',
+                    lines: [globalThis.inspectedFiles.find(f => f.path === '/package.json').content, '']} :
+                    {path: '/timer.ts', lines: ['window.clearTimeout(1)']});
                 const reply = {message: {role: 'assistant', content}, done: true, done_reason: 'stop',
                     prompt_eval_count: 100, eval_count: 20};
                 return JSON.parse(init.body).stream ? new Response(JSON.stringify(reply) + '\n',
@@ -131,6 +143,9 @@ async function installMocks(app, file, remote) {
             if (init.method === 'POST' && target === api + '/issues') {
                 audit.posts.push(init.body);
                 const {title, body, labels} = JSON.parse(init.body);
+                if (release) return Response.json({number: 8156, title, body, labels: labels.map(name => ({name})),
+                    html_url: 'https://github.com/anikitenko/fdo/issues/8156',
+                    repository_url: api, url: api + '/issues/8156'}, {status: 201});
                 // The server creates one issue. Stop after the reservation and
                 // before the client can consume the 201 to allow a real CLI race.
                 audit.remote = {number: 8123, title, body, labels: labels.map(name => ({name})),
@@ -157,10 +172,10 @@ async function installMocks(app, file, remote) {
             return Response.error();
         };
         process.env.FDO_FEEDBACK_GITHUB_TOKEN = 'offline-only';
-    }, {file, remote});
+    }, {file, remote, release});
 }
 
-async function workspace(app, savedFiles) {
+async function workspace(app, savedFiles, initialFiles) {
     const home = await app.firstWindow();
     await app.evaluate(() => {globalThis.setup = true;});
     const assistantId = await home.evaluate(async () => {
@@ -181,7 +196,7 @@ async function workspace(app, savedFiles) {
         api.deleteFile('/SKILL.md');
         for (const {path, content} of files || [{path: '/timer.ts', content: 'window.clearTimeout(0)'}])
             if (api.getFileContent(path) !== content) api.createFile(path, content);
-    }, savedFiles);
+    }, savedFiles || initialFiles);
     const memory = data => editor.evaluate(cmd => window.electron.aiCodingAgent.memory(cmd), data);
     let capture;
     if (!savedFiles) {
@@ -366,6 +381,151 @@ test('one approved issue POST survives a lost 201, competing CLI, regroup and de
         expect(final).toEqual({posts: [], gets: [query, 'issue'], chat: 0, unknown: 0, picker: 0, browser: 0});
         console.log('Synthetic issue', {url, chatSetup: initial.chat, posts: initial.posts.length,
             cliRequests: Number(fs.existsSync(tools.calls)), afterRestart: {...final, gets: final.gets.length}});
+    } finally {
+        if (app) await closeElectronApp(app);
+        fs.rmSync(root, {recursive: true, force: true});
+    }
+});
+
+test('release check links the measured baseline and retires only on the fixed build after review', async () => {
+    test.setTimeout(180000);
+    const root = fs.realpathSync(fs.mkdtempSync(path.join(os.tmpdir(), 'fdo-release-')));
+    const {file, store, rows, cli} = localTools(root);
+    const fixture = require('../../src/utils/plugins/publishing/releaseControl/oracle.cjs').fixture();
+    const stage = path.join(root, 'stage');
+    const installed = path.join(root, 'release-control');
+    const select = variant => fs.copyFileSync(path.join(stage, variant, 'control.cjs'), path.join(installed, 'control.cjs'));
+    const issue = 'https://github.com/anikitenko/fdo/issues/8156';
+    let app;
+    try {
+        const artifacts = require('../../scripts/build-release-control.cjs')(stage);
+        fs.mkdirSync(installed);
+        select('affected');
+        app = await open(root, store, true);
+        await installMocks(app, file, null, true);
+        const {editor, companion, assistantId, capture, memory} = await workspace(app, null, fixture);
+        await expect(companion.getByText('No opportunities yet')).toBeVisible();
+        const before = await app.evaluate(() => globalThis.inspectedFiles);
+        expect(before).toEqual(expect.arrayContaining(fixture));
+        await button(companion, 'Back to task').click();
+
+        // Only the rejected attempt earns a discovery receipt. The workaround
+        // is a separate host-checked success on exactly the same original files.
+        const task = 'original-guard';
+        const prompt = 'Add a final newline to package.json.';
+        const manifest = before.find(f => f.path === '/package.json');
+        await app.evaluate(() => {globalThis.seeding = true;});
+        const planned = await editor.evaluate(data => window.electron.aiCodingAgent.planCode(data), {
+            requestId: task, assistantId, prompt, workspaceFiles: before, repairPaths: [manifest.path],
+            editorContext: {files: before, attemptId: task, intent: prompt},
+        });
+        await app.evaluate(() => {globalThis.seeding = false;});
+        expect(planned.error).toBeFalsy();
+        const accept = {op: 'accepted', capture, assistantId, before, step: 'repair', scoped: true, protectedTests: true};
+        const rejected = await memory({...accept, task, attemptId: task,
+            changes: [{...manifest, content: manifest.content + '\n'}]});
+        expect(await memory({op: 'checked', capture, id: rejected.id, revision: rejected.revision,
+            checks: {publishing: 'failed'}, rejected: true})).toMatchObject({revision: 2});
+        const pkg = JSON.parse(manifest.content);
+        pkg.fdo.compatibility.features = ['pluginDoctorReport'];
+        const change = {...manifest, content: JSON.stringify(pkg, null, 2) + '\n'};
+        const {id, revision} = await memory({...accept, task: 'declare-feature', changes: [change]});
+        const checked = await memory({op: 'checked', capture, id, revision, checks: {publishing: 'passed'}, rejected: false});
+        expect(await memory({op: 'applied', capture, id, revision: checked.revision,
+            files: before.map(f => f === manifest ? change : f)})).toMatchObject({id, revision: 3});
+        const lesson = async read => (await read({op: 'read'})).entries.find(e => e.id === id);
+        const {history} = await lesson(memory);
+        expect(history.at(-1).outcome).toMatchObject({claim: 'local source pass', initial: 1, remaining: 0,
+            resolved: ['feature declarations']});
+
+        await opportunities(companion);
+        await expect(companion.getByText(/1 of 3 roots/)).toBeVisible();
+        await expect(button(companion, 'Review recheck')).toBeDisabled();
+        expect(fs.existsSync(store)).toBe(false);
+        await companion.getByLabel('Allow local report export').check();
+        await button(companion, 'Save settings').click();
+        await button(companion, 'Review evidence').click();
+        await companion.getByLabel('Likely cause').selectOption('fdo');
+        await companion.getByRole('combobox', {name: /Severity/}).selectOption('high');
+        await button(companion, 'Save assessment').click();
+        await expect(button(companion, 'Review evidence')).toBeVisible();
+        await Promise.all([companion.waitForEvent('close'), button(companion, 'Return to editor').click()]);
+        await expect(editor.getByText(/Evidence changed. Reload memory/)).toBeVisible();
+        await button(editor, 'Reload memory').click();
+        await button(editor, 'Review evidence').click();
+        await editor.getByLabel('Single case').selectOption(rejected.id);
+        await button(editor, 'Prepare single-case report').click();
+        const report = JSON.parse(await editor.getByLabel('Portable report JSON').innerText());
+        expect(report.description).toContain('Manual single case report.');
+        expect(report.observed).toContain('pluginDoctorReport. Independent roots 1');
+        await editor.getByLabel('I reviewed the exact JSON and approve local export').check();
+        await button(editor, 'Export report').click();
+        await expect(editor.getByText(/Report exported locally/)).toBeVisible();
+        await inspect(editor, 'Reported');
+        await expect(button(editor, 'Prepare preview')).toHaveCount(0);
+        cli('review', report.id, 'accepted', '--evidence', 'synthetic-feature-guard');
+        await inspect(editor, 'Accepted');
+        const send = await prepare(editor, 'submit', 'Create GitHub issue');
+        const payload = JSON.parse(await editor.getByLabel('GitHub issue JSON').innerText());
+        await send.click();
+        await expect(editor.locator('code').filter({hasText: issue}).first()).toBeVisible();
+        const ledger = rows();
+        expect(ledger).toMatchObject({reports: [{id: report.id, revision: 1, status: 'accepted'}],
+            submissions: [{reportId: report.id, state: 'submitted', url: issue}]});
+        const setup = await audit(app);
+        expect(setup).toEqual({posts: [JSON.stringify(payload)], gets: [], picker: 1, browser: 0, chat: 1, unknown: 0, scans: []});
+
+        await button(editor, 'Reload memory').click();
+        await button(editor, 'Review release link').click();
+        expect(await audit(app)).toEqual(setup);
+        await button(editor, 'Link release and check baseline').click();
+        await expect(editor.getByText('Release linked', {exact: true})).toBeVisible();
+        const linked = (await lesson(memory)).release;
+        expect(linked).toMatchObject({lesson: id, revision: 3, reportId: report.id, publication: ledger.submissions[0].key,
+            affected: {artifact: {digest: artifacts.affected}, report: {baseline: linked.source, staged: linked.workaround,
+                criteria: [{name: 'Parenthesized guard stays optional', baseline: 'failed', status: 'passed'},
+                    {name: 'Unguarded call requires declaration', baseline: 'passed', status: 'passed'},
+                    {name: 'Direct guard stays optional', baseline: 'passed', status: 'passed'}]}}});
+        expect(linked.workaround).not.toBe(linked.source);
+        await expect(button(editor, 'Review recheck')).toBeDisabled();
+        select('fixed');
+        await button(editor, 'Reload memory').click();
+        await button(editor, 'Review recheck').click();
+        expect((await audit(app)).scans).toHaveLength(1);
+        await button(editor, 'Run local recheck').click();
+        await expect(editor.getByText('Workaround retired', {exact: true})).toBeVisible();
+        const retired = await lesson(memory);
+        expect(retired.history).toEqual(history);
+        expect(retired.release).toMatchObject({status: 'retired', affected: linked.affected, oracle: linked.oracle,
+            latest: {artifact: {digest: artifacts.fixed}, report: {baseline: linked.source, staged: linked.source,
+                revision: linked.oracle, criteria: linked.affected.report.criteria.map(c => ({...c, baseline: 'passed'}))}}});
+        expect(await app.evaluate(() => globalThis.inspectedFiles)).toEqual(before);
+        const {scans, ...actions} = await audit(app);
+        expect({...actions, scans: []}).toEqual(setup);
+        expect(scans).toHaveLength(2);
+        const [affected, fixed] = scans.map(scan => JSON.parse(scan));
+        expect(affected[0]).toEqual([fixture[0].content, []]);
+        expect(affected[3]).toEqual([fixture[0].content, ['pluginDoctorReport']]);
+        expect(fixed).toEqual([...affected.slice(0, 3), ...affected.slice(0, 3)]);
+        const revisionOf = files => createHash('sha256').update(JSON.stringify(
+            files.map(f=>[f.path,f.content]).sort(([a],[b])=>a<b?-1:a>b?1:0))).digest('hex');
+        expect(linked.source).toBe(revisionOf(before));
+        expect(linked.workaround).toBe(revisionOf(before.map(f=>f===manifest?change:f)));
+        expect(retired.release.latest.request).not.toBe(linked.affected.request);
+        console.log('Synthetic release qualification', {source:linked.source,workaround:linked.workaround,
+            oracle:linked.oracle,artifacts,launches:scans.length,history:retired.history.length,
+            runtime:await app.evaluate(()=>[process.versions.electron,process.versions.node])});
+        expect(rows()).toEqual(ledger);
+        await closeElectronApp(app);
+        app = null;
+
+        app = await open(root, store, true);
+        await installMocks(app, file, null, true);
+        const second = await workspace(app, before);
+        await expect(second.companion.getByText('Workaround retired', {exact: true})).toBeVisible();
+        expect((await lesson(second.memory)).release).toEqual(retired.release);
+        expect(rows()).toEqual(ledger);
+        expect(await audit(app)).toEqual({posts: [], gets: [], picker: 0, browser: 0, chat: 0, unknown: 0, scans: []});
     } finally {
         if (app) await closeElectronApp(app);
         fs.rmSync(root, {recursive: true, force: true});

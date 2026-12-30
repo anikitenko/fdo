@@ -122,6 +122,26 @@ Desktop and CLI default to `~/.fdo-feedback` or use `FDO_FEEDBACK_STORE`. To sha
 
 The first store operation upgrades older databases transactionally to v5. Back up a closed profile before upgrading. Original reports, reviews, historical URLs and pending reservations survive. Pre-upgrade reports and imported files lack a desktop selection receipt. Use the existing independent CLI review process for them. A pending legacy row without the original approved digest cannot be safely matched automatically. Older versions refuse v5. Avoid sending from a restored or copied database until intervening activity has been investigated. Moving the database also changes its physical identity and invalidates previous approvals and desktop bindings. Report deletion and pruning remove linked local receipts but keep publication keys, aliases, digests, state and issue URLs to prevent duplicate attempts.
 
+## Rechecking a released fix locally
+
+Open **Memory & Knowledge → Improvement opportunities → Release checks**. Opening the view neither executes a check nor contacts GitHub. A verified issue link, maintainer review, a closed issue and a new installed version do not by themselves retire a repair. Published issues, review state and local repair guidance have separate lifetimes.
+
+The current catalog has one **synthetic host checker pair** for offline qualification and no public releases. Normal installations therefore show an unavailable reason. Do not use a real report, GitHub account, credential or production profile for rehearsal. Use the local production build and isolated native test from the repository root.
+
+```sh
+npm run build
+npm run test:e2e -- tests/e2e/feedback-publication.spec.js --grep 'release check' --workers=1 --retries=0
+```
+
+The test provisions temporary scanner builds, an editor profile, a local review and a mocked submission. It exercises these decisions in the actual interface.
+
+1. Review the exact issue, lesson, original source, installed build and protected checks. The selection needs learning and local report sharing enabled. Use the original snapshot without the workaround. FDO never removes it for you.
+2. **Review release link** and explicitly confirm the affected check. A measured original failure and passing workaround create a local hold. A linked lesson stays out of reuse while awaiting a separate check.
+3. After independent installation of the exact approved build, reload memory. **Review recheck** and approve **Run local recheck** once. The check must pass the original behavior and both control cases without the workaround. **Cancel check** retires an outstanding request before commit.
+4. **Workaround retired** applies only to the measured artifact and environment. For unavailable, interrupted or unresolved results, read the reason and reload before retrying. No old request resumes on startup. History stays within the original retention period. Forgetting does not remove an exported report or change GitHub.
+
+The runner cannot test arbitrary projects or SDK packages. Keep the original memory profile backed up before testing an older binary. See [the Phase 8 architecture and evidence](MEMORY_EVOLUTION_ARCHITECTURE.md#phase-8--authorized-release-revalidation) for the trust boundary, exact digests, migration and failure behavior.
+
 ## Developer Insights
 
 Developer Insights reads public GitHub feedback on request and opens the repository’s issue form for submissions. [Installation and usage](../examples/developer-insights/README.md)

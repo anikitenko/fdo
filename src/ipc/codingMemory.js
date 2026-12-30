@@ -1,4 +1,5 @@
-import {actOnDiscovery,beginPublication,offerDiscovery} from './improvementDiscovery';
+import {releaseProjection} from './releaseChecks';
+import {actOnDiscovery,beginReleaseCheck,beginPublication,offerDiscovery} from './improvementDiscovery';
 import {checkIssueReceipt,currentLessonReceipt,readContract} from '../utils/ai/gateway/independentVerification';
 import {verifiedRepair,targetEvidence} from '../utils/ai/gateway/verifiedLessons';
 import {revisionOf} from '../utils/ai/gateway/repairHistory';
@@ -113,6 +114,7 @@ export function bindCodingMemory(win, url, plugin, fresh = false) {
     // offers at navigation start and again at commit for reads in between.
     const replaceDocument = () => {
         owner.document = Symbol();
+        owner.discovery?.checking?.controller.abort();
         delete owner.discovery;
     };
     replaceDocument();
@@ -155,6 +157,7 @@ export function bindCodingMemory(win, url, plugin, fresh = false) {
     owner.unbind = () => {
         owners.delete(win);
         delete owner.pendingViews;
+        owner.discovery?.checking?.controller.abort();
         delete owner.discovery;
         memory?.cancelReservations(owner);
         invalidate(true);
@@ -214,6 +217,18 @@ function inspectionEnvironment() {
     return ids => revisionOf([sdk, [...ids].map(id => assignments(revisionOf(id)))]);
 }
 
+// A revoke/restore pair during execution is still a revocation. Compare
+// only the selected assistant, including changes that precede a worker reply.
+function watchReleaseAssignment({lease,parsed}) {
+    const {settings} = require('../utils/persistence/store');
+    const key = catalog => revisionOf(skillRevisions(selectedCodexSkills(catalog,parsed.data.assistantId)));
+    return settings.onDidChange?.('ai.codexSkills',(next,previous)=>{
+        try { if (key(next)===key(previous)) return; }
+        catch { /* Invalid assignments also retire this request. */ }
+        lease.controller.abort();
+    });
+}
+
 export function registerCodingMemory(entry, directory) {
     editorEntry = entry;
     function sdkIdentity(files) {
@@ -223,10 +238,14 @@ export function registerCodingMemory(entry, directory) {
         } catch { return {fingerprint: null}; }
     }
     const services = {
+        release:releaseProjection(app,directory),
         retireDiscovery(scope) {
             for (const win of BrowserWindow.getAllWindows()) {
                 const peer = owners.get(win);
-                if (peer?.key === scope) delete peer.discovery;
+                if (peer?.key === scope) {
+                    peer.discovery?.checking?.controller.abort();
+                    delete peer.discovery;
+                }
             }
         },
         validator: createInstalledSdkValidator,
@@ -337,18 +356,24 @@ export function registerCodingMemory(entry, directory) {
         // Reject old sessions and duplicate picker requests before creating a
         // ticket. A second click must not retire the first approved export.
         if (action && (!sameDocument() || owner.discovery?.lifetime !== lifetime ||
-            owner.discovery.frame !== frame || (owner.discovery.busy && command.op !== 'improvementPublication') ||
+            owner.discovery.frame !== frame || (owner.discovery.busy && !['improvementPublication','improvementRelease'].includes(command.op)) ||
             owner.discovery.inspection !== command.inspection))
             return {error:'Memory changed or a review is in progress. Reload before editing.'};
         // A cancellation racing execution must not start a second inspection
         // and retire the original ticket after a request has already left.
         const publication = command?.op === 'improvementPublication' ? beginPublication(owner.discovery,command) : undefined;
         if (publication?.response) return publication.response;
+        const release = command?.op === 'improvementRelease' ? beginReleaseCheck(owner.discovery,command) : undefined;
+        if (release?.response) return release.response;
         const inspection = session.inspect(scope, action ? 'memoryEvolution' : command?.op, reservation);
-        let result;
+        let result, stopWatching;
         if (inspection) {
             try {
                 receipt.inspection = inspection;
+                if (release) {
+                    inspection.onRetire = () => release.lease.controller.abort();
+                    stopWatching = watchReleaseAssignment(release);
+                }
                 const current = () => receipt.current() && sameDocument() && inspection.current();
                 const project = async query => {
                     const before = inspectionEnvironment();
@@ -356,7 +381,7 @@ export function registerCodingMemory(entry, directory) {
                     const environment = inspectionEnvironment()(inspection.assistants);
                     if (before(inspection.assistants) !== environment || !current())
                         return {result:{error:'Memory changed in another operation. Reload before editing.'}};
-                    return {result,environment,discovery:inspection.discovery,
+                    return {result,environment,discovery:inspection.discovery,plans:inspection.plans,
                         environmentCurrent:() => inspectionEnvironment()(inspection.assistants) === environment};
                 };
                 if (!action) {
@@ -368,10 +393,12 @@ export function registerCodingMemory(entry, directory) {
                     if (!view.result.error) inspection.observe?.();
                     return view.result;
                 }
-                result = await actOnDiscovery({command,owner,win,scope,session,project,current,publication});
+                result = await actOnDiscovery({command,owner,win,scope,session,project,current,publication,release});
             } catch {
                 return {error:'Current memory evidence is unavailable. Reload before editing.'};
             } finally {
+                stopWatching?.();
+                if (release && owner.discovery?.checking === release.lease) delete owner.discovery.checking;
                 delete receipt.inspection;
                 inspection.release();
             }

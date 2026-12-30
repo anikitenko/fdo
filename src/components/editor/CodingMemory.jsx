@@ -83,11 +83,12 @@ function Entry({entry, submit, edit, guidance, go, selected}) {
         </FdoDisclosure>}
         {!disabled && current.decision && ['decision', 'workflow'].includes(current.kind) && <ExportDecision current={current}/>}
         {go && <Button size="small" variant="minimal" icon="diagram-tree" onClick={() => go('map', id)}>View on map</Button>}
-        {!disabled && guidance && (!go || proposals([entry]).length > 0) && (current.outcome?.claim === 'local source pass' ||
+        {entry.release && <small>Historical repair · reuse withheld by release review. See Improvement opportunities for current eligibility.</small>}
+        {!entry.release && !disabled && guidance && (!go || proposals([entry]).length > 0) && (current.outcome?.claim === 'local source pass' ||
             (current.decision?.kind === 'decision' && current.decision.shortcut)) &&
             <Button size="small" onClick={() => go ? go('inbox', id) : edit({guidance: {id, reverse: false,
                 destination: current.outcome ? 'workspace' : 'plugin'}})}>Review guidance</Button>}
-        {!disabled && entry.confirmations > 1 && <Button size="small" onClick={() => edit({decision: {
+        {!entry.release && !disabled && entry.confirmations > 1 && <Button size="small" onClick={() => edit({decision: {
             kind: 'workflow', text: current.text, evidence: entry.confirmations + ' independent local source passes',
         }})}>Review as workflow</Button>}
         {entry.failure && <small>Attribution · {entry.failure.kind} · {entry.failure.attribution}</small>}
@@ -134,6 +135,7 @@ export default function CodingMemory({onOpenPluginIssue, draftStore, context, bu
     // The ref lives only for this editor workspace. No private text goes to storage.
     const localDraft = useRef(null);
     const reportEdits = useRef(null);
+    const pendingRelease = useRef(null);
     const store = draftStore || localDraft;
     const [page, setPage] = useState(startPage || (store.current ? 'memory' : 'map'));
     const [target, setTarget] = useState(revision ? {revision} : null);
@@ -189,6 +191,7 @@ export default function CodingMemory({onOpenPluginIssue, draftStore, context, bu
 
     function reset() {
         sequence.current++;
+        pendingRelease.current = null;
         setView(null);
         setNotice('');
         setError('');
@@ -348,13 +351,25 @@ export default function CodingMemory({onOpenPluginIssue, draftStore, context, bu
         busy={busy || loading}>
         <div className={styles.memory} ref={section}>
             {page === 'opportunities' && view ? <ImprovementOpportunities key={view.token + '/' + view.refreshed}
-                {...{view, getFiles, guidance, go, invoke, reportEdits}} busy={busy || loading}
+                {...{view, workspace, getFiles, guidance, go, invoke, reportEdits}} busy={busy || loading}
                 save={async command => {
-                    const result = await invoke(command);
+                    const release = command.op === 'improvementRelease';
+                    if (release && command.action === 'cancel') {
+                        if (pendingRelease.current !== command.request) return;
+                        pendingRelease.current = null;
+                        return invoke(command);
+                    }
+                    if (release) pendingRelease.current = command.request;
+                    let result;
+                    try { result = await invoke(command); }
+                    finally {
+                        if (release && pendingRelease.current === command.request) pendingRelease.current = null;
+                    }
                     // A successful review also notifies this editor, retiring
                     // its previous inspector before the reply arrives.
                     if (result?.changed) {
-                        setNotice(command.op === 'improvementSettings' ? 'Updated opportunity settings for this workspace.' :
+                        setNotice(release ? 'Release evidence updated. Review the current result below.' :
+                            command.op === 'improvementSettings' ? 'Updated opportunity settings for this workspace.' :
                             'Updated local review. Check the current evidence.');
                         reload();
                     }

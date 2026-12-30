@@ -163,6 +163,9 @@ export function evidenceGraph(entries, {capacity, now = Date.now(), derived, his
         if (capacity?.records && !(record?.expires > now)) return 'expired';
         if ((record && record.revision !== revision) || superseded.has(entry.id)) return 'superseded';
         if ((active && !active.has(entry.id)) || status !== 'curated' || entry.attribution === 'wrong') return 'withdrawn';
+        // An explicitly linked case stays historical during a release check.
+        // No later drift, cancellation or inconclusive check renews influence.
+        if (entry.release) return 'withdrawn';
         if (counterexample) return;
         if (outcome?.claim === 'stale' || outcome?.reversal || ['wrong', 'obsolete'].includes(outcome?.feedback))
             return 'withdrawn';

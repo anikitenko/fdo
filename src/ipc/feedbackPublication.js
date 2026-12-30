@@ -12,9 +12,20 @@ const destinations = ['anikitenko/fdo','anikitenko/fdo-sdk'];
 const expired = {error:'Approval expired or the selected evidence changed. Inspect the report again.'};
 const unavailable = {error:'Check the saved report ID, feedback profile, evidence and current review.'};
 
+export function selection(candidate, manual) {
+    if (!candidate || candidate.dismissed || candidate.snoozeUntil > Date.now()) return;
+    if (!manual && !candidate.included) return;
+    const roots = manual ? candidate.roots.filter(r => r.id === manual) : candidate.roots;
+    if (!roots.length) return;
+    const versions = candidate.versions.filter(v => v.cases.some(c => roots.some(r => r.id === c.id)));
+    // A single-case report cannot claim checks measured on sibling cases.
+    return {...candidate, versions, roots, manual:!!manual,
+        ...(manual && {validations:candidate.rootChecks[manual],recoveries:candidate.recoveries.filter(r => r.id === manual)})};
+}
+
 // An encrypted local receipt binds the portable report to its actual source.
 // Neither this receipt nor the internal family alias enters the issue payload.
-function receipt(report,profile,discovery,selected,manual) {
+export function selectionReceipt(report,profile,discovery,selected,manual) {
     const {scope,capture} = discovery;
     const {id,cause,severity,reviewed,threshold,versions,roots,contrary,recoveries,validations} = selected;
     const ids = rows => rows.map(row=>row.id).sort();
@@ -26,7 +37,7 @@ function receipt(report,profile,discovery,selected,manual) {
 export function recordSelection(db,report,discovery,selected,manual) {
     const profile = feedbackIdentity(db);
     const family = revisionOf(['local-family-v1',profile,discovery.scope,selected.seed]);
-    const payload = receipt(report,profile,discovery,selected,manual);
+    const payload = selectionReceipt(report,profile,discovery,selected,manual);
     const existing = db.prepare('SELECT * FROM desktop_receipts WHERE reportId=?').get(report.id);
     if (existing) {
         if (existing.family !== family || decryptDiagnostic(existing.payload).stamp !== payload.stamp)
@@ -46,7 +57,7 @@ function inspect(db,id,discovery,candidate,selection) {
     if (version !== 1 || !selected || selected.expiry <= Date.now()) return;
     const data = details(db,id);
     const {report,status,revision} = data;
-    if (receipt(report,feedbackIdentity(db),discovery,selected,manual).stamp !== stamp) return;
+    if (selectionReceipt(report,feedbackIdentity(db),discovery,selected,manual).stamp !== stamp) return;
     const reason = reviewRequired(data);
     const issues = destinations.map(repo=>publicationStatus(publication(db,id,repo),report)).filter(Boolean);
     return {report,status,revision,eligible:!reason,reason,issues,connected:!!process.env.FDO_FEEDBACK_GITHUB_TOKEN};

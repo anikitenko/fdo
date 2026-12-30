@@ -31,7 +31,7 @@ export function sourceTitle(entry) {
 export function proposals(entries) {
     return entries.flatMap(entry => {
         const {status, outcome, decision, revision} = latest(entry);
-        if (status !== 'curated' || entry.links?.some(edge => edge.relation === 'contradicts')) return [];
+        if (entry.release || status !== 'curated' || entry.links?.some(edge => edge.relation === 'contradicts')) return [];
         const plugin = decision?.kind === 'decision' && decision.shortcut;
         if (!plugin && !(outcome?.claim === 'local source pass' && outcome.applied && outcome.checked &&
             !outcome.lineage?.external && !outcome.reversal && !outcome.rejected && outcome.initial > 0 &&

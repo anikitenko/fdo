@@ -35,7 +35,10 @@ export function discoveryCommands(files) {
         z.strictObject({...route, action:z.literal('prepare'), replaces:z.uuid().optional()}),
         z.strictObject({...route, action:z.literal('execute'), approval:z.uuid(), approved:z.literal(true)}),
     ]).refine(data => ['link','reconcile'].includes(data.purpose) === (data.number !== undefined));
-    return z.union([publication, z.discriminatedUnion('op', [
+    const release = {...bound, op:z.literal('improvementRelease'), id:z.uuid(), request:z.uuid()};
+    return z.union([publication,
+        z.strictObject({...release,action:z.enum(['link','check']),approved:z.literal(true)}),
+        z.strictObject({...release,action:z.literal('cancel')}), z.discriminatedUnion('op', [
         z.strictObject({...bound, op:z.literal('improvementSettings'), threshold, sharing:z.boolean()}),
         z.strictObject({...selected, op:z.literal('improvementReview'),
             action:z.enum(['review','withdraw','dismiss','snooze','restore','equivalent']),

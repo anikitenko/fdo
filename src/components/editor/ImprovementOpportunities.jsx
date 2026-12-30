@@ -5,6 +5,7 @@ import {FdoDisclosure} from '../common/FdoDisclosure';
 import {FdoMetric} from '../common/FdoMetric';
 import {AssistantDetached, AssistantInput} from './AssistantInput';
 import ImprovementPublication from './ImprovementPublication';
+import ReleaseChecks from './ReleaseChecks';
 import {fingerprintWorkspaceFiles} from './utils/workspaceFingerprint';
 import * as s from './KnowledgeWorkspace.module.css';
 
@@ -208,7 +209,8 @@ function Inspector({candidate:c, snapshot, run, go, reportEdits}) {
     </div>;
 }
 
-export default function ImprovementOpportunities({view, getFiles, guidance, go, invoke, save, busy, reportEdits}) {
+export default function ImprovementOpportunities({view, workspace, getFiles, guidance, go, invoke, save, busy, reportEdits}) {
+    const detached = React.useContext(AssistantDetached);
     const [snapshot,show] = useState(null);
     const [selected,choose] = useState(null);
     const [includePaused,toggle] = useState(false);
@@ -252,10 +254,11 @@ export default function ImprovementOpportunities({view, getFiles, guidance, go, 
         };
     },[stale]);
     async function run(command) {
-        // Dropping a preview retires just its nonce. It must not disable the field
-        // being edited or race a new preview for the same report.
-        if (command.op === 'improvementPublication' && command.action === 'cancel') {
-            try { await invoke({...command,...context(),token:snapshot.token,inspection:snapshot.inspection}); }
+        // Cancellation targets just one outstanding request and must bypass
+        // the busy gate while the host is checking the release.
+        const release = command.op === 'improvementRelease';
+        if ((release || command.op === 'improvementPublication') && command.action === 'cancel') {
+            try { await (release ? save : invoke)({...command,...context(),token:snapshot.token,inspection:snapshot.inspection}); }
             catch { /* The host also retires the nonce on expiry and teardown. */ }
             return;
         }
@@ -264,7 +267,7 @@ export default function ImprovementOpportunities({view, getFiles, guidance, go, 
         wait(true);
         fail('');
         try {
-            const write = ['improvementReview','improvementSettings'].includes(command.op);
+            const write = release || ['improvementReview','improvementSettings'].includes(command.op);
             const result = await (write ? save : invoke)({...command,...context(),token:snapshot.token,inspection:snapshot.inspection});
             if (!active.current) {
                 if (command.op === 'improvementPublication' && command.action === 'prepare' && result?.approval) {
@@ -272,13 +275,19 @@ export default function ImprovementOpportunities({view, getFiles, guidance, go, 
                 }
                 return;
             }
-            if (result?.error && !result.partial) {
+            if (release && result?.cancelled) {
+                fail('Release check cancelled. Reload memory to review the evidence again.');
+                show(null);
+            } else if (result?.error && !result.partial) {
                 fail(result.error);
-                if (/changed|expired|stale/i.test(result.error)) show(null);
+                if (release || /changed|expired|stale/i.test(result.error)) show(null);
             }
             return result;
         } catch {
-            if (active.current) fail('Local review is unavailable. Reload memory to retry.');
+            if (active.current) {
+                fail('Local review is unavailable. Reload memory to retry.');
+                if (release) show(null);
+            }
         } finally {
             writing.current = false;
             if (active.current) wait(false);
@@ -289,7 +298,7 @@ export default function ImprovementOpportunities({view, getFiles, guidance, go, 
         action={<FdoButton onClick={()=>go('memory')}>Open workspace memory</FdoButton>}/>;
     if (stale || !snapshot) return stale || error ? <p role="alert">{stale ? retired : error}</p> :
         <p role="status">Inspecting local evidence…</p>;
-    return <fieldset className={s.opportunities} disabled={busy || pending}>
+    const opportunities = <fieldset className={s.opportunities} disabled={busy || pending}>
         <p>These observations stay in this workspace. Independent discoveries count toward the threshold. Repeated checks and retries add no votes.</p>
         <Options {...{snapshot,run}} limit={view.limits.sources} reset={()=>choose(null)}/>
         {error && <p role="alert" ref={alert} tabIndex={-1}>{error}</p>}
@@ -314,4 +323,8 @@ export default function ImprovementOpportunities({view, getFiles, guidance, go, 
                 {selected===c.id && <Inspector {...{candidate:c,snapshot,run,go,reportEdits}}/>}
             </div>)}
     </fieldset>;
+    return <>
+        <ReleaseChecks key={snapshot.inspection + '/' + detached} {...{snapshot,workspace,run}} disabled={busy || pending}/>
+        {opportunities}
+    </>;
 }

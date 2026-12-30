@@ -489,3 +489,129 @@ describe('GitHub issue review',()=>{
         expect(screen.queryByText(/Publication pending/)).toBeNull();
     });
 });
+
+describe('Local release checks',()=>{
+    const lesson = {
+        id:'alpha',revision:2,operation:'pluginDoctorReport',phase:'eligible',action:'check',
+        synthetic:true,issue:'Synthetic issue 31',installed:'1.0.8',release:'1.0.8',
+        artifact:'1'.repeat(64),oracle:'2'.repeat(64),reason:'Linked fix matches this build.',
+        criteria:[{name:'Guarded use',count:1,baseline:'failed',workaround:'passed'},
+            {name:'Required use',count:1,baseline:'passed',workaround:'passed'}],
+    };
+    const command = {op:'improvementRelease',id:lesson.id,files,...guidance,token:'token',inspection:'ticket'};
+    const start = async (row=lesson) => {
+        projection = {...projection,candidates:[],releaseChecks:[row]};
+        const rendered = render(<CodingMemory expanded getFiles={()=>files} guidance={guidance} workspace="Synthetic" startPage="opportunities"/>);
+        await screen.findByRole('region',{name:'Release checks'});
+        return rendered;
+    };
+    const confirm = async () => {
+        click('Review recheck');
+        const dialog = await screen.findByRole('alertdialog');
+        expect(dialog).toHaveTextContent('without the workaround');
+        expect(dialog).toHaveTextContent('Synthetic');
+        click('Run local recheck');
+        await screen.findByRole('button',{name:'Cancel check'});
+        return last();
+    };
+
+    test('review and dismissal are read only. A separate one-time link approval refreshes the host snapshot',async()=>{
+        const suggested = {...lesson,phase:'suggested',action:'link',installed:'1.0.7',reason:'Review this release.'};
+        await start(suggested);
+        expect(screen.getByText('Synthetic release control')).toBeVisible();
+        expect(screen.getByText(/Synthetic issue 31/)).toBeVisible();
+        click('Check details');
+        expect(screen.getByText(lesson.artifact)).toBeVisible();
+        expect(screen.getByText(lesson.oracle)).toBeVisible();
+        click('Review release link');
+        expect(await screen.findByRole('alertdialog')).toHaveTextContent(/pauses reuse/);
+        click('Cancel');
+        expect(invoke.mock.calls.map(([cmd])=>cmd.op)).toEqual(['read','memoryEvolution']);
+        click('Review release link');
+        projection.releaseChecks = [{...suggested,phase:'linked',action:undefined,reason:'Waiting for the fixed build.'}];
+        click('Link release and check baseline');
+        await screen.findByText('Waiting for the fixed build.');
+        expect(invoke).toHaveBeenCalledWith({...command,action:'link',request:expect.any(String),approved:true});
+        expect(last().op).toBe('memoryEvolution');
+        expect(invoke.mock.calls.filter(([cmd])=>cmd.op==='improvementRelease')).toHaveLength(1);
+    });
+
+    test('the running check stays cancellable while other commands are disabled. Cancellation needs a fresh inspection',async()=>{
+        await start();
+        const held=Promise.withResolvers();
+        invoke.mockReturnValueOnce(held.promise).mockResolvedValueOnce({cancelled:true});
+        const sent=await confirm();
+        expect(sent).toEqual({...command,action:'check',request:expect.any(String),approved:true});
+        expect(button('Cancel check')).toBeEnabled();
+        expect(screen.getByLabelText('Allow local report export')).toBeDisabled();
+        click('Cancel check');
+        expect(last()).toEqual({...command,action:'cancel',request:sent.request});
+        await act(async()=>held.resolve({cancelled:true}));
+        expect(screen.getByRole('alert')).toHaveTextContent(/cancelled.*Reload memory/);
+        expect(screen.queryByRole('button',{name:'Review recheck'})).toBeNull();
+        expect(invoke.mock.calls.filter(([cmd])=>cmd.action==='cancel')).toHaveLength(1);
+    });
+
+    test('only a refreshed projection displays retirement with the exact historical and current measurements',async()=>{
+        await start();
+        const response=Promise.withResolvers();
+        invoke.mockReturnValueOnce(response.promise);
+        await confirm();
+        expect(screen.queryByText('Workaround retired')).toBeNull();
+        projection.releaseChecks=[{...lesson,phase:'retired',action:undefined,reason:'Original criteria passed.',
+            criteria:lesson.criteria.map(c=>({...c,status:'passed'}))}];
+        await act(async()=>response.resolve({changed:true}));
+        expect(await screen.findByText('Workaround retired')).toBeVisible();
+        expect(screen.getByText('Original criteria passed.')).toBeVisible();
+        click('Check details');
+        expect(screen.getByText(/Guarded use/)).toHaveTextContent(/baseline failed.*workaround passed.*release passed/);
+        expect(screen.queryByRole('button',{name:'Review recheck'})).toBeNull();
+        expect(last().op).toBe('memoryEvolution');
+    });
+
+    test.each(['unsupported','unresolved'])('%s evidence explains disabled actions',async phase=>{
+        await start({...lesson,phase,action:undefined,reason:'Protected criteria unavailable.'});
+        expect(screen.getByText('Protected criteria unavailable.')).toBeVisible();
+        expect(button('Review recheck')).toBeDisabled();
+        expect(invoke.mock.calls.map(([cmd])=>cmd.op)).toEqual(['read','memoryEvolution']);
+    });
+
+    test('an installation without a trusted release control exposes the host reason only',async()=>{
+        projection.releaseReason = 'No matching release has been qualified.';
+        await open();
+        expect(screen.getByText(projection.releaseReason)).toBeVisible();
+        expect(screen.queryByRole('button',{name:/Review release link|Review recheck/})).toBeNull();
+        expect(invoke.mock.calls.map(([cmd])=>cmd.op)).toEqual(['read','memoryEvolution']);
+    });
+
+    test('a rejected request drops the old offer and displays the host reason',async()=>{
+        await start();
+        const held=Promise.withResolvers();
+        invoke.mockReturnValueOnce(held.promise);
+        await confirm();
+        await act(async()=>held.resolve({error:'The installed build is no longer available.'}));
+        expect(screen.getByRole('alert')).toHaveTextContent(/build is no longer available/);
+        expect(screen.queryByRole('button',{name:'Review recheck'})).toBeNull();
+        expect(last().action).toBe('check');
+    });
+
+    test('peer invalidation removes an open confirmation and starts no check',async()=>{
+        await start();
+        click('Review recheck');
+        await screen.findByRole('alertdialog');
+        act(()=>peer());
+        expect(screen.queryByRole('alertdialog')).toBeNull();
+        expect(invoke.mock.calls.map(([cmd])=>cmd.op)).toEqual(['read','memoryEvolution']);
+    });
+
+    test('leaving during a held check cancels the exact request and ignores late responses',async()=>{
+        const {unmount}=await start();
+        const held=Promise.withResolvers();
+        invoke.mockReturnValueOnce(held.promise).mockResolvedValueOnce({cancelled:true});
+        const sent=await confirm();
+        unmount();
+        expect(last()).toEqual({...command,action:'cancel',request:sent.request});
+        await act(async()=>held.resolve({cancelled:true}));
+        expect(last().action).toBe('cancel');
+    });
+});

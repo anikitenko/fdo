@@ -68,6 +68,7 @@ function openCodingMemoryDatabase(filename) {
         throw error;
     }
 
+    const storage = storageIdentity(filename);
     const state = scope => db.prepare('SELECT * FROM workspaces WHERE scope=?').get(scope)
         || {enabled: 0, token: null};
     // Optional v1 protected document, added only on the first explicit
@@ -81,7 +82,7 @@ function openCodingMemoryDatabase(filename) {
         }
         db.prepare('DELETE FROM entries WHERE expires<=?').run(cutoff);
     }
-    function execute(operation, {scope, token, id, payload, enabled, fresh, ids, policy, deadlines, expires, days = limits.days, preserve, invalidateLessons} = {}, now = Date.now()) {
+    function execute(operation, {scope, pinStorage, token, id, payload, enabled, fresh, ids, policy, deadlines, expires, days = limits.days, preserve, invalidateLessons} = {}, now = Date.now()) {
         return transaction(() => {
             prune(now);
             if (operation === 'prune') return true;
@@ -103,7 +104,7 @@ function openCodingMemoryDatabase(filename) {
                 const rows = current.enabled ? db.prepare(
                     'SELECT id, updated, expires, slot, payload, contribution FROM entries WHERE scope=? ORDER BY updated DESC, id'
                 ).all(scope) : [];
-                return {...(current.enabled && current.discovery && {discovery:current.discovery}), subscriptions: current.enabled ? current.subscriptions : null, enabled: !!current.enabled, capture: current.capture || null, token: current.token, count: count(scope), policy: current.enabled ? current.policy : null, rows, now};
+                return {...(pinStorage && {storage}), ...(current.enabled && current.discovery && {discovery:current.discovery}), subscriptions: current.enabled ? current.subscriptions : null, enabled: !!current.enabled, capture: current.capture || null, token: current.token, count: count(scope), policy: current.enabled ? current.policy : null, rows, now};
             }
             // A write always consumes its read token, even for clear/disable.
             // A stale create cannot repopulate a forgotten workspace.
@@ -186,4 +187,44 @@ function openCodingMemoryDatabase(filename) {
     return {execute, close: () => db.close()};
 }
 
-module.exports = {openCodingMemoryDatabase};
+function storageIdentity(filename) {
+    try {
+        const stat = fs.lstatSync(filename,{bigint:true});
+        if (stat.isFile()) return JSON.stringify([fs.realpathSync(filename),String(stat.dev),String(stat.ino)]);
+    } catch { return; }
+}
+module.exports = {openCodingMemoryDatabase, storageIdentity};
+
+// Both admission and final commit check the actual worker's store. The
+// callback either starts the bounded child synchronously or validates a
+// short, no-wait CAS. Never queue a verdict on a disconnected worker.
+function releaseBoundary(filename, {scope,token,capture,id,original,payload,expires,storage}, current, readOnly) {
+    if (!Number.isSafeInteger(expires) || !storage || storageIdentity(filename)!==storage) return false;
+    const db = new DatabaseSync(filename,{readOnly});
+    try {
+        db.exec('PRAGMA busy_timeout=0; PRAGMA trusted_schema=OFF;');
+        db.exec(readOnly ? 'BEGIN' : 'BEGIN IMMEDIATE');
+        const now = Date.now();
+        if (db.prepare('PRAGMA user_version').get().user_version!==4) return false;
+        const workspace = db.prepare('SELECT enabled,token,capture FROM workspaces WHERE scope=?').get(scope);
+        if (!workspace?.enabled || !capture || capture !== workspace.capture || token !== workspace.token ||
+            !(expires > now) || db.prepare('SELECT 1 FROM entries WHERE scope=? AND expires<=?').get(scope,now)) return false;
+        if (readOnly) {
+            const present = db.prepare('SELECT 1 FROM entries WHERE scope=? AND id=? AND payload=?').get(scope,id,original);
+            return !!present && storageIdentity(filename)===storage && current();
+        }
+        const updated = db.prepare('UPDATE entries SET payload=?,contribution=NULL WHERE scope=? AND id=? AND payload=?')
+            .run(payload,scope,id,original);
+        if (updated.changes !== 1) return false;
+        db.prepare('UPDATE workspaces SET token=? WHERE scope=?').run(randomUUID(),scope);
+        if (!current() || storageIdentity(filename)!==storage || Date.now() >= expires) return false;
+        db.exec('COMMIT');
+        return true;
+    } finally {
+        // Closing an uncommitted transaction rolls it back, including when
+        // the final host validation or COMMIT itself fails.
+        db.close();
+    }
+}
+module.exports.commitRelease = (file, binding, current) => releaseBoundary(file, binding, current, false);
+module.exports.startRelease = (file, binding, start) => releaseBoundary(file, binding, start, true);

@@ -56,3 +56,38 @@ export function releaseAssessment({ticket, current, original, report, now, relea
         return 'retired';
     return 'unresolved';
 }
+
+// This record is attached to the original encrypted case. It never replaces
+// a verification receipt, increments an occurrence, or renews retention.
+const artifact = z.strictObject({version:z.string().max(80),digest});
+const measurement = z.strictObject({
+    request:z.uuid(), at:z.int().positive(), ticket:digest, installation:digest,
+    artifact, report:independentSchema,
+});
+export const releaseRecord = z.strictObject({
+    version:z.literal(1), status:z.enum(['linked','unresolved','retired']),
+    binding:digest, family:digest, variant:digest, lesson:z.uuid(), revision:z.int().positive(),
+    source:digest, workaround:digest, oracle:digest, fix:digest, capture:z.uuid(),
+    publication:z.uuid(), reportId:z.uuid(), review:digest,
+    repository:z.string().max(160), issue:z.int().positive(), maintainer:z.string().max(96),
+    synthetic:z.boolean(), targetVersion:z.string().max(80), targetDigest:digest,
+    affected:measurement, latest:measurement.optional(),
+    unresolved:z.enum(['incomplete','failed','timeout']).optional(),
+});
+
+// Only the host runner may supply report. Compare the full ordered oracle
+// including negative controls, and the actual artifact-specific environment.
+// The simulation above is deliberately not on the authorization path.
+export function measuredControl(report, expected) {
+    const {source,workaround,oracle,criteria,runner,environment,affected} = expected;
+    return independentSchema.safeParse(report).success && report.reason === 'measured' &&
+        report.status === 'passed' && report.source === runner && report.environment === environment &&
+        report.revision === oracle && report.baseline === source &&
+        report.staged === (affected ? workaround : source) && source !== workaround &&
+        report.timeoutMs > 0 && report.timeoutMs <= 3000 && criteria.length > 0 &&
+        report.criteria.length === criteria.length && criteria.every(({name,kind,count},i) => {
+            const c = report.criteria[i];
+            return name === c.name && kind === c.kind && count === c.count && count > 0 &&
+                c.status === 'passed' && c.baseline === (affected && i === 0 ? 'failed' : 'passed');
+        });
+}

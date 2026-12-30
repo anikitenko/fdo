@@ -1,3 +1,5 @@
+import {releaseRecord} from './revalidation';
+import {commitRelease, startRelease} from './codingMemoryDatabase.cjs';
 import {lessonDecision,lessonReview} from '../ai/gateway/verifiedLessons';
 import {discoveryState} from './improvementReview';
 import {memoryEvolution} from './memoryEvolution';
@@ -63,7 +65,7 @@ const revision = z.strictObject({
     restoredFrom: z.int().positive().optional(), updated: z.int().nonnegative(),
 });
 const envelope = z.strictObject({
-    lessonReview:lessonReview.optional(),
+    lessonReview:lessonReview.optional(), release:releaseRecord.optional(),
     reviews: z.array(z.strictObject({revision: z.int().positive(), updated: z.int().nonnegative(),
         action: z.enum(['private', 'reopened', 'applied', 'reversed'])})).max(16).optional(),
     guides: guideSchema.optional(),
@@ -105,8 +107,10 @@ function append(entry, source, status = 'curated', restoredFrom, capture = false
 export function createCodingMemory(client, services) {
     const skipped = new Map();
     const library = engineeringLibrary(client, services, read);
-    async function read(scope, grant, discovery = false) {
-        const {rows, subscriptions, policy, now, discovery:protectedReview, ...state} = await client.request('read', {scope});
+    async function read(scope, grant, discovery = false, inspection) {
+        const pinStorage = !!(inspection && services?.release);
+        const {rows, subscriptions, policy, now, storage, discovery:protectedReview, ...state} =
+            await client.request('read', pinStorage ? {scope,pinStorage} : {scope});
         try {
             // Only host-side eligibility checks may reopen a published source.
             // Pin the encrypted contribution as well as the source token. A
@@ -122,6 +126,10 @@ export function createCodingMemory(client, services) {
                     {version:1, scope, capture:state.capture, threshold:3, sharing:false, decisions:[]};
             }
             const entries = rows.map(row => decode(scope, row));
+            if (pinStorage) {
+                inspection.storage = storage;
+                inspection.originals = new Map(rows.map(r=>[r.id,r.payload]));
+            }
             const rules = policy ? retention.parse(decryptDiagnostic(policy)) : defaults;
             const capacity = state.enabled && capacityView(entries, rows, now);
             if (capacity && skipped.has(scope)) capacity.skipped = skipped.get(scope);
@@ -164,7 +172,7 @@ export function createCodingMemory(client, services) {
         const data = parsed.data;
         const {op, token, id} = data;
         if (isInspection(op)) {
-            const state = await read(scope, undefined, op === 'memoryEvolution');
+            const state = await read(scope, undefined, op === 'memoryEvolution', receipt?.inspection);
             // Recheck the worker snapshot after queued reads, including any
             // expiry pruning. A renderer cannot supply these comparison keys.
             if (receipt?.inspection && state.enabled && state.capture) {
@@ -177,6 +185,11 @@ export function createCodingMemory(client, services) {
                 const context = {...data, threshold, services, receipt, policy:registryPolicyRevision};
                 if (receipt?.inspection && !state.error) receipt.inspection.discovery = state.discovery;
                 const projection = memoryEvolution(state, context);
+                if (!state.error && state.discovery && receipt?.inspection) {
+                    if (services.release) services.release(state,context,projection,receipt.inspection);
+                    else if (state.entries.some(e=>e.history.at(-1).outcome?.applied))
+                        projection.releaseReason = 'No trusted release control is available for these lessons. Their history is unchanged.';
+                }
                 return {...projection, threshold, token:state.token, sharing:!!state.discovery?.sharing && !state.error};
             }
             const projection = issueLearning(state, {services, receipt, policy:registryPolicyRevision,
@@ -234,6 +247,9 @@ export function createCodingMemory(client, services) {
             const state = await read(scope);
             const entry = state.entries.find(item => item.id === id);
             if (state.error || !entry || !state.enabled || state.token !== token) return {error: state.error || conflict};
+            if (entry.release && op!=='strategyForget' && op!=='strategyCheck' &&
+                !(op==='strategyDisable' && data.disabled) && !(op==='linkGuidance' && receipt?.guide?.reverse))
+                return {error:'This release review has withheld the supporting lesson.'};
             if (op === 'linkGuidance' || op === 'guidanceChoice') {
                 const last = entry.history.at(-1);
                 const guide = receipt?.guide;
@@ -390,7 +406,10 @@ export function createCodingMemory(client, services) {
                 if (!generation.readers && inspections.get(scope) === generation) inspections.delete(scope);
             },
         };
-        if (op === 'memoryEvolution') generation.latest = ticket;
+        if (op === 'memoryEvolution') {
+            generation.latest?.onRetire?.();
+            generation.latest = ticket;
+        }
         return ticket;
     }
     const access = async (scope, input, receipt) => {
@@ -420,7 +439,7 @@ export function createCodingMemory(client, services) {
             if (result.enabled) result.failures = failureGroups(result.entries);
             for (const entry of result.entries) {
                 const outcome = entry.history.at(-1).outcome;
-                if (entry.strategy) entry.techniques = techniques(outcome);
+                if (entry.strategy) entry.techniques = entry.release ? [] : techniques(outcome);
                 if (outcome?.claim === 'local source pass') {
                     entry.evidenceSummary = repairEvidence(result.entries, outcome);
                     entry.confirmations = entry.evidenceSummary.roots.length;
@@ -443,6 +462,18 @@ export function createCodingMemory(client, services) {
             library.invalidate(scope, -1);
         }
     };
+    access.startRelease = (plan, start) => !closed && !!services.release &&
+        startRelease(services.filename,plan,start);
+    access.saveRelease = (plan, record, current) => {
+        const {entry,scope,id,token,capture,original,expires,storage} = plan;
+        if (closed || !services.release || !original || !current()) return {error:conflict};
+        const payload = encryptDiagnostic(envelope.parse({...entry,release:releaseRecord.parse(record)}));
+        const saved = commitRelease(services.filename,{scope,id,token,capture,original,payload,expires,storage},current);
+        if (!saved) return {error:conflict};
+        cancelInspections(scope);
+        library.drop(scope);
+        return {changed:true};
+    };
     access.library = library.lookup;
     access.inspect = inspect;
     access.reserveInspection = reserveInspection;
@@ -458,6 +489,7 @@ export function createCodingMemory(client, services) {
     access.close = () => {
         closed = true;
         resolving.clear();
+        for (const g of inspections.values()) g.latest?.onRetire?.();
         inspections.clear();
         library.close?.();
     };
@@ -470,7 +502,7 @@ export function openCodingMemory(directory, services) {
     worker = createStorageWorker('Coding memory', 'codingMemoryWorker.cjs', () => ({filename}));
     // Prune existing records even if the developer never reopens the panel.
     if (existsSync(filename)) worker.request('prune').catch(() => {});
-    activeMemory = createCodingMemory(worker, services);
+    activeMemory = createCodingMemory(worker, {...services,filename});
     return activeMemory;
 }
 export function draftMemoryScope(scope, fresh) {

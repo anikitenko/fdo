@@ -1,5 +1,6 @@
+import {beginRelease,performRelease} from './releaseChecks';
 import {randomUUID} from 'node:crypto';
-import {publishReviewedReport, recordSelection} from './feedbackPublication';
+import {publishReviewedReport, recordSelection, selection} from './feedbackPublication';
 import {dialog} from 'electron';
 import {revisionOf} from '../utils/ai/gateway/repairHistory';
 import {outcomeFiles} from '../utils/persistence/repairOutcomes';
@@ -24,17 +25,6 @@ export function offerDiscovery(owner, query, result, environment, discovery, lif
     const inspection = randomUUID();
     owner.discovery = {inspection, lifetime, frame, stamp:snapshot(query,result,environment,discovery)};
     return {...result,inspection};
-}
-
-function selection(candidate, manual) {
-    if (!candidate || candidate.dismissed || candidate.snoozeUntil > Date.now()) return;
-    if (!manual && !candidate.included) return;
-    const roots = manual ? candidate.roots.filter(r => r.id === manual) : candidate.roots;
-    if (!roots.length) return;
-    const versions = candidate.versions.filter(v => v.cases.some(c => roots.some(r => r.id === c.id)));
-    // A single-case report cannot claim checks measured on sibling cases.
-    return {...candidate, versions, roots, manual:!!manual,
-        ...(manual && {validations:candidate.rootChecks[manual],recoveries:candidate.recoveries.filter(r => r.id === manual)})};
 }
 
 function draftReport(binding, input, candidate) {
@@ -88,8 +78,10 @@ export function beginPublication(binding, command) {
     return {parsed,offer};
 }
 
-export async function actOnDiscovery({command, owner, win, scope, session, current, project, publication}) {
-    const parsed = publication?.parsed ?? commands.safeParse(command);
+export const beginReleaseCheck = (binding,command) => beginRelease(binding,commands.safeParse(command));
+
+export async function actOnDiscovery({command, owner, win, scope, session, current, project, publication, release}) {
+    const parsed = release?.parsed ?? publication?.parsed ?? commands.safeParse(command);
     if (!parsed.success) return {error:'Invalid review or draft. Check the selected evidence and field lengths.'};
     const data = parsed.data;
     const binding = owner.discovery;
@@ -98,17 +90,19 @@ export async function actOnDiscovery({command, owner, win, scope, session, curre
     if (!active() || binding.busy) return stale;
     const query = {op:'memoryEvolution',files:data.files,assistantId:data.assistantId,repairPolicy:data.repairPolicy};
     const check = async () => {
-        const {result,environment,discovery,environmentCurrent} = await project(query);
+        const {result,environment,discovery,environmentCurrent,plans} = await project(query);
         if (!discovery || result.error || result.token !== data.token ||
             snapshot(query,result,environment,discovery) !== binding.stamp) return;
-        return {result, discovery, environmentCurrent, candidate:result.candidates.find(c => c.id === data.id)};
+        return {result, discovery, environmentCurrent, plans, candidate:result.candidates.find(c => c.id === data.id)};
     };
     binding.busy = true;
     binding.executing = executing;
     if (!publication) delete binding.publication;
     try {
         const checked = await check();
+        if (release?.lease.cancelled) return {cancelled:true};
         if (!active() || !checked) return stale;
+        if (release) return await performRelease({checked,check,active,session,data,lease:release.lease});
         const {result,discovery,candidate} = checked;
         if (data.op === 'improvementSettings' || data.op === 'improvementReview') {
             const document = updateDiscovery(discovery,result.candidates,data);

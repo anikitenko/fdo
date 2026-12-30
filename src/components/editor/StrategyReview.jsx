@@ -89,6 +89,11 @@ export default function StrategyReview({entry, submit, Remove, expanded}) {
     const [cause, setCause] = useState(strategy.cause);
     const [restriction, setRestriction] = useState(strategy.restriction);
     const [approved, approve] = useState(false);
+    if (entry.release) return <div className={styles.proposal}>
+        <small>Historical strategy v{strategy.revision} · reuse withheld by release review.</small>
+        <Remove label="Forget strategy" onConfirm={() => submit({op:'strategyForget',id:entry.id,
+            strategyId:strategy.id,strategyRevision:strategy.revision})}/>
+    </div>;
     const item = templates[kind];
     const disabled = strategy.status === 'disabled';
     const supported = techniques.includes(kind) && current.status === 'curated';
