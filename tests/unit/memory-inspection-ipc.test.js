@@ -419,6 +419,143 @@ describe('host-owned synthetic report export', () => {
     });
     const exportOf = preview => selected(view,'improvementExport',{id:prepare.id,draft:preview.draft,approved:true});
     const navigate = (editor=a) => editor.sender.emit('did-start-navigation',{isMainFrame:true,isSameDocument:false});
+    describe('document-bound GitHub approval',()=>{
+        beforeEach(()=>{process.env.FDO_FEEDBACK_GITHUB_TOKEN='offline-only';});
+        afterEach(()=>{delete process.env.FDO_FEEDBACK_GITHUB_TOKEN;});
+        const local = fn => require('../../services/feedback/store.mjs').withStore(store,fn);
+        const action = (id,fields) => selected(view,'improvementPublication',{id:prepare.id,reportId:id,...fields});
+        const review = id => local(db=>{
+            db.prepare("INSERT INTO reviews VALUES(?,1,'accepted','isolated-check',?)").run(id,new Date().toISOString());
+            db.prepare("UPDATE reports SET status='accepted',revision=1,review='isolated-check' WHERE id=?").run(id);
+        });
+        const submit = {purpose:'submit',repo:'anikitenko/fdo'};
+        async function offer() {
+            const draft = await send(a,prepare);
+            const id = draft.report.id;
+            expect(await send(a,exportOf(draft))).toMatchObject({exported:true});
+            review(id);
+            const preview = await send(a,action(id,{action:'prepare',...submit}));
+            expect(preview).toMatchObject({method:'POST',approval:expect.any(String),
+                endpoint:'https://api.github.com/repos/anikitenko/fdo/issues'});
+            expect(JSON.stringify(preview)).not.toContain('offline-only');
+            expect(preview.payload.body).not.toContain(id);
+            return action(id,{action:'execute',...submit,approved:true,approval:preview.approval});
+        }
+        const retire = cmd => action(cmd.reportId,{action:'cancel',approval:cmd.approval});
+        const replace = cmd => action(cmd.reportId,{action:'prepare',...submit,replaces:cmd.approval});
+        const rows = () => local(db=>db.prepare('SELECT state FROM submissions').all());
+        function capture(request) {
+            requests.mockImplementation(async(url,options)=>{
+                expect(options.method).toBe('POST');
+                return request(JSON.parse(options.body));
+            });
+        }
+        const created = body => Response.json({...body,number:5,repository_url:'https://api.github.com/repos/anikitenko/fdo',
+            html_url:'https://github.com/anikitenko/fdo/issues/5'},{status:201});
+        test.each(['execute','cancel','prepare'])('stale %s consumes the old approval even after skill restoration',async mode=>{
+            const cmd=await offer();
+            settings.get.mockReturnValue([{enabled:true,name:'test',assistantIds:['test'],
+                content:'---\nname: test\ndescription: test\n---\nSynthetic'}]);
+            const stale = mode==='execute'?cmd:mode==='cancel'?retire(cmd):action(cmd.reportId,{action:'prepare',...submit});
+            expect(await send(a,stale)).toHaveProperty('error');
+            settings.get.mockReturnValue([]);
+            expect(await send(a,cmd)).toHaveProperty('error');
+            expect(rows()).toEqual([]);
+            expect(requests).not.toHaveBeenCalled();
+        },30000);
+        test('obsolete execute, cancel and replacement cannot retire the current offer',async()=>{
+            const cmd=await offer();
+            const fresh=await send(a,replace(cmd));
+            expect(fresh.approval).toBeDefined();
+            for (const obsolete of [cmd,retire(cmd),replace(cmd)])
+                expect(await send(a,obsolete)).toHaveProperty('error');
+            expect(rows()).toEqual([]);
+            capture(created);
+            try {
+                const current={...cmd,approval:fresh.approval};
+                expect(await send(a,current)).toMatchObject({state:'submitted'});
+                expect(await send(a,current)).toHaveProperty('error');
+                expect(requests).toHaveBeenCalledTimes(1);
+                expect(rows()).toEqual([{state:'submitted'}]);
+            } finally { requests.mockClear(); }
+        },30000);
+        test.each(['cancel','replace'])('%s during the held execution check fences dispatch',async mode=>{
+            const cmd=await offer();
+            const {result,release}=await pending(cmd);
+            const early=await send(a,mode==='cancel'?retire(cmd):replace(cmd));
+            release();
+            const end=await result;
+            if (mode==='cancel') expect(early).toEqual({cancelled:true});
+            else expect(early.error).toMatch(/retired/);
+            expect(end).toHaveProperty('error');
+            expect(await send(a,cmd)).toHaveProperty('error');
+            expect(requests).not.toHaveBeenCalled();
+            expect(rows()).toEqual([]);
+            const next=await send(a,action(cmd.reportId,{action:'prepare',...submit}));
+            expect(next.approval).toBeDefined();
+        },30000);
+        test.each(['lost','confirmed'])('after dispatch cancellation is refused and %s response settles independently',async mode=>{
+            const cmd=await offer(), sent=Promise.withResolvers(), reply=Promise.withResolvers();
+            capture(body=>{sent.resolve(body);return reply.promise;});
+            try {
+                const result=send(a,cmd);
+                const payload=await sent.promise;
+                const cancel=await send(a,retire(cmd));
+                expect(cancel.error).toMatch(/dispatched/);
+                expect(cancel.cancelled).toBeUndefined();
+                expect(await send(a,replace(cmd))).toHaveProperty('error');
+                expect(rows()).toEqual([{state:'pending'}]);
+                reply.resolve(mode==='lost'?Response.error():created(payload));
+                const state=mode==='lost'?'pending':'submitted';
+                expect(await result).toMatchObject({state});
+                expect(await send(a,retire(cmd))).toHaveProperty('error');
+                expect(rows()).toEqual([{state}]);
+                expect(requests).toHaveBeenCalledTimes(1);
+            } finally { reply.resolve(Response.error()); requests.mockClear(); }
+        },30000);
+        test('a local export is reported, unbound IDs and forged approval fields have no authority',async()=>{
+            const draft = await send(a,prepare);
+            const id = draft.report.id;
+            const inspect = action(id,{action:'inspect'});
+            expect(await send(a,inspect)).toHaveProperty('error');
+            expect(fs.existsSync(store)).toBe(false);
+            expect(await send(a,exportOf(draft))).toMatchObject({exported:true});
+            expect(await send(a,inspect)).toMatchObject({eligible:false,status:'reported',report:draft.report});
+            expect(await send(a,action(id,{action:'prepare',...submit}))).toHaveProperty('error');
+            expect(await send(a,{...inspect,reportId:randomUUID()})).toHaveProperty('error');
+            review(id);
+            expect(await send(a,action(id,{action:'prepare',...submit,repo:'elsewhere/project'}))).toHaveProperty('error');
+            expect(await send(a,action(id,{action:'prepare',...submit,payload:{title:'other'}}))).toHaveProperty('error');
+            expect(await send(a,inspect)).toMatchObject({eligible:true,status:'accepted',issues:[]});
+            local(db=>db.exec('DELETE FROM desktop_receipts'));
+            expect(await send(a,inspect)).toHaveProperty('error');
+        },30000);
+        test.each(['reload','peer','revision','revoke','token','purpose','destination','cancel','timeout','profile','held read'])(
+            '%s invalidates a reviewed action before reservation',async mode=>{
+                const command = await offer();
+                if (mode==='reload') navigate();
+                if (mode==='peer') await send(peer,{op:'sourceChanged'});
+                if (mode==='revision') local(db=>db.exec('UPDATE reports SET revision=revision+1'));
+                if (mode==='revoke') local(db=>db.exec("UPDATE reports SET status='rejected'"));
+                if (mode==='token') process.env.FDO_FEEDBACK_GITHUB_TOKEN='other-offline-only';
+                if (mode==='purpose') command.purpose='lookup';
+                if (mode==='destination') command.repo='anikitenko/fdo-sdk';
+                if (mode==='cancel') expect(await send(a,action(command.reportId,{action:'cancel',approval:command.approval})))
+                    .toEqual({cancelled:true});
+                if (mode==='profile') process.env.FDO_FEEDBACK_STORE=path.join(dir,'elsewhere');
+                if (mode==='timeout') jest.spyOn(Date,'now').mockReturnValue(Date.now()+310000);
+                if (mode==='held read') {
+                    const {result,release}=await pending(command);
+                    navigate();
+                    release();
+                    expect(await result).toHaveProperty('error');
+                } else expect(await send(a,command)).toHaveProperty('error');
+                expect(local(db=>db.prepare('SELECT * FROM submissions').all())).toEqual([]);
+                expect(fs.existsSync(path.join(dir,'elsewhere'))).toBe(false);
+                expect(requests).not.toHaveBeenCalled();
+            },30000);
+    });
+
     test.each(['reload','new frame','picker','final read','renderer gone'])(
         'document replacement at %s retires a cancelled approval and permits a fresh review',async mode=>{
             const draft = await send(a,prepare);
@@ -504,6 +641,8 @@ describe('host-owned synthetic report export', () => {
             expect(success).toMatchObject({reconciled:true,id:draft.report.id});
             expect(await send(a,retry)).toEqual(success);
             expect(rows()).toEqual([{id:draft.report.id,body,status:'reported'}]);
+            const inspect = selected(view,'improvementPublication',{action:'inspect',id:prepare.id,reportId:draft.report.id});
+            expect(await send(a,inspect)).toMatchObject({status:'reported',eligible:false,issues:[]});
         }
         expect(fs.readFileSync(file,'utf8')).toBe(existing);
         expect(dialog.showSaveDialog).toHaveBeenCalledTimes(1);

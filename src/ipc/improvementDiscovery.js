@@ -1,4 +1,5 @@
 import {randomUUID} from 'node:crypto';
+import {publishReviewedReport, recordSelection} from './feedbackPublication';
 import {dialog} from 'electron';
 import {revisionOf} from '../utils/ai/gateway/repairHistory';
 import {outcomeFiles} from '../utils/persistence/repairOutcomes';
@@ -63,21 +64,48 @@ function draftReport(binding, input, candidate) {
     return response;
 }
 
-export async function actOnDiscovery({command, owner, win, scope, session, current, project}) {
+// Called only after checking the owner, document, frame and inspection.
+// Detach the offer before starting a worker read. A later projection can
+// reject the action but can never restore its former authority.
+export function beginPublication(binding, command) {
     const parsed = commands.safeParse(command);
+    if (!parsed.success) return {response:stale};
+    const data = parsed.data;
+    const offer = binding.busy ? binding.executing : binding.publication;
+    const cancel = data.action === 'cancel';
+    const replace = data.action === 'prepare';
+    const expected = replace ? data.replaces : data.approval;
+    if (expected && expected !== offer?.approval) return {response:stale};
+    if (offer && (data.id !== offer.id || data.reportId !== offer.reportId || data.token !== offer.token))
+        return {response:stale};
+    if (binding.busy) {
+        if (!offer || (!cancel && !replace)) return {response:{error:'A review is in progress.'}};
+        if (offer.dispatched) return {response:{error:'Already dispatched. Check publication status before another action.'}};
+        offer.retired = true;
+        return {response:cancel ? {cancelled:true} : {error:'Prior approval retired. Prepare a new preview after the current check finishes.'}};
+    }
+    delete binding.publication;
+    return {parsed,offer};
+}
+
+export async function actOnDiscovery({command, owner, win, scope, session, current, project, publication}) {
+    const parsed = publication?.parsed ?? commands.safeParse(command);
     if (!parsed.success) return {error:'Invalid review or draft. Check the selected evidence and field lengths.'};
     const data = parsed.data;
     const binding = owner.discovery;
-    const active = () => binding && owner.discovery === binding && binding.inspection === data.inspection && current();
+    const executing = data.action === 'execute' ? publication?.offer : undefined;
+    const active = () => !executing?.retired && binding && owner.discovery === binding && binding.inspection === data.inspection && current();
     if (!active() || binding.busy) return stale;
     const query = {op:'memoryEvolution',files:data.files,assistantId:data.assistantId,repairPolicy:data.repairPolicy};
     const check = async () => {
-        const {result,environment,discovery} = await project(query);
+        const {result,environment,discovery,environmentCurrent} = await project(query);
         if (!discovery || result.error || result.token !== data.token ||
             snapshot(query,result,environment,discovery) !== binding.stamp) return;
-        return {result, discovery, candidate:result.candidates.find(c => c.id === data.id)};
+        return {result, discovery, environmentCurrent, candidate:result.candidates.find(c => c.id === data.id)};
     };
     binding.busy = true;
+    binding.executing = executing;
+    if (!publication) delete binding.publication;
     try {
         const checked = await check();
         if (!active() || !checked) return stale;
@@ -89,10 +117,17 @@ export async function actOnDiscovery({command, owner, win, scope, session, curre
             return await session.saveDiscovery(scope,data.token,document,expires);
         }
         if (!discovery.sharing || !candidate) return stale;
+        if (data.op === 'improvementPublication') {
+            if (data.action === 'cancel') return {cancelled:true};
+            const response = await publishReviewedReport(data,binding,executing,discovery,candidate,selection,
+                () => active() && checked.environmentCurrent());
+            return active() ? response : stale;
+        }
         if (data.op === 'improvementDraft') return draftReport(binding,data,candidate);
         const preview = binding.preview;
         if (!preview || preview.key !== data.draft || preview.id !== data.id) return stale;
         if (preview.completed) return preview.completed;
+        const onSave = db => recordSelection(db,preview.report,discovery,selection(candidate,preview.manual),preview.manual);
         const finish = result => {
             if (result.partial) {
                 preview.partial = {...result,recovery:randomUUID()};
@@ -107,7 +142,7 @@ export async function actOnDiscovery({command, owner, win, scope, session, curre
             // or silently authorize a store-only retry.
             if (!data.recovery) return preview.partial;
             if (data.recovery !== preview.partial.recovery || !selection(candidate,preview.manual)) return stale;
-            return finish(reconcileImprovementReport(preview.report));
+            return finish(reconcileImprovementReport(preview.report,onSave));
         }
         if (data.recovery) return stale;
         const choice = await dialog.showSaveDialog(win, {
@@ -121,11 +156,12 @@ export async function actOnDiscovery({command, owner, win, scope, session, curre
         const final = await check();
         if (!active() || !final || !selection(final.candidate,preview.manual)) return stale;
         try {
-            return finish(saveImprovementReport(preview.report,choice.filePath));
+            return finish(saveImprovementReport(preview.report,choice.filePath,undefined,onSave));
         } catch {
             return {error:'Export failed. Choose a new JSON file and check the private feedback directory. Your draft is still available.'};
         }
     } finally {
+        delete binding.executing;
         binding.busy = false;
     }
 }

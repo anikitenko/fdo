@@ -1,4 +1,4 @@
-import {actOnDiscovery,offerDiscovery} from './improvementDiscovery';
+import {actOnDiscovery,beginPublication,offerDiscovery} from './improvementDiscovery';
 import {checkIssueReceipt,currentLessonReceipt,readContract} from '../utils/ai/gateway/independentVerification';
 import {verifiedRepair,targetEvidence} from '../utils/ai/gateway/verifiedLessons';
 import {revisionOf} from '../utils/ai/gateway/repairHistory';
@@ -337,9 +337,13 @@ export function registerCodingMemory(entry, directory) {
         // Reject old sessions and duplicate picker requests before creating a
         // ticket. A second click must not retire the first approved export.
         if (action && (!sameDocument() || owner.discovery?.lifetime !== lifetime ||
-            owner.discovery.frame !== frame || owner.discovery.busy ||
+            owner.discovery.frame !== frame || (owner.discovery.busy && command.op !== 'improvementPublication') ||
             owner.discovery.inspection !== command.inspection))
             return {error:'Memory changed or a review is in progress. Reload before editing.'};
+        // A cancellation racing execution must not start a second inspection
+        // and retire the original ticket after a request has already left.
+        const publication = command?.op === 'improvementPublication' ? beginPublication(owner.discovery,command) : undefined;
+        if (publication?.response) return publication.response;
         const inspection = session.inspect(scope, action ? 'memoryEvolution' : command?.op, reservation);
         let result;
         if (inspection) {
@@ -352,7 +356,8 @@ export function registerCodingMemory(entry, directory) {
                     const environment = inspectionEnvironment()(inspection.assistants);
                     if (before(inspection.assistants) !== environment || !current())
                         return {result:{error:'Memory changed in another operation. Reload before editing.'}};
-                    return {result,environment,discovery:inspection.discovery};
+                    return {result,environment,discovery:inspection.discovery,
+                        environmentCurrent:() => inspectionEnvironment()(inspection.assistants) === environment};
                 };
                 if (!action) {
                     const view = await project(command);
@@ -363,7 +368,7 @@ export function registerCodingMemory(entry, directory) {
                     if (!view.result.error) inspection.observe?.();
                     return view.result;
                 }
-                result = await actOnDiscovery({command,owner,win,scope,session,project,current});
+                result = await actOnDiscovery({command,owner,win,scope,session,project,current,publication});
             } catch {
                 return {error:'Current memory evidence is unavailable. Reload before editing.'};
             } finally {

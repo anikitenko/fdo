@@ -3,7 +3,8 @@ import {FdoButton, FdoStatusBadge} from '../common/FdoControls';
 import {FdoEmptyState, FdoSectionGroup} from '../common/FdoSections';
 import {FdoDisclosure} from '../common/FdoDisclosure';
 import {FdoMetric} from '../common/FdoMetric';
-import {AssistantInput} from './AssistantInput';
+import {AssistantDetached, AssistantInput} from './AssistantInput';
+import ImprovementPublication from './ImprovementPublication';
 import {fingerprintWorkspaceFiles} from './utils/workspaceFingerprint';
 import * as s from './KnowledgeWorkspace.module.css';
 
@@ -69,6 +70,7 @@ function Attribution({candidate, relatives, review, children}) {
 }
 
 function Draft({candidate,run,reportEdits}) {
+    const detached = React.useContext(AssistantDetached);
     const [manual,setManual] = useState('');
     const [preview,setPreview] = useState(null);
     const [approved,approve] = useState(false);
@@ -113,7 +115,7 @@ function Draft({candidate,run,reportEdits}) {
                 'Report exported locally. A receiving maintainer must verify it independently.');
         } else if (result?.cancelled) announce('Export cancelled. Your draft is still here.');
     }
-    return <FdoSectionGroup title={manual ? 'Manual single-case report' : 'Local report'} icon="document">
+    return <><FdoSectionGroup title={manual ? 'Manual single-case report' : 'Local report'} icon="document">
         <p>Use synthetic details only. For security findings, follow the private reporting process in SECURITY.md.</p>
         {!report ? <>
             {candidate.included && !manual && <FdoButton primary onClick={prepare}>Prepare report</FdoButton>}
@@ -152,7 +154,10 @@ function Draft({candidate,run,reportEdits}) {
             </fieldset>
             {status && <p role="status">{status}</p>}
         </>}
-    </FdoSectionGroup>;
+    </FdoSectionGroup>
+        {(!report || saved) && <ImprovementPublication key={manual + '/' + detached} id={candidate.id} run={run}
+            savedId={saved ? report.id : ''}/>}
+    </>;
 }
 
 function Inspector({candidate:c, snapshot, run, go, reportEdits}) {
@@ -247,6 +252,13 @@ export default function ImprovementOpportunities({view, getFiles, guidance, go, 
         };
     },[stale]);
     async function run(command) {
+        // Dropping a preview retires just its nonce. It must not disable the field
+        // being edited or race a new preview for the same report.
+        if (command.op === 'improvementPublication' && command.action === 'cancel') {
+            try { await invoke({...command,...context(),token:snapshot.token,inspection:snapshot.inspection}); }
+            catch { /* The host also retires the nonce on expiry and teardown. */ }
+            return;
+        }
         if (!active.current || stale || busy || writing.current) return;
         writing.current = true;
         wait(true);
@@ -254,7 +266,12 @@ export default function ImprovementOpportunities({view, getFiles, guidance, go, 
         try {
             const write = ['improvementReview','improvementSettings'].includes(command.op);
             const result = await (write ? save : invoke)({...command,...context(),token:snapshot.token,inspection:snapshot.inspection});
-            if (!active.current) return;
+            if (!active.current) {
+                if (command.op === 'improvementPublication' && command.action === 'prepare' && result?.approval) {
+                    void run({op:command.op,id:command.id,reportId:command.reportId,action:'cancel',approval:result.approval});
+                }
+                return;
+            }
             if (result?.error && !result.partial) {
                 fail(result.error);
                 if (/changed|expired|stale/i.test(result.error)) show(null);

@@ -26,7 +26,16 @@ export function discoveryCommands(files) {
     const bound = {token:z.uuid(), inspection:z.uuid(), files, assistantId:z.string().min(1).max(256).optional(),
         repairPolicy:z.array(z.unknown()).max(3).optional()};
     const selected = {...bound, id:digest};
-    return z.discriminatedUnion('op', [
+    const report = {...selected, op:z.literal('improvementPublication'), reportId:z.uuid()};
+    const route = {...report, repo:z.enum(['anikitenko/fdo','anikitenko/fdo-sdk']),
+        purpose:z.enum(['submit','lookup','link','reconcile']), number:z.string().regex(/^[1-9]\d{0,9}$/).optional()};
+    const publication = z.discriminatedUnion('action', [
+        z.strictObject({...report, action:z.literal('inspect')}),
+        z.strictObject({...report, action:z.literal('cancel'), approval:z.uuid()}),
+        z.strictObject({...route, action:z.literal('prepare'), replaces:z.uuid().optional()}),
+        z.strictObject({...route, action:z.literal('execute'), approval:z.uuid(), approved:z.literal(true)}),
+    ]).refine(data => ['link','reconcile'].includes(data.purpose) === (data.number !== undefined));
+    return z.union([publication, z.discriminatedUnion('op', [
         z.strictObject({...bound, op:z.literal('improvementSettings'), threshold, sharing:z.boolean()}),
         z.strictObject({...selected, op:z.literal('improvementReview'),
             action:z.enum(['review','withdraw','dismiss','snooze','restore','equivalent']),
@@ -35,7 +44,7 @@ export function discoveryCommands(files) {
             edits:z.strictObject({description:z.string().max(512).optional(),reproduction:z.string().max(512).optional()}).optional()}),
         z.strictObject({...selected,op:z.literal('improvementExport'),draft:z.uuid(),approved:z.literal(true),
             recovery:z.uuid().optional()}),
-    ]);
+    ])]);
 }
 
 export function updateDiscovery(state, candidates, input, now = Date.now()) {

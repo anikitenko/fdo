@@ -7,7 +7,7 @@ module.exports = {
     "^.+\\.(?:[jt]sx?|mjs)$": "babel-jest",
   },
   // Feedback v1 ships native ESM. Its store must keep ESM exports under vm-modules.
-  transformIgnorePatterns: ["/node_modules/", "/services/feedback/store\\.mjs$"],
+  transformIgnorePatterns: ["/node_modules/", "/services/feedback/(?:store|github|publications)\\.mjs$"],
   testEnvironment: "jsdom",
   maxWorkers: 2,
   workerIdleMemoryLimit: "512MB",

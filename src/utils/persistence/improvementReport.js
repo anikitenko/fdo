@@ -2,7 +2,7 @@ import fs from 'node:fs';
 import path from 'node:path';
 import {z} from 'zod';
 import {parseReport, fingerprint} from '../../../services/feedback/contract.mts';
-import {withStore, save} from '../../../services/feedback/store.mjs';
+import {feedbackDirectory, withStore, save} from '../../../services/feedback/store.mjs';
 import {lessonDetails} from './lessonText';
 
 export {fingerprint as improvementFingerprint};
@@ -135,12 +135,13 @@ function partialExport(error) {
 
 // A separate, explicitly approved operation. Never reopen or modify the
 // destination. save() checks the same UUID and bytes even after a lost reply.
-export function reconcileImprovementReport(report) {
+export function reconcileImprovementReport(report, onSave) {
     const draft = reviewedDraft(report);
     if (!draft.pending) throw Error('No pending local feedback save.');
     try {
         const result = withStore(draft.pending.directory, db => {
             const row = save(db,report);
+            onSave?.(db);
             reviewedDraft(report);
             return row;
         });
@@ -153,13 +154,15 @@ export function reconcileImprovementReport(report) {
 
 // Only the host-held preview may be installed. Link a complete private file
 // exclusively. Until the link succeeds ordinary failures can retry the picker.
-export function saveImprovementReport(report, file, directory = process.env.FDO_FEEDBACK_STORE || undefined) {
+export function saveImprovementReport(report, file, directory = process.env.FDO_FEEDBACK_STORE || undefined, onSave) {
     const draft = reviewedDraft(report);
     if (draft.pending) throw Error('Check the existing export before continuing.');
     if (!path.isAbsolute(file) || path.extname(file).toLowerCase() !== '.json') throw Error('Choose a new local JSON file.');
+    directory = feedbackDirectory(directory);
     try {
         const result = withStore(directory, db => {
             const row = save(db,report);
+            onSave?.(db);
             const temp = fs.mkdtempSync(path.join(path.dirname(file),'.feedback-export-'));
             try {
                 const staging = path.join(temp,'report');

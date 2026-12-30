@@ -272,8 +272,10 @@
 .opportunities {
     composes: tokens from "../common/FdoTokens.module.css";
 }
-.opportunities input[type="number"] {
-    width: 5em;
+.opportunities input[type="number"] { width: 5em; }
+.opportunities :is(input[type="number"], input[type="text"]) {
+    max-width: 100%;
+    box-sizing: border-box;
     min-height: var(--fdo-control);
     background: var(--fdo-entry);
     color: var(--fdo-ink);
@@ -281,6 +283,7 @@
     border-radius: var(--fdo-radius);
     padding-inline: var(--fdo-space-2);
 }
+.opportunity :is(pre, code) { user-select: text; }
 .opportunity {
     border-block-start: 1px solid var(--fdo-line);
     padding-block: var(--fdo-space-3);

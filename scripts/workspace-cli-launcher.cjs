@@ -19,6 +19,10 @@ function redact(value) {
         .replace(/\b(?:gh[pousr]_[\w]{20,}|AKIA[A-Z0-9]{16}|sk-(?:proj-)?[\w-]{32,})\b/g, '[REDACTED]')
         .replace(/(Bearer\s+|(?:password|token|api[_-]?key|secret)\s*[=:]\s*)[^\s"',}]+/gi, '$1[REDACTED]');
 }
+// Compare decoded strings before any formatting or line-by-line redaction.
+function safePreview(value) {
+    return JSON.stringify(value, (_, field) => typeof field === 'string' ? redact(field) : field) === JSON.stringify(value);
+}
 function logLines(stream, print) {
     let privateKey = false;
     createInterface({input: stream}).on('line', line => {
@@ -48,14 +52,27 @@ function run() {
     const env = Object.fromEntries(['PATH','SystemRoot','WINDIR','LANG','LC_ALL','TMPDIR','TEMP','TMP'].filter(key => process.env[key]).map(key => [key, process.env[key]]));
     Object.assign(env, {FDO_OPERATION_TEMP: temp, FDO_SDK_LOG_ROOT: temp});
     const command = args.filter(arg => arg !== '--json');
-    if (command[0]==='feedback' && process.env.FDO_FEEDBACK_STORE) env.FDO_FEEDBACK_STORE=process.env.FDO_FEEDBACK_STORE;
-    const feedbackAction = command[1] === '--store' ? command[3] : command[1];
-    if (command[0] === 'feedback' && ['submit','issue-lookup','reconcile'].includes(feedbackAction) && process.env.FDO_FEEDBACK_GITHUB_TOKEN) {
+    // Resolve the parent's profile before stripping HOME from the child environment.
+    if (command[0] === 'feedback') env.FDO_FEEDBACK_STORE = path.resolve(process.env.FDO_FEEDBACK_STORE || path.join(os.homedir(), '.fdo-feedback'));
+    const feedbackAction = command[1] === '--store' ? command[3] : command[1]?.startsWith('--store=') ? command[2] : command[1];
+    // Even "--help" can be an option value. Never stream a possible
+    // preview based on the apparent presence of a help flag.
+    const preview = command.includes('feedback') && command.includes('issue-preview');
+    const remote = command[0] === 'feedback' && ['submit','issue-lookup','reconcile','link'].includes(feedbackAction);
+    if (remote && process.env.FDO_FEEDBACK_GITHUB_TOKEN) {
+        env.FDO_FEEDBACK_DISCLOSURE_CHECK = '1';
         env.FDO_FEEDBACK_GITHUB_TOKEN = process.env.FDO_FEEDBACK_GITHUB_TOKEN;
     }
     const windows = process.platform === 'win32';
+    const stdio = [command[0] === 'feedback' ? 'inherit' : 'ignore','pipe','pipe'];
+    if (env.FDO_FEEDBACK_DISCLOSURE_CHECK) stdio.push('ipc');
     const child = spawn(process.execPath, [path.join(__dirname, 'workspace.cjs'), ...args], {
-        env, detached: !windows, stdio: [args.filter(arg => arg !== '--json')[0] === 'feedback' ? 'inherit' : 'ignore','pipe','pipe'], windowsHide: true,
+        env, detached: !windows, stdio, windowsHide: true,
+    });
+    // Recheck a previously issued approval against today's launcher environment.
+    // No sensitive values from the parent are forwarded for comparison.
+    if (env.FDO_FEEDBACK_DISCLOSURE_CHECK) child.once('message', message => {
+        child.send(message?.type === 'publication' && safePreview(message.preview), () => {});
     });
     let failure, output = '', size = 0;
     function stop(code, message, status) {
@@ -69,7 +86,7 @@ function run() {
     process.once('SIGINT', () => stop('CANCELLED', 'Operation cancelled.', 130));
     process.once('SIGTERM', () => stop('CANCELLED', 'Operation terminated.', 143));
     child.stdout.setEncoding('utf8');
-    if (json) child.stdout.on('data', chunk => {
+    if (json || preview) child.stdout.on('data', chunk => {
         size += Buffer.byteLength(chunk);
         if (size > 8 * 1024 * 1024) stop('OUTPUT_LIMIT', 'Command output exceeded 8 MiB.', 1);
         else output += chunk;
@@ -84,14 +101,15 @@ function run() {
         fs.rmSync(temp, {recursive: true, force: true});
         if (failure) return fail(...failure);
         process.exitCode = code ?? 1;
-        if (!json) return;
+        if (!json && (!preview || code !== 0)) return;
+        if (!json && output.startsWith('Usage: fdo feedback ')) return process.stdout.write(redact(output));
         try {
             const result = JSON.parse(output);
-            if (result.command === 'feedback issue-preview' && JSON.stringify(result.data,
-                (_, value) => typeof value === 'string' ? redact(value) : value) !== JSON.stringify(result.data)) {
+            if ((preview || result.command === 'feedback issue-preview') && !safePreview(result)) {
                 return fail('SENSITIVE_PREVIEW', 'Preview contains sensitive values. Prepare a sanitized report before publication.', 1);
             }
-            emit(result);
+            if (json) emit(result);
+            else console.log(JSON.stringify(result,null,2));
         }
         catch {
             if (!code && (args.includes('--help') || args.includes('-h') || args.length === 1)) emit({ok:true, command:'help', data:{text:output}});

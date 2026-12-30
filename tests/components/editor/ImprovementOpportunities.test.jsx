@@ -244,3 +244,248 @@ test('a partial export preserves exact JSON and requires a separate feedback-onl
     expect(last()).toMatchObject({op:'improvementExport',draft:'opaque',recovery:'second',approved:true});
     expect(screen.queryByRole('alert')).toBeNull();
 });
+
+describe('GitHub issue review',()=>{
+    const reportId = '189e03e7-2f42-47da-a713-81dfb09377b7';
+    const op = {op:'improvementPublication',id:'family',reportId,files,...guidance,token:'token',inspection:'ticket'};
+    const local = {report:{...report,id:reportId},status:'confirmed',revision:3,eligible:true,connected:true,issues:[]};
+    const repo = 'anikitenko/fdo', sdk = 'anikitenko/fdo-sdk';
+    const payload = {title:'Synthetic timer',body:'A synthetic case.\n\nRepeat once.',labels:['bug']};
+    const url = 'https://github.com/'+repo+'/issues/14';
+    const change = (name,value)=>fireEvent.change(screen.getByLabelText(name),{target:{value}});
+    const check = ()=>screen.getByLabelText(/I approve this GitHub action/);
+    const inspect = async (result=local)=>{
+        invoke.mockResolvedValueOnce(result);
+        click('Inspect local report');
+        await screen.findByText(result.status[0].toUpperCase()+result.status.slice(1));
+        expect(last()).toEqual({...op,action:'inspect'});
+    };
+    const start = async result=>{
+        await open();
+        expect(button('Inspect local report')).toBeDisabled();
+        change('Report ID',reportId);
+        await inspect(result);
+    };
+    const prepare = async (purpose='submit',number='',query='')=>{
+        change('GitHub repository',repo);
+        change('GitHub action',purpose);
+        if (number) {
+            expect(button('Prepare preview')).toBeDisabled();
+            change('Issue number',number);
+        }
+        const selection = {repo,purpose,...(number && {number})};
+        const destination = 'https://github.com/'+repo+'/issues';
+        const endpoint = query ? 'https://api.github.com/search/issues?q='+query :
+            'https://api.github.com/repos/'+repo+'/issues'+(number ? '/'+number : '');
+        invoke.mockResolvedValueOnce({...selection,destination,endpoint,payload,method:purpose==='submit'?'POST':'GET',
+            approval:'one-use',query});
+        click('Prepare preview');
+        await screen.findByLabelText(/I approve this GitHub action/);
+        expect(last()).toEqual({...op,...selection,action:'prepare'});
+        expect(screen.getByText(endpoint,{exact:false})).toBeVisible();
+        expect(check()).toHaveAccessibleName('I approve this GitHub action for '+repo+(number ? ' #'+number : ''));
+        expect(check()).not.toBeChecked();
+        return {...op,...selection,action:'execute',approved:true,approval:'one-use'};
+    };
+
+    test('export only prefills the UUID. Reported needs an independent maintainer review and reinspection',async()=>{
+        await open();
+        invoke.mockResolvedValueOnce({report:local.report,draft:'opaque'});
+        click('Prepare report');
+        fireEvent.click(await screen.findByLabelText(/I reviewed the exact JSON/));
+        invoke.mockResolvedValueOnce({exported:true,id:reportId});
+        click('Export report');
+        expect(await screen.findByLabelText('Report ID')).toHaveValue(reportId);
+        expect(invoke.mock.calls.map(([c])=>c.op)).toEqual(['read','memoryEvolution','improvementDraft','improvementExport']);
+        await inspect({...local,eligible:false,status:'reported',reason:'Independent review required.'});
+        expect(screen.getByText('Independent review required.')).toBeVisible();
+        expect(screen.getByText(/feedback review/)).toBeVisible();
+        expect(screen.queryByLabelText('GitHub repository')).toBeNull();
+        await inspect({...local,status:'accepted'});
+        expect(screen.getByLabelText('GitHub repository')).toHaveValue('');
+        expect(button('Prepare preview')).toBeDisabled();
+    });
+
+    test('exact preview keeps one explicit approval, one host command and a text-only confirmed URL',async()=>{
+        await start();
+        const command = await prepare();
+        expect(JSON.parse(screen.getByLabelText('GitHub issue JSON').textContent)).toEqual(payload);
+        expect(button('Create GitHub issue')).toBeDisabled();
+        fireEvent.click(check());
+        const response = Promise.withResolvers();
+        invoke.mockReturnValueOnce(response.promise);
+        const send = button('Create GitHub issue');
+        fireEvent.click(send);
+        fireEvent.click(send);
+        expect(last()).toEqual(command);
+        expect(screen.queryByLabelText(/I approve this GitHub action/)).toBeNull();
+        await act(async()=>response.resolve({state:'submitted',url}));
+        expect(screen.getByText(url)).toBeVisible();
+        expect(screen.queryByRole('link')).toBeNull();
+        expect(screen.getByLabelText('GitHub action').querySelector('[value="submit"]')).toBeDisabled();
+        expect(invoke.mock.calls.filter(([c])=>c.action==='execute')).toHaveLength(1);
+    });
+
+    test('copy uses the exact local JSON. Reinspection retires approval and can revoke eligibility',async()=>{
+        await start();
+        await prepare();
+        const clipboard = Object.getOwnPropertyDescriptor(navigator,'clipboard');
+        const writeText = jest.fn().mockResolvedValue(undefined);
+        Object.defineProperty(navigator,'clipboard',{configurable:true,value:{writeText}});
+        try {
+            click('Copy issue JSON');
+            expect(await screen.findByText('Issue JSON copied.')).toBeVisible();
+            expect(writeText).toHaveBeenCalledWith(JSON.stringify(payload));
+        } finally {
+            if (clipboard) Object.defineProperty(navigator,'clipboard',clipboard);
+            else delete navigator.clipboard;
+        }
+        expect(last().action).toBe('prepare');
+        fireEvent.click(check());
+        invoke.mockResolvedValueOnce({cancelled:true});
+        await inspect({...local,eligible:false,status:'reported',revision:4,reason:'Independent review required.'});
+        expect(invoke.mock.calls.slice(-2).map(([cmd])=>cmd.action)).toEqual(['cancel','inspect']);
+        expect(screen.queryByLabelText(/I approve this GitHub action/)).toBeNull();
+        expect(screen.queryByLabelText('GitHub repository')).toBeNull();
+    });
+
+    test('a concurrent reservation surfaced by preview withholds creation only for that destination',async()=>{
+        await start();
+        change('GitHub repository',repo);
+        change('GitHub action','submit');
+        invoke.mockResolvedValueOnce({publication:{repo,state:'pending'}});
+        click('Prepare preview');
+        expect(await screen.findByText(/Publication pending/)).toBeVisible();
+        expect(screen.queryByLabelText(/I approve this GitHub action/)).toBeNull();
+        const submit = screen.getByLabelText('GitHub action').querySelector('[value="submit"]');
+        expect(submit).toBeDisabled();
+        change('GitHub repository',sdk);
+        expect(submit).toBeEnabled();
+        expect(button('Prepare preview')).toBeDisabled();
+        expect(last().action).toBe('prepare');
+    });
+
+    test('linking an existing issue sends only the approved read command and records no creation claim',async()=>{
+        await start();
+        const command = await prepare('link','14');
+        expect(screen.queryByLabelText('GitHub issue JSON')).toBeNull();
+        fireEvent.click(check());
+        invoke.mockResolvedValueOnce({state:'associated',url});
+        click('Link existing issue');
+        expect(await screen.findByText(url)).toBeVisible();
+        expect(screen.getByText(/Verified association/)).toBeVisible();
+        expect(last()).toEqual(command);
+        expect(screen.queryByText(/creation confirmed/i)).toBeNull();
+    });
+
+    test.each([['GitHub action','lookup'],['GitHub repository',sdk],['Report ID',''],['Issue number','12']])(
+        'editing %s retires the host approval even if the previous value is restored',async(label,value)=>{
+            await start();
+            await (label==='Issue number'?prepare('link','14'):prepare());
+            fireEvent.click(check());
+            const previous = screen.getByLabelText(label).value;
+            invoke.mockResolvedValueOnce({cancelled:true});
+            change(label,value);
+            change(label,previous);
+            expect(screen.queryByLabelText(/I approve this GitHub action/)).toBeNull();
+            expect(last()).toEqual({...op,action:'cancel',approval:'one-use'});
+        });
+
+    test('Escape retires the preview and restores focus. A peer retirement removes every action',async()=>{
+        await start();
+        await prepare();
+        invoke.mockResolvedValueOnce({cancelled:true});
+        fireEvent.keyDown(check(),{key:'Escape'});
+        expect(last().action).toBe('cancel');
+        expect(button('Prepare preview')).toHaveFocus();
+        await prepare();
+        fireEvent.click(check());
+        act(()=>peer());
+        expect(screen.queryByRole('button',{name:'Create GitHub issue'})).toBeNull();
+        expect(invoke.mock.calls.some(([c])=>c.action==='execute')).toBe(false);
+    });
+
+    test('closing the evidence review retires its checked preview without a send',async()=>{
+        await start();
+        await prepare();
+        fireEvent.click(check());
+        invoke.mockResolvedValueOnce({cancelled:true});
+        click('Close review');
+        expect(last()).toEqual({...op,action:'cancel',approval:'one-use'});
+        click('Review evidence');
+        expect(screen.queryByLabelText(/I approve this GitHub action/)).toBeNull();
+    });
+
+    test('a late preview arriving after evidence retirement cannot survive the old inspector',async()=>{
+        await start();
+        change('GitHub repository',repo);
+        change('GitHub action','submit');
+        const pending = Promise.withResolvers();
+        invoke.mockReturnValueOnce(pending.promise).mockResolvedValueOnce({cancelled:true});
+        click('Prepare preview');
+        act(()=>peer());
+        await act(async()=>pending.resolve({approval:'old'}));
+        expect(last()).toEqual({...op,action:'cancel',approval:'old'});
+        expect(screen.queryByLabelText(/I approve this GitHub action/)).toBeNull();
+    });
+
+    test('an expired preview is inert and a new preview starts unchecked',async()=>{
+        await start();
+        change('GitHub repository',repo);
+        change('GitHub action','submit');
+        invoke.mockResolvedValueOnce({approval:'expired',repo,purpose:'submit',payload,expires:Date.now()-1});
+        click('Prepare preview');
+        expect(await screen.findByRole('alert')).toHaveTextContent('Preview expired');
+        expect(check()).toBeDisabled();
+        expect(button('Create GitHub issue')).toBeDisabled();
+        invoke.mockResolvedValueOnce({cancelled:true});
+        click('Cancel preview');
+        await prepare();
+        expect(check()).toBeEnabled();
+        expect(check()).not.toBeChecked();
+    });
+
+    test('no host connection permits local preview only',async()=>{
+        await start({...local,connected:false});
+        await prepare();
+        expect(check()).toBeDisabled();
+        expect(button('Create GitHub issue')).toBeDisabled();
+        expect(last().action).toBe('prepare');
+    });
+
+    test('related history blocks submission without claiming a verified link and preserves distinct issue URLs',async()=>{
+        await start({...local,issues:[{repo,state:'related',url}]});
+        expect(screen.getByText(/no verified association of its own/)).toBeVisible();
+        change('GitHub repository',repo);
+        expect(screen.getByRole('option',{name:'Create a public issue'})).toBeDisabled();
+        const associatedUrl=url+'1';
+        await inspect({...local,issues:[{repo,state:'submitted',url,associatedUrl}]});
+        expect(screen.getByText(url)).toBeVisible();
+        expect(screen.getByText(associatedUrl)).toBeVisible();
+    });
+
+    test('pending and empty lookup remain inconclusive. Reconciliation records only a verified association',async()=>{
+        await start({ ...local,issues:[{repo,state:'pending'}]});
+        expect(screen.getByText(/Publication pending/)).toBeVisible();
+        change('GitHub repository',repo);
+        for (const purpose of ['submit','link']) {
+            expect(screen.getByLabelText('GitHub action').querySelector('[value="'+purpose+'"]')).toBeDisabled();
+        }
+        const search = await prepare('lookup','','example');
+        fireEvent.click(check());
+        invoke.mockResolvedValueOnce({state:'lookup',total:0,incomplete:true,truncated:false,candidates:[]});
+        click('Search GitHub');
+        expect(await screen.findByText(/incomplete/i)).toBeVisible();
+        expect(last()).toEqual(search);
+        expect(screen.getByText(/Publication pending/)).toBeVisible();
+        const reconcile = await prepare('reconcile','14');
+        expect(JSON.parse(screen.getByLabelText('GitHub issue JSON').textContent)).toEqual(payload);
+        fireEvent.click(check());
+        invoke.mockResolvedValueOnce({state:'associated',url});
+        click('Reconcile issue');
+        expect(await screen.findByText(url)).toBeVisible();
+        expect(screen.getByText(/Verified association/)).toBeVisible();
+        expect(last()).toEqual(reconcile);
+        expect(screen.queryByText(/Publication pending/)).toBeNull();
+    });
+});

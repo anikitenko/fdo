@@ -84,4 +84,8 @@ The release example is a separate manually dispatched workflow for a plugin repo
 
 The headless feedback command group accepts bounded observation files or stdin for create, import and validate. Use feedback --help for the full inventory. [Developer feedback, review and issue submission](DEVELOPER_FEEDBACK.md)
 
+Use the same private absolute profile across desktop and CLI. The launcher resolves `FDO_FEEDBACK_STORE` or the user's `~/.fdo-feedback` before filtering the child environment. Explicit `feedback --store DIRECTORY` takes precedence. The portable v1 file does not transfer publication reservations. A persistent MCP server must be pointed at the same store explicitly and cannot approve publication.
+
+For an independently confirmed or accepted observation, `feedback issue-preview ID --repo anikitenko/fdo --purpose lookup` prepares a local preview. Inspect the action and use its five-minute `approval` only for that exact action. The [operator guide](DEVELOPER_FEEDBACK.md#cli-approval-and-recovery) covers lookup, linking, submission and reconciliation. Inspect pending status before any further action. Never clear a pending reservation by switching stores or restoring a backup.
+
 The feedback store defaults to ~/.fdo-feedback. For feedback commands, an explicit --store takes precedence over FDO_FEEDBACK_STORE. Use `--shared-project PROJECT` (or `--shared-project -` for the unassigned bucket) to export a project-scoped overview. Developer Insights separately reads public GitHub issues on request. [Plugin guide](../examples/developer-insights/README.md)
