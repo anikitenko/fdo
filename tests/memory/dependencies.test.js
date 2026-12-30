@@ -172,3 +172,26 @@ test('unchanged starter guides stay local while stale approved guide evidence bl
     prior(ctx).dependencies = captureDependencies(ctx.files, ctx.targets);
     expect((await session(ctx)(input)).prompt).not.toContain('17 findings');
 });
+
+test.each(['forgotten parent', 'superseded', 'incomplete lineage', 'additional skill'])(
+    '%s cannot feed retrieval',
+    (reason) => {
+        const ctx = repairContextFixture();
+        const entry = ctx.state.entries.at(-1);
+        const o = prior(ctx);
+        if (reason === 'additional skill') {
+            o.evolution.assistant = 'a'.repeat(64);
+            ctx.skills = [skill];
+        }
+        if (reason === 'superseded')
+            ctx.state.entries[0].links = [{relation: 'supersedes', id: entry.id, revision: 3}];
+        if (reason === 'forgotten parent' || reason === 'incomplete lineage')
+            o.lineage = {
+                version: 1,
+                origin: 'origin',
+                complete: reason !== 'incomplete lineage',
+                edges: [{kind: 'repair', id: 'gone', revision: 1, stages: ['included']}],
+            };
+        expect(retrieveRepairs(ctx)).toEqual([]);
+    },
+);

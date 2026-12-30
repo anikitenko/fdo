@@ -1,3 +1,4 @@
+import {environmentFile} from './memoryDependencies';
 import {parse} from '@babel/parser';
 import {z} from 'zod';
 import {readPluginAcceptanceCriteria} from '../plugins/authoring/pluginAcceptanceCriteria';
@@ -43,7 +44,7 @@ function environment(files) {
     const compatibility = manifest?.fdo?.compatibility;
     if (![compatibility?.api, compatibility?.sdk, manifest?.dependencies?.['@anikitenko/fdo-sdk']]
         .every(value => typeof value === 'string' && value.trim())) return;
-    const config = files.filter(f => /(?:^|\/)(?:[^/]*lock[^/]*|tsconfig[^/]*\.json|\.fdoignore)$/.test(f.path))
+    const config = files.filter(environmentFile)
         .map(f => guideDigest(JSON.stringify([f.path, f.content]))).sort();
     return guideDigest(JSON.stringify([manifest.dependencies, manifest.devDependencies, manifest.fdo.compatibility, config]));
 }

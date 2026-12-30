@@ -1,3 +1,4 @@
+import {hostSdkRoot} from './sdkProvenance';
 import {installedSdkCapabilities, readSkillFingerprint} from './installedSdkCapabilities';
 import {pluginSkillCompatibility} from '../plugins/authoring/pluginSkillCompatibility';
 import Module from 'node:module';
@@ -10,11 +11,13 @@ import {createHash} from 'node:crypto';
 // Resolve from the same runtime dependency directory used by the plugin build.
 // Never execute generated code to discover whether an SDK export exists.
 export function createInstalledSdkValidator(workspaceFiles = []) {
-    const requireSdk = Module.createRequire(path.join(getHostPluginNodeModulesPath(), 'fdo-plugin-sdk-contract.cjs'));
+    const modules = getHostPluginNodeModulesPath();
+    const requireSdk = Module.createRequire(path.join(modules, 'fdo-plugin-sdk-contract.cjs'));
+    const packageRoot = hostSdkRoot(modules, requireSdk);
     const sdk = requireSdk('@anikitenko/fdo-sdk');
     const runtimeExports = [...Object.getOwnPropertyNames(Object(sdk)), 'default'];
     const methodSignatures = new Map();
-    const capabilities = installedSdkCapabilities(requireSdk, sdk, {methodSignatures});
+    const capabilities = installedSdkCapabilities(requireSdk, sdk, {methodSignatures, packageRoot});
     const workspace = Object.fromEntries(workspaceFiles.map(file => [file.path, file.content]));
     capabilities.hostTarget = workspaceAuthoringContract(workspace);
     capabilities.fingerprint = createHash('sha256').update(capabilities.fingerprint)

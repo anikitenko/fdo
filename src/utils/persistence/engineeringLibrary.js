@@ -1,4 +1,6 @@
 import {verifiedKind,lessonMatches} from '../ai/gateway/verifiedLessons';
+import {evidenceGraph} from './evidenceLineage';
+import {rankingMeasurements} from '../ai/gateway/repairRanking';
 import {watchVerification} from './pluginIssueLearning';
 import {createHash, randomUUID} from 'node:crypto';
 import {z} from 'zod';
@@ -6,7 +8,7 @@ import {publishingIntent} from '../../components/editor/utils/publishingIntent';
 import {decryptDiagnostic, encryptDiagnostic} from './osProtection';
 import {strategyProblem, techniques} from './strategyReview';
 import {registryPolicyRevision} from './repairOutcomes';
-import {captureDependencies, skillRevisions} from './memoryDependencies';
+import {environmentFile, captureDependencies, dependencyIndex, revisionLinks, skillRevisions} from './memoryDependencies';
 import {currentPatterns, timerSubstitution} from './repairPatterns';
 import {pageContract, paginationIntent} from './pageContract';
 import {readKind, readStamp, readTarget} from './readContracts';
@@ -76,7 +78,7 @@ export function libraryView(scope, input, rows) {
 function conditions(files, refs, host, sdk) {
     if (!sdk || !host || !refs?.complete) return;
     const guides = refs.guidance.filter(g => refs.guideScope.includes(g.key)).map(g => g.key + g.revision).sort();
-    const environment = files.filter(f => /(?:^|\/)(?:[^/]*lock[^/]*|tsconfig[^/]*\.json|\.fdoignore)$/.test(f.path))
+    const environment = files.filter(environmentFile)
         .map(f => hash([f.path, f.content])).sort();
     let manifest;
     try { manifest = JSON.parse(files.find(f => f.path === '/package.json')?.content || '{}'); }
@@ -86,13 +88,14 @@ function conditions(files, refs, host, sdk) {
         manifest.dependencies, manifest.devDependencies, manifest.fdo?.compatibility]);
 }
 
-function eligible(entry) {
+function eligible(entry, state) {
+    if (!entry || !state.enabled || state.error) return false;
     const o = last(entry).outcome;
     const s = entry.strategy;
-    return s?.status === 'reviewed' && s.restriction === 'contract' && s.caseRevision === last(entry).revision &&
+    return s?.status === 'reviewed' && s.caseId === entry.id && s.restriction === 'contract' && s.caseRevision === last(entry).revision &&
         last(entry).status === 'curated' && ['pagination', 'timer', ...readKind.options].includes(s.technique) &&
-        techniques(o).includes(s.technique) && o.lineage?.complete && !o.lineage.external &&
-        !o.lineage.edges.some(edge => edge.stages.includes('included')) && o.dependencies?.complete &&
+        techniques(o).includes(s.technique) && o.lineage?.complete && o.dependencies?.version === 2 && o.dependencies.complete && o.dependencies.targets.length &&
+        evidenceGraph(state.entries, {capacity: state.capacity, derived: revisionLinks(state.entries)}).independent(entry) &&
         o.checks.types === 'passed' && o.checks.tests === 'passed' && o.policy === registryPolicyRevision;
 }
 
@@ -116,31 +119,56 @@ function related(o, kind) {
     return kind === 'pagination' ? o?.pagination : o?.patterns?.some(p => p.kind === 'timer');
 }
 
-export function engineeringLibrary(client, services) {
+// The source must be independently transferable, not just retrievable.
+// Seal the decoded case and review into the existing conditions digest.
+// Earlier unbound digests can be inspected and withdrawn, never renewed
+// by a read. Older hosts also fail their stamp comparison on new grants.
+function strategyGrant(state, entry, stamp, audience, detailed, services) {
+    if (!stamp || !eligible(entry, state)) return;
+    const revision = last(entry);
+    const o = revision.outcome;
+    if (o.evolution?.assistant && !services.assignmentMatches?.(o.evolution.assistant, o.dependencies.skills)) return;
+    const {technique: kind, id: strategy, revision: strategyRevision} = entry.strategy;
+    if (state.entries.some(e => last(e).status === 'curated' && related(last(e).outcome, kind) &&
+        (last(e).outcome.rejected || last(e).outcome.claim === 'stale'))) return;
+    const version = readKind.options.includes(kind) ? {version: 2, contract: readStamp(kind)} : {version: 1};
+    const fields = {...version, scope: entry.scope, id: entry.id, revision: revision.revision, strategy,
+        strategyRevision, origin: o.lineage.origin, kind, audience, detailed, content: hash(lessonText(kind, detailed)),
+        expires: state.capacity.records.find(r => r.id === entry.id).expires};
+    return grant.parse({...fields, conditions: hash(['strategy-grant/v1', stamp, fields, revision, entry.strategy])});
+}
+
+export function engineeringLibrary(client, services, read) {
+    let closed = false;
     const previews = new Map();
     // No cached positive verdict. Revalidate the source on every lookup,
     // again after permission, and immediately before provider dispatch.
     const sources=new Map();
     function drop(scope) {
+        previews.delete(scope);
         sources.delete(scope);
         epochs.set(scope,(epochs.get(scope)||0)+1);
     }
     function observe(scope,state,projection,receipt,files) {
         if (!state.enabled || !state.capture || state.error) return drop(scope);
         const group=new Map();
+        const graph = evidenceGraph(state.entries, {capacity: state.capacity, derived: revisionLinks(state.entries)});
         for (const row of projection.lessons || []) {
             const e=row.engineering;
             if (!e || e.decision!=='reviewed' || e.assisted) continue;
             const entry=state.entries.find(item=>item.id===row.entryId);
             const o=last(entry).outcome;
-            if (o.lineage?.external || o.lineage?.edges.some(edge=>edge.stages.includes('included'))) continue;
+            if (!graph.independent(entry)) continue;
             const valid=watchVerification(services,receipt,o,e.verification);
             const stamp=conditions(files,o.dependencies,o.host,o.sdk);
             const prior=sources.get(scope)?.get(entry.id);
-            if (prior?.verification===e.verification && prior.revision===last(entry).revision &&
+            // A replay can link two approved measurements without being
+            // eligible for transfer itself. Keep this join inside the host.
+            const component=hash(graph.component(entry).id);
+            if (prior?.verification===e.verification && prior.component===component && prior.revision===last(entry).revision &&
                 prior.valid() && valid()) group.set(entry.id,prior);
             else if (valid()) group.set(entry.id,{verification:e.verification,valid,proof:o.verifiedRepair,host:o.host,sdk:o.sdk,
-                task:hash(o.issue.id),at:o.appliedAt,
+                component,task:hash(o.issue.id),at:o.appliedAt,
                 revision:last(entry).revision,stamp,skills:o.verifiedRepair.generation.skills,
                 expires:state.capacity.records.find(r=>r.id===entry.id).expires});
         }
@@ -183,19 +211,12 @@ export function engineeringLibrary(client, services) {
                 content:hash(lessonText(source.proof.kind,true))});
             return commit(record);
         }
-        if (!entry || !eligible(entry) || strategyProblem(entry, state.entries, files, assistantId, services)) return unavailable;
+        if (!entry || strategyProblem(entry, state.entries, files, assistantId, services)) return unavailable;
         const o = last(entry).outcome;
         const skills = assistantId ? services.skills(assistantId) : [];
         if (!skills || hash(skillRevisions(skills)) !== hash(o.dependencies.skills)) return unavailable;
-        const kind = entry.strategy.technique;
-        if (state.entries.some(e => last(e).status === 'curated' && related(last(e).outcome, kind) &&
-            (last(e).outcome.rejected || last(e).outcome.claim === 'stale'))) return unavailable;
-        const version = readKind.options.includes(kind) ? {version: 2, contract: readStamp(kind)} : {version: 1};
-        const record = grant.parse({...version, scope, id, revision: last(entry).revision, strategy: entry.strategy.id,
-            strategyRevision: entry.strategy.revision, origin: o.lineage.origin, kind, audience, detailed,
-            conditions: conditions(files, o.dependencies, o.host, o.sdk), content: hash(lessonText(kind, detailed)),
-            expires: state.capacity.records.find(r => r.id === id).expires});
-        return commit(record);
+        const record = strategyGrant(state, entry, conditions(files, o.dependencies, o.host, o.sdk), audience, detailed, services);
+        return record ? commit(record) : unavailable;
         function commit(record) {
             const signature = hash([token, record, assistantId]);
             if (op === 'lessonPreview') {
@@ -223,28 +244,44 @@ export function engineeringLibrary(client, services) {
         const catalog = await client.request('catalog', {scope, token});
         if (!catalog?.grants) return;
         const allowed = subscriptions(scope, catalog.subscriptions);
-        const candidates = new Map();
+        const index = dependencyIndex(query);
+        const current = key => !closed && !writing.has(key) && before.get(key) === epochs.get(key);
+        // Prefer domain grants. Only an eligible source can win its origin.
+        const candidates = [];
         for (const row of catalog.grants) {
             try {
                 const record = openGrant(row);
-                if (record.stale) continue;
-                if (!allowed.includes(record.audience) || record.kind !== target.kind ||
-                    record.conditions !== target.stamp || record.expires <= catalog.now) continue;
-                const old = candidates.get(record.origin);
-                if (!old || old.audience === 'Global') candidates.set(record.origin, record);
+                if (record.version === 3 || record.stale || !allowed.includes(record.audience) ||
+                    record.kind !== target.kind || record.expires <= catalog.now) continue;
+                candidates.push({record, row});
             } catch { /* A damaged or inaccessible grant is indistinguishable from absence. */ }
         }
-        const options = [...candidates.values()];
-        const best = options.find(r => r.audience !== 'Global') || options[0];
-        if (!best) return;
-        function valid() {
-            if (Date.now() >= best.expires || [scope, best.scope].some(key =>
-                writing.has(key) || before.get(key) !== epochs.get(key))) return false;
-            try {
-                return subscriptions(scope, catalog.subscriptions).includes(best.audience);
-            } catch { return false; }
+        candidates.sort((a,b) => Number(a.record.audience === 'Global') - Number(b.record.audience === 'Global'));
+        for (const {record, row} of candidates) {
+            const live = () => current(scope) && current(row.scope) && Date.now() < record.expires;
+            let support;
+            function valid(destination = state) {
+                try {
+                    if (!destination.library?.audiences.includes(record.audience) || !live() || !support || support.error || !subscriptions(scope, catalog.subscriptions).includes(record.audience))
+                        return false;
+                    const entry = support.entries.find(e => e.id === row.id);
+                    const expected = strategyGrant(support, entry, target.stamp, record.audience, record.detailed, services);
+                    if (!expected || hash(expected) !== hash(record)) return false;
+                    const o = last(entry).outcome;
+                    return services.host() === o.host && query.sdk === o.sdk && index.sameSkills(o.dependencies.skills) &&
+                        !index.checkSdk(o.dependencies);
+                } catch { return false; }
+            }
+            async function revalidate() {
+                if (!live()) return false;
+                support = undefined;
+                try { support = await read(row.scope, row); }
+                catch { return false; }
+                return valid();
+            }
+            if (await revalidate() && live())
+                return {text: describe(record).text, scope: record.audience, valid, revalidate};
         }
-        if (valid()) return {text: describe(best).text, scope: best.audience, valid};
     }
     async function lookupVerified(scope,token,query) {
         const {state,verifiedTarget,files,targets,skills,host,sdk}=query;
@@ -253,16 +290,20 @@ export function engineeringLibrary(client, services) {
         const stamp=conditions(files,captureDependencies(files,targets,skills),host,sdk);
         // Ranking consumes only anonymous measured steps. No excerpt, issue
         // identifier or source scope leaves this host-side lookup.
-        const rows=[],checks=[],seen=new Set();
-        const samples=()=>query.ranking ? {rows,valid:()=>checks.every(check=>check())} : undefined;
+        const rows=[],checks=[];
+        const samples=()=>query.ranking ? {
+            rows:rankingMeasurements(rows,Date.now()).map(({component,...row})=>row),
+            valid:()=>checks.every(check=>check()),
+        } : undefined;
         const candidate=(key,id,audience,record)=>{
             const source=sources.get(key)?.get(id);
             if (!source || source.sdk!==sdk || source.host!==host || source.skills!==hash(skillRevisions(skills)) ||
                 (record && (record.verification!==source.verification || record.revision!==source.revision ||
                 record.conditions!==stamp || record.kind!==source.proof.kind))) return;
             const local=scope===key;
-            function valid() {
-                return ![key,scope].some(k=>writing.has(k) || epochs.get(k)!==before.get(k)) &&
+            function valid(destination = state) {
+                if (!local && !destination.library?.audiences.includes(audience)) return false;
+                return !closed && ![key,scope].some(k=>writing.has(k) || epochs.get(k)!==before.get(k)) &&
                     sources.get(key)?.get(id)===source && Date.now()<source.expires &&
                     source.valid() && query.currentTarget?.() &&
                     (local ? source.proof.after===verifiedTarget.current &&
@@ -271,9 +312,9 @@ export function engineeringLibrary(client, services) {
             }
             if (!valid()) return;
             if (query.ranking) {
-                if (source.proof.ranking?.steps.length && source.at && !seen.has(source.proof.lineage)) {
-                    seen.add(source.proof.lineage);
-                    rows.push({task:source.task,lineage:source.proof.lineage,at:source.at,record:source.proof.ranking});
+                if (source.proof.ranking?.steps.length && source.at) {
+                    rows.push({component:source.component,task:source.task,lineage:source.proof.lineage,dispatch:hash(source.proof.generation.dispatch),
+                        at:source.at,record:source.proof.ranking});
                     checks.push(valid);
                 }
                 return;
@@ -299,5 +340,5 @@ export function engineeringLibrary(client, services) {
         }
         return samples();
     }
-    return {change, lookup, invalidate, observe, drop};
+    return {change, lookup, invalidate, observe, drop, close() { closed = true; sources.clear(); previews.clear(); }};
 }

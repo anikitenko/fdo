@@ -3,7 +3,7 @@ import {z} from 'zod';
 import {parseCodexSkill} from '../codex/codexSkills';
 import {readSkillFingerprint} from '../../sdk/pluginGuideFingerprint';
 import {readPluginAcceptanceCriteria, validatePluginAcceptanceCriteria} from '../../plugins/authoring/pluginAcceptanceCriteria';
-import {evidenceSummary} from '../../persistence/evidenceLineage';
+import {evidenceGraph} from '../../persistence/evidenceLineage';
 import {dependencyIndex} from '../../persistence/memoryDependencies';
 import {registryPolicyRevision} from '../../persistence/repairOutcomes';
 import {workspaceRevision} from './coreTasks';
@@ -97,16 +97,17 @@ function evidenceFor(entry, state, files, services, capabilities, assistantId) {
         return {...evidence, shortcut: decision.shortcut};
     }
     const candidate = workspaceRevision(files);
+    const graph = evidenceGraph(state.entries, {capacity: state.capacity});
     function verified(item) {
         const {outcome: result, status} = current(item);
         if (result?.lineage?.external || status !== 'curated' || result?.claim !== 'local source pass' || !result.checked || !result.applied ||
             result.rejected || result.reversal || result.initial <= 0 || result.remaining !== 0 ||
             result.checks.publishing !== 'passed' || Object.values(result.checks).includes('failed') ||
-            result.candidate !== candidate || !compatible(result) ||
-            item.links.some(link => link.relation === 'contradicts')) return false;
+            result.candidate !== candidate || !compatible(result)) return false;
         // Phase 14 matches the original failing files for retrieval. Promotion
         // requires the exact applied workspace instead, including tests and guides.
-        return !index.check({...result.dependencies, sources: []});
+        return graph.available(item) && !index.checkSdk(result.dependencies) &&
+            index.sameSkills(result.dependencies.skills);
     }
     if (!verified(entry) || !services.publish(files).valid) throw new GuidanceError(unavailable);
     const candidates = [];
@@ -123,7 +124,7 @@ function evidenceFor(entry, state, files, services, capabilities, assistantId) {
         if (!verified(item)) evidence.exceptions.push(ref + ' · excluded from confirmation');
         else candidates.push(item);
     }
-    const summary = evidenceSummary(state.entries, candidates);
+    const summary = graph.summary(candidates);
     evidence.successes = summary.roots.map(ref => ref.id.slice(0, 8) + ' v' + ref.revision);
     evidence.uses = summary.uses;
     evidence.validations = summary.validations.length;

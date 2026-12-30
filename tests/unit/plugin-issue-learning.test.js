@@ -1,4 +1,8 @@
 /** @jest-environment node */
+import Module from 'node:module';
+import {copyMemorySdk, escapeSdkFile, nestedWildcard} from '../helpers/installedMemorySdk';
+import {installedSdkCapabilities} from '../../src/utils/sdk/installedSdkCapabilities';
+import {evidenceJournal} from '../../src/utils/persistence/evidenceLineage';
 import {rankStrategies} from '../../src/utils/ai/gateway/repairRanking';
 import {scenario} from '../evaluation/repairRankingReplay';
 import {checkApplication, verifiedRepair, targetEvidence} from '../../src/utils/ai/gateway/verifiedLessons';
@@ -55,11 +59,11 @@ const reopen = item => {
     item.activity.push({fromStatus:'closed',toStatus:'open',revision:++item.revision});
     delete item.verifiedRevision;
 };
-async function record(item, tests = 'passed') {
+async function record(item, tests = 'passed', task) {
     const rejected = tests === 'failed';
     const attemptId = item.attempts.at(-1).id;
     const accepted = await memory({op:'accepted',capture,before,changes:[changed],issueId:item.id,attemptId,
-        assistantId:'coder',step:'workspace',task:attemptId,protectedTests:true,scoped:true});
+        assistantId:'coder',step:'workspace',task:task ?? attemptId,protectedTests:true,scoped:true});
     if (!accepted.id) return accepted;
     const checked = await memory({op:'checked',capture,id:accepted.id,revision:accepted.revision,
         rejected,checks:{build:'passed',types:'passed',tests},runs:[{path:testFile.path,passed:!rejected}]});
@@ -68,16 +72,19 @@ async function record(item, tests = 'passed') {
 }
 beforeEach(async () => {
     directory = fs.mkdtempSync(path.join(os.tmpdir(),'fdo-issue-learning-'));
-    db = openCodingMemoryDatabase(path.join(directory,'memory.sqlite'));
+    openMemory();
     issues = []; skills = []; sdk = 'b'.repeat(64);
     receipt = {issues:()=>issues, evidence:()=>['PRIVATE SCREENSHOT',1]};
+    await update({op:'configure',enabled:true});
+    capture = (await update({op:'learning',enabled:true})).capture;
+});
+function openMemory() {
+    db = openCodingMemoryDatabase(path.join(directory,'memory.sqlite'));
     client={request:db.execute};
     invoke = createCodingMemory(client,{publish:()=>({errors:[],valid:true}),
         host:()=>'1.0.0',sdk:()=>sdk,skills:()=>skills});
     memory = command => invoke('rose',command,receipt);
-    await update({op:'configure',enabled:true});
-    capture = (await update({op:'learning',enabled:true})).capture;
-});
+}
 afterEach(() => {
     db.close();
     fs.rmSync(directory,{recursive:true,force:true});
@@ -184,10 +191,10 @@ test('the renderer records a linked outcome without acquiring approval authority
 // The gateway supplies a proof. The renderer cannot assert its own verification.
 const policy=revisionOf('policy');
 const config={contract:{path:source.path,symbol:'x'},revision:revisionOf('suite')};
-function experiment(id=randomUUID()) {
+function experiment(id=randomUUID(),dispatch=randomUUID()) {
     const check=testIdentity({file:testFile.path,name:'SECRET CASE'});
     const candidate=revisionOf(changed);
-    const response={id:randomUUID(),revision:workspaceRevision([changed]),
+    const response={id:dispatch,revision:workspaceRevision([changed]),
         generation:{skills:revisionOf(skillRevisions(skills)),owner:revisionOf(['coder',capture])}};
     const tests=testRevision(before);
     const presented={tests,attempt:id,candidate,response,revision:revisionOf(response)};
@@ -226,9 +233,9 @@ test('the host requires a current attributable improvement, even with green type
     }
 });
 
-async function verifiedCase(experimentId,assisted=false,family,priorSkills=skills) {
+async function verifiedCase(experimentId,assisted=false,family,priorSkills=skills,dispatch) {
     receipt.proof=()=>{
-        const example=experiment(experimentId);
+        const example=experiment(experimentId,dispatch);
         const {history,flow}=example.repair;
         history.total=2;
         const response=flow.presented.response;
@@ -472,3 +479,349 @@ test('lesson matching requires the same neutral dependencies and an unambiguous 
     expect(target(suite).tests).not.toBe(evidence.tests);
     expect(target(suite+'const inputs=[x];')).toBeUndefined();
 });
+
+test('memory evolution follows the live independent receipt without adding strategy or sharing authority', async () => {
+    receipt.trace = {version: 1, origin: randomUUID(), complete: true, edges: []};
+    const {fields, review} = await verifiedCase();
+    const inspect = () => memory({op: 'memoryEvolution', files, threshold: 1});
+    const saved = await read();
+    const result = await inspect();
+    expect(result).toMatchObject({
+        version: 1,
+        evaluations: [{id: fields.id, applicability: 'matching', revalidation: 'confirmed'}],
+        candidates: [{included: true, roots: [{id: fields.id}], cause: 'unknown'}],
+    });
+    expect(result.candidates[0].validations).toHaveLength(1);
+    expect(JSON.stringify(result)).not.toMatch(/PRIVATE|SECRET|private-logic|trim\(/);
+    expect(await read()).toEqual(saved);
+    receipt.independent = () => false;
+    expect(await inspect()).toMatchObject({
+        evaluations: [{revalidation: 'unresolved'}],
+        candidates: [{included: false, roots: []}],
+    });
+    receipt.independent = () => true;
+    sdk = 'c'.repeat(64);
+    expect(await inspect()).toMatchObject({evaluations: [{revalidation: 'required'}], candidates: [{roots: []}]});
+    sdk = 'b'.repeat(64);
+    await review('restricted', 'local only');
+    expect(await inspect()).toMatchObject({evaluations: [{revalidation: 'withdrawn'}], candidates: [{roots: []}]});
+});
+
+test('a repeated dispatch cannot reappear as independent support when its earlier verification is forgotten', async () => {
+    const first = await verifiedCase('repeated');
+    const copy = await verifiedCase('repeated');
+    await update({op: 'forget', id: first.fields.id});
+    const surviving = (await view()).lessons.find((row) => row.entryId === copy.fields.id);
+    expect(surviving.engineering?.support || 0).toBe(0);
+    expect(await hints()).toEqual({});
+});
+
+test('a changed evidence reference invalidates a current lesson during a queued inspection', async () => {
+    const {item} = await verifiedCase();
+    const paused = Promise.withResolvers();
+    const started = Promise.withResolvers();
+    const original = client.request;
+    client.request = async (op, data) => {
+        const snapshot = original(op, data);
+        started.resolve();
+        await paused.promise;
+        return snapshot;
+    };
+    const pending = memory({op: 'memoryEvolution', files});
+    await started.promise;
+    item.evidenceRefs = [];
+    paused.resolve();
+    expect(await pending).toMatchObject({evaluations: [{revalidation: 'unresolved'}], candidates: [{roots: []}]});
+});
+
+// Exercise old persisted chains independently of the writer's current choice of retry anchor.
+function pinRetry(child, parent, revision = 3) {
+    const {id} = child.fields;
+    const {rows,token} = db.execute('read',{scope:'rose'});
+    const entry = JSON.parse(Buffer.from(rows.find(row=>row.id===id).payload));
+    entry.history.at(-1).outcome.evolution.retryOf = {id:parent.fields.id,revision};
+    expect(db.execute('revise',{scope:'rose',id,token,preserve:true,payload:Buffer.from(JSON.stringify(entry))})).toBe('ok');
+}
+const trace = () => ({origin:randomUUID(),version:1,complete:true,edges:[]});
+const localRanking = async () => {
+    const state = await read();
+    const targets = [source.path];
+    return invoke.library('rose',state.token,{state,files,targets,skills,host:'1.0.0',sdk,
+        verifiedTarget:{...targetEvidence(files,targets,config,policy),current:workspaceRevision(files)},currentTarget:()=>true,ranking:true});
+};
+
+test.each(['forgotten','revision','reopened','restricted'])('a %s grandparent withdraws an entire verified no-trace chain after restart',async reason=>{
+    const a=await verifiedCase('one'), b=await verifiedCase('one'), c=await verifiedCase('one');
+    const control=await verifiedCase('independent');
+    for (const row of [a,b,c,control]) expect(await row.review('reviewed')).not.toHaveProperty('error');
+    pinRetry(c,b);
+    expect((await view()).counts.verified).toBe(4);
+    expect((await localRanking()).rows).toHaveLength(2);
+    if (reason==='forgotten') await update({op:'forget',id:a.fields.id});
+    if (reason==='revision') pinRetry(b,a,2);
+    if (reason==='reopened') reopen(a.item);
+    if (reason==='restricted') await a.review('restricted','keep local');
+    db.close();
+    openMemory();
+    const saved=await read();
+    const snapshot=await view();
+    const surviving=snapshot.lessons.filter(row=>[b.fields.id,c.fields.id].includes(row.entryId));
+    expect(surviving).toHaveLength(2);
+    expect({verified:surviving.map(row=>row.verified),hints:await hints(),
+        votes:(await localRanking()).rows.length}).toEqual({
+        verified:[false,false],hints:{[testFile.path]:{passes:reason==='revision' ? 2 : 1,failures:0}},votes:reason==='revision' ? 2 : 1,
+    });
+    expect(await read()).toEqual(saved);
+});
+
+test('one retained dispatch under different experiments supplies one discovery, support and ranking vote',async()=>{
+    const dispatch=randomUUID();
+    for (const id of ['one','two','three']) {
+        receipt.trace=trace();
+        const row=await verifiedCase(id,false,undefined,skills,dispatch);
+        await row.review('reviewed');
+    }
+    db.close();
+    openMemory();
+    const saved=await read();
+    const snapshot=await view();
+    const [candidate]=(await memory({op:'memoryEvolution',files})).candidates;
+    expect({roots:candidate.roots.length,included:candidate.included,occurrences:candidate.occurrences,
+        support:Math.max(...snapshot.lessons.map(row=>row.engineering.support)),
+        votes:(await localRanking()).rows.length,hints:await hints()}).toEqual({
+        roots:1,included:false,occurrences:3,support:1,votes:1,hints:{[testFile.path]:pass},
+    });
+    expect(await read()).toEqual(saved);
+});
+
+test('a dispatch replay keeps the new origin as an alias when copied into another task after restart',async()=>{
+    const journal=evidenceJournal();
+    const replay=trace();
+    journal.dispatch('original',capture,trace());
+    journal.dispatch('original',capture,replay);
+    receipt.trace=journal.read('original',capture);
+    const first=await verifiedCase();
+    db.close();
+    openMemory();
+    receipt.trace=replay;
+    const copy=await verifiedCase();
+    receipt.trace=trace();
+    const independent=await verifiedCase();
+    const inspect=async()=> (await memory({op:'memoryEvolution',files})).candidates[0];
+    expect((await inspect()).roots.map(row=>row.id).sort()).toEqual([first.fields.id,independent.fields.id].sort());
+    await update({op:'forget',id:first.fields.id});
+    db.close();
+    openMemory();
+    expect(await inspect()).toMatchObject({included:false,roots:[{id:independent.fields.id}],unresolved:[{id:copy.fields.id}]});
+});
+
+test('a retained bridge between two measurements joins ranking, hints, support and discovery after restart', async () => {
+    const dispatch = randomUUID();
+    const retained = [];
+    for (const [id, key] of [['one', randomUUID()], ['two', dispatch], ['one', dispatch], ['control', randomUUID()]]) {
+        receipt.trace = trace();
+        const sourceCase = await verifiedCase(id, false, undefined, skills, key);
+        await sourceCase.review('reviewed');
+        retained.push(sourceCase);
+    }
+    db.close();
+    openMemory();
+    const snapshot = await view();
+    const [candidate] = (await memory({op:'memoryEvolution', files})).candidates;
+    expect(candidate).toMatchObject({included:false, occurrences:4});
+    expect(candidate.roots).toHaveLength(2);
+    expect(Math.max(...snapshot.lessons.map(row=>row.engineering.support))).toBe(2);
+    expect(await hints()).toEqual({[testFile.path]:{passes:2, failures:0}});
+    expect((await localRanking()).rows).toHaveLength(2);
+    // Revoking use of the bridge must never create a third vote.
+    await retained[2].review('restricted', 'keep local');
+    const [restricted] = (await memory({op:'memoryEvolution', files})).candidates;
+    expect(restricted.unresolved).toContainEqual(expect.objectContaining({id:retained[2].fields.id}));
+    expect(restricted.roots).toHaveLength(2);
+    expect(restricted.included).toBe(false);
+});
+
+test('retained diamond loses both inherited paths when an exact included revision is withdrawn', async () => {
+    const include = (...cases) => ({...trace(),edges:cases.map(({fields})=>({
+        id:fields.id,revision:3,kind:'repair',stages:['included'],
+    }))});
+    receipt.trace = trace();
+    const a = await verifiedCase();
+    receipt.trace = include(a);
+    const b = await verifiedCase(undefined,true);
+    receipt.trace = include(a);
+    const c = await verifiedCase(undefined,true);
+    receipt.trace = include(b,c);
+    const d = await verifiedCase(undefined,true);
+    receipt.trace = trace();
+    const control = await verifiedCase();
+    const count = async () => (await view()).lessons.filter(row=>row.verified).map(row=>row.entryId).sort();
+    expect(await count()).toEqual([a,b,c,d,control].map(item=>item.fields.id).sort());
+    await update({op:'status',id:c.fields.id,disabled:true});
+    await update({op:'status',id:c.fields.id,disabled:false});
+    db.close();
+    openMemory();
+    expect(await count()).toEqual([a,b,c,control].map(item=>item.fields.id).sort());
+    await update({op:'forget',id:a.fields.id});
+    db.close();
+    openMemory();
+    const execute = client.request;
+    client.request = jest.fn(execute);
+    expect(await count()).toEqual([control.fields.id]);
+    expect(await hints()).toEqual({[testFile.path]:pass});
+    expect(await memory({op:'memoryEvolution',files})).toMatchObject({
+        candidates:[{roots:[{id:control.fields.id}],included:false}],
+    });
+    expect(client.request.mock.calls.map(([op])=>op)).toEqual(['read','read','read']);
+});
+
+async function reviewedObservation(id, dispatch = randomUUID()) {
+    receipt.trace = trace();
+    const observation = await verifiedCase(id, false, undefined, skills, dispatch);
+    expect(await observation.review('reviewed')).not.toHaveProperty('error');
+    return observation;
+}
+
+// Replay the original host notification with another task ID. The issue
+// store still has just one attempt and one developer close event.
+test.each([true,false])('A.2 an issue replay cannot displace the original (replay read first %s)', async replayFirst => {
+    const control = await reviewedObservation('control');
+    await reviewedObservation('second');
+    const original = await reviewedObservation('same');
+    const {item, row, fields} = original;
+    const pending = {...item, status:'needs_review', revision:item.verifiedRevision, activity:[]};
+    receipt.issues = () => [pending];
+    receipt.trace = trace();
+    const replay = await record(item, 'passed', randomUUID());
+    receipt.issues = () => issues;
+    expect(replay.id).toBeTruthy();
+    expect(replay.id).not.toBe(fields.id);
+    db.close();
+    openMemory();
+    client.request = (op, data) => {
+        const result = db.execute(op, data);
+        if (op === 'read') result.rows.sort((a,b) =>
+            (Number(b.id===replay.id) - Number(a.id===replay.id)) * (replayFirst ? 1 : -1));
+        return result;
+    };
+    const inspect = async () => {
+        const snapshot = await view();
+        const [candidate] = (await memory({op:'memoryEvolution',files})).candidates;
+        const selected = snapshot.lessons.filter(l=>l.issueId===item.id && l.verified);
+        return {selected:selected.map(l=>l.entryId), support:snapshot.lessons.find(l=>l.entryId===control.fields.id).engineering.support,
+            passes:(await hints())[testFile.path].passes, ranking:(await localRanking()).rows.length,
+            roots:candidate.roots.length, included:candidate.included};
+    };
+    const initial = await inspect();
+    const request = {op:'reviewRepairLesson',id:replay.id,files,verification:row.engineering.verification};
+    expect(await update({...request,decision:'reviewed',correction:''})).toHaveProperty('error');
+    expect(await update({...request,decision:'restricted',correction:'keep local',
+        verification:revisionOf('stale')})).toHaveProperty('error');
+    const restricted = await update({op:'reviewRepairLesson',id:replay.id,files,decision:'restricted',
+        verification:row.engineering.verification, correction:'keep this replay local'});
+    const expected = {selected:[fields.id],support:3,passes:3,ranking:3,roots:3,included:true};
+    expect({initial, error:restricted.error, after:await inspect()}).toEqual({initial:expected,error:undefined,after:expected});
+    expect((await read()).entries.find(e=>e.id===replay.id).lessonReview.decision).toBe('restricted');
+});
+
+test('A.2 an older retained bridge never displaces a fresh library measurement after restart', async () => {
+    const dispatch = randomUUID();
+    await reviewedObservation('first');
+    await reviewedObservation('second', dispatch);
+    await reviewedObservation('control');
+    const bridge = await reviewedObservation('first', dispatch);
+    const overdue = await reviewedObservation('aged only');
+    const now = Date.now();
+    // Model an older envelope that predates retry pins. Ingestion order
+    // differs from measurement age. Each proof and review stays intact.
+    for (const {fields:{id}} of [bridge, overdue]) {
+        const {rows,token} = db.execute('read',{scope:'rose'});
+        const entry = JSON.parse(Buffer.from(rows.find(r=>r.id===id).payload));
+        for (const {outcome} of entry.history) delete outcome.evolution.retryOf;
+        entry.history.at(-1).outcome.appliedAt = now - 7*86400000;
+        expect(db.execute('revise',{scope:'rose',id,token,preserve:true,payload:Buffer.from(JSON.stringify(entry))})).toBe('ok');
+    }
+    db.close();
+    openMemory();
+    await view();
+    const samples = await localRanking();
+    expect(samples.valid()).toBe(true);
+    const decision = rankStrategies({...scenario(), now, sources:samples.rows});
+    expect(decision.comparisons).toMatchObject([{action:'correct',tasks:2, successes:2}]);
+    expect(samples.rows).toHaveLength(2);
+    expect(samples.rows.every(r=>r.at > now-7*86400000)).toBe(true);
+});
+
+test.each([[true, true], [true, false], [false, true]])(
+    'Patch B exact applied issue with SDK import %s and guide update %s', async (usesSdk, editsGuide) => {
+        const {dist} = copyMemorySdk(directory);
+        const resolve = Module.createRequire(path.join(directory, 'host.cjs'));
+        const installed = () => installedSdkCapabilities(resolve, require('@anikitenko/fdo-sdk'));
+        let capabilities = installed();
+        sdk = capabilities.fingerprint;
+        const item = issue();
+        const attemptId = item.attempts[0].id;
+        const guide = {path:'/AGENTS.md', content:'Verify the normalized result.'};
+        const edit = usesSdk ? {...changed, content:"import {DOM as Widget} from '@anikitenko/fdo-sdk/ui';\n" + changed.content} : changed;
+        const changes = editsGuide ? [edit, guide] : [edit];
+        const applied = [...other, edit, testFile, ...(editsGuide ? [guide] : [])];
+        const start = await memory({op:'accepted', capture, before, changes, issueId:item.id, attemptId,
+            assistantId:'coder', step:'workspace', task:attemptId, protectedTests:true, scoped:true});
+        const checked = await memory({op:'checked', capture, id:start.id, revision:start.revision, rejected:false,
+            checks:{build:'passed', types:'passed', tests:'passed'}, runs:[{path:testFile.path, passed:true}]});
+        expect(await memory({op:'applied', capture, id:start.id, revision:checked.revision, files:applied}))
+            .toMatchObject({changed:true});
+        db.close();
+        openMemory();
+        const host = createCodingMemory(client, {host:()=>'1.0.0', skills:()=>skills, validator:()=>({capabilities})});
+        const lesson = async files => (await host('rose', {op:'issueLearning', files}, receipt)).lessons[0];
+        expect((await lesson(applied)).verified).toBe(false);
+        close(item);
+        item.activity.at(-1).workspaceRevision = fingerprintWorkspaceFiles(applied);
+        expect((await lesson([...applied, {path:'/other/AGENTS.md', content:'Unrelated'}])).verified).toBe(false);
+        if (editsGuide) expect((await lesson(applied.map(f => f === guide ? {...guide, content:'Changed'} : f))).verified).toBe(false);
+        expect(await lesson(applied)).toMatchObject({verified:true});
+        if (usesSdk) {
+            fs.appendFileSync(path.join(dist, 'ui.mjs'), '\n// modified installed runtime');
+            capabilities = installed();
+            expect((await lesson(applied)).verified).toBe(false);
+        }
+    });
+
+test.each(['parameter', 'deleted', 'type-only', 'escaped', 'indirect', 'valid', 'B.2 conflict', 'B.2 override'])(
+    'B.1 persisted issue requires a provable binding even with a matching fingerprint · %s', async mode => {
+        const {dist} = copyMemorySdk(directory);
+        const write = (name, source) => fs.writeFileSync(path.join(dist, name), source);
+        if (mode.startsWith('B.2')) nestedWildcard(dist, mode);
+        if (mode === 'parameter') write('ui.mjs', 'export function unrelated(DOM){}');
+        if (mode === 'deleted') write('ui.cjs', 'exports.DOM=class {}; delete exports.DOM;');
+        if (mode === 'type-only') {
+            write('@types/ui/index.d.ts', "export {DOM} from './adapter';");
+            write('@types/ui/adapter.d.ts', "export type * from '../DOM';");
+        }
+        if (mode === 'escaped') escapeSdkFile(dist, '@types/ui/index.d.ts');
+        const resolve = Module.createRequire(path.join(directory, 'host.cjs'));
+        const installed = () => installedSdkCapabilities(resolve, require('@anikitenko/fdo-sdk'));
+        sdk = installed().fingerprint;
+        const item = issue(), attemptId = item.attempts[0].id;
+        const binding = mode === 'indirect' ?
+            "import {Module as M} from 'node:module'; M.createRequire(import.meta.url)('@anikitenko/fdo-sdk/ui');" :
+            "import {DOM as Widget} from '@anikitenko/fdo-sdk/ui';";
+        const edit = {...changed, content:binding + '\n' + changed.content};
+        const applied = [...other, edit, testFile];
+        const start = await memory({op:'accepted', capture, before, changes:[edit], issueId:item.id, attemptId,
+            assistantId:'coder', step:'workspace', task:attemptId, protectedTests:true, scoped:true});
+        const checked = await memory({op:'checked', capture, id:start.id, revision:start.revision, rejected:false,
+            checks:{build:'passed', types:'passed', tests:'passed'}, runs:[{path:testFile.path, passed:true}]});
+        expect(await memory({op:'applied', capture, id:start.id, revision:checked.revision, files:applied}))
+            .toMatchObject({changed:true});
+        close(item);
+        item.activity.at(-1).workspaceRevision = fingerprintWorkspaceFiles(applied);
+        db.close();
+        openMemory();
+        const capabilities = installed();
+        expect(capabilities.fingerprint).toBe(sdk);
+        const host = createCodingMemory(client, {host:()=>'1.0.0', skills:()=>skills, validator:()=>({capabilities})});
+        const result = await host('rose', {op:'issueLearning', files:applied}, receipt);
+        expect(result.lessons).toMatchObject([{entryId:start.id, verified:mode === 'valid' || mode === 'B.2 override'}]);
+    });

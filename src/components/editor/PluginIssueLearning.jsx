@@ -20,21 +20,27 @@ export function useIssueLearning(getFiles, version, repairPolicy) {
     useEffect(() => {
         if (!getFiles || !agent?.pluginIssues || !agent?.memory) return;
         let active = true;
+        let retired = false;
+        const discard = () => {
+            retired = true;
+            if (active) setView(null);
+        };
         const invalidate = () => {
             if (!active) return;
-            setView(null);
+            discard();
             reload(n => n + 1);
         };
         const subscriptions = [agent.onPluginIssuesChanged, agent.onPluginIssueEvidenceChanged,
             agent.onMemoryChanged].map(subscribe => subscribe?.(invalidate));
+        subscriptions.push(agent.onMemoryInspectionInvalidated?.(discard));
         void (async () => {
             const state = await agent.memory({op:'captureState'});
-            if (!active) return;
+            if (!active || retired) return;
             const report = state?.capture ? await agent.memory({op:'issueLearning', repairPolicy, files:
                 getFiles().map(({path, content}) => ({path,content}))}) :
                 state?.error ? missing : {reason:'Repair learning is off'};
-            if (active) setView({version, revision, result:report?.error ? missing : report});
-        })().catch(() => {if (active) setView({version,revision,result:missing});});
+            if (active && !retired) setView({version, revision, result:report?.error ? missing : report});
+        })().catch(() => {if (active && !retired) setView({version,revision,result:missing});});
         return () => {
             active = false;
             subscriptions.forEach(unsubscribe => {if (typeof unsubscribe === 'function') unsubscribe();});

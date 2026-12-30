@@ -1,7 +1,7 @@
 import {readTarget, verifiedRead} from '../../persistence/readContracts';
 import {paginationIntent, pageContract} from '../../persistence/pageContract';
 import {lessonText} from '../../persistence/lessonText';
-import {evidenceSummary} from '../../persistence/evidenceLineage';
+import {evidenceGraph} from '../../persistence/evidenceLineage';
 import {dependencyIndex, manifestKey} from '../../persistence/memoryDependencies';
 import {currentPatterns} from '../../persistence/repairPatterns';
 import {registryPolicyRevision} from '../../persistence/repairOutcomes';
@@ -66,6 +66,7 @@ export function retrieveStrategies({
     )
         return [];
     const dependencies = dependencyIndex({files, targets, skills, capabilities});
+    const graph = evidenceGraph(state.entries, {capacity: state.capacity, now});
     const read = readTarget(files, targets, sdk, intent);
     const pagination = targets.length === 1 && paginationIntent(intent) && pageContract(files.find(f => f.path === targets[0]));
     if (read || pagination) {
@@ -79,7 +80,7 @@ export function retrieveStrategies({
             const {revision, outcome} = entry.history.at(-1);
             const refs = outcome.dependencies;
             if (read && (verifiedRead(outcome) !== kind || read.environment !== outcome.readRepair.environment)) continue;
-            if (!verified(outcome) || outcome.lineage?.external || entry.strategy?.status !== 'reviewed' ||
+            if (!graph.available(entry) || !verified(outcome) || outcome.lineage?.external || entry.strategy?.status !== 'reviewed' ||
                 entry.strategy.technique !== kind || entry.strategy.caseRevision !== revision ||
                 outcome.sdk !== sdk || outcome.host !== host || outcome.policy !== registryPolicyRevision ||
                 !refs?.complete || !dependencies.sameSkills(refs.skills) || !dependencies.relevant(refs) ||
@@ -138,11 +139,9 @@ export function retrieveStrategies({
             const other = refs?.sources.filter(
                 (item) => item.key !== prior.path && !(feature && item.key === manifestKey),
             );
-            const conflict = dependencies.check(refs && {...refs, sources: other});
-            if (conflict) {
-                reason = conflict;
-                continue;
-            }
+            const pinned = refs && {...refs, sources: other};
+            const conflict = dependencies.check(pinned) ||
+                (!dependencies.sameSkills(refs.skills) && 'assigned skills changed');
             const warning = prior.kind === 'cache';
             const key = [prior.kind, prior.contract, prior.environment].join('/');
             if (
@@ -150,11 +149,22 @@ export function retrieveStrategies({
                     ? !(outcome.rejected && outcome.checks.tests === 'failed' && outcome.claim !== 'stale')
                     : !verified(outcome) || (timer && outcome.claim !== 'local source pass')
             ) {
-                if (outcome.rejected || outcome.reversal || outcome.claim === 'stale') veto.add(key);
-                reason = 'no verified repair';
+                const contrary = outcome.rejected || outcome.reversal || outcome.claim === 'stale';
+                if (contrary && graph.availableCounterexample(entry) &&
+                    (!conflict || dependencies.matchesLegacyVeto(pinned))) veto.add(key);
+                reason = conflict || 'no verified repair';
                 continue;
             }
-            if (entry.links?.some((l) => l.relation === 'contradicts')) veto.add(key);
+            if (conflict) {
+                reason = conflict;
+                continue;
+            }
+            // Only the counterexample's own applicable pattern can veto the
+            // whole key. A link on this positive case can only withhold it.
+            if (!graph.available(entry)) {
+                reason = 'evidence unavailable';
+                continue;
+            }
             const score = similarity(match, prior) + Number(feature) + 1 / (1 + Math.max(0, now - updated) / 86400000);
             candidates.push({
                 key,
@@ -181,7 +191,7 @@ export function retrieveStrategies({
     });
     for (const item of ranked) {
         const candidates = ranked.filter(c => c.text === item.text && c.key === item.key).map(c => c.entry);
-        const independent = evidenceSummary(state.entries, candidates).roots.length;
+        const independent = graph.summary(candidates).roots.length;
         item.score += Math.min(4, independent) / 4;
     }
     const best = ranked.sort((a, b) => b.score - a.score || a.revision.localeCompare(b.revision))[0];

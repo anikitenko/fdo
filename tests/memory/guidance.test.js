@@ -186,3 +186,14 @@ test('preserve CRLF and reject reversal after editing even a supported sentence'
     target.content = target.content.replace('before publishing.', 'before publishing. Resolve remaining registry findings and rerun the check before release.');
     expect(() => propose({reverse: true})).toThrow(/unchanged/);
 });
+
+test('withdrawn ancestry cannot produce fresh guidance from a matching applied snapshot', () => {
+    const {entry, propose} = setup();
+    entry.history.at(-1).outcome.lineage = {
+        version: 1,
+        origin: randomUUID(),
+        complete: true,
+        edges: [{kind: 'repair', id: randomUUID(), revision: 1, stages: ['included']}],
+    };
+    expect(() => propose()).toThrow(/evidence/);
+});

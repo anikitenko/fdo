@@ -1,0 +1,442 @@
+# Memory evolution and improvement discovery
+
+Foundation for [#156](https://github.com/anikitenko/fdo/issues/156), audited against main at `b451b01d`. This patch adds local inspection and tightens reuse. A suggestion is a question for a developer. It carries no tool, transport, training, publication, permission, budget or verification authority. The live qualification in #147 remains separate.
+
+## Five findings that determine the design
+
+1. **Evidence has multiple clocks.** An applied case, mutable issue, seven-day independent receipt, approved lesson, assigned skill and destination permission can expire separately. A green historical record alone cannot supply present authority.
+2. **There are two source snapshots.** Registry retrieval looks for the failing baseline. Verified issue learning checks the complete applied candidate. Comparing pre-repair source references with the applied file would discard the very repair we want to inspect.
+3. **A task is an occurrence.** The old graph could deduplicate two live retries yet count the survivor as a fresh root after deletion. Discovery must follow the pinned observation, even when the latest applied edit has its own host checks. Inspecting a suggestion cannot independently validate it.
+4. **A name is ambiguous.** V1 recorded the root SDK only. An alias of a removed UI binding could still yield a ranked repair. Even an empty v1 import list cannot establish that no UI binding was used.
+5. **Feedback tracks reports.** Independent evidence, local family membership, report identity, duplicate search and remote publication answer different questions. A repeated project mistake can be worth investigating without proving a product bug.
+
+## Production map and authorities
+
+```text
+editor request → codingContext → permission + provider dispatch → host evidenceJournal
+       │                                      │
+       │                        repairTasks / repairHistory / repairFlow
+       │                                      ↓
+       │                    protected gates + independentVerifier → reviewed proposal
+       │                                      ↓
+       └── observeRepair → accepted → checked → applied readback ← host proof
+                              │        │                │
+                              └────────┴────────────────┘
+                                  coding-memory.sqlite
+                                           ↓
+             current entries + issue store + evidence refs + bound task/receipt
+                      ├─ issueLearning → reviewed grant → compatible library lookup
+                      ├─ retrieval / structural strategies → preview → dispatch check
+                      └─ memoryEvolution → evaluations + local candidates → stop
+```
+
+Paths below are relative to `src`. Gateway modules live in `utils/ai/gateway`, storage modules in `utils/persistence`.
+
+| Boundary | Authoritative input and derived result |
+| --- | --- |
+| Gateway | `ipc/ai_coding_agent.js`, `aiGateway.js`, `repairTasks.js` and `repairHistory.js` bind saved work in `core-gateway/tasks` to workspace generation and issue attempt. `RepairObservation` v1 in `repairObservations.js` records stage, origin, status, sequence, signatures and bounded facts. Its correlation keys, repeated diagnostics, checkpoints and replayed deltas grant no authority. `adaptiveRepair.js` and `repairFlow.js` own the existing policy and allowed methods. |
+| Independent evidence | `protectedVerification.js` and `independentVerification.js` pin protected inputs, compiled contract in `verification/`, baseline, staged bytes, measured criteria and environment. `verification-receipts/` uses a digest over repair-v2, workspace, generation, task and attempt. Read requires a ready flow, matching review, candidate, execution and report, age under seven days. A stopped recheck cannot rely on the previous pass. |
+| Proof | `verifiedLessons.js#verifiedRepair` requires the measured best proposal, an attributable failing then passing assertion, preserved tests and a recognized decimal or normalization change. `verifiedProof` v1 carries scope, before/after, contract, policy, tests, evidence, wording, lineage, criteria/repaired counts, assisted flag, failures, optional ranking and generation (skills, dispatch, candidate, review). `ipc/codingMemory.js` binds main-frame access, proofs, journal and current receipts. A renderer supplies snapshots and correlation IDs, never a proof. |
+| Capture | `components/editor/utils/repairOutcome.js#observeRepair` serializes commands. `repairOutcomes.js#transition` requires the live capture, candidate identity and current revision. Acceptance derives opaque dependencies from the baseline and imports from the patch, registry observations from host checks before/after, plus optional linked issue, proof and regression references. Checks record bounded statuses. Apply requires exact candidate readback. Only an unlinked, clean, host-rechecked registry repair earns `local source pass`. Linked repairs remain candidates whose verification is derived live. Reversion, negative feedback and regression invalidate evidence. |
+| Retention | `codingMemory.js` validates strict envelopes (schema 1 or 2), decrypts per scope and appends bounded revisions. `codingMemoryWorker.cjs` owns `codingMemoryDatabase.cjs` schema 4. The protected payload and optional contribution share an entry. SQLite tracks token, capture, slots, deadlines, policy, subscriptions and draft scope. Writes compare the workspace token under BEGIN IMMEDIATE. Reads can perform existing local expiry pruning. Pruning rotates token and active capture, including at startup and hourly. Up to 32 slots, 64 sources, 10 revisions, 12 automatic attempts, two reserved slots. The default is 90 days with per-category retention. Bundling changes accounting only. |
+| Current learning | `pluginIssueStore.js`, bound issue evidence and `pluginIssueLearning.js` resolve the latest linked completed attempt, developer close activity, criteria, workspace, evidence refs, tests/types/build, current candidate, skills and SDK/host/policy. Engineering additionally requires the exact independent receipt, protected checks, wording and generation. Review binds case revision plus verification key. Reopen, evidence removal, restriction and missing generation withdraw relevant credit. `regressionHints` are test ordering signals. |
+| Retrieval | `codingReferences.js` retains the full non-Markdown source guard, scoped current publishing findings and closed excerpts. `repairStrategies.js` may substitute a matched structural owner under existing contracts. Review and guidance check the applied snapshot in `strategyReview.js` and `guidanceProposals.js`. Rechecking eligibility precedes ranking. `codingContext.js` still owns isolation, context limit, fresh destination consent, revision checks and expiry before dispatch. No candidate joins a prompt. |
+| Transfer and ranking | `engineeringLibrary.js` uses the existing subscription and protected contribution, exact preview and explicit approval, with live watches for engineering lessons. `repairRanking.js` uses compatible measured steps only, bounded age, task and lineage deduplication, failure-family balancing and uncertainty to compare already permitted methods. Its execution families and estimates have no discovery meaning. The new inspection never calls `library.observe`, creates grants or feeds this score. |
+| Workspace Memory | `CodingMemory.jsx`, `PluginIssueLearning.jsx` and Memory & Knowledge display local state. `useIssueLearning` invalidates on memory, issue and evidence changes and binds the file revision. The new operation is available through the existing frame-bound memory IPC. This slice adds no automatic inspection, window, scheduler or review UI. |
+
+## Records, transitions and migration
+
+```text
+accepted → checked ┬→ rejected observation
+                   └→ exact applied candidate → historical result
+                                         ↓ read with live evidence
+          disabled / wrong / reversed → withdrawn
+          superseding revision         → superseded
+          contrary live link           → contradicted
+          deadline passed              → expired → pruned
+          missing evidence / interrupted → unresolved
+          changed dependency           → required → reevaluate on a fresh read
+          matching registry context    → historical
+          matching issue + live independent proof → confirmed
+```
+
+No transition overwrites the original proof. Re-evaluation is a projection over current evidence. Resolving a mismatch can restore eligibility on a later read only when all existing gates pass. `confirmed` describes the specific linked verification. A current registry match describes a historical observation. A failed attempt can support recurrence while supplying no verified teaching or claim that a workaround succeeded. Historical confirmations remain visible beside contrary evidence even when active retrieval is vetoed.
+
+* `dependencySchema` accepts versions 1 and 2. Both use bounded sources (key, revision, symbol digest), target keys, test digest, guide scope and revisions, sorted skill digests, value and type requirements, and completeness. V2 hashes the pair of exact public specifier and original export before local renaming, separately for values and types. Optional `sdkUI: true` requires a UI inventory. V1 repairs stay readable and unverified. Targetless v1 decisions retain their existing decision checks.
+* `outcome.evolution?` v1 is stored inside the existing encrypted history. It records the original environment digest (locks, tsconfig and .fdoignore), package content digest including absence, optional installed SDK version label, optional assistant ID digest and optional `retryOf {id, revision}`. A repeated task, trace origin, verified experiment or generation dispatch records an exact retry reference. New observations keep the immediate link. Existing pins remain unchanged. No path, error message, code, model output or credentials are added. An old row without this block remains unresolved for discovery. No backfill, schema bump, retention refresh or inferred proof from a vote. Older binaries with strict decoders may reject new payloads. Preserve a compatible backup before rollout and test downgrade separately.
+* `memoryEvolution` takes `files` and optional `repairPolicy`, `assistantId`, `threshold` (integer 1–64, default 3). A bound registry assignment requires its matching assistant. Issue lookup resolves the source assistant from the linked record. Disabled or unavailable learning yields no candidates. Response v1 contains `evaluations` with id, revision, applicabilityKey or null, applicability (matching, changed, unknown), revalidation and reason. Each candidate has version, local id, operation, cause, threshold, included, versions, occurrences, cases, roots, validations, contrary, unresolved and reasons. References identify exact local revisions. Digests are sensitive local correlation keys.
+* Reads use the existing per-scope queue. The newest inspection wins. An enqueued write cancels an outstanding inspection. Unrelated ordinary reads do not. IPC checks editor and source generation across the await. Issue and evidence readers resolve after storage returns. The classifier has no async publication step or positive cache. A response is a point-in-time snapshot, never a lease. Consumers must discard it on change. No multi-process consensus or durable in-flight job is claimed.
+* `revalidation.js` defines a **simulation-only** v1 ticket for a future host operation. Compare id, revision, workspace token, capture, request, deadline, original unmodified source, proof digest, permission revision, contract and environment with the current ticket. Missing or stale tickets are discarded. Given trusted host release linkage and matching `verifiedProof`, a measured `independentSchema` report must pass all original criteria on both baseline and staged copies of the original **without** the workaround. Only then does the pure function return `retired`. Otherwise it returns unresolved. It neither runs a test nor retires a real record. A production host must bind report acquisition to the authorized request and independently establish the released build, current authority and test identity. No renderer-supplied boolean can serve that role.
+
+### Dependency coverage and counterexamples
+
+| Change | Decision and limit |
+| --- | --- |
+| Target removed, added, renamed, content or declarations changed | Recheck the affected baseline. An unrelated sibling file preserves registry inspection eligibility. Missing original bytes for a newly created target mean absence must still match. Linked issue eligibility retains the stronger complete applied-workspace digest. A new transitive dependency outside captured scope still needs a graph or full-snapshot check. |
+| Guide, test, skill or snapshot | Root SKILL and applicable ancestor AGENTS scope, test-file fingerprint and exact assignments protect inspection. A changed test outside the affected behavior can conservatively invalidate a case. An unbound registry summary remains provider-independent under existing retrieval consent. Adding a skill to a bound assignment requires rechecking. |
+| SDK or host | `installedSdkCapabilities.js` reuses schema-checked `installedAuthoringContracts.js`, package identity, export keys, import/require paths, file presence and per-entrypoint TypeScript declarations. Host-only inventory is non-enumerable. A surviving root DOM cannot satisfy `import {DOM as Local} from '@anikitenko/fdo-sdk/ui'`. A type-only symbol cannot rescue a value. Ambiguous entrypoints, unsupported SDK namespace/default/dynamic access and parse failure withhold. No frontend bundle execution. The v3 SDK fingerprint binds runtime bytes and resolved provenance. Static availability still cannot prove runtime behavior. |
+| Policy, contract, environment | Registry provenance, host, SDK fingerprint, package and lock/config digests gate registry applicability. Adaptive receipt policy, protected test digest, compiled contract and runtime stamp remain authoritative. A version bump triggers a check. It never proves a defect fixed. |
+| Provider, model, route or context | Destination, assignment and context limits remain dispatch-time checks. Switching assistants cannot carry consent. The retained technical observation has no authoritative model version, so the projection returns null. Do not attribute an SDK failure to a model. Future provider-specific claims require a separately scoped route, context and verification stamp. |
+| Revocation and expiry | Rebuild links from current curated revisions. Resolve included ancestry, exact guide digest, strategy and retry references. Missing, cyclic, incomplete, external or changed ancestry cannot produce roots. Forget/cleanup removes credit and invalidates captures. Generated project guides are separate developer files. Removal requires explicit reviewed reversal. Supersession links remain relative to surviving records. Permanent suppression after removing a superseder would require an approved tombstone policy. |
+
+### Patches B and B.1 · SDK identity and the last dispatch check
+
+The B.2 checkpoint used SDK 1.16.1. The knowledge integration pins SDK 1.17.0. B.1 advances the SHA-256 domain from `fdo-installed-sdk/v2` to `fdo-installed-sdk/v3`. Earlier extraction could miss indirect loader use even when the installed bytes were identical. The public capability schema, 64-hex digest, encrypted records, v1/v2 dependency schemas and host-target wrapper keep their wire shapes. No row is rewritten. An old fingerprint cannot certify a current match. This conservative installation-wide comparison also withholds earlier root-only repairs after UI-only drift. The original claim remains historical. Guide stamps and checkpoints using the prior fingerprint go through their existing review or recovery paths. A changed fingerprint never establishes a fix.
+
+1. Hash the root bundle, manifest, contract artifacts, declaration paths and bytes, published authoring inventory and schema, validation status, entrypoint availability, import and require bytes, and resolved names by role. The host still applies its workspace contract hash. The search cache independently checks declaration and entrypoint bytes on lookup. Both use ordered conditional targets for the import and require roles, including nested conditions and early defaults. Only regular files at canonical paths within the selected SDK root qualify. A symlink to identical bytes loses credit. The host also checks its actual CommonJS resolution against the fresh manifest.
+2. Resolve exact package, export key, specifier, declared paths and original public name. Trace TypeScript aliases and wildcard re-exports through inventoried modules. Explicit exports take precedence. Every type-only edge erases the value on its path. Conflicting wildcard origins cannot establish a binding. Intersect runtime declarations with published metadata, parsed ESM and CommonJS exports and, for root values, the actual host export set. The syntax parser credits outer ESM bindings, the published webpack entry and straight-line CommonJS writes. Replacement detaches the old exports alias, deletion withdraws that key and unsupported mutation withholds proof. Workspace capture follows lexical Node loader bindings including renamed and string-literal imports. Unresolved loader access makes the existing dependency record incomplete. Unknown shapes cannot establish values. No UI module is loaded. A bounded process cache holds public name sets by format and byte digest only. A serialized capability summary lacks the authoritative inventory.
+3. Match baseline sources, scoped guides and tests on retrieval. For a verified applied snapshot, require the existing full candidate digest and verification gates, then check the stored SDK bindings and skills separately. This permits a guide edited by that exact repair. An edited, additional or missing guide after verification changes the candidate. No check can substitute a matching root export for a missing UI export.
+4. During preparation, resolve the positive dependency walk from the selected revision, including intermediate contributors. Keep the reference, a private digest of contributor IDs, case and strategy revisions and deadlines, and the earliest expiry. Discovery-only retry identities add no dependency. A library grant retains its own validity and single-use rules.
+5. For every attempt, refresh the memory token and capture asynchronously. At the existing synchronous transport commit, `verify` checks the bound editor, source generation and file bytes, installed fingerprint, exact active assignment, destination, budget, live graph and deadlines. At or beyond the earliest deadline the request fails before reservation and POST. A retry gets the same checks. No stale excerpt is automatically edited or reauthorized. The binding stays in host memory. The payload contains the approved bounded excerpt.
+
+Environment matching uses exact basenames at workspace depth for `package-lock.json`, `npm-shrinkwrap.json`, `pnpm-lock.yaml`, `yarn.lock`, `bun.lock`, `bun.lockb`, `.fdoignore`, `tsconfig.json` and `tsconfig.<name>.json`. Nested package manifests count. The root manifest remains subject to each operation's own checks, including dependencies, development dependencies and SDK compatibility for structural advice. A full workspace digest still covers every file. A filename containing “lock” alone has no special role.
+
+For debugging, compare the two host fingerprints, the requested specifier and role, declaration and runtime availability, then the minimum contributor deadline and exact revision. Count actual protected request bodies separately from previews, local preparation and provider metadata calls. The source generation here belongs to the sending editor. Patch C separately guards inspection results across bound peers. Synchronous hashing and compiler inspection cost time on each protected attempt. Filesystem reads cannot provide an atomic multi-file SDK installation snapshot.
+
+### SDK 1.17.0 knowledge integration
+
+The host uses the same installed SDK directory for the validator, declaration index, authoring API and optional guide. Electron development uses the staged runtime under `dist/main/node_modules`. The packaged host uses its unpacked counterpart. A missing export never causes a second installation to be searched.
+
+The qualified archive has SHA-256 `a6b67da15938389a237f0ba66a9c7dd6efd72b2bf4e39540a735872e6abd8a1a`. The npm lock records its SHA-512 integrity. The release consumer and quality checks verified the generated snapshot against all nine required behaviors and three workflows. `sdkKnowledgeContract.js` pins that public receipt, the schemas, authoring API and SDK contents. Recomputing ordered claim decisions and the source receipt binds the reviewed semantics, including receiver roles, outcomes and step order. Future releases require fresh review of those anchors. A locally recomputed receipt alone is insufficient.
+
+Only a valid generated v2 graph enters optional selection. Missing, stale, ungenerated, unsupported, inconsistent or oversized guides leave the authoring API available. The reader checks declaration spans against UTF-8 bytes. Source and test spans refer to the reviewed SDK revision and are not executed. The knowledge index excludes the raw guide, schema and maintainer notes from free text retrieval.
+
+The existing v3 fingerprint additionally binds the selected root and raw knowledge and schema digests. The comparison is installation-wide and conservative. Records remain inspectable and are never rewritten on SDK change. For each selected concept, admission measures the full provider envelope with its declarations, rules, ordered recipes and citations. Required evidence and response reserves take priority. A group that cannot fit is omitted. The transport rechecks selection freshness and completeness, including on retries. Debug with the release hashes, selected record IDs and measured request sizes. Avoid recording prompts, package paths or workspace text.
+
+#### Offline qualification of the installed guide
+
+The native test `tests/e2e/sdk-knowledge.spec.js` captures Ollama chat POST bodies after admission. Each row below represents a single synthetic request. Input estimates use the complete admission envelope and, separately, the captured request size rounded up at three bytes per token. They are estimates, not provider token counts. The response reserve stays at 6,144 tokens. Development and the unsigned macOS arm64 package returned identical selected group hashes for both positive requests.
+
+| Task | Admission with guide | Admission without guide | Wire with guide | Wire without guide |
+| --- | ---: | ---: | ---: | ---: |
+| DOMText paragraph and span | 15,642 | 15,319 | 15,637 | 15,314 |
+| JSON storage retry | 17,064 | 14,329 | 17,059 | 14,324 |
+
+- `dom-text:ca124c8808d4ce86` selected `sym:.:DOMText`, including `createPText` and `createSpanText`. The four references include `ev-5308515007630ff950edf0b0` at `dist/@types/DOMText.d.ts` bytes 41–3841. There are no grammar rules or recipes for this concept.
+- `storage:c9699cc6933e9b96` selected five rules, two ordered recipes and sixteen distinct references. `storage:p31a59cb890cc56f` covers acquisition and a persistent write. In `storage:pf072656191bb56e` the failed flush rejects, a new set queues another write, and the next flush resolves after writing. `PluginRegistry.useStore` is static. `sym:.:StoreWithLifecycle` is type-only. Its `StoreType.set` and optional `StoreLifecycle.flush` describe instance operations.
+- Storage evidence includes `ev-574cb2ef6a7e50e4f0950fc8` at `dist/@types/types.d.ts` bytes 14048–14108, `ev-26212e09dd83f70338495e8f` at `src/StoreJson.ts` bytes 8230–8349, `ev-acd5367fb014da249762593f` at bytes 7114–7507 of the same file, and `ev-f450dd5136003c5060a5926e` at `tests/StoreJson.lifecycle.test.ts` bytes 1026–1772.
+- The 21,600-token control retained the DOMText contract and omitted the entire optional group. Unrelated requests included no groups. The development test uses a disposable SDK copy to exercise warm replacement, removal, invalid JSON, stale and unsupported data while the complete staged copy remains available. These checks qualify selection and transport only.
+
+#### K.1 retrieval modes and dispatch qualification
+
+- **Explicit bindings.** Resolve SDK names, aliases and namespace references to entrypoint-specific authoring IDs before admitting declarations. A request for the UI `DOM` binding keeps `sym:./ui:DOM`. It cannot acquire `sym:.:DOM` or the root-only concept `dom:cac612d4d6e0de8f` by spelling. A root binding can select both root records.
+- **Exact members.** Build an owner index from public authoring members. Overloads share an owner ID. Imports and qualified receivers constrain candidates. A unique owner becomes required even without imports. Ambiguous bare names such as `createClassFromStyle` abstain. Case matters. Lower-case prose needs an identifier signal such as a call, backticks, qualification or a standalone name.
+- **Optional lookup.** Existing concept IDs, published terms and scoped recipe matching remain available. Symbol matches use the resolved identity. The request “Render a paragraph and an inline span” alone selects no DOMText contract or concept. There is no inferred synonym or synthetic rule.
+- **Freshness.** A captured installation identity accompanies mandatory contracts even without selected optional groups. Preparation and each wire or CLI check compare the current selected root and byte identity and require complete admitted text. A mismatch stops that attempt. No fallback to another installation or automatic re-preparation occurs.
+
+Development Electron captured one mocked chat POST per row with a 6,144-token response reserve. The helper prompt was “Use createPText and createSpanText.” Both complete signatures were present in all three helper requests.
+
+| Mode | Admission estimate | Wire estimate | Optional group |
+| --- | ---: | ---: | --- |
+| Helpers, 32,768 context | 15,639 | 15,634 | `dom-text:ca124c8808d4ce86` |
+| Helpers, guide removed | 15,316 | 15,311 | None |
+| Helpers, 21,600 context | 15,316 | 15,311 | None |
+| Plain description | 14,317 | 14,313 | None |
+
+The helper group matched direct `sym:.:DOMText` selection byte for byte. Its citations were `ev-00d116de9cc7c280a0a10291`, `ev-5308515007630ff950edf0b0`, `ev-63e790bd437574c0fe72af6d` and `ev-8aa5b66e32ae0e7dc5adc83e`.
+
+Separate mocked OpenRouter IPC tests used a routing rejection and a 15,304-token input estimate. Before K.1 all six cases sent two POSTs each. Removing the declaration after selection and before dispatch now sends zero. Removal after the first POST with the guide absent or omitted, same-size replacement and a switch to an identical second installation each stop at one. The unchanged retry still sends two.
+
+### What counts as independent
+
+```text
+A ── retry A₂ ── resume with incomplete trace    one eligible discovery A
+└── linked guide → later task D                 D inherits A
+B and C with independent complete traces        three roots at threshold 3
+another passing named check                     validation only
+forget A → A₂ and D lose credit                  B and C remain
+same text for another operation                 separate family
+```
+
+`evidenceJournal`, `dispatchEvidence` and `combineEvidence` retain host-side origins and bounded edges. Retrieved, previewed and cited stages are separate from inclusion. A missing dispatch trace can still describe a directly checked result, but cannot create a discovery. The shared `evidenceGraph` checks live revisions. Its summary resolves ancestors and joins identity aliases before counting. `evidenceSummary` is the historical wrapper. A root must qualify for the claim. Historical summaries can display competing confirmations. Active lookups and suggestions additionally exclude contradictions. `checkedBehavior` deduplicates named acceptance callbacks by claim and syntax. Candidate validations deduplicate independent proof contract, assertion and protected tests. Rerunning the same check does not create a fresh validation identity. Untracked manual paraphrases cannot be reliably detected.
+
+`failureGroups.js` recognizes one owned finding, a closed feature or an unshadowed AST operation. A failed suite without assertion identity is insufficient. The projection reuses those groups, split/wrong attribution and historical counterexamples. Verified Adaptive Repair has a separate identity from proof kind, contract, original scope and assertion. Their common cause defaults to **unknown**. A normalization repair is evidence of a problem in that task. There is no automatic product diagnosis.
+
+| Identity | Lifetime and counterexample |
+| --- | --- |
+| Applicability key | Exact retained dependencies, environment and verification inputs for an entry. An altered target can invalidate one case while its family survives. Eligibility is recomputed, never inferred from a key match. |
+| Family and variant | Scope and structured operation or proof seed, split discriminator, then version and context stamps. Variant keys include host, SDK digest, policies, environment, tests, skills, targets, imports and scoped guides. Family ID hashes a separate namespace and deterministic anchor. It excludes counts and membership. Matching error strings are never keys. |
+| Reviewed equivalence | Pure host-side input `{version:1, decision:'equivalent', variants:[...]}` joins exact known variants of one seed. Require unique, non-overlapping sets. Sort for a deterministic anchor. No IPC input or persisted reviews yet. Changed membership can require a new review. Old versions and successes remain visible without granting present eligibility. |
+| Occurrence, discovery, validation | Count distinct hashed tasks, live qualifying origin components and distinct checks separately. Counterexamples can reflect changed conditions. A successful workaround does not establish absence of the underlying failure. A threshold controls visibility only. |
+| Portable identity | A new feedback report UUID, version-bearing fingerprint, effective group and repository publication key belong to the feedback system. None may be used as an independence score. |
+
+Future reviewed cause options should distinguish FDO/Gateway defect, SDK/API gap, documentation gap, model limitation, project mistake, preference and unknown. Require a synthetic reproduction on the affected build plus an independent oracle before treating recurrence as a confirmed defect. Preserve negative runs and disputed diagnoses. Never auto-add external contributors' counts.
+
+## Developer Feedback handoff (audited, deferred)
+
+```text
+local candidate → explicit selection → synthetic draft → inspect sanitized v1
+  → optional local export → receiving import (reported) → independent review
+  → eligible preview → separately authorized lookup → link or review exact submission
+      browser → handed off, outcome unknown
+      API     → reservation → created URL or pending → explicit reconciliation
+maintainer regression + release → new local verification → reconsider workaround
+```
+
+* **Boundary.** Candidate reads never open `services/feedback/store.mjs`. Even `withStore` on a read can create or migrate private plaintext SQLite. Use the existing store only on explicit selection, with sharing preferences enforced. `services/plugin-mcp/runtime.mts` keeps drafts per connection by default, optionally persists within an operator-selected project and returns `APPROVAL_REQUIRED` for submission.
+* **Portable observation.** Build a fresh allowlist for `services/feedback/contract.mts#parseReport` and [v1 schema](../contracts/developer-feedback-v1.schema.json). Require a category, component, source, title (160 characters) and description. Add public versions, expected/observed behavior, normalized operation and error code, stable synthetic fixture ID and inert steps, measured tests, workaround and limitations when available. Omit unknowns or use supported unknown values. Prose is bounded to 2,048 characters per field, the serialized report to 32 KiB. Inspect the sanitized result before export. Pattern redaction can leave project names and paths. Exclude raw diagnostics, identifiers, paths, prompts, code, credentials, private hashes, lineage, attachments and unreviewed free text. Route suspected sensitive cases through [SECURITY.md](../SECURITY.md).
+* **Identities.** The generated UUID identifies one report. The v1 fingerprint hashes category, normalized component, versions and normalized error code with symbol or fixture, falling back to UUID for insufficient signatures. Local `groupOverride` can change the effective group. Neither project aliases nor `summarize` counts establish independence. CLI export carries the observation alone. New imports start as `reported`, identical replays preserve local decisions, conflicting IDs fail. A receiver independently reproduces and records evidence through `services/feedback/cli.mjs`. Acceptance can represent a feature. Resolution, issue closure and even a receiver's regression review cannot certify the user's current build.
+* **Consent.** `services/feedback/github.mjs#issuePreview` allows confirmed or accepted records, excludes security, isolation and private reports, and hashes destination, exact payload (title, Markdown and labels), report, status, review and revision. Preview the actual subset sent. Recheck source selection and permission revisions and require fresh consent after any edit, regroup, revocation or review change. `examples/developer-insights/{github,view}.ts` uses explicit public reads and a separate editable form. Opening its prefilled URL already transfers fields and may leave browser history. Require inspection and consent before opening. Record only handoff.
+* **Idempotency limits.** `lookupIssues` sends the repository and fingerprint, returns at most ten candidates and discards search completeness. Empty results cannot clear uncertainty. `submitIssue` rechecks approval and reserves (lowercase repository, effective fingerprint) transactionally before POST. It reuses known URLs, releases designated explicit rejections and leaves ambiguous outcomes pending. Keep the draft and prohibit automatic retry. `reconcileIssue` checks the issue number, excludes PRs, finds a body marker and rechecks the group and reservation. A synthetic interrupted request reconciled to a differently titled and worded issue bearing the copied marker. This proves association at most. A known URL can also refer to another report in the group.
+* **Decision before integration.** Choose a handoff-only UX or extend the existing ledger with an immutable publication reference and approved payload digest across regrouping, version changes and transport switches. Require human review of mismatches and recheck destination, revision and pending state after asynchronous reads. Offer explicit linking or a separate corroboration draft. Never infer editable body equality, authorship or absence from a marker or search. Forgetting local evidence withdraws dependent proposals without mutating independent exports or public history.
+
+## Patch C · Durable eligibility and cross-window invalidation
+
+### #3 · Reviewed strategy grants
+
+```text
+applied revision + reviewed strategy + complete independent lineage
+  → current applied-workspace check → preview → explicit approval
+  → protected contribution on the original row
+subscribed destination + eligible request
+  → catalog → host reopens exact source → reconstruct grant
+  → explicit excerpt consent → reread both sides → prepare
+  → each physical attempt rereads both sides → synchronous verification → one send
+```
+
+`engineeringLibrary.js#strategyGrant` constructs the same record for publication and consumption. Publication also requires `strategyProblem` on the actual applied candidate, including its SDK inventory, skills and registry check. A recipient has a different workspace. It must match the operation and compatibility stamp and cannot vouch for the original applied snapshot.
+
+* The protected v1 timer/pagination and v2 read grants retain their existing shapes. The `conditions` digest is now SHA-256 over the JSON tuple `['strategy-grant/v1', stamp, fields, revision, entry.strategy]`. The fields include the grant contract version and read stamp where applicable, source scope and ID, case and strategy revisions, strategy ID, origin, technique, audience, detail choice, template digest and exact expiry. The decoded latest revision includes the applied outcome, dependency envelope and lineage. Schema decoding fixes field order. This digest binds existing OS-protected records. It does not authenticate an untrusted database on its own.
+* A positive requires complete v2 dependencies, targets, supported technique, passed checks, curated independent evidence, exact reviewed case and strategy, contract restriction, current policy and no live supersession, inherited repair or conflicting local evidence. The existing evidence graph checks deadlines and ancestry. An included parent makes the case dependent even if the parent is available. An absent parent cannot make it independent. Destination skill revisions and exact SDK requirements are checked against the current inventory. A bound source assignment is resolved by its stored assistant digest.
+* The worker returns published rows from enabled foreign scopes with the source token. Only the host can reopen a source for support checks. It compares the token and exact protected contribution bytes and derives the live graph from the bounded source workspace. This adds a source read for each candidate checked, after consent and before transport. No source scope, case, identifier, code or private history is returned to the receiving renderer. Domain matches take precedence over global matches. Only one excerpt can win.
+* Source and destination write epochs change before enqueue and after completion. Explicit source invalidation retires pending permissions. At each asynchronous boundary the host checks the current subscription, memory state, source support and authority. The existing final synchronous gate checks the captured epochs, review, deadline, skills, SDK, current editor, destination, local-only rules and actual budget before provider dispatch. A consumed permission cannot be replayed on a routing retry. A new preparation needs a new decision. A denied or omitted excerpt may leave an ordinary request eligible.
+* Learning controls future capture. Toggling it retires pending authority. Withdrawal, disabling workspace memory, status/review changes, deletion and expiry retain their existing durable semantics. The v3 verified-issue path still requires live host watches, capture and current independent evidence. Reading a strategy grant cannot replace those checks.
+
+**Migration.** SQLite remains at version 4. No grant is rewritten, backfilled, renewed or given another slot. Unbound pre-C conditions cannot prove which exact source was approved. They remain visible as outgoing history to the owner and can be withdrawn. A new preview and explicit approval of an eligible current source are required to replace them. Outgoing history alone does not indicate current eligibility. The recipient subscription remains independent.
+
+### #9 · Main-process inspection lifetime
+
+```text
+bound frame + storage session → reserve invocation order if draft key is pending
+  → resolve exact workspace key → reject intervening retirement
+  → join active scope generation → snapshot SDK and assignments
+  → queued worker read → worker token/capture comparison
+  → bind deadline → derive projection from current issues and evidence
+  → compare environment, frame, owner and generation → return or discard
+  → release reader
+```
+
+Patch C.1 orders inspections at IPC invocation. While a draft key is pending, the request records distinct scope keys invalidated during the wait. A newer `memoryEvolution` also retires earlier pending evolution requests for its exact key, even if it finishes before their draft replies arrive. Only a matching key discards the result. Peer display notifications wait for the same identity check. Reservations end on resolution, unbind or storage shutdown. No event history is persisted.
+
+The generation is an ephemeral identity in the existing per-scope inspection map. It exists only while readers are active. A write or invalidation detaches the generation immediately. Completion of an older reader cannot detach a newer one. The newest `memoryEvolution` inspection wins within the scope. Concurrent `issueLearning` and `regressionHints` reads use that same scope lifetime without competing for the latest evolution slot. An ordinary read does not cancel them. A discarded issue projection cannot register a live source watch.
+
+| Authoritative event | Protection |
+| --- | --- |
+| Bound editor reports `sourceChanged` or `lessonSourceChanged` | Retire the whole scope's outstanding inspections and library permissions. Keep per-window source counters and the existing distinction between editor and lesson invalidation. |
+| Issue or evidence store commits | The bound store's existing notification path retires inspections through a main-process window event. The renderer cannot choose the scope. |
+| Memory write, capture change, permission or retention | Cancel at enqueue. For enabled captured reads the worker compares the actual token and capture, including pruning. At delivery reject at or beyond the earliest retained deadline. |
+| SDK or assignment change | Compare installed root and artifact byte identity and relevant assigned skill revisions across the read. Include linked issue assistants. The classifier still applies the actual SDK and dependency checks. |
+| Detach, redock, close, rebind or storage shutdown | Detach the affected generation. A companion portal uses the editor's binding. It receives no additional permission. Old handlers and replaced owners cannot serve fresh work. |
+| Unrelated workspace | Keep its generation, permissions and pending results. A common display name does not establish scope identity. |
+
+Bound peers receive an inspection-only invalidation on the existing memory notification channel for source changes and closed bindings. The preload separates this signal from storage writes. Issue-learning displays and regression hints clear their local result and reject delayed responses. This signal carries no evidence and performs no automatic refresh. Existing issue, evidence and memory notifications still support fresh reads.
+
+**Limits and debugging.** This is a point-in-time contract in one desktop host. There is no filesystem watcher, polling service, multi-process writer protocol or durable authority lease. Supported mutations use the host queue. Out-of-band replacement after the last worker comparison is outside that guarantee. A worker operation may perform its existing due-expiry pruning. Inspect the operation, scope equality, owner lifetime, token comparison, deadline and stage of cancellation using synthetic data. Count consent prompts, physical POSTs and complete protected excerpts separately. Never log private source bytes or raw scope identifiers.
+
+### Patch C qualification
+
+**#3, retained support.** On the accepted K.2 tree the SQLite restart matrix failed 6 of 7 selected cases (32 out of scope). A previously approved pagination excerpt survived in the destination prompt after the source dependencies were restored to v1, even though the source refused a new preview. The unchanged control passed. After the correction all seven passed, including missing parent, changed origin, superseded case, changed strategy revision and changed dependency digest. A separate test opens an unbound pre-C contribution, checks preservation of the review and expiry, then obtains a fresh explicit approval. The library suite passed 40/40.
+
+**#3, transport.** `library-grant-ipc.test.js` uses registered memory, coding and answer handlers, the real storage worker, synthetic protection and mocked Electron windows. It counts the complete reviewed template in actual OpenRouter chat request bodies. A simulated routing rejection triggers the normal retry path. On the original ten cases the baseline failed five, with 8 protected sends in 18 POSTs. On those same 14 logical requests Patch C made 21 POSTs, three protected. The increase in ordinary POSTs comes from requests that can now retry without a lesson.
+
+| Change | Baseline total / protected POSTs per request | Patch C total / protected |
+| --- | --- | --- |
+| Restart with legacy dependencies, missing ancestor or superseded review | 1 / 1 each | 2 / 0 each, zero consent previews |
+| Restore incompatible source while consent is open | 1 / 1 | 2 / 0 |
+| Restore incompatible source after inclusion | 1 / 1 | 0 / 0 |
+| Valid unchanged approval, or withdrawal after first POST | 1 / 1 each | 1 / 1 each, zero replays |
+| Refusal or unrelated request | 2 / 0 each | 2 / 0 each |
+
+The expanded suite passed 15/15 with 21 logical requests, 13 consent previews and 29 physical chat POSTs. Only three carried the excerpt, each with its own approval. No private source marker or case ID appeared. Changing source skills after inclusion or reaching exact expiry stopped before the first POST. Removing destination membership without rotating its token allowed only ordinary traffic during consent and stopped all traffic after inclusion. A fresh approval still allowed one new protected send. Reopening disabled source memory preserved history without reviving publication.
+
+**#9, inspection.** The registered-handler baseline passed the requester and unrelated controls and failed the peer edit (2/3). The expanded worker suite passed 22/22, including overlapping reads, a late token reply, close, rebind, detach, redock, storage restart, real issue and evidence commits, capture and permission changes, expiry, assistant isolation and SDK root replacement. The renderer regression checks clearing a displayed result and rejecting a delayed reply.
+
+The Electron baseline returned stale `included:true` on all three peer events (source, lesson source and close). The production-build rerun used two editors sharing a draft and a third, fresh same-name draft. After one mocked setup chat receipt, each race held delivery of the real worker reply, awaited the window event, released the reply and inspected the result. In order, the unrelated edit kept the historical positive, requester edit and peer edit were discarded, peer lesson edit was discarded, peer edit during final `captureState` delivery was discarded and peer close was discarded. That is 0 stale positives in 5 invalidated reads. Four peer notifications arrived and the fresh control succeeded. Inspection used eight reads and seven token checks. The retained state was identical, with no mutation operation, provider request, renderer HTTP request, browser handoff or feedback store creation.
+
+**Compatibility.** The supported v1 and v3 SQLite upgrade fixtures, rollback and unsupported future-schema checks passed. Six isolated reader/writer runs also used actual SQLite copies, synthetic protection and the relevant source modules loaded from the saved K.2 checkpoint, Patch C or `b451b01d`. Patch C read the K.2 source and subscription but withheld its unbound contribution. On downgrade K.2 read the new history and subscription but withheld the new contribution. The older main reader could read the subscription but reported the v2 source unavailable. Patch C reopened its own copy and still matched the current grant. Read checks left the database bytes unchanged. These are module-level compatibility checks. They do not qualify a packaged application downgrade.
+
+**Integration.** Focused offline Jest passed 1,304/1,304 across 60 suites with no skips. Separate runs passed 88/88 A.3/B, 47/47 K.1 and 9/9 K.2 with all 17 manifest entries verified before and after. The seven repository B.2 cases passed separately and overlap the focused selection. There is no separate signed B.2 manifest. Native Electron passed the inspection case and 16/16 related memory, repair, resume, gateway and SDK cases. The production build passed with two renderer size warnings. Both installed and staged SDK trees matched the qualified 1.17.0 package. All providers were mocked. These checks measure eligibility, transport and snapshot lifetime only.
+
+## Patch A · Evidence eligibility and counting
+
+```text
+retained observations ── identity keys ── connected components for deduplication
+         │                                    │
+         └── live revision + required parents ─┼── matching cases and vetoes
+                   │                          │
+                   └── independent proofs ────┼── support, test hints, ranking
+                       complete traced roots ─┴── candidate threshold
+```
+
+Each operation builds a bounded local graph. Counting has no effect on the permission, budget, dispatch or verification policy. Never use a component identifier to authorize retrieval or substitute for a referenced revision.
+
+| Question | Evidence contract and counterexample |
+| --- | --- |
+| Can the result describe its own check? | `available` checks retained status, exact positive revisions, expiry, supersession, feedback, contradictions and actual included edges. An applied host-checked 5→0 result on the same task can describe the five-finding baseline even after superseding 17→5. The same result with an explicit included edge to the superseded revision fails. Losing a receipt cannot erase known included evidence. |
+| Can a negative result veto structural advice? | `availableCounterexample` allows the terminal rejected, reversed or stale result to count against a matching strategy. It still requires intact ancestry. `matchesLegacyVeto` preserves complete v1 evidence under the matching pattern contract, environment, SDK fingerprint, host, policy, other sources, tests, scoped guidance and assignments. Exact v2 bindings remain necessary for positive reuse. The broader reviewed read, pagination and contribution safeguards are unchanged. |
+| Is a verified retry still supported? | `issueLearning` first computes the current evidence and review for every linked issue. Each verified replay requires a matching proof or trace identity and recursively resolves its exact pin, even without a trace. A missing grandparent, changed revision, reopen or restriction withdraws dependent engineering results and passing hints. Local issue history survives. `independent` additionally excludes assists, copies and included guidance from independent support and transfer. |
+| How many votes? | `evidenceIdentity.js` joins distinct namespaces for task, trace origin and aliases, verified experiment lineage and generation dispatch. Join before filtering to avoid a restricted bridge creating a new vote. `resolve` needs a complete trace and follows retry pins even on direct passes. Every path in a diamond must resolve, even a second edge to a cached node. Missing revisions never compare equal. The graph caches successful and failed walks separately for each purpose. |
+| How are measurements used? | Hints count once per component, exact test version and polarity. A failure and pass can coexist. Engineering support counts eligible components under the existing lesson key. The host keeps local joins private, deduplicates ranking rows by experiment and dispatch digest, and sends measured steps through the existing age, method, issue and family rules. Issue and occurrence counts can exceed independent support. |
+| Does a failure suppress library lookup? | `failureGroups` retains historical members. `matchingFailures` rechecks each exact current case and its ancestry separately, preserving the existing diagnostic owner exception. It rebuilds case references, counts and group revision for surviving members. A v1 sibling cannot hide a matching v2 member. An orphan alone leaves the library fallback available under its own gates. The local candidate retains the exclusion reason. |
+
+Patch A added optional `lineage.aliases` on the existing v1 trace. It holds up to 96 additional opaque origins from the journal and repeated acceptance. Overflow marks the trace incomplete. No SQL migration, retrospective reconstruction, retention refresh or new grant is involved. Missing links in historical records cannot be recovered. If all records connecting two identities are physically removed, there is no separate alias registry or tombstone. Existing exact pins still fail closed. Later patches address SDK inventory, dispatch fingerprinting, grant eligibility and peer-window invalidation separately.
+
+### Patch A.2 · Receipt gaps and representative selection
+
+The v1 lineage envelope accepts one additional optional literal, `edgesComplete: true`. It means that a receipt was missing and every **known** trace and edge was retained within the existing bounds. In that state `complete` stays false. The marker allows a directly checked and applied edit to describe its own result after all included edges resolve. It supplies no independent origin, transfer eligibility or substitute for a required receipt. An older incomplete trace without the marker stays unresolved. There is no backfill or deadline change. A strict older reader may reject a newer envelope.
+
+| Boundary | Current rule |
+| --- | --- |
+| Acceptance and reacceptance | Merge the existing candidate first, then the incoming trace and siblings. A missing receipt can never discard B's use of P when A is accepted again. An explicitly incomplete trace, external input or overflow cannot acquire the new marker through merging. |
+| Positive and negative traversal | Require complete v2 dependencies on included repair parents for current positive evidence. A complete v1 parent can still participate in a conservative negative chain. Historical contradictions remain inspectable. Only a current exact counterexample can invalidate a linked positive, and a structural veto across cases must satisfy the negative record's own pattern and dependency checks. |
+| Duplicate issue receipts | Join verified issue and attempt IDs along with existing aliases before choosing a representative. Prefer independent evidence, then apply current restrictions, review and provenance with a deterministic ID tie break. An eligible duplicate can still be restricted against its exact receipt. It has no positive review or sharing authority. |
+| Seven-day scoring window | Both library lookup and the scorer join structurally valid retained measurements, select the newest representative, then apply the strict age limit. An aged bridge can demonstrate common identity while supplying zero votes. Future timestamps and invalid records are excluded. Physical deletion of the only bridge remains deferred. No tombstones or retention expansion. |
+
+## Design for Debuggability
+
+Start with the scope and a fresh read. Keep full identifiers local. Reproduce with a synthetic workspace and a temporary store, never a copied private database. In an authorized editor, this inspection uses the existing preload channel.
+
+```js
+const result = await window.electron.aiCodingAgent.memory({
+    op: 'memoryEvolution', files, assistantId, repairPolicy, threshold: 3
+});
+```
+
+Use the editor's canonical path/content snapshot and resolved policy. Omit optional fields only when inapplicable. A stale response is discarded. Do not poll or attach private results to diagnostics. No new logging or analytics are installed.
+
+| Symptom | Local check | Safe response |
+| --- | --- | --- |
+| Empty list | Check editor binding, capture state, read error, pruning and limits. Look for unclassified or incomplete outcomes in evaluations. | Leave learning off if declined. Do not infer absence of defects. |
+| Previously confirmed case withheld | Compare the current entry revision and reason with source, candidate, policy, SDK inventory, skill set and tests. Check developer close event, latest attempt, verification key and receipt age. | Retain history. Recheck only through existing authorized review. Never manufacture a receipt. |
+| Many cases but one root | Join by exact id and revision. Inspect `retryOf`, included stages, guide digest, strategy revision, trace completeness and assists. Compare occurrences, unresolved and validations separately. | Break incorrect attribution with existing split/wrong review. A repeated retry is expected to add no credit. |
+| Similar failures remain separate | Compare closed operation, ownership and variant keys locally. Look for differing tests, SDKs, assignments and incompatible success conditions. | Keep separate until explicit review. Do not patch a hash or relax the threshold to establish causality. |
+| Inspection disagrees with sharing | Check stricter source, protected verification, strategy review, subscriptions, watch validity, effective permission and destination. | Preserve the stricter veto. A candidate is not authorization. |
+
+**UX direction.** Integrate one compact list into Memory & Knowledge after the contracts stabilize. Show the original result, present applicability and time of last eligible verification separately. Explain each exclusion with its source revision, affected version, threshold, conflicting cases and uncertainty. Keep review, correction, dismiss, snooze, forget and manual report separate from recheck and export. Disable expensive or unavailable actions with an explanation. Use the existing design system, keyboard focus return and announced status in both editor and companion. No background provider, remote search or experiment on open.
+
+**Cost and risks.** Bound work by existing envelope, source and edge limits. Build SDK capabilities and workspace revision once per inspection, plus a dependency index per distinct assignment. Rebuild links in quadratic time and resolve bounded graphs per group. Dense overlapping groups can multiply traversal and serialization. SDK declaration loading, file hashing and synchronous host reads can dominate. Measure cold/warm p50 and p95, retained bytes and invalidation lag at maximum occupancy before enabling automatic UI refresh. Avoid caching a positive verdict across generations. Prefer coalesced reads and discard stale work. Handle a damaged encrypted record as unavailable. Hashes can identify small projects through guessing and are never portable redaction. No claim about live model quality, native machine-wide interception or actual release remediation follows from these fixtures.
+
+## Proposed GitHub sub-issues
+
+These are proposals only. Dependencies refer to this foundation and the numbered rows. Keep existing protected verification, grants, retention and frozen acceptance criteria in every phase.
+
+| Order and scope | Depends on | Acceptance and invariant | Production-path test |
+| --- | --- | --- | --- |
+| 1. Bind inspection to a native change generation (implemented in Patch C) | Foundation | Deliver invalidation for issue/evidence changes, source, skills, SDK, expiry and capture changes across both windows. Bind the returned snapshot to its generation. Never reuse old positives or extend retention. | Hold the worker read open, change one input in a peer or during restart, then release. Verify stale discard, unrelated target continuity and zero transport. |
+| 2. Complete dependency coverage and migration | 1 | Add scoped transitive inputs, provider-specific stamps only where relevant and version labels for third-party verification tools. Make old evidence inspectable through upgrade and downgrade. Missing inventories remain unresolved. | Exercise actual installed root/UI aliases, a changed runtime file with unchanged declarations, unrelated workspace changes and archived v1 fixtures through the worker. |
+| 3. Execute authorized rechecks and record decisions | 1, 2 | Bind an explicit budget, permission, expiry, cancellation and host result to each ticket. Persist only an approved bounded result with existing token compare-and-swap. Distinguish confirmed, contradicted, unresolved, superseded and refused. No automatic retries. | Pause an independent run, revoke access, expire a parent, restart and replay late completion against a newer check. Assert zero stale writes and unchanged authority. |
+| 4. Review local families and cause | 2, 3 | Approve exact variant bridges with stable family anchors, split, revoke and re-review. Keep occurrence, discovery, validation, successes, cause and unknowns separate. No merge by text or external counts. | Replay A, retry, guide, B, C, unrelated operation and contrary build. Change a reviewed variant, delete A and restart. Verify graph and counterexample details. |
+| 5. Present and manage opportunities | 4 | Add threshold preference, confidence explanation, severity, cost, workaround, dismiss/snooze, forget and manual single-case selection. A review never changes code or permissions. | Exercise editor and companion, keyboard and announcements, learning off, stale views and no provider or feedback store writes on open. |
+| 6. Build a minimized feedback v1 draft | 4, 5 | Reuse v1 parsing and local review. Require editable synthetic steps, validated allowlist, redaction, private security routing, exact export consent and reported status on import. | Seed private strings and paths, round-trip through CLI/MCP and Developer Insights on two isolated stores. Denial and oversize input produce no external writes. |
+| 7. Reconcile publication through the existing ledger | 6 | Bind exact report, revision, title, body, labels, repository and transport. Preserve one logical publication across regrouping. Track handoff, pending and confirmed separately. Never infer absence or payload equality. | Fake search truncation, offline and auth failure, concurrent clicks, body edits with copied markers and process death after POST. No duplicate creation. |
+| 8. Close the release loop | 3, 4, 7 | Link maintainer reproduction, regression and shipped build. Only a fresh passing independent control without the workaround allows reviewed retirement. Forget must not edit public history. | Use two isolated builds, same oracle, wrong baseline, revoked permission, unrelated bump and inconclusive check. Verify actual retained state and no automatic code changes. |
+| 9. Qualify both windows and rollout | 5–8 | Freeze new offline fixtures independently of #147. Report grouping precision and misses, invalidation latency, privacy exposures, accessibility and retention with exact denominators. Define disable and recovery procedures. | Run real frame-bound IPC, mocked providers, upgrade fixtures and interrupted recovery across both windows. Report exclusions and failures separately. |
+
+**Next after Patch C.** Independently review the grant and inspection changes before extending dependency coverage or introducing durable rechecks.
+
+**Maintainer choices.** Decide how to persist family anchors and review withdrawal (per-entry references versus workspace policy), whether supersession warrants a deletion-surviving tombstone, when historical cross-version roots can support visibility, and how to scope provider-specific claims. Approve downgrade compatibility, recheck consent, budgets and release provenance before durable revalidation. Choose destination, redaction and private-routing policy, handoff versus authenticated submission, and ledger semantics before any outward transfer. The current default is no automatic action.
+
+## Original foundation evidence ledger
+
+All counts are separate runs with overlapping coverage. Synthetic host receipts in Jest are distinct from the native observations below. Full-suite runs occurred during implementation and have different denominators. No assertions were relaxed.
+
+| Invariant | Reproduction and result |
+| --- | --- |
+| Only live ancestry gets credit | In `tests/memory/failure-groups.test.js` the first version left one discovery after disable, expiry, deletion or wrong attribution. Moving retry edges into the shared resolver closed all four restart failures. The fixture covers A, retry, copied dispatch, incomplete resume, linked guide, B and C, same diagnostic for another operation and conflicting success. Three roots become two after forgetting A. `evidence-lineage.test.js` also exercises actual context assembly, consent, guide linking, provider switch, restart, cycles and an additional distinct validation with no additional discovery. |
+| Changes trigger reevaluation | `failure-groups.test.js` exercises distinct targets, unrelated file, test, guide, tsconfig, SDK, host, policy and assignment changes, old schema restart and interrupted acceptance. Missing assistant binding and missing SDK fail closed. Label capture initially lost the original version after upgrade. The build label now survives restart alongside its fingerprint. |
+| No stale influence | Initial `dependencies.test.js` retrieval cases failed 4/4 and `repair-strategies.test.js` failed 3/3. A second adversarial set exposed stale review, fresh guidance from a missing parent and duplicate issue support after forgetting. All now pass. `repair-outcomes.test.js` protects a remaining historical confirmation beside a contrary link. `cli-staged-generation.test.js` protects consented cross-provider use of unbound historical evidence. |
+| Exact SDK entrypoint | Initial `sdk-entrypoints.test.js` failed 11/11, including a ranked UI alias with only the root survivor. Later red controls covered stale declarations, computed access, malformed inventory and missing runtime file. All 14 now pass using both synthetic capabilities and installed SDK declarations. |
+| Identity and uncertainty | Reversing the same equivalence set initially changed the family ID. Sorted anchors fix the order dependence. The test keeps old and new variants separate before explicit equivalence, rejects a missing variant and IPC-supplied reviews, retains a contrary success and counts only the applicable root. |
+| Delayed work and release | Tests overlap inspection, newer inspection, source invalidation and queued learning revocation. A paused SQLite read resumes against changed issue evidence. `revalidation.test.js` simulates 12 changed ticket fields plus positive and negative release controls, including altered proof, no generation, old workaround still present and inconclusive results. This is a pure state test. |
+| Native read boundary | The baseline Electron bundle rejected both new inspections. `ai-coding-memory.spec.js` uses synthetic editor snapshots with real memory IPC, checks unchanged local token, no monitored coding/test IPC, renderer HTTP, main fetch or browser handoff. `ai-gateway-recovery.spec.js` exercises a real linked normalization flow under scripted transport, one complete root and validation, then zero of each on reopening with the same local ID. |
+
+### Reproduce offline
+
+Use a clean disposable checkout or copy, installed dependencies, isolated profile and no provider environment. The repository's full Jest suite runs local sockets and temporary Git fixtures. Its prompt-ablation test also rewrites two generated reports, so isolate the checkout. Do not regenerate sealed evidence. Use `node scripts/run-jest.cjs` directly to avoid the npm pretest build.
+
+```sh
+node scripts/run-jest.cjs --runInBand tests/memory/ \
+  tests/unit/{coding-memory,plugin-issue-learning,independent-verification,adaptive-repair,decision-memory,ai-gateway,ai-gateway-metrics,ai-gateway-tasks,installed-sdk-validation,installed-sdk-capabilities,installed-authoring-contracts,repair-ranking,cli-staged-generation,repair-outcomes,coding-evidence,coding-admission,fdo-sdk-knowledge,plugin-authoring-contract}.test.js
+node --test services/feedback/feedback.test.mjs
+node_modules/.bin/tsc --noEmit --skipLibCheck --types node --target esnext --module nodenext --allowImportingTsExtensions services/plugin-mcp/*.mts services/feedback/*.mts
+npm run build
+FDO_E2E_LIVE_AI=0 NODE_OPTIONS="--require=$PWD/tests/e2e/helpers/offlineRegistry.cjs" \
+  npm run test:e2e -- tests/e2e/{ai-coding-memory,ai-memory-benchmark,ai-gateway-resume,ai-gateway-recovery,plugin-issue-repair}.spec.js \
+  --grep 'ai-coding-memory.spec|ai-memory-benchmark.spec|ai-gateway-resume.spec|verified normalization|skill revision|a verified lesson follows' \
+  --workers=1 --retries=0
+```
+
+| Check | Observed outcome |
+| --- | --- |
+| Initial sandboxed broad Jest during development | 7,927 passed, 67 failed, 13 skipped of 8,007. 636 suites passed, 18 failed, one skipped. Native sockets, process and file-watch restrictions affected this run. The two memory-related failures involved historical confirmation and CLI skill isolation. |
+| Broader offline Jest with native access, isolated HOME, two workers | 8,002 passed, 3 failed, 13 skipped of 8,018. 652 suites passed, 3 failed, one skipped. Git native workspace watcher and web export exceeded five seconds. CLI staged generation exposed the unbound-skill compatibility regression. No unrelated code changes. |
+| Serial rerun after correction | All 48 tests in those three suites passed with unchanged timeouts and assertions. This is a separate rerun. The complete suite was not rerun after final edits. |
+| Targeted iteration | An intermediate 31-suite run had 457 passes and 20 failures in four suites after computing contradiction links inside the generic resolver. Explicitly passing derived links on raw internal reads preserved the established caller contract. The focused rerun passed 170/170, followed by 204/204 including the compatibility cases. |
+| Feedback and static checks | 14/14 feedback tests passed with fake transport. The feedback and plugin MCP TypeScript check passed. The shell application is JavaScript without a root TypeScript project. Main, preload and renderer compiled with two renderer size warnings. Production main was rebuilt after later host edits. |
+| Final targeted Jest | 590/590 passed in 37/37 suites, zero failures or skips. Includes all memory suites, the SDK label restart case and the gateway selection above. |
+| Final real Electron IPC with scripted transport | 12/12 selected tests passed, zero failures, skips or retries across five specs. Isolated profiles and offline registry fixture. Includes the affected SDK version label, root and validation assertions. The side-effect counters cover the named boundaries only. |
+
+The full offline test run regenerated the existing prompt-ablation report and summary. Both were restored to their pre-run contents. No changes remain under benchmarks or sealed evidence. The three broad failures and the serial rerun are deliberately reported separately.
+
+## Patch A verification ledger
+
+Before editing production code, the following independent selections reproduced the five reported behaviors. Counts overlap. The tests use temporary SQLite stores, synthetic checks and host receipts, and a mock OS protection codec. The graph and scoring controls also use small in-memory fixtures.
+
+| Boundary | Observed before correction | Expected after correction |
+| --- | --- | --- |
+| #64 direct repair | 2 failed, 11 passed in the first repair-outcomes run. Both trace variants returned zero results against five findings after reopen. | One exact result, none for 17 findings, no additional root. Explicit included parents still block on supersession, expiry, deletion or revision drift. |
+| Legacy negative evidence | 5 failed, 13 passed in strategy-review. Rejected, reversed and wrong legacy records lost vetoes. Forgetting a required parent also left a v2 veto. | Both versions require applicable evidence. Independent successes survive unrelated negatives. |
+| No-trace chain and copied measurements | 7 failed, 42 passed across plugin-issue-learning and repair-ranking. After A was forgotten, C still passed through B and contributed an extra hint. One dispatch produced three roots, votes and passes. The journal lost an alias. A late join supplied three scoring votes instead of two. | Resolve all pinned links, including current issue evidence and reviews. Preserve history, keep independent controls and count connected observations once. |
+| Current matching | Both selected failure-group tests failed, 17 filtered out. The orphan prevented the library lookup and a mixed group yielded zero current cases. | One permitted fallback lookup with zero dispatches, and one matching member of the mixed group. Exclusions remain visible on inspection. |
+| Graph controls | 1 failed, 6 passed in evidence-lineage. The intact diamond already passed. Two absent revisions incorrectly compared equal. | Check every incoming revision. A retained diamond also exercises disable and re-enable, forget, restart and read-only inspection. |
+
+Subsequent adversarial tests caught a stale group reference, an orphaned failed retry, a missed join in ranking, a restricted join inflating discovery, a lost receipt masking inherited evidence and a legacy chain losing its veto. The first expanded Jest run passed 882 of 883 with the ranking join still red. The extra tests exercise the shipped host functions. Rewriting an old pin or v1 payload in test SQLite simulates retained state, without describing it as a native migration.
+
+The expanded selection adds `coding-context`, `repair-flow`, `repair-history`, `repair-observations`, `regression-context`, `protected-verification` and `plugin-issue-verification` to the unit list above. The Electron selection uses the same five specs and scripted transport as the original foundation run.
+
+| Patch A final check | Result |
+| --- | --- |
+| Focused memory, gateway and production-path Jest | 886/886 passed in 44/44 suites, zero failures and skips. |
+| Native Electron with isolated profile, offline registry and mocked transport | 12/12 passed, zero failures, skips or retries. Three memory, four recovery, two resume, two memory benchmark and one plugin issue repair. The inspection test observed zero monitored inference, experiment, browser, fetch and renderer network calls, with the memory token unchanged. |
+| Static and build | Production main webpack build, service TypeScript check and tracked whitespace check passed. The service check covers the plugin MCP and feedback TypeScript files. The changed JavaScript host was built and exercised through Electron. |
+| Scope | No whole-repository Jest rerun for Patch A. The original foundation totals above belong to an earlier tree. The native results cover the selected paths. The synthetic graph permutations were exercised in Jest. |
+
+## Patch A.2 verification ledger
+
+The two pre-production test selections ran 15 new cases across five suites. Ten failed and five controls passed. The name filter excluded 110 existing tests. Counts below describe these same selections.
+
+| Counterexample | Reproduced before production edits |
+| --- | --- |
+| #64 receipt matrix | 1 of 4 failed. A missing receipt for 17→5 followed by a receipt for 5→0 hid the direct result. |
+| A→B→A with B inheriting P | 2 of 4 failed. Without a final receipt, the successful A remained retrievable and the rejected A added a discovery and matched. Both suppressed fallback after forgetting P. |
+| Same issue, attempt and dispatch under two task IDs | 2 of 2 failed. Reading the replay first dropped support, ranking and discovery to two and reduced passing hints to two on restriction. Reading the independent row first prevented restricting the duplicate. |
+| Structural contradiction | 2 of 2 failed. A historical link to an orphaned v1 or v2 negative blocked independent structural advice after a restart. |
+| Restored parent missing dependencies | 1 of 1 failed. Retrieval returned the dependent result while the positive control remained available. |
+| Seven-day bridge | 2 of 2 failed. The scorer split one identity at the cutoff and counted three tasks instead of two. The library selected the old bridge ahead of fresh measurements and supplied one scoring task instead of two. |
+
+A subsequent duplicate-acceptance regression first observed a spurious revision increment after a receipt gap. The final merge preserves the marker and the original revision. The first graph rerun passed 159/160. Its prior synthetic diamond had no dependencies at all. The positive fixture now uses captured dependencies with the original assertions unchanged. The restored-envelope test separately covers the missing-data case.
+
+The SQLite tests use synthetic local receipts and mock OS protection. They reopen the actual database, including simulated legacy payloads and measurement ages. The direct age-boundary test uses the deterministic scorer fixture. Native IPC is verified separately through the existing isolated five-spec selection.
+
+| Patch A.2 check | Result |
+| --- | --- |
+| New counterexamples | 16/16 selected passed, including duplicate acceptance. The name filter excluded 110 tests. Without the filter all 126/126 in these five suites passed. |
+| Expanded Patch A selection | 902/902 passed in 44/44 suites, zero failures and skips. This includes the 886 original cases and the 16 new cases. No whole-repository Jest run for A.2. |
+| Build and checks | Production main webpack build, service TypeScript check, ten host JavaScript syntax checks and whitespace check passed. |
+| Initial Electron run alongside Jest | 11/12 passed, one failed, zero skipped or retried. The decision-resume case reported an interrupted system read (`EINTR`) during Apply at `ai-gateway-resume.spec.js:94`. The cause was not established. |
+| Electron rerun after Jest | 12/12 passed in a fresh isolated profile, zero failures, skips or retries. Same production main bundle, specs, assertions and timeouts. Both runs passed the inspection test with zero observed calls to the monitored provider, experiment, network and handoff boundaries. |
+
+### Patch B verification
+
+The initial name-filtered run had 27 failures, four passes and 170 filtered cases in four suites. The additional knowledge-cache and structural manifest probes failed 3/3 before their fixes. Two more controls reproduced type-only wildcard erasure and misuse of serialized capabilities. These development runs overlap. The source-generation control was added after the same-editor guard was implemented.
+
+| Observation | Before correction | Final evidence |
+| --- | --- | --- |
+| Installed SDK | Runtime and authoring artifact changes could leave the digest unchanged. Missing UI files could remove the entrypoint while a prepared digest still matched. | Disposable copies of the installed 1.16.1 package exercise ESM, CommonJS, declaration aliases, type-only exports, authoring data and schema. Retained SQLite cases exercise the registry through the root entry and issue learning through UI. The registry scanner's existing UI import restriction stays in place. |
+| Applied guide | The SDK change alone and guide change alone passed developer verification. Combined, the same edits lost credit. | The combined case survives restart. Missing developer verification, a different guide, an extra guide or changed runtime withholds credit. |
+| Transport | Removal, byte drift and ancestor expiry each allowed two protected POSTs. Changing the runtime during a rejected first POST allowed another POST. | The production Smart Mode handler, context, authorization and provider adapter use synthetic editor receipts and a mocked HTTP endpoint. Removal, byte drift, deadline and same-editor source change each yield zero POSTs. Retry drift yields one before the change and zero afterward. The valid rejection-and-retry control yields two. Every captured protected body contains the bounded 17-to-zero registry summary. No serialized entrypoint inventory appears. |
+| Retention | A prepared child was still sendable at its grandparent's expiry. | A reopened SQLite chain remains usable one millisecond before that deadline even with an earlier unrelated expiry. Equality blocks. A changed ancestor revision or changed source also blocks. SQLite tests use synthetic receipts and a local test codec. |
+
+The SDK admission harness makes its existing host module-directory mock selectable for the copied package and restores the default after each test. No change to transport, 32k limits, evidence selection, benchmark scoring or frozen fixtures is required. The first intermediate focused run passed 935/941 while fixes were in progress. Two library error-message assertions, one unbound CLI skill control, two knowledge-cache assertions and one structural dependency assertion failed. The final focused run passed 944/944 across 44 suites, including every test name from the 912-case A.3 baseline and 26/26 in the offline memory benchmark suite. SDK admission passed 98/98 separately. No Jest skips or retries were needed for those final results. The full production build passed with renderer asset and entrypoint size warnings.
+
+The rebuilt Electron app passed 15/15 selected tests in six specs, one worker, no retries or skips, using an isolated profile, offline registry and scripted providers. The original 12-case selection was extended with the three cases in `ai-publishing-gateway.spec.js`. Its positive control observed three requests before consent and the approved 18-to-zero excerpt in request four, excluding the previous private answer. The runtime-swap and injected-deadline POST counts above come from the Jest handler harness. The native run did not modify the installed package.

@@ -93,7 +93,7 @@ test('resolves complete authoring-api contracts and transitive types ahead of ra
     expect(() => assertSdkEvidenceInPrompt(evidence, 'Provider task without the resolved contracts.')).toThrow(/missing.*SDK contract/i);
 });
 
-test('resolves SDK 1.16 authoring-api symbols from the installed manifest and declarations', () => {
+test('resolves SDK 1.17 authoring-api symbols from the installed manifest and declarations', () => {
     const index = getCachedFdoSdkKnowledgeIndex();
     const projectPackage = require('../../package.json');
     const packageLock = require('../../package-lock.json');
@@ -104,7 +104,7 @@ test('resolves SDK 1.16 authoring-api symbols from the installed manifest and de
     const evidence = buildCodingEvidence(index, {targetPath: '/features/render.tsx',
         source: 'import {DOMInput} from "@anikitenko/fdo-sdk";', prompt: 'Use DOMInput for the input control.'});
 
-    expect(projectPackage.dependencies['@anikitenko/fdo-sdk']).toBe('1.16.1');
+    expect(projectPackage.dependencies['@anikitenko/fdo-sdk']).toBe('1.17.0');
     expect(packageLock.packages['node_modules/@anikitenko/fdo-sdk'].version).toBe(projectPackage.dependencies['@anikitenko/fdo-sdk']);
     expect(installedPackage.version).toBe(projectPackage.dependencies['@anikitenko/fdo-sdk']);
     expect(manifest.package.version).toBe(installedPackage.version);

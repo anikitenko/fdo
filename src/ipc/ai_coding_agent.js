@@ -1419,6 +1419,7 @@ async function executeCodingPrompt(metrics, event, requestId, assistantInfo, pro
                 semantic: settings.get('ai.memorySemantic', true) !== false,
                 currentSkills: assistant => assistant.provider === 'codex-cli'
                     ? selectedCodexSkills(settings.get('ai.codexSkills', []), assistant.id) : [],
+                currentSource: access.currentSource,
                 currentSdk: () => createInstalledSdkValidator(files).capabilities.fingerprint,
                 read: access.read, library: access.library, current: access.current, host: app.getVersion(), validator, publish: checkPublishingWorkspace,
                 configured: id => {

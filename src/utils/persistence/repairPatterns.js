@@ -1,3 +1,4 @@
+import {environmentFile} from './memoryDependencies';
 import {createHash} from 'node:crypto';
 import {parse} from '@babel/parser';
 import traverseModule from '@babel/traverse';
@@ -41,14 +42,10 @@ function inspect(files, targets) {
             for (const part of d.declarations || []) if (part.id.name) names.set(part.id.name, part.init);
         }
     }
-    const environment = hash(
-        files
-            .filter((f) => /(?:^|\/)(?:[^/]*lock[^/]*|tsconfig[^/]*\.json|\.fdoignore)$/.test(f.path))
-            .map((f) => hash([f.path, f.content]))
-            .sort(),
-    );
+    const config = files.filter(environmentFile).map(f => hash([f.path, f.content])).sort();
     const manifest = JSON.parse(files.find((f) => f.path === '/package.json')?.content ?? '{}');
     const versions = [manifest.dependencies, manifest.devDependencies, manifest.fdo?.compatibility?.sdk];
+    const environment = hash([hash(config), versions]);
     const results = [];
     for (const path of targets) {
         if (!ast.has(path) || path.endsWith('.d.ts')) continue;
@@ -71,9 +68,7 @@ function inspect(files, targets) {
                     path: hash(path),
                     symbol: hash(symbol),
                     contract: hash(signature),
-                    // A standalone source may still be checked under the current
-                    // registry's ban on window. It makes no SDK method claim.
-                    environment: kind === 'timer' ? environment : hash([environment, versions]),
+                    environment,
                 },
             });
         }

@@ -1,9 +1,11 @@
 import {lessonDecision,lessonReview} from '../ai/gateway/verifiedLessons';
+import {memoryEvolution} from './memoryEvolution';
 import {issueLearning} from './pluginIssueLearning';
 import {engineeringLibrary, libraryCommands, libraryView} from './engineeringLibrary';
 import {randomUUID} from 'node:crypto';
 import path from 'node:path';
 import {existsSync} from 'node:fs';
+import {isDeepStrictEqual} from 'node:util';
 import {z} from 'zod';
 import {maskPromptSecrets} from '../ai/gateway/promptSecrets';
 import {createStorageWorker} from './storageWorkerClient';
@@ -26,6 +28,9 @@ const version = {token: z.uuid().nullable()};
 const target = {...version, id: z.uuid()};
 const command = z.discriminatedUnion('op', [
     ...outcomeCommands,
+    z.strictObject({op: z.literal('memoryEvolution'), files: outcomeFiles,
+        assistantId: z.string().min(1).max(256).optional(), threshold: z.int().positive().max(limits.sources).optional(),
+        repairPolicy: z.array(z.unknown()).max(3).optional()}),
     z.strictObject({op:z.literal('reviewRepairLesson'),...target,files:outcomeFiles,
         repairPolicy:z.array(z.unknown()).max(3).optional(),verification:z.string().length(64),
         decision:lessonDecision,correction:z.string().trim().max(320)}),
@@ -98,10 +103,18 @@ function append(entry, source, status = 'curated', restoredFrom, capture = false
 
 export function createCodingMemory(client, services) {
     const skipped = new Map();
-    const library = engineeringLibrary(client, services);
-    async function read(scope) {
+    const library = engineeringLibrary(client, services, read);
+    async function read(scope, grant) {
         const {rows, subscriptions, policy, now, ...state} = await client.request('read', {scope});
         try {
+            // Only host-side eligibility checks may reopen a published source.
+            // Pin the encrypted contribution as well as the source token. A
+            // restored row can have the same token but different authority.
+            if (grant) {
+                const row = rows.find(item => item.id === grant.id);
+                if (!row?.contribution || state.token !== grant.sourceToken ||
+                    !Buffer.from(row.contribution).equals(grant.contribution)) return;
+            }
             const entries = rows.map(row => decode(scope, row));
             const rules = policy ? retention.parse(decryptDiagnostic(policy)) : defaults;
             const capacity = state.enabled && capacityView(entries, rows, now);
@@ -121,7 +134,8 @@ export function createCodingMemory(client, services) {
         const {outcome} = result;
         const entry = result.entry || {schema: 1, scope, id: randomUUID(), created: Date.now(), history: []};
         const previous = entry.history.at(-1);
-        if (previous && JSON.stringify(previous.outcome) === JSON.stringify(outcome)) {
+        // Recombined lineage can have a different key order from the decoded record.
+        if (previous && isDeepStrictEqual(previous.outcome, outcome)) {
             return {id: entry.id, revision: previous.revision};
         }
         if (!previous) {
@@ -143,12 +157,26 @@ export function createCodingMemory(client, services) {
         if (!parsed.success) return {error: 'Invalid memory request. Check the entry and its length.'};
         const data = parsed.data;
         const {op, token, id} = data;
-        if (op === 'issueLearning' || op === 'regressionHints') {
+        if (isInspection(op)) {
             const state = await read(scope);
+            // Recheck the worker snapshot after queued reads, including any
+            // expiry pruning. A renderer cannot supply these comparison keys.
+            if (receipt?.inspection && state.enabled && state.capture) {
+                const check = await client.request('captureState', {scope, token:state.token});
+                if (!check.current || check.capture !== state.capture ||
+                    !receipt.inspection.bind(state, data.assistantId) || !receipt.current()) return {error:conflict};
+            }
+            if (op === 'memoryEvolution') {
+                const context = {...data, services, receipt, policy:registryPolicyRevision};
+                return memoryEvolution(state, context);
+            }
             const projection = issueLearning(state, {services, receipt, policy:registryPolicyRevision,
                 files:data.files, assistantId:data.assistantId});
             if (op === 'issueLearning') {
-                library.observe(scope,state,projection,receipt,data.files);
+                // A discarded IPC read must not register a library source.
+                const observe = () => library.observe(scope,state,projection,receipt,data.files);
+                if (receipt?.inspection) receipt.inspection.observe = observe;
+                else observe();
                 return projection;
             }
             const verified = new Set(projection.lessons?.filter(item => item.verified && !['rejected','restricted'].includes(item.engineering?.decision)).map(item => item.entryId));
@@ -162,7 +190,8 @@ export function createCodingMemory(client, services) {
             const state=await read(scope);
             if (!state.enabled || !state.capture || state.error || token!==state.token) return {error:conflict};
             const entry=state.entries.find(item=>item.id===id);
-            const projection=issueLearning(state,{services,receipt,files:data.files,policy:registryPolicyRevision});
+            const projection=issueLearning(state,{services,receipt,files:data.files,policy:registryPolicyRevision,
+                restrictId:data.decision==='restricted' ? id : undefined});
             const proof=projection.lessons?.find(row=>row.entryId===id)?.engineering;
             if (!entry || !proof || proof.verification!==data.verification) return {error:conflict};
             if (maskPromptSecrets(data.correction)!==data.correction || (data.decision==='restricted' && !data.correction))
@@ -301,18 +330,78 @@ export function createCodingMemory(client, services) {
     // Preserve event order across overlapping retries and editor windows.
     // Manual writes still require the token the developer actually viewed.
     const pending = new Map();
+    // A scope has a generation only while reads are in flight. Detaching
+    // the generation retires all its readers without affecting a new one.
+    const inspections = new Map();
+    const isInspection = op => ['memoryEvolution', 'issueLearning', 'regressionHints'].includes(op);
+    let closed = false;
+    // Only unresolved invocations need to remember events. Record exact
+    // keys, never workspace names. A newer inspection may already have
+    // released its generation by the time the draft worker replies.
+    const resolving = new Set();
+    let sequence = 0;
+    function reserveInspection(owner, op) {
+        if (closed || !isInspection(op)) return;
+        const request = {owner, op, order:++sequence, retired:new Set()};
+        resolving.add(request);
+        return request;
+    }
+    function cancelInspections(scope) {
+        inspections.delete(scope);
+        for (const request of resolving) request.retired.add(scope);
+    }
+    function inspect(scope, op, reservation) {
+        if (!isInspection(op)) return;
+        const order = reservation?.order ?? ++sequence;
+        if (op === 'memoryEvolution') {
+            for (const request of resolving) {
+                if (request.op === op && request.order < order) request.retired.add(scope);
+            }
+        }
+        const generation = inspections.get(scope) || {readers:0};
+        inspections.set(scope, generation);
+        generation.readers++;
+        let expires = Infinity;
+        const ticket = {
+            current: () => !closed && inspections.get(scope) === generation &&
+                (op !== 'memoryEvolution' || generation.latest === ticket) && Date.now() < expires,
+            assistants: new Set(),
+            bind(state, assistantId) {
+                if (assistantId) ticket.assistants.add(assistantId);
+                for (const entry of state.entries) {
+                    const id = entry.history.at(-1).outcome?.issue?.assistant;
+                    if (id) ticket.assistants.add(id);
+                }
+                for (const row of state.capacity?.records || []) expires = Math.min(expires, row.expires);
+                return ticket.current();
+            },
+            release() {
+                generation.readers--;
+                if (!generation.readers && inspections.get(scope) === generation) inspections.delete(scope);
+            },
+        };
+        if (op === 'memoryEvolution') generation.latest = ticket;
+        return ticket;
+    }
     const access = async (scope, input, receipt) => {
         const isPersonal = ['personalRead', 'personalSave'].includes(input?.op);
         if (scope === personalScope) return {error: conflict};
         const key = isPersonal ? personalScope : scope;
-        const write = !['read', 'regressionHints', 'issueLearning', 'captureState', 'lessonPreview', 'cancelLesson', 'strategyCheck', 'personalRead'].includes(input?.op);
-        if (write) library.invalidate(key, 1);
+        const write = !['read', 'memoryEvolution', 'regressionHints', 'issueLearning', 'captureState', 'lessonPreview', 'cancelLesson', 'strategyCheck', 'personalRead'].includes(input?.op);
+        if (write) {
+            cancelInspections(key);
+            library.invalidate(key, 1);
+        }
+        const ticket = receipt?.inspection || inspect(key, input?.op);
         const request = (pending.get(key) || Promise.resolve()).then(() => isPersonal ? personal(input) : run(scope, input, receipt))
             .catch(() => ({error: unavailable}));
         pending.set(key, request);
         const result = await request;
+        const obsolete = ticket && (!ticket.current() || (receipt?.current && !receipt.current()));
         if (write) library.invalidate(key, -1);
         if (pending.get(key) === request) pending.delete(key);
+        if (!receipt?.inspection) ticket?.release();
+        if (obsolete) return {error: conflict};
         if (result.entries) {
             const links = revisionLinks(result.entries);
             for (const entry of result.entries) {
@@ -331,23 +420,42 @@ export function createCodingMemory(client, services) {
         return result;
     };
     access.library = library.lookup;
-    access.invalidate = library.drop;
+    access.inspect = inspect;
+    access.reserveInspection = reserveInspection;
+    access.releaseReservation = request => resolving.delete(request);
+    access.cancelReservations = owner => {
+        for (const request of resolving) if (request.owner === owner) resolving.delete(request);
+    };
+    access.cancelInspections = cancelInspections;
+    access.invalidate = scope => {
+        access.cancelInspections(scope);
+        library.drop(scope);
+    };
+    access.close = () => {
+        closed = true;
+        resolving.clear();
+        inspections.clear();
+        library.close?.();
+    };
     return access;
 }
 
-let worker;
+let worker, activeMemory;
 export function openCodingMemory(directory, services) {
     const filename = path.join(directory, 'coding-memory.sqlite');
     worker = createStorageWorker('Coding memory', 'codingMemoryWorker.cjs', () => ({filename}));
     // Prune existing records even if the developer never reopens the panel.
     if (existsSync(filename)) worker.request('prune').catch(() => {});
-    return createCodingMemory(worker, services);
+    activeMemory = createCodingMemory(worker, services);
+    return activeMemory;
 }
 export function draftMemoryScope(scope, fresh) {
     return worker.request('draft', {scope, fresh}).catch(() => null);
 }
 
 export function closeCodingMemory() {
+    activeMemory?.close();
+    activeMemory = undefined;
     const current = worker;
     worker = undefined;
     return current?.close();

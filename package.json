@@ -154,7 +154,7 @@
   },
   "license": "MIT",
   "dependencies": {
-    "@anikitenko/fdo-sdk": "1.16.1",
+    "@anikitenko/fdo-sdk": "1.17.0",
     "@anthropic-ai/sdk": "0.134.0",
     "@aws-sdk/client-bedrock": "^3.1197.0",
     "@aws-sdk/client-bedrock-runtime": "^3.1197.0",

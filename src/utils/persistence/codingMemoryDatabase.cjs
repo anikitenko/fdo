@@ -92,7 +92,10 @@ function openCodingMemoryDatabase(filename) {
                 return generation;
             }
             const current = state(scope);
-            if (operation === 'captureState') return {capture: current.enabled && current.capture || null};
+            if (operation === 'captureState') return {
+                capture: current.enabled && current.capture || null,
+                ...(token !== undefined && {current: token === current.token}),
+            };
             if (operation === 'read') {
                 const rows = current.enabled ? db.prepare(
                     'SELECT id, updated, expires, slot, payload, contribution FROM entries WHERE scope=? ORDER BY updated DESC, id'
@@ -104,8 +107,9 @@ function openCodingMemoryDatabase(filename) {
             if (current.token !== token) return 'stale';
             if (operation === 'catalog') {
                 if (!current.enabled || !current.subscriptions) return;
-                const grants = db.prepare(`SELECT scope, id, expires, contribution FROM entries INDEXED BY contributions
-                    WHERE contribution IS NOT NULL AND scope<>? AND expires>? ORDER BY expires DESC`).all(scope, now);
+                const grants = db.prepare(`SELECT e.scope, e.id, e.expires, e.contribution, w.token AS sourceToken
+                    FROM entries AS e INDEXED BY contributions JOIN workspaces w ON w.scope=e.scope
+                    WHERE e.contribution IS NOT NULL AND e.scope<>? AND w.enabled=1 AND e.expires>? ORDER BY e.expires DESC`).all(scope, now);
                 return {subscriptions: current.subscriptions, grants, now};
             }
             if (operation === 'configure') {

@@ -107,6 +107,8 @@ function notifyBoundWindows(storeKey, revision) {
         const peer = owners.get(win);
         if (!peer || cacheKey(peer.storeKey) !== key || win.isDestroyed()) continue;
         if (win.webContents.getURL() !== peer.url) continue;
+        // Host only. Retire in-flight memory inspections of this bound store.
+        win.emit?.('fdo-memory-evidence-changed');
         notifyWindow(win, payload, seen);
         notifyWindow(assistantCompanionWindow(win), payload, seen);
     }

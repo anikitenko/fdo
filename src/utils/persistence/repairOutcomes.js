@@ -3,18 +3,20 @@ import {issueSource, issueSourceSchema} from './pluginIssueLearning';
 import {regressionGraph, relatedTests} from '../plugins/validation/regressionContext';
 import {readRepair, readRepairSchema} from './readContracts';
 import {pageRepair} from './pageContract';
-import {checkedBehavior, combineEvidence, lineageSchema, validationSchema} from './evidenceLineage';
-import {observationSchema, observeFindings} from './failureGroups';
+import {observationKeys} from './evidenceIdentity';
+import {checkedBehavior, combineEvidence, evidenceGraph, lineageSchema, validationSchema} from './evidenceLineage';
+import {environment, observationSchema, observeFindings} from './failureGroups';
 import {learnedPatterns, patternSchema, timerSubstitution} from './repairPatterns';
 import {createHash} from 'node:crypto';
 import {z} from 'zod';
 import {workspaceRevision as fingerprint} from '../ai/gateway/coreTasks';
-import {captureDependencies, dependencySchema} from './memoryDependencies';
+import {captureDependencies, dependencySchema, revisionLinks} from './memoryDependencies';
 import provenance from '../plugins/publishing/registryPolicy/provenance.json';
 
 const hash = value => createHash('sha256').update(JSON.stringify(value)).digest('hex');
 const digest = z.string().regex(/^[a-f0-9]{64}$/);
 const count = z.int().nonnegative();
+const sdkLabel = z.string().max(80).regex(/^\d+\.\d+\.\d+(?:[-+][a-zA-Z0-9.+-]+)?$/);
 export const outcomeFiles = z.array(z.strictObject({path: z.string().startsWith('/').max(4096), content: z.string()})).max(4096)
     .refine(items => new Set(items.map(item => item.path)).size === items.length);
 const testKey = file => hash([file.path, file.content]);
@@ -48,6 +50,11 @@ export const outcomeSchema = z.strictObject({
     }))}).optional(),
     lineage: lineageSchema.optional(), validations: validationSchema.optional(),
     observation: observationSchema.optional(),
+    evolution: z.strictObject({
+        version: z.literal(1), environment: digest, manifest: digest, assistant: digest.optional(),
+        sdkVersion: sdkLabel.optional(),
+        retryOf: z.strictObject({id: z.uuid(), revision: z.int().positive()}).optional(),
+    }).optional(),
     readRepair: readRepairSchema.optional(),
     pagination: z.literal(true).optional(), timerSubstitution: z.boolean().optional(),
     dependencies: dependencySchema.optional(), patterns: z.array(patternSchema).max(8).optional(),
@@ -92,13 +99,13 @@ function accepted(data, entries, services, trace, receipt) {
     const entry = siblings.find(item => current(item).outcome.candidate === candidate);
     if (entry && (!active(entry) || current(entry).outcome.applied || current(entry).outcome.claim === 'stale')) return;
 
-    const previous = siblings.map(e => current(e).outcome.lineage);
-    const lineage = trace && combineEvidence([trace, ...previous]);
-    if (entry) {
-        const prior = current(entry).outcome;
-        return {entry, outcome: prior.lineage && lineage ?
-            {...prior, lineage: combineEvidence([prior.lineage, lineage])} : prior};
-    }
+    // A → B → A must retain what B used, even if A arrives again without
+    // a receipt. Keep the original origin first on reacceptance.
+    const prior = entry && current(entry).outcome;
+    const receipts = [trace, ...siblings.filter(e => e !== entry).map(e => current(e).outcome.lineage)];
+    if (prior) receipts.unshift(prior.lineage);
+    const lineage = combineEvidence(receipts);
+    if (entry) return {entry, outcome: lineage ? {...prior, lineage} : prior};
     const initial = services.publish(before);
     const remaining = services.publish(after);
     // Describe only differences the registry actually observed. Never copy
@@ -122,14 +129,24 @@ function accepted(data, entries, services, trace, receipt) {
     // Only the live issue projection may classify a linked repair.
     // Never derive independent lessons that survive reopening its source.
     const patterns = issue ? [] : learnedPatterns(before, after, changes.map(file => file.path));
-    const sdk = services.sdk(after);
+    const {fingerprint: sdk, sdkVersion} = services.sdkIdentity?.(after) ?? {fingerprint: services.sdk(after)};
     const proof = !issue && readRepair(before, changes, sdk);
     const testFiles = data.protectedTests ? relatedTests({graph:regressionGraph(before),
         targets:changes.map(file => file.path)}).map(row => row.file) : [];
     const lesson=issue && data.protectedTests && data.scoped && receipt?.proof?.(data);
+    const verifiedRepair = lesson && lesson.before === baseline && lesson.after === candidate && dependencies.complete &&
+        lesson.generation?.skills === hash(dependencies.skills) ? lesson : undefined;
+    // Keep the immediate link. Flattening a verified replay to its oldest
+    // experiment would bypass withdrawal of intermediate proofs.
+    const aliases = new Set(observationKeys({lineage, verifiedRepair}));
+    const previousObservation = entries.find(other => observationKeys(current(other).outcome)
+        .some(key => aliases.has(key))) || entries.find(other => current(other).outcome?.task === task);
+    const retryOf = previousObservation && {id: previousObservation.id, revision: current(previousObservation).revision};
     const outcome = {
-        ...(lesson && lesson.before===baseline && lesson.after===candidate && dependencies.complete &&
-            lesson.generation?.skills===hash(dependencies.skills) && {verifiedRepair:lesson}),
+        evolution: {version: 1, environment: environment(before), ...(data.assistantId && {assistant: hash(data.assistantId)}),
+            ...(sdk && sdkLabel.safeParse(sdkVersion).success && {sdkVersion}),
+            manifest: hash(before.find(f => f.path === '/package.json')?.content ?? null), retryOf},
+        ...(verifiedRepair && {verifiedRepair}),
         ...(issue && {issue}),
         ...(testFiles.length && {regression: {owners:changes.map(file => hash(file.path)),
             tests:testFiles.map(file => ({file:hash(file.path), version:testKey(file)}))}}),
@@ -193,7 +210,10 @@ export function regressionHints(state, {targets, tests}, verified = new Set()) {
     if (!state.enabled || !state.capture || state.error) return {};
     const owners = new Set(targets.map(hash));
     const currentTests = new Map(tests.map(file => [testKey(file), file.path]));
+    const graph = evidenceGraph(state.entries, {capacity: state.capacity, derived: revisionLinks(state.entries),
+        currentIssue: parent => verified.has(parent.id)});
     const hints = {};
+    const counted = new Map();
     for (const entry of state.entries) {
         const outcome = current(entry).outcome;
         if (!active(entry) || !outcome?.checked || outcome.reversal || outcome.claim === 'stale'
@@ -204,6 +224,14 @@ export function regressionHints(state, {targets, tests}, verified = new Set()) {
             const passed = (!outcome.issue || verified.has(entry.id)) && outcome.applied && !outcome.rejected && outcome.checks.tests === 'passed' && test.passed;
             const failed = outcome.rejected && outcome.checks.tests === 'failed' && test.passed === false;
             if (!passed && !failed) continue;
+            if (passed ? !graph.available(entry) || outcome.dependencies?.version !== 2 || !outcome.dependencies.complete
+                : !graph.availableCounterexample(entry)) continue;
+            // Opposing outcomes remain visible even within one task.
+            const key = test.version + (passed ? '/pass' : '/fail');
+            if (!counted.has(key)) counted.set(key, new Set());
+            const identity = graph.component(entry);
+            if (counted.get(key).has(identity)) continue;
+            counted.get(key).add(identity);
             const hint = hints[path] ||= {passes:0, failures:0};
             hint[passed ? 'passes' : 'failures']++;
         }

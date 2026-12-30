@@ -8,6 +8,9 @@ import {gatewayTasks} from '../utils/ai/gateway/aiGateway';
 import {repairOwner} from '../utils/ai/gateway/repairTasks';
 import {boundEvidenceRevision} from './pluginIssueEvidence';
 import {app, BrowserWindow, ipcMain} from 'electron';
+import path from 'node:path';
+import {getHostPluginNodeModulesPath} from '../utils/plugins/runtime/pluginRuntimeBundle';
+import {installedSdkKnowledgeIdentity} from '../utils/sdk/installedAuthoringContracts';
 import {createHash} from 'node:crypto';
 import {AiCodingAgentChannels} from './channels';
 import {editorSender} from './workspaceGit';
@@ -29,7 +32,7 @@ export function editorContextAccess(event) {
     const owner = owners.get(win);
     const version = owner?.version;
     const sourceVersion=owner?.sourceVersion;
-    const current = () => !!owner && !win.isDestroyed() && owner.version === version
+    const current = () => !!owner && owners.get(win) === owner && !win.isDestroyed() && owner.version === version
         && editorSender(event, win, editorEntry) && event.senderFrame.url === owner.url;
     if (!current()) return;
     const workspace='sandbox_'+owner?.id;
@@ -38,7 +41,7 @@ export function editorContextAccess(event) {
         const skills = assigned(assistantId);
         if (skills) return {skills:revisionOf(skillRevisions(skills)), owner:revisionOf([assistantId,capture])};
     }
-    return {owner, current, generation, async remember(task,before,proposal,assistantId,assisted,capture) {
+    return {owner, current, currentSource: () => owner.sourceVersion === sourceVersion, generation, async remember(task,before,proposal,assistantId,assisted,capture) {
         if (!capture || !current() || task.workspace!==workspace || !assistantId) return;
         const {repair}=task;
         const scope=await owner.scope;
@@ -75,9 +78,27 @@ export function editorContextAccess(event) {
     }};
 }
 
+// Clear only derived displays. Peer edits do not change the receiving
+// editor's permissions, cancel its unrelated work or open another read.
+function notifyInspection(win, owner) {
+    if (owners.get(win) === owner && !win.isDestroyed() && win.webContents.getURL() === owner.url)
+        win.webContents.send(AiCodingAgentChannels.MEMORY_CHANGED, 'inspection');
+}
+
+function invalidatePeerViews(win, id, scope) {
+    for (const other of BrowserWindow.getAllWindows()) {
+        const peer = owners.get(other);
+        if (other === win || peer?.id !== id || other.isDestroyed()) continue;
+        if (peer.key === scope) notifyInspection(other, peer);
+        // Coalesce pending notifications until the exact key is known.
+        else if (peer.key === undefined) (peer.pendingViews ??= new Set()).add(scope);
+    }
+}
+
 // Bind once at window creation. The renderer cannot select a plugin by
 // supplying a different name, navigating its hash or passing a workspace ID.
 export function bindCodingMemory(win, url, plugin, fresh = false) {
+    owners.get(win)?.unbind();
     const id = plugin ? plugin.id : win.__fdoPluginId;
     if (!id || typeof id !== 'string' || (plugin && !plugin.home)) return;
     const hash = parts => createHash('sha256').update(JSON.stringify(parts)).digest('hex');
@@ -85,8 +106,46 @@ export function bindCodingMemory(win, url, plugin, fresh = false) {
         ? plugin.editorWorkspaceId || hash(['installed', id, plugin.home])
         : draftMemoryScope(hash(['sandbox', id]), fresh);
     const scope = Promise.resolve(generation).then(key => key && hash(['editor', id, key]));
-    win.once?.('closed',()=>scope.then(key=>{ if (key) memory?.invalidate?.(key); }).catch(()=>{}));
-    owners.set(win, {id, generation, scope, proofs:new Map(),sourceVersion:0,journal: evidenceJournal(), version: 0, url: new URL(url).href});
+    const contents = win.webContents;
+    const owner = {id, generation, scope, proofs:new Map(),sourceVersion:0,journal: evidenceJournal(), version: 0, url: new URL(url).href};
+    scope.then(key => {
+        owner.key = key;
+        if (key && owner.pendingViews?.has(key)) notifyInspection(win, owner);
+        delete owner.pendingViews;
+    });
+    function invalidate(drop) {
+        const cancel = key => {
+            if (!key) return;
+            if (drop) {
+                memory?.invalidate(key);
+                invalidatePeerViews(win, id, key);
+            }
+            else memory?.cancelInspections(key);
+        };
+        if (owner.key) cancel(owner.key);
+        else scope.then(cancel);
+    }
+    const changed = () => invalidate(false);
+    // The companion is a portal of this editor. Its own frame never gains
+    // authority. Detach/redock must retire reads from the old surface.
+    const detach = (child, details) => {
+        if (details.frameName !== 'fdo-ai-assistant') return;
+        changed();
+        child.once('closed', () => { if (owners.get(win) === owner) changed(); });
+    };
+    owner.unbind = () => {
+        owners.delete(win);
+        delete owner.pendingViews;
+        memory?.cancelReservations(owner);
+        invalidate(true);
+        win.removeListener?.('closed', owner.unbind);
+        win.removeListener?.('fdo-memory-evidence-changed', changed);
+        contents.removeListener?.('did-create-window', detach);
+    };
+    owners.set(win, owner);
+    win.once?.('closed', owner.unbind);
+    win.on?.('fdo-memory-evidence-changed', changed);
+    contents.on?.('did-create-window', detach);
 }
 
 // Only a bound editor can carry its opaque workspace ID into a host registration.
@@ -107,32 +166,71 @@ function assigned(assistantId) {
     } catch { return null; }
 }
 
+// Use the same opaque assistant identity as the protected repair. The
+// originating assistant and its assignments never enter a recipient prompt.
+function assignmentSnapshot() {
+    const {settings} = require('../utils/persistence/store');
+    const catalog = structuredClone(settings.get('ai.codexSkills', []));
+    const ids = new Map();
+    for (const skill of catalog) {
+        if (!skill.enabled) continue;
+        for (const id of skill.assistantIds) ids.set(revisionOf(id), id);
+    }
+    return key => ids.has(key) ? skillRevisions(selectedCodexSkills(catalog, ids.get(key))) : [];
+}
+
+// Snapshot byte identity, not a cached validator verdict. The projection
+// itself validates the selected files against the live SDK and assignments.
+function inspectionEnvironment() {
+    const root = path.join(getHostPluginNodeModulesPath(), '@anikitenko/fdo-sdk');
+    const sdk = installedSdkKnowledgeIdentity(root, path.join(root, 'dist'));
+    const assignments = assignmentSnapshot();
+    return ids => revisionOf([sdk, [...ids].map(id => assignments(revisionOf(id)))]);
+}
+
 export function registerCodingMemory(entry, directory) {
     editorEntry = entry;
+    function sdkIdentity(files) {
+        try {
+            const {fingerprint, sdkVersion} = createInstalledSdkValidator(files).capabilities;
+            return {fingerprint, sdkVersion};
+        } catch { return {fingerprint: null}; }
+    }
     const services = {
         validator: createInstalledSdkValidator,
         publish: checkPublishingWorkspace,
         host: () => app.getVersion(),
         skills: assigned,
-        sdk: files => {
-            try { return createInstalledSdkValidator(files).capabilities.fingerprint; }
-            catch { return null; }
-        },
+        assignmentMatches: (key, expected) => revisionOf(assignmentSnapshot()(key)) === revisionOf(expected),
+        sdkIdentity,
+        sdk: files => sdkIdentity(files).fingerprint,
     };
-    memory = openCodingMemory(directory, services);
+    const session = openCodingMemory(directory, services);
+    memory = session;
     ipcMain.handle(AiCodingAgentChannels.MEMORY, async (event, command) => {
         const win = BrowserWindow.fromWebContents(event.sender);
         const owner = owners.get(win);
-        const allowed = () => owner && !win.isDestroyed() && editorSender(event, win, entry)
+        const allowed = () => owner && owners.get(win) === owner && memory === session && !win.isDestroyed() && editorSender(event, win, entry)
             && event.senderFrame.url === owner.url;
         const denied = {error: 'Open this workspace in its desktop editor to manage memory.'};
         if (!allowed()) return denied;
-        const scope = await owner.scope;
+        const generation=owner.sourceVersion;
+        const version=owner.version;
+        const reservation = !owner.key && session.reserveInspection(owner, command?.op);
+        let scope;
+        try {
+            scope = owner.key || await owner.scope;
+        } finally {
+            if (reservation) session.releaseReservation(reservation);
+        }
         if (!scope) return {error: 'Local memory is unavailable. Reopen the editor to retry.'};
         if (!allowed()) return denied;
+        if (reservation && reservation.retired.has(scope))
+            return {error:'Memory changed in another operation. Reload before editing.'};
         if (command?.op === 'sourceChanged' || command?.op==='lessonSourceChanged') {
             owner.sourceVersion++;
             memory.invalidate?.(scope);
+            invalidatePeerViews(win, owner.id, scope);
             if (command.op==='lessonSourceChanged') return {};
             owner.version++;
             return {};
@@ -172,7 +270,7 @@ export function registerCodingMemory(entry, directory) {
         receipt.issues = () => allowed() ? boundPluginIssues(win)?.issues : undefined;
         receipt.evidence = id => allowed() ? boundEvidenceRevision(win, id) : undefined;
         const workspace='sandbox_'+owner.id;
-        const generation=owner.sourceVersion;
+        receipt.current = () => allowed() && generation === owner.sourceVersion && version === owner.version;
         const policy=Array.isArray(command?.repairPolicy) ? revisionOf(command.repairPolicy) : undefined;
         // Resolve the live source task at acceptance and on every later
         // validity check. A replaced or retired task cannot lend its proof.
@@ -199,6 +297,25 @@ export function registerCodingMemory(entry, directory) {
         receipt.independent=outcome=>withRepair(outcome.issue.attempt,(context,repair)=>
             repair.verification===outcome.verifiedRepair?.tests && currentLessonReceipt(app.getPath('userData'),context,outcome,policy));
         receipt.watch=outcome=>()=>receipt.independent(outcome);
+        const inspection = session.inspect(scope, command?.op, reservation);
+        if (inspection) {
+            try {
+                const before = inspectionEnvironment();
+                receipt.inspection = inspection;
+                const result = await session(scope, command, receipt);
+                const after = inspectionEnvironment();
+                if (before(inspection.assistants) !== after(inspection.assistants) ||
+                    !receipt.current() || !inspection.current())
+                    return {error:'Memory changed in another operation. Reload before editing.'};
+                inspection.observe?.();
+                return result;
+            } catch {
+                return {error:'Current memory evidence is unavailable. Reload before editing.'};
+            } finally {
+                delete receipt.inspection;
+                inspection.release();
+            }
+        }
         const result = await memory(scope, command, receipt);
         if (result.changed || (command?.op !== 'read' && result.token && result.token !== command?.token)) {
             // Invalidate other open views without broadcasting IDs, notes or evidence.

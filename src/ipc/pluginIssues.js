@@ -133,6 +133,8 @@ function notifyBoundWindows(storeKey, revision) {
         const peer = owners.get(win);
         if (!peer || cacheKey(peer.storeKey) !== key || win.isDestroyed()) continue;
         if (win.webContents.getURL() !== peer.url) continue;
+        // Host only. Retire in-flight memory inspections of this bound store.
+        win.emit?.('fdo-memory-evidence-changed');
         notifyWindow(win, payload, seen);
         // The detached assistant is a companion of the bound editor. Coding
         // memory still authorizes only the editor frame; notify the companion

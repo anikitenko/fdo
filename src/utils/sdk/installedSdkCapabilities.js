@@ -1,36 +1,47 @@
+import {knowledgeIdentity} from './sdkKnowledgeContract';
 import fs from 'node:fs';
 import path from 'node:path';
 import {createHash} from 'node:crypto';
+import {sdkFile, sdkDeclarations, sdkManifest, sdkTargets} from './sdkProvenance';
+import {declarationExports} from './sdkDeclarationExports';
+import {runtimeNames} from './sdkRuntimeExports';
 import {loadTypeScriptRuntime} from './typeScriptRuntime';
+import {readInstalledAuthoringApi} from './installedAuthoringContracts';
 import {readRegistrationDecoratorContract} from './installedRegistrationDecorators';
-export function installedSdkCapabilities(requireSdk, sdk, {methodSignatures = new Map()} = {}) {
+export function installedSdkCapabilities(requireSdk, sdk, {methodSignatures = new Map(), packageRoot} = {}) {
     const entry = requireSdk.resolve('@anikitenko/fdo-sdk');
-    const root = path.dirname(path.dirname(entry));
-    const manifest = JSON.parse(fs.readFileSync(path.join(root, 'package.json'), 'utf8'));
+    const root = packageRoot ?? fs.realpathSync(path.dirname(path.dirname(entry)));
+    const manifest = sdkManifest(root);
     const ts = requireSdk('typescript/ast');
     const {API, SymbolFlags, nativeBinary, createFileSystem} = loadTypeScriptRuntime(requireSdk);
     const classes = new Map();
     const signatures = methodSignatures;
     const hash = createHash('sha256');
-    hash.update(fs.readFileSync(entry));
+    // Older inventories did not prove final exports or transitive provenance.
+    // Keep the existing digest shape and serialized capability interface.
+    hash.update('fdo-installed-sdk/v3');
+    hash.update(knowledgeIdentity(root));
+    const stamp = (name, bytes) => {
+        const digest = createHash('sha256').update(bytes).digest('hex');
+        hash.update(JSON.stringify([name, digest]));
+        return digest;
+    };
+    const main = sdkFile(root, entry);
+    if (main) stamp('main', fs.readFileSync(main));
+    else hash.update('backend unavailable');
     hash.update(JSON.stringify(manifest));
     for (const file of ['dom-authoring-contract.json', 'dom-authoring-contract.schema.json', 'ui-components.json', 'ui-components.schema.json', 'ui-previews.json', 'ui-previews.schema.json']) {
-        const artifact = path.join(root, 'dist', file);
-        if (fs.existsSync(artifact)) {hash.update(file); hash.update(fs.readFileSync(artifact));}
+        const artifact = sdkFile(root, 'dist/' + file);
+        if (artifact) {hash.update(file); hash.update(fs.readFileSync(artifact));}
     }
-    const declarations = path.join(root, 'dist', '@types');
-    const declarationFiles = [];
-    const collect = dir => {
-        for (const name of fs.readdirSync(dir).sort()) {
-            const target = path.join(dir, name);
-            if (fs.statSync(target).isDirectory()) collect(target);
-            else if (name.endsWith('.d.ts')) declarationFiles.push(target);
-        }
-    };
-    collect(declarations);
+    const declarationFiles = sdkDeclarations(root);
     const configPath = path.join(root, '__fdo_capabilities_tsconfig.json');
     const config = JSON.stringify({files: declarationFiles, compilerOptions: {noLib: true, types: [], skipLibCheck: true}});
-    const sources = declarationFiles.map(file => [file, fs.readFileSync(file, 'utf8')]);
+    const sources = declarationFiles.map(file => {
+        const bytes = fs.readFileSync(file);
+        stamp(path.relative(root, file).split(path.sep).join('/'), bytes);
+        return [file, bytes.toString('utf8')];
+    });
     const fileSystem = createFileSystem([...sources, [configPath, config]]);
     const compilerApi = new API({cwd:root, tsserverPath:nativeBinary, runExternalCode:false});
     let snapshot;
@@ -40,8 +51,7 @@ export function installedSdkCapabilities(requireSdk, sdk, {methodSignatures = ne
         if (!project) throw new Error('TypeScript did not create an SDK inventory project');
         const program = project.program;
 
-        for (const [target, text] of sources) {
-            hash.update(path.relative(root, target)); hash.update(text);
+        for (const [target] of sources) {
             const ast = program.getSourceFile(target);
             ast.forEachChild(node => {
                 if (!ts.isClassDeclaration(node) || !node.name) return;
@@ -83,17 +93,69 @@ export function installedSdkCapabilities(requireSdk, sdk, {methodSignatures = ne
                 .sort((a, b) => a.name.localeCompare(b.name));
             return {name, methods: [...new Set(classes.has(name) ? declaredMethods(name) : methods)].sort(), properties};
         });
+        const declaredExports = declarationExports(ts, project, SymbolFlags, declarationFiles);
         const typesEntry = path.join(root, manifest.types || 'dist/@types/index.d.ts');
-        const checker = project.checker;
-        const moduleSymbol = checker.getSymbolAtLocation(program.getSourceFile(typesEntry));
-        const typeExports = moduleSymbol ? checker.getExportsOfModule(moduleSymbol).filter(symbol => {
-            const target = symbol.flags & SymbolFlags.Alias ? checker.getAliasedSymbol(symbol) : symbol;
-            return (target.flags & SymbolFlags.Type) && !(target.flags & SymbolFlags.Value);
-        }).map(symbol => symbol.name).sort() : [];
-        return {typeExports, schemaVersion: 1, sdkVersion: manifest.version, fingerprint: hash.digest('hex'), api,
-            registrationDecorators:readRegistrationDecoratorContract(requireSdk,Object.getOwnPropertyNames(sdk)),
+        const declared = declaredExports(typesEntry);
+        const typeExports = [...declared].filter(([, flags]) => flags.type && !flags.runtime)
+            .map(([name]) => name).sort();
+        const capabilities = {typeExports, schemaVersion: 1, sdkVersion: manifest.version, fingerprint: '', api,
+            registrationDecorators:readRegistrationDecoratorContract(requireSdk, Object.getOwnPropertyNames(sdk), root),
             workspace: {paths: 'virtual absolute paths only', writes: 'approved plan or diagnostic repair scope'},
             permissions: 'Determined by the host runtime; this inventory grants none.'};
+        // Host-only evidence. Never execute the frontend bundle or append
+        // the SDK export inventory to serialized capability prompts.
+        const authoring = readInstalledAuthoringApi(requireSdk, root, manifest, file => {
+            if (file.status === 'read') stamp(file.path, file.content);
+            else hash.update(file.status);
+        });
+        hash.update(authoring.status);
+        if (authoring.status !== 'absent' || manifest.name === '@anikitenko/fdo-sdk') {
+            const publishedFile = name => typeof name === 'string' && /^dist\/[\w@./-]+$/.test(name) &&
+                name.split('/').every(part => part && !['..', '.', 'node_modules'].includes(part));
+            const runtime = (name, format) => {
+                const file = sdkFile(root, name);
+                if (!file) {
+                    hash.update(JSON.stringify([name, format, 'unavailable']));
+                    return;
+                }
+                const bytes = fs.readFileSync(file);
+                return runtimeNames(format, bytes, stamp([name, format], bytes));
+            };
+            const exports = authoring.status === 'supported' && authoring.data.entrypoints;
+            const entrypoints = Array.isArray(exports) ? exports.flatMap(item => {
+                if (!['@anikitenko/fdo-sdk', '@anikitenko/fdo-sdk/ui'].includes(item?.specifier) ||
+                    !publishedFile(item.dtsPath) || !Array.isArray(item.runtimeExportNames) ||
+                    !Array.isArray(item.typeOnlyExportNames) ||
+                    !publishedFile(item.jsPaths?.import) || !publishedFile(item.jsPaths?.require)) return [];
+                const key = item.specifier === '@anikitenko/fdo-sdk' ? '.' : './ui';
+                const published = sdkTargets(manifest.exports?.[key]);
+                hash.update(JSON.stringify([key, published]));
+                const file = path.join(root, item.dtsPath);
+                if (item.exportKey !== key || published?.types !== './' + item.dtsPath ||
+                    published.import !== './' + item.jsPaths.import || published.require !== './' + item.jsPaths.require ||
+                    !declarationFiles.includes(file) ||
+                    (key === '.' && main !== path.join(root, item.jsPaths.require))) return [];
+                const esm = runtime(item.jsPaths.import, 'import');
+                const cjs = runtime(item.jsPaths.require, 'require');
+                if (!esm || !cjs) return [];
+                // The host loader can retain an older package resolution.
+                // A disagreement with the fresh ordered manifest is unsafe.
+                if (packageRoot) {
+                    try {
+                        if (requireSdk.resolve(item.specifier) !== path.join(root, item.jsPaths.require)) return [];
+                    } catch { return []; }
+                }
+                const flags = file === typesEntry ? declared : declaredExports(file);
+                return [{specifier: item.specifier,
+                    runtimeExportNames: item.runtimeExportNames.filter(name => flags.get(name)?.runtime &&
+                        esm.has(name) && cjs.has(name) && (key !== '.' || Object.hasOwn(sdk, name))),
+                    typeOnlyExportNames: item.typeOnlyExportNames.filter(name => flags.get(name)?.type)}];
+            }) : [];
+            hash.update(JSON.stringify(entrypoints));
+            Object.defineProperty(capabilities, 'entrypoints', {value: entrypoints});
+        }
+        capabilities.fingerprint = hash.digest('hex');
+        return capabilities;
     } finally {snapshot?.dispose(); compilerApi.close();}
 }
 export {readSkillFingerprint, stampSkillFingerprint} from './pluginGuideFingerprint';

@@ -3,8 +3,8 @@ import {parse} from '@babel/parser';
 import traverseModule from '@babel/traverse';
 import {z} from 'zod';
 import {publishingIntent, publishingOwner} from '../../components/editor/utils/publishingIntent';
-import {evidenceSummary} from './evidenceLineage';
-import {dependencyIndex} from './memoryDependencies';
+import {evidenceGraph} from './evidenceLineage';
+import {environmentFile, dependencyIndex} from './memoryDependencies';
 
 const traverse = traverseModule.default || traverseModule;
 const hash = value => createHash('sha256').update(JSON.stringify(value)).digest('hex');
@@ -22,8 +22,8 @@ export const observationSchema = z.strictObject({
 });
 export const attribution = z.enum(['split', 'wrong', 'automatic']);
 
-function environment(files) {
-    return hash(files.filter(f => /(?:^|\/)(?:[^/]*lock[^/]*|tsconfig[^/]*\.json|\.fdoignore)$/.test(f.path))
+export function environment(files) {
+    return hash(files.filter(f => environmentFile(f) || f.path === '/package.json')
         .map(f => hash([f.path, f.content])).sort());
 }
 
@@ -78,6 +78,13 @@ function reference(entry) {
     })};
 }
 
+function summarize(graph, group, members, counterexamples) {
+    const cases = members.map(reference).sort((a, b) => a.id.localeCompare(b.id));
+    const evidence = graph.summary(members);
+    return {...group, cases, counterexamples, discoveries: evidence.roots.length, revision: hash([group, cases, counterexamples]),
+        occurrences: new Set(members.map(e => last(e).outcome.task)).size};
+}
+
 // A failed suite has no stable assertion identity. Keep it inspectable as an
 // individual observation, never a transferable claim about a technique.
 export function failureGroups(entries) {
@@ -98,20 +105,18 @@ export function failureGroups(entries) {
             sdk: o.sdk, policy: o.policy, members: []});
         groups.get(key).members.push(entry);
     }
+    const graph = evidenceGraph(entries, {historical: true});
     return [...groups.values()].map(({members, ...group}) => {
-        const cases = members.map(reference).sort((a, b) => a.id.localeCompare(b.id));
         const counterexamples = successes.filter(e => last(e).outcome.observation.before === code(group.operation))
             .map(e => ({...reference(e), changed: conditions(last(e).outcome) !== conditions(last(members[0]).outcome)}))
             .sort((a, b) => a.id.localeCompare(b.id));
-        const evidence = evidenceSummary(entries, members);
-        return {...group, cases, counterexamples, discoveries: evidence.roots.length, revision: hash([group, cases, counterexamples]),
-            occurrences: new Set(members.map(e => last(e).outcome.task)).size};
+        return summarize(graph, group, members, counterexamples);
     });
 }
 
-// Attach only to the local inspector. This cannot add a prompt item, change
-// ranking or authorize another attempt.
-export function matchingFailures({state, files, intent, targets, host, sdk, skills, capabilities, publish}, policy) {
+// A match takes precedence over library fallback in codingContext. Keep
+// unresolved ancestry in local history, but never give it that precedence.
+export function matchingFailures({state, files, intent, targets, host, sdk, skills, capabilities, publish, now}, policy) {
     if (!state?.enabled || state.error || !state.failures?.length || !targets.length || !publishingIntent(intent)) return [];
     const errors = publish(files).errors;
     const operation = identify(files, errors, targets);
@@ -119,11 +124,23 @@ export function matchingFailures({state, files, intent, targets, host, sdk, skil
     const owner = hash(publishingOwner(errors.find(error => targets.includes(publishingOwner(error)))));
     const index = dependencyIndex({files, targets, skills, capabilities});
     const stamp = environment(files);
-    return state.failures.filter(group => group.operation === operation && group.host === host &&
-        group.sdk === sdk && group.policy === policy && group.cases.every(ref => {
-            const o = last(state.entries.find(e => e.id === ref.id)).outcome;
+    const graph = evidenceGraph(state.entries, {capacity: state.capacity, now});
+    const matches = [];
+    for (const {cases, counterexamples, revision, discoveries, occurrences, ...group} of state.failures) {
+        if (group.operation !== operation || group.host !== host || group.sdk !== sdk || group.policy !== policy) continue;
+        const members = [];
+        for (const ref of cases) {
+            const entry = graph.live.get(ref.id);
+            if (!entry || last(entry).revision !== ref.revision || !graph.available(entry)) continue;
+            const o = last(entry).outcome;
+            if (o?.observation?.environment !== stamp || !o.dependencies?.complete ||
+                !index.sameSkills(o.dependencies.skills)) continue;
+            // The current diagnostic independently identifies this owner.
+            // All other source, guide, test and SDK dependencies stay pinned.
             const sources = o.dependencies.sources.filter(source => source.key !== owner);
-            return o.observation.environment === stamp && index.sameSkills(o.dependencies.skills) &&
-                !index.check({...o.dependencies, sources});
-        }));
+            if (!index.check({...o.dependencies, sources})) members.push(entry);
+        }
+        if (members.length) matches.push(summarize(graph, group, members, counterexamples));
+    }
+    return matches;
 }

@@ -166,8 +166,13 @@ contextBridge.exposeInMainWorld('electron', {
             ipcRenderer.on(AiCodingAgentChannels.NATIVE_THEME_CHANGED, listener);
             return () => ipcRenderer.removeListener(AiCodingAgentChannels.NATIVE_THEME_CHANGED, listener);
         },
+        onMemoryInspectionInvalidated: callback => {
+            const listener = (_event, change) => { if (change === 'inspection') callback(); };
+            ipcRenderer.on(AiCodingAgentChannels.MEMORY_CHANGED, listener);
+            return () => ipcRenderer.removeListener(AiCodingAgentChannels.MEMORY_CHANGED, listener);
+        },
         onMemoryChanged: callback => {
-            const listener = () => callback();
+            const listener = (_event, change) => { if (change !== 'inspection') callback(); };
             ipcRenderer.on(AiCodingAgentChannels.MEMORY_CHANGED, listener);
             return () => ipcRenderer.removeListener(AiCodingAgentChannels.MEMORY_CHANGED, listener);
         },
