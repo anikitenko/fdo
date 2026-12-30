@@ -1,4 +1,5 @@
 import {lessonDecision,lessonReview} from '../ai/gateway/verifiedLessons';
+import {discoveryState} from './improvementReview';
 import {memoryEvolution} from './memoryEvolution';
 import {issueLearning} from './pluginIssueLearning';
 import {engineeringLibrary, libraryCommands, libraryView} from './engineeringLibrary';
@@ -104,8 +105,8 @@ function append(entry, source, status = 'curated', restoredFrom, capture = false
 export function createCodingMemory(client, services) {
     const skipped = new Map();
     const library = engineeringLibrary(client, services, read);
-    async function read(scope, grant) {
-        const {rows, subscriptions, policy, now, ...state} = await client.request('read', {scope});
+    async function read(scope, grant, discovery = false) {
+        const {rows, subscriptions, policy, now, discovery:protectedReview, ...state} = await client.request('read', {scope});
         try {
             // Only host-side eligibility checks may reopen a published source.
             // Pin the encrypted contribution as well as the source token. A
@@ -114,6 +115,11 @@ export function createCodingMemory(client, services) {
                 const row = rows.find(item => item.id === grant.id);
                 if (!row?.contribution || state.token !== grant.sourceToken ||
                     !Buffer.from(row.contribution).equals(grant.contribution)) return;
+            }
+            if (discovery && state.enabled && state.capture) {
+                const local = protectedReview && discoveryState.parse(decryptDiagnostic(protectedReview));
+                state.discovery = local?.scope === scope && local.capture === state.capture ? local :
+                    {version:1, scope, capture:state.capture, threshold:3, sharing:false, decisions:[]};
             }
             const entries = rows.map(row => decode(scope, row));
             const rules = policy ? retention.parse(decryptDiagnostic(policy)) : defaults;
@@ -158,7 +164,7 @@ export function createCodingMemory(client, services) {
         const data = parsed.data;
         const {op, token, id} = data;
         if (isInspection(op)) {
-            const state = await read(scope);
+            const state = await read(scope, undefined, op === 'memoryEvolution');
             // Recheck the worker snapshot after queued reads, including any
             // expiry pruning. A renderer cannot supply these comparison keys.
             if (receipt?.inspection && state.enabled && state.capture) {
@@ -167,8 +173,11 @@ export function createCodingMemory(client, services) {
                     !receipt.inspection.bind(state, data.assistantId) || !receipt.current()) return {error:conflict};
             }
             if (op === 'memoryEvolution') {
-                const context = {...data, services, receipt, policy:registryPolicyRevision};
-                return memoryEvolution(state, context);
+                const threshold = data.threshold ?? state.discovery?.threshold ?? 3;
+                const context = {...data, threshold, services, receipt, policy:registryPolicyRevision};
+                if (receipt?.inspection && !state.error) receipt.inspection.discovery = state.discovery;
+                const projection = memoryEvolution(state, context);
+                return {...projection, threshold, token:state.token, sharing:!!state.discovery?.sharing && !state.error};
             }
             const projection = issueLearning(state, {services, receipt, policy:registryPolicyRevision,
                 files:data.files, assistantId:data.assistantId});
@@ -347,6 +356,7 @@ export function createCodingMemory(client, services) {
         return request;
     }
     function cancelInspections(scope) {
+        services?.retireDiscovery?.(scope);
         inspections.delete(scope);
         for (const request of resolving) request.retired.add(scope);
     }
@@ -418,6 +428,20 @@ export function createCodingMemory(client, services) {
             }
         }
         return result;
+    };
+    // Only the host can pass a newly constructed review document. The
+    // worker compares the token and deadline before committing it in place.
+    access.saveDiscovery = async (scope, token, document, expires) => {
+        if (closed || document.scope !== scope) return {error:conflict};
+        const payload = encryptDiagnostic(discoveryState.parse(document));
+        cancelInspections(scope);
+        library.invalidate(scope, 1);
+        try {
+            const saved = await client.request('discovery', {scope,token,payload,expires});
+            return saved === 'ok' ? {changed:true} : {error:conflict};
+        } finally {
+            library.invalidate(scope, -1);
+        }
     };
     access.library = library.lookup;
     access.inspect = inspect;

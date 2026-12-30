@@ -6,7 +6,8 @@ module.exports = {
     "^.+\\.md$": "<rootDir>/tests/helpers/markdownTextTransformer.cjs",
     "^.+\\.(?:[jt]sx?|mjs)$": "babel-jest",
   },
-  transformIgnorePatterns: ["/node_modules/"],
+  // Feedback v1 ships native ESM. Its store must keep ESM exports under vm-modules.
+  transformIgnorePatterns: ["/node_modules/", "/services/feedback/store\\.mjs$"],
   testEnvironment: "jsdom",
   maxWorkers: 2,
   workerIdleMemoryLimit: "512MB",

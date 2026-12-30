@@ -1,3 +1,4 @@
+import {lessonDetails} from './lessonText';
 import {createHash} from 'node:crypto';
 import {issueLearning, memoryLookup} from './pluginIssueLearning';
 import {revisionLinks} from './memoryDependencies';
@@ -104,6 +105,7 @@ function variants(entries) {
                 sdk: o.sdk,
                 sdkVersion: o.evolution?.sdkVersion ?? null,
                 model: null,
+                diagnostic: group?.diagnostic,
                 operation: group?.operation || o.verifiedRepair.kind,
                 members: [],
                 contrary: group?.counterexamples || [],
@@ -157,12 +159,38 @@ function families(variants, reviews) {
     return groups;
 }
 
-function projectCandidates(entries, assessments, threshold, reviews) {
+function projectCandidates(entries, assessments, threshold, reviews, state) {
     const eligible = entries.filter((e) => ['confirmed', 'historical'].includes(assessments.get(e.id)?.revalidation));
     const active = new Set(eligible.map((e) => e.id));
     const graph = evidenceGraph(entries, {active});
     const candidates = [];
-    for (const [id, versions] of families(variants(entries), reviews)) {
+    const deadlines = new Map(state.capacity?.records.map(r => [r.id,r.expires]));
+    // Pruning any retained record rotates this workspace's capture. Include
+    // outside-family parents and aliases in the export deadline as well.
+    const expiry = Math.min(Number.MAX_SAFE_INTEGER, ...deadlines.values());
+    const inventory = variants(entries);
+    const pins = new Map(entries.map(e => [e.id,hash([last(e),e.attribution,e.strategy,e.lessonReview,
+        e.guides,assessments.get(e.id),deadlines.get(e.id)])]));
+    // A replay outside the family can still join two discoveries. Bind the
+    // review to the complete retained identity components before filtering.
+    const aliases = new Map();
+    for (const e of entries) {
+        const key = graph.component(e);
+        if (!aliases.has(key)) aliases.set(key, []);
+        aliases.get(key).push(e.id);
+    }
+    const component = new Map(entries.map(e => [e.id,hash(aliases.get(graph.component(e)).sort())]));
+    for (const variant of inventory) {
+        const ids = [...variant.members,...variant.contrary].map(e => e.id).sort();
+        variant.stamp = hash([variant.key,ids.map(id => [id,pins.get(id),component.get(id)])]);
+    }
+    const decisions = (state.discovery?.decisions || []).filter(d => d.variants.every((key,i) =>
+        inventory.some(v => v.key === key && v.stamp === d.stamps[i])));
+    const bridges = decisions.filter(d => d.variants.length > 1)
+        .map(d => ({...d,decision:'equivalent'}));
+    for (const [id, versions] of families(inventory, [...reviews,...bridges])) {
+        const local = decisions.find(d => d.variants.length === versions.length &&
+            versions.every(v => d.variants.includes(v.key)));
         const members = versions.flatMap((v) => v.members);
         const cases = members.map(ref);
         const supporting = members.filter((e) => active.has(e.id) && !outcome(e).verifiedRepair?.assisted);
@@ -173,7 +201,13 @@ function projectCandidates(entries, assessments, threshold, reviews) {
                 .filter((e) => !supporting.includes(e))
                 .map((e) => ({...ref(e), reason: active.has(e.id) ? 'assisted' : assessments.get(e.id).reason})),
         ];
-        const contrary = [...new Map(versions.flatMap((v) => v.contrary).map((r) => [r.id, r])).values()].map(
+        // A success can match one member of a reviewed bridge and be
+        // historical context only for its other versions.
+        const successes = new Map();
+        for (const row of versions.flatMap(v => v.contrary)) {
+            if (!row.changed || !successes.has(row.id)) successes.set(row.id, row);
+        }
+        const contrary = [...successes.values()].map(
             (r) => ({...r, revalidation: assessments.get(r.id)?.revalidation}),
         );
         const validations = new Set(
@@ -184,18 +218,39 @@ function projectCandidates(entries, assessments, threshold, reviews) {
                     : [];
             }),
         );
+        const controls = contrary.filter(r => !r.changed && active.has(r.id) && graph.resolve(graph.live.get(r.id))?.size)
+            .map(r => graph.live.get(r.id));
+        const verified = supporting.filter(e => outcome(e).verifiedRepair && !unresolved.some(r => r.id === e.id));
+        const recoveries = [...new Map([...controls,...verified].map(e => [graph.component(e),ref(e)])).values()];
+        // A passing control may supply a distinct named check, never a discovery.
+        for (const v of [...summary.validations, ...graph.summary(controls).validations])
+            validations.add(hash(['behavior',v.claim,v.test]));
         const included = summary.roots.length >= threshold;
         candidates.push({
             version: 1,
             id,
             operation: versions[0].operation,
-            cause: 'unknown',
+            seed: versions[0].seed,
+            diagnostic: versions[0].diagnostic,
+            reviewed: local?.reviewed ?? false,
+            cause: local?.cause ?? 'unknown',
+            severity: local?.severity ?? 'unknown',
+            dismissed: local?.dismissed ?? false,
+            snoozeUntil: local?.snoozeUntil || 0,
+            expiry,
+            recoveries,
+            ...(verified.length && {workaround:lessonDetails(versions[0].operation).technique}),
             threshold,
             included,
-            versions: versions.map(({key, host, sdk, sdkVersion, model}) => ({key, host, sdk, sdkVersion, model})),
+            versions: versions.map(({key, stamp, host, sdk, sdkVersion, model, members}) =>
+                ({key, stamp, host, sdk, sdkVersion, model, cases:members.map(ref)})),
             occurrences: new Set(members.map((e) => outcome(e).task)).size,
             cases,
             roots: summary.roots,
+            rootChecks: Object.fromEntries(summary.roots.map(({id}) => {
+                const proof = outcome(graph.live.get(id)).verifiedRepair;
+                return [id,proof ? [hash([proof.contract,proof.evidence,proof.tests])] : []];
+            })),
             validations: [...validations],
             contrary,
             unresolved,
@@ -259,5 +314,5 @@ export function memoryEvolution(state, context, reviews = []) {
                 : null;
         return {...ref(e), applicabilityKey, ...assessments.get(e.id)};
     });
-    return {version: 1, evaluations, candidates: projectCandidates(entries, assessments, threshold, reviews)};
+    return {version: 1, evaluations, candidates: projectCandidates(entries, assessments, threshold, reviews, state)};
 }

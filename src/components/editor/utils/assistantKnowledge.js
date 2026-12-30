@@ -2,6 +2,7 @@ export const sections = {
     map: ['Knowledge map', 'diagram-tree'],
     analytics: ['Learning analytics', 'chart'],
     inbox: ['Review inbox', 'inbox'],
+    opportunities: ['Improvement opportunities', 'lightbulb'],
     memory: ['Workspace memory', 'database'],
     history: ['Learning history', 'history'],
     patterns: ['Verified patterns', 'layers'],

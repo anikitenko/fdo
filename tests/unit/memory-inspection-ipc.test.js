@@ -10,7 +10,7 @@ import {EventEmitter} from 'node:events';
 import fs from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
-import {BrowserWindow,ipcMain} from 'electron';
+import {BrowserWindow,ipcMain,dialog} from 'electron';
 import {bindCodingMemory, editorContextAccess, registerCodingMemory} from '../../src/ipc/codingMemory';
 import {AiCodingAgentChannels} from '../../src/ipc/channels';
 import {closeCodingMemory} from '../../src/utils/persistence/codingMemory';
@@ -18,6 +18,7 @@ import * as storage from '../../src/utils/persistence/storageWorkerClient';
 import {publishingFixture} from '../helpers/publishingFixture';
 
 jest.mock('electron', () => ({
+    dialog:{showSaveDialog:jest.fn()},
     app: {getVersion: () => '1.0.0', getAppPath: () => process.cwd()},
     BrowserWindow: {fromWebContents: jest.fn(), getAllWindows: jest.fn()},
     ipcMain: {handle: jest.fn()},
@@ -310,3 +311,380 @@ test('two delayed draft replies in reverse order preserve the newer inspection',
     expect(await old).toMatchObject(conflict);
     expect(await send(first.late,inspect)).toMatchObject(positive);
 }, 30000);
+
+const selected = (view, op, fields={}) => ({
+    op, files, assistantId:'test', token:view.token, inspection:view.inspection, ...fields,
+});
+const opportunities = (editor=a) => send(editor,{op:'memoryEvolution',files,assistantId:'test'});
+const settingsFor = (view, sharing=true) => selected(view,'improvementSettings',{threshold:2,sharing});
+const decide = (view, action='review', fields={}) => selected(view,'improvementReview',{
+    id:view.candidates[0].id, action, ...fields,
+});
+async function rejectSynthetic(task,content,assistantId='test') {
+    const {capture} = saved;
+    const attemptId = randomUUID();
+    editorContextAccess(a).dispatch(attemptId,capture,{version:1,complete:true,origin:randomUUID(),edges:[]});
+    const {id,revision} = await send(a,{op:'accepted',attemptId,task,capture,step:'repair',before:files,
+        changes:[{path:'/private.ts',content}],assistantId,scoped:true,protectedTests:true});
+    expect(await send(a,{op:'checked',id,capture,revision,checks:{publishing:'failed'},rejected:true}))
+        .toMatchObject({changed:true});
+    return id;
+}
+
+test('discovery settings and attribution are explicit, protected, revision-bound and withdrawable', async () => {
+    const initial = await opportunities();
+    expect(initial).toMatchObject({threshold:3,sharing:false,candidates:[{reviewed:false,cause:'unknown'}]});
+    expect(await send(peer,settingsFor(initial))).toHaveProperty('error');
+    expect(await send(a,settingsFor(initial))).toEqual({changed:true});
+    const before = await opportunities();
+    expect(before).toMatchObject({threshold:2,sharing:true});
+    expect(await send(a,decide(before,'review',{cause:'sdk',severity:'high'}))).toEqual({changed:true});
+    expect(await send(a,decide(before,'dismiss'))).toHaveProperty('error');
+    await closeCodingMemory();
+    registerCodingMemory(entry,dir);
+    invoke = handlers.get(AiCodingAgentChannels.MEMORY);
+    const restored = await opportunities(peer);
+    expect(restored.candidates[0]).toMatchObject({reviewed:true,cause:'sdk',severity:'high',included:false});
+    expect((await send(a,{op:'read'})).capacity.records).toEqual(saved.capacity.records);
+    expect(await send(peer,decide(restored,'snooze'))).toEqual({changed:true});
+    const paused = await opportunities();
+    expect(paused.candidates[0].snoozeUntil).toBeGreaterThan(Date.now());
+    expect(await send(a,decide(paused,'restore'))).toEqual({changed:true});
+    expect(await send(a,decide(await opportunities(),'dismiss'))).toEqual({changed:true});
+    expect((await opportunities()).candidates[0].dismissed).toBe(true);
+    expect(await send(a,decide(await opportunities(),'withdraw'))).toEqual({changed:true});
+    expect((await opportunities()).candidates[0]).toMatchObject({reviewed:false,cause:'unknown',dismissed:false});
+    expect((await opportunities(other)).candidates).toEqual([]);
+},30000);
+
+test('inspection decisions are retired by peer edits even with identical files, not by unrelated changes', async () => {
+    const view = await opportunities();
+    await send(peer,{op:'sourceChanged'});
+    expect(await send(a,settingsFor(view))).toHaveProperty('error');
+    const current = await opportunities();
+    await send(other,{op:'sourceChanged'});
+    expect(await send(a,settingsFor(current))).toEqual({changed:true});
+    const updated = await opportunities();
+    expect(await send(a,{...decide(updated,'dismiss'),files:[...files,file(42)]})).toHaveProperty('error');
+    expect(await send(a,{...decide(updated,'dismiss'),repairPolicy:['new']})).toHaveProperty('error');
+    await send(peer,{op:'learning',enabled:false,token:updated.token});
+    expect(await send(a,decide(updated))).toHaveProperty('error');
+    expect((await opportunities()).candidates).toEqual([]);
+},30000);
+
+test.each([['dismiss','test'],['dismiss','second'],['review','test'],['review','second']])(
+    'disjoint %s survives another review by %s and restart until evidence changes',async(action,assistantId)=>{
+        const first = await opportunities();
+        const original = first.candidates[0];
+        expect(await send(a,decide(first,action,{cause:'project',severity:'high'}))).toEqual({changed:true});
+        await rejectSynthetic('second task','window.setTimeout(fn,1)',assistantId);
+        const alternate = await send(a,{op:'memoryEvolution',files,assistantId});
+        const other = alternate.candidates.find(c=>c.id!==original.id);
+        expect(other.roots).toHaveLength(1);
+        expect(await send(a,decide(alternate,'review',{assistantId,id:other.id,cause:'sdk',severity:'low'})))
+            .toEqual({changed:true});
+        await closeCodingMemory();
+        registerCodingMemory(entry,dir);
+        invoke = handlers.get(AiCodingAgentChannels.MEMORY);
+        const restored = await opportunities();
+        const match = restored.candidates.find(c=>c.id===original.id);
+        expect(match.versions[0].stamp).toBe(original.versions[0].stamp);
+        expect(match).toMatchObject(action==='dismiss' ? {dismissed:true} :
+            {reviewed:true,cause:'project',severity:'high'});
+        const id = original.roots[0].id;
+        for (const disabled of [true,false])
+            await send(peer,{op:'status',id,disabled,token:(await opportunities(peer)).token});
+        expect((await opportunities()).candidates.find(c=>c.id===original.id))
+            .toMatchObject({dismissed:false,reviewed:false,cause:'unknown'});
+    },30000);
+
+describe('host-owned synthetic report export', () => {
+    const prior = process.env.FDO_FEEDBACK_STORE;
+    let view, file, store, prepare;
+    beforeEach(async () => {
+        process.env.FDO_FEEDBACK_STORE = store = path.join(dir,'feedback');
+        file = path.join(dir,'report.json');
+        dialog.showSaveDialog.mockReset().mockResolvedValue({filePath:file});
+        const first = await opportunities();
+        const root = first.candidates[0].roots[0];
+        const selection = {id:first.candidates[0].id,manual:root.id};
+        expect(await send(a,selected(first,'improvementDraft',selection))).toHaveProperty('error');
+        expect(await send(a,settingsFor(first))).toEqual({changed:true});
+        view = await opportunities();
+        prepare = selected(view,'improvementDraft',selection);
+    });
+    afterEach(()=>{
+        if (prior === undefined) delete process.env.FDO_FEEDBACK_STORE;
+        else process.env.FDO_FEEDBACK_STORE = prior;
+    });
+    const exportOf = preview => selected(view,'improvementExport',{id:prepare.id,draft:preview.draft,approved:true});
+    const navigate = (editor=a) => editor.sender.emit('did-start-navigation',{isMainFrame:true,isSameDocument:false});
+    test.each(['reload','new frame','picker','final read','renderer gone'])(
+        'document replacement at %s retires a cancelled approval and permits a fresh review',async mode=>{
+            const draft = await send(a,prepare);
+            const command = exportOf(draft);
+            dialog.showSaveDialog.mockResolvedValueOnce({canceled:true});
+            expect(await send(a,command)).toEqual({cancelled:true});
+            let event = a;
+            if (mode==='reload') navigate();
+            if (mode==='renderer gone') a.sender.emit('render-process-gone');
+            if (mode==='new frame') {
+                a.sender.mainFrame = {url};
+                event = {...a,senderFrame:a.sender.mainFrame};
+            }
+            const held = Promise.withResolvers(), resume = Promise.withResolvers();
+            if (mode==='picker' || mode==='final read') dialog.showSaveDialog.mockImplementationOnce(async()=>{
+                if (mode==='picker') navigate();
+                else hold = {phase:'captureState',pause:()=>{held.resolve();return resume.promise;}};
+                return {filePath:file};
+            });
+            const result = send(event,command);
+            if (mode==='final read') {
+                await held.promise;
+                navigate();
+                resume.resolve();
+            }
+            expect(await result).toHaveProperty('error');
+            expect(dialog.showSaveDialog).toHaveBeenCalledTimes(['picker','final read'].includes(mode)?2:1);
+            expect(fs.existsSync(file) || fs.existsSync(store)).toBe(false);
+            view = await opportunities(event);
+            const fresh = await send(event,{...prepare,inspection:view.inspection});
+            expect(fresh.draft).toBeDefined();
+            expect(fresh.draft).not.toBe(draft.draft);
+            navigate(other);
+            event.sender.emit('did-start-navigation',{isMainFrame:true,isSameDocument:true});
+            event.sender.emit('did-start-navigation',{isMainFrame:false,isSameDocument:false});
+            expect(await send(event,exportOf(fresh))).toMatchObject({exported:true});
+            expect(fs.readFileSync(file,'utf8')).toBe(JSON.stringify(fresh.report));
+        },30000);
+
+    test('a held inspection cannot offer a review to the next document',async()=>{
+        const {result,release} = await pending({op:'memoryEvolution',files,assistantId:'test'});
+        navigate();
+        release();
+        expect(await result).toHaveProperty('error');
+        expect(await opportunities()).toHaveProperty('inspection');
+    });
+
+    test.each(['intact','edited','replaced','retired'])('partial commit with %s file never retries the file write',async mode=>{
+        const {withStore} = require('../../services/feedback/store.mjs');
+        const rows = () => withStore(store,db=>db.prepare('SELECT id,body,status FROM reports').all());
+        const draft = await send(a,prepare);
+        const command = exportOf(draft);
+        expect(rows()).toEqual([]);
+        const reader = new DatabaseSync(path.join(store,'feedback.sqlite'),{readOnly:true});
+        let partial;
+        try {
+            reader.exec('BEGIN');
+            reader.prepare('SELECT * FROM reports').all();
+            partial = await send(a,command);
+        } finally {reader.close();}
+        const body = JSON.stringify(draft.report);
+        expect(fs.readFileSync(file,'utf8')).toBe(body);
+        expect(rows()).toEqual([]);
+        expect(partial).toMatchObject({partial:true,store:'blocked',error:expect.stringMatching(/file was written/i),
+            recovery:expect.any(String)});
+        if (mode==='edited') fs.writeFileSync(file,'user edit');
+        if (mode==='replaced') {
+            fs.renameSync(file,file+'.prior');
+            fs.writeFileSync(file,'replacement');
+        }
+        const existing = fs.readFileSync(file,'utf8');
+        expect(await send(a,command)).toEqual(partial);
+        expect(rows()).toEqual([]);
+        const retry = {...command,recovery:partial.recovery};
+        expect(await send(a,{...retry,approved:false})).toHaveProperty('error');
+        expect(await send(a,{...retry,recovery:randomUUID()})).toHaveProperty('error');
+        if (mode==='retired') {
+            await send(peer,{op:'sourceChanged'});
+            expect(await send(a,retry)).toHaveProperty('error');
+            expect(rows()).toEqual([]);
+        } else {
+            const success = await send(a,retry);
+            expect(success).toMatchObject({reconciled:true,id:draft.report.id});
+            expect(await send(a,retry)).toEqual(success);
+            expect(rows()).toEqual([{id:draft.report.id,body,status:'reported'}]);
+        }
+        expect(fs.readFileSync(file,'utf8')).toBe(existing);
+        expect(dialog.showSaveDialog).toHaveBeenCalledTimes(1);
+    },30000);
+
+    test('pre-existing file is never claimed for recovery',async()=>{
+        const {withStore} = require('../../services/feedback/store.mjs');
+        expect(withStore(store, db=>db.prepare('SELECT * FROM reports').all())).toEqual([]);
+        fs.writeFileSync(file,'existing');
+        const draft = await send(a,prepare);
+        const failed = await send(a,exportOf(draft));
+        expect(failed.error).toBeTruthy();
+        expect(failed.recovery).toBeUndefined();
+        expect(fs.readFileSync(file,'utf8')).toBe('existing');
+        const db = new DatabaseSync(path.join(store,'feedback.sqlite'),{readOnly:true});
+        try {expect(db.prepare('SELECT * FROM reports').all()).toEqual([]);}
+        finally {db.close();}
+    });
+
+    test('lost acknowledgement after a real commit reconciles one existing row without opening the picker again',async()=>{
+        const draft = await send(a,prepare);
+        const command = exportOf(draft);
+        const exec = DatabaseSync.prototype.exec;
+        const fault = jest.spyOn(DatabaseSync.prototype,'exec').mockImplementation(function(sql) {
+            const reply = exec.call(this,sql);
+            if (sql==='COMMIT') throw Error('Synthetic lost acknowledgement');
+            return reply;
+        });
+        const partial = await send(a,command);
+        fault.mockRestore();
+        expect(partial).toMatchObject({partial:true,store:'unknown',recovery:expect.any(String)});
+        const db = new DatabaseSync(path.join(store,'feedback.sqlite'),{readOnly:true});
+        const rows = ()=>db.prepare('SELECT id,body,status FROM reports').all();
+        try {
+            const expected = [{id:draft.report.id,body:JSON.stringify(draft.report),status:'reported'}];
+            expect(rows()).toEqual(expected);
+            expect(await send(a,{...command,recovery:partial.recovery})).toMatchObject({created:false,reconciled:true});
+            expect(rows()).toEqual(expected);
+            expect(fs.readFileSync(file,'utf8')).toBe(expected[0].body);
+            expect(dialog.showSaveDialog).toHaveBeenCalledTimes(1);
+        } finally {db.close();}
+    },30000);
+
+    test('temporary threshold overrides and a new capture cannot inherit a reviewed selection', async()=>{
+        const hypothetical = await send(a,inspect);
+        expect(hypothetical.candidates[0].included).toBe(true);
+        expect(await send(a,selected(hypothetical,'improvementDraft',{id:prepare.id}))).toHaveProperty('error');
+        const current = await opportunities();
+        expect(await send(a,decide(current,'review',{cause:'fdo',severity:'high'}))).toEqual({changed:true});
+        const off = await send(peer,{op:'learning',token:(await opportunities(peer)).token,enabled:false});
+        await send(peer,{op:'learning',token:off.token,enabled:true});
+        const fresh = await opportunities();
+        expect(fresh).toMatchObject({sharing:false,threshold:3,candidates:[{reviewed:false,cause:'unknown'}]});
+        expect(await send(a,prepare)).toHaveProperty('error');
+        expect(fs.existsSync(file) || fs.existsSync(store)).toBe(false);
+    },30000);
+    test('three independent failures allow one local threshold report. Forgetting A withdraws the opportunity only', async()=>{
+        expect(await send(a,{...settingsFor(view),threshold:3})).toEqual({changed:true});
+        const b = await rejectSynthetic('B','window.clearTimeout(2)');
+        const c = await rejectSynthetic('C','window.clearTimeout(3)');
+        view = await opportunities();
+        expect(view.candidates).toMatchObject([{included:true,threshold:3,occurrences:3}]);
+        expect(await send(a,decide(view,'review',{cause:'documentation',severity:'medium'}))).toEqual({changed:true});
+        view = await opportunities();
+        const candidate = view.candidates[0];
+        expect(candidate.roots.map(r=>r.id).sort()).toEqual([prepare.manual,b,c].sort());
+        const preview = await send(a,selected(view,'improvementDraft',{id:candidate.id}));
+        expect(preview.report).toMatchObject({category:'documentation-gap',severity:'medium',
+            observed:expect.stringContaining('Independent roots 3'),description:expect.stringContaining('threshold')});
+        const write = exportOf(preview);
+        expect(fs.existsSync(store)).toBe(false);
+        expect(await send(a,write)).toMatchObject({exported:true});
+        await send(peer,{op:'forget',token:view.token,id:prepare.manual});
+        expect(await send(a,write)).toHaveProperty('error');
+        await closeCodingMemory();
+        registerCodingMemory(entry,dir);
+        invoke = handlers.get(AiCodingAgentChannels.MEMORY);
+        const remaining = await opportunities();
+        expect(remaining).toMatchObject({sharing:false,threshold:3,candidates:[{id:candidate.id,
+            included:false,reviewed:false,cause:'unknown'}]});
+        expect(remaining.candidates[0].roots.map(r=>r.id).sort()).toEqual([b,c].sort());
+        expect(JSON.parse(fs.readFileSync(file,'utf8'))).toEqual(preview.report);
+        expect(dialog.showSaveDialog).toHaveBeenCalledTimes(1);
+        expect(requests).not.toHaveBeenCalled();
+    },30000);
+    test.each(['restart','peer edit','forget','sharing','expiry','issue'])('no export after %s while native picker open',async mode=>{
+        const preview = await send(a,prepare);
+        expect(preview.report).toMatchObject({schemaVersion:1,category:'other'});
+        dialog.showSaveDialog.mockImplementationOnce(async()=>{
+            if (mode==='restart') {
+                await closeCodingMemory();
+                registerCodingMemory(entry,dir);
+                invoke = handlers.get(AiCodingAgentChannels.MEMORY);
+            }
+            if (mode==='peer edit') await send(peer,{op:'sourceChanged'});
+            if (mode==='forget') await send(peer,{op:'forget',token:view.token,id:prepare.manual});
+            if (mode==='sharing') expect(await send(peer,settingsFor(await opportunities(peer),false))).toEqual({changed:true});
+            if (mode==='expiry') jest.spyOn(Date,'now').mockReturnValue(view.candidates[0].expiry);
+            if (mode==='issue') await handlers.get(AiCodingAgentChannels.PLUGIN_ISSUES)(peer,
+                {op:'create', commandId:'during-save',title:'Synthetic issue'});
+            return {filePath:file};
+        });
+        expect(await send(a,exportOf(preview))).toHaveProperty('error');
+        expect(fs.existsSync(file) || fs.existsSync(store)).toBe(false);
+    },30000);
+
+    test('draft cannot migrate to a replacement storage session', async()=>{
+        const preview = await send(a,prepare);
+        await closeCodingMemory();
+        registerCodingMemory(entry,dir);
+        invoke = handlers.get(AiCodingAgentChannels.MEMORY);
+        expect(await send(a,exportOf(preview))).toHaveProperty('error');
+        expect(dialog.showSaveDialog).not.toHaveBeenCalled();
+        expect(fs.existsSync(file) || fs.existsSync(store)).toBe(false);
+    },30000);
+
+    test('manual selection, exact edited preview, cancellation, denial and double-click',async()=>{
+        expect(await send(a,{...prepare,manual:undefined})).toHaveProperty('error');
+        expect(await send(a,{...prepare,manual:randomUUID()})).toHaveProperty('error');
+        const draft = await send(a,prepare);
+        expect(draft.report.description).toMatch(/Manual single case/);
+        expect(await send(a,prepare)).toEqual(draft);
+        for (const value of ['private-user@example.test','/Users/synthetic','secret=mock','x'.repeat(33000)])
+            expect(await send(a,{...prepare,draft:draft.draft,edits:{description:value}})).toHaveProperty('error');
+        const revised = await send(a,{...prepare,draft:draft.draft,edits:{reproduction:'Check the result twice.'}});
+        expect(revised.report.id).toBe(draft.report.id);
+        expect(await send(a,exportOf(draft))).toHaveProperty('error');
+        const write = exportOf(revised);
+        expect(await send(peer,write)).toHaveProperty('error');
+        expect(await send(a,{...write,approved:false})).toHaveProperty('error');
+        expect(await send(a,{...write,report:draft.report})).toHaveProperty('error');
+        expect(dialog.showSaveDialog).not.toHaveBeenCalled();
+        dialog.showSaveDialog.mockResolvedValueOnce({canceled:true});
+        expect(await send(a,write)).toEqual({cancelled:true});
+        expect(fs.existsSync(store)).toBe(false);
+
+        const shown = Promise.withResolvers(), confirm = Promise.withResolvers();
+        dialog.showSaveDialog.mockImplementationOnce(()=>{shown.resolve();return confirm.promise;});
+        const first = send(a,write);
+        await shown.promise;
+        expect(await send(a,write)).toHaveProperty('error');
+        confirm.resolve({filePath:file});
+        expect(await first).toMatchObject({exported:true});
+        expect(await send(a,write)).toMatchObject({exported:true});
+        expect(dialog.showSaveDialog).toHaveBeenCalledTimes(2);
+        expect(JSON.parse(fs.readFileSync(file,'utf8'))).toEqual(revised.report);
+        const db = new DatabaseSync(path.join(store,'feedback.sqlite'),{readOnly:true});
+        try {expect(db.prepare('SELECT status FROM reports').all()).toEqual([{status:'reported'}]);}
+        finally {db.close();}
+    },30000);
+});
+
+test('an explicit bridge survives restart without crediting the old SDK or surviving revision withdrawal', async () => {
+    const copy = copyMemorySdk(dir);
+    const manifest = path.join(copy.dist,'..','package.json');
+    fs.writeFileSync(manifest,JSON.stringify({...JSON.parse(fs.readFileSync(manifest)),version:'1.17.1'}));
+    jest.spyOn(runtime,'getHostPluginNodeModulesPath').mockReturnValue(copy.modules);
+    const newId = await rejectSynthetic('synthetic-new','window.clearTimeout(2)');
+    await rejectSynthetic('synthetic-unrelated','window.setTimeout(fn,2)');
+    const before = await opportunities();
+    const matches = before.candidates.filter(c=>c.operation==='window.clearTimeout');
+    expect(matches).toHaveLength(2);
+    const other = before.candidates.find(c=>c.seed!==matches[0].seed);
+    const join = {op:'improvementReview',action:'equivalent',id:matches[0].id};
+    expect(await send(a,selected(before,join.op,{...join,other:other.id}))).toHaveProperty('error');
+    expect(await send(a,selected(before,join.op,{...join,other:matches[1].id}))).toEqual({changed:true});
+    await closeCodingMemory();
+    registerCodingMemory(entry,dir);
+    invoke = handlers.get(AiCodingAgentChannels.MEMORY);
+    const merged = await opportunities();
+    const combined = merged.candidates.find(c=>c.versions.length===2);
+    expect(combined.roots).toEqual([{id:newId,revision:2}]);
+    expect(combined.unresolved).toMatchObject([{reason:'SDK changed'}]);
+    expect(combined.versions.map(v=>v.sdkVersion).sort()).toEqual(['1.17.0','1.17.1']);
+    expect(await send(a,selected(merged,join.op,{id:combined.id,action:'withdraw'}))).toEqual({changed:true});
+    const withdrawn = await opportunities();
+    expect(withdrawn.candidates).toHaveLength(3);
+    expect(await send(a,selected(withdrawn,join.op,{...join,other:matches[1].id}))).toEqual({changed:true});
+    const current = await opportunities();
+    await send(peer,{op:'status',token:current.token,id:newId,disabled:true});
+    const next = await opportunities();
+    expect(next.candidates.every(c=>c.versions.length===1)).toBe(true);
+    expect(await send(a,selected(current,join.op,{id:combined.id,action:'withdraw'}))).toHaveProperty('error');
+},30000);

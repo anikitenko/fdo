@@ -1,3 +1,4 @@
+import {actOnDiscovery,offerDiscovery} from './improvementDiscovery';
 import {checkIssueReceipt,currentLessonReceipt,readContract} from '../utils/ai/gateway/independentVerification';
 import {verifiedRepair,targetEvidence} from '../utils/ai/gateway/verifiedLessons';
 import {revisionOf} from '../utils/ai/gateway/repairHistory';
@@ -108,6 +109,16 @@ export function bindCodingMemory(win, url, plugin, fresh = false) {
     const scope = Promise.resolve(generation).then(key => key && hash(['editor', id, key]));
     const contents = win.webContents;
     const owner = {id, generation, scope, proofs:new Map(),sourceVersion:0,journal: evidenceJournal(), version: 0, url: new URL(url).href};
+    // Electron can reuse the main frame and URL across a reload. Retire
+    // offers at navigation start and again at commit for reads in between.
+    const replaceDocument = () => {
+        owner.document = Symbol();
+        delete owner.discovery;
+    };
+    replaceDocument();
+    const navigating = details => {
+        if (details.isMainFrame && !details.isSameDocument) replaceDocument();
+    };
     scope.then(key => {
         owner.key = key;
         if (key && owner.pendingViews?.has(key)) notifyInspection(win, owner);
@@ -120,7 +131,15 @@ export function bindCodingMemory(win, url, plugin, fresh = false) {
                 memory?.invalidate(key);
                 invalidatePeerViews(win, id, key);
             }
-            else memory?.cancelInspections(key);
+            else {
+                // A portal can keep the same React tree across redocking.
+                // Clear any displayed opportunity when its inspection retires.
+                for (const editor of BrowserWindow.getAllWindows()) {
+                    const peer = owners.get(editor);
+                    if (peer?.key === key && peer.discovery) notifyInspection(editor, peer);
+                }
+                memory?.cancelInspections(key);
+            }
         };
         if (owner.key) cancel(owner.key);
         else scope.then(cancel);
@@ -136,16 +155,23 @@ export function bindCodingMemory(win, url, plugin, fresh = false) {
     owner.unbind = () => {
         owners.delete(win);
         delete owner.pendingViews;
+        delete owner.discovery;
         memory?.cancelReservations(owner);
         invalidate(true);
         win.removeListener?.('closed', owner.unbind);
         win.removeListener?.('fdo-memory-evidence-changed', changed);
         contents.removeListener?.('did-create-window', detach);
+        contents.removeListener?.('did-start-navigation', navigating);
+        contents.removeListener?.('did-navigate', replaceDocument);
+        contents.removeListener?.('render-process-gone', replaceDocument);
     };
     owners.set(win, owner);
     win.once?.('closed', owner.unbind);
     win.on?.('fdo-memory-evidence-changed', changed);
     contents.on?.('did-create-window', detach);
+    contents.on?.('did-start-navigation', navigating);
+    contents.on?.('did-navigate', replaceDocument);
+    contents.on?.('render-process-gone', replaceDocument);
 }
 
 // Only a bound editor can carry its opaque workspace ID into a host registration.
@@ -197,6 +223,12 @@ export function registerCodingMemory(entry, directory) {
         } catch { return {fingerprint: null}; }
     }
     const services = {
+        retireDiscovery(scope) {
+            for (const win of BrowserWindow.getAllWindows()) {
+                const peer = owners.get(win);
+                if (peer?.key === scope) delete peer.discovery;
+            }
+        },
         validator: createInstalledSdkValidator,
         publish: checkPublishingWorkspace,
         host: () => app.getVersion(),
@@ -206,6 +238,7 @@ export function registerCodingMemory(entry, directory) {
         sdk: files => sdkIdentity(files).fingerprint,
     };
     const session = openCodingMemory(directory, services);
+    const lifetime = Symbol();
     memory = session;
     ipcMain.handle(AiCodingAgentChannels.MEMORY, async (event, command) => {
         const win = BrowserWindow.fromWebContents(event.sender);
@@ -214,6 +247,9 @@ export function registerCodingMemory(entry, directory) {
             && event.senderFrame.url === owner.url;
         const denied = {error: 'Open this workspace in its desktop editor to manage memory.'};
         if (!allowed()) return denied;
+        const document = owner.document;
+        const frame = event.senderFrame;
+        const sameDocument = () => document === owner.document && frame === win.webContents.mainFrame;
         const generation=owner.sourceVersion;
         const version=owner.version;
         const reservation = !owner.key && session.reserveInspection(owner, command?.op);
@@ -297,26 +333,44 @@ export function registerCodingMemory(entry, directory) {
         receipt.independent=outcome=>withRepair(outcome.issue.attempt,(context,repair)=>
             repair.verification===outcome.verifiedRepair?.tests && currentLessonReceipt(app.getPath('userData'),context,outcome,policy));
         receipt.watch=outcome=>()=>receipt.independent(outcome);
-        const inspection = session.inspect(scope, command?.op, reservation);
+        const action = typeof command?.op === 'string' && command.op.startsWith('improvement');
+        // Reject old sessions and duplicate picker requests before creating a
+        // ticket. A second click must not retire the first approved export.
+        if (action && (!sameDocument() || owner.discovery?.lifetime !== lifetime ||
+            owner.discovery.frame !== frame || owner.discovery.busy ||
+            owner.discovery.inspection !== command.inspection))
+            return {error:'Memory changed or a review is in progress. Reload before editing.'};
+        const inspection = session.inspect(scope, action ? 'memoryEvolution' : command?.op, reservation);
+        let result;
         if (inspection) {
             try {
-                const before = inspectionEnvironment();
                 receipt.inspection = inspection;
-                const result = await session(scope, command, receipt);
-                const after = inspectionEnvironment();
-                if (before(inspection.assistants) !== after(inspection.assistants) ||
-                    !receipt.current() || !inspection.current())
-                    return {error:'Memory changed in another operation. Reload before editing.'};
-                inspection.observe?.();
-                return result;
+                const current = () => receipt.current() && sameDocument() && inspection.current();
+                const project = async query => {
+                    const before = inspectionEnvironment();
+                    const result = await session(scope, query, receipt);
+                    const environment = inspectionEnvironment()(inspection.assistants);
+                    if (before(inspection.assistants) !== environment || !current())
+                        return {result:{error:'Memory changed in another operation. Reload before editing.'}};
+                    return {result,environment,discovery:inspection.discovery};
+                };
+                if (!action) {
+                    const view = await project(command);
+                    if (!current())
+                        return {error:'Memory changed in another operation. Reload before editing.'};
+                    if (command.op === 'memoryEvolution')
+                        return offerDiscovery(owner,command,view.result,view.environment,view.discovery,lifetime,frame);
+                    if (!view.result.error) inspection.observe?.();
+                    return view.result;
+                }
+                result = await actOnDiscovery({command,owner,win,scope,session,project,current});
             } catch {
                 return {error:'Current memory evidence is unavailable. Reload before editing.'};
             } finally {
                 delete receipt.inspection;
                 inspection.release();
             }
-        }
-        const result = await memory(scope, command, receipt);
+        } else result = await memory(scope, command, receipt);
         if (result.changed || (command?.op !== 'read' && result.token && result.token !== command?.token)) {
             // Invalidate other open views without broadcasting IDs, notes or evidence.
             for (const other of BrowserWindow.getAllWindows()) {

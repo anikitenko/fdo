@@ -3,6 +3,7 @@ import {FdoDisclosure} from '../common/FdoDisclosure';
 import React, {useEffect, useRef, useState} from 'react';
 import {Button, Callout, HTMLSelect, TextArea} from '@blueprintjs/core';
 import {DecisionDetails, DecisionForm, ExportDecision, ImportDecision, PersonalDefault} from './DecisionMemory';
+import ImprovementOpportunities from './ImprovementOpportunities';
 import EngineeringLibrary from './EngineeringLibrary';
 import MemoryHealth from './MemoryHealth';
 import MemoryCapacity from './MemoryCapacity';
@@ -132,6 +133,7 @@ function Entry({entry, submit, edit, guidance, go, selected}) {
 export default function CodingMemory({onOpenPluginIssue, draftStore, context, busy, choices, getFiles, onChanged, guidance, expanded = false, workspace, back, startPage, revision, attention}) {
     // The ref lives only for this editor workspace. No private text goes to storage.
     const localDraft = useRef(null);
+    const reportEdits = useRef(null);
     const store = draftStore || localDraft;
     const [page, setPage] = useState(startPage || (store.current ? 'memory' : 'map'));
     const [target, setTarget] = useState(revision ? {revision} : null);
@@ -345,7 +347,19 @@ export default function CodingMemory({onOpenPluginIssue, draftStore, context, bu
     return <KnowledgeWorkspace {...{onOpenPluginIssue, getFiles, page, target, go, back, workspace, attention, view, context, guidance, invoke, submit, done, feedback, reload}}
         busy={busy || loading}>
         <div className={styles.memory} ref={section}>
-            {page === 'memory' ? controls : view?.enabled && !view.error && <fieldset disabled={busy || loading}>
+            {page === 'opportunities' && view ? <ImprovementOpportunities key={view.token + '/' + view.refreshed}
+                {...{view, getFiles, guidance, go, invoke, reportEdits}} busy={busy || loading}
+                save={async command => {
+                    const result = await invoke(command);
+                    // A successful review also notifies this editor, retiring
+                    // its previous inspector before the reply arrives.
+                    if (result?.changed) {
+                        setNotice(command.op === 'improvementSettings' ? 'Updated opportunity settings for this workspace.' :
+                            'Updated local review. Check the current evidence.');
+                        reload();
+                    }
+                    return result;
+                }}/> : page === 'memory' ? controls : view?.enabled && !view.error && <fieldset disabled={busy || loading}>
                 {page === 'capacity' && <MemoryCapacity key={view.token} view={view} submit={submit} expanded/>}
                 {page === 'patterns' && <>
                     <p>Review local strategies against the current workspace, SDK, policy and assigned skills before reuse.</p>

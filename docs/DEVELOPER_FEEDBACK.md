@@ -2,6 +2,33 @@
 
 The headless workspace CLI and the stdio MCP service share the strict v1 Zod contract in services/feedback/contract.mts. The portable JSON Schema is contracts/developer-feedback-v1.schema.json. An observation is portable. A review decision belongs to the receiving maintainer. Import always starts at reported, including a report exported from a reviewed store. Existing identical IDs are idempotent. Conflicting contents fail. Unknown schema versions and fields fail closed. Introduce a new contract and reader before emitting incompatible fields.
 
+## Review an improvement opportunity locally
+
+In the editor or companion, open **Memory & Knowledge → Improvement opportunities**. Inspection reads local evidence. It makes no provider request, runs no experiment and creates no feedback record. For future observations, **Workspace memory** offers **Enable memory for this workspace** and **Record checked AI repairs**.
+
+1. Choose **Review evidence**. Compare independent roots with task occurrences, checks, recoveries and competing successes. Retries and repeated checks add no votes. The default suggestion threshold is three roots. Change **Minimum independent roots** (1–64) in **Workspace settings** and choose **Save settings**.
+2. Use **Save assessment** to record a likely cause and severity as a local hypothesis. Under **Compare versions**, choose **Review as equivalent** only after establishing a shared cause. Each variant keeps its own eligibility. **Withdraw review** clears the assessment and equivalence. **Dismiss** or **Snooze for 24 hours** keeps the evidence. Use **Show dismissed and snoozed** to restore it, or **Inspect source** to review or forget a case.
+3. To prepare a draft, enable **Allow local report export** and save settings. This defaults to off. Choose **Prepare report** for an eligible group. For one severe observation, choose an eligible root under **Single case** and select **Prepare single-case report**, even below threshold.
+4. Inspect **Exact portable JSON**. **Explanation** and **Synthetic reproduction** accept up to 512 characters each using a limited English vocabulary. Try “Repeat with an empty input.” Choose **Validate edits** and review the updated JSON. Omit names, paths, code, links, credentials and private details. Use the [private security process](../SECURITY.md) for sensitive findings.
+5. Check **I reviewed the exact JSON and approve local export**, choose **Export report** and select a new local `.json` file. Cancelling leaves the draft in the current review. Changes to evidence or permissions require a fresh review. Unsaved drafts are temporary.
+
+Export saves a **reported** v1 observation in the private plaintext Developer Feedback store (`~/.fdo-feedback` by default, or `FDO_FEEDBACK_STORE`) and writes the chosen file. Protect both copies. Forgetting a case or withdrawing an assessment cannot recall an export. This workflow publishes nothing and grants no permission to change code.
+
+### Recover a partial local export
+
+If FDO says **The JSON file was written**, check the location you chose. The local feedback transaction may have been blocked or its result may be unknown. Review the displayed JSON again. To finish saving that exact observation, check **I approve saving this exact report to local feedback only** and choose **Save to local feedback only**. This checks current evidence again and uses the original ID and content. It never reads, replaces or deletes the chosen file. Any edits made to the file stay separate.
+
+Reload, navigation and stale evidence end the current approval. After an interruption or crash, check the chosen file and use `feedback inspect REPORT_ID` in the same private store. If you have an intact reviewed file, you can validate and explicitly import that original file using the existing CLI. Verify its contents first. A conflicting ID needs investigation. Starting a new report can create a second ID.
+
+A receiving maintainer can validate and import the file into an independent store using the [workspace CLI](WORKSPACE_CLI.md). Run these commands from the checkout with the report saved as `observation.json`.
+
+```sh
+node dist/cli/fdo.cjs --json feedback validate observation.json
+node dist/cli/fdo.cjs --json feedback --store "$HOME/.fdo-feedback-review" import observation.json
+```
+
+Inspect the returned ID with `feedback --store "$HOME/.fdo-feedback-review" inspect REPORT_ID`. A new import starts at **reported**. Reproduce the synthetic steps independently before making a maintainer decision. The local assessment and recurrence count cannot confirm a defect.
+
 ## Share your first observation with Developer Insights
 
 1. Open **Developer Insights → Load issues** to check existing issues labeled `dev-feedback` in `anikitenko/fdo`. Select an issue title to read its description and comments.

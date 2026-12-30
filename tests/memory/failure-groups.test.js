@@ -3,6 +3,8 @@ import Module from 'node:module';
 import {copyMemorySdk} from '../helpers/installedMemorySdk';
 import {installedSdkCapabilities} from '../../src/utils/sdk/installedSdkCapabilities';
 import {memoryEvolution} from '../../src/utils/persistence/memoryEvolution';
+import {checkedBehavior} from '../../src/utils/persistence/evidenceLineage';
+import {updateDiscovery} from '../../src/utils/persistence/improvementReview';
 import {DatabaseSync} from 'node:sqlite';
 import {randomUUID} from 'node:crypto';
 import fs from 'node:fs';
@@ -140,6 +142,65 @@ const evolution = (overrides = {}) =>
 const origin = () => ({version: 1, complete: true, origin: randomUUID(), edges: []});
 const failed = (task, trace = origin(), n = 1) =>
     record(task, 'window.clearTimeout(' + n + ')', 'failed', 'first', trace);
+
+const project = state => memoryEvolution(state, {
+    files: files(original), assistantId: 'first', policy: registryPolicyRevision,
+    services: {host: () => '1', sdk: () => sdk, skills: () => assigned},
+}).candidates[0];
+
+test('one synthetic named check and its replay validate a recovery without inventing discoveries', async () => {
+    const a = await failed('a');
+    const trace = origin();
+    const positive = await record('control', 'clearTimeout(0)', 'passed', 'first', trace);
+    const replay = await record('replay', 'clearTimeout(0)', 'passed', 'first', trace);
+    db.close();
+    open();
+    const state = await read();
+    expect(project(state).validations).toEqual([]);
+    // Model a separately measured named callback on the restored observations.
+    // No test execution or new measurement is authorized by this projection.
+    const criteria = [{id:'one',description:'zero survives',testFile:'/a.test.js',testName:'zero'}];
+    const validations = checkedBehavior([
+        {path:'/SKILL.md',content:'<!-- fdo-acceptance -->\n~~~json\n'+JSON.stringify(criteria)+'\n~~~'},
+        {path:'/a.test.js',content:"import {test} from 'node:test'; test('zero', () => assert.equal(run(0), 0));"},
+    ], {tests:'passed',acceptance:'passed'});
+    expect(validations).toHaveLength(1);
+    for (const id of [positive,replay]) {
+        state.entries.find(e=>e.id===id).history.at(-1).outcome.validations = validations;
+        const view = project(state);
+        expect(view.roots).toEqual([{id:a,revision:2}]);
+        expect(view.validations).toHaveLength(1);
+        expect(view.recoveries).toHaveLength(1);
+        expect(view.included).toBe(false);
+    }
+    expect((await evolution()).candidates[0].validations).toEqual([]);
+    // The current positive control cannot count as a recovery for a
+    // different installed version that has not been reviewed as equivalent.
+    state.entries.find(e=>e.id===a).history.at(-1).outcome.sdk = 'b'.repeat(64);
+    expect(project(state)).toMatchObject({contrary:[{changed:true},{changed:true}],recoveries:[],validations:[]});
+});
+
+test('a retained alias outside the family can retire a review without changing member revisions', async () => {
+    const a = origin(), b = origin();
+    const first = await failed('first',a);
+    await failed('second',b);
+    const state = await read();
+    const before = project(state);
+    expect(before.roots).toHaveLength(2);
+    state.discovery = updateDiscovery({decisions:[]},[before],{op:'improvementReview',id:before.id,
+        action:'review',cause:'project',severity:'high'});
+    expect(project(state).reviewed).toBe(true);
+    const bridge = structuredClone(state.entries.find(e=>e.id===first));
+    bridge.id = randomUUID();
+    const row = bridge.history.at(-1);
+    row.status = 'disabled';
+    row.outcome.lineage.aliases = [b.origin];
+    state.entries.push(bridge);
+    const after = project(state);
+    expect(after.cases).toEqual(before.cases);
+    expect(after.roots).toHaveLength(1);
+    expect(after).toMatchObject({reviewed:false,cause:'unknown'});
+});
 
 test('local discovery keeps retries, resume, copied guidance, independent tasks and conflicts distinct', async () => {
     const trace = origin();

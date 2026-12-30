@@ -268,3 +268,34 @@
 @container knowledge (max-width: 440px) {
     .lesson [role="group"] button { width: 100%; justify-content: center; }
 }
+
+.opportunities {
+    composes: tokens from "../common/FdoTokens.module.css";
+}
+.opportunities input[type="number"] {
+    width: 5em;
+    min-height: var(--fdo-control);
+    background: var(--fdo-entry);
+    color: var(--fdo-ink);
+    border: 1px solid var(--fdo-line);
+    border-radius: var(--fdo-radius);
+    padding-inline: var(--fdo-space-2);
+}
+.opportunity {
+    border-block-start: 1px solid var(--fdo-line);
+    padding-block: var(--fdo-space-3);
+}
+.opportunity pre {
+    background: var(--fdo-rail);
+    color: var(--fdo-ink);
+    font: var(--fdo-caption);
+    font-family: var(--fdo-mono);
+    padding: var(--fdo-space-3);
+    border-radius: var(--fdo-radius);
+    overflow-wrap: anywhere;
+    white-space: pre-wrap;
+}
+.opportunities :is(input, select, textarea):focus-visible {
+    outline: 2px solid var(--fdo-focus);
+    outline-offset: 2px;
+}
