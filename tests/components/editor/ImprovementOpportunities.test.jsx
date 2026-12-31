@@ -553,6 +553,7 @@ describe('Local release checks',()=>{
     });
 
     test('only a refreshed projection displays retirement with the exact historical and current measurements',async()=>{
+        view.entries=[{id:lesson.id, history:[{revision:lesson.revision}]}];
         await start();
         const response=Promise.withResolvers();
         invoke.mockReturnValueOnce(response.promise);
@@ -560,14 +561,42 @@ describe('Local release checks',()=>{
         expect(screen.queryByText('Workaround retired')).toBeNull();
         projection.releaseChecks=[{...lesson,phase:'retired',action:undefined,reason:'Original criteria passed.',
             criteria:lesson.criteria.map(c=>({...c,status:'passed'}))}];
+        const refreshed=Promise.withResolvers();
+        invoke.mockResolvedValueOnce(view).mockReturnValueOnce(refreshed.promise);
         await act(async()=>response.resolve({changed:true}));
+        const success=/Release evidence updated\. Review the current result below/;
+        expect(screen.queryByText(success)).toBeNull();
+        await act(async()=>refreshed.resolve(projection));
         expect(await screen.findByText('Workaround retired')).toBeVisible();
+        expect(screen.getByText(success).closest('[role="status"]')).toBeVisible();
         expect(screen.getByText('Original criteria passed.')).toBeVisible();
         click('Check details');
         expect(screen.getByText(/Guarded use/)).toHaveTextContent(/baseline failed.*workaround passed.*release passed/);
         expect(screen.queryByRole('button',{name:'Review recheck'})).toBeNull();
         expect(last().op).toBe('memoryEvolution');
+        const calls=invoke.mock.calls.length;
+        act(()=>peer());
+        expect(screen.getByRole('alert')).toHaveTextContent(/Evidence changed/);
+        expect(screen.queryByRole('region',{name:'Release checks'})).toBeNull();
+        expect(screen.queryByText(success)).toBeNull();
+        expect(invoke).toHaveBeenCalledTimes(calls);
+        click('Reload memory');
+        expect(await screen.findByText('Workaround retired')).toBeVisible();
+        expect(screen.queryByText(success)).toBeNull();
     });
+
+    test.each([{id:'different'}, {revision:3}, {phase:'unresolved'}])(
+        'a replacement projection cannot announce success for a previous result %j',async replacement=>{
+            view.entries=[{id:lesson.id, history:[{revision:lesson.revision}]}];
+            await start();
+            const response=Promise.withResolvers();
+            invoke.mockReturnValueOnce(response.promise);
+            await confirm();
+            projection.releaseChecks=[{...lesson,phase:'retired',action:undefined,reason:'Replacement evidence',...replacement}];
+            await act(async()=>response.resolve({changed:true}));
+            expect(await screen.findByText('Replacement evidence')).toBeVisible();
+            expect(screen.queryByText(/Release evidence updated/)).toBeNull();
+        });
 
     test.each(['unsupported','unresolved'])('%s evidence explains disabled actions',async phase=>{
         await start({...lesson,phase,action:undefined,reason:'Protected criteria unavailable.'});

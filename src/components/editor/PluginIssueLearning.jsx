@@ -12,12 +12,13 @@ const missing = {reason:'Learning evidence unavailable'};
 
 // A live view of retained outcomes. Checks and evidence remain revocable
 // in the host, even if this screen is never visited again.
-export function useIssueLearning(getFiles, version, repairPolicy) {
+export function useIssueLearning(getFiles, version, repairPolicy, onSourceInvalidated) {
     const agent = window.electron?.aiCodingAgent;
     const [view, setView] = useState();
     const [refresh, reload] = useState(0);
-    const revision = getFiles && fingerprintWorkspaceFiles(getFiles());
+    const revision = getFiles && JSON.stringify([fingerprintWorkspaceFiles(getFiles()),repairPolicy]);
     useEffect(() => {
+        setView(null);
         if (!getFiles || !agent?.pluginIssues || !agent?.memory) return;
         let active = true;
         let retired = false;
@@ -32,7 +33,7 @@ export function useIssueLearning(getFiles, version, repairPolicy) {
         };
         const subscriptions = [agent.onPluginIssuesChanged, agent.onPluginIssueEvidenceChanged,
             agent.onMemoryChanged].map(subscribe => subscribe?.(invalidate));
-        subscriptions.push(agent.onMemoryInspectionInvalidated?.(discard));
+        subscriptions.push(agent.onMemoryInspectionInvalidated?.(discard), onSourceInvalidated?.(discard));
         void (async () => {
             const state = await agent.memory({op:'captureState'});
             if (!active || retired) return;
@@ -45,7 +46,7 @@ export function useIssueLearning(getFiles, version, repairPolicy) {
             active = false;
             subscriptions.forEach(unsubscribe => {if (typeof unsubscribe === 'function') unsubscribe();});
         };
-    }, [version, revision, refresh, agent, JSON.stringify(repairPolicy)]);
+    }, [version, revision, refresh, agent]);
     return view?.version === version && view?.revision === revision ? view?.result : null;
 }
 

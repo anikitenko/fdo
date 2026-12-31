@@ -5,6 +5,32 @@ patterns, see the [FDO Design System reference](FDO_DESIGN_SYSTEM.md).
 
 Deployment tooling is shared with AI Coding and Live UI: see [Deployment authoring workflow](DEPLOYMENT_AUTHORING.md) for source review, tool editing, authentication and recovery.
 
+## Read Memory & Knowledge
+
+Open **AI Coding Assistant → Memory & Knowledge** in the editor or companion. At compact widths use **More** if needed, then the **Knowledge section** picker. At wide widths the same choices appear on the left. Use **Back to task** to resume work. A saved edit can reopen at its note, and a link from Context can open the exact source on the map.
+
+Start on **Overview**. The workspace name identifies the local context. Counts refer to the current workspace and selected assistant. Inspecting evidence works offline. Opening this view gives no permission to run tests, change code, contact a model or publish anything.
+
+| Question | Where to look |
+| --- | --- |
+| What is saved here? | **Manage memory** opens private notes, decisions, recorded outcomes and their revisions. Retained entries and occupied slots are shown separately. **Capacity & retention** explains expiry. |
+| What can I rely on? | **Inspect repairs → Show → Needs review** filters changed, conflicting, unresolved or unavailable records plus actionable release checks. **Inspect evidence** shows the current reason. **Check history** lists recorded checks and local source, SDK, policy and skill identities. |
+| What has happened more than once? | **Review opportunities** shows local families. The overview counts active families meeting the configured threshold. Dismissed and snoozed families are excluded. A single severe case can still be reviewed. |
+| How do I change a decision? | **Inspect source** opens that record. Compare revisions before disabling, restoring or forgetting. **Review inbox** holds proposals and engineering lesson decisions. **Knowledge map** and **Learning history** trace earlier results. |
+
+### Read a repair correctly
+
+**Matching history** means the recorded conditions match. The repair may have been rejected. Read the applied or rejected outcome and each recorded check. **Current check** requires a current independent receipt. Neither status promises that every test passed or that the next request may reuse a lesson. Dates on revisions include local edits and review decisions. An application date is shown only when recorded.
+
+**Needs revalidation** means a dependency changed. **Unresolved** or **Unavailable** means a required fact is missing. **Contradicted** identifies competing evidence. **Superseded**, **Expired** and **Withheld** keep earlier outcomes distinct from available guidance. Inspect the reason, the original case and any later review. A release hold also pauses reuse while the target is missing or a check is inconclusive. **Workaround retired** on the current build requires a measured pass of every original criterion without the workaround. Old results belong to their measured build. The only enrolled checker today is a synthetic host rehearsal.
+
+### Troubleshoot locally
+
+- If memory is off, open **Workspace memory** and choose whether to enable it. **Record checked AI repairs** is separate. Turning recording off withholds discovery. Existing retention deadlines continue. If the store is unavailable, retry **Reload memory** when local protection and the workspace are available.
+- If the evidence changed, return to the intended workspace and assistant. Reload, select the same source and review the new evidence. Moving between windows can end an approval even when the files appear unchanged. A missing source cannot be substituted with a similar one.
+- Use Tab or Shift+Tab to reach actions and disclosures. Press Enter or Space to open them. In a long report or Markdown preview, focus the text and scroll through all fields. Escape cancels the release confirmation or an active issue preview. The two approvals are independent.
+- For export, private reporting, authorized evidence review, publication receipts and pending recovery see [Developer feedback](DEVELOPER_FEEDBACK.md). Local forgetting cannot undo a file export or remove a public issue. [View the synthetic walkthrough and qualification](MEMORY_KNOWLEDGE_QUALIFICATION.md).
+
 ## Track plugin issues
 
 In **AI Coding Assistant → Issues**, save a problem while testing a plugin. An issue records what went wrong and the expected behavior. Each confirmed repair creates a linked task for that attempt. You can stop the task and keep the report, evidence and earlier decisions.

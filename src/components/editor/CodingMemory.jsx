@@ -83,6 +83,7 @@ function Entry({entry, submit, edit, guidance, go, selected}) {
         </FdoDisclosure>}
         {!disabled && current.decision && ['decision', 'workflow'].includes(current.kind) && <ExportDecision current={current}/>}
         {go && <Button size="small" variant="minimal" icon="diagram-tree" onClick={() => go('map', id)}>View on map</Button>}
+        {go && current.outcome && <Button size="small" variant="minimal" onClick={() => go('evidence', id)}>Why this status?</Button>}
         {entry.release && <small>Historical repair · reuse withheld by release review. See Improvement opportunities for current eligibility.</small>}
         {!entry.release && !disabled && guidance && (!go || proposals([entry]).length > 0) && (current.outcome?.claim === 'local source pass' ||
             (current.decision?.kind === 'decision' && current.decision.shortcut)) &&
@@ -137,7 +138,8 @@ export default function CodingMemory({onOpenPluginIssue, draftStore, context, bu
     const reportEdits = useRef(null);
     const pendingRelease = useRef(null);
     const store = draftStore || localDraft;
-    const [page, setPage] = useState(startPage || (store.current ? 'memory' : 'map'));
+    const [page, setPage] = useState(startPage || (store.current ? 'memory' : revision ? 'map' : 'overview'));
+    const inspection = ['overview', 'evidence', 'opportunities'].includes(page);
     const [target, setTarget] = useState(revision ? {revision} : null);
     const [view, setView] = useState(null);
     const [draft, setDraft] = useState(() => store.current?.form || null);
@@ -162,6 +164,8 @@ export default function CodingMemory({onOpenPluginIssue, draftStore, context, bu
     function go(next, id) {
         if (page === next && !id) return;
         if (!store.current) setDraft(null);
+        setNotice('');
+        if (view?.releaseUpdate) setView({...view, releaseUpdate: undefined});
         setPage(next);
         setTarget(id);
     }
@@ -200,12 +204,15 @@ export default function CodingMemory({onOpenPluginIssue, draftStore, context, bu
     }
 
     const conflict = !!draft?.id && revisionOf(view, draft.id) !== store.current?.revision;
-    async function submit(command) {
+    async function submit(command, releaseUpdate) {
         if (conflict && (command.op === 'edit' || command.op === 'review')) return;
         const request = ++sequence.current;
         setLoading(true);
         setError('');
-        if (command.op !== 'read') setNotice('');
+        // Drop the prior inspector (and any approval) before awaiting a fresh read.
+        if (command.op === 'read') {
+            if (expanded && inspection) setView(null);
+        } else setNotice('');
         try {
             if (['reviewRepairLesson','strategyReview', 'strategyCheck', 'lessonPreview', 'publishLesson'].includes(command.op)) {
                 command.files = getFiles().map(({path, content}) => ({path, content}));
@@ -223,9 +230,10 @@ export default function CodingMemory({onOpenPluginIssue, draftStore, context, bu
             if (result.reusable) setNotice('Strategy evidence matched the checked workspace snapshot.');
             if (command.op === 'strategyReview' && result.limits && !result.error)
                 setNotice('Strategy reviewed locally. Recheck applicability before reuse.');
+            if (command.op === 'read' && !result.limits) setView(null);
             if (result.limits) {
                 if (command.op !== 'read') onChanged?.();
-                setView({...result, refreshed: Date.now()});
+                setView({...result, refreshed: Date.now(), releaseUpdate});
                 const saved = store.current;
                 if (saved?.form.id && !result.error && result.enabled && !revisionOf(result, saved.form.id)) {
                     edit(null);
@@ -238,7 +246,10 @@ export default function CodingMemory({onOpenPluginIssue, draftStore, context, bu
             setError(result.error || result.reason || '');
             return result;
         } catch {
-            if (request === sequence.current) setError('Memory is unavailable. You can continue coding.');
+            if (request === sequence.current) {
+                if (command.op === 'read') setView(null);
+                setError('Memory is unavailable. Reload memory to try again. You can continue coding.');
+            }
         } finally {
             if (request === sequence.current) setLoading(false);
         }
@@ -255,7 +266,7 @@ export default function CodingMemory({onOpenPluginIssue, draftStore, context, bu
     const feedback = <>
         {loading && <small role="status">Opening workspace memory…</small>}
         {error && <Callout intent="warning" role="alert">{error}</Callout>}
-        {notice && !draft && <Callout intent="success">{notice}</Callout>}
+        {notice && !draft && <Callout intent="success" role="status">{notice}</Callout>}
     </>;
     const groups = view?.failures?.map(group => <FdoDisclosure key={group.revision} defaultOpen={expanded || undefined} summary={<>{group.kind} · {group.operation} · {group.occurrences} tasks · {group.discoveries} independent discoveries</>}>
         <small>{group.diagnostic} · host {group.host} · SDK {group.sdk.slice(0, 10)} · policy {group.policy.slice(0, 10)}</small>
@@ -349,9 +360,9 @@ export default function CodingMemory({onOpenPluginIssue, draftStore, context, bu
     const failures = view?.entries?.filter(e => e.failure || e.attribution) || [];
     return <KnowledgeWorkspace {...{onOpenPluginIssue, getFiles, page, target, go, back, workspace, attention, view, context, guidance, invoke, submit, done, feedback, reload}}
         busy={busy || loading}>
-        <div className={styles.memory} ref={section}>
-            {page === 'opportunities' && view ? <ImprovementOpportunities key={view.token + '/' + view.refreshed}
-                {...{view, workspace, getFiles, guidance, go, invoke, reportEdits}} busy={busy || loading}
+        <div className={inspection ? undefined : styles.memory} ref={section}>
+            {inspection && view ? <ImprovementOpportunities key={view.token + '/' + view.refreshed}
+                {...{view, workspace, getFiles, guidance, go, invoke, reportEdits, page, target}} busy={busy || loading}
                 save={async command => {
                     const release = command.op === 'improvementRelease';
                     if (release && command.action === 'cancel') {
@@ -368,10 +379,15 @@ export default function CodingMemory({onOpenPluginIssue, draftStore, context, bu
                     // A successful review also notifies this editor, retiring
                     // its previous inspector before the reply arrives.
                     if (result?.changed) {
-                        setNotice(release ? 'Release evidence updated. Review the current result below.' :
-                            command.op === 'improvementSettings' ? 'Updated opportunity settings for this workspace.' :
-                            'Updated local review. Check the current evidence.');
-                        reload();
+                        if (release) {
+                            // Only the inspection following this write can announce its result.
+                            void submit({op:'read'}, {id:command.id, revision:revisionOf(view, command.id),
+                                phase:command.action === 'link' ? 'linked' : 'retired'});
+                        } else {
+                            setNotice(command.op === 'improvementSettings' ? 'Updated opportunity settings for this workspace.' :
+                                'Updated local review. Check the current evidence.');
+                            reload();
+                        }
                     }
                     return result;
                 }}/> : page === 'memory' ? controls : view?.enabled && !view.error && <fieldset disabled={busy || loading}>

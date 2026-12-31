@@ -331,6 +331,26 @@ async function rejectSynthetic(task,content,assistantId='test') {
     return id;
 }
 
+test('a token-changing write retires the owner inspection and refreshes peers only in its workspace', async () => {
+    const view = await opportunities();
+    for (const editor of [a, peer, other]) editor.sender.send.mockClear();
+    const unrelated = await send(other, {op:'configure', enabled:true, token:null});
+    expect(unrelated.enabled).toBe(true);
+    expect(a.sender.send).not.toHaveBeenCalled();
+    expect(peer.sender.send).not.toHaveBeenCalled();
+    other.sender.send.mockClear();
+
+    const off = await send(a, {op:'learning', enabled:false, token:view.token});
+    expect(off.token).not.toBe(view.token);
+    expect(off.capture).toBeFalsy();
+    expect(a.sender.send.mock.calls).toEqual([[AiCodingAgentChannels.MEMORY_CHANGED,'inspection']]);
+    expect(peer.sender.send.mock.calls).toEqual([[AiCodingAgentChannels.MEMORY_CHANGED]]);
+    expect(other.sender.send).not.toHaveBeenCalled();
+    expect(await send(a,settingsFor(view))).toHaveProperty('error');
+    expect((await send(a,{op:'read'})).token).toBe(off.token);
+    expect(requests).not.toHaveBeenCalled();
+});
+
 test('discovery settings and attribution are explicit, protected, revision-bound and withdrawable', async () => {
     const initial = await opportunities();
     expect(initial).toMatchObject({threshold:3,sharing:false,candidates:[{reviewed:false,cause:'unknown'}]});

@@ -414,7 +414,12 @@ export function registerCodingMemory(entry, directory) {
                     peer.journal.clear();
                     peer.pendingGuide = undefined;
                 }
-                if (other === win && !result.changed) continue;
+                if (other === win && !result.changed) {
+                    // The writer receives the updated memory view in its reply.
+                    // Retire any separate inspection without resetting that write.
+                    if (sameDocument()) notifyInspection(win, owner);
+                    continue;
+                }
                 if (other.webContents.getURL() === peer.url) other.webContents.send(AiCodingAgentChannels.MEMORY_CHANGED);
             }
         }

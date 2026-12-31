@@ -1,8 +1,10 @@
 export const sections = {
+    overview: ['Overview', 'home'],
+    evidence: ['Memory evidence', 'search-template'],
+    opportunities: ['Improvement opportunities', 'lightbulb'],
+    inbox: ['Review inbox', 'inbox'],
     map: ['Knowledge map', 'diagram-tree'],
     analytics: ['Learning analytics', 'chart'],
-    inbox: ['Review inbox', 'inbox'],
-    opportunities: ['Improvement opportunities', 'lightbulb'],
     memory: ['Workspace memory', 'database'],
     history: ['Learning history', 'history'],
     patterns: ['Verified patterns', 'layers'],
@@ -89,7 +91,8 @@ export function mapNodes(entry, proposal, view, context) {
     const strategy = entry.strategy;
     const group = view.failures?.find(g => g.cases.some(c => c.id === entry.id));
     const published = view.library?.outgoing.find(e => e.id === entry.id);
-    const evidence = context?.checks?.filter(c => c.id === entry.id && c.revision === r.revision)
+    const evidence = entry.release ? 'Release review withholds this repair. Inspect the measured build before drawing conclusions.' :
+        context?.checks?.filter(c => c.id === entry.id && c.revision === r.revision)
         .map(c => c.status + ' · ' + c.reason).join(' · ');
     const checks = o && Object.entries(o.checks).map(([name, status]) => name + ' ' + status).join(' · ');
     const skills = o?.dependencies?.skills;
@@ -115,8 +118,9 @@ export function mapNodes(entry, proposal, view, context) {
             (r.status === 'disabled' ? ' Disabled.' : ' ' + (evidence || 'No current eligibility check.')), 'learning', 'iris'),
         proposal ? node(proposal.state === 'Pending' ? 'In review' : proposal.state, proposal.path,
             proposal.title + '. Review the current file, evidence and audience before making a change.', 'document', 'gold', 'inbox') :
-            node('Applicability', r.status === 'disabled' ? 'Disabled' : o?.claim === 'stale' ? 'Stale' : 'Conditions',
+            node('Applicability', entry.release ? 'Reuse paused' : r.status === 'disabled' ? 'Disabled' : o?.claim === 'stale' ? 'Stale' : 'Conditions',
                 r.decision?.applies || evidence || 'Review the current source and compatibility before reuse.', 'filter', 'gold'),
+        entry.release ? node('Release review', 'Historical repair', evidence, 'history', 'gold', 'evidence') :
         strategy ? node(published && !published.stale ? 'Shared pattern' : 'Strategy', techniques[strategy.technique] || strategy.technique,
             'Local strategy · ' + strategy.status + ' · v' + strategy.revision + '. ' +
             (published && !published.stale ? published.audience + ' · ' + published.text : 'Check preconditions and exceptions before reuse.'),

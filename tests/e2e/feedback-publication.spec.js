@@ -8,6 +8,7 @@ const fs = require('node:fs');
 const os = require('node:os');
 const path = require('node:path');
 const {launchElectronApp, closeElectronApp} = require('./helpers/electronApp');
+const {section, qualify, detach, redock, reviewRelease, retiredRelease} = require('./helpers/memoryQualification');
 
 const repo = 'anikitenko/fdo';
 const url = 'https://github.com/' + repo + '/issues/8123';
@@ -126,8 +127,10 @@ async function installMocks(app, file, remote, release = false) {
         const api = 'https://api.github.com/repos/anikitenko/fdo';
         globalThis.fetch = async (input, init = {}) => {
             const target = String(input);
-            if ((globalThis.setup || globalThis.seeding) && target === 'http://127.0.0.1:11434/api/show')
+            if ((globalThis.setup || globalThis.seeding) && target === 'http://127.0.0.1:11434/api/show') {
+                globalThis.editorMetadata?.resolve();
                 return Response.json({capabilities: ['completion']});
+            }
             if ((globalThis.setup || globalThis.seeding) && target === 'http://127.0.0.1:11434/api/tags')
                 return Response.json({models: [{name: 'fixture'}]});
             if (globalThis.seeding && target === 'http://127.0.0.1:11434/api/chat' && init.method === 'POST') {
@@ -387,7 +390,11 @@ test('one approved issue POST survives a lost 201, competing CLI, regroup and de
     }
 });
 
-test('release check links the measured baseline and retires only on the fixed build after review', async () => {
+test('release check links the measured baseline and retires only on the fixed build after review', async () => releaseScenario());
+test('native memory layouts · revalidation and retirement in editor and companion', async ({}, info) => releaseScenario(info));
+test('release completion belongs only to the fresh editor or companion result', async () => releaseScenario(null, true));
+
+async function releaseScenario(layoutInfo, checkFreshness = false) {
     test.setTimeout(180000);
     const root = fs.realpathSync(fs.mkdtempSync(path.join(os.tmpdir(), 'fdo-release-')));
     const {file, store, rows, cli} = localTools(root);
@@ -488,12 +495,53 @@ test('release check links the measured baseline and retires only on the fixed bu
                     {name: 'Direct guard stays optional', baseline: 'passed', status: 'passed'}]}}});
         expect(linked.workaround).not.toBe(linked.source);
         await expect(button(editor, 'Review recheck')).toBeDisabled();
+        const completion = page => page.getByRole('status').filter({hasText: 'Release evidence updated. Review the current result below.'});
+        const invalidate = async page => {
+            const region = page.getByRole('region', {name: 'Release checks'});
+            await expect(region).toBeVisible();
+            await expect(completion(page)).toBeVisible();
+            const state = await memory({op:'read'});
+            const requests = await audit(app);
+            const original = before.find(f => f.path === '/index.ts');
+            const restored = await editor.evaluate(({path, content}) => {
+                const api = window.__editorTestApi;
+                api.createFile(path, content + '\n// temporary edit');
+                const edited = api.getFileContent(path);
+                api.createFile(path, content);
+                return edited !== content && api.getFileContent(path) === content;
+            }, original);
+            expect(restored).toBe(true);
+            await expect(page.getByRole('alert').filter({hasText:/Evidence changed/})).toBeVisible();
+            await expect(region).toHaveCount(0);
+            await expect(completion(page)).toHaveCount(0);
+            expect((await memory({op:'read'})).token).toBe(state.token);
+            expect(await audit(app)).toEqual(requests);
+            expect(rows()).toEqual(ledger);
+        };
+        if (checkFreshness) await invalidate(editor);
         select('fixed');
         await button(editor, 'Reload memory').click();
-        await button(editor, 'Review recheck').click();
+        if (layoutInfo) {
+            const state = await memory({op: 'read'});
+            const requests = await audit(app);
+            await reviewRelease(app, editor, layoutInfo);
+            expect((await memory({op: 'read'})).token).toBe(state.token);
+            expect(await audit(app)).toEqual(requests);
+            expect(rows()).toEqual(ledger);
+        }
+        const checking = checkFreshness ? await detach(app, editor) : editor;
+        await expect(button(checking, 'Review recheck')).toBeEnabled();
+        await expect(completion(checking)).toHaveCount(0);
+        await button(checking, 'Review recheck').click();
         expect((await audit(app)).scans).toHaveLength(1);
-        await button(editor, 'Run local recheck').click();
+        await button(checking, 'Run local recheck').click();
+        if (checkFreshness) {
+            await expect(checking.getByText('Workaround retired', {exact:true})).toBeVisible();
+            await invalidate(checking);
+            await redock(editor, checking);
+        }
         await expect(editor.getByText('Workaround retired', {exact: true})).toBeVisible();
+        if (layoutInfo) await retiredRelease(app, editor, 'editor', layoutInfo);
         const retired = await lesson(memory);
         expect(retired.history).toEqual(history);
         expect(retired.release).toMatchObject({status: 'retired', affected: linked.affected, oracle: linked.oracle,
@@ -523,9 +571,244 @@ test('release check links the measured baseline and retires only on the fixed bu
         await installMocks(app, file, null, true);
         const second = await workspace(app, before);
         await expect(second.companion.getByText('Workaround retired', {exact: true})).toBeVisible();
+        await expect(completion(second.companion)).toHaveCount(0);
+        if (layoutInfo) await retiredRelease(app, second.companion, 'companion', layoutInfo);
         expect((await lesson(second.memory)).release).toEqual(retired.release);
         expect(rows()).toEqual(ledger);
         expect(await audit(app)).toEqual({posts: [], gets: [], picker: 0, browser: 0, chat: 0, unknown: 0, scans: []});
+    } finally {
+        if (app) await closeElectronApp(app);
+        fs.rmSync(root, {recursive: true, force: true});
+    }
+}
+
+for (const surface of ['editor', 'companion']) {
+    test('learning withdrawal retires an approved preview in the owning ' + surface, async () => {
+        const root = fs.realpathSync(fs.mkdtempSync(path.join(os.tmpdir(), 'fdo-owner-')));
+        const {store, file, rows, cli} = localTools(root);
+        let app;
+        try {
+            app = await open(root, store);
+            await installMocks(app, file);
+            const first = await workspace(app);
+            const {editor, memory} = first;
+            const {report} = await seed(app, first, store);
+            cli('review', report.id, 'confirmed', '--evidence', 'synthetic-control');
+            const initial = await memory({op:'read'});
+            const ledger = rows();
+            expect(ledger.submissions).toEqual([]);
+
+            // A second editor with the same name but a different draft identity.
+            const home = await app.firstWindow();
+            const opening = app.waitForEvent('window');
+            await app.evaluate(() => {
+                globalThis.setup = true;
+                globalThis.editorMetadata = Promise.withResolvers();
+            });
+            await home.evaluate(() => window.electron.system.openEditorWindow({name:'Synthetic',template:'blank'}));
+            const other = await opening;
+            await expect(other.getByRole('tab', {name:'AI Coding Assistant',exact:true})).toBeVisible();
+            // Node module readiness can precede the editor's mocked metadata request.
+            await app.evaluate(async () => {
+                await globalThis.editorMetadata.promise;
+                delete globalThis.editorMetadata;
+                globalThis.setup = false;
+            });
+            const unrelated = cmd => other.evaluate(c => window.electron.aiCodingAgent.memory(c), cmd);
+            const {token} = await unrelated({op:'read'});
+            expect(token).not.toBe(initial.token);
+
+            const page = surface === 'editor' ? editor : await detach(app, editor);
+            if (surface === 'companion') {
+                await button(page, 'Review evidence').click();
+                await page.getByLabel('Report ID', {exact:true}).fill(report.id);
+            }
+            await inspect(page, 'Confirmed');
+            const action = await prepare(page, 'submit', 'Create GitHub issue');
+            const consent = page.getByLabel(/I approve this GitHub action/);
+            const requests = await audit(app);
+            expect(requests).toMatchObject({posts:[],gets:[],unknown:0});
+            expect((await unrelated({op:'configure',token,enabled:true})).enabled).toBe(true);
+            await expect(consent).toBeChecked();
+            await expect(action).toBeEnabled();
+            const off = await memory({op:'learning',enabled:false,token:initial.token});
+            expect(off.error).toBeFalsy();
+            expect(off.capture).toBeFalsy();
+            expect(off.token).not.toBe(initial.token);
+            await expect(page.getByRole('alert').filter({hasText:/Evidence changed/})).toBeVisible();
+            await expect(consent).toHaveCount(0);
+            await expect(action).toHaveCount(0);
+            await expect(page.getByLabel('GitHub issue JSON')).toHaveCount(0);
+            await button(page, 'Reload memory').click();
+            await expect(page.getByText('Repair learning is off', {exact:true})).toBeVisible();
+            expect(await audit(app)).toEqual(requests);
+            expect(rows()).toEqual(ledger);
+            expect((await memory({op:'read'})).token).toBe(off.token);
+        } finally {
+            if (app) await closeElectronApp(app);
+            fs.rmSync(root, {recursive:true,force:true});
+        }
+    });
+}
+
+test('native memory layouts · evidence, approval and pending reconciliation in editor and companion', async ({}, info) => {
+    test.setTimeout(180000);
+    const root = fs.realpathSync(fs.mkdtempSync(path.join(os.tmpdir(), 'fdo-knowledge-')));
+    const {store, file, rows, cli} = localTools(root);
+    let app;
+    try {
+        app = await open(root, store);
+        await installMocks(app, file);
+        const first = await workspace(app);
+        const {editor, memory} = first;
+        const {report, files} = await seed(app, first, store);
+        await inspect(editor, 'Reported');
+        await expect(button(editor, 'Prepare preview')).toHaveCount(0);
+        cli('review', report.id, 'confirmed', '--evidence', 'synthetic-control');
+        const {payload} = cli('issue-preview', report.id, '--repo', repo);
+        // Observe only. All commands, including the replay of a retired offer,
+        // still run through the original registered handler and real ledger.
+        await app.evaluate(({ipcMain}) => {
+            const channel = 'ai-coding-agent:memory';
+            const handle = ipcMain._invokeHandlers.get(channel);
+            globalThis.memoryActions = [];
+            ipcMain._invokeHandlers.set(channel, async (event, command) => {
+                globalThis.memoryActions.push(command.op + (command.action ? '/' + command.action : ''));
+                const result = await handle(event, command);
+                if (command.op === 'improvementPublication' && command.action === 'prepare' && result.approval)
+                    globalThis.offered = {...command, action: 'execute', approval: result.approval, approved: true};
+                return result;
+            });
+        });
+        const snapshot = async () => ({
+            token: (await memory({op: 'read'})).token, network: await audit(app), ledger: rows(),
+            feedback: createHash('sha256').update(fs.readFileSync(path.join(store, 'feedback.sqlite'))).digest('hex'),
+        });
+        const initial = await snapshot();
+        expect(initial.network).toEqual({posts: [], gets: [], chat: 3, unknown: 0, picker: 1, browser: 0});
+        async function reopen(page) {
+            await button(page, 'Review evidence').press('Enter');
+            await page.getByLabel('Report ID', {exact: true}).fill(report.id);
+            await inspect(page, 'Confirmed');
+        }
+        for (const surface of ['editor', 'companion']) {
+            const page = surface === 'editor' ? editor : await detach(app, editor);
+            const capture = await qualify(app, page, surface, info);
+            await section(page, 'overview', 'Overview');
+            const repairs = button(page, 'Inspect repairs');
+            await expect(repairs).toBeEnabled();
+            await capture('overview', page.getByRole('heading', {name: 'Overview', exact: true}), repairs, {contrast: true});
+            await repairs.press('Enter');
+            const evidence = page.getByRole('main', {name: 'Memory evidence'});
+            await expect(evidence.getByRole('status').filter({hasText: 'retained repairs'})).toHaveText('3 of 3 retained repairs');
+            await button(evidence, 'Inspect evidence').first().press('Enter');
+            const panel = page.getByRole('region', {name: 'Repair evidence'});
+            const history = button(panel, 'Check history');
+            await history.press('Enter');
+            await expect(history).toHaveAttribute('aria-expanded', 'true');
+            expect(await panel.ariaSnapshot()).toContain('publishing failed');
+            await expect(button(panel, 'Inspect source')).toBeVisible();
+            await capture('inspector', panel.getByRole('heading').first(), history);
+            await section(page, 'overview', 'Overview');
+            await button(page, 'Review opportunities').press('Enter');
+            await expect(page.getByText(/3 of 3 roots/)).toBeVisible();
+            await reopen(page);
+            const independent = page.getByRole('group', {name: 'Independent roots'});
+            await expect(independent).toContainText('3');
+            await capture('opportunity', button(page, 'Close review'), button(page, 'Inspect local report'));
+            await page.getByRole('combobox', {name: 'GitHub repository'}).selectOption(repo);
+            await page.getByRole('combobox', {name: 'GitHub action'}).selectOption('submit');
+            const prepareButton = button(page, 'Prepare preview');
+            await prepareButton.press('Enter');
+            const preview = page.getByRole('heading', {name: /Prepared locally/});
+            await expect(preview).toBeFocused();
+            await expect(button(page, 'Create GitHub issue')).toBeDisabled();
+            expect(await page.getByLabel('Issue title', {exact: true}).textContent()).toBe(payload.title);
+            expect(await page.getByLabel('Issue labels', {exact: true}).textContent()).toBe(payload.labels.join(', '));
+            const body = page.getByLabel('Issue body', {exact: true});
+            expect(await body.textContent()).toBe(payload.body);
+            await capture('publication', preview, button(page, 'Cancel preview'));
+            const approval = page.getByRole('checkbox', {name: /I approve this GitHub action/});
+            await expect(approval).toHaveAccessibleName('I approve this GitHub action for ' + repo);
+            await preview.focus();
+            await page.keyboard.press('Tab');
+            await expect(body).toBeFocused();
+            await page.keyboard.press('Tab');
+            await expect(button(page, 'Inspect exact JSON')).toBeFocused();
+            await page.keyboard.press('Enter');
+            const json = page.getByLabel('GitHub issue JSON');
+            await expect(json).toBeVisible();
+            expect(JSON.parse(await json.innerText())).toEqual(payload);
+            await page.keyboard.press('Enter');
+            await expect(json).toBeHidden();
+            await page.keyboard.press('Tab');
+            await expect(button(page, 'Copy issue JSON')).toBeFocused();
+            await page.keyboard.press('Tab');
+            await expect(approval).toBeFocused();
+            await page.keyboard.press('Space');
+            await expect(button(page, 'Create GitHub issue')).toBeEnabled();
+            await page.keyboard.press('Escape');
+            await expect(prepareButton).toBeFocused();
+            await expect(preview).toHaveCount(0);
+            expect(await snapshot()).toEqual(initial);
+            if (surface === 'companion') await redock(editor, page);
+        }
+        const readActions = await app.evaluate(() => globalThis.memoryActions);
+        expect(readActions.filter(op => !['read', 'issueLearning', 'captureState', 'memoryEvolution',
+            'improvementPublication/inspect', 'improvementPublication/prepare', 'improvementPublication/cancel'].includes(op))).toEqual([]);
+        console.log('Inspection actions', readActions);
+        const replay = await memory(await app.evaluate(() => globalThis.offered));
+        expect(replay.error).toMatch(/changed|expired|review/i);
+        expect(await snapshot()).toEqual(initial);
+        await reopen(editor);
+        const publish = await prepare(editor, 'submit', 'Create GitHub issue');
+        await publish.press('Enter');
+        await expect.poll(async () => (await audit(app)).posts).toEqual([JSON.stringify(payload)]);
+        await expect(editor.getByRole('status').filter({hasText: /Waiting for GitHub/})).toBeVisible();
+        await expect(button(editor, 'Inspect local report')).toBeDisabled();
+        expect(rows().submissions).toMatchObject([{reportId: report.id, state: 'pending', url: null}]);
+        await app.evaluate(() => globalThis.finishPost());
+        await expect(editor.getByText(/Publication pending/).first()).toBeVisible();
+        const pending = await snapshot();
+        expect(pending.network).toMatchObject({posts: [JSON.stringify(payload)], gets: [], chat: 3, unknown: 0, picker: 1, browser: 0});
+        for (const surface of ['editor', 'companion']) {
+            const page = surface === 'editor' ? editor : await detach(app, editor);
+            const capture = await qualify(app, page, surface, info);
+            if (surface === 'companion') await reopen(page);
+            const status = page.getByText(/Publication pending/).first();
+            await expect(status).toBeVisible();
+            await page.getByRole('combobox', {name: 'GitHub repository'}).selectOption(repo);
+            await expect(page.getByRole('option', {name: 'Create a public issue'})).toHaveJSProperty('disabled', true);
+            await page.getByRole('combobox', {name: 'GitHub action'}).selectOption('reconcile');
+            const prepareButton = button(page, 'Prepare preview');
+            await expect(prepareButton).toBeDisabled();
+            await page.getByLabel('Issue number').fill('8123');
+            await capture('pending', status, prepareButton);
+            await prepareButton.press('Enter');
+            await expect(button(page, 'Reconcile issue')).toBeDisabled();
+            await button(page, 'Cancel preview').press('Enter');
+            await expect(prepareButton).toBeFocused();
+            expect(await snapshot()).toEqual(pending);
+            if (surface === 'companion') {
+                // An editor change invalidates an approved but unsent check
+                // in the companion. Restoring the same bytes gives no authority.
+                await prepareButton.press('Enter');
+                await page.getByRole('checkbox', {name: /I approve this GitHub action/}).press('Space');
+                await expect(button(page, 'Reconcile issue')).toBeEnabled();
+                const stale = await app.evaluate(() => globalThis.offered);
+                const edit = value => editor.evaluate(v => window.__editorTestApi.createFile('/timer.ts', v), value);
+                const changed = () => app.evaluate(() => globalThis.memoryActions.filter(action => action === 'lessonSourceChanged').length);
+                const changes = await changed();
+                await edit('window.clearTimeout(2)');
+                await expect.poll(changed).toBeGreaterThan(changes);
+                expect(await editor.evaluate(() => window.__editorTestApi.getFileContent('/timer.ts'))).toBe('window.clearTimeout(2)');
+                await expect(page.getByRole('alert').filter({hasText: /Evidence changed/})).toBeVisible();
+                await edit(files.find(f => f.path === '/timer.ts').content);
+                await expect(button(page, 'Reconcile issue')).toHaveCount(0);
+                expect((await memory(stale)).error).toMatch(/changed|expired|review/i);
+                expect(await snapshot()).toEqual(pending);
+            }
+        }
     } finally {
         if (app) await closeElectronApp(app);
         fs.rmSync(root, {recursive: true, force: true});

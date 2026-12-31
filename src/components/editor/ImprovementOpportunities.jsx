@@ -5,6 +5,7 @@ import {FdoDisclosure} from '../common/FdoDisclosure';
 import {FdoMetric} from '../common/FdoMetric';
 import {AssistantDetached, AssistantInput} from './AssistantInput';
 import ImprovementPublication from './ImprovementPublication';
+import {Overview, MemoryEvidence} from './MemoryEvidence';
 import ReleaseChecks from './ReleaseChecks';
 import {fingerprintWorkspaceFiles} from './utils/workspaceFingerprint';
 import * as s from './KnowledgeWorkspace.module.css';
@@ -66,7 +67,12 @@ function Attribution({candidate, relatives, review, children}) {
         </div>}
     </FdoSectionGroup>
         {cause !== candidate.cause || severity !== candidate.severity || other ?
-            <small>Save or reset your assessment before preparing a report.</small> : children}
+            <div className={s.row}>
+                <small>Save or reset your assessment before preparing a report.</small>
+                <FdoButton onClick={()=>{setCause(candidate.cause); setSeverity(candidate.severity); setOther('');}}>
+                    Reset assessment
+                </FdoButton>
+            </div> : children}
     </>;
 }
 
@@ -117,7 +123,7 @@ function Draft({candidate,run,reportEdits}) {
         } else if (result?.cancelled) announce('Export cancelled. Your draft is still here.');
     }
     return <><FdoSectionGroup title={manual ? 'Manual single-case report' : 'Local report'} icon="document">
-        <p>Use synthetic details only. For security findings, follow the private reporting process in SECURITY.md.</p>
+        <p>Start with a local draft. Use synthetic details only. For security findings, follow the private reporting process in SECURITY.md.</p>
         {!report ? <>
             {candidate.included && !manual && <FdoButton primary onClick={prepare}>Prepare report</FdoButton>}
             <label>Single case <AssistantInput as="select" value={manual} onChange={e=>setManual(e.target.value)}>
@@ -127,7 +133,7 @@ function Draft({candidate,run,reportEdits}) {
             {manual && <FdoButton primary onClick={prepare}>Prepare single-case report</FdoButton>}
             {reportEdits.current && <FdoDisclosure summary="Previous unsaved edits">
                 <p>Check these against the new evidence before reusing them. They stay separate from the new report.</p>
-                <pre>{JSON.stringify(reportEdits.current,null,2)}</pre>
+                <pre tabIndex={0}>{JSON.stringify(reportEdits.current,null,2)}</pre>
             </FdoDisclosure>}
         </> : <>
             <h4 tabIndex={-1} ref={heading}>Review portable report</h4>
@@ -142,7 +148,8 @@ function Draft({candidate,run,reportEdits}) {
                     {dirty && <FdoButton onClick={prepare}>Validate edits</FdoButton>}
                 </>}
                 <strong>{dirty ? 'Last validated JSON · edits pending' : 'Exact portable JSON'}</strong>
-                <pre aria-label="Portable report JSON">{JSON.stringify(report,null,2)}</pre>
+                <small>Scroll through the complete report before approving export.</small>
+                <pre aria-label="Portable report JSON" tabIndex={0}>{JSON.stringify(report,null,2)}</pre>
                 {partial ? !saved && <>
                     <p role="alert">{partial.error}</p>
                     <p>Retry only the local plaintext feedback save using the same report ID. This leaves the file untouched.</p>
@@ -164,19 +171,25 @@ function Draft({candidate,run,reportEdits}) {
 function Inspector({candidate:c, snapshot, run, go, reportEdits}) {
     const review = (action,fields) => run({op:'improvementReview',id:c.id,action,...fields});
     const relatives = snapshot.candidates.filter(row=>row.id !== c.id && row.seed === c.seed);
-    return <div className={s.lesson}>
+    return <section className={s.lesson} aria-label="Opportunity evidence">
         <div className={s.recoveryMetrics}>
             <FdoMetric label="Independent roots" value={c.roots.length} detail={'Minimum ' + snapshot.threshold}/>
             <FdoMetric label="Task occurrences" value={c.occurrences}/>
             <FdoMetric label="Distinct checks" value={c.validations.length}/>
             <FdoMetric label="Recoveries" value={c.recoveries.length}/>
+            <FdoMetric label="Competing successes" value={c.contrary.length}/>
+            <FdoMetric label="Unresolved" value={c.unresolved.length}/>
         </div>
+        <FdoDisclosure summary="How these counts work" variant="compact">
+            <p>One independent origin counts once, even across retries, resumes and copied guidance. Task occurrences can share that origin.</p>
+            <p>Distinct checks count validations. Recoveries group eligible successes by origin. Competing successes may reflect different versions. Unresolved observations add no votes.</p>
+        </FdoDisclosure>
         <div className={s.lessonEvidence}>
             <strong>{c.diagnostic || c.operation} · {observations(c)}</strong>
             <p>{c.reviewed ? 'Reviewed hypothesis' : 'Cause'} · {causes[c.cause]} · Severity {c.severity}</p>
             {c.workaround && <p>Workaround · {c.workaround}</p>}
             {c.cases.map(row=>{
-                const evaluation = snapshot.evaluations.find(e=>e.id === row.id);
+                const evaluation = snapshot.evaluations.find(e=>e.id === row.id && e.revision === row.revision);
                 const reason = c.unresolved.find(e=>e.id === row.id)?.reason;
                 const root = c.roots.some(r=>r.id === row.id);
                 return <div className={s.row} key={row.id}>
@@ -206,10 +219,10 @@ function Inspector({candidate:c, snapshot, run, go, reportEdits}) {
                     <FdoButton disabled>Prepare report</FdoButton>
                 </div> : <Draft {...{candidate:c,run,reportEdits}}/>}
         </Attribution>}
-    </div>;
+    </section>;
 }
 
-export default function ImprovementOpportunities({view, workspace, getFiles, guidance, go, invoke, save, busy, reportEdits}) {
+export default function ImprovementOpportunities({page, target, view, workspace, getFiles, guidance, go, invoke, save, busy, reportEdits}) {
     const detached = React.useContext(AssistantDetached);
     const [snapshot,show] = useState(null);
     const [selected,choose] = useState(null);
@@ -220,32 +233,37 @@ export default function ImprovementOpportunities({view, workspace, getFiles, gui
     useEffect(()=>{ if (error) alert.current?.focus(); },[error]);
     const active = useRef(false);
     const writing = useRef(false);
-    const source = JSON.stringify([fingerprintWorkspaceFiles(getFiles?.() || []), guidance?.assistantId, guidance?.repairPolicy]);
-    const original = useRef(source);
-    const stale = original.current !== source;
-    const context = () => ({files:getFiles().map(({path,content})=>({path,content})),
+    const source = () => JSON.stringify([fingerprintWorkspaceFiles(getFiles?.() || []), guidance?.assistantId, guidance?.repairPolicy]);
+    const currentSource = source();
+    const original = useRef(currentSource);
+    const [invalid, invalidate] = useState(false);
+    const stale = invalid || original.current !== currentSource;
+    const context = () => ({files:(getFiles?.() || []).map(({path,content})=>({path,content})),
         assistantId:guidance?.assistantId,repairPolicy:guidance?.repairPolicy});
-    useEffect(()=>{
+    // Even a return to identical source must wait for a new host inspection.
+    function retire() {
+        active.current = false;
+        invalidate(true);
+        show(null);
+        fail(retired);
+    }
+    React.useLayoutEffect(()=>{
         if (!view.capture) return;
         if (stale) {
-            show(null);
-            fail(retired);
+            retire();
             return;
         }
         let current = true;
         active.current = true;
-        const retire = () => {
-            current = active.current = false;
-            show(null);
-            fail(retired);
-        };
         const agent = window.electron.aiCodingAgent;
-        const off = [agent.onPluginIssuesChanged,agent.onPluginIssueEvidenceChanged,
+        const off = [guidance?.onSourceInvalidated,agent.onPluginIssuesChanged,agent.onPluginIssueEvidenceChanged,
             agent.onMemoryInspectionInvalidated].map(subscribe=>subscribe?.(retire));
         (async()=>{
             const result = await invoke({op:'memoryEvolution',...context()});
-            if (!current) return;
-            if (!result?.inspection || result.token !== view.token) fail(result?.error || retired);
+            if (!current || !active.current) return;
+            if (original.current !== source()) return retire();
+            if (result?.error || !result?.inspection || result.token !== view.token ||
+                !Array.isArray(result.candidates) || !Array.isArray(result.evaluations)) fail(result?.error || retired);
             else show(result);
         })().catch(()=>{if (current) fail('Cannot inspect local evidence. Reload memory to retry.');});
         return ()=>{
@@ -263,12 +281,14 @@ export default function ImprovementOpportunities({view, workspace, getFiles, gui
             return;
         }
         if (!active.current || stale || busy || writing.current) return;
+        if (original.current !== source()) return retire();
         writing.current = true;
         wait(true);
         fail('');
         try {
             const write = release || ['improvementReview','improvementSettings'].includes(command.op);
             const result = await (write ? save : invoke)({...command,...context(),token:snapshot.token,inspection:snapshot.inspection});
+            if (active.current && original.current !== source()) retire();
             if (!active.current) {
                 if (command.op === 'improvementPublication' && command.action === 'prepare' && result?.approval) {
                     void run({op:command.op,id:command.id,reportId:command.reportId,action:'cancel',approval:result.approval});
@@ -294,13 +314,16 @@ export default function ImprovementOpportunities({view, workspace, getFiles, gui
         }
     }
     if (!view.capture) return <FdoEmptyState title="Repair learning is off" icon="lock"
-        description="Recording checked repairs lets this workspace identify repeated problems."
+        description={view.entries.length + ' retained ' + (view.entries.length === 1 ? 'entry' : 'entries') +
+            ' in this workspace. Turn on Record checked AI repairs in Workspace memory to inspect current repair evidence and recurring problems.'}
         action={<FdoButton onClick={()=>go('memory')}>Open workspace memory</FdoButton>}/>;
-    if (stale || !snapshot) return stale || error ? <p role="alert">{stale ? retired : error}</p> :
+    if (stale || !snapshot) return stale || error ? <p role="alert" tabIndex={-1} ref={alert}>{stale ? retired : error}</p> :
         <p role="status">Inspecting local evidence…</p>;
-    const opportunities = <fieldset className={s.opportunities} disabled={busy || pending}>
-        <p>These observations stay in this workspace. Independent discoveries count toward the threshold. Repeated checks and retries add no votes.</p>
-        <Options {...{snapshot,run}} limit={view.limits.sources} reset={()=>choose(null)}/>
+    if (page === 'overview') return <Overview {...{view, snapshot, go}}/>;
+    if (page === 'evidence') return <MemoryEvidence {...{view, snapshot, target, go}}/>;
+    const opportunities = <fieldset className={s.opportunities} aria-label="Local opportunities" disabled={busy || pending}>
+        {busy && <small role="status">Finish the current task or review to change these decisions.</small>}
+        <p>Independent discoveries count toward the threshold. Retries add no votes. A recurring problem is a reason to investigate. A defect needs separate evidence.</p>
         {error && <p role="alert" ref={alert} tabIndex={-1}>{error}</p>}
         {!snapshot.candidates.length && <FdoEmptyState title="No opportunities yet" icon="lightbulb"
             description="Checked repairs with a recognized operation appear here, including single cases you can review manually."/>}
@@ -310,8 +333,6 @@ export default function ImprovementOpportunities({view, workspace, getFiles, gui
             <div key={c.id} className={s.opportunity}>
                 <div className={s.row}>
                     <strong>{c.operation}</strong>
-                    <small>{versions(c)}{snapshot.candidates.some(other=>other !== c && other.seed === c.seed) &&
-                        ' · Family ' + c.id.slice(0,8)}</small>
                     <FdoStatusBadge tone={c.included && !paused(c) ? 'knowledge' : 'neutral'}>
                         {c.dismissed ? 'Dismissed' : paused(c) ? 'Snoozed' : c.included ? 'Threshold met' : 'Below threshold'}
                     </FdoStatusBadge>
@@ -320,11 +341,17 @@ export default function ImprovementOpportunities({view, workspace, getFiles, gui
                         {selected===c.id ? 'Close review' : 'Review evidence'}
                     </FdoButton>
                 </div>
+                <small>{versions(c)}{snapshot.candidates.some(other=>other !== c && other.seed === c.seed) &&
+                    ' · Family ' + c.id.slice(0,8)}</small>
+                {!paused(c) && selected!==c.id && <p>{!c.roots.length ? 'No qualifying origin. Inspect the unresolved evidence.' :
+                    c.included ? 'Review the observations before deciding whether to prepare a local report.' :
+                        'Below the suggestion threshold. A severe case can be reviewed individually.'}</p>}
                 {selected===c.id && <Inspector {...{candidate:c,snapshot,run,go,reportEdits}}/>}
             </div>)}
+        <Options {...{snapshot,run}} limit={view.limits.sources} reset={()=>choose(null)}/>
     </fieldset>;
     return <>
-        <ReleaseChecks key={snapshot.inspection + '/' + detached} {...{snapshot,workspace,run}} disabled={busy || pending}/>
+        <ReleaseChecks key={snapshot.inspection + '/' + detached} {...{snapshot,workspace,run,view,target}} disabled={busy || pending}/>
         {opportunities}
     </>;
 }

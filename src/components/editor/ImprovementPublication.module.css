@@ -1,0 +1,69 @@
+.publication {
+    container: publication / inline-size;
+    color: var(--fdo-ink);
+    font: var(--fdo-text);
+}
+.publication :is(p, label, dl, dd, h4, pre) { margin: 0; }
+.publication p { color: var(--fdo-body); }
+.publication small { font: var(--fdo-caption); color: var(--fdo-muted); }
+.publication h4 { color: var(--fdo-ink); font: var(--fdo-heading); }
+.publication :is(code, pre) {
+    user-select: text;
+    font: var(--fdo-caption);
+    font-family: var(--fdo-mono);
+    color: inherit;
+    overflow-wrap: anywhere;
+    white-space: pre-wrap;
+    min-width: 0;
+    box-shadow: none;
+}
+.publication code { padding: 0; background: transparent; }
+.publication pre {
+    color: var(--fdo-ink);
+    padding: var(--fdo-space-2);
+    border-radius: var(--fdo-radius);
+    background: var(--fdo-code);
+}
+.row, .controls {
+    display: flex;
+    flex-wrap: wrap;
+    align-items: center;
+    gap: var(--fdo-space-2);
+}
+.controls { align-items: end; }
+.controls > div { flex: 1 1 13rem; }
+.controls > .number { flex-basis: 7rem; }
+.controls :is(input, select) { min-width: 0; width: 100%; box-sizing: border-box; }
+.controls input[type="text"] { font: var(--fdo-caption); font-family: var(--fdo-mono); }
+.section, .stack, .preview {
+    display: grid;
+    grid-template-columns: minmax(0, 1fr);
+    gap: var(--fdo-space-2);
+    padding-block-start: var(--fdo-space-3);
+    border-block-start: 1px solid var(--fdo-line);
+}
+.stack { gap: var(--fdo-space-1); }
+.preview {
+    padding: var(--fdo-space-3);
+    border: 1px solid var(--fdo-line);
+    border-radius: var(--fdo-radius-panel);
+    background: var(--fdo-rail);
+}
+.fields {
+    display: grid;
+    grid-template-columns: max-content minmax(0, 1fr);
+    align-items: baseline;
+    gap: var(--fdo-space-1) var(--fdo-space-3);
+}
+.fields dt { color: var(--fdo-muted); font: var(--fdo-label); }
+.fields dd { white-space: pre-wrap; }
+.preview .footer { margin: 0; }
+.publication [tabindex="-1"] { scroll-margin-block: var(--fdo-space-3); }
+.publication [tabindex="-1"]:focus-visible { outline-offset: 2px; }
+@container publication (max-width: 440px) {
+    .controls > *, .footer button { width: 100%; }
+    .controls > div { flex-basis: 100%; }
+    .preview { padding: var(--fdo-space-2); }
+    .fields { grid-template-columns: minmax(0, 1fr); }
+    .fields dd + dt { margin-block-start: var(--fdo-space-1); }
+}
