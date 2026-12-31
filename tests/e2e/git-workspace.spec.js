@@ -49,7 +49,20 @@ test('editor-only source attachment shares disk changes and preserves a dirty Mo
         await expect
             .poll(() => win.evaluate(() => window.__editorTestApi.getFileContent('/shared.ts')))
             .toBe('export const version = 1;');
+        // Creating .git triggers a second refresh. The first enabled frame can
+        // disappear between Playwright's actionability check and mouse down.
+        const initChange = await win.evaluateHandle(() => {
+            const state = { seen: false };
+            const unsubscribe = window.electron.workspaceGit.onChanged((kinds) => {
+                if (!kinds.includes('source')) return;
+                state.seen = true;
+                unsubscribe();
+            });
+            return state;
+        });
         await win.getByRole('button', { name: 'Initialize repository' }).click();
+        await expect.poll(() => initChange.evaluate((state) => state.seen)).toBe(true);
+        await initChange.dispose();
         const stage = win.getByRole('button', { name: 'Stage all', exact: true });
         await expect(stage).toBeEnabled();
         await stage.click();

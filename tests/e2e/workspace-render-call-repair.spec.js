@@ -2,8 +2,12 @@ const {test, expect, _electron: electron} = require('@playwright/test');
 const {launchElectronApp, closeElectronApp} = require('./helpers/electronApp');
 const saved = require('../fixtures/ai/workbench-render-call-errors.json');
 
-for (const unchanged of [false, true]) {
-    test(`recorded render call repair ${unchanged ? 'rejects repeated defects' : 'corrects defects before acceptance'}`, async () => {
+for (const {name, unchanged, stale} of [
+    {name: 'corrects defects before acceptance'},
+    {name: 'rejects repeated defects', unchanged: true},
+    {name: 'requires review of a supplied stale guide before dispatch', stale: true},
+]) {
+    test(`recorded render call repair ${name}`, async () => {
         const app = await launchElectronApp(electron, {reviewedWorkspaceFixture: true, isolatedUserDataDir: true,
             env: {FDO_E2E_LIVE_AI: '1', FDO_TEST_AI_MAX_REQUESTS: '8'}});
         try {
@@ -28,15 +32,28 @@ for (const unchanged of [false, true]) {
                     return Response.json({result: {choices: [{message: {content: JSON.stringify({path: '/render.tsx', lines: source.split('\n')})}, finish_reason: 'stop'}]}});
                 };
             }, {broken: saved['/render.tsx'], corrected, unchanged});
-            const result = await page.evaluate(async workspaceFiles => {
+            const result = await page.evaluate(async ({workspaceFiles, stale}) => {
                 await window.electron.settings.ai.addAssistant({name: 'Render call repair', provider: 'cloudflare', purpose: 'coding',
                     model: '@cf/test/model', apiKey: 'test-token', accountId: 'a'.repeat(32), defaultThinkingMode: 'off'});
                 const assistant = (await window.electron.settings.ai.getAssistants()).find(item => item.name === 'Render call repair');
+                if (stale) {
+                    // Supply the same acceptance test with a different SDK fingerprint.
+                    workspaceFiles = window.__withReviewedWorkspace({workspaceFiles}).workspaceFiles.map(file =>
+                        file.path === '/SKILL.md' ? {...file, content: file.content.replace(/fdo-sdk-fingerprint: [a-f0-9]{64}/,
+                            'fdo-sdk-fingerprint: ' + '0'.repeat(64))} : file);
+                }
                 return window.electron.aiCodingAgent.planCode(window.__withReviewedWorkspace({requestId: 'render-call-repair', assistantId: assistant.id,
                     prompt: 'Correct the missing DOM import and zero-argument renderer call errors in /render.tsx. Preserve existing dependencies.',
                     repairPaths: ['/render.tsx'], workspaceFiles}));
-            }, [...Object.entries(saved).map(([path, content]) => ({path, content})), {path: '/styles.css', content: '.shell {display: block}'}]);
+            }, {stale, workspaceFiles: [...Object.entries(saved).map(([path, content]) => ({path, content})), {path: '/styles.css', content: '.shell {display: block}'}]});
             const prompts = await app.evaluate(() => globalThis.__renderRepairPrompts);
+            if (stale) {
+                expect(result).toMatchObject({success: false, requestSent: false, guideRecovery: {
+                    code: 'PLUGIN_GUIDE_SDK_REVIEW_REQUIRED', path: '/SKILL.md', workspaceChanged: false,
+                }});
+                expect(prompts).toEqual([]);
+                return;
+            }
             expect(prompts.length, JSON.stringify(result)).toBeGreaterThan(1);
             for (const prompt of prompts) {
                 expect(prompt).toContain('SDK CONTRACT BEGIN: sym:.:DOM\n');
